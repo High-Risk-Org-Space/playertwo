@@ -217,7 +217,8 @@ public final class KnowledgeLoader {
                 }
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
-                double cost = 1.0 + sample.getDestroySpeed(level, origin);
+                // A planted crop is somebody's field, not something to count on finding: making the item from what's held beats it.
+                double cost = 1.0 + sample.getDestroySpeed(level, origin) + (block instanceof net.minecraft.world.level.block.CropBlock ? 15 : 0);
                 Set<String> grown = new HashSet<>();
                 for (var e : totals.entrySet()) {
                     String item = e.getKey();
