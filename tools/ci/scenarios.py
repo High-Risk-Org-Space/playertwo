@@ -373,7 +373,9 @@ def ae2_autocraft(ox):
     cmds = [f"setblock {ox+7} -60 6 ae2:creative_energy_cell", f"setblock {drive} ae2:drive{{inv:{{item0:{{{cell}}}}}}}",
             f"setblock {ox+7} -60 5 ae2:interface", f"setblock {ox+7} -59 5 ae2:pattern_provider{{patterns:[{pattern}]}}",
             f"setblock {ox+7} -58 5 ae2:molecular_assembler", f"setblock {ox+7} -59 6 ae2:1k_crafting_storage"]
-    return keep_planks(ox, "AE2CRAFT", cmds, f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:oak_planks"}}]')
+    cmds, pos, gear, order, passed = keep_planks(ox, "AE2CRAFT", cmds, f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:oak_planks"}}]')
+    # into the log, for when it fails: what the machines made of the data they were placed with
+    return cmds, pos, [f"data get block {ox+7} -59 5", f"data get block {drive}", *gear], order, passed
 
 def refined_autocraft(ox):
     chest = f"{ox+7} -60 12"
