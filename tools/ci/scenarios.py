@@ -31,6 +31,7 @@ def wait_for(pattern, secs, start=0):
 
 def status(pos):
     """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
+    send("time query gametime", 0)  # for tps.py
     mark = len(lines); send("companion status", 1.5)
     found = []
     for l in lines[mark:]:

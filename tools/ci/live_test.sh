@@ -15,6 +15,7 @@ LOG=$OUT/server-$MOD.log; FIFO=$(mktemp -u); mkfifo "$FIFO"
   send "companion debug on" 1
   send "companion spawn" 1
   for _ in $(seq 1 $((MIN * 2))); do
+    send "time query gametime" 0 # for tps.py
     send "companion status" 30
     grep -q 'step SUCCESS: Craft\[recipe=Recipe\[id=minecraft:iron_pickaxe' "$LOG" && break # nothing left to progress to
   done

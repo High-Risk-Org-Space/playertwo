@@ -35,7 +35,7 @@ SHARED="core/src core/build.gradle mc-common gradle gradlew settings.gradle buil
 run_one() {
   IFS='|' read -r name inputs cmd <<< "$1"
   key=$name-$(git -C "$ROOT" ls-files -s -- $inputs | sha256sum | cut -c1-20)
-  if grep -qxF "$key" "$ROOT/slots/known.txt"; then echo "| $name | skipped, already passed | |" >> "$ROOT/ci-out/summary.txt"; return; fi
+  if grep -qxF "$key" "$ROOT/slots/known.txt"; then echo "| $name | skipped, already passed | | |" >> "$ROOT/ci-out/summary.txt"; return; fi
   dir=$ROOT/slots/$name
   rsync -a --exclude .git --exclude /slots --exclude /ci-out --exclude run "$ROOT/" "$dir/"
   start=$(date +%s)
@@ -44,10 +44,10 @@ run_one() {
   secs=$(($(date +%s) - start))
   mkdir -p "$ROOT/ci-out/$name"
   cp -r "$dir"/ci-out/. "$dir"/core/build/reports/tests "$ROOT/ci-out/$name/" 2>/dev/null
-  lag=$(cat "$ROOT/ci-out/$name"/*.log 2>/dev/null | grep -c "Can't keep up")
+  tps=$(python3 -I "$ROOT/tools/ci/tps.py" $(find "$ROOT/ci-out/$name" -name 'server-*.log' -o -name 'scenarios-*.log'))
   if [ $rc = 0 ]; then result=pass; echo "$key" >> "$ROOT/ci-out/passed.txt"; else result="FAIL ($rc)"; fi
-  echo "| $name | $result in ${secs}s | $lag |" >> "$ROOT/ci-out/summary.txt"
-  echo "done $name: $result in ${secs}s, $lag lag warnings"
+  echo "| $name | $result in ${secs}s | $tps |" >> "$ROOT/ci-out/summary.txt"
+  echo "done $name: $result in ${secs}s, TPS average | worst: $tps"
   rm -rf "$dir"
 }
 export -f run_one
@@ -56,6 +56,6 @@ export -f run_one
 export _JAVA_OPTIONS=-Xmx$([ "$PARALLEL" -gt 2 ] && echo 2g || echo 3g)
 awk '{ printf "%s%c%d%c", $0, 0, 25600 + NR, 0 }' slots/tasks.txt | xargs -0 -n 2 -P "$PARALLEL" bash -c 'run_one "$1" "$2"' _
 
-{ echo "### $PARALLEL at a time, $((SECONDS / 60)) min"; echo "| check | result | server lag warnings |"; echo "|---|---|---|"
+{ echo "### $PARALLEL at a time, $((SECONDS / 60)) min"; echo "| check | result | average TPS | worst TPS |"; echo "|---|---|---|---|"
   sort ci-out/summary.txt; echo; cat ci-out/*/scenarios-*.md 2>/dev/null; } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 ! grep -q FAIL ci-out/summary.txt
