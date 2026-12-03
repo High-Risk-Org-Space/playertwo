@@ -33,7 +33,8 @@ final class PageMenu extends ChestMenu {
 
     private enum PList {
         BLACKLIST("Blacklist", Icons.BLACKLIST), WHITELIST("Whitelist", Icons.WHITELIST), PREFER("Preferred", Icons.PREFERRED),
-        PREFER_RECIPE("Preferred recipes", Icons.RECIPE_PREFERRED), DISABLE_RECIPE("Disabled recipes", Icons.RECIPE_DISABLED);
+        PREFER_RECIPE("Preferred recipes", Icons.RECIPE_PREFERRED), DISABLE_RECIPE("Disabled recipes", Icons.RECIPE_DISABLED),
+        STOCK("Keep stocked", Icons.BACKPACK);
         final String label; final int icon;
         PList(String label, int icon) { this.label = label; this.icon = icon; }
         boolean recipes() { return this == PREFER_RECIPE || this == DISABLE_RECIPE; }
@@ -152,6 +153,13 @@ final class PageMenu extends ChestMenu {
 
     private void picked(String id, int mouseButton) {
         if (adding) {
+            if (memory.list == PList.STOCK) {
+                var data = WorldData.get(player.getServer());
+                data.storage(owner()).keep(id, 16);
+                data.changed();
+                adding = false; pageNo = 0; refresh();
+                return;
+            }
             var coll = collection();
             if (memory.list.recipes()) { for (var r : KnowledgeLoader.KNOWLEDGE.recipesFor(id)) if (!coll.contains(r.id())) coll.add(r.id()); }
             else if (!coll.contains(id)) coll.add(id);
@@ -173,11 +181,31 @@ final class PageMenu extends ChestMenu {
         var p = PrefsStore.PREFS;
         return switch (memory.list) {
             case BLACKLIST -> p.blacklist; case WHITELIST -> p.whitelist; case PREFER -> p.preferred;
-            case PREFER_RECIPE -> p.preferredRecipes; case DISABLE_RECIPE -> p.disabledRecipes;
+            case PREFER_RECIPE -> p.preferredRecipes; case DISABLE_RECIPE -> p.disabledRecipes; case STOCK -> new ArrayList<>();
         };
     }
 
+    /** Whose storage memory the stock rules belong to. */
+    private UUID owner() { return companion != null ? companion.ownerId() : player.getUUID(); }
+
+    /** What the companion keeps on hand while idle: left click asks for more, right click drops the rule. */
+    private void stock() {
+        var data = WorldData.get(player.getServer());
+        var storage = data.storage(owner());
+        var shown = paged(new ArrayList<>(storage.stockRules().entrySet()));
+        for (int i = 0; i < shown.size(); i++) {
+            String id = shown.get(i).getKey();
+            int n = shown.get(i).getValue();
+            Item item = BuiltInRegistries.ITEM.get(Compat.id(id));
+            button(i, new ItemStack(item), id + " x " + n, b -> {
+                storage.keep(id, b == 1 ? 0 : n >= 256 ? 1 : n < 16 ? 16 : n * 2);
+                data.changed(); refresh();
+            });
+        }
+    }
+
     private void list() {
+        if (memory.list == PList.STOCK) { stock(); tabs(); button(EXTRA, new ItemStack(Items.LIME_DYE), "Add", b -> { adding = true; pageNo = 0; refresh(); }); return; }
         List<String> entries = new ArrayList<>(collection());
         List<String> shown = paged(entries);
         for (int i = 0; i < shown.size(); i++) {
@@ -193,6 +221,10 @@ final class PageMenu extends ChestMenu {
                 PrefsStore.save(); refresh();
             });
         }
+        tabs();
+    }
+
+    private void tabs() {
         PList[] lists = PList.values();
         for (int i = 0; i < lists.length; i++) {
             PList l = lists[i];
@@ -250,6 +282,16 @@ final class PageMenu extends ChestMenu {
         player.closeContainer();
     }
 
+    private void mark(CompanionEntity.Marking what) {
+        companion.awaitMark(player, what);
+        player.closeContainer();
+        tell(switch (what) {
+            case FLATTEN -> "Shift+right-click the level to flatten to.";
+            case LINK -> "Shift+right-click where the last order should take things.";
+            case CONTAINER -> "Shift+right-click a container.";
+        });
+    }
+
     private void jobs() {
         var all = dev.playertwo.core.work.Jobs.ALL;
         for (int i = 0; i < all.size(); i++) {
@@ -266,7 +308,7 @@ final class PageMenu extends ChestMenu {
                 else start(new dev.playertwo.core.brain.Goal.Job(job, dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS));
             });
         }
-        button(36, new ItemStack(Items.IRON_SHOVEL), "Flatten", b -> { companion.awaitMark(player); player.closeContainer(); tell("Shift+right-click the level to flatten to."); });
+        button(36, new ItemStack(Items.IRON_SHOVEL), "Flatten", b -> mark(CompanionEntity.Marking.FLATTEN));
         button(37, new ItemStack(Items.SPYGLASS), "Check containers", b -> start(new dev.playertwo.core.brain.Goal.Scan()));
     }
 
@@ -289,6 +331,8 @@ final class PageMenu extends ChestMenu {
             refresh();
         });
         button(TABS + 1, new ItemStack(Items.BELL), "Start work", b -> start(new dev.playertwo.core.brain.Goal.Duty()));
+        button(TABS + 2, new ItemStack(Items.OAK_SIGN), "Mark destination", b -> mark(CompanionEntity.Marking.LINK));
+        button(TABS + 3, new ItemStack(Items.CHEST), "Mark container", b -> mark(CompanionEntity.Marking.CONTAINER));
     }
 
     private void status() {

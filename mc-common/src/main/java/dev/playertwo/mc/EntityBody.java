@@ -334,6 +334,17 @@ final class EntityBody implements Body {
         return inv;
     }
 
+    @Override
+    public Set<String> wornOut() {
+        Set<String> worn = new HashSet<>(), good = new HashSet<>();
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (!s.isEmpty() && s.isDamageableItem()) (s.getDamageValue() >= s.getMaxDamage() * 0.9 ? worn : good).add(idOf(s));
+        }
+        worn.removeAll(good);
+        return worn;
+    }
+
     int count(String item) { return inventory().getOrDefault(item, 0); }
 
     static String idOf(ItemStack s) { return BuiltInRegistries.ITEM.getKey(s.getItem()).toString(); }

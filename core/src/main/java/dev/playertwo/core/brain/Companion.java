@@ -198,15 +198,26 @@ public final class Companion {
         return inv;
     }
 
+    /** The inventory without tools that are about to break. */
+    private Map<String, Integer> usable() {
+        Set<String> worn = body.wornOut();
+        if (worn.isEmpty()) return body.inventory();
+        Map<String, Integer> inv = new HashMap<>(body.inventory());
+        inv.keySet().removeAll(worn);
+        return inv;
+    }
+
     /** A wanted tool that can be crafted right now from what's held, without gathering anything. */
     private Optional<Goal> freeTool() {
-        var inv = body.inventory();
+        var inv = usable();
         if (inv.isEmpty()) return Optional.empty();
         for (var w : prefs.idleWants) {
             if (!w.ordered() || w.anyOf().stream().anyMatch(i -> inv.getOrDefault(i, 0) >= w.stock())) continue;
             String item = w.anyOf().stream().filter(prefs::mayGather).findFirst().orElse(null);
             if (item == null) continue;
-            Plan p = planner.plan(item, 1, spendable(item), body.nearbyStations());
+            Map<String, Integer> have = spendable(item);
+            have.keySet().removeAll(body.wornOut());
+            Plan p = planner.plan(item, 1, have, body.nearbyStations());
             if (p.feasible() && p.steps().stream().allMatch(s -> s instanceof Step.Craft)) return Optional.of(new Goal.Obtain(item, 1));
         }
         return Optional.empty();
@@ -214,7 +225,7 @@ public final class Companion {
 
     /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
     private Optional<Goal> pickIdleChore() {
-        var inv = body.inventory();
+        var inv = usable();
         for (var rule : body.stockRules().entrySet()) {
             if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue()) continue;
             if (planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()), body.nearbyStations(), body.stored()).feasible())
@@ -232,7 +243,7 @@ public final class Companion {
                 target = list.isEmpty() ? null : list.get(pick ? 0 : list.size() - 1);
             } else target = (w.ordered() ? allowed.findFirst() : allowed.min(Comparator.comparingInt(prefs::rank))).orElse(null);
             if (target == null) continue;
-            return Optional.of(new Goal.Obtain(target, inv.getOrDefault(target, 0) + (w.stock() - have)));
+            return Optional.of(new Goal.Obtain(target, body.inventory().getOrDefault(target, 0) + (w.stock() - have)));
         }
         return Optional.empty();
     }

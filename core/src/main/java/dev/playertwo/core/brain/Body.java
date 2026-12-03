@@ -54,6 +54,8 @@ public interface Body {
     default Map<String, Integer> stored() { return Map.of(); }
     /** Items the player wants kept on hand. */
     default Map<String, Integer> stockRules() { return Map.of(); }
+    /** Tools of which every held copy is nearly worn out, so a replacement is wanted. */
+    default Set<String> wornOut() { return Set.of(); }
     /** Why the last step failed, in words for the owner, or empty if unknown. */
     default String problem() { return ""; }
     /** Housekeeping after a goal's item count is met (finish the tree, take scaffolding down); RUNNING until finished. */

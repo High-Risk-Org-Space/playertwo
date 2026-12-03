@@ -204,14 +204,42 @@ public class CompanionEntity extends CompanionBase {
     private java.util.UUID markPlayer;
     private int markUntil;
 
-    /** The next block this player shift+right-clicks (within 30 s) is the level to flatten to. */
-    void awaitMark(ServerPlayer p) { markPlayer = p.getUUID(); markUntil = tickCount + 600; quickPlayer = null; }
+    /** What the next shift+right-click is for. */
+    enum Marking { FLATTEN, LINK, CONTAINER }
+
+    private Marking marking;
+
+    /** The next block this player shift+right-clicks (within 30 s) is the answer. */
+    void awaitMark(ServerPlayer p, Marking what) { markPlayer = p.getUUID(); markUntil = tickCount + 600; marking = what; quickPlayer = null; }
 
     boolean takeMark(ServerPlayer p, net.minecraft.core.BlockPos pos) {
         if (!p.getUUID().equals(markPlayer) || tickCount > markUntil) return false;
         markPlayer = null;
-        body().flattenAt(pos);
-        brain().setGoal(new dev.playertwo.core.brain.Goal.Flatten());
+        var level = (net.minecraft.server.level.ServerLevel) level();
+        var data = WorldData.get(level.getServer());
+        switch (marking) {
+            case FLATTEN -> { body().flattenAt(pos); brain().setGoal(new dev.playertwo.core.brain.Goal.Flatten()); }
+            case LINK -> {
+                var orders = data.orders(owner);
+                var last = orders.last();
+                if (last.isPresent()) { orders.put(last.get().withLink(WorldData.spot(level, pos))); data.changed(); body().say("Order #" + last.get().id() + " takes things there."); }
+                else body().say("There's no order to link yet.");
+            }
+            case CONTAINER -> {
+                // Round and round: put things here, leave it alone, ordinary.
+                if (!Containers.isStorage(level, pos)) { body().say("That isn't a container."); return true; }
+                var storage = data.storage(owner);
+                var spot = WorldData.spot(level, pos);
+                Containers.observe(level, pos, owner);
+                var next = switch (storage.get(spot).map(dev.playertwo.core.storage.Storage.Chest::mark).orElse(dev.playertwo.core.storage.Storage.Mark.NONE)) {
+                    case NONE -> dev.playertwo.core.storage.Storage.Mark.DEPOSIT;
+                    case DEPOSIT -> dev.playertwo.core.storage.Storage.Mark.EXCLUDED;
+                    case EXCLUDED -> dev.playertwo.core.storage.Storage.Mark.NONE;
+                };
+                storage.mark(spot, next); data.changed();
+                body().say(switch (next) { case DEPOSIT -> "I'll put things in that one."; case EXCLUDED -> "I'll leave that one alone."; case NONE -> "That one is ordinary again."; });
+            }
+        }
         return true;
     }
 
