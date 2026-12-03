@@ -6,7 +6,7 @@ MOD=$1; MIN=${2:-12}; shift 2 2>/dev/null; FLAGS="$*"
 OUT=$PWD/ci-out; mkdir -p "$OUT"
 RUN=$PWD/$MOD/run; mkdir -p "$RUN"; rm -rf "$RUN/world" "$RUN/config/playertwo" # the scenarios may have run here first
 echo "eula=true" > "$RUN/eula.txt"
-printf 'level-seed=777\nlevel-type=minecraft\\:normal\nonline-mode=false\nspawn-protection=0\ndifficulty=normal\n' > "$RUN/server.properties"
+printf 'level-seed=777\nlevel-type=minecraft\\:normal\nonline-mode=false\nspawn-protection=0\ndifficulty=normal\nserver-port=%s\n' "${MC_PORT:-25565}" > "$RUN/server.properties"
 LOG=$OUT/server-$MOD.log; FIFO=$(mktemp -u); mkfifo "$FIFO"
 (
   until grep -q 'Done (' "$LOG" 2>/dev/null; do sleep 2; done

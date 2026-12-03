@@ -1,0 +1,61 @@
+#!/bin/bash
+# Run the in-game checks on this one machine, several servers at a time. Each runs in its own copy of the built checkout, on
+# its own port. Checks whose inputs already passed are skipped (a manual run does them all).
+# usage: run_tests.sh <parallel> [play-through minutes]     Logs land in ci-out/, passed keys in ci-out/passed.txt.
+set -u
+PARALLEL=$1; MINUTES=${2:-15}
+ROOT=$PWD; export ROOT MINUTES
+mkdir -p ci-out slots
+echo "cpus: $(nproc)"; free -h
+
+# keys of everything that passed in earlier runs
+if [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]; then
+  for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=passed&per_page=30" -q '.artifacts[]|select(.expired|not).id'); do
+    gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > slots/p.zip && unzip -p slots/p.zip passed.txt >> slots/known.txt
+  done
+fi
+touch slots/known.txt
+
+# one task per line: name | inputs that decide the result | command
+SHARED="core/src core/build.gradle mc-common gradle gradlew settings.gradle build.gradle gradle.properties tools/ci/run_tests.sh"
+{
+  echo "unit|$SHARED|sh ./gradlew --no-daemon --console=plain :core:test"
+  for m in fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1; do
+    flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge
+    own="$SHARED compat-${m#*-} platform-${m%%-*} $m"
+    echo "$m-scenarios|$own tools/ci/scenarios.py|tools/ci/scenarios.py $m $flags"
+    echo "$m-live|$own tools/ci/live_test.sh|tools/ci/live_test.sh $m $MINUTES $flags"
+  done
+  for t in "1.20.1 create-fabric" "1.20.1 botania" "1.20.1 techreborn" "1.21.1 techreborn"; do
+    set -- $t
+    echo "mods-$1-$2|$SHARED compat-$1 platform-fabric fabric-$1 tools/dev tools/ci/mods_test.sh tools/ci/scenarios.py|tools/ci/mods_test.sh $1 $2"
+  done
+} > slots/tasks.txt
+
+run_one() {
+  IFS='|' read -r name inputs cmd <<< "$1"
+  key=$name-$(git -C "$ROOT" ls-files -s -- $inputs | sha256sum | cut -c1-20)
+  if grep -qxF "$key" "$ROOT/slots/known.txt"; then echo "| $name | skipped, already passed | |" >> "$ROOT/ci-out/summary.txt"; return; fi
+  dir=$ROOT/slots/$name
+  rsync -a --exclude .git --exclude /slots --exclude /ci-out --exclude run "$ROOT/" "$dir/"
+  start=$(date +%s)
+  echo "start $name"
+  (cd "$dir" && MC_PORT=$2 timeout 45m $cmd) > "$ROOT/ci-out/$name.out" 2>&1; rc=$?
+  secs=$(($(date +%s) - start))
+  mkdir -p "$ROOT/ci-out/$name"
+  cp -r "$dir"/ci-out/. "$dir"/core/build/reports/tests "$ROOT/ci-out/$name/" 2>/dev/null
+  lag=$(cat "$ROOT/ci-out/$name"/*.log 2>/dev/null | grep -c "Can't keep up")
+  if [ $rc = 0 ]; then result=pass; echo "$key" >> "$ROOT/ci-out/passed.txt"; else result="FAIL ($rc)"; fi
+  echo "| $name | $result in ${secs}s | $lag |" >> "$ROOT/ci-out/summary.txt"
+  echo "done $name: $result in ${secs}s, $lag lag warnings"
+  rm -rf "$dir"
+}
+export -f run_one
+
+# each server defaults to a quarter of the machine's memory; cap them so several fit
+export _JAVA_OPTIONS=-Xmx$([ "$PARALLEL" -gt 2 ] && echo 2g || echo 3g)
+awk '{ printf "%s%c%d%c", $0, 0, 25600 + NR, 0 }' slots/tasks.txt | xargs -0 -n 2 -P "$PARALLEL" bash -c 'run_one "$1" "$2"' _
+
+{ echo "### $PARALLEL at a time, $((SECONDS / 60)) min"; echo "| check | result | server lag warnings |"; echo "|---|---|---|"
+  sort ci-out/summary.txt; echo; cat ci-out/*/scenarios-*.md 2>/dev/null; } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+! grep -q FAIL ci-out/summary.txt

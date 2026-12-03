@@ -8,7 +8,7 @@ ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
 RUN = ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
 (RUN / "eula.txt").write_text("eula=true\n")
-(RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=peaceful\ngenerate-structures=false\n")
+(RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=peaceful\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n")
 
 lines = []
 proc = subprocess.Popen(["sh", "./gradlew", "--no-daemon", "--console=plain", *FLAGS, f":{MOD}:runServer"],

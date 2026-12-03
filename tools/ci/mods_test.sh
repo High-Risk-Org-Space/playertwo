@@ -28,7 +28,7 @@ for item in ids.split(','):
 print(len(os.listdir(out)), 'nested libraries')
 PY
 echo "eula=true" > "$RUN/eula.txt"
-printf 'level-type=minecraft\\:flat\nonline-mode=false\n' > "$RUN/server.properties"
+printf 'level-type=minecraft\\:flat\nonline-mode=false\nserver-port=%s\n' "${MC_PORT:-25565}" > "$RUN/server.properties"
 LOG=$OUT/mods-$MC.log; FIFO=$(mktemp -u); mkfifo "$FIFO"
 ( until grep -q 'Done (' "$LOG" 2>/dev/null; do sleep 2; done; echo "companion debug"; sleep 5; echo stop ) > "$FIFO" &
 FEEDER=$!
