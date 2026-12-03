@@ -343,6 +343,20 @@ def network(ox):
             f"companion tell order haul 1 at net{ox}", f"companion tell order link dst{ox}", "companion tell order only apple"]
     return cmds, (ox + 4, -60, 5), gear, None, probe(f"execute if data block {dst} Items[{{id:\"minecraft:apple\"}}]", f"NETWORK {ox}")
 
+def refined_network(ox):
+    """A Refined Storage network whose only storage is a chest out of the companion's reach, at the end of a cable."""
+    src, face, dst = f"{ox+1} -60 5", f"{ox+7} -60 5", f"{ox+13} -60 5"
+    cmds = [f"setblock {ox+7} -60 6 refinedstorage:creative_controller", f"setblock {face} refinedstorage:interface"]
+    cmds += [f"setblock {ox+7} -60 {z} refinedstorage:cable" for z in range(7, 11)]
+    cmds += [f"setblock {ox+7} -60 12 minecraft:chest", f"setblock {ox+7} -60 11 refinedstorage:external_storage[direction=south]",
+             f"setblock {src} minecraft:chest", f"setblock {dst} minecraft:chest", filled(src, "minecraft:apple 5")]
+    near = "tp @e[type=playertwo:companion,distance=..24] "
+    gear = [near + f"{ox+2} -60 5", f"companion tell mark src{ox}", near + f"{ox+6} -60 5", f"companion tell mark net{ox}",
+            near + f"{ox+12} -60 5", f"companion tell mark dst{ox}",
+            f"companion tell order haul 1 at src{ox}", f"companion tell order link net{ox}", "companion tell order only apple", "companion tell order priority 5",
+            f"companion tell order haul 1 at net{ox}", f"companion tell order link dst{ox}", "companion tell order only apple"]
+    return cmds, (ox + 4, -60, 5), gear, None, probe(f"execute if data block {dst} Items[{{id:\"minecraft:apple\"}}]", f"REFINED {ox}")
+
 MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a stirling dynamo", 90, refuels("thermal:dynamo_stirling")),
     ("refuel an Ender IO stirling generator", 90, refuels("enderio:stirling_generator")),
@@ -357,6 +371,7 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("infuse an alloy with redstone", 180, metal_infusing),
     ("infuse seeds on a pedestal altar", 180, seed_infusing),
     ("put into and take out of an AE2 network", 180, network),
+    ("put into and take out of a Refined Storage network", 180, refined_network),
     ("imbue a source gem", 240, make([(-60, "ars_nouveau:imbuement_chamber")], ["minecraft:amethyst_shard 1"], "ars_nouveau:source_gem")),
     ("reprocess seeds", 120, make([(-60, "mysticalagriculture:seed_reprocessor")], ["mysticalagriculture:inferium_seeds 1", "minecraft:coal 4"], "mysticalagriculture:inferium_essence")),
 ]
