@@ -1674,6 +1674,7 @@ final class EntityBody implements Body {
             fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             absorbFresh(new net.minecraft.world.phys.AABB(station).inflate(3.0));
             if (count(itemId) <= before) giveItem(itemId, 1);
+            nearbyUntil = 0; // it's gone: look again before planning around it
         }
         station = null;
     }
@@ -1719,6 +1720,7 @@ final class EntityBody implements Body {
                 level().setBlock(p, block.defaultBlockState(), 3);
                 removeItems(itemId, 1);
                 placedStations.put(p, itemId);
+                nearbyUntil = 0; // otherwise a plan made now would craft a second one
                 return p;
             }
         }

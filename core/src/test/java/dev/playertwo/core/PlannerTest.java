@@ -137,6 +137,30 @@ class PlannerTest {
     }
 
     @Test
+    void idleChoresDoNotSpendWhatTheOwnerAskedFor() {
+        Map<String, Integer> inv = new HashMap<>();
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) { inv.merge(item, n, Integer::sum); return Status.SUCCESS; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) {
+                for (var in : r.inputs()) inv.merge(in.alternatives().get(0), -in.count() * runs, Integer::sum);
+                inv.merge(r.output(), r.outputCount() * runs, Integer::sum); return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public int ownerIdleTicks() { return 10_000; }
+            public void say(String m) {}
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.clear();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:oak_planks"), 4, true, false));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        c.setGoal(new Goal.Obtain("minecraft:oak_log", 7));
+        for (int i = 0; i < 200; i++) c.tick();
+        assertEquals(7, inv.get("minecraft:oak_log"), "the logs asked for are still there");
+        assertTrue(inv.getOrDefault("minecraft:oak_planks", 0) >= 4, "the chore still got done, with a log of its own");
+    }
+
+    @Test
     void toolPrerequisiteIsPlannedBeforeTheBlockThatNeedsIt() {
         k.addRecipe(new Recipe("wpick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:oak_planks"), Ingredient.of(2, "minecraft:stick")), "minecraft:wooden_pickaxe", 1));
         k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));

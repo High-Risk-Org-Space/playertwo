@@ -29,6 +29,8 @@ public final class Companion {
     private int farmIdle;
     private Step lastStep;
     private Settings settings = new Settings();
+    /** What the owner has asked for and not yet had taken away: idle chores don't spend it. */
+    private final Map<String, Integer> kept = new HashMap<>();
 
     public Companion(Body body, Planner planner) { this(body, planner, new Preferences()); }
 
@@ -59,7 +61,7 @@ public final class Companion {
         }
         else if (goal instanceof Goal.Unload) {
             Status st = body.unload();
-            if (st == Status.SUCCESS) { body.say("Unloaded."); start(resume, false); }
+            if (st == Status.SUCCESS) { kept.clear(); body.say("Unloaded."); start(resume, false); }
             else if (st == Status.FAILED) { body.say("I couldn't unload (no container nearby, or it's full)."); start(resume, false); }
         }
         else if (goal instanceof Goal.Stay) body.stay();
@@ -82,6 +84,15 @@ public final class Companion {
         }
     }
 
+    /** The inventory as an idle chore may plan with it: less what's being kept for the owner (except the thing it is after). */
+    private Map<String, Integer> spendable(String target) {
+        Map<String, Integer> inv = new HashMap<>(body.inventory());
+        kept.entrySet().removeIf(e -> { e.setValue(Math.min(e.getValue(), inv.getOrDefault(e.getKey(), 0))); return e.getValue() <= 0; });
+        kept.forEach((item, n) -> { if (!item.equals(target)) inv.merge(item, -n, Integer::sum); });
+        inv.values().removeIf(n -> n <= 0);
+        return inv;
+    }
+
     /** A wanted tool that can be crafted right now from what's held, without gathering anything. */
     private Optional<Goal> freeTool() {
         var inv = body.inventory();
@@ -90,7 +101,7 @@ public final class Companion {
             if (!w.ordered() || w.anyOf().stream().anyMatch(i -> inv.getOrDefault(i, 0) >= w.stock())) continue;
             String item = w.anyOf().stream().filter(prefs::mayGather).findFirst().orElse(null);
             if (item == null) continue;
-            Plan p = planner.plan(item, 1, inv, body.nearbyStations());
+            Plan p = planner.plan(item, 1, spendable(item), body.nearbyStations());
             if (p.feasible() && p.steps().stream().allMatch(s -> s instanceof Step.Craft)) return Optional.of(new Goal.Obtain(item, 1));
         }
         return Optional.empty();
@@ -151,10 +162,11 @@ public final class Companion {
         if (idleDriven && (!planned || ++retargetTick % 100 == 0)) { o = retargetIdle(o); }
         if (body.inventory().getOrDefault(o.item(), 0) >= o.count()) {
             if (body.tidyUp() == Status.RUNNING) return; // finish the tree, take scaffolding down
+            if (!idleDriven) kept.merge(o.item(), o.count(), Math::max);
             finish("Got " + o.count() + " " + o.item() + "."); return;
         }
         if (!planned) {
-            Plan p = planner.plan(o.item(), o.count(), body.inventory(), body.nearbyStations());
+            Plan p = planner.plan(o.item(), o.count(), idleDriven ? spendable(o.item()) : body.inventory(), body.nearbyStations());
             if (!p.feasible()) { finish("I don't know how to get " + o.item() + " here."); return; }
             steps = new ArrayDeque<>(p.steps());
             planned = true;
