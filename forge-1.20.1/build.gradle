@@ -5,7 +5,11 @@ base { archivesName = 'playertwo-forge-1.20.1' }
 java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
 repositories {
     mavenCentral()
-    maven { url = 'https://maven.blamejared.com/'; content { includeGroup 'mezz.jei' } }
+    // Two mirrors for JEI: either one being down or missing a version shouldn't break the build.
+    exclusiveContent {
+        forRepositories(maven { url = 'https://modmaven.dev/' }, maven { url = 'https://maven.blamejared.com/' })
+        filter { includeGroup 'mezz.jei' }
+    }
     exclusiveContent { forRepository { maven { url = 'https://api.modrinth.com/maven' } } filter { includeGroup 'maven.modrinth' } }
 }
 
