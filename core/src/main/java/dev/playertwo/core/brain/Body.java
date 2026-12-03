@@ -3,7 +3,12 @@ package dev.playertwo.core.brain;
 import dev.playertwo.core.adapter.RecipeSupport;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.knowledge.Source;
+import dev.playertwo.core.survival.Instinct;
+import dev.playertwo.core.survival.Vitals;
+import dev.playertwo.core.work.Order;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * The companion's physical interface to the game. Implemented once per Minecraft version/loader
@@ -15,7 +20,7 @@ public interface Body {
     Status gather(String item, int count, Source source);
     Status craft(Recipe recipe, int runs, RecipeSupport support);
     /** Station blocks already standing nearby, so there's no need to craft another. */
-    default java.util.Set<String> nearbyStations() { return java.util.Set.of(); }
+    default Set<String> nearbyStations() { return Set.of(); }
     Status followOwner(double comfortableDistance);
     Status stay();
     /** One step of clearing everything above the marked level; SUCCESS when nothing is left, FAILED if some of it can't be removed. */
@@ -24,8 +29,33 @@ public interface Body {
     default Status refuel() { return Status.FAILED; }
     /** One step of harvesting ripe crops and replanting; FAILED when there is nothing to do. */
     default Status farm() { return Status.FAILED; }
-    /** One step of unloading surplus into a nearby container; SUCCESS when done, FAILED if there is no container or it is full. */
+    /** One step of unloading surplus into a container; SUCCESS when done, FAILED if there is no container or it is full. */
     default Status unload() { return Status.FAILED; }
+    /** One step of taking items to the owner or a marked place. */
+    default Status deliver(String item, int count, String to) { return Status.FAILED; }
+    /** One step of walking to a marked place. */
+    default Status goTo(String place) { return Status.FAILED; }
+    /** One step of looking through nearby containers. */
+    default Status scanStorage() { return Status.FAILED; }
+    /** One step of area work around where it was ordered; FAILED while there is nothing to do. */
+    default Status job(Goal.Job job) { return Status.FAILED; }
+    /** One step of a standing work order; FAILED while there is nothing to do. */
+    default Status work(Order order) { return Status.FAILED; }
+    /** The work order to take up next, leaving out those just found to have nothing to do. */
+    default Optional<Order> nextOrder(Map<Integer, Long> lastWorked, Set<Integer> resting) { return Optional.empty(); }
+    /** Between shifts or with nothing ordered: go home and wait, or sleep. */
+    default void offShift(boolean sleeping) { stay(); }
+    default long dayTime() { return 0; }
+    /** What it can feel right now; drives survival instincts. */
+    default Vitals vitals() { return Vitals.CALM; }
+    /** One tick of an instinct; RUNNING if it took the tick, anything else lets the current job carry on. */
+    default Status react(Instinct.Reflex reflex) { return Status.SUCCESS; }
+    /** What is remembered to be in reachable storage. */
+    default Map<String, Integer> stored() { return Map.of(); }
+    /** Items the player wants kept on hand. */
+    default Map<String, Integer> stockRules() { return Map.of(); }
+    /** Why the last step failed, in words for the owner, or empty if unknown. */
+    default String problem() { return ""; }
     /** Housekeeping after a goal's item count is met (finish the tree, take scaffolding down); RUNNING until finished. */
     default Status tidyUp() { return Status.SUCCESS; }
     /** Ticks the owner has stood essentially still; drives idle work. */

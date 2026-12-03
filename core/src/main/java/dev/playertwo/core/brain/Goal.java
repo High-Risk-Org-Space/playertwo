@@ -11,6 +11,22 @@ public sealed interface Goal {
     record Refuel() implements Goal {}
     /** Harvest ripe crops nearby and replant them, until told otherwise. */
     record Farm() implements Goal {}
-    /** Put surplus into a nearby container, keeping tools, armour and a stack of scaffolding blocks; then resume what it was doing. */
+    /** Put surplus into storage, keeping tools, armour and a stack of scaffolding blocks; then resume what it was doing. */
     record Unload() implements Goal {}
+    /** Take up to {@code count} of {@code item} to {@code to}: "owner" or the name of a marked place. */
+    record Deliver(String item, int count, String to) implements Goal {}
+    /** Walk to a marked place and stay there. */
+    record GoTo(String place) implements Goal {}
+    /** One kind of area work around where it was ordered, until there has been nothing to do for a while. */
+    record Job(String job, int radius) implements Goal {}
+    /** Work through the standing work orders, following the day's schedule. */
+    record Duty() implements Goal {}
+    /** Look into the containers nearby and remember what's in them. */
+    record Scan() implements Goal {}
+
+    /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
+    default boolean finite() {
+        return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Unload
+                || this instanceof Deliver || this instanceof Job || this instanceof Scan;
+    }
 }

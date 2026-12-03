@@ -1,0 +1,40 @@
+package dev.playertwo.core.brain;
+
+import com.google.gson.JsonObject;
+import java.util.Optional;
+
+/** Goals as JSON, so what a companion was doing survives a restart or a death. */
+public final class GoalCodec {
+    private GoalCodec() {}
+
+    public static JsonObject toJson(Goal g) {
+        JsonObject o = new JsonObject();
+        o.addProperty("goal", g.getClass().getSimpleName());
+        if (g instanceof Goal.Obtain x) { o.addProperty("item", x.item()); o.addProperty("count", x.count()); }
+        else if (g instanceof Goal.Deliver x) { o.addProperty("item", x.item()); o.addProperty("count", x.count()); o.addProperty("to", x.to()); }
+        else if (g instanceof Goal.GoTo x) o.addProperty("to", x.place());
+        else if (g instanceof Goal.Job x) { o.addProperty("job", x.job()); o.addProperty("radius", x.radius()); }
+        return o;
+    }
+
+    /** Empty for anything this version doesn't understand. */
+    public static Optional<Goal> fromJson(JsonObject o) {
+        try {
+            return Optional.ofNullable(switch (o.get("goal").getAsString()) {
+                case "Obtain" -> new Goal.Obtain(o.get("item").getAsString(), o.get("count").getAsInt());
+                case "Deliver" -> new Goal.Deliver(o.get("item").getAsString(), o.get("count").getAsInt(), o.get("to").getAsString());
+                case "GoTo" -> new Goal.GoTo(o.get("to").getAsString());
+                case "Job" -> new Goal.Job(o.get("job").getAsString(), o.get("radius").getAsInt());
+                case "Follow" -> new Goal.Follow();
+                case "Stay" -> new Goal.Stay();
+                case "Farm" -> new Goal.Farm();
+                case "Flatten" -> new Goal.Flatten();
+                case "Refuel" -> new Goal.Refuel();
+                case "Unload" -> new Goal.Unload();
+                case "Duty" -> new Goal.Duty();
+                case "Scan" -> new Goal.Scan();
+                default -> null;
+            });
+        } catch (RuntimeException e) { return Optional.empty(); }
+    }
+}

@@ -1,11 +1,16 @@
 package dev.playertwo.core.brain;
 
+import com.google.gson.*;
 import dev.playertwo.core.plan.*;
+import dev.playertwo.core.survival.Instinct;
+import dev.playertwo.core.work.Order;
+import dev.playertwo.core.work.Schedule;
 import java.util.*;
 
 /**
- * Shared brain: holds the current goal, plans it, and drives the {@link Body} one step per tick.
- * Platform layers call {@link #tick()} every game tick and {@link #setGoal} from chat/commands.
+ * Shared brain: holds the current goal and the ones queued behind it, plans them, and drives the {@link Body} one
+ * step per tick. Platform layers call {@link #tick()} every game tick and {@link #setGoal} from chat/commands.
+ * Survival instincts come first each tick and leave the goal untouched, so work resumes where it was.
  * <p>
  * When following and the owner has been still for a while, the companion does idle chores from
  * {@link Preferences#idleWants} (by default: punch trees until it holds a stack of logs). Any
@@ -14,23 +19,35 @@ import java.util.*;
 public final class Companion {
     /** Owner stationary this long (ticks) before the companion starts idle work. */
     public static final int IDLE_AFTER_TICKS = 100;
+    public static final int MAX_QUEUE = 16;
+    /** A job with nothing to do for this long is over; a work order with nothing to do is set aside for a while. */
+    private static final int NOTHING_TICKS = 200, ORDER_NOTHING_TICKS = 40, ORDER_SHIFT_TICKS = 1200, ORDER_REST_TICKS = 200;
 
     private final Body body;
     private final Planner planner;
     private final Preferences prefs;
     private Goal goal = new Goal.Follow();
     private Goal resume = new Goal.Follow(); // what Unload hands back to
+    private final Deque<Goal> queue = new ArrayDeque<>();
     private boolean idleDriven;
     private boolean quickCraft; // a tool made from what's already held: no waiting for the owner to stand still
     private int quickTick;
     private Deque<Step> steps = new ArrayDeque<>();
     private boolean planned;
     private int failures;
-    private int farmIdle;
+    private int idleJobTicks;
     private Step lastStep;
     private Settings settings = new Settings();
     /** What the owner has asked for and not yet had taken away: idle chores don't spend it. */
     private final Map<String, Integer> kept = new HashMap<>();
+    private Instinct.Reflex reflex = Instinct.Reflex.NONE;
+    private String lastProblem = "";
+
+    // duty
+    private Schedule schedule = Schedule.ALWAYS;
+    private Order order;
+    private int orderTicks, orderNothing, ticks;
+    private final Map<Integer, Long> orderWorked = new HashMap<>(), orderResting = new HashMap<>();
 
     public Companion(Body body, Planner planner) { this(body, planner, new Preferences()); }
 
@@ -40,19 +57,48 @@ public final class Companion {
 
     public Goal goal() { return goal; }
     public boolean idleDriven() { return idleDriven; }
+    public List<Goal> queued() { return List.copyOf(queue); }
+    public Instinct.Reflex reflex() { return reflex; }
+    /** Why the last thing that went wrong did, or empty. */
+    public String problem() { return lastProblem; }
+    public Schedule schedule() { return schedule; }
+    public void schedule(Schedule s) { schedule = s; }
+    public Optional<Order> order() { return Optional.ofNullable(order); }
+    /** Doing something that is worth keeping the area loaded for. */
+    public boolean busy() { return !idleDriven && (goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty); }
 
-    /** Explicit command: replaces whatever the companion was doing, including idle chores. */
-    public void setGoal(Goal g) { start(g, false); }
+    /** Explicit command: replaces whatever the companion was doing, including idle chores and anything queued. */
+    public void setGoal(Goal g) { queue.clear(); if (g instanceof Goal.Unload) { start(g, false); return; } resume = new Goal.Follow(); start(g, false); }
+
+    /** Do this after what's already been asked. Starts at once if there is nothing finite to wait for. */
+    public boolean enqueue(Goal g) {
+        if (idleDriven || !goal.finite() && queue.isEmpty()) { start(g, false); return true; }
+        if (queue.size() >= MAX_QUEUE) return false;
+        queue.add(g);
+        return true;
+    }
+
+    /** Give up the current job and move on to the next. */
+    public void skip() { next(); }
+
+    private void next() {
+        Goal g = queue.poll();
+        start(g != null ? g : new Goal.Follow(), false);
+    }
 
     private void start(Goal g, boolean idle) {
-        if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = goal;
+        if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0;
+        idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
     }
 
     public void tick() {
+        ticks++;
+        if (survive()) return;
         // Java 17 target (1.20.1): no pattern-matching switch.
         if (goal instanceof Goal.Follow) {
+            if (!queue.isEmpty()) { next(); return; }
             body.followOwner(4.0);
             if (settings.autonomy == Settings.Autonomy.COMMANDED_ONLY) return;
             Optional<Goal> tool = quickTick++ % 20 == 0 ? freeTool() : Optional.empty();
@@ -61,26 +107,85 @@ public final class Companion {
         }
         else if (goal instanceof Goal.Unload) {
             Status st = body.unload();
-            if (st == Status.SUCCESS) { kept.clear(); body.say("Unloaded."); start(resume, false); }
-            else if (st == Status.FAILED) { body.say("I couldn't unload (no container nearby, or it's full)."); start(resume, false); }
+            if (st == Status.RUNNING) return;
+            if (st == Status.SUCCESS) { kept.clear(); body.say("Unloaded."); }
+            else trouble("I couldn't unload", "no container nearby, or it's full");
+            if (queue.isEmpty() || !(resume instanceof Goal.Follow)) start(resume, false); else next();
         }
         else if (goal instanceof Goal.Stay) body.stay();
-        else if (goal instanceof Goal.Refuel) {
-            Status st = body.refuel();
-            if (st != Status.RUNNING) { body.say(st == Status.SUCCESS ? "Refuelled." : "Nothing here to refuel, or I've no fuel for it."); start(new Goal.Follow(), false); }
+        else if (goal instanceof Goal.Refuel) once(body.refuel(), "Refuelled.", "I couldn't refuel", "nothing here to refuel, or I've no fuel for it");
+        else if (goal instanceof Goal.Flatten) once(body.flatten(), "Flattened.", "I couldn't flatten all of it", "");
+        else if (goal instanceof Goal.Deliver d) once(body.deliver(d.item(), d.count(), d.to()), "Delivered.", "I couldn't deliver " + d.item(), "");
+        else if (goal instanceof Goal.GoTo g) {
+            Status st = body.goTo(g.place());
+            if (st == Status.SUCCESS) start(new Goal.Stay(), false);
+            else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); next(); }
         }
-        else if (goal instanceof Goal.Flatten) {
-            Status st = body.flatten();
-            if (st != Status.RUNNING) { body.say(st == Status.SUCCESS ? "Flattened." : "I couldn't flatten all of it."); start(new Goal.Follow(), false); }
-        }
+        else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
         else if (goal instanceof Goal.Farm) {
             // Nothing ripe for a while -> go back to following instead of idling at the field.
-            if (body.farm() == Status.FAILED && ++farmIdle > 200) { farmIdle = 0; body.say("Nothing left to harvest."); start(new Goal.Follow(), false); }
+            Status st = body.farm();
+            if (st != Status.FAILED) idleJobTicks = 0;
+            else if (++idleJobTicks > NOTHING_TICKS) finish("Nothing left to harvest.");
         }
+        else if (goal instanceof Goal.Job j) {
+            Status st = body.job(j);
+            if (st != Status.FAILED) idleJobTicks = 0;
+            else if (++idleJobTicks > NOTHING_TICKS) {
+                String why = body.problem();
+                finish(why.isEmpty() ? "Nothing more to do for " + j.job() + "." : "Stopping " + j.job() + ": " + why + ".");
+            }
+        }
+        else if (goal instanceof Goal.Duty) duty();
         else if (goal instanceof Goal.Obtain o) {
             // An idle chore yields as soon as the owner starts moving again.
             if (idleDriven && !quickCraft && body.ownerIdleTicks() < IDLE_AFTER_TICKS / 2) { start(new Goal.Follow(), false); return; }
             tickObtain(o);
+        }
+    }
+
+    /** @return true if instinct used this tick */
+    private boolean survive() {
+        boolean working = !(goal instanceof Goal.Follow || goal instanceof Goal.Stay) || idleDriven;
+        Instinct.Reflex r = Instinct.decide(body.vitals(), working);
+        if (r != reflex) { reflex = r; if (r != Instinct.Reflex.NONE) body.debug("instinct " + r); }
+        // Feeding the owner only fits around following them.
+        if (r == Instinct.Reflex.NONE || r == Instinct.Reflex.FEED_OWNER && !(goal instanceof Goal.Follow)) return false;
+        return body.react(r) == Status.RUNNING;
+    }
+
+    private void once(Status st, String done, String failed, String why) {
+        if (st == Status.RUNNING) return;
+        if (st == Status.SUCCESS) finish(done);
+        else { trouble(failed, why); next(); }
+    }
+
+    /** Say what went wrong and why, preferring what the body actually saw. */
+    private void trouble(String what, String fallback) {
+        String why = body.problem();
+        if (why.isEmpty()) why = fallback;
+        lastProblem = why.isEmpty() ? what : what + ": " + why;
+        body.say(lastProblem + ".");
+    }
+
+    private void duty() {
+        Schedule.Shift shift = schedule.at(body.dayTime());
+        if (shift != Schedule.Shift.WORK) { order = null; body.offShift(shift == Schedule.Shift.SLEEP); return; }
+        orderResting.values().removeIf(until -> until <= ticks);
+        if (order == null || ++orderTicks > ORDER_SHIFT_TICKS) {
+            if (ticks % 10 != 0 && order == null) return;
+            order = body.nextOrder(orderWorked, orderResting.keySet()).orElse(null);
+            orderTicks = 0; orderNothing = 0;
+            if (order == null) { body.offShift(false); return; }
+            body.debug("work order " + order.describe());
+        }
+        Status st = body.work(order);
+        orderWorked.put(order.id(), (long) ticks);
+        if (st != Status.FAILED) orderNothing = 0;
+        else if (++orderNothing > ORDER_NOTHING_TICKS) {
+            if (!body.problem().isEmpty()) lastProblem = "Order #" + order.id() + ": " + body.problem();
+            orderResting.put(order.id(), (long) ticks + ORDER_REST_TICKS);
+            order = null;
         }
     }
 
@@ -107,9 +212,14 @@ public final class Companion {
         return Optional.empty();
     }
 
-    /** First idle want whose stock isn't met; targets the most-preferred item of the group. */
+    /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
     private Optional<Goal> pickIdleChore() {
         var inv = body.inventory();
+        for (var rule : body.stockRules().entrySet()) {
+            if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue()) continue;
+            if (planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()), body.nearbyStations(), body.stored()).feasible())
+                return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
+        }
         for (var w : prefs.idleWants) {
             int have = 0;
             for (String item : w.anyOf()) have += inv.getOrDefault(item, 0);
@@ -129,7 +239,7 @@ public final class Companion {
 
     private void finish(String msg) {
         if (!idleDriven) body.say(msg);
-        start(new Goal.Follow(), false);
+        next();
     }
 
     private int retargetTick;
@@ -166,8 +276,12 @@ public final class Companion {
             finish("Got " + o.count() + " " + o.item() + "."); return;
         }
         if (!planned) {
-            Plan p = planner.plan(o.item(), o.count(), idleDriven ? spendable(o.item()) : body.inventory(), body.nearbyStations());
-            if (!p.feasible()) { finish("I don't know how to get " + o.item() + " here."); return; }
+            Plan p = planner.plan(o.item(), o.count(), idleDriven ? spendable(o.item()) : body.inventory(), body.nearbyStations(), body.stored());
+            if (!p.feasible()) {
+                String why = planner.explain(o.item(), body.inventory(), body.nearbyStations());
+                lastProblem = "I don't know how to get " + o.item() + " here" + (why.isEmpty() ? "" : ": " + why);
+                finish(lastProblem + "."); return;
+            }
             steps = new ArrayDeque<>(p.steps());
             planned = true;
             body.debug("plan for " + o.count() + "x " + o.item() + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
@@ -180,7 +294,41 @@ public final class Companion {
                 : body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
         if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
         if (st == Status.SUCCESS) { steps.poll(); failures = 0; }
-        else if (st == Status.FAILED && ++failures >= 3) finish("I'm stuck on " + o.item() + ".");
+        else if (st == Status.FAILED && ++failures >= 3) {
+            String why = body.problem();
+            if (why.isEmpty()) why = describe(s) + " keeps failing";
+            lastProblem = "I'm stuck on " + o.item() + ": " + why;
+            finish(lastProblem + ".");
+        }
         else if (st == Status.FAILED) planned = false;
+    }
+
+    private static String describe(Step s) {
+        return s instanceof Step.Gather g ? "getting " + g.item() + " from " + g.source().id() : "making " + ((Step.Craft) s).recipe().output();
+    }
+
+    // ---- persistence --------------------------------------------------------
+
+    public JsonObject save() {
+        JsonObject o = new JsonObject(), k = new JsonObject();
+        // An idle chore isn't worth resuming.
+        o.add("goal", GoalCodec.toJson(idleDriven ? new Goal.Follow() : goal));
+        o.add("resume", GoalCodec.toJson(resume));
+        JsonArray q = new JsonArray();
+        queue.forEach(g -> q.add(GoalCodec.toJson(g)));
+        o.add("queue", q);
+        kept.forEach(k::addProperty);
+        o.add("kept", k);
+        o.addProperty("schedule", schedule.name());
+        return o;
+    }
+
+    public void load(JsonObject o) {
+        queue.clear(); kept.clear();
+        if (o.has("queue")) o.getAsJsonArray("queue").forEach(e -> GoalCodec.fromJson(e.getAsJsonObject()).ifPresent(queue::add));
+        if (o.has("kept")) o.getAsJsonObject("kept").entrySet().forEach(e -> kept.put(e.getKey(), e.getValue().getAsInt()));
+        if (o.has("schedule")) for (Schedule s : Schedule.values()) if (s.name().equals(o.get("schedule").getAsString())) schedule = s;
+        if (o.has("goal")) GoalCodec.fromJson(o.getAsJsonObject("goal")).ifPresent(g -> start(g, false));
+        if (o.has("resume")) GoalCodec.fromJson(o.getAsJsonObject("resume")).ifPresent(g -> resume = g);
     }
 }

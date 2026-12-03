@@ -1,0 +1,185 @@
+package dev.playertwo.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.playertwo.core.adapter.AdapterRegistry;
+import dev.playertwo.core.adapter.RecipeSupport;
+import dev.playertwo.core.brain.*;
+import dev.playertwo.core.knowledge.*;
+import dev.playertwo.core.plan.*;
+import dev.playertwo.core.progress.Progress;
+import dev.playertwo.core.storage.Storage;
+import dev.playertwo.core.survival.*;
+import dev.playertwo.core.work.*;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+
+class RoadmapTest {
+    /** A body whose every step succeeds or fails as told. */
+    static class Fake implements Body {
+        final Map<String, Integer> inv = new HashMap<>();
+        final List<String> said = new ArrayList<>();
+        Status refuel = Status.SUCCESS, job = Status.FAILED;
+        Vitals vitals = Vitals.CALM;
+        Instinct.Reflex reacted;
+        String problem = "";
+        public Map<String, Integer> inventory() { return inv; }
+        public Status gather(String item, int count, Source source) { inv.merge(item, count, Integer::sum); return Status.SUCCESS; }
+        public Status craft(Recipe r, int runs, RecipeSupport s) { return Status.FAILED; }
+        public Status followOwner(double d) { return Status.RUNNING; }
+        public Status stay() { return Status.RUNNING; }
+        public Status refuel() { return refuel; }
+        public Status flatten() { return Status.SUCCESS; }
+        public Status job(Goal.Job j) { return job; }
+        public Vitals vitals() { return vitals; }
+        public Status react(Instinct.Reflex r) { reacted = r; return Status.RUNNING; }
+        public String problem() { return problem; }
+        public void say(String m) { said.add(m); }
+    }
+
+    static Companion companion(Fake f) {
+        var c = new Companion(f, new Planner(new Knowledge(), new AdapterRegistry()));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        return c;
+    }
+
+    @Test
+    void queuedOrdersRunInTurnAndReplacingClearsThem() {
+        Fake f = new Fake();
+        Companion c = companion(f);
+        c.enqueue(new Goal.Refuel());
+        c.enqueue(new Goal.Flatten());
+        assertInstanceOf(Goal.Refuel.class, c.goal());
+        assertEquals(1, c.queued().size());
+        c.tick();
+        assertInstanceOf(Goal.Flatten.class, c.goal());
+        c.tick();
+        assertInstanceOf(Goal.Follow.class, c.goal());
+        c.enqueue(new Goal.Refuel()); c.enqueue(new Goal.Flatten());
+        c.setGoal(new Goal.Stay());
+        assertTrue(c.queued().isEmpty());
+    }
+
+    @Test
+    void failureSaysWhyAndMovesOn() {
+        Fake f = new Fake();
+        f.refuel = Status.FAILED; f.problem = "I've no coal";
+        Companion c = companion(f);
+        c.enqueue(new Goal.Refuel());
+        c.enqueue(new Goal.Flatten());
+        c.tick();
+        assertEquals("I couldn't refuel: I've no coal.", f.said.get(0));
+        assertInstanceOf(Goal.Flatten.class, c.goal());
+    }
+
+    @Test
+    void fightingPausesTheJobWhichThenResumes() {
+        Fake f = new Fake();
+        Companion c = companion(f);
+        c.setGoal(new Goal.Flatten());
+        f.vitals = new Vitals(1, false, 3, 1, false, true, 20, false, false, false);
+        c.tick();
+        assertEquals(Instinct.Reflex.FIGHT, f.reacted);
+        assertInstanceOf(Goal.Flatten.class, c.goal());
+        f.vitals = Vitals.CALM;
+        c.tick();
+        assertEquals(List.of("Flattened."), f.said);
+    }
+
+    @Test
+    void goalsSurviveASaveAndLoad() {
+        Companion c = companion(new Fake());
+        c.setGoal(new Goal.Obtain("minecraft:torch", 8));
+        c.enqueue(new Goal.Deliver("minecraft:torch", 8, "owner"));
+        c.enqueue(new Goal.Job("trees", 6));
+        Companion d = companion(new Fake());
+        d.load(c.save());
+        assertEquals(c.goal(), d.goal());
+        assertEquals(c.queued(), d.queued());
+    }
+
+    @Test
+    void instincts() {
+        assertEquals(Instinct.Reflex.ESCAPE_FIRE, Instinct.decide(new Vitals(1, true, 2, 1, true, true, 20, false, false, false), true));
+        assertEquals(Instinct.Reflex.FLEE, Instinct.decide(new Vitals(0.2, false, 3, 1, true, true, 20, false, false, false), true));
+        assertEquals(Instinct.Reflex.EAT, Instinct.decide(new Vitals(0.5, false, -1, 0, true, true, 20, false, false, false), true));
+        assertEquals(Instinct.Reflex.FEED_OWNER, Instinct.decide(new Vitals(1, false, -1, 0, true, false, 8, false, false, false), true));
+        assertEquals(Instinct.Reflex.TORCH, Instinct.decide(new Vitals(1, false, -1, 0, false, false, 20, false, true, true), true));
+        assertEquals(Instinct.Reflex.NONE, Instinct.decide(new Vitals(1, false, -1, 0, false, false, 20, false, true, true), false));
+    }
+
+    @Test
+    void progressRaisesStatsAndDyingCostsSome() {
+        Progress p = new Progress();
+        assertEquals(20, p.maxHealth());
+        assertEquals(27, p.slots());
+        p.train(Progress.Stat.HEALTH, 40 * 16);
+        for (int i = 0; i < 200; i++) p.practise("mining", 1);
+        assertEquals(28, p.maxHealth());
+        assertTrue(p.knows("mining"));
+        p.die();
+        assertTrue(p.maxHealth() < 28);
+        Progress q = new Progress();
+        q.load(p.toJson());
+        assertEquals(p.maxHealth(), q.maxHealth());
+        assertEquals(p.skill("mining"), q.skill("mining"));
+    }
+
+    @Test
+    void ordersByPriorityTakingTurnsAndRoundTrip() {
+        Orders o = new Orders();
+        Spot at = new Spot("minecraft:overworld", 0, 64, 0);
+        Order a = o.add("farm", at, 8), b = o.add("trees", at, 8), c = o.add("fish", at, 4);
+        o.put(c.withPriority(9).withCompanion(3));
+        o.place("Home", at);
+        assertEquals(List.of(a.id(), b.id()), o.candidates(2, x -> true, Map.of()).stream().map(Order::id).toList());
+        assertEquals(List.of(b.id(), a.id()), o.candidates(2, x -> true, Map.of(a.id(), 100L)).stream().map(Order::id).toList());
+        assertEquals(c.id(), o.candidates(3, x -> true, Map.of()).get(0).id());
+        assertEquals(5, o.get(c.id()).orElseThrow().priority());
+        Orders r = Orders.fromJson(o.toJson());
+        assertEquals(o.get(c.id()), r.get(c.id()));
+        assertEquals(at, r.place("home").orElseThrow());
+        assertTrue(r.add("farm", at, 1).id() > c.id());
+    }
+
+    @Test
+    void filtersAndSchedules() {
+        Order o = Order.of(1, "break", new Spot("d", 0, 0, 0), 4).withFilter(List.of("minecraft:stone", "create:*"), false);
+        assertTrue(o.allows("create:cogwheel"));
+        assertFalse(o.allows("minecraft:dirt"));
+        assertTrue(o.withFilter(o.filter(), true).allows("minecraft:dirt"));
+        assertEquals(Schedule.Shift.WORK, Schedule.DAY.at(1000));
+        assertEquals(Schedule.Shift.SLEEP, Schedule.DAY.at(18000));
+        assertEquals(Schedule.Shift.WORK, Schedule.NIGHT.at(18000));
+        assertEquals(Optional.of("trees"), Jobs.named("chop trees"));
+    }
+
+    @Test
+    void storagePrefersMarkedThenMatchingThenAny() {
+        Storage s = new Storage();
+        Spot here = new Spot("d", 0, 0, 0), any = new Spot("d", 1, 0, 0), matching = new Spot("d", 5, 0, 0),
+                marked = new Spot("d", 9, 0, 0), excluded = new Spot("d", 2, 0, 0);
+        s.saw(any, Map.of(), true);
+        s.saw(matching, Map.of("minecraft:dirt", 3), true);
+        s.saw(excluded, Map.of("minecraft:dirt", 3), true);
+        s.mark(marked, Storage.Mark.DEPOSIT);
+        s.mark(excluded, Storage.Mark.EXCLUDED);
+        assertEquals(List.of(marked, matching, any), s.depositTargets("minecraft:dirt", here, 32));
+        assertEquals(List.of(matching), s.holding("minecraft:dirt", here, 32));
+        s.keep("minecraft:torch", 64);
+        Storage r = Storage.fromJson(s.toJson());
+        assertEquals(s.all().size(), r.all().size());
+        assertEquals(64, r.stockRules().get("minecraft:torch"));
+    }
+
+    @Test
+    void storageIsUsedBeforeGatheringAndTopsUpTheRest() {
+        Knowledge k = new Knowledge();
+        k.addSource("minecraft:dirt", new Source(Source.Kind.BLOCK, "minecraft:dirt", 1, 1));
+        Plan p = new Planner(k, new AdapterRegistry()).plan("minecraft:dirt", 10, Map.of(), Set.of(), Map.of("minecraft:dirt", 4));
+        assertEquals(2, p.steps().size());
+        assertEquals(Source.Kind.CHEST, ((Step.Gather) p.steps().get(0)).source().kind());
+        assertEquals(6, ((Step.Gather) p.steps().get(1)).count());
+        assertEquals("I know no way to get minecraft:egg", new Planner(k, new AdapterRegistry()).explain("minecraft:egg", Map.of(), Set.of()));
+    }
+}

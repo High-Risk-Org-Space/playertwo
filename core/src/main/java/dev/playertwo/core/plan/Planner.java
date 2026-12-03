@@ -14,6 +14,9 @@ import java.util.*;
 public final class Planner {
     private static final int MAX_DEPTH = 16;
     private static final int MAX_ALTERNATIVES = 4;
+    /** The source id of a step that takes something out of storage. */
+    public static final String STORAGE = "playertwo:storage";
+    private static final double FETCH_COST = 0.1;
 
     private final Knowledge knowledge;
     private final AdapterRegistry adapters;
@@ -35,18 +38,23 @@ public final class Planner {
         final List<Step> steps;
         final Set<String> stations;
         double cost;
-        State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost) {
-            this.have = have; this.steps = steps; this.stations = stations; this.cost = cost;
+        /** Remembered storage contents not yet planned for. */
+        final Map<String, Integer> stored;
+        State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored) {
+            this.have = have; this.steps = steps; this.stations = stations; this.cost = cost; this.stored = stored;
         }
-        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost); }
+        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored)); }
     }
 
     public Plan plan(String item, int count, Map<String, Integer> inventory) { return plan(item, count, inventory, Set.of()); }
 
     /** {@code standing}: station blocks already placed in the world, usable without carrying one. */
-    public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing) {
+    public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing) { return plan(item, count, inventory, standing, Map.of()); }
+
+    /** {@code stored}: what remembered containers hold; fetching it is much cheaper than getting it anew. */
+    public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored) {
         Set<String> standingStations = adapters.standingStations();
-        State s = new State(new HashMap<>(inventory), new ArrayList<>(), new HashSet<>(), 0);
+        State s = new State(new HashMap<>(inventory), new ArrayList<>(), new HashSet<>(), 0, new HashMap<>(stored));
         // Stations the companion already carries count as available.
         for (var e : inventory.entrySet()) if (e.getValue() > 0 && !standingStations.contains(e.getKey())) s.stations.add(e.getKey());
         s.stations.addAll(standing);
@@ -64,6 +72,20 @@ public final class Planner {
 
         State best = null;
         stack.push(item);
+
+        int fetch = Math.min(need, in.stored.getOrDefault(item, 0));
+        if (fetch > 0 && prefs.allowed(item)) {
+            State s = in.copy();
+            s.stored.merge(item, -fetch, Integer::sum);
+            s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, FETCH_COST)));
+            s.cost += fetch * FETCH_COST;
+            s.have.merge(item, fetch, Integer::sum);
+            // Whatever storage can't cover still has to be got some other way.
+            stack.pop();
+            State rest = obtain(item, count, s, stack, depth);
+            stack.push(item);
+            if (rest != null) best = rest;
+        }
 
         if (prefs.mayGather(item)) {
             for (Source src : knowledge.sourcesFor(item)) {
@@ -116,6 +138,31 @@ public final class Planner {
 
         stack.pop();
         return best;
+    }
+
+    /** In a few words, what stands in the way of an infeasible plan, or empty if unclear. */
+    public String explain(String item, Map<String, Integer> inventory, Set<String> standing) {
+        return blocked(item, inventory, standing, new HashSet<>(), 0);
+    }
+
+    private String blocked(String item, Map<String, Integer> inv, Set<String> standing, Set<String> seen, int depth) {
+        if (!prefs.allowed(item)) return item + " is blacklisted";
+        List<Recipe> recipes = knowledge.recipesFor(item);
+        if (recipes.isEmpty() && knowledge.sourcesFor(item).isEmpty()) return "I know no way to get " + item;
+        if (recipes.isEmpty() && !prefs.mayGather(item)) return item + " isn't on the whitelist";
+        if (!seen.add(item) || depth > 4) return "";
+        for (Recipe r : recipes) {
+            RecipeSupport sup = adapters.supportFor(r.type());
+            if (!sup.supported()) return "I can't use " + r.type() + " recipes";
+            if (sup.standingOnly() && !standing.contains(sup.station())) return "it needs a working " + sup.station() + " nearby";
+            for (Ingredient ing : r.inputs()) {
+                String first = ing.alternatives().isEmpty() ? null : ing.alternatives().get(0);
+                if (first == null || ing.alternatives().stream().anyMatch(a -> inv.getOrDefault(a, 0) >= ing.count() || plan(a, ing.count(), inv, standing).feasible())) continue;
+                String why = blocked(first, inv, standing, seen, depth + 1);
+                if (!why.isEmpty()) return why;
+            }
+        }
+        return knowledge.sourcesFor(item).isEmpty() ? "" : "I can't find the tool for " + item;
     }
 
     /** Make sure a tool meeting {@code requirement} (e.g. pickaxe:stone) is in inventory, crafting the cheapest one if not. */
