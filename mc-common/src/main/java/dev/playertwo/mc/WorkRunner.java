@@ -513,7 +513,7 @@ final class WorkRunner {
         sources.removeAll(sinks);
         if (sinks.isEmpty()) return nothing("there's no container at the destination");
         // Deliver what is carried first.
-        for (BlockPos sink : sinks) {
+        for (BlockPos sink : List.copyOf(sinks)) {
             for (int i = 0; i < me.inventory.getContainerSize(); i++) {
                 ItemStack s = me.inventory.getItem(i);
                 if (s.isEmpty() || s.isDamageableItem() || !o.allows(EntityBody.idOf(s))) continue;
@@ -619,9 +619,12 @@ final class WorkRunner {
         if (o.link() != null) return move(o, o.link(), o.at(), o.count());
         List<BlockPos> sinks = containersAt(o.at(), o.radius());
         if (sinks.isEmpty()) return nothing("there's no container there");
+        // A way into a network comes first: it can make what is short, which the other boxes around it can't.
+        sinks = new ArrayList<>(sinks);
+        sinks.sort(Comparator.comparing((BlockPos p) -> !Platform.isNetwork(level(), p)));
         for (String id : o.filter()) {
             if (!BuiltInRegistries.ITEM.containsKey(Compat.id(id))) continue;
-            for (BlockPos sink : sinks) {
+            for (BlockPos sink : List.copyOf(sinks)) {
                 int missing = o.count() - held(sink, id);
                 if (missing <= 0) continue;
                 if (body.count(id) > 0) {

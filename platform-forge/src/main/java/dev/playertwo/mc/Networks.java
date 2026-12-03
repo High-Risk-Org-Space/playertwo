@@ -95,10 +95,10 @@ final class Networks {
 
         static boolean craft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) {
             IGridNode n = node(level, pos);
-            if (n == null) return false;
+            if (n == null) return no("no active grid at " + pos.toShortString());
             var service = n.getGrid().getCraftingService();
             AEItemKey key = AEItemKey.of(item);
-            if (!service.isCraftable(key)) return false;
+            if (!service.isCraftable(key)) return no("no pattern for " + item);
             if (service.isRequesting(key)) return true;
             IActionSource source = IActionSource.ofPlayer(as);
             String id = level.dimension().location() + " " + pos.asLong() + " " + BuiltInRegistries.ITEM.getKey(item);
@@ -111,9 +111,15 @@ final class Networks {
             PENDING.remove(id);
             try {
                 ICraftingPlan ready = plan.get();
-                if (!ready.missingItems().isEmpty()) return false;
-                return service.submitJob(ready, null, null, false, source).successful();
-            } catch (Exception e) { return false; }
+                if (!ready.missingItems().isEmpty()) return no("ingredients are missing for " + item);
+                var submitted = service.submitJob(ready, null, null, false, source);
+                return submitted.successful() || no("the job was not accepted: " + submitted.errorCode());
+            } catch (Exception e) { return no(e.toString()); }
+        }
+
+        private static boolean no(String why) {
+            if (DebugLog.on()) KnowledgeLoader.LOG.info("AE2 autocraft: {}", why);
+            return false;
         }
     }
 
