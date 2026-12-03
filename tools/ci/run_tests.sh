@@ -57,7 +57,7 @@ run_one() {
   mkdir -p "$ROOT/ci-out/$name"
   cp -r "$dir"/ci-out/. "$dir"/core/build/reports/tests "$ROOT/ci-out/$name/" 2>/dev/null
   tps=$(python3 -I "$ROOT/tools/ci/tps.py" $(find "$ROOT/ci-out/$name" -name 'server-*.log' -o -name 'scenarios-*.log'))
-  if [ $rc = 0 ]; then result=pass; echo "$key" >> "$ROOT/ci-out/passed.txt"; else result="FAIL ($rc)"; fi
+  if [ $rc = 0 ]; then result=pass; case "${HEAD_MESSAGE:-}" in *"[scenario:"*) ;; *) echo "$key" >> "$ROOT/ci-out/passed.txt";; esac; else result="FAIL ($rc)"; fi
   echo "| $name | $result in ${secs}s | $tps |" >> "$ROOT/ci-out/summary.txt"
   echo "done $name: $result in ${secs}s, TPS average | worst: $tps"
   rm -rf "$dir"

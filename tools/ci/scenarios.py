@@ -359,6 +359,31 @@ def refined_network(ox):
             f"companion tell order haul 1 at net{ox}", f"companion tell order link dst{ox}", "companion tell order only apple"]
     return cmds, (ox + 4, -60, 5), gear, None, probe(f"execute if data block {dst} Items[{{id:\"minecraft:apple\"}}]", f"REFINED {ox}")
 
+def keep_planks(ox, tag, cmds, made):
+    """A keep order on a network with no planks and none anywhere else: only its own autocrafting can supply them."""
+    gear = ["tp @e[type=playertwo:companion,distance=..24] " + f"{ox+5} -60 5",
+            "companion tell order keep 2", "companion tell order only oak planks", "companion tell order count 4", "companion tell order priority 10"]
+    return cmds, (ox + 5, -60, 5), gear, None, probe(made, f"{tag} {ox}")
+
+def ae2_autocraft(ox):
+    drive = f"{ox+7} -60 4"
+    cell = 'id:"ae2:item_storage_cell_1k",Count:1b,tag:{keys:[{"#c":"ae2:i",id:"minecraft:oak_log"}],amts:[L;4L],ic:4L}'
+    logs, planks = '{"#c":"ae2:i",id:"minecraft:oak_log","#":1L}', '{"#c":"ae2:i",id:"minecraft:oak_planks","#":4L}'
+    pattern = f'{{Slot:0,id:"ae2:crafting_pattern",Count:1b,tag:{{in:[{logs},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}],out:{planks},recipe:"minecraft:oak_planks",substitute:0b,substituteFluids:0b}}}}'
+    cmds = [f"setblock {ox+7} -60 6 ae2:creative_energy_cell", f"setblock {drive} ae2:drive{{inv:{{item0:{{{cell}}}}}}}",
+            f"setblock {ox+7} -60 5 ae2:interface", f"setblock {ox+7} -59 5 ae2:pattern_provider{{patterns:[{pattern}]}}",
+            f"setblock {ox+7} -58 5 ae2:molecular_assembler", f"setblock {ox+7} -59 6 ae2:1k_crafting_storage"]
+    return keep_planks(ox, "AE2CRAFT", cmds, f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:oak_planks"}}]')
+
+def refined_autocraft(ox):
+    chest = f"{ox+7} -60 12"
+    pattern = 'Slot:0b,id:"refinedstorage:pattern",Count:1b,tag:{Version:1,Processing:0b,Exact:1b,Input_0:{id:"minecraft:oak_log",Count:1b}}'
+    cmds = [f"setblock {ox+7} -60 5 refinedstorage:interface"] + [f"setblock {ox+7} -60 {z} refinedstorage:cable" for z in range(7, 11)]
+    cmds += [f"setblock {chest} minecraft:chest", f"setblock {ox+7} -60 11 refinedstorage:external_storage[direction=south]", filled(chest, "minecraft:oak_log 4"),
+             f"setblock {ox+8} -60 6 refinedstorage:crafter", f"setblock {ox+8} -59 6 minecraft:hopper[facing=down]{{Items:[{{{pattern}}}]}}",
+             f"setblock {ox+7} -60 6 refinedstorage:creative_controller"]
+    return keep_planks(ox, "RSCRAFT", cmds, f'execute if data block {chest} Items[{{id:"minecraft:oak_planks"}}]')
+
 MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a stirling dynamo", 90, refuels("thermal:dynamo_stirling")),
     ("refuel an Ender IO stirling generator", 90, refuels("enderio:stirling_generator")),
@@ -374,6 +399,8 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("infuse seeds on a pedestal altar", 180, seed_infusing),
     ("put into and take out of an AE2 network", 180, network),
     ("put into and take out of a Refined Storage network", 180, refined_network),
+    ("have AE2 autocraft what a network is short of", 180, ae2_autocraft),
+    ("have Refined Storage autocraft what a network is short of", 180, refined_autocraft),
     ("imbue a source gem", 240, make([(-60, "ars_nouveau:imbuement_chamber")], ["minecraft:amethyst_shard 1"], "ars_nouveau:source_gem")),
     ("reprocess seeds", 120, make([(-60, "mysticalagriculture:seed_reprocessor")], ["mysticalagriculture:inferium_seeds 1", "minecraft:coal 4"], "mysticalagriculture:inferium_essence")),
 ]
@@ -430,6 +457,9 @@ MOD_SCENARIOS["backpacks"] = [(f"pick up into {name}", 60, backpack(item)) for n
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
+# "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
+picked = re.search(r"\[scenario:([^\]]*)\]", os.environ.get("HEAD_MESSAGE", ""))
+if picked: SCENARIOS = [s for s in SCENARIOS if re.search(picked[1], s[0])]
 
 def wait_generated(xs, zs):
     """Block until the forceloaded chunks exist, so world generation never counts against a time limit."""
