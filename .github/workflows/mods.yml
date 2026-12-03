@@ -12,6 +12,7 @@ env:
   GH_TOKEN: ${{ github.token }}
 jobs:
   discover:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test]')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:

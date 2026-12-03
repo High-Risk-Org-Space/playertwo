@@ -1,18 +1,59 @@
 name: build
-# Public repo, standard runners, no secrets. Every push builds all loaders and, when they all build, publishes the jars as a
-# pre-release numbered 0.1+<run>. Testing lives in test.yml and never holds a release back. Nothing is deployed anywhere.
+# Public repo, standard runners, no secrets. One VM per loader: build, publish that jar into the pre-release 0.1+<run>, and
+# then, only if flagged, test on the same VM. Flag: "[test]" in the pushed head commit's message, or a manual run.
+# Tests are diagnostics: the jar is already out when they start. Nothing is deployed anywhere.
 on:
   push:
     branches: [main, dev, "feat/**", "fix/**", "ci/**", "perf/**", "chore/**"]
   workflow_dispatch:
+    inputs:
+      tests:
+        description: "Run the tests after building"
+        type: boolean
+        default: true
+      minutes:
+        description: "Minutes the companion works on its own in each play-through"
+        default: "15"
 permissions:
   contents: read
 env:
   VERSION: 0.1+${{ github.run_number }}
+  TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || github.event_name == 'push' && contains(github.event.head_commit.message, '[test]') }}
 jobs:
-  jar:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Prune old pre-releases and open this one
+        run: |
+          # Keep the five newest builds of dev and main and the newest of every other branch, counting only releases with jars.
+          # The title is "<version> <branch> <sha>"; the branch is read back from it.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '
+            [.[] | select(.tag_name | test("^(0\\.1\\+|dev-)"))
+                 | {tag: .tag_name, full: ((.assets | length) > 0),
+                    n: (if (.tag_name | startswith("0.1+")) then (.tag_name | split("+")[1] | tonumber) else 0 end),
+                    branch: (if (.tag_name | startswith("dev-")) then "dev" else (.name | split(" ")[1]) end)}]
+            | group_by(.branch)[]
+            | (if .[0].branch == "dev" or .[0].branch == "main" then 5 else 1 end) as $keep
+            | (sort_by(.n) | reverse) as $all
+            | ([$all[] | select(.full)][:$keep]) as $kept
+            | select(($kept | length) == $keep) | ($kept | last | .n) as $floor
+            | $all[] | select(.n < $floor) | .tag' \
+            | while read -r old; do gh release delete "$old" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true; done
+          gh release view "$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+          gh release create "$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "$VERSION $GITHUB_REF_NAME ${GITHUB_SHA::7}" \
+            --notes "Development build of ${GITHUB_SHA::7} on $GITHUB_REF_NAME. Each jar appears as soon as it builds; any tests run afterwards."
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: write # only handed to the publish step
+      actions: read # to find the pass markers of earlier runs
     strategy:
       fail-fast: false
       matrix:
@@ -21,6 +62,7 @@ jobs:
           - { module: forge-1.20.1, flags: "-PwithForge" }
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -30,36 +72,63 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-${{ matrix.module }}-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-${{ matrix.module }}-
-      - run: sh ./gradlew --no-daemon --console=plain ${{ matrix.flags }} "-Pmod_version=$VERSION" :${{ matrix.module }}:build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: jar-${{ matrix.module }}
-          retention-days: 7
-          if-no-files-found: error
-          path: ${{ matrix.module }}/build/libs/*.jar
-  release:
-    needs: jar
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { path: dist, pattern: jar-* }
-      - name: Publish pre-release and prune old ones
+      - id: build
+        run: sh ./gradlew --no-daemon --console=plain ${{ matrix.flags }} "-Pmod_version=$VERSION" :${{ matrix.module }}:build
+      - name: Publish this jar
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir out; find dist -name '*.jar' ! -name '*-sources.jar' ! -name '*-dev*.jar' -exec cp {} out/ \;
-          (cd out && sha256sum *.jar > SHA256SUMS)
-          # The title is "<version> <branch> <sha>"; pruning reads the branch back from it.
-          gh release create "$VERSION" out/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "$VERSION $GITHUB_REF_NAME ${GITHUB_SHA::7}" \
-            --notes "Development build of ${GITHUB_SHA::7} on $GITHUB_REF_NAME. Test results are in the separate \`test\` run and may still be pending."
-          # keep the five newest builds of dev and main, and the newest one of every other branch
-          gh release list -R "$GITHUB_REPOSITORY" --limit 100 --json tagName,name,createdAt -q '
-            [.[] | select(.tagName | test("^(0\\.1\\+|dev-)"))
-                 | . + {branch: (if (.tagName | startswith("dev-")) then "dev" else (.name | split(" ")[1]) end)}]
-            | group_by(.branch)[]
-            | (if .[0].branch == "dev" or .[0].branch == "main" then 5 else 1 end) as $keep
-            | sort_by(.createdAt) | reverse | .[$keep:] | .[].tagName' \
-            | while read -r old; do gh release delete "$old" --yes --cleanup-tag -R "$GITHUB_REPOSITORY"; done
+          mkdir out; find ${{ matrix.module }}/build/libs -name '*.jar' ! -name '*-sources.jar' ! -name '*-dev*.jar' -exec cp {} out/ \;
+          gh release upload "$VERSION" out/*.jar -R "$GITHUB_REPOSITORY" --clobber
+          # SHA256SUMS lists whatever jars the release holds; other loaders write it too, so check ours stuck
+          sums() { gh api "repos/$GITHUB_REPOSITORY/releases/tags/${VERSION/+/%2B}" \
+            -q '.assets[] | select(.name | endswith(".jar")) | (.digest | ltrimstr("sha256:")) + "  " + .name' | sort -k2; }
+          for try in 1 2 3 4 5; do
+            sums > SHA256SUMS
+            gh release upload "$VERSION" SHA256SUMS -R "$GITHUB_REPOSITORY" --clobber || true
+            sleep $((5 + RANDOM % 10))
+            gh release download "$VERSION" -p SHA256SUMS -O published --clobber -R "$GITHUB_REPOSITORY" && cmp -s published <(sums) && break
+          done
+
+      # ---- tests, only when flagged ----
+      - id: tested
+        if: env.TESTS == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          m=${{ matrix.module }}
+          inputs="core/src core/build.gradle mc-common compat-${m#*-} platform-${m%%-*} $m gradle gradlew settings.gradle build.gradle gradle.properties tools/ci/tested.sh .github/workflows/build.yml"
+          for kind in unit scenarios live; do
+            case $kind in unit) script=; name=unit;; scenarios) script=tools/ci/scenarios.py; name=$m-$kind;; live) script=tools/ci/live_test.sh; name=$m-$kind;; esac
+            GITHUB_OUTPUT=$kind.out tools/ci/tested.sh "$name" $inputs $script
+            sed "s/^/${kind}_/" $kind.out >> "$GITHUB_OUTPUT"
+          done
+      - id: unit
+        if: env.TESTS == 'true' && matrix.module == 'fabric-1.21.1' && steps.tested.outputs.unit_skip != 'true'
+        run: sh ./gradlew --no-daemon --console=plain :core:test
+      - id: scenarios
+        if: "!cancelled() && env.TESTS == 'true' && steps.build.outcome == 'success' && steps.tested.outputs.scenarios_skip != 'true'"
+        run: tools/ci/scenarios.py ${{ matrix.module }} ${{ matrix.flags }}
+      - id: live
+        if: "!cancelled() && env.TESTS == 'true' && steps.build.outcome == 'success' && steps.tested.outputs.live_skip != 'true'"
+        run: tools/ci/live_test.sh ${{ matrix.module }} ${{ inputs.minutes || '15' }} ${{ matrix.flags }}
+      - if: always() && env.TESTS == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.module }}-tests
+          retention-days: 7
+          path: |
+            ci-out/
+            core/build/reports/tests/
+      # pass markers: an artifact named by the hash of the inputs that passed
+      - if: "!cancelled() && (steps.unit.outcome == 'success' || steps.scenarios.outcome == 'success' || steps.live.outcome == 'success')"
+        run: echo ok > passed.txt
+      - if: "!cancelled() && steps.unit.outcome == 'success'"
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ steps.tested.outputs.unit_key }}", retention-days: 30, path: passed.txt }
+      - if: "!cancelled() && steps.scenarios.outcome == 'success'"
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ steps.tested.outputs.scenarios_key }}", retention-days: 30, path: passed.txt }
+      - if: "!cancelled() && steps.live.outcome == 'success'"
+        uses: actions/upload-artifact@v4
+        with: { name: "${{ steps.tested.outputs.live_key }}", retention-days: 30, path: passed.txt }
