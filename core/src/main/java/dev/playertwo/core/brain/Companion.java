@@ -34,7 +34,7 @@ public final class Companion {
 
     public Companion(Body body, Planner planner) { this(body, planner, new Preferences()); }
 
-    public Companion(Body body, Planner planner, Preferences prefs) { this.body = body; this.planner = planner; this.prefs = prefs; }
+    public Companion(Body body, Planner planner, Preferences prefs) { this.body = body; this.planner = planner; this.prefs = prefs; body.keep(Collections.unmodifiableMap(kept)); }
 
     public void settings(Settings s) { this.settings = s; }
 

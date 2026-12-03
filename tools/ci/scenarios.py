@@ -146,7 +146,8 @@ try:
         for c in cmds: send(c)
         mark = len(lines)
         here = "execute positioned %d %d %d run " % pos  # companion commands act on the one nearest this arena
-        send(here + "companion spawn", 2)
+        send(here + "companion spawn", 0.2)
+        send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
         for c in gear: send(here + c)
         if order: send(here + "companion tell " + order)
         t0, ok, y, inv = time.time(), False, None, {}

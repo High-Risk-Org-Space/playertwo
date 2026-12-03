@@ -31,6 +31,8 @@ public interface Body {
     /** Ticks the owner has stood essentially still; drives idle work. */
     default int ownerIdleTicks() { return 0; }
     void say(String message);
+    /** Items being held for the owner: don't use them up as building material while there's anything else. A live view. */
+    default void keep(Map<String, Integer> kept) {}
     /** Trace line for the debug log (no-op unless the implementation records them). */
     default void debug(String line) {}
 }

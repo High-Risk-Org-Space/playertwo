@@ -1564,11 +1564,23 @@ final class EntityBody implements Body {
             "minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks", "minecraft:acacia_planks", "minecraft:dark_oak_planks");
 
     /** The block it builds with: whichever scaffolding material it carries the most of. */
+    private Map<String, Integer> kept = Map.of();
+
+    @Override
+    public void keep(Map<String, Integer> kept) { this.kept = kept; }
+
     private String scaffoldItem() {
         Map<String, Integer> inv = inventory();
-        String best = null;
-        for (String id : SCAFFOLD_BLOCKS) if (inv.getOrDefault(id, 0) > (best == null ? 0 : inv.get(best)) && PrefsStore.PREFS.allowed(id)) best = id;
-        return best;
+        String best = null, fallback = null; // fallback: only what's being held for the owner is left
+        int most = 0;
+        for (String id : SCAFFOLD_BLOCKS) {
+            int have = inv.getOrDefault(id, 0);
+            if (have <= 0 || !PrefsStore.PREFS.allowed(id)) continue;
+            fallback = id;
+            int spare = have - kept.getOrDefault(id, 0);
+            if (spare > most) { most = spare; best = id; }
+        }
+        return best != null ? best : fallback;
     }
 
     private boolean isContainer(BlockPos p) {
