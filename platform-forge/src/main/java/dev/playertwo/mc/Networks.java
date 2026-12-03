@@ -100,7 +100,8 @@ final class Networks {
             AEItemKey key = AEItemKey.of(item);
             if (!service.isCraftable(key)) return no("no pattern for " + item);
             if (service.isRequesting(key)) return true;
-            IActionSource source = IActionSource.ofPlayer(as);
+            // The calculation finds the network's patterns through the machine named here; with a player alone it finds none.
+            IActionSource source = IActionSource.ofPlayer(as, () -> n);
             String id = level.dimension().location() + " " + pos.asLong() + " " + BuiltInRegistries.ITEM.getKey(item);
             Future<ICraftingPlan> plan = PENDING.get(id);
             if (plan == null) {
