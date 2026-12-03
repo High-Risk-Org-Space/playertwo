@@ -111,7 +111,12 @@ final class Networks {
             PENDING.remove(id);
             try {
                 ICraftingPlan ready = plan.get();
-                if (!ready.missingItems().isEmpty()) return no("ingredients are missing for " + item);
+                if (!ready.missingItems().isEmpty()) {
+                    StringBuilder lacking = new StringBuilder(), held = new StringBuilder();
+                    for (var e : ready.missingItems()) lacking.append(' ').append(e.getLongValue()).append('x').append(e.getKey().getId());
+                    for (var e : n.getGrid().getStorageService().getCachedInventory()) held.append(' ').append(e.getLongValue()).append('x').append(e.getKey().getId());
+                    return no("ingredients are missing for " + item + ": lacking" + lacking + "; the network holds" + held);
+                }
                 var submitted = service.submitJob(ready, null, null, false, source);
                 return submitted.successful() || no("the job was not accepted: " + submitted.errorCode());
             } catch (Exception e) { return no(e.toString()); }
