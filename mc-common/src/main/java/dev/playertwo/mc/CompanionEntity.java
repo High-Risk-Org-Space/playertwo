@@ -71,7 +71,8 @@ public class CompanionEntity extends CompanionBase {
     /**
      * In water, move with a player's strength. A mob drives itself with its walking speed (0.3) where a player holding
      * forward gives 0.98, which in water is too weak to beat a current; sprint-swim too, as a player would. Standing
-     * still in flowing water (to work, or waiting), hold against the flow instead of drifting off.
+     * still in flowing water (to work, or waiting), hold against the flow instead of drifting off. Swimming in a current
+     * it gets half as much thrust again, so it gets out of the strongest one with room to spare.
      */
     @Override
     public void travel(net.minecraft.world.phys.Vec3 input) {
@@ -79,10 +80,11 @@ public class CompanionEntity extends CompanionBase {
         boolean swimming = isInWater() && drive > 1e-3;
         if (swimming) input = new net.minecraft.world.phys.Vec3(input.x * 0.98 / drive, input.y, input.z * 0.98 / drive);
         if (swimming != isSprinting()) setSprinting(swimming);
-        if (!swimming && isInWater()) {
+        if (isInWater()) {
             var flow = level().getFluidState(blockPosition()).getFlow(level(), blockPosition());
             double len = Math.hypot(flow.x, flow.z);
-            if (len > 1e-3) {
+            if (swimming && flow.lengthSqr() > 1e-6) moveRelative(0.01f, input); // on top of the 0.02 that water allows
+            else if (!swimming && len > 1e-3) {
                 // Upstream, turned into the strafe/forward frame; 0.7 of full input just cancels water's push.
                 double wx = -flow.x / len * 0.7, wz = -flow.z / len * 0.7, yaw = Math.toRadians(getYRot());
                 input = new net.minecraft.world.phys.Vec3(wx * Math.cos(yaw) + wz * Math.sin(yaw), input.y, wz * Math.cos(yaw) - wx * Math.sin(yaw));
