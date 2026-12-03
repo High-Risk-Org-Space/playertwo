@@ -14,20 +14,15 @@ public final class CompanionSpawner {
         if (e == null) return null;
         if (owner != null) e.setOwner(owner);
         e.setCustomName(net.minecraft.network.chat.Component.literal(CompanionEntity.nameFor(nextNumber(level, e))));
+        RosterStore.track(e);
         return e;
     }
 
-    /** Smallest number from 2 up that no loaded companion uses (so a replacement for a dead one reuses its number). */
+    /** Smallest number from 2 up that no companion uses, loaded or not (so a replacement for a dead one reuses its number). */
     private static int nextNumber(ServerLevel level, CompanionEntity self) {
-        java.util.Set<Integer> used = new java.util.HashSet<>();
+        java.util.List<Integer> loaded = new java.util.ArrayList<>();
         for (ServerLevel l : level.getServer().getAllLevels())
-            for (var c : l.getEntities(CompanionEntity.TYPE, x -> x != self)) {
-                String n = c.getName().getString();
-                if (n.equals(CompanionEntity.nameFor(2))) used.add(2);
-                else if (n.startsWith("Player ")) try { used.add(Integer.parseInt(n.substring(7))); } catch (NumberFormatException ignored) { }
-            }
-        int n = 2;
-        while (used.contains(n)) n++;
-        return n;
+            for (var c : l.getEntities(CompanionEntity.TYPE, x -> x != self)) loaded.add(CompanionEntity.numberIn(c.getName().getString()));
+        return RosterStore.get(level.getServer()).nextNumber(loaded);
     }
 }

@@ -40,8 +40,15 @@ final class CompanionCommand {
                             CompanionEntity target = src.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp
                                     ? CompanionChat.companionOf(sp).orElse(null)
                                     : nearest(src);
-                            String reply = CompanionChat.apply(target, text, m -> src.sendSuccess(() -> Component.literal(m), false));
-                            src.sendSuccess(() -> Component.literal(reply == null ? "ok" : reply), false);
+                            java.util.function.Consumer<String> out = m -> src.sendSuccess(() -> Component.literal(m), false);
+                            var addressed = dev.playertwo.core.brain.Address.parse(text);
+                            if (addressed.isPresent()) {
+                                CompanionChat.deliver(src.getServer(), src.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp ? sp : null,
+                                        addressed.get(), target, out);
+                                return 1;
+                            }
+                            String reply = CompanionChat.apply(target, text, out);
+                            out.accept(reply == null ? "ok" : reply);
                             return 1;
                         })))
                 .then(Commands.literal("give").requires(src -> src.hasPermission(2))

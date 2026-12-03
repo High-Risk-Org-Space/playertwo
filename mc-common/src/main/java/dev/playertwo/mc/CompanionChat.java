@@ -1,5 +1,9 @@
 package dev.playertwo.mc;
 
+import dev.playertwo.core.brain.Address;
+import dev.playertwo.core.brain.Roster;
+import net.minecraft.server.MinecraftServer;
+import java.util.List;
 import dev.playertwo.core.brain.CommandParser;
 import dev.playertwo.core.brain.Goal;
 import java.util.Comparator;
@@ -19,15 +23,51 @@ public final class CompanionChat {
 
     static void onChat(ServerPlayer sender, String text) {
         if (sender == null || text == null) return;
-        String t = text.trim();
-        String lower = t.toLowerCase();
-        String rest = null;
-        for (String prefix : new String[] {"p2 ", "p2, ", "p2: ", "companion ", "companion, "}) {
-            if (lower.startsWith(prefix)) { rest = t.substring(prefix.length()); break; }
+        Address.parse(text).ifPresent(a -> deliver(sender.getServer(), sender, a, companionOf(sender).orElse(null),
+                m -> sender.sendSystemMessage(net.minecraft.network.chat.Component.literal(m))));
+    }
+
+    /**
+     * Hand an addressed command to the companion(s) it names.
+     *
+     * @param sender  the player speaking, who can only address their own; null for the console, which can address any
+     * @param nearest who "companion ..." means
+     */
+    static void deliver(MinecraftServer server, ServerPlayer sender, Address a, CompanionEntity nearest, java.util.function.Consumer<String> out) {
+        if (a.kind() == Address.Kind.NEAREST && !a.asksWhere()) {
+            String reply = apply(nearest, a.command(), out);
+            if (reply != null) out.accept(reply);
+            return;
         }
-        if (rest == null) return;
-        String reply = apply(companionOf(sender).orElse(null), rest, m -> sender.sendSystemMessage(net.minecraft.network.chat.Component.literal(m)));
-        if (reply != null) sender.sendSystemMessage(net.minecraft.network.chat.Component.literal(reply));
+        // "everyone ..." is ordinary talk unless it is something a companion understands
+        if (a.kind() == Address.Kind.EVERYONE && !a.asksWhere() && new CommandParser(KnowledgeLoader.ITEM_IDS).parse(a.command()).isEmpty()) return;
+
+        List<Roster.Entry> mine = RosterStore.get(server).all().stream()
+                .filter(e -> sender == null || sender.getUUID().equals(e.owner())).toList();
+        List<Roster.Entry> meant = switch (a.kind()) {
+            case EVERYONE -> mine;
+            case NUMBER -> mine.stream().filter(e -> e.number() == a.number()).toList();
+            case NEAREST -> nearest == null ? List.of() : mine.stream().filter(e -> e.id().equals(nearest.getUUID())).toList();
+        };
+        if (meant.isEmpty()) {
+            if (a.kind() == Address.Kind.EVERYONE) return;
+            out.accept(mine.isEmpty() ? "You don't have a companion. Use /companion spawn."
+                    : "You have no " + CompanionEntity.nameFor(a.number()) + ". Yours: "
+                    + mine.stream().map(e -> CompanionEntity.nameFor(e.number())).collect(java.util.stream.Collectors.joining(", ")) + ".");
+            return;
+        }
+        for (Roster.Entry e : meant) {
+            CompanionEntity c = RosterStore.loaded(server, e);
+            String name = CompanionEntity.nameFor(e.number());
+            if (a.asksWhere() || c == null) {
+                var p = c == null ? new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()) : c.blockPosition();
+                String dim = c == null ? e.dimension() : c.level().dimension().location().toString();
+                out.accept("<" + name + "> " + (c == null ? "(out of range, last seen) " : "") + p.toShortString() + " in " + dim.substring(dim.indexOf(':') + 1));
+            } else {
+                String reply = apply(c, a.command(), out);
+                if (reply != null) out.accept(reply);
+            }
+        }
     }
 
     /** @return message for the sender, or null if the companion will speak for itself */
