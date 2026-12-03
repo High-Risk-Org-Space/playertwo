@@ -10,7 +10,7 @@ echo "cpus: $(nproc)"; free -h
 
 # keys of everything that passed in earlier runs
 if [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]; then
-  for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=passed&per_page=30" -q '.artifacts[]|select(.expired|not).id'); do
+  for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" -q '[.artifacts[]|select((.name|startswith("passed-")) and (.expired|not))][:30][].id'); do
     gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > slots/p.zip && unzip -p slots/p.zip passed.txt >> slots/known.txt
   done
 fi
@@ -18,19 +18,24 @@ touch slots/known.txt
 
 # one task per line: name | inputs that decide the result | command
 SHARED="core/src core/build.gradle mc-common gradle gradlew settings.gradle build.gradle gradle.properties tools/ci/run_tests.sh"
+# Grouped by kind, so that dealing them round-robin gives every VM a similar mix.
+MODULES="fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1"
 {
-  echo "unit|$SHARED|sh ./gradlew --no-daemon --console=plain :core:test"
-  for m in fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1; do
-    flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge
-    own="$SHARED compat-${m#*-} platform-${m%%-*} $m"
-    echo "$m-scenarios|$own tools/ci/scenarios.py|tools/ci/scenarios.py $m $flags"
-    echo "$m-live|$own tools/ci/live_test.sh|tools/ci/live_test.sh $m $MINUTES $flags"
+  for kind in scenarios live; do
+    for m in $MODULES; do
+      flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge
+      own="$SHARED compat-${m#*-} platform-${m%%-*} $m"
+      [ $kind = scenarios ] && echo "$m-scenarios|$own tools/ci/scenarios.py|tools/ci/scenarios.py $m $flags" \
+        || echo "$m-live|$own tools/ci/live_test.sh|tools/ci/live_test.sh $m $MINUTES $flags"
+    done
   done
   for t in "1.20.1 create-fabric" "1.20.1 botania" "1.20.1 techreborn" "1.21.1 techreborn"; do
     set -- $t
     echo "mods-$1-$2|$SHARED compat-$1 platform-fabric fabric-$1 tools/dev tools/ci/mods_test.sh tools/ci/scenarios.py|tools/ci/mods_test.sh $1 $2"
   done
-} > slots/tasks.txt
+  echo "unit|$SHARED|sh ./gradlew --no-daemon --console=plain :core:test"
+} | awk -v s="${SHARD:-1}" -v n="${SHARDS:-1}" '(NR - 1) % n == s - 1' > slots/tasks.txt
+touch ci-out/summary.txt
 
 run_one() {
   IFS='|' read -r name inputs cmd <<< "$1"
@@ -56,6 +61,6 @@ export -f run_one
 export _JAVA_OPTIONS=-Xmx$([ "$PARALLEL" -gt 2 ] && echo 2g || echo 3g)
 awk '{ printf "%s%c%d%c", $0, 0, 25600 + NR, 0 }' slots/tasks.txt | xargs -0 -n 2 -P "$PARALLEL" bash -c 'run_one "$1" "$2"' _
 
-{ echo "### $PARALLEL at a time, $((SECONDS / 60)) min"; echo "| check | result | average TPS | worst TPS |"; echo "|---|---|---|---|"
+{ echo "### VM ${SHARD:-1} of ${SHARDS:-1}: $PARALLEL at a time, $((SECONDS / 60)) min"; echo "| check | result | average TPS | worst TPS |"; echo "|---|---|---|---|"
   sort ci-out/summary.txt; echo; cat ci-out/*/scenarios-*.md 2>/dev/null; } >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 ! grep -q FAIL ci-out/summary.txt

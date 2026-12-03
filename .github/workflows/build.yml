@@ -1,7 +1,8 @@
 name: build
-# Public repo, standard runners, no secrets. One VM per push: build every loader, publish the jars as the pre-release
-# 0.1+<run>, and only then, if flagged, test on the same VM. Flag: "[test]" in the pushed head commit's message, or a
-# manual run. Tests are diagnostics: the jars are already out when they start. Nothing is deployed anywhere.
+# Public repo, standard runners, no secrets. A push builds every loader, publishes the jars as the pre-release 0.1+<run>,
+# and only then, if flagged, tests. Flags in the head commit's message: "[test]" tests on that same VM; "[test-parallel]"
+# spreads the checks over four VMs to finish sooner. Tests are diagnostics: the jars are already out when they start.
+# A newer push to a working branch cancels the older run. Nothing is deployed anywhere.
 on:
   push:
     branches: [main, dev, "feat/**", "fix/**", "ci/**", "perf/**", "chore/**"]
@@ -14,6 +15,9 @@ on:
       parallel:
         description: "Test servers to run at once"
         default: "2"
+      shards:
+        description: "VMs to spread the tests over (1 or 4)"
+        default: "1"
       minutes:
         description: "Minutes the companion works on its own in each play-through"
         default: "15"
@@ -21,11 +25,19 @@ permissions:
   contents: read
 env:
   VERSION: 0.1+${{ github.run_number }}
-  TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || github.event_name == 'push' && contains(github.event.head_commit.message, '[test]') }}
+  TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || github.event_name == 'push' && (contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[test-parallel]')) }}
+concurrency:
+  # dev and main keep every run; elsewhere only the latest matters
+  group: build-${{ github.ref }}-${{ (github.ref_name == 'dev' || github.ref_name == 'main') && github.run_id || github.event_name }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: # the first VM also publishes; extra ones exist only to share the tests
+        shard: ${{ fromJSON((contains(github.event.head_commit.message, '[test-parallel]') || inputs.shards == '4') && '[1,2,3,4]' || '[1]') }}
     permissions:
       contents: write # only handed to the publish step
       actions: read # to find the pass markers of earlier runs
@@ -54,7 +66,7 @@ jobs:
           done
           exit $failed
       - name: Publish pre-release and prune old ones
-        if: "!cancelled()"
+        if: "!cancelled() && matrix.shard == 1"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -80,10 +92,12 @@ jobs:
         if: "!cancelled() && env.TESTS == 'true' && steps.build.outcome == 'success'"
         env:
           GH_TOKEN: ${{ github.token }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
         run: tools/ci/run_tests.sh ${{ inputs.parallel || '2' }} ${{ inputs.minutes || '15' }}
       - if: "!cancelled() && steps.tests.outcome != 'skipped'"
         uses: actions/upload-artifact@v4
-        with: { name: test-logs, retention-days: 7, path: ci-out/ }
+        with: { name: "test-logs-${{ matrix.shard }}", retention-days: 7, path: ci-out/ }
       - if: "!cancelled() && steps.tests.outcome != 'skipped' && hashFiles('ci-out/passed.txt') != ''"
         uses: actions/upload-artifact@v4
-        with: { name: passed, retention-days: 30, path: ci-out/passed.txt }
+        with: { name: "passed-${{ matrix.shard }}", retention-days: 30, path: ci-out/passed.txt }
