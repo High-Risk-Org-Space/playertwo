@@ -1564,7 +1564,10 @@ final class EntityBody implements Body {
             inserted = use;
             for (var e : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
-                int in = Platform.insert(level(), station, new ItemStack(itemOf(e.getKey()), e.getValue()));
+                ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
+                // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
+                int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
+                if (in == 0) in = Platform.insert(level(), station, give);
                 if (in > 0) removeItems(e.getKey(), in);
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }

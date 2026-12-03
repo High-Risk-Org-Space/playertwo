@@ -127,6 +127,13 @@ public final class KnowledgeLoader {
         catch (Exception e) { LOG.debug("Unreadable recipe file for {}: {}", recipeId, e.toString()); return null; }
     }
 
+    /** Whether this item stands in for a machine's second substance (a gas or infusion), which has its own way in. */
+    static boolean isChemical(String recipeType, String item) {
+        var shape = ADAPTERS.shape(recipeType);
+        return shape.isPresent() && shape.get().chemicals() != null
+                && shape.get().chemicals().values().stream().anyMatch(c -> expand(List.of(c.item())).contains(item));
+    }
+
     /** Items for a name, or for a tag written {@code #namespace:path}; only ones that exist. */
     private static List<String> expand(List<String> names) {
         List<String> out = new ArrayList<>();

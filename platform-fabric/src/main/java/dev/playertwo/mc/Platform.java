@@ -105,4 +105,15 @@ final class Platform {
         }
         return null;
     }
+
+    /** Insert through one particular face, for machines that sort what arrives by where it came from. */
+    static int insertThrough(ServerLevel level, BlockPos pos, ItemStack stack, Direction side) {
+        var storage = ItemStorage.SIDED.find(level, pos, side);
+        if (storage == null) return 0;
+        try (Transaction t = Transaction.openOuter()) {
+            long n = storage.insert(ItemVariant.of(stack), stack.getCount(), t);
+            if (n > 0) t.commit();
+            return (int) n;
+        }
+    }
 }

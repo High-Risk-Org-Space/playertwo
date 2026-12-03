@@ -112,4 +112,10 @@ final class Platform {
         }
         return null;
     }
+
+    /** Insert through one particular face, for machines that sort what arrives by where it came from. */
+    static int insertThrough(ServerLevel level, BlockPos pos, ItemStack stack, Direction side) {
+        IItemHandler h = handler(level, pos, side);
+        return h == null ? 0 : stack.getCount() - ItemHandlerHelper.insertItem(h, stack.copy(), false).getCount();
+    }
 }

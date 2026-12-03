@@ -205,6 +205,33 @@ def archery(ox):
     gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 32"]
     return cmds, (ox + 3, -60, 5), gear, "guard 8", gone(ox, "minecraft:husk")
 
+def butchering(ox):
+    cmds = [f"summon minecraft:cow {ox+6+i%3} -60 {3+i//3*2} {{NoAI:1b}}" for i in range(6)]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_sword 1"], "butcher 8", lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
+
+def cocoa(ox):
+    cmds = [f"setblock {ox+7} -60 5 minecraft:jungle_log", f"setblock {ox+6} -60 5 minecraft:cocoa[age=2,facing=east]"]
+    return cmds, (ox + 2, -60, 5), [], "cocoa 8", lambda y, inv, log: inv.get("minecraft:cocoa_beans", 0) >= 1
+
+def honey(ox):
+    cmds = [f"setblock {ox+6} -60 5 minecraft:campfire", f"setblock {ox+6} -59 5 minecraft:beehive[honey_level=5]"]
+    return cmds, (ox + 3, -60, 5), ["companion give minecraft:glass_bottle 1"], "honey 8", lambda y, inv, log: inv.get("minecraft:honey_bottle", 0) >= 1
+
+def snow(ox):
+    cmds = [f"fill {ox+5} -60 4 {ox+6} -60 6 minecraft:snow[layers=1]"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "snow 8", lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 3
+
+def weeding(ox):
+    cmds = [f"setblock {ox+6} -60 5 minecraft:tall_grass[half=lower]", f"setblock {ox+6} -59 5 minecraft:tall_grass[half=upper]"]
+    return cmds, (ox + 2, -60, 5), [], "grass 8", probe(f"execute unless block {ox+6} -60 5 minecraft:tall_grass", f"WEEDED {ox}")
+
+def amethyst(ox):
+    cmds = [f"setblock {ox+6} -60 5 minecraft:amethyst_cluster[facing=up]"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "amethyst 8", lambda y, inv, log: inv.get("minecraft:amethyst_shard", 0) >= 1
+
+def lighting(ox):
+    return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -239,7 +266,14 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("keep to a stock rule", 90, stock_rule),
              ("load a brewing stand", 90, brewing),
              ("die and be revived with its things", 90, death_and_revival),
-             ("shoot a husk with a bow", 120, archery)]
+             ("shoot a husk with a bow", 120, archery),
+             ("thin a herd", 120, butchering),
+             ("pick cocoa", 90, cocoa),
+             ("bottle honey over a campfire", 90, honey),
+             ("shovel snow", 90, snow),
+             ("clear tall grass", 90, weeding),
+             ("collect amethyst", 90, amethyst),
+             ("light an area with torches", 90, lighting)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
@@ -297,6 +331,18 @@ def seed_infusing(ox):
     gear = ["companion give mysticalagriculture:prosperity_seed_base 1", "companion give mysticalagriculture:inferium_essence 4", "companion give minecraft:dirt 4"]
     return cmds, (ox + 5, -60, 9), gear, "get 1 mysticalagriculture:dirt_seeds", lambda y, inv, log: inv.get("mysticalagriculture:dirt_seeds", 0) >= 1
 
+def network(ox):
+    """A powered ME interface with one storage cell: things hauled into the network can be taken back out of it."""
+    src, face, dst = f"{ox+1} -60 5", f"{ox+7} -60 5", f"{ox+13} -60 5"
+    cmds = [f"setblock {ox+7} -60 6 ae2:creative_energy_cell", f"setblock {ox+7} -60 4 ae2:drive{{inv:{{item0:{{id:\"ae2:item_storage_cell_1k\",Count:1b}}}}}}",
+            f"setblock {face} ae2:interface", f"setblock {src} minecraft:chest", f"setblock {dst} minecraft:chest", filled(src, "minecraft:apple 5")]
+    near = "tp @e[type=playertwo:companion,distance=..24] "
+    gear = [near + f"{ox+2} -60 5", f"companion tell mark src{ox}", near + f"{ox+6} -60 5", f"companion tell mark net{ox}",
+            near + f"{ox+12} -60 5", f"companion tell mark dst{ox}",
+            f"companion tell order haul 1 at src{ox}", f"companion tell order link net{ox}", "companion tell order only apple", "companion tell order priority 5",
+            f"companion tell order haul 1 at net{ox}", f"companion tell order link dst{ox}", "companion tell order only apple"]
+    return cmds, (ox + 4, -60, 5), gear, None, probe(f"execute if data block {dst} Items[{{id:\"minecraft:apple\"}}]", f"NETWORK {ox}")
+
 MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a stirling dynamo", 90, refuels("thermal:dynamo_stirling")),
     ("refuel an Ender IO stirling generator", 90, refuels("enderio:stirling_generator")),
@@ -310,6 +356,7 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("dissolve a laser lens in latex", 180, dissolving),
     ("infuse an alloy with redstone", 180, metal_infusing),
     ("infuse seeds on a pedestal altar", 180, seed_infusing),
+    ("put into and take out of an AE2 network", 180, network),
     ("imbue a source gem", 240, make([(-60, "ars_nouveau:imbuement_chamber")], ["minecraft:amethyst_shard 1"], "ars_nouveau:source_gem")),
     ("reprocess seeds", 120, make([(-60, "mysticalagriculture:seed_reprocessor")], ["mysticalagriculture:inferium_seeds 1", "minecraft:coal 4"], "mysticalagriculture:inferium_essence")),
 ]
