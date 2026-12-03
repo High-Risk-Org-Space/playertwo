@@ -346,10 +346,12 @@ def network(ox):
 def refined_network(ox):
     """A Refined Storage network whose only storage is a chest out of the companion's reach, at the end of a cable."""
     src, face, dst = f"{ox+1} -60 5", f"{ox+7} -60 5", f"{ox+13} -60 5"
-    cmds = [f"setblock {ox+7} -60 6 refinedstorage:creative_controller", f"setblock {face} refinedstorage:interface"]
+    cmds = [f"setblock {face} refinedstorage:interface"]
     cmds += [f"setblock {ox+7} -60 {z} refinedstorage:cable" for z in range(7, 11)]
     cmds += [f"setblock {ox+7} -60 12 minecraft:chest", f"setblock {ox+7} -60 11 refinedstorage:external_storage[direction=south]",
              f"setblock {src} minecraft:chest", f"setblock {dst} minecraft:chest", filled(src, "minecraft:apple 5")]
+    # Last, so its first start-up finds the others: placing by command skips what tells a running network about a new block.
+    cmds.append(f"setblock {ox+7} -60 6 refinedstorage:creative_controller")
     near = "tp @e[type=playertwo:companion,distance=..24] "
     gear = [near + f"{ox+2} -60 5", f"companion tell mark src{ox}", near + f"{ox+6} -60 5", f"companion tell mark net{ox}",
             near + f"{ox+12} -60 5", f"companion tell mark dst{ox}",
