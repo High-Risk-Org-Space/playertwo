@@ -94,15 +94,21 @@ final class EntityBody implements Body {
 
     /** Into the backpack, into any carried bag that holds items, else on the ground. */
     void keepOrDrop(ItemStack stack) {
+        ItemStack rest = keep(stack);
+        if (!rest.isEmpty()) me.spawnAtLocation(rest);
+    }
+
+    /** Into the backpack, then into any carried bag; returns what neither had room for. */
+    private ItemStack keep(ItemStack stack) {
         ItemStack rest = me.inventory.addItem(stack);
         for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
             ItemStack bag = me.inventory.getItem(i);
             if (!bag.isEmpty() && isBag(bag)) rest = Platform.stow(bag, rest);
         }
-        if (!rest.isEmpty()) me.spawnAtLocation(rest);
+        return rest;
     }
 
-    private static boolean isBag(ItemStack s) { return idOf(s).matches("[^:]+:.*(backpack|satchel|knapsack|pouch)"); }
+    private static boolean isBag(ItemStack s) { return idOf(s).matches("travelersbackpack:.*|[^:]+:.*(backpack|satchel|knapsack|pouch)"); }
 
     int freeSlots() {
         int free = 0;
@@ -307,8 +313,8 @@ final class EntityBody implements Body {
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(2.0, 1.0, 2.0), e -> !e.hasPickUpDelay() && e.isAlive())) {
             ItemStack stack = ie.getItem();
             if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
-            ItemStack rest = me.inventory.addItem(stack.copy());
-            if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
+            ItemStack rest = keep(stack.copy());
+            if (rest.isEmpty()) ie.discard(); else if (rest.getCount() != stack.getCount()) ie.setItem(rest);
         }
     }
 

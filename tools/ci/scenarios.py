@@ -407,6 +407,27 @@ def crowd(n):
 
 MOD_SCENARIOS["perf"] = [(f"{n} working companions keep the tick rate", 150, crowd(n)) for n in (1, 5, 20)]
 
+def backpack(item):
+    """With every slot of its own taken, what it picks up has to go into the backpack it carries."""
+    def build(ox):
+        at = f"{ox+8} -60 5"
+        stack = 'Item:{id:"minecraft:apple",count:3}' if "1.21" in MOD else 'Item:{id:"minecraft:apple",Count:3b}'
+        gear = [f"companion give {item} 1", "companion give minecraft:cobblestone 2304", f"summon minecraft:item {at} {{{stack},PickupDelay:0}}",
+                f"tp @e[type=playertwo:companion,distance=..24] {at}"]
+        gone_ = probe(f"execute unless entity @e[type=minecraft:item,x={ox+8},y=-60,z=5,distance=..6,nbt={{Item:{{id:\"minecraft:apple\"}}}}]", f"STOWED {ox}")
+        def passed(y, inv, log):
+            if "minecraft:apple" in inv or not gone_(y, inv, log): return False
+            if item.startswith("sophisticated"): return True  # keeps contents in the world's data, not on the item
+            mark = len(lines)
+            send(f"execute positioned {ox+8} -60 5 run data get entity @e[type=playertwo:companion,limit=1,sort=nearest]", 1)
+            return any("entity data" in l and "minecraft:apple" in l for l in lines[mark:])
+        return [], (ox + 4, -60, 5), gear, None, passed
+    return build
+
+MOD_SCENARIOS["backpacks"] = [(f"pick up into {name}", 60, backpack(item)) for name, item in (
+    ("an Inmis backpack", "inmis:frayed_backpack"), ("a Traveler's Backpack", "travelersbackpack:standard"),
+    ("a Sophisticated backpack", "sophisticatedbackpacks:backpack"))]
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 
