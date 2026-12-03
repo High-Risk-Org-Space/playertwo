@@ -225,6 +225,7 @@ public final class Companion {
 
     /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
     private Optional<Goal> pickIdleChore() {
+        if (body.scanDue()) return Optional.of(new Goal.Scan());
         var inv = usable();
         for (var rule : body.stockRules().entrySet()) {
             if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue()) continue;

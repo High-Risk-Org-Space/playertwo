@@ -45,7 +45,7 @@ final class Logistics {
             toScan.addAll(Containers.around(body.level(), me.blockPosition(), SCAN, SCAN_HEIGHT));
         }
         BlockPos next = toScan.peek();
-        if (next == null) { scanning = false; return seen > 0 ? Status.SUCCESS : Status.FAILED; }
+        if (next == null) { scanning = false; scannedAt = me.tickCount; return seen > 0 ? Status.SUCCESS : Status.FAILED; }
         if (body.stuckAbort()) { toScan.poll(); return Status.RUNNING; }
         if (!body.walkTo(next)) return Status.RUNNING;
         toScan.poll();
@@ -53,6 +53,17 @@ final class Logistics {
         Containers.observe(body.level(), next, me.ownerId());
         seen++;
         return Status.RUNNING;
+    }
+
+    private static final int SCAN_EVERY = 20 * 60 * 10;
+    private int scannedAt = -SCAN_EVERY;
+
+    /** Asked only while idle: has it been long enough, and is there anything to look into? */
+    boolean scanDue() {
+        if (scanning || me.tickCount < 1200 || me.tickCount - scannedAt < SCAN_EVERY || !Budget.heavy(body.level())) return false;
+        if (!Containers.around(body.level(), me.blockPosition(), SCAN, SCAN_HEIGHT).isEmpty()) return true;
+        scannedAt = me.tickCount;
+        return false;
     }
 
     Map<String, Integer> stored() { return storage().available(here(), RANGE); }

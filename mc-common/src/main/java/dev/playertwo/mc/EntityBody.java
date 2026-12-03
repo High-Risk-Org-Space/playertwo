@@ -147,6 +147,9 @@ final class EntityBody implements Body {
     boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
 
     @Override public Status deliver(String item, int count, String to) { markWork(); return logistics.deliver(item, count, to); }
+    @Override
+    public boolean scanDue() { return logistics.scanDue(); }
+
     @Override public Status scanStorage() { markWork(); return logistics.scan(); }
     @Override public Map<String, Integer> stored() { return logistics.stored(); }
     Status withdraw(String item, int count, int baseline) { return logistics.withdraw(item, count, baseline); }
@@ -274,7 +277,7 @@ final class EntityBody implements Body {
         if (me.tickCount % 200 == 0 && DebugLog.on()) dbg("snapshot " + debugSnapshot());
         pickUpItems();
         swim();
-        if (--seenCooldown <= 0) { seenCooldown = 100; scanSeen(); }
+        if (--seenCooldown <= 0 && Budget.heavy(level())) { seenCooldown = 100; scanSeen(); }
         if (attackCooldown > 0) attackCooldown--;
     }
 
@@ -1854,7 +1857,7 @@ final class EntityBody implements Body {
 
     @Override
     public Set<String> nearbyStations() {
-        if (me.tickCount < nearbyUntil) return nearby;
+        if (me.tickCount < nearbyUntil || nearbyUntil > 0 && !Budget.heavy(level())) return nearby;
         nearbyUntil = me.tickCount + 100;
         // one pass over the surroundings for every station any adapter knows about
         Map<Block, String> stations = new HashMap<>();

@@ -111,7 +111,6 @@ final class Graves {
         } catch (Exception e) {
             KnowledgeLoader.LOG.warn("Couldn't restore a revived companion", e);
         }
-        c.brain().setGoal(new dev.playertwo.core.brain.Goal.Follow());
         RosterStore.track(c);
         data.graves.remove(grave);
         data.changed();
