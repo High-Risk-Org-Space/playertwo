@@ -44,6 +44,19 @@ public class CompanionEntity extends PathfinderMob {
     /** The first companion is "Player Two", later ones "Player 3", "Player 4"... */
     static String nameFor(int n) { return n == 2 ? "Player Two" : "Player " + n; }
 
+    /** The reverse of {@link #nameFor}; 0 for a name of some other form. */
+    static int numberIn(String name) {
+        if (name.equals(nameFor(2))) return 2;
+        return name.matches("Player [0-9]{1,6}") ? Integer.parseInt(name.substring(7)) : 0;
+    }
+
+    @Override
+    public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
+        if (reason.shouldDestroy()) RosterStore.forget(this); // killed or discarded, not merely unloaded
+        else RosterStore.track(this);
+        super.remove(reason);
+    }
+
     public static AttributeSupplier.Builder attributes() {
         return PathfinderMob.createMobAttributes().add(Attributes.MAX_HEALTH, 20).add(Attributes.MOVEMENT_SPEED, 0.3)
                 .add(Attributes.ATTACK_DAMAGE, 3).add(Attributes.FOLLOW_RANGE, 32);
@@ -76,6 +89,7 @@ public class CompanionEntity extends PathfinderMob {
         if (level().isClientSide) return;
         ensureBrain();
         body.tickServer();
+        if (tickCount % 100 == 1) RosterStore.track(this);
         pollQuickAction();
         brain.tick();
     }
