@@ -57,10 +57,26 @@ final class Platform {
                 new net.neoforged.neoforge.event.level.BlockEvent.BreakEvent(level, pos, level.getBlockState(pos), player)).isCanceled();
     }
 
-    /** Put into an item that holds items (a backpack); returns what didn't fit. */
-    static ItemStack stow(ItemStack holder, ItemStack in) {
-        var h = holder.getCapability(Capabilities.ItemHandler.ITEM);
-        return h == null ? in : ItemHandlerHelper.insertItem(h, in.copy(), false);
+    /** The inside of a backpack item, or null if it doesn't offer one. */
+    static Bag bag(ItemStack holder) {
+        IItemHandler h = holder.getCapability(Capabilities.ItemHandler.ITEM);
+        if (h == null) return null;
+        return new Bag() {
+            @Override public ItemStack put(ItemStack in) { return ItemHandlerHelper.insertItem(h, in.copy(), false); }
+            @Override public java.util.List<ItemStack> list() {
+                java.util.List<ItemStack> out = new java.util.ArrayList<>();
+                for (int i = 0; i < h.getSlots(); i++) out.add(h.getStackInSlot(i).copy());
+                return out;
+            }
+            @Override public ItemStack take(java.util.function.Predicate<ItemStack> want, int max) {
+                for (int i = 0; i < h.getSlots(); i++) {
+                    if (h.getStackInSlot(i).isEmpty() || !want.test(h.getStackInSlot(i))) continue;
+                    ItemStack got = h.extractItem(i, Math.min(max, h.getStackInSlot(i).getMaxStackSize()), false);
+                    if (!got.isEmpty()) return got;
+                }
+                return ItemStack.EMPTY;
+            }
+        };
     }
 
     /** Every slot of the item storage at pos (copies), or null if it has none. */

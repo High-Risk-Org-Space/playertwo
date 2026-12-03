@@ -88,16 +88,12 @@ final class Survivor {
             int n = Compat.nutrition(s);
             if (n > most) { most = n; best = i; }
         }
-        return best;
+        return best >= 0 ? best : me.inventory.find(s -> Compat.nutrition(s) > 0 && !BAD_FOOD.contains(EntityBody.idOf(s)) && PrefsStore.PREFS.allowed(EntityBody.idOf(s)));
     }
 
     private int weapon() {
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            var item = me.inventory.getItem(i).getItem();
-            if (item instanceof SwordItem || item instanceof AxeItem || item instanceof TridentItem
-                    || modded(me.inventory.getItem(i)) || (item instanceof BowItem || item instanceof CrossbowItem) && body.count("minecraft:arrow") > 0) return i;
-        }
-        return -1;
+        return me.inventory.find(s -> s.getItem() instanceof SwordItem || s.getItem() instanceof AxeItem || s.getItem() instanceof TridentItem
+                || modded(s) || (s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) && body.count("minecraft:arrow") > 0);
     }
 
     private Status eat() {
@@ -109,7 +105,7 @@ final class Survivor {
         me.playSound(SoundEvents.GENERIC_EAT, 1f, 1f);
         boolean bowl = EntityBody.idOf(s).matches(".*(stew|soup)");
         s.shrink(1);
-        if (bowl) me.inventory.addItem(new ItemStack(Items.BOWL));
+        if (bowl) body.keepOrDrop(new ItemStack(Items.BOWL));
         body.cleanEmpty();
         return Status.SUCCESS;
     }
@@ -161,12 +157,8 @@ final class Survivor {
     /** Fight with the best thing carried: shoot from a distance if there's something to shoot with, else close in. */
     Status fight(LivingEntity enemy) {
         if (enemy == null || !enemy.isAlive()) return Status.SUCCESS;
-        int ranged = -1;
-        for (int i = 0; i < me.inventory.getContainerSize() && ranged < 0; i++) {
-            var item = me.inventory.getItem(i).getItem();
-            if (item instanceof TridentItem || modded(me.inventory.getItem(i))
-                    || (item instanceof BowItem || item instanceof CrossbowItem) && body.count("minecraft:arrow") > 0) ranged = i;
-        }
+        int ranged = me.inventory.find(s -> s.getItem() instanceof TridentItem || modded(s)
+                || (s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) && body.count("minecraft:arrow") > 0);
         double d = me.distanceToSqr(enemy);
         if (ranged >= 0 && d > 25 && d < 256 && me.hasLineOfSight(enemy)) { shoot(enemy, ranged); return Status.RUNNING; }
         body.fight(enemy);
@@ -246,9 +238,7 @@ final class Survivor {
         fake.setYHeadRot(fake.getYRot());
         // Lend it whatever the weapon fires, and take back what's left.
         var ammo = ((ProjectileWeaponItem) weapon.getItem()).getAllSupportedProjectiles();
-        int lent = -1;
-        for (int i = 0; i < me.inventory.getContainerSize() && lent < 0; i++)
-            if (!me.inventory.getItem(i).isEmpty() && ammo.test(me.inventory.getItem(i))) lent = i;
+        int lent = me.inventory.find(ammo);
         fake.getInventory().clearContent();
         fake.setItemInHand(InteractionHand.MAIN_HAND, weapon);
         if (lent >= 0) { fake.getInventory().setItem(1, me.inventory.getItem(lent)); }

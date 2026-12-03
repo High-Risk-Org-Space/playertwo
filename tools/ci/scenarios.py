@@ -436,25 +436,40 @@ def crowd(n):
 MOD_SCENARIOS["perf"] = [(f"{n} working companions keep the tick rate", 150, crowd(n)) for n in (1, 5, 20)]
 
 def backpack(item):
-    """With every slot of its own taken, what it picks up has to go into the backpack it carries."""
+    """With every slot of its own taken, what it picks up goes into the backpack it carries, still counts as carried,
+    and comes out again when asked for."""
     def build(ox):
-        at = f"{ox+8} -60 5"
+        at, box = f"{ox+8} -60 5", f"{ox+1} -60 5"
         stack = 'Item:{id:"minecraft:apple",count:3}' if "1.21" in MOD else 'Item:{id:"minecraft:apple",Count:3b}'
-        gear = [f"companion give {item} 1", "companion give minecraft:cobblestone 2304", f"summon minecraft:item {at} {{{stack},PickupDelay:0}}",
-                f"tp @e[type=playertwo:companion,distance=..24] {at}"]
-        gone_ = probe(f"execute unless entity @e[type=minecraft:item,x={ox+8},y=-60,z=5,distance=..6,nbt={{Item:{{id:\"minecraft:apple\"}}}}]", f"STOWED {ox}")
+        gear = [f"companion give {item} 1", "companion give minecraft:cobblestone 2304", "companion tell mark depot",
+                f"summon minecraft:item {at} {{{stack},PickupDelay:0}}", f"tp @e[type=playertwo:companion,distance=..24] {at}"]
+        stored = probe(f'execute if data block {box} Items[{{id:"minecraft:apple"}}]', f"UNPACKED {ox}")
+        asked = []
         def passed(y, inv, log):
-            if "minecraft:apple" in inv or not gone_(y, inv, log): return False
-            if item.startswith("sophisticated"): return True  # keeps contents in the world's data, not on the item
-            mark = len(lines)
-            send(f"execute positioned {ox+8} -60 5 run data get entity @e[type=playertwo:companion,limit=1,sort=nearest]", 1)
-            return any("entity data" in l and "minecraft:apple" in l for l in lines[mark:])
-        return [], (ox + 4, -60, 5), gear, None, passed
+            if not asked:
+                # Its slots are full of cobblestone, so apples it knows it has can only be in the backpack.
+                if inv.get("minecraft:apple", 0) >= 3: send(f"execute positioned {ox+3} -60 5 run companion tell bring 3 apple to depot"); asked.append(True)
+                return False
+            return stored(y, inv, log) and not inv.get("minecraft:apple")
+        return [f"setblock {box} minecraft:chest"], (ox + 3, -60, 5), gear, None, passed
     return build
 
-MOD_SCENARIOS["backpacks"] = [(f"pick up into {name}", 60, backpack(item)) for name, item in (
-    ("an Inmis backpack", "inmis:frayed_backpack"), ("a Traveler's Backpack", "travelersbackpack:standard"),
-    ("a Sophisticated backpack", "sophisticatedbackpacks:backpack"))]
+BAGS = [("a Traveler's Backpack", "travelersbackpack:standard"), ("a Sophisticated backpack", "sophisticatedbackpacks:backpack")]
+if "fabric" in MOD: BAGS.append(("an Inmis backpack", "inmis:frayed_backpack"))
+MOD_SCENARIOS["backpacks"] = [(f"stow into and take back out of {name}", 90, backpack(item)) for name, item in BAGS]
+
+def current(ox):
+    """Up a walled stream to the chest at its head, from the far end: only a swimmer as strong as a player gets there."""
+    box = f"{ox} -60 5"
+    cmds = [f"fill {ox} -60 4 {ox+9} -58 6 minecraft:glass", f"fill {ox+1} -60 5 {ox+8} -58 5 minecraft:air",
+            f"setblock {box} minecraft:chest", f"setblock {ox+1} -60 5 minecraft:water"]
+    here = "@e[type=playertwo:companion,distance=..24]"
+    gear = ["companion give minecraft:cobblestone 1", f"tp {here} {ox+2} -60 5", "companion tell mark depot",
+            "companion status", "companion status", f"tp {here} {ox+8} -60 5"]
+    stored = probe(f'execute if data block {box} Items[{{id:"minecraft:cobblestone"}}]', f"UPSTREAM {ox}")
+    return cmds, (ox + 8, -60, 5), gear, "bring 1 cobblestone to depot", lambda y, inv, log: stored(y, inv, log) and "stuck in water" not in log
+
+SCENARIOS.append(("swim upstream against a current", 45, current))
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]

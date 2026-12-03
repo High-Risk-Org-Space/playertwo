@@ -56,8 +56,8 @@ final class Platform {
                 .beforeBlockBreak(level, player, pos, level.getBlockState(pos), level.getBlockEntity(pos));
     }
 
-    /** Putting into backpack items needs each backpack mod's own interface on Fabric; not done. */
-    static ItemStack stow(ItemStack holder, ItemStack in) { return Bags.stow(holder, in); }
+    /** The inside of a backpack item, or null if there is no way in. */
+    static Bag bag(ItemStack holder) { return Bags.open(holder); }
 
     /** Every slot of the item storage at pos (copies), or null if it has none. */
     static java.util.List<ItemStack> contents(ServerLevel level, BlockPos pos) {
