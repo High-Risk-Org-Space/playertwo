@@ -101,6 +101,11 @@ public final class CompanionChat {
             askLlm(c, command, parser, later);
             return "<" + c.getName().getString() + "> Let me think...";
         }
+        // The shipped model has a go at what the rules couldn't read.
+        if (order.isEmpty() && SettingsStore.SETTINGS.bundledModel) {
+            var goals = dev.playertwo.core.llm.BundledModel.load(parser).map(m -> m.goals(command)).orElse(java.util.List.of());
+            if (!goals.isEmpty()) order = Optional.of(new CommandParser.Order(goals, false));
+        }
         if (order.isEmpty()) return "<" + c.getName().getString() + "> I didn't understand that.";
         var goals = order.get().goals();
         boolean queued = order.get().append();

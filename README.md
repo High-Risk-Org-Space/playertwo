@@ -30,12 +30,17 @@ Recipes, tags and loot tables are read from the running game, so most mods work 
 ## Keeping the jar up to date
 `python tools/playertwo_watch.py "<instance folder>"` swaps the jar in that instance whenever a new build is released, picking the build from the instance's loader and game version. The folder is remembered. Add `--autostart` once to also run it at Windows login.
 
+## Custom looks and sounds
+A resource pack can replace any skin (`assets/playertwo/textures/entity/companion_0.png` to `companion_15.png`, standard player skin layout) and any sound (`assets/playertwo/sounds.json`). Pick one with `p2 skin 3`.
+
 ## Settings (`config/playertwo/settings.json`)
 - `autonomy`: `ALWAYS` (default), `OWNER_ONLY`, `COMMANDED_ONLY` (never starts chores; set this on servers that restrict automation).
 - `auto_loot` (default `true`): the deposit-on-break behaviour above.
 - `llm`: `json_mode` (default `true`; asks OpenAI-compatible servers for JSON-only output), `protocol` (`openai` for Ollama/LM Studio/vLLM, or `anthropic`), `endpoint`, `model`, `api_key_env` (the key is read from that environment variable and never written to disk). Disabled while `endpoint` is empty.
 
 ## Local language model
+A small model ships inside the jar (`playertwo/intent.bin.gz`, about 200 KB, pure Java, no server): when the chat rules don't recognise a line it works out which job is meant and picks out the item and amount. Retrain it with `tools/microllm/TrainBundled.java`; turn it off with `"bundled_model": false`. It is an intent classifier, not a conversational model. For a larger one:
+
 `tools/microllm/` generates training data from your pack's item list, tunes a 0.3-0.5 B model to map chat to goals, and scores it. See its README; no trained model ships yet.
 
 ## Building

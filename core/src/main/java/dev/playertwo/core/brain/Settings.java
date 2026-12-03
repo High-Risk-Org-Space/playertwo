@@ -20,6 +20,7 @@ public final class Settings {
     public String llmModel = "";
     public String llmApiKeyEnv = "PLAYERTWO_LLM_KEY"; // key is read from this environment variable, never stored on disk
 
+    public boolean bundledModel = true;             // the small model in the jar reads phrasings the rules don't
     public boolean llmJsonMode = true;              // ask the endpoint for JSON-only output (helps very small models); retried without if rejected
     public boolean debug = true;                    // trace goals, plans, steps and stuck events to logs/playertwo-debug.log
     public boolean autoLoot = true;                 // blocks/mobs it breaks or kills deposit straight into its inventory instead of spawning item entities
@@ -47,6 +48,7 @@ public final class Settings {
         if (o.has("max_companions")) maxCompanions = Math.max(1, o.get("max_companions").getAsInt());
         if (o.has("death_needs_revival")) deathNeedsRevival = o.get("death_needs_revival").getAsBoolean();
         if (o.has("revive_cost")) { reviveCost.clear(); o.getAsJsonObject("revive_cost").entrySet().forEach(e -> reviveCost.put(e.getKey(), e.getValue().getAsInt())); }
+        if (o.has("bundled_model")) bundledModel = o.get("bundled_model").getAsBoolean();
         if (o.has("llm")) {
             JsonObject l = o.getAsJsonObject("llm");
             if (l.has("protocol")) llmProtocol = l.get("protocol").getAsString();
@@ -73,6 +75,7 @@ public final class Settings {
         l.addProperty("json_mode", llmJsonMode);
         l.addProperty("protocol", llmProtocol); l.addProperty("endpoint", llmEndpoint);
         l.addProperty("model", llmModel); l.addProperty("api_key_env", llmApiKeyEnv);
+        o.addProperty("bundled_model", bundledModel);
         o.add("llm", l);
         return new GsonBuilder().setPrettyPrinting().create().toJson(o);
     }

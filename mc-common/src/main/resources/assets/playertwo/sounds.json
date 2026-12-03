@@ -1,5 +1,5 @@
 {
-  "companion.hurt": { "sounds": [ { "name": "minecraft:entity.player.hurt", "type": "event" } ] },
-  "companion.death": { "sounds": [ { "name": "minecraft:entity.player.death", "type": "event" } ] },
-  "companion.ambient": { "sounds": [] }
+  "companion.hurt": { "sounds": [ "playertwo:companion/hurt1", "playertwo:companion/hurt2" ] },
+  "companion.death": { "sounds": [ "playertwo:companion/death" ] },
+  "companion.ambient": { "sounds": [ "playertwo:companion/hum1", "playertwo:companion/hum2" ] }
 }
