@@ -37,6 +37,9 @@ public final class Companion {
     private int failures;
     private int idleJobTicks;
     private Step lastStep;
+    /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
+    private final Map<String, Long> givenUp = new HashMap<>();
+    private long clock;
     private Settings settings = new Settings();
     /** What the owner has asked for and not yet had taken away: idle chores don't spend it. */
     private final Map<String, Integer> kept = new HashMap<>();
@@ -95,6 +98,7 @@ public final class Companion {
 
     public void tick() {
         ticks++;
+        clock++;
         if (survive()) return;
         // Java 17 target (1.20.1): no pattern-matching switch.
         if (goal instanceof Goal.Follow) {
@@ -212,7 +216,7 @@ public final class Companion {
         var inv = usable();
         if (inv.isEmpty()) return Optional.empty();
         for (var w : prefs.idleWants) {
-            if (!w.ordered() || w.anyOf().stream().anyMatch(i -> inv.getOrDefault(i, 0) >= w.stock())) continue;
+            if (!w.ordered() || w.anyOf().stream().anyMatch(this::resting) || w.anyOf().stream().anyMatch(i -> inv.getOrDefault(i, 0) >= w.stock())) continue;
             String item = w.anyOf().stream().filter(prefs::mayGather).findFirst().orElse(null);
             if (item == null) continue;
             Map<String, Integer> have = spendable(item);
@@ -223,19 +227,21 @@ public final class Companion {
         return Optional.empty();
     }
 
+    private boolean resting(String item) { return givenUp.getOrDefault(item, 0L) > clock; }
+
     /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
     private Optional<Goal> pickIdleChore() {
         if (body.scanDue()) return Optional.of(new Goal.Scan());
         var inv = usable();
         for (var rule : body.stockRules().entrySet()) {
-            if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue()) continue;
+            if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue() || resting(rule.getKey())) continue;
             if (planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()), body.nearbyStations(), body.stored()).feasible())
                 return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
         }
         for (var w : prefs.idleWants) {
             int have = 0;
             for (String item : w.anyOf()) have += inv.getOrDefault(item, 0);
-            if (have >= w.stock()) continue;
+            if (have >= w.stock() || w.anyOf().stream().anyMatch(this::resting)) continue;
             var allowed = w.anyOf().stream().filter(prefs::mayGather);
             String target;
             if (w.byPickaxe()) {
@@ -309,6 +315,7 @@ public final class Companion {
         else if (st == Status.FAILED && ++failures >= 3) {
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";
+            if (idleDriven) givenUp.put(o.item(), clock + 20 * 30);
             lastProblem = "I'm stuck on " + o.item() + ": " + why;
             finish(lastProblem + ".");
         }

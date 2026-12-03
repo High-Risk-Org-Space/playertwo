@@ -252,7 +252,7 @@ final class WorkRunner {
 
     private Status use(Order o) {
         if (o.filter().isEmpty()) return nothing("tell me which blocks: order only <block>");
-        if (wait > 0) { wait--; return Status.RUNNING; }
+        if (wait > 0) { wait--; body.patient(); return Status.RUNNING; }
         return blocks(o, (p, s) -> o.allows(idOf(s)), (p, s) -> {
             // A crank is turned over and over; anything else gets one click every few seconds.
             var fake = body.fakePlayer();
@@ -342,6 +342,7 @@ final class WorkRunner {
         me.getNavigation().stop();
         me.getLookControl().setLookAt(Vec3.atCenterOf(target));
         targetSince = me.tickCount;
+        body.patient();
         ItemStack stack = me.inventory.getItem(rod);
         me.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, stack);
         if (biteAt == 0) {
@@ -487,7 +488,7 @@ final class WorkRunner {
                 .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
         if (enemy != null) { body.attack(enemy); if (!enemy.isAlive()) me.gain("guard", 3); return Status.RUNNING; }
         BlockPos c = WorldData.pos(o.at());
-        if (me.blockPosition().distSqr(c) > 9) body.travel(c); else me.getNavigation().stop();
+        if (me.blockPosition().distSqr(c) > 9) body.travel(c); else { me.getNavigation().stop(); body.patient(); }
         return Status.RUNNING;
     }
 
@@ -661,7 +662,7 @@ final class WorkRunner {
         targetSince = me.tickCount;
         if (!body.walkTo(target)) return Status.RUNNING;
         if (!(level().getBlockEntity(target) instanceof BrewingStandBlockEntity be)) { target = null; return Status.RUNNING; }
-        if (!be.getItem(3).isEmpty()) return Status.RUNNING; // brewing
+        if (!be.getItem(3).isEmpty()) { body.patient(); return Status.RUNNING; } // brewing
         if (be.getItem(4).isEmpty() && body.count("minecraft:blaze_powder") > 0) {
             be.setItem(4, me.inventory.removeItemType(Items.BLAZE_POWDER, 1));
         }

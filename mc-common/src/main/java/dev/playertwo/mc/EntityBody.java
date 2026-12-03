@@ -220,6 +220,9 @@ final class EntityBody implements Body {
     private float wdMining;
     private boolean stuckFlag;
 
+    /** Standing still on purpose (a line in the water, a brew, a watch): not a sign of being stuck. */
+    void patient() { wdProgressTick = me.tickCount; jobTicks = 0; }
+
     void markWork() { wdWorkTick = me.tickCount; if (stuckFlag) stuckFlag = false; }
 
     /** True once if the watchdog decided this job is hopeless; the brain gets FAILED and re-plans. */
@@ -1927,7 +1930,13 @@ final class EntityBody implements Body {
     private boolean makeRoom() {
         BlockPos side = me.blockPosition().relative(pdir);
         BlockState s = level().getBlockState(side);
-        if (s.isAir() || unsafe(side) || s.getDestroySpeed(level(), side) < 0 || !level().getBlockState(side.below()).isSolid()) { pdir = pdir.getClockWise(); return ++roomTries < 40; }
+        if (s.isAir() || unsafe(side) || s.getDestroySpeed(level(), side) < 0 || !level().getBlockState(side.below()).isSolid()) {
+            pdir = pdir.getClockWise();
+            if (++roomTries < 40) return true;
+            roomTries = 0; // the next attempt, maybe from somewhere else, starts afresh
+            fail("there's no room to set anything down here");
+            return false;
+        }
         roomTries = 0;
         mineCell(side);
         return true;

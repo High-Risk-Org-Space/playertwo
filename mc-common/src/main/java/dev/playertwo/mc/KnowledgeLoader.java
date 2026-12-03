@@ -83,10 +83,12 @@ public final class KnowledgeLoader {
             KNOWLEDGE.addRecipe(r);
         }
         for (RecipeEntry h : Compat.recipes(server)) {
-            if (BuiltInRegistries.RECIPE_TYPE.getKey(h.recipe().getType()).toString().equals("botania:pure_daisy")) continue; // declared by the pack instead
+            if ("botania:pure_daisy".equals(String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(h.recipe().getType())))) continue; // declared by the pack instead
             try {
                 var recipe = h.recipe();
-                String type = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType()).toString();
+                var typeId = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());
+                if (typeId == null) continue; // some mods never register their recipe type
+                String type = typeId.toString();
                 SEEN_TYPES.add(type);
                 if (ADAPTERS.shape(type).isPresent()) { fromFile(server, h.id().toString(), type, recipe); continue; } // the object itself says too little
                 EXAMPLES.computeIfAbsent(type, t -> h.id() + " [" + recipe.getClass().getSimpleName() + ", " + recipe.getIngredients().size() + " ingredient slots, result "
