@@ -285,7 +285,8 @@ def dissolving(ox):
     return cmds, (ox + 2, -60, 5), gear, "get 1 industrialforegoing:laser_lens0", lambda y, inv, log: inv.get("industrialforegoing:laser_lens0", 0) >= 1
 
 def metal_infusing(ox):
-    cmds = [f"setblock {ox+5} -60 5 mekanism:metallurgic_infuser", f"setblock {ox+6} -60 5 powah:energy_cell_creative", f"setblock {ox+5} -59 5 powah:energy_cell_creative"]
+    # Mekanism takes power on its back face only: cells on every side but the one the companion walks up to.
+    cmds = [f"setblock {ox+5} -60 5 mekanism:metallurgic_infuser"] + [f"setblock {p} powah:energy_cell_creative" for p in (f"{ox+6} -60 5", f"{ox+5} -59 5", f"{ox+5} -60 4", f"{ox+5} -60 6")]
     gear = ["companion give minecraft:iron_ingot 1", "companion give minecraft:redstone 2"]
     return cmds, (ox + 2, -60, 5), gear, "get 1 mekanism:alloy_infused", lambda y, inv, log: inv.get("mekanism:alloy_infused", 0) >= 1
 
