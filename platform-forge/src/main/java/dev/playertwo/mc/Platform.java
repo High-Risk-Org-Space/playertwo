@@ -32,6 +32,7 @@ final class Platform {
 
     /** Returns how many of the stack went in. */
     static int insert(ServerLevel level, BlockPos pos, ItemStack stack) {
+        if (Networks.at(level, pos)) return Networks.insert(level, pos, stack);
         for (Direction side : SIDES) {
             IItemHandler h = handler(level, pos, side);
             if (h == null) continue;
@@ -42,6 +43,7 @@ final class Platform {
     }
 
     static ItemStack extract(ServerLevel level, BlockPos pos, Item item, int max) {
+        if (Networks.at(level, pos)) return Networks.extract(level, pos, item, max);
         for (Direction side : SIDES) {
             IItemHandler h = handler(level, pos, side);
             if (h == null || max <= 0) continue;
@@ -68,6 +70,7 @@ final class Platform {
 
     /** Every slot of the item storage at pos (copies), or null if it has none. */
     static java.util.List<ItemStack> contents(ServerLevel level, BlockPos pos) {
+        if (Networks.at(level, pos)) return Networks.contents(level, pos);
         for (Direction side : SIDES) {
             IItemHandler h = handler(level, pos, side);
             if (h == null || h.getSlots() == 0) continue;
@@ -76,5 +79,12 @@ final class Platform {
             return out;
         }
         return null;
+    }
+
+    /** A way into a storage network (an interface or grid). */
+    static boolean isNetwork(ServerLevel level, BlockPos pos) { return Networks.at(level, pos); }
+
+    static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) {
+        return Networks.at(level, pos) && Networks.craft(level, pos, item, count, as);
     }
 }

@@ -70,4 +70,8 @@ final class Platform {
         }
         return null;
     }
+
+    /** Storage network access is only done for Forge 1.20.1 so far. */
+    static boolean isNetwork(ServerLevel level, BlockPos pos) { return false; }
+    static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
 }

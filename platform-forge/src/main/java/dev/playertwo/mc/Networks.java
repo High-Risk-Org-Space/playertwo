@@ -1,0 +1,159 @@
+package dev.playertwo.mc;
+
+import appeng.api.config.Actionable;
+import appeng.api.networking.GridHelper;
+import appeng.api.networking.IGridNode;
+import appeng.api.networking.crafting.CalculationStrategy;
+import appeng.api.networking.crafting.ICraftingPlan;
+import appeng.api.networking.security.IActionSource;
+import appeng.api.stacks.AEItemKey;
+import com.refinedmods.refinedstorage.api.network.INetwork;
+import com.refinedmods.refinedstorage.api.network.node.INetworkNode;
+import com.refinedmods.refinedstorage.api.util.Action;
+import com.refinedmods.refinedstorage.apiimpl.API;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Future;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.fml.ModList;
+
+/**
+ * Applied Energistics 2 and Refined Storage networks as storage: standing at an interface or grid, a companion sees,
+ * takes from and puts into the whole network, and can ask it to craft. Each mod's classes are only touched if present.
+ */
+final class Networks {
+    private Networks() {}
+
+    /** Blocks that give access to a network, as a player's terminal would. */
+    private static boolean isAccess(ServerLevel level, BlockPos pos) {
+        var id = BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock());
+        String path = id.getPath();
+        return id.getNamespace().equals("ae2") && path.equals("interface") && ModList.get().isLoaded("ae2")
+                || id.getNamespace().equals("refinedstorage") && path.matches("(.*grid|interface)") && ModList.get().isLoaded("refinedstorage");
+    }
+
+    private static boolean ae2(ServerLevel level, BlockPos pos) { return BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getNamespace().equals("ae2"); }
+
+    static boolean at(ServerLevel level, BlockPos pos) { return isAccess(level, pos); }
+
+    static List<ItemStack> contents(ServerLevel level, BlockPos pos) {
+        return ae2(level, pos) ? Ae.contents(level, pos) : Rs.contents(level, pos);
+    }
+
+    static int insert(ServerLevel level, BlockPos pos, ItemStack stack) {
+        return ae2(level, pos) ? Ae.insert(level, pos, stack) : Rs.insert(level, pos, stack);
+    }
+
+    static ItemStack extract(ServerLevel level, BlockPos pos, Item item, int max) {
+        return ae2(level, pos) ? Ae.extract(level, pos, item, max) : Rs.extract(level, pos, item, max);
+    }
+
+    /** Ask the network's autocrafting for more of an item; true if it has taken the request on. */
+    static boolean craft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) {
+        return ae2(level, pos) ? Ae.craft(level, pos, item, count, as) : Rs.craft(level, pos, item, count);
+    }
+
+    private static final class Ae {
+        private static IGridNode node(ServerLevel level, BlockPos pos) {
+            for (Direction side : Direction.values()) {
+                IGridNode n = GridHelper.getExposedNode(level, pos, side);
+                if (n != null && n.isActive()) return n;
+            }
+            return null;
+        }
+
+        static List<ItemStack> contents(ServerLevel level, BlockPos pos) {
+            IGridNode n = node(level, pos);
+            if (n == null) return null;
+            List<ItemStack> out = new ArrayList<>();
+            for (var e : n.getGrid().getStorageService().getInventory().getAvailableStacks())
+                if (e.getKey() instanceof AEItemKey key && e.getLongValue() > 0) out.add(key.toStack((int) Math.min(Integer.MAX_VALUE, e.getLongValue())));
+            out.add(ItemStack.EMPTY); // there is room until an insert says otherwise
+            return out;
+        }
+
+        static int insert(ServerLevel level, BlockPos pos, ItemStack stack) {
+            IGridNode n = node(level, pos);
+            return n == null ? 0 : (int) n.getGrid().getStorageService().getInventory().insert(AEItemKey.of(stack), stack.getCount(), Actionable.MODULATE, IActionSource.empty());
+        }
+
+        static ItemStack extract(ServerLevel level, BlockPos pos, Item item, int max) {
+            IGridNode n = node(level, pos);
+            if (n == null || max <= 0) return ItemStack.EMPTY;
+            long got = n.getGrid().getStorageService().getInventory().extract(AEItemKey.of(item), max, Actionable.MODULATE, IActionSource.empty());
+            return got <= 0 ? ItemStack.EMPTY : new ItemStack(item, (int) got);
+        }
+
+        /** Calculations run on their own thread; one is kept per request until it is ready. */
+        private static final java.util.Map<String, Future<ICraftingPlan>> PENDING = new java.util.HashMap<>();
+
+        static boolean craft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) {
+            IGridNode n = node(level, pos);
+            if (n == null) return false;
+            var service = n.getGrid().getCraftingService();
+            AEItemKey key = AEItemKey.of(item);
+            if (!service.isCraftable(key)) return false;
+            if (service.isRequesting(key)) return true;
+            IActionSource source = IActionSource.ofPlayer(as);
+            String id = level.dimension().location() + " " + pos.asLong() + " " + BuiltInRegistries.ITEM.getKey(item);
+            Future<ICraftingPlan> plan = PENDING.get(id);
+            if (plan == null) {
+                PENDING.put(id, service.beginCraftingCalculation(level, () -> source, key, count, CalculationStrategy.REPORT_MISSING_ITEMS));
+                return true;
+            }
+            if (!plan.isDone()) return true;
+            PENDING.remove(id);
+            try {
+                ICraftingPlan ready = plan.get();
+                if (!ready.missingItems().isEmpty()) return false;
+                return service.submitJob(ready, null, null, false, source).successful();
+            } catch (Exception e) { return false; }
+        }
+    }
+
+    private static final class Rs {
+        private static INetwork network(ServerLevel level, BlockPos pos) {
+            INetworkNode node = API.instance().getNetworkNodeManager(level).getNode(pos);
+            INetwork network = node == null ? null : node.getNetwork();
+            return network != null && network.canRun() ? network : null;
+        }
+
+        static List<ItemStack> contents(ServerLevel level, BlockPos pos) {
+            INetwork n = network(level, pos);
+            if (n == null) return null;
+            List<ItemStack> out = new ArrayList<>();
+            for (var e : n.getItemStorageCache().getList().getStacks()) out.add(e.getStack().copy());
+            out.add(ItemStack.EMPTY);
+            return out;
+        }
+
+        static int insert(ServerLevel level, BlockPos pos, ItemStack stack) {
+            INetwork n = network(level, pos);
+            return n == null ? 0 : stack.getCount() - n.insertItem(stack.copy(), stack.getCount(), Action.PERFORM).getCount();
+        }
+
+        static ItemStack extract(ServerLevel level, BlockPos pos, Item item, int max) {
+            INetwork n = network(level, pos);
+            return n == null || max <= 0 ? ItemStack.EMPTY : n.extractItem(new ItemStack(item), max, Action.PERFORM);
+        }
+
+        static boolean craft(ServerLevel level, BlockPos pos, Item item, int count) {
+            INetwork n = network(level, pos);
+            if (n == null) return false;
+            var manager = n.getCraftingManager();
+            ItemStack want = new ItemStack(item);
+            if (manager.getPattern(want) == null) return false;
+            if (manager.getTasks().stream().anyMatch(t -> t.getRequested().getItem() != null && t.getRequested().getItem().is(item))) return true;
+            var result = manager.create(want, count);
+            if (!result.isOk() || result.getTask() == null) return false;
+            manager.start(result.getTask());
+            return true;
+        }
+    }
+}

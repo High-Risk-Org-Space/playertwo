@@ -590,7 +590,11 @@ final class WorkRunner {
                 }
                 var elsewhere = WorldData.get(level().getServer()).storage(me.ownerId()).holding(id, WorldData.spot(level(), me.blockPosition()), Logistics.RANGE)
                         .stream().map(WorldData::pos).filter(p -> !sinks.contains(p)).findFirst();
-                if (elsewhere.isEmpty()) { body.fail("I've run out of " + id); continue; }
+                if (elsewhere.isEmpty()) {
+                    // A storage network may be able to make more by itself.
+                    if (Platform.isNetwork(level(), sink) && Platform.networkCraft(level(), sink, item(id), missing, body.fakePlayer())) return Status.RUNNING;
+                    body.fail("I've run out of " + id); continue;
+                }
                 if (!body.walkTo(elsewhere.get())) return Status.RUNNING;
                 ItemStack out = Platform.extract(level(), elsewhere.get(), item(id), Math.min(missing, new ItemStack(item(id)).getMaxStackSize()));
                 Containers.observe(level(), elsewhere.get(), me.ownerId());

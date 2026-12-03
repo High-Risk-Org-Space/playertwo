@@ -1,1 +1,5 @@
-{ "entity.playertwo.companion": "Player Two" }
+{
+  "entity.playertwo.companion": "Player Two",
+  "key.playertwo.ask": "Ask companion for this item",
+  "key.categories.playertwo": "Player Two"
+}

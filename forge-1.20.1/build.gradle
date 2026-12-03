@@ -3,7 +3,19 @@ plugins { id 'net.neoforged.moddev.legacyforge' version '2.0.149' }
 version = rootProject.hasProperty('mod_version') ? mod_version : '0.1.0'
 base { archivesName = 'playertwo-forge-1.20.1' }
 java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
-repositories { mavenCentral() }
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.blamejared.com/'; content { includeGroup 'mezz.jei' } }
+    exclusiveContent { forRepository { maven { url = 'https://api.modrinth.com/maven' } } filter { includeGroup 'maven.modrinth' } }
+}
+
+// Optional integrations: compiled against, never shipped or required.
+dependencies {
+    modCompileOnly 'maven.modrinth:ae2:QRpVsqDI'
+    modCompileOnly 'maven.modrinth:refined-storage:ZITLFjjf'
+    modCompileOnly 'mezz.jei:jei-1.20.1-common-api:15.20.0.106'
+    modCompileOnly 'mezz.jei:jei-1.20.1-forge-api:15.20.0.106'
+}
 
 legacyForge {
     version = '1.20.1-47.4.29'

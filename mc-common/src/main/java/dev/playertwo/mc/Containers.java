@@ -19,6 +19,7 @@ final class Containers {
     /** A block that is somewhere to keep things, not a machine that happens to hold items. */
     static boolean isStorage(ServerLevel level, BlockPos p) {
         BlockEntity be = level.getBlockEntity(p);
+        if (be != null && Platform.isNetwork(level, p)) return Platform.contents(level, p) != null;
         if (be == null || be instanceof AbstractFurnaceBlockEntity || be instanceof HopperBlockEntity || be instanceof DispenserBlockEntity
                 || be instanceof BrewingStandBlockEntity) return false;
         if (be instanceof net.minecraft.world.Container) return true;
