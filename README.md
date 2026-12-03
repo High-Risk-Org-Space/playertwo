@@ -24,7 +24,7 @@ An AI companion that plays alongside you ("player 2"), in single- and multiplaye
 Recipes, tags and loot tables are read from the running game, so most mods work with no help. A mod's custom recipe types need an *adapter pack*: a JSON file at `data/<namespace>/playertwo_adapters/<mod>.json` (datapacks and modpacks can ship or override these). `/companion debug` lists recipe types that have no adapter yet. Bundled: vanilla and Farmer's Delight.
 
 ## Keeping the jar up to date
-`tools/playertwo_watch.pyw` (Python 3, Windows or anything else) swaps the jar in a mods folder when a new build is released. Set `MODS`, `TARGET` and `BRANCH` at the top and run it; a shortcut in `shell:startup` starts it at login.
+`python tools/playertwo_watch.py "<instance folder>"` swaps the jar in that instance whenever a new build is released, picking the build from the instance's loader and game version. The folder is remembered. Add `--autostart` once to also run it at Windows login.
 
 ## Settings (`config/playertwo/settings.json`)
 - `autonomy`: `ALWAYS` (default), `OWNER_ONLY`, `COMMANDED_ONLY` (never starts chores; set this on servers that restrict automation).
