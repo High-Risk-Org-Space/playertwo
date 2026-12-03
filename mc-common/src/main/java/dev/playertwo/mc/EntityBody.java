@@ -1489,7 +1489,10 @@ final class EntityBody implements Body {
             for (String fuel : sup.fuel()) {
                 int n = Math.min(count(fuel), (int) Math.ceil(runs / 8.0));
                 if (n <= 0) continue;
-                removeItems(fuel, Platform.insert(level(), station, new ItemStack(itemOf(fuel), n)));
+                int slot = KnowledgeLoader.ADAPTERS.fuelSlot(r.type());
+                if (slot >= 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box && slot < box.getContainerSize()) {
+                    if (box.getItem(slot).isEmpty()) { box.setItem(slot, new ItemStack(itemOf(fuel), n)); box.setChanged(); removeItems(fuel, n); }
+                } else removeItems(fuel, Platform.insert(level(), station, new ItemStack(itemOf(fuel), n)));
                 break;
             }
             stationPhase = 1;
