@@ -179,11 +179,13 @@ final class Survivor {
 
     private void shoot(LivingEntity enemy, int slot) {
         me.getNavigation().stop();
+        body.patient();
         me.getLookControl().setLookAt(enemy);
         ItemStack weapon = me.inventory.getItem(slot);
         me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
         if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return;
         shotAt = me.tickCount;
+        if (EntityBody.idOf(weapon).matches("touhou_little_maid:.*gohei")) { danmaku(enemy, weapon); return; }
         if (modded(weapon)) { useAsPlayer(enemy, weapon); return; }
         var level = body.level();
         AbstractArrow arrow = newArrow();
@@ -204,6 +206,32 @@ final class Survivor {
     private boolean modded(ItemStack s) {
         return s.getItem() instanceof ProjectileWeaponItem && !EntityBody.idOf(s).startsWith("minecraft:")
                 && (!(s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) || body.count("minecraft:arrow") > 0);
+    }
+
+    /** A gohei does nothing in a player's hand: Little Maid fires its bullets for whoever wields it, so ask it to. */
+    private void danmaku(LivingEntity enemy, ItemStack gohei) {
+        try {
+            String at = "com.github.tartaricacid.touhoulittlemaid.entity.projectile.";
+            Class<?> shot = Class.forName(at + "DanmakuShoot"), type = Class.forName(at + "DanmakuType");
+            Object s = shot.getMethod("create").invoke(null);
+            shot.getMethod("setWorld", net.minecraft.world.level.Level.class).invoke(s, body.level());
+            shot.getMethod("setThrower", LivingEntity.class).invoke(s, me);
+            shot.getMethod("setTarget", LivingEntity.class).invoke(s, enemy);
+            shot.getMethod("setRandomColor").invoke(s);
+            shot.getMethod("setType", type).invoke(s, type.getEnumConstants()[0]);
+            shot.getMethod("setDamage", float.class).invoke(s, (float) (3 + me.progress().level(Progress.Stat.DAMAGE) * 0.2));
+            shot.getMethod("setGravity", float.class).invoke(s, 0f);
+            shot.getMethod("setVelocity", float.class).invoke(s, 0.8f);
+            shot.getMethod("setInaccuracy", float.class).invoke(s, 1f);
+            shot.getMethod("aimedShot").invoke(s);
+        } catch (ReflectiveOperationException e) {
+            KnowledgeLoader.LOG.warn("Couldn't fire danmaku: {}", e.toString());
+            return;
+        }
+        me.swing(InteractionHand.MAIN_HAND);
+        gohei.setDamageValue(gohei.getDamageValue() + 1);
+        if (gohei.getMaxDamage() > 0 && gohei.getDamageValue() >= gohei.getMaxDamage()) gohei.shrink(1);
+        body.cleanEmpty();
     }
 
     /** Aim, draw and let go as a player would, with the companion's own weapon and ammunition. */

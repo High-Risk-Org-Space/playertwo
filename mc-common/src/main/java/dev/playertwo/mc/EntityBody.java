@@ -998,7 +998,7 @@ final class EntityBody implements Body {
             BlockState s = level().getBlockState(m);
             if (!blocks.contains(s.getBlock()) || skipUntil.containsKey(m) || within != null && !within.test(m)) continue;
             boolean logs = s.is(BlockTags.LOGS), wet = !s.getFluidState().isEmpty(), bulk = isBulk(s);
-            if (!wet && !logs && unsafe(m)) continue; // under or beside water/lava: a player digs somewhere drier
+            if (!wet && !logs && !s.hasBlockEntity() && unsafe(m)) continue; // under or beside water/lava: a player digs somewhere drier (a machine is used, not dug)
             double d;
             if (bulk) {
                 if (x == 0 && z == 0 && y < 0) continue; // never the block we're standing on
