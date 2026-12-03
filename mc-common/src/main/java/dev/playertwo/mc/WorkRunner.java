@@ -114,6 +114,7 @@ final class WorkRunner {
             case "fill": return move(o, o.link(), o.at(), 0);
             case "empty": return move(o, o.at(), o.link(), 0);
             case "haul": return haul(o);
+            case "sort": return sort(o);
             case "provide": return o.filter().isEmpty() ? nothing("tell me which items: order only <item>") : move(o, o.link(), o.at(), o.count());
             case "keep": return keep(o);
             case "brew": return brew(o);
@@ -569,6 +570,46 @@ final class WorkRunner {
             body.travel(end); return Status.RUNNING;
         }
         return move(o, o.at(), o.link(), 0);
+    }
+
+    private BlockPos sortTo;
+    private String sortItem;
+
+    /** Gather scattered stacks: an item held in several containers moves to whichever already has the most of it. */
+    private Status sort(Order o) {
+        List<BlockPos> boxes = containersAt(o.at(), o.radius());
+        if (sortItem != null && body.count(sortItem) > 0 && boxes.contains(sortTo)) {
+            if (!body.walkTo(sortTo)) return Status.RUNNING;
+            int in = Platform.insert(level(), sortTo, new ItemStack(item(sortItem), Math.min(body.count(sortItem), new ItemStack(item(sortItem)).getMaxStackSize())));
+            if (in > 0) { me.inventory.removeItemType(item(sortItem), in); me.gain("haul", 1); Containers.observe(level(), sortTo, me.ownerId()); }
+            sortItem = null;
+            return Status.RUNNING;
+        }
+        sortItem = null;
+        // Only ever towards the bigger pile (earlier container on a tie), so it can't go back and forth.
+        for (int to = 0; to < boxes.size(); to++) {
+            var there = Containers.counts(level(), boxes.get(to));
+            if (there == null) continue;
+            for (int from = 0; from < boxes.size(); from++) {
+                var here = from == to ? null : Containers.counts(level(), boxes.get(from));
+                if (here == null) continue;
+                for (var e : here.entrySet()) {
+                    String id = e.getKey();
+                    int theirs = there.getOrDefault(id, 0), max = new ItemStack(item(id)).getMaxStackSize();
+                    if (!o.allows(id) || body.count(id) > 0 || theirs == 0 || theirs < e.getValue() || theirs == e.getValue() && to > from) continue;
+                    var slots = Platform.contents(level(), boxes.get(to));
+                    if (slots.stream().noneMatch(s -> s.isEmpty() || EntityBody.idOf(s).equals(id) && s.getCount() < s.getMaxStackSize())) continue;
+                    if (!body.walkTo(boxes.get(from))) return Status.RUNNING;
+                    ItemStack out = Platform.extract(level(), boxes.get(from), item(id), Math.min(e.getValue(), max));
+                    if (out.isEmpty()) continue;
+                    body.keepOrDrop(out);
+                    Containers.observe(level(), boxes.get(from), me.ownerId());
+                    sortItem = id; sortTo = boxes.get(to);
+                    return Status.RUNNING;
+                }
+            }
+        }
+        return Status.FAILED;
     }
 
     /** Keep the containers in the area stocked with each filtered item, from what's carried, the link or storage. */

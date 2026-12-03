@@ -10,7 +10,7 @@ public final class Jobs {
     /** Canonical job names, in menu order. */
     public static final List<String> ALL = List.of("farm", "trees", "sugarcane", "melon", "cocoa", "honey", "grass", "snow", "amethyst", "fish",
             "break", "use", "shear", "milk", "breed", "butcher", "collect", "torch", "extinguish", "guard", "fill", "empty", "provide", "keep",
-            "haul", "brew", "refuel");
+            "haul", "sort", "brew", "refuel");
     /** Jobs that move items between the work area and somewhere else, so they need a second place. */
     public static final Set<String> LINKED = Set.of("fill", "empty", "provide", "haul");
     /** Jobs that do nothing without a filter naming what they are about. */
@@ -45,6 +45,7 @@ public final class Jobs {
         words("provide", "supply");
         words("keep", "keep stocked", "stock");
         words("haul", "transport", "move items", "courier");
+        words("sort", "tidy", "tidy up", "sort chests", "organise", "organize");
         words("brew", "brewing", "brew potions");
         words("refuel", "fuel", "feed generators");
     }
