@@ -1,5 +1,7 @@
 plugins { id 'net.neoforged.moddev.legacyforge' version '2.0.149' }
 
+// -PclientTest adds the test-only driver (tools/ci/client_test.sh) to a client run; a normal build never sees it.
+ext.clientTest = rootProject.hasProperty('clientTest')
 version = rootProject.hasProperty('mod_version') ? mod_version : '0.1.0'
 base { archivesName = 'playertwo-forge-1.20.1' }
 java { toolchain { languageVersion = JavaLanguageVersion.of(17) } }
@@ -19,16 +21,21 @@ dependencies {
     modCompileOnly 'maven.modrinth:refined-storage:ZITLFjjf'
     modCompileOnly 'mezz.jei:jei-1.20.1-common-api:15.20.0.106'
     modCompileOnly 'mezz.jei:jei-1.20.1-forge-api:15.20.0.106'
+    if (clientTest) modRuntimeOnly 'mezz.jei:jei-1.20.1-forge:15.20.0.106'
 }
 
 legacyForge {
     version = '1.20.1-47.4.29'
-    runs { server { server(); programArguments.add('--nogui') } }
+    runs {
+        server { server(); programArguments.add('--nogui') }
+        if (clientTest) client { client(); programArguments.addAll('--width', '1280', '--height', '720') }
+    }
     mods { playertwo { sourceSet sourceSets.main } }
 }
 
 // Layers: version-free core, version-free MC code, this version's Compat, this loader's Platform.
 sourceSets.main.java.srcDirs = ['../core/src/main/java', '../mc-common/src/main/java', '../compat-1.20.1/src/main/java', '../platform-forge/src/main/java']
+if (clientTest) sourceSets.main.java.srcDir '../tools/ci/clienttest/java'
 sourceSets.main.resources.srcDirs = ['../core/src/main/resources', '../mc-common/src/main/resources', '../platform-forge/src/main/resources']
 
 processResources {
