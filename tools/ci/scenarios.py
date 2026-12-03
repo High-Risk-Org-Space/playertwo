@@ -368,14 +368,13 @@ def keep_planks(ox, tag, cmds, made):
 def ae2_autocraft(ox):
     drive = f"{ox+7} -60 4"
     cell = 'id:"ae2:item_storage_cell_1k",Count:1b,tag:{keys:[{"#c":"ae2:i",id:"minecraft:oak_log"}],amts:[L;4L],ic:4L}'
-    logs, planks = '{"#c":"ae2:i",id:"minecraft:oak_log","#":1L}', '{"#c":"ae2:i",id:"minecraft:oak_planks","#":4L}'
-    pattern = f'{{Slot:0,id:"ae2:crafting_pattern",Count:1b,tag:{{in:[{logs},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}],out:{planks},recipe:"minecraft:oak_planks",substitute:0b,substituteFluids:0b}}}}'
+    logs, planks = 'id:"minecraft:oak_log",Count:1b', 'id:"minecraft:oak_planks",Count:4b'  # plain item stacks, unlike a cell's keys
+    pattern = f'{{Slot:0,id:"ae2:crafting_pattern",Count:1b,tag:{{in:[{{{logs}}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}],out:{{{planks}}},recipe:"minecraft:oak_planks",substitute:0b,substituteFluids:0b}}}}'
     cmds = [f"setblock {ox+7} -60 6 ae2:creative_energy_cell", f"setblock {drive} ae2:drive{{inv:{{item0:{{{cell}}}}}}}",
             f"setblock {ox+7} -60 5 ae2:interface", f"setblock {ox+7} -59 5 ae2:pattern_provider{{patterns:[{pattern}]}}",
             f"setblock {ox+7} -58 5 ae2:molecular_assembler", f"setblock {ox+7} -59 6 ae2:1k_crafting_storage"]
     cmds, pos, gear, order, passed = keep_planks(ox, "AE2CRAFT", cmds, f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:oak_planks"}}]')
-    # into the log, for when it fails: what the machines made of the data they were placed with
-    return cmds, pos, [f"data get block {ox+7} -59 5", f"data get block {drive}", *gear], order, passed
+    return cmds, pos, gear, order, passed
 
 def refined_autocraft(ox):
     chest = f"{ox+7} -60 12"
