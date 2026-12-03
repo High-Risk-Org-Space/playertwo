@@ -14,6 +14,11 @@ import java.util.*;
 public final class Planner {
     private static final int MAX_DEPTH = 16;
     private static final int MAX_ALTERNATIVES = 4;
+    /**
+     * Plans run on the server tick. If looking at every route takes more than the first many steps, look again taking
+     * whatever works first, cheapest-looking first, for at most the second.
+     */
+    private static final int SEARCH_THOROUGH = 3_000, SEARCH_LIMIT = 20_000;
     /** The source id of a step that takes something out of storage. */
     public static final String STORAGE = "playertwo:storage";
     private static final double FETCH_COST = 0.1;
@@ -31,6 +36,15 @@ public final class Planner {
     public Planner(Knowledge knowledge, AdapterRegistry adapters, Preferences prefs, ToolCatalog tools, Availability availability) {
         this.knowledge = knowledge; this.adapters = adapters; this.prefs = prefs; this.tools = tools; this.availability = availability;
     }
+
+    private Estimates estimates; // as of the plan being made
+    private Set<String> unlocked = Set.of();
+    private int searched, limit;
+    private boolean greedy;
+
+    private boolean reachable(String item) { return estimates.of(item) < Double.POSITIVE_INFINITY || unlocked.contains(item); }
+
+    private boolean goodEnough(Object found) { return greedy && found != null; }
 
     /** Mutable search state; copied at every branch point. */
     private static final class State {
@@ -58,7 +72,18 @@ public final class Planner {
         // Stations the companion already carries count as available.
         for (var e : inventory.entrySet()) if (e.getValue() > 0 && !standingStations.contains(e.getKey())) s.stations.add(e.getKey());
         s.stations.addAll(standing);
-        State r = obtain(item, count, s, new ArrayDeque<>(), 0);
+        Set<String> held = new HashSet<>();
+        inventory.forEach((k, v) -> { if (v > 0) held.add(k); });
+        stored.forEach((k, v) -> { if (v > 0) held.add(k); });
+        estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
+        unlocked = estimates.unlockedBy(held);
+        searched = 0; limit = SEARCH_THOROUGH; greedy = false;
+        State r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
+        if (searched > limit) {
+            searched = 0; limit = SEARCH_LIMIT; greedy = true;
+            State quick = obtain(item, count, s, new ArrayDeque<>(), 0);
+            if (quick != null) r = r == null ? quick : cheaper(r, quick);
+        }
         if (r == null) return new Plan(List.of(), List.of(item), Double.MAX_VALUE);
         return new Plan(List.copyOf(r.steps), List.of(), r.cost);
     }
@@ -69,6 +94,7 @@ public final class Planner {
         if (have >= count) return in;
         if (depth > MAX_DEPTH || stack.contains(item)) return null;
         int need = count - have;
+        if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 || ++searched > limit) return null;
 
         State best = null;
         stack.push(item);
@@ -89,6 +115,7 @@ public final class Planner {
 
         if (prefs.mayGather(item)) {
             for (Source src : knowledge.sourcesFor(item)) {
+                if (goodEnough(best)) break;
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
                 State s = in.copy();
                 int actions = (int) Math.ceil(need / Math.max(src.yield(), 0.01));
@@ -108,7 +135,13 @@ public final class Planner {
             }
         }
 
-        for (Recipe r : knowledge.recipesFor(item)) {
+        List<Recipe> recipes = knowledge.recipesFor(item);
+        if (recipes.size() > 1) {
+            recipes = new ArrayList<>(recipes);
+            recipes.sort(Comparator.comparingDouble((Recipe r) -> estimates.of(r) * prefs.recipeBias(r.id())));
+        }
+        for (Recipe r : recipes) {
+            if (goodEnough(best)) break;
             if (!prefs.recipeAllowed(r.id())) continue;
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) continue;
@@ -142,8 +175,11 @@ public final class Planner {
 
     /** In a few words, what stands in the way of an infeasible plan, or empty if unclear. */
     public String explain(String item, Map<String, Integer> inventory, Set<String> standing) {
+        explainBudget = 12;
         return blocked(item, inventory, standing, new HashSet<>(), 0);
     }
+
+    private int explainBudget;
 
     private String blocked(String item, Map<String, Integer> inv, Set<String> standing, Set<String> seen, int depth) {
         if (!prefs.allowed(item)) return item + " is blacklisted";
@@ -157,7 +193,7 @@ public final class Planner {
             if (sup.standingOnly() && !standing.contains(sup.station())) return "it needs a working " + sup.station() + " nearby";
             for (Ingredient ing : r.inputs()) {
                 String first = ing.alternatives().isEmpty() ? null : ing.alternatives().get(0);
-                if (first == null || ing.alternatives().stream().anyMatch(a -> inv.getOrDefault(a, 0) >= ing.count() || plan(a, ing.count(), inv, standing).feasible())) continue;
+                if (first == null || ing.alternatives().stream().anyMatch(a -> inv.getOrDefault(a, 0) >= ing.count() || explainBudget-- > 0 && plan(a, ing.count(), inv, standing).feasible())) continue;
                 String why = blocked(first, inv, standing, seen, depth + 1);
                 if (!why.isEmpty()) return why;
             }
@@ -171,7 +207,8 @@ public final class Planner {
         if (ok.isEmpty()) return in; // "any" or unknown kind: bare hands
         for (String t : ok) if (in.have.getOrDefault(t, 0) > 0) return in;
         State best = null;
-        for (String t : ok.subList(0, Math.min(MAX_ALTERNATIVES, ok.size()))) {
+        for (String t : ok.stream().filter(this::reachable).limit(MAX_ALTERNATIVES).toList()) {
+            if (goodEnough(best)) break;
             if (!prefs.allowed(t)) continue;
             State s = obtain(t, 1, in, stack, depth);
             if (s != null) best = cheaper(best, s);
@@ -183,7 +220,8 @@ public final class Planner {
     private State ensureHeld(List<String> alts, State in, Deque<String> stack, int depth) {
         for (String t : alts) if (in.have.getOrDefault(t, 0) > 0) return in;
         State best = null;
-        for (String t : alts.subList(0, Math.min(MAX_ALTERNATIVES, alts.size()))) {
+        for (String t : alts.stream().filter(this::reachable).limit(MAX_ALTERNATIVES).toList()) {
+            if (goodEnough(best)) break;
             if (!prefs.allowed(t)) continue;
             State s = obtain(t, 1, in, stack, depth);
             if (s != null) best = cheaper(best, s);
@@ -211,9 +249,11 @@ public final class Planner {
 
         // Try the best-ranked few; later alternatives only win if strictly cheaper.
         List<String> byRank = new ArrayList<>(alts);
-        byRank.sort(Comparator.comparingInt(prefs::rank).thenComparing(a -> a));
+        byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0);
+        byRank.sort(Comparator.comparingInt(prefs::rank).thenComparingDouble(estimates::of).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {
+            if (goodEnough(best)) break;
             State t = obtain(a, s.have.getOrDefault(a, 0) + remaining, s, stack, depth);
             if (t == null) continue;
             t = t.copy();

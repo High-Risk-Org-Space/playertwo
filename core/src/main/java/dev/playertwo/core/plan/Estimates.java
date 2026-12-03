@@ -1,0 +1,74 @@
+package dev.playertwo.core.plan;
+
+import dev.playertwo.core.adapter.AdapterRegistry;
+import dev.playertwo.core.adapter.RecipeSupport;
+import dev.playertwo.core.knowledge.*;
+import java.util.*;
+
+/**
+ * A rough, optimistic price for getting one of each item (ignoring tools, stations and preferences). In a large pack the
+ * recipe graph is far too wide to search blindly: this says which routes lead nowhere and which to try first.
+ */
+final class Estimates {
+    private final Knowledge knowledge;
+    private final AdapterRegistry adapters;
+    private final Map<String, Double> cost = new HashMap<>();
+    private final Map<String, List<Recipe>> users = new HashMap<>();
+
+    Estimates(Knowledge knowledge, AdapterRegistry adapters) {
+        this.knowledge = knowledge;
+        this.adapters = adapters;
+        Deque<String> changed = new ArrayDeque<>();
+        for (String item : knowledge.sourced()) {
+            double best = Double.POSITIVE_INFINITY;
+            for (Source s : knowledge.sourcesFor(item)) best = Math.min(best, s.cost() / Math.max(s.yield(), 0.01));
+            if (best < Double.POSITIVE_INFINITY) { cost.put(item, best); changed.add(item); }
+        }
+        List<Recipe> free = new ArrayList<>();
+        for (String output : knowledge.crafted()) for (Recipe r : knowledge.recipesFor(output)) {
+            if (!adapters.supportFor(r.type()).supported()) continue;
+            if (r.inputs().isEmpty()) free.add(r);
+            for (Ingredient ing : r.inputs()) for (String a : ing.alternatives()) users.computeIfAbsent(a, k -> new ArrayList<>()).add(r);
+        }
+        for (Recipe r : free) lower(r, changed);
+        while (!changed.isEmpty()) for (Recipe r : users.getOrDefault(changed.poll(), List.of())) lower(r, changed);
+    }
+
+    private void lower(Recipe r, Deque<String> changed) {
+        double now = of(r);
+        Double before = cost.get(r.output());
+        // A real improvement only, so that recipe loops settle.
+        if (now == Double.POSITIVE_INFINITY || before != null && now > before * 0.999 - 1e-6) return;
+        cost.put(r.output(), now);
+        changed.add(r.output());
+    }
+
+    double of(String item) { return cost.getOrDefault(item, Double.POSITIVE_INFINITY); }
+
+    double of(Recipe r) {
+        RecipeSupport sup = adapters.supportFor(r.type());
+        double total = Math.max(sup.cost(), 0.01);
+        for (Ingredient ing : r.inputs()) {
+            double cheapest = Double.POSITIVE_INFINITY;
+            for (String a : ing.alternatives()) cheapest = Math.min(cheapest, of(a));
+            total += cheapest * ing.count();
+        }
+        return total / Math.max(r.outputCount(), 1);
+    }
+
+    /** Items that can only be had because of what's already held or stored. */
+    Set<String> unlockedBy(Collection<String> held) {
+        Set<String> extra = new HashSet<>();
+        Deque<String> next = new ArrayDeque<>();
+        for (String h : held) if (!cost.containsKey(h) && extra.add(h)) next.add(h);
+        while (!next.isEmpty()) {
+            for (Recipe r : users.getOrDefault(next.poll(), List.of())) {
+                if (cost.containsKey(r.output()) || extra.contains(r.output())) continue;
+                boolean all = true;
+                for (Ingredient ing : r.inputs()) all &= ing.alternatives().stream().anyMatch(a -> cost.containsKey(a) || extra.contains(a));
+                if (all) { extra.add(r.output()); next.add(r.output()); }
+            }
+        }
+        return extra;
+    }
+}

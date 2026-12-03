@@ -383,7 +383,7 @@ final class WorkRunner {
         boolean single = original.isDamageableItem();
         ItemStack held = single ? original : Compat.copyWithCount(original, 1);
         fake.setItemInHand(InteractionHand.MAIN_HAND, held);
-        var result = e.interact(fake, InteractionHand.MAIN_HAND);
+        var result = fake.interactOn(e, InteractionHand.MAIN_HAND); // the whole player path: shearing is the item's doing on (Neo)Forge
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         if (!single && result.consumesAction()) {
