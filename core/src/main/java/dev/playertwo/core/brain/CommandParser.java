@@ -1,5 +1,6 @@
 package dev.playertwo.core.brain;
 
+import dev.playertwo.core.work.Jobs;
 import java.util.*;
 import java.util.regex.*;
 
@@ -12,8 +13,64 @@ public final class CommandParser {
     /** @param knownItems full ids (namespace:path) of every registered item, for fuzzy name matching */
     public CommandParser(Collection<String> knownItems) { this.knownItems = new HashSet<>(knownItems); }
 
+    /** Several orders in one line, in order; {@code append} means after what's already being done. */
+    public record Order(List<Goal> goals, boolean append) {}
+
+    private static final Pattern APPEND = Pattern.compile("^(?:also|then|after that|afterwards|next|and then|when you're done,?|queue)\\s+(.+)$");
+    private static final Pattern SPLIT = Pattern.compile("\\s*(?:;|,?\\s+(?:and\\s+)?then\\s+)\\s*");
+    private static final Pattern BRING = Pattern.compile("^(?:bring|deliver|send|take)\\s+(me\\s+)?(?:(\\d+)\\s+)?(.+?)(?:\\s+to\\s+(?:the\\s+)?(.+?))?$");
+    private static final Pattern REQUEST = Pattern.compile("^request\\s+(.+?)(?:\\s+(?:into|to|in)\\s+(?:the\\s+)?([a-z0-9_]+))?$");
+    private static final Pattern GOTO = Pattern.compile("^(?:go|walk|head|return)\\s+(?:back\\s+)?(?:to\\s+)?(?:the\\s+)?([a-z0-9_]+)$");
+    private static final Pattern RADIUS = Pattern.compile("^(.+?)(?:\\s+(?:radius\\s+|r)?(\\d+))?$");
+    public static final int DEFAULT_RADIUS = 8;
+
+    /** Empty unless every part of the line is understood. */
+    public Optional<Order> parseOrder(String text) {
+        String t = clean(text);
+        boolean append = false;
+        Matcher a = APPEND.matcher(t);
+        if (a.matches()) { append = true; t = a.group(1); }
+        List<Goal> goals = new ArrayList<>();
+        for (String part : SPLIT.split(t)) {
+            List<Goal> g = parseAll(part);
+            if (g.isEmpty()) return Optional.empty();
+            goals.addAll(g);
+        }
+        return goals.isEmpty() ? Optional.empty() : Optional.of(new Order(goals, append));
+    }
+
+    private static String clean(String text) { return text.toLowerCase(Locale.ROOT).trim().replaceAll("[.!?]+$", ""); }
+
+    private List<Goal> parseAll(String t) {
+        Matcher r = REQUEST.matcher(t);
+        if (r.matches()) {
+            // "request 64 torch, 8 bread into home": each is got, then taken there.
+            String to = r.group(2) == null ? "owner" : r.group(2);
+            List<Goal> out = new ArrayList<>();
+            for (String one : r.group(1).split("\\s*(?:,|\\band\\b)\\s*")) {
+                Matcher m = Pattern.compile("^(?:(\\d+)\\s+)?(.+)$").matcher(one);
+                if (!m.matches()) return List.of();
+                int n = m.group(1) == null ? 1 : Integer.parseInt(m.group(1));
+                var id = resolve(m.group(2));
+                if (id.isEmpty()) return List.of();
+                out.add(new Goal.Obtain(id.get(), n));
+                out.add(new Goal.Deliver(id.get(), n, to));
+            }
+            return out;
+        }
+        Matcher b = BRING.matcher(t);
+        if (b.matches()) {
+            int n = b.group(2) == null ? 1 : Integer.parseInt(b.group(2));
+            var id = resolve(b.group(3));
+            String to = b.group(4) == null || b.group(4).equals("me") ? "owner" : b.group(4);
+            if (id.isPresent() && (b.group(1) != null || b.group(4) != null))
+                return List.of(new Goal.Obtain(id.get(), n), new Goal.Deliver(id.get(), n, to));
+        }
+        return parse(t).map(List::of).orElse(List.of());
+    }
+
     public Optional<Goal> parse(String text) {
-        String t = text.toLowerCase(Locale.ROOT).trim().replaceAll("[.!?]+$", "");
+        String t = clean(text);
         if (t.matches("(follow( me)?|come( here)?|come with me|guard( me)?|protect( me)?)")) return Optional.of(new Goal.Follow());
         if (t.matches("(stay|wait|stop|stay here|hold)")) return Optional.of(new Goal.Stay());
         if (t.matches("(flatten|level)( (the |this )?(area|ground|land))?")) return Optional.of(new Goal.Flatten());
@@ -23,7 +80,18 @@ public final class CommandParser {
         Matcher m = GET.matcher(t);
         if (m.matches()) {
             int n = m.group(1) == null ? 1 : Integer.parseInt(m.group(1));
-            return resolve(m.group(2)).map(id -> new Goal.Obtain(id, n));
+            Optional<Goal> got = resolve(m.group(2)).map(id -> new Goal.Obtain(id, n));
+            if (got.isPresent()) return got;
+        }
+        if (t.matches("(work|get to work|start work(ing)?|on duty|do your (job|duties|orders)|follow your orders)")) return Optional.of(new Goal.Duty());
+        if (t.matches("(scan|check|look in|look through)( (the |your |nearby )?(chests|storage|containers))?")) return Optional.of(new Goal.Scan());
+        Matcher g = GOTO.matcher(t);
+        if (g.matches()) return Optional.of(new Goal.GoTo(g.group(1)));
+        Matcher j = RADIUS.matcher(t);
+        if (j.matches()) {
+            var job = Jobs.named(j.group(1));
+            if (job.isPresent()) return Optional.of(new Goal.Job(job.get(), j.group(2) == null ? DEFAULT_RADIUS
+                    : Math.max(1, Math.min(dev.playertwo.core.work.Order.MAX_RADIUS, Integer.parseInt(j.group(2))))));
         }
         return Optional.empty();
     }

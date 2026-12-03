@@ -182,4 +182,28 @@ class RoadmapTest {
         assertEquals(6, ((Step.Gather) p.steps().get(1)).count());
         assertEquals("I know no way to get minecraft:egg", new Planner(k, new AdapterRegistry()).explain("minecraft:egg", Map.of(), Set.of()));
     }
+
+    @Test
+    void chatUnderstandsSequencesJobsAndManagement() {
+        var parser = new CommandParser(List.of("minecraft:torch", "minecraft:bread", "minecraft:oak_log"));
+        var o = parser.parseOrder("get 8 torches then unload; chop trees 6").orElseThrow();
+        assertEquals(List.of(new Goal.Obtain("minecraft:torch", 8), new Goal.Unload(), new Goal.Job("trees", 6)), o.goals());
+        assertFalse(o.append());
+        assertTrue(parser.parseOrder("also fish").orElseThrow().append());
+        assertEquals(List.of(new Goal.Obtain("minecraft:bread", 4), new Goal.Deliver("minecraft:bread", 4, "owner")),
+                parser.parseOrder("bring me 4 bread").orElseThrow().goals());
+        assertEquals(4, parser.parseOrder("request 64 torch, 8 bread into home").orElseThrow().goals().size());
+        assertEquals(new Goal.GoTo("home"), parser.parse("go home").orElseThrow());
+        assertEquals(new Goal.Farm(), parser.parse("farm").orElseThrow());
+        assertEquals(new Goal.Job("collect", 8), parser.parse("collect drops").orElseThrow());
+        assertEquals(new Goal.Obtain("minecraft:oak_log", 1), parser.parse("collect oak log").orElseThrow());
+        assertTrue(parser.parseOrder("get 8 torches then dance").isEmpty());
+
+        assertEquals(new Manage(Manage.Verb.MARK, "home", "", 0), Manage.parse("mark home").orElseThrow());
+        assertEquals(new Manage(Manage.Verb.ORDER_ADD, "trees", "farm", 12), Manage.parse("order chop trees 12 at farm").orElseThrow());
+        assertEquals(new Manage(Manage.Verb.ORDER_SET, "priority", "-2", 3), Manage.parse("order 3 priority -2").orElseThrow());
+        assertEquals(new Manage(Manage.Verb.KEEP, "torches", "", 64), Manage.parse("keep 64 torches").orElseThrow());
+        assertEquals(Manage.Verb.CHEST, Manage.parse("chest deposit").orElseThrow().verb());
+        assertTrue(Manage.parse("hello there").isEmpty());
+    }
 }
