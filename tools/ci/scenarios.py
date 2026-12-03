@@ -125,6 +125,15 @@ MOD_SCENARIOS = {
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 
+def wait_generated(xs, zs):
+    """Block until the forceloaded chunks exist, so world generation never counts against a time limit."""
+    cmd = "execute " + " ".join(f"if loaded {x} -60 {z}" for x in xs for z in zs) + " run say WORLD READY"
+    mark, end = len(lines), time.time() + 900
+    while time.time() < end and proc.poll() is None:
+        send(cmd, 2)
+        if any("WORLD READY" in l for l in lines[mark:]): return
+    print("world still not generated after 900 s", flush=True)
+
 results = []
 try:
     if not wait_for(r"Done \(", 1500): sys.exit("server never started")
@@ -132,7 +141,8 @@ try:
     for i, (name, limit, build) in enumerate(SCENARIOS):
         ox = i * 64
         cmds, pos, gear, order, passed = build(ox)
-        send("kill @e[type=playertwo:companion]", 2); send(f"forceload add {ox-16} -16 {ox+31} 31", 5)
+        send("kill @e[type=playertwo:companion]", 2); send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
+        wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
         for c in cmds: send(c)
         mark = len(lines)
         here = "execute positioned %d %d %d run " % pos  # companion commands act on the one nearest this arena

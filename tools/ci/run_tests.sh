@@ -40,7 +40,7 @@ run_one() {
   rsync -a --exclude .git --exclude /slots --exclude /ci-out --exclude run "$ROOT/" "$dir/"
   start=$(date +%s)
   echo "start $name"
-  (cd "$dir" && MC_PORT=$2 timeout 45m $cmd) > "$ROOT/ci-out/$name.out" 2>&1; rc=$?
+  (cd "$dir" && MC_PORT=$2 timeout 90m $cmd) > "$ROOT/ci-out/$name.out" 2>&1; rc=$?
   secs=$(($(date +%s) - start))
   mkdir -p "$ROOT/ci-out/$name"
   cp -r "$dir"/ci-out/. "$dir"/core/build/reports/tests "$ROOT/ci-out/$name/" 2>/dev/null

@@ -11,7 +11,10 @@ LOG=$OUT/server-$MOD.log; FIFO=$(mktemp -u); mkfifo "$FIFO"
 (
   until grep -q 'Done (' "$LOG" 2>/dev/null; do sleep 2; done
   send() { echo "$1"; sleep "${2:-3}"; }
-  send "forceload add -112 -112 112 112" 40
+  send "forceload add -112 -112 112 112" 1
+  # wait for the chunks to be generated, so that never eats into the play-through
+  ready="execute"; for x in $(seq -112 32 112); do for z in $(seq -112 32 112); do ready="$ready if loaded $x -60 $z"; done; done
+  for _ in $(seq 1 300); do send "$ready run say WORLD READY" 3; grep -q 'WORLD READY' "$LOG" && break; done
   send "companion debug on" 1
   send "companion spawn" 1
   for _ in $(seq 1 $((MIN * 2))); do

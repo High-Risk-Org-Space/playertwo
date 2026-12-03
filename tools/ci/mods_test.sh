@@ -39,4 +39,4 @@ grep -E 'Companion knowledge|No adapter for|Adapter station missing|unsupported 
 
 # End-to-end: does the companion actually get the item out of the mod's station?
 case $1 in create-fabric) SET=create;; *) SET=$1;; esac
-SCENARIO_SET=$SET timeout 1500 python3 tools/ci/scenarios.py "$MOD" "-PtestMods-$MC=$IDS" "-PtestModJars-$MC=$JARS"
+SCENARIO_SET=$SET python3 tools/ci/scenarios.py "$MOD" "-PtestMods-$MC=$IDS" "-PtestModJars-$MC=$JARS"

@@ -9,6 +9,8 @@ LINE = re.compile(r"^\[(\d\d):(\d\d):(\d\d)\].*The time is (\d+)")
 def rates(path):
     start = None
     for line in open(path, errors="replace"):
+        if "WORLD READY" in line:  # don't average in the time spent generating
+            start = None
         m = LINE.match(line)
         if not m:
             continue
