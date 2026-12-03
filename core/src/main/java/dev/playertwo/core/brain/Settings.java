@@ -27,6 +27,12 @@ public final class Settings {
     public boolean teleport = true;                 // like a pet: teleport to the owner when left behind, stuck or caught in a current
     public int flattenRadius = 5;                   // "flatten" covers a square of 2r+1 blocks around the marked one
 
+    public boolean survival = true;                 // protect itself, eat, feed the owner, put out fires
+    public int keepLoaded = 3;                      // companions per owner whose surroundings stay loaded while they work (0 = none)
+    public int maxCompanions = 8;                   // companions one player may have
+    public boolean deathNeedsRevival = true;        // a dead companion keeps its things until revived, at a price
+    public final java.util.Map<String, Integer> reviveCost = new java.util.LinkedHashMap<>(java.util.Map.of("minecraft:gold_ingot", 4, "minecraft:iron_ingot", 8));
+
     public boolean llmEnabled() { return !llmEndpoint.isBlank() && !llmModel.isBlank(); }
 
     public void load(Reader r) {
@@ -36,6 +42,11 @@ public final class Settings {
         if (o.has("auto_loot")) autoLoot = o.get("auto_loot").getAsBoolean();
         if (o.has("teleport")) teleport = o.get("teleport").getAsBoolean();
         if (o.has("flatten_radius")) flattenRadius = Math.max(1, Math.min(16, o.get("flatten_radius").getAsInt()));
+        if (o.has("survival")) survival = o.get("survival").getAsBoolean();
+        if (o.has("keep_loaded")) keepLoaded = Math.max(0, o.get("keep_loaded").getAsInt());
+        if (o.has("max_companions")) maxCompanions = Math.max(1, o.get("max_companions").getAsInt());
+        if (o.has("death_needs_revival")) deathNeedsRevival = o.get("death_needs_revival").getAsBoolean();
+        if (o.has("revive_cost")) { reviveCost.clear(); o.getAsJsonObject("revive_cost").entrySet().forEach(e -> reviveCost.put(e.getKey(), e.getValue().getAsInt())); }
         if (o.has("llm")) {
             JsonObject l = o.getAsJsonObject("llm");
             if (l.has("protocol")) llmProtocol = l.get("protocol").getAsString();
@@ -53,6 +64,11 @@ public final class Settings {
         o.addProperty("debug", debug);
         o.addProperty("teleport", teleport);
         o.addProperty("flatten_radius", flattenRadius);
+        o.addProperty("survival", survival);
+        o.addProperty("keep_loaded", keepLoaded);
+        o.addProperty("max_companions", maxCompanions);
+        o.addProperty("death_needs_revival", deathNeedsRevival);
+        JsonObject cost = new JsonObject(); reviveCost.forEach(cost::addProperty); o.add("revive_cost", cost);
         JsonObject l = new JsonObject();
         l.addProperty("json_mode", llmJsonMode);
         l.addProperty("protocol", llmProtocol); l.addProperty("endpoint", llmEndpoint);

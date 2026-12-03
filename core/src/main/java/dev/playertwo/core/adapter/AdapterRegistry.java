@@ -20,6 +20,8 @@ public final class AdapterRegistry {
     private final Map<String, String> toolHints = new HashMap<>();
     private final Map<String, Integer> oreLevels = new HashMap<>();
     private final Set<String> naturalBlocks = new HashSet<>();
+    private final Map<String, RecipeJson.Shape> shapes = new HashMap<>();
+    private final Map<String, String> pedestals = new HashMap<>();
     private final Set<String> loadedMods = new TreeSet<>();
     private final Map<String, List<String>> extraInputs = new HashMap<>();
     private final List<dev.playertwo.core.knowledge.Recipe> declared = new ArrayList<>();
@@ -50,6 +52,8 @@ public final class AdapterRegistry {
                 if (t.has("requires")) t.getAsJsonArray("requires").forEach(f -> requires.add(f.getAsString()));
                 if (t.has("extra")) { List<String> x = new ArrayList<>(); t.getAsJsonArray("extra").forEach(f -> x.add(f.getAsString())); extraInputs.put(e.getKey(), x); }
                 types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires)));
+                if (t.has("pedestal")) pedestals.put(e.getKey(), t.get("pedestal").getAsString());
+                if (t.has("shape")) shapes.put(e.getKey(), shape(t.getAsJsonObject("shape"))); else shapes.remove(e.getKey());
             }
         }
         if (o.has("recipes")) {
@@ -91,6 +95,24 @@ public final class AdapterRegistry {
 
     /** Inputs the process needs that the game's recipe object doesn't list (the seed dropped into an apothecary). */
     public List<String> extraInputs(String recipeType) { return extraInputs.getOrDefault(recipeType, List.of()); }
+
+    private static RecipeJson.Shape shape(JsonObject s) {
+        List<String> in = new ArrayList<>();
+        s.getAsJsonArray("inputs").forEach(x -> in.add(x.getAsString()));
+        Map<String, RecipeJson.Chemical> chemicals = new HashMap<>();
+        if (s.has("chemicals")) for (var c : s.getAsJsonObject("chemicals").entrySet()) {
+            JsonObject v = c.getValue().getAsJsonObject();
+            chemicals.put(c.getKey(), new RecipeJson.Chemical(v.get("item").getAsString(), v.get("per").getAsInt()));
+        }
+        return new RecipeJson.Shape(List.copyOf(in), s.has("centre") ? s.get("centre").getAsString() : null,
+                s.has("output") ? s.get("output").getAsString() : "output", s.has("chemical") ? s.get("chemical").getAsString() : null, chemicals);
+    }
+
+    /** Where to find the inputs and result in this recipe type's data files, if the pack says to read them there. */
+    public Optional<RecipeJson.Shape> shape(String recipeType) { return Optional.ofNullable(shapes.get(recipeType)); }
+
+    /** The pedestal block a PEDESTAL recipe type sets its inputs on. */
+    public String pedestal(String recipeType) { return pedestals.get(recipeType); }
 
     /** Every station block any adapter names. */
     public Set<String> stations() {

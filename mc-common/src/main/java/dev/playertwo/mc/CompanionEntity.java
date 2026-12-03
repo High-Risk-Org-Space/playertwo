@@ -2,6 +2,9 @@ package dev.playertwo.mc;
 
 import dev.playertwo.core.brain.Companion;
 import dev.playertwo.core.plan.Planner;
+import dev.playertwo.core.progress.Progress;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import java.util.UUID;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -24,12 +27,12 @@ import net.minecraft.world.level.Level;
  * {@link Companion} brain through {@link EntityBody}. Block breaking goes through Fabric's fake player so that
  * other mods' break hooks, loot modifiers and claim protections see an ordinary player action.
  */
-public class CompanionEntity extends PathfinderMob {
+public class CompanionEntity extends CompanionBase {
     /** Assigned by the loader module during registration (before any entity exists). */
     public static EntityType<CompanionEntity> TYPE;
 
-    /** 54 slots: the usual 36 plus two extra rows. */
-    final SimpleContainer inventory = new SimpleContainer(45);
+    /** 45 slots; how many it fills by itself grows with experience. */
+    final Backpack inventory = new Backpack(45);
     private UUID owner;
     private EntityBody body;
     private Companion brain;
@@ -37,6 +40,9 @@ public class CompanionEntity extends PathfinderMob {
     public CompanionEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
         setPersistenceRequired();
+        // Held and worn items are the companion's own; they leave only with its grave.
+        java.util.Arrays.fill(handDropChances, 0f);
+        java.util.Arrays.fill(armorDropChances, 0f);
         if (getNavigation() instanceof GroundPathNavigation nav) { nav.setCanOpenDoors(true); nav.setCanFloat(true); }
         if (getCustomName() == null) setCustomName(Component.literal(nameFor(2)));
     }
@@ -81,6 +87,90 @@ public class CompanionEntity extends PathfinderMob {
         brain = new Companion(body, new Planner(KnowledgeLoader.KNOWLEDGE, KnowledgeLoader.ADAPTERS, PrefsStore.PREFS,
                 KnowledgeLoader.TOOLS, KnowledgeLoader.SEEN), PrefsStore.PREFS);
         brain.settings(SettingsStore.SETTINGS);
+        if (saved != null) { brain.load(saved); saved = null; }
+    }
+
+    // ---- growth, role -------------------------------------------------------------------
+
+    /** Which kinds of work orders it takes, so several companions can split the work. */
+    enum Role {
+        ANY, MINER, FARMER, RANCHER, GUARD, HAULER, CRAFTER;
+
+        boolean takes(String job) {
+            if (this == ANY) return true;
+            String skill = dev.playertwo.core.work.Jobs.skillOf(job);
+            return switch (this) {
+                case MINER -> skill.equals("mining");
+                case FARMER -> skill.equals("farming") || skill.equals("fishing");
+                case RANCHER -> skill.equals("husbandry");
+                case GUARD -> skill.equals("combat");
+                case HAULER -> skill.equals("hauling");
+                default -> skill.equals("crafting");
+            };
+        }
+    }
+
+    private final Progress progress = new Progress();
+    private Role role = Role.ANY;
+    private com.google.gson.JsonObject saved;
+    private net.minecraft.world.phys.Vec3 walkedFrom;
+    private boolean keptLoaded;
+
+    Progress progress() { return progress; }
+    Role role() { return role; }
+    void role(Role r) { role = r; }
+    int number() { return numberIn(getName().getString()); }
+
+    /** Experience from having done something in a job. */
+    void gain(String job, double xp) {
+        String skill = dev.playertwo.core.work.Jobs.skillOf(job);
+        boolean up = progress.practise(skill, xp);
+        if (up && progress.skill(skill) == Progress.ABILITY_LEVEL) body().say("I've got the hang of " + skill + ".");
+        progress.train(Progress.Stat.WORK, xp);
+        if (skill.equals("hauling") || skill.equals("mining")) progress.train(Progress.Stat.CARRY, xp);
+        if (skill.equals("combat")) { progress.train(Progress.Stat.DAMAGE, xp); progress.train(Progress.Stat.HEALTH, xp); }
+    }
+
+    private void applyProgress() {
+        base(getAttribute(Attributes.MAX_HEALTH), progress.maxHealth());
+        base(getAttribute(Attributes.ATTACK_DAMAGE), progress.damage());
+        base(getAttribute(Attributes.ARMOR), progress.armour());
+        base(getAttribute(Attributes.MOVEMENT_SPEED), progress.speed());
+        inventory.open(progress.slots());
+    }
+
+    private static void base(net.minecraft.world.entity.ai.attributes.AttributeInstance a, double value) {
+        if (a != null && a.getBaseValue() != value) a.setBaseValue(value);
+    }
+
+    @Override
+    public boolean hurt(net.minecraft.world.damagesource.DamageSource source, float amount) {
+        // Its owner's stray swings don't hurt it.
+        if (source.getEntity() instanceof net.minecraft.world.entity.player.Player p && p.getUUID().equals(owner) && !p.isShiftKeyDown()) return false;
+        boolean hit = super.hurt(source, amount);
+        if (hit && !level().isClientSide) { progress.train(Progress.Stat.DEFENCE, amount); progress.train(Progress.Stat.HEALTH, amount); }
+        return hit;
+    }
+
+    /** Things that happen on a slower beat: growth, the bond with its owner, keeping the area loaded while working. */
+    private void slowTick() {
+        var server = ((net.minecraft.server.level.ServerLevel) level()).getServer();
+        applyProgress();
+        if (walkedFrom != null) progress.train(Progress.Stat.SPEED, Math.min(10, position().distanceTo(walkedFrom)));
+        walkedFrom = position();
+        ServerPlayer o = ownerPlayer();
+        if (o != null && o.level() == level() && distanceToSqr(o) < 256) {
+            if (progress.befriend(0.1)) body().say("I feel we know each other better.");
+            // A close bond helps the owner along.
+            if (progress.bond() >= 3 && o.getHealth() < o.getMaxHealth() * 0.5) o.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 100, 0, true, false));
+            if (progress.bond() >= 5 && brain.goal() instanceof dev.playertwo.core.brain.Goal.Follow) o.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 60, 0, true, false));
+        }
+        var data = WorldData.get(server);
+        if (brain.busy() && AreaKeeper.keep(this)) {
+            var spot = WorldData.spot((net.minecraft.server.level.ServerLevel) level(), blockPosition());
+            if (!spot.equals(data.busy.put(getUUID(), spot))) data.changed();
+        } else if (data.busy.remove(getUUID()) != null) data.changed();
+        WorldData.flush(server);
     }
 
     @Override
@@ -90,6 +180,7 @@ public class CompanionEntity extends PathfinderMob {
         ensureBrain();
         body.tickServer();
         if (tickCount % 100 == 1) RosterStore.track(this);
+        if (tickCount % 20 == 2) slowTick();
         pollQuickAction();
         brain.tick();
     }
@@ -144,8 +235,31 @@ public class CompanionEntity extends PathfinderMob {
 
     @Override
     public void die(net.minecraft.world.damagesource.DamageSource source) {
-        if (!level().isClientSide) for (int i = 0; i < inventory.getContainerSize(); i++) spawnAtLocation(inventory.removeItemNoUpdate(i));
+        if (!level().isClientSide && !isRemoved() && !dead) {
+            if (owner != null && SettingsStore.SETTINGS.deathNeedsRevival) Graves.bury(this);
+            else {
+                for (int i = 0; i < inventory.getContainerSize(); i++) spawnAtLocation(inventory.removeItemNoUpdate(i));
+                for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) if (slot.getType() != net.minecraft.world.entity.EquipmentSlot.Type.HAND) spawnAtLocation(getItemBySlot(slot));
+            }
+        }
         super.die(source);
+    }
+
+    /** Everything about it beyond what vanilla saves, as JSON. */
+    com.google.gson.JsonObject state() {
+        com.google.gson.JsonObject o = brain().save();
+        o.add("progress", progress.toJson());
+        o.addProperty("role", role.name());
+        o.addProperty("skin", skin());
+        return o;
+    }
+
+    void restore(com.google.gson.JsonObject o) {
+        if (o.has("progress")) progress.load(o.getAsJsonObject("progress"));
+        for (Role r : Role.values()) if (o.has("role") && r.name().equals(o.get("role").getAsString())) role = r;
+        if (o.has("skin")) setSkin(o.get("skin").getAsInt());
+        applyProgress();
+        if (brain != null) brain.load(o); else saved = o;
     }
 
     @Override
@@ -153,6 +267,7 @@ public class CompanionEntity extends PathfinderMob {
         super.addAdditionalSaveData(tag);
         tag.put("Inventory", Compat.saveInventory(inventory, this));
         if (owner != null) tag.putUUID("Owner", owner);
+        tag.putString("PlayerTwo", state().toString());
     }
 
     @Override
@@ -160,7 +275,21 @@ public class CompanionEntity extends PathfinderMob {
         super.readAdditionalSaveData(tag);
         if (tag.contains("Inventory", Tag.TAG_LIST)) Compat.loadInventory(inventory, tag.getList("Inventory", Tag.TAG_COMPOUND), this);
         if (tag.hasUUID("Owner")) owner = tag.getUUID("Owner");
+        if (tag.contains("PlayerTwo", Tag.TAG_STRING)) {
+            try { restore(com.google.gson.JsonParser.parseString(tag.getString("PlayerTwo")).getAsJsonObject()); }
+            catch (RuntimeException e) { KnowledgeLoader.LOG.warn("Couldn't read companion state: {}", e.toString()); }
+        }
     }
+
+    // Its own sound names, mapped to vanilla sounds in sounds.json so a resource pack can give it a voice.
+    private static final net.minecraft.sounds.SoundEvent HURT = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(Compat.id("playertwo", "companion.hurt"));
+    private static final net.minecraft.sounds.SoundEvent DEATH = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(Compat.id("playertwo", "companion.death"));
+    private static final net.minecraft.sounds.SoundEvent AMBIENT = net.minecraft.sounds.SoundEvent.createVariableRangeEvent(Compat.id("playertwo", "companion.ambient"));
+
+    @Override protected net.minecraft.sounds.SoundEvent getHurtSound(net.minecraft.world.damagesource.DamageSource s) { return HURT; }
+    @Override protected net.minecraft.sounds.SoundEvent getDeathSound() { return DEATH; }
+    @Override protected net.minecraft.sounds.SoundEvent getAmbientSound() { return AMBIENT; }
+    @Override public int getAmbientSoundInterval() { return 600; }
 
     static String typeId(net.minecraft.world.entity.Entity e) { return BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString(); }
 }

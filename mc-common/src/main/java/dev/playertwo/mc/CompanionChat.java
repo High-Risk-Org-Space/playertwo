@@ -6,6 +6,7 @@ import net.minecraft.server.MinecraftServer;
 import java.util.List;
 import dev.playertwo.core.brain.CommandParser;
 import dev.playertwo.core.brain.Goal;
+import dev.playertwo.core.brain.Manage;
 import java.util.Comparator;
 import java.util.Optional;
 import net.minecraft.server.level.ServerPlayer;
@@ -35,12 +36,17 @@ public final class CompanionChat {
      */
     static void deliver(MinecraftServer server, ServerPlayer sender, Address a, CompanionEntity nearest, java.util.function.Consumer<String> out) {
         if (a.kind() == Address.Kind.NEAREST && !a.asksWhere()) {
-            String reply = apply(nearest, a.command(), out);
+            String reply = apply(sender, nearest, a.command(), out);
             if (reply != null) out.accept(reply);
             return;
         }
         // "everyone ..." is ordinary talk unless it is something a companion understands
-        if (a.kind() == Address.Kind.EVERYONE && !a.asksWhere() && new CommandParser(KnowledgeLoader.ITEM_IDS).parse(a.command()).isEmpty()) return;
+        var parser = new CommandParser(KnowledgeLoader.ITEM_IDS);
+        if (a.kind() == Address.Kind.EVERYONE && !a.asksWhere() && parser.parseOrder(a.command()).isEmpty() && Manage.parse(a.command()).isEmpty()) return;
+        // Reviving addresses someone who isn't in the world to be found.
+        var manage = Manage.parse(a.command());
+        if (sender != null && manage.map(m -> m.verb() == Manage.Verb.REVIVE).orElse(false)) { out.accept(Graves.revive(sender, a.kind() == Address.Kind.NUMBER ? a.number() : 0)); return; }
+        if (sender != null && manage.map(m -> m.verb() == Manage.Verb.GRAVE).orElse(false)) { out.accept(Graves.list(sender)); return; }
 
         List<Roster.Entry> mine = RosterStore.get(server).all().stream()
                 .filter(e -> sender == null || sender.getUUID().equals(e.owner())).toList();
@@ -56,6 +62,10 @@ public final class CompanionChat {
                     + mine.stream().map(e -> CompanionEntity.nameFor(e.number())).collect(java.util.stream.Collectors.joining(", ")) + ".");
             return;
         }
+        // "everyone get 64 logs" is one load shared out between them.
+        String command = a.command();
+        long present = meant.stream().filter(e -> RosterStore.loaded(server, e) != null).count();
+        var shared = a.kind() == Address.Kind.EVERYONE && present > 1 ? parser.parse(command).filter(g -> g instanceof Goal.Obtain).map(g -> (Goal.Obtain) g) : Optional.<Goal.Obtain>empty();
         for (Roster.Entry e : meant) {
             CompanionEntity c = RosterStore.loaded(server, e);
             String name = CompanionEntity.nameFor(e.number());
@@ -63,25 +73,43 @@ public final class CompanionChat {
                 var p = c == null ? new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()) : c.blockPosition();
                 String dim = c == null ? e.dimension() : c.level().dimension().location().toString();
                 out.accept("<" + name + "> " + (c == null ? "(out of range, last seen) " : "") + p.toShortString() + " in " + dim.substring(dim.indexOf(':') + 1));
+            } else if (shared.isPresent()) {
+                int each = (int) Math.ceil(shared.get().count() / (double) present);
+                c.brain().setGoal(new Goal.Obtain(shared.get().item(), c.body().inventory().getOrDefault(shared.get().item(), 0) + each));
+                out.accept("<" + c.getName().getString() + "> My share: " + each + " x " + shared.get().item() + ".");
             } else {
-                String reply = apply(c, a.command(), out);
+                String reply = apply(sender, c, command, out);
                 if (reply != null) out.accept(reply);
             }
         }
     }
 
     /** @return message for the sender, or null if the companion will speak for itself */
-    static String apply(CompanionEntity c, String command, java.util.function.Consumer<String> later) {
-        if (c == null) return "You don't have a companion here. Use /companion spawn.";
+    static String apply(ServerPlayer sender, CompanionEntity c, String command, java.util.function.Consumer<String> later) {
+        if (c == null) {
+            var m = Manage.parse(command);
+            if (sender != null && m.map(x -> x.verb() == Manage.Verb.REVIVE).orElse(false)) return Graves.revive(sender, 0);
+            if (sender != null && m.map(x -> x.verb() == Manage.Verb.GRAVE).orElse(false)) return Graves.list(sender);
+            return "You don't have a companion here. Use /companion spawn.";
+        }
         var parser = new CommandParser(KnowledgeLoader.ITEM_IDS);
-        Optional<Goal> g = parser.parse(command);
-        if (g.isEmpty() && SettingsStore.SETTINGS.llmEnabled()) {
+        // Orders to do something come first ("farm", "cancel" aside, the two never overlap).
+        var manage = Manage.parse(command);
+        if (manage.isPresent()) return Manager.apply(sender, c, manage.get());
+        var order = parser.parseOrder(command);
+        if (order.isEmpty() && SettingsStore.SETTINGS.llmEnabled()) {
             askLlm(c, command, parser, later);
             return "<" + c.getName().getString() + "> Let me think...";
         }
-        if (g.isEmpty()) return "<" + c.getName().getString() + "> I didn't understand that.";
-        c.brain().setGoal(g.get());
-        return "<" + c.getName().getString() + "> " + describe(g.get());
+        if (order.isEmpty()) return "<" + c.getName().getString() + "> I didn't understand that.";
+        var goals = order.get().goals();
+        boolean queued = order.get().append();
+        for (int i = 0; i < goals.size(); i++) {
+            if (i == 0 && !queued) c.brain().setGoal(goals.get(i));
+            else if (!c.brain().enqueue(goals.get(i))) return "<" + c.getName().getString() + "> That's as much as I can remember.";
+        }
+        String first = describe(goals.get(0));
+        return "<" + c.getName().getString() + "> " + (queued ? "After this: " : "") + first + (goals.size() > 1 ? " (and " + (goals.size() - 1) + " more)" : "");
     }
 
     /** The model only picks a goal; the request runs on its own thread so a slow model never stalls the server. */
@@ -107,6 +135,11 @@ public final class CompanionChat {
         if (g instanceof Goal.Farm) return "I'll tend the crops.";
         if (g instanceof Goal.Unload) return "Unloading.";
         if (g instanceof Goal.Refuel) return "Refuelling.";
+        if (g instanceof Goal.Deliver d) return "Delivering " + d.item() + (d.to().equals("owner") ? " to you." : " to " + d.to() + ".");
+        if (g instanceof Goal.GoTo t) return "Going to " + t.place() + ".";
+        if (g instanceof Goal.Job j) return "Working: " + j.job() + ".";
+        if (g instanceof Goal.Duty) return "On duty.";
+        if (g instanceof Goal.Scan) return "Checking the containers.";
         return "Flattening.";
     }
 }

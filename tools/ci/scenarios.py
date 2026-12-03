@@ -4,15 +4,16 @@ Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-m
 import os, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
+SERVER_DIR = os.environ.get("SERVER_DIR")  # an installed production server (mods already in place) instead of a Gradle dev run
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
-RUN = ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
+RUN = pathlib.Path(SERVER_DIR) if SERVER_DIR else ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
 (RUN / "eula.txt").write_text("eula=true\n")
-(RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=peaceful\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n")
+(RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=easy\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n")
 
 lines = []
-proc = subprocess.Popen(["sh", "./gradlew", "--no-daemon", "--console=plain", *FLAGS, f":{MOD}:runServer"],
-                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+proc = subprocess.Popen(["bash", "run.sh", "nogui"] if SERVER_DIR else ["sh", "./gradlew", "--no-daemon", "--console=plain", *FLAGS, f":{MOD}:runServer"],
+                        cwd=RUN if SERVER_DIR else ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
 def pump():
     with open(OUT / f"scenarios-{MOD}{os.environ.get('SCENARIO_SET', '')}.log", "w") as f:
         for line in proc.stdout:
@@ -92,6 +93,47 @@ def unload(ox):
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest"]
     return cmds, (ox + 1, -60, 5), ["companion give minecraft:cobblestone 100", "companion give minecraft:oak_log 10"], "unload", lambda y, inv, log: "Unloaded." in log
 
+def queued(ox):
+    return [], (ox + 5, -60, 5), ["companion give minecraft:oak_log 4"], "get 1 oak planks then get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4 and inv.get("minecraft:oak_planks", 0) >= 1
+
+def from_storage(ox):
+    cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:oak_planks 10"]
+    return cmds, (ox + 3, -60, 5), [], "scan then get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
+
+def deliver(ox):
+    cmds = [f"setblock {ox+8} -60 5 minecraft:chest"]
+    return cmds, (ox + 6, -60, 5), ["companion give minecraft:cobblestone 8", "companion tell mark depot"], "bring 8 cobblestone to depot", lambda y, inv, log: "Delivered." in log and not inv.get("minecraft:cobblestone")
+
+def farm_order(ox):
+    cmds = [f"fill {ox+4} -61 4 {ox+6} -61 6 minecraft:farmland", f"fill {ox+4} -60 4 {ox+6} -60 6 minecraft:wheat[age=7]"]
+    return cmds, (ox + 2, -60, 5), [], "order farm 5", lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 7
+
+def tree_job(ox):
+    cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:dirt 12"], "chop trees 6", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 7
+
+def shearing(ox):
+    cmds = [f"summon minecraft:sheep {ox+6} -60 5 {{NoAI:1b}}"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:shears 1"], "shear 8", lambda y, inv, log: any(k.endswith("_wool") for k in inv)
+
+def collecting(ox):
+    cmds = [f'summon minecraft:item {ox+8} -60 7 {{Item:{{id:"minecraft:apple",Count:1b,count:1}}}}']
+    return cmds, (ox + 2, -60, 5), [], "order collect 8", lambda y, inv, log: inv.get("minecraft:apple", 0) >= 1
+
+def probe(question, marker):
+    def ask(y, inv, log):
+        send(question + " run say " + marker, 0.5)
+        return marker in log
+    return ask
+
+def guarding(ox):
+    cmds = [f"summon minecraft:husk {ox+8} -60 5"]
+    return cmds, (ox + 3, -60, 5), ["companion give minecraft:iron_sword 1"], "guard 8", probe(f"execute positioned {ox+5} -60 5 unless entity @e[type=minecraft:husk,distance=..24]", f"HUSK GONE {ox}")
+
+def firefighting(ox):
+    cmds = [f"setblock {ox+7} -60 5 minecraft:fire"]
+    return cmds, (ox + 2, -60, 5), [], "put out fires 8", probe(f"execute unless block {ox+7} -60 5 minecraft:fire", f"FIRE OUT {ox}")
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -103,7 +145,16 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("unload into a chest", 150, unload),
              ("take down a tree with its bottom knocked out", 240, floating_tree),
              ("dig 64 dirt", 300, dirt_stack),
-             ("flatten an area to a marked block", 300, flatten)]
+             ("flatten an area to a marked block", 300, flatten),
+             ("do two queued orders in turn", 90, queued),
+             ("fetch from a chest it has looked into", 120, from_storage),
+             ("take items to a marked place", 90, deliver),
+             ("harvest a field under a work order", 150, farm_order),
+             ("fell a tree as a job", 240, tree_job),
+             ("shear a sheep", 90, shearing),
+             ("pick up drops under a work order", 90, collecting),
+             ("guard an area against a husk", 120, guarding),
+             ("put out a fire", 90, firefighting)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
@@ -122,6 +173,54 @@ MOD_SCENARIOS = {
                    ("alloy bronze in an iron alloy furnace", 180, make([(-60, "techreborn:iron_alloy_furnace")], ["minecraft:copper_ingot 3", "techreborn:tin_ingot 1", "minecraft:coal 4"], "techreborn:bronze_ingot")),
                    ("compress iron in a powered compressor", 180, make([(-60, "techreborn:compressor"), (-59, "techreborn:creative_solar_panel")], ["minecraft:iron_ingot 1"], "techreborn:iron_plate"))],
 }
+# All the target mods together on a production Forge server (forge_pack.sh).
+def refuels(block, fuel="minecraft:coal"):
+    return lambda ox: ([f"setblock {ox+5} -60 5 {block}"], (ox + 2, -60, 5), [f"companion give {fuel} 4"], "refuel", lambda y, inv, log: "Refuelled." in log)
+
+def fluix(ox):
+    cmds = [f"setblock {ox+5} -61 5 minecraft:water"]
+    return cmds, (ox + 2, -60, 5), ["companion give ae2:charged_certus_quartz_crystal 1", "companion give minecraft:redstone 1", "companion give minecraft:quartz 1"], "get 1 ae2:fluix_crystal", lambda y, inv, log: inv.get("ae2:fluix_crystal", 0) >= 1
+
+MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
+    ("refuel a stirling dynamo", 90, refuels("thermal:dynamo_stirling")),
+    ("refuel an Ender IO stirling generator", 90, refuels("enderio:stirling_generator")),
+    ("refuel an AE2 vibration chamber", 90, refuels("ae2:vibration_chamber")),
+    ("refuel a furnator", 90, refuels("powah:furnator_starter")),
+    ("refuel a heat generator", 90, refuels("mekanismgenerators:heat_generator")),
+    ("grow fluix crystals in water", 120, fluix),
+    ("imbue a source gem", 240, make([(-60, "ars_nouveau:imbuement_chamber")], ["minecraft:amethyst_shard 1"], "ars_nouveau:source_gem")),
+    ("reprocess seeds", 120, make([(-60, "mysticalagriculture:seed_reprocessor")], ["mysticalagriculture:inferium_seeds 1", "minecraft:coal 4"], "mysticalagriculture:inferium_essence")),
+]
+
+# The performance budget: 1, 5 and 20 companions all working must leave the server close to its full 20 ticks a second.
+TPS_FLOOR = {1: 19.0, 5: 18.5, 20: 15.0}
+
+def ticks():
+    mark = len(lines); send("time query gametime", 1)
+    for l in lines[mark:]:
+        m = re.search(r"The time is (\d+)", l)
+        if m: return int(m[1]), time.time()
+    return None
+
+def crowd(n):
+    def build(ox):
+        kinds = ["get 64 dirt", "get 16 oak log", "get 16 cobblestone", "guard 16", "collect 16"]
+        gear = []
+        for i in range(n - 1): gear += [f"companion spawn", f"companion tell {kinds[(i + 1) % len(kinds)]}"]
+        state = {}
+        def measured(y, inv, log):
+            if "start" not in state: time.sleep(10); state["start"] = ticks(); return False
+            if time.time() - state["start"][1] < 60: return False
+            end = ticks()
+            tps = (end[0] - state["start"][0]) / (end[1] - state["start"][1])
+            print(f"PERF {n} companions: {tps:.1f} TPS", flush=True)
+            with open(OUT / f"perf-{MOD}.txt", "a") as f: f.write(f"{n} companions: {tps:.1f} TPS\n")
+            return tps >= TPS_FLOOR[n]
+        return [f"fill {ox} -64 0 {ox+10} -64 10 minecraft:stone"], (ox + 5, -60, 5), gear, kinds[0], measured
+    return build
+
+MOD_SCENARIOS["perf"] = [(f"{n} working companions keep the tick rate", 150, crowd(n)) for n in (1, 5, 20)]
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 

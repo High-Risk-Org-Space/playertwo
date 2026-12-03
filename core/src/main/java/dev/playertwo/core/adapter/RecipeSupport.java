@@ -16,15 +16,16 @@ import java.util.List;
  *   <li>{@code TRANSFORM}: set the input down as blocks around a standing station that changes them over time (pure daisy).</li>
  *   <li>{@code APPLY}: place the first input as a block and right-click it with the second.</li>
  *   <li>{@code POLISH}: hold a {@code requires} tool in one hand and the input in the other, and use it.</li>
+ *   <li>{@code PEDESTAL}: set the inputs on the pedestals around a standing station, put the last into the station, wait.</li>
  *   <li>{@code UNSUPPORTED}: planner ignores recipes of this type.</li>
  * </ul>
  */
 public record RecipeSupport(Mode mode, String station, double cost, List<String> fuel, List<String> requires) {
-    public enum Mode { HAND, STATION, STATION_TOOL, MACHINE, DROP, TRANSFORM, APPLY, POLISH, UNSUPPORTED }
+    public enum Mode { HAND, STATION, STATION_TOOL, MACHINE, DROP, TRANSFORM, APPLY, POLISH, PEDESTAL, UNSUPPORTED }
     public static final RecipeSupport UNSUPPORTED = new RecipeSupport(Mode.UNSUPPORTED, null, Double.MAX_VALUE, List.of(), List.of());
     public RecipeSupport(Mode mode, String station, double cost) { this(mode, station, cost, List.of(), List.of()); }
     public RecipeSupport(Mode mode, String station, double cost, List<String> fuel) { this(mode, station, cost, fuel, List.of()); }
     /** The station must already be standing in the world. */
-    public boolean standingOnly() { return mode == Mode.MACHINE || mode == Mode.DROP || mode == Mode.TRANSFORM; }
+    public boolean standingOnly() { return mode == Mode.MACHINE || mode == Mode.DROP || mode == Mode.TRANSFORM || mode == Mode.PEDESTAL; }
     public boolean supported() { return mode != Mode.UNSUPPORTED; }
 }

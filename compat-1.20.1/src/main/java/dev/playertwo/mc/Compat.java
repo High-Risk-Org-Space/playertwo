@@ -43,6 +43,19 @@ public final class Compat {
         return table.getRandomItems(params);
     }
 
+    /** Hunger points it restores, or 0 if it isn't food. */
+    public static int nutrition(ItemStack s) { var f = s.getItem().getFoodProperties(); return f == null ? 0 : f.getNutrition(); }
+    public static float saturation(ItemStack s) { var f = s.getItem().getFoodProperties(); return f == null ? 0 : f.getSaturationModifier(); }
+
+    public static net.minecraft.nbt.CompoundTag parseTag(String snbt) throws com.mojang.brigadier.exceptions.CommandSyntaxException { return net.minecraft.nbt.TagParser.parseTag(snbt); }
+
+    /** One catch from open water. */
+    public static List<ItemStack> fishingLoot(ServerLevel level, Vec3 at, ItemStack rod) {
+        var table = level.getServer().getLootData().getLootTable(net.minecraft.world.level.storage.loot.BuiltInLootTables.FISHING);
+        return table.getRandomItems(new LootParams.Builder(level).withParameter(LootContextParams.ORIGIN, at)
+                .withParameter(LootContextParams.TOOL, rod).create(LootContextParamSets.FISHING));
+    }
+
     public static ListTag saveInventory(SimpleContainer c, Entity e) { return c.createTag(); }
     public static void loadInventory(SimpleContainer c, ListTag tag, Entity e) { c.fromTag(tag); }
 

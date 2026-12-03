@@ -29,7 +29,7 @@ import net.minecraft.world.item.Items;
  * The bottom row is the same everywhere: back, previous page, tabs, next page. Each player's last tab, group and amount are kept.
  */
 final class PageMenu extends ChestMenu {
-    enum Page { GET, LISTS, SETTINGS }
+    enum Page { GET, LISTS, SETTINGS, JOBS, ORDERS, STATUS, GAME }
 
     private enum PList {
         BLACKLIST("Blacklist", Icons.BLACKLIST), WHITELIST("Whitelist", Icons.WHITELIST), PREFER("Preferred", Icons.PREFERRED),
@@ -80,7 +80,7 @@ final class PageMenu extends ChestMenu {
     }
 
     static void open(ServerPlayer p, CompanionEntity c, Page page) {
-        String title = page == Page.GET ? "Get" : page == Page.LISTS ? "Preferences" : "Settings";
+        String title = switch (page) { case GET -> "Get"; case LISTS -> "Preferences"; case SETTINGS -> "Settings"; case JOBS -> "Jobs"; case ORDERS -> "Orders"; case STATUS -> "Status"; case GAME -> "Five in a row"; };
         p.openMenu(new SimpleMenuProvider((id, inv, pl) -> new PageMenu(id, inv, new SimpleContainer(SLOTS), p, c, page), Component.literal(title)));
     }
 
@@ -96,7 +96,12 @@ final class PageMenu extends ChestMenu {
         buttons.clear();
         for (int i = CONTENT; i < SLOTS; i++) view.setItem(i, Compat.named(new ItemStack(Items.GRAY_STAINED_GLASS_PANE), Component.literal(" ")));
         button(BACK, new ItemStack(Items.BARRIER), "Back", b -> back());
+        if (companion == null && (page == Page.JOBS || page == Page.ORDERS || page == Page.STATUS || page == Page.GAME)) { broadcastChanges(); return; }
         if (page == Page.SETTINGS) settings();
+        else if (page == Page.JOBS) jobs();
+        else if (page == Page.ORDERS) orders();
+        else if (page == Page.STATUS) status();
+        else if (page == Page.GAME) game();
         else if (page == Page.GET || adding) picker();
         else list();
         broadcastChanges();
@@ -221,6 +226,120 @@ final class PageMenu extends ChestMenu {
         });
     }
 
+    // ---- jobs, orders, status, games -----------------------------------------------------------
+
+    private static Item jobIcon(String job) {
+        return switch (job) {
+            case "farm" -> Items.WHEAT; case "trees" -> Items.OAK_SAPLING; case "sugarcane" -> Items.SUGAR_CANE; case "melon" -> Items.MELON_SLICE;
+            case "cocoa" -> Items.COCOA_BEANS; case "honey" -> Items.HONEYCOMB; case "grass" -> Items.GRASS_BLOCK; case "snow" -> Items.SNOWBALL;
+            case "amethyst" -> Items.AMETHYST_SHARD; case "fish" -> Items.FISHING_ROD; case "break" -> Items.IRON_PICKAXE; case "use" -> Items.LEVER;
+            case "shear" -> Items.SHEARS; case "milk" -> Items.MILK_BUCKET; case "breed" -> Items.EGG; case "butcher" -> Items.PORKCHOP;
+            case "collect" -> Items.HOPPER; case "torch" -> Items.TORCH; case "extinguish" -> Items.WATER_BUCKET; case "guard" -> Items.SHIELD;
+            case "fill" -> Items.BUCKET; case "empty" -> Items.BARREL; case "provide" -> Items.CHEST; case "keep" -> Items.ITEM_FRAME;
+            case "haul" -> Items.MINECART; case "brew" -> Items.BREWING_STAND; case "refuel" -> Items.COAL; default -> Items.PAPER;
+        };
+    }
+
+    private static String title(String word) { return Character.toUpperCase(word.charAt(0)) + word.substring(1); }
+
+    private void tell(String message) { player.sendSystemMessage(Component.literal("<" + companion.getName().getString() + "> " + message)); }
+
+    private void start(dev.playertwo.core.brain.Goal g) {
+        companion.brain().setGoal(g);
+        tell(CompanionChat.describe(g));
+        player.closeContainer();
+    }
+
+    private void jobs() {
+        var all = dev.playertwo.core.work.Jobs.ALL;
+        for (int i = 0; i < all.size(); i++) {
+            String job = all.get(i);
+            button(i, new ItemStack(jobIcon(job)), title(job), b -> {
+                if (b == 1) {
+                    var data = WorldData.get(player.getServer());
+                    var o = data.orders(companion.ownerId()).add(job, WorldData.spot(player.serverLevel(), player.blockPosition()), dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS);
+                    data.changed();
+                    tell("Order " + o.describe() + ".");
+                    start(new dev.playertwo.core.brain.Goal.Duty());
+                } else if (job.equals("farm")) start(new dev.playertwo.core.brain.Goal.Farm());
+                else if (job.equals("refuel")) start(new dev.playertwo.core.brain.Goal.Refuel());
+                else start(new dev.playertwo.core.brain.Goal.Job(job, dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS));
+            });
+        }
+        button(36, new ItemStack(Items.IRON_SHOVEL), "Flatten", b -> { companion.awaitMark(player); player.closeContainer(); tell("Shift+right-click the level to flatten to."); });
+        button(37, new ItemStack(Items.SPYGLASS), "Check containers", b -> start(new dev.playertwo.core.brain.Goal.Scan()));
+    }
+
+    private void orders() {
+        var data = WorldData.get(player.getServer());
+        var orders = data.orders(companion.ownerId());
+        var shown = paged(new ArrayList<>(orders.all()));
+        for (int i = 0; i < shown.size(); i++) {
+            var o = shown.get(i);
+            button(i, new ItemStack(jobIcon(o.job())), o.describe(), b -> {
+                if (b == 1) orders.remove(o.id());
+                else orders.put(o.withPriority(o.priority() >= dev.playertwo.core.work.Order.MAX_PRIORITY ? dev.playertwo.core.work.Order.MIN_PRIORITY : o.priority() + 1));
+                data.changed(); refresh();
+            });
+        }
+        var brain = companion.brain();
+        button(TABS, new ItemStack(Items.CLOCK), "Schedule: " + brain.schedule().name().toLowerCase(Locale.ROOT), b -> {
+            var v = dev.playertwo.core.work.Schedule.values();
+            brain.schedule(v[(brain.schedule().ordinal() + 1) % v.length]);
+            refresh();
+        });
+        button(TABS + 1, new ItemStack(Items.BELL), "Start work", b -> start(new dev.playertwo.core.brain.Goal.Duty()));
+    }
+
+    private void status() {
+        var brain = companion.brain();
+        var p = companion.progress();
+        int i = 0;
+        view.setItem(i++, Compat.named(new ItemStack(Items.APPLE), Component.literal("Health " + (int) companion.getHealth() + " / " + (int) companion.getMaxHealth())));
+        view.setItem(i++, Compat.named(new ItemStack(Items.COMPASS), Component.literal(CompanionChat.describe(brain.goal()))));
+        for (var g : brain.queued()) if (i < 9) view.setItem(i++, Compat.named(new ItemStack(Items.MAP), Component.literal("Then: " + CompanionChat.describe(g))));
+        String trouble = brain.problem().isEmpty() ? companion.body().problem() : brain.problem();
+        if (!trouble.isEmpty() && i < 9) view.setItem(i, Compat.named(new ItemStack(Items.REDSTONE_TORCH), Component.literal(trouble)));
+        i = 9;
+        Item[] statIcons = {Items.GOLDEN_APPLE, Items.IRON_SWORD, Items.IRON_CHESTPLATE, Items.FEATHER, Items.CHEST, Items.ANVIL};
+        for (var s : dev.playertwo.core.progress.Progress.Stat.values()) {
+            ItemStack icon = new ItemStack(statIcons[s.ordinal()]);
+            icon.setCount(Math.max(1, p.level(s)));
+            view.setItem(i++, Compat.named(icon, Component.literal(title(s.name().toLowerCase(Locale.ROOT)) + " " + p.level(s))));
+        }
+        view.setItem(i, Compat.named(new ItemStack(Items.POPPY, Math.max(1, p.bond())), Component.literal("Bond " + p.bond())));
+        i = 18;
+        for (String skill : p.skillNames()) view.setItem(i++, Compat.named(new ItemStack(Items.EXPERIENCE_BOTTLE, Math.max(1, p.skill(skill))), Component.literal(title(skill) + " " + p.skill(skill))));
+        button(TABS, new ItemStack(Items.NAME_TAG), "Role: " + companion.role().name().toLowerCase(Locale.ROOT), b -> {
+            var v = CompanionEntity.Role.values();
+            companion.role(v[(companion.role().ordinal() + 1) % v.length]);
+            refresh();
+        });
+        button(TABS + 1, new ItemStack(Items.LEATHER_CHESTPLATE), "Skin: " + (companion.skin() == 0 ? "auto" : companion.skin()), b -> {
+            companion.setSkin(Math.floorMod(companion.skin() + (b == 1 ? -1 : 1), 17));
+            refresh();
+        });
+        button(TABS + 2, new ItemStack(Items.TARGET), "Five in a row", b -> open(player, companion, Page.GAME));
+    }
+
+    private static final Map<UUID, dev.playertwo.core.game.FiveInRow> GAMES = new HashMap<>();
+
+    private void game() {
+        var game = GAMES.computeIfAbsent(player.getUUID(), u -> new dev.playertwo.core.game.FiveInRow());
+        for (int i = 0; i < CONTENT; i++) {
+            int cell = i;
+            Item stone = game.at(i) == 1 ? Items.BLACK_CONCRETE : game.at(i) == 2 ? Items.WHITE_CONCRETE : Items.LIGHT_GRAY_STAINED_GLASS_PANE;
+            button(i, new ItemStack(stone), " ", b -> {
+                if (game.play(cell) && game.over()) {
+                    tell(game.winner() == 1 ? "You win!" : game.winner() == 2 ? "Five in a row. I win!" : "A draw.");
+                    companion.progress().befriend(20);
+                }
+                refresh();
+            });
+        }
+        button(TABS, new ItemStack(Items.PAPER), "New game", b -> { GAMES.remove(player.getUUID()); refresh(); });
+    }
+
     // ---- input ------------------------------------------------------------------------------
 
     /** Nothing ever moves in or out: clicks are button presses, and a click on your own inventory picks that item. */
@@ -232,7 +351,7 @@ final class PageMenu extends ChestMenu {
             if (b != null) b.accept(mouseButton);
             return;
         }
-        if (slot >= slots.size() || page == Page.SETTINGS) return;
+        if (slot >= slots.size() || page != Page.GET && page != Page.LISTS) return;
         ItemStack s = slots.get(slot).getItem();
         if (s.isEmpty()) return;
         String id = BuiltInRegistries.ITEM.getKey(s.getItem()).toString();

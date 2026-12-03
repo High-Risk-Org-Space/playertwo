@@ -1,0 +1,50 @@
+{
+  "mod": "ae2",
+  "recipe_types": {
+    "ae2:inscriber": {
+      "mode": "machine",
+      "station": "ae2:inscriber",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredients.top",
+          "ingredients.middle",
+          "ingredients.bottom"
+        ],
+        "output": "result"
+      }
+    },
+    "ae2:charger": {
+      "mode": "machine",
+      "station": "ae2:charger",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredient"
+        ],
+        "output": "result"
+      }
+    },
+    "ae2:transform": {
+      "mode": "drop",
+      "station": "minecraft:water",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredients[]"
+        ],
+        "output": "result"
+      }
+    }
+  },
+  "refuel": [
+    {
+      "block": "ae2:vibration_chamber",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    }
+  ]
+}

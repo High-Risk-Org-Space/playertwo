@@ -1,0 +1,166 @@
+package dev.playertwo.mc;
+
+import dev.playertwo.core.brain.Status;
+import dev.playertwo.core.storage.Storage;
+import dev.playertwo.core.work.Spot;
+import java.util.*;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+
+/** Moving things about: scanning containers, fetching from them, putting surplus away and taking deliveries. */
+final class Logistics {
+    /** How far from itself a companion will go to a container it remembers. */
+    static final int RANGE = 48;
+    private static final int SCAN = 24, SCAN_HEIGHT = 8;
+
+    private final CompanionEntity me;
+    private final EntityBody body;
+    private BlockPos chosen; // unload target picked by hand
+    private final Deque<BlockPos> toScan = new ArrayDeque<>();
+    private boolean scanning;
+    private int seen;
+    private final Set<BlockPos> full = new HashSet<>();
+
+    Logistics(CompanionEntity me, EntityBody body) { this.me = me; this.body = body; }
+
+    void unloadAt(BlockPos p) { chosen = p; full.clear(); }
+
+    private Storage storage() { return WorldData.get(body.level().getServer()).storage(me.ownerId()); }
+    private Spot here() { return WorldData.spot(body.level(), me.blockPosition()); }
+    private static Item item(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
+
+    /** Note the contents of every container around, without walking: what's in sight of home is known at a glance. */
+    void glance() {
+        for (BlockPos p : Containers.around(body.level(), me.blockPosition(), SCAN, SCAN_HEIGHT)) Containers.observe(body.level(), p, me.ownerId());
+    }
+
+    /** Walk round the containers nearby and look into each. */
+    Status scan() {
+        if (!scanning) {
+            scanning = true; seen = 0; toScan.clear();
+            toScan.addAll(Containers.around(body.level(), me.blockPosition(), SCAN, SCAN_HEIGHT));
+        }
+        BlockPos next = toScan.peek();
+        if (next == null) { scanning = false; return seen > 0 ? Status.SUCCESS : Status.FAILED; }
+        if (body.stuckAbort()) { toScan.poll(); return Status.RUNNING; }
+        if (!body.walkTo(next)) return Status.RUNNING;
+        toScan.poll();
+        me.swing(InteractionHand.MAIN_HAND);
+        Containers.observe(body.level(), next, me.ownerId());
+        seen++;
+        return Status.RUNNING;
+    }
+
+    Map<String, Integer> stored() { return storage().available(here(), RANGE); }
+
+    /** Fetch from remembered containers until {@code count} more are held. */
+    Status withdraw(String id, int count, int baseline) {
+        if (body.count(id) - baseline >= count) return Status.SUCCESS;
+        if (body.stuckAbort()) return Status.FAILED;
+        List<Spot> from = storage().holding(id, here(), RANGE);
+        if (from.isEmpty()) { body.fail("there's no " + id + " left in storage"); return Status.FAILED; }
+        BlockPos at = WorldData.pos(from.get(0));
+        if (!body.walkTo(at)) return Status.RUNNING;
+        me.swing(InteractionHand.MAIN_HAND);
+        int need = count - (body.count(id) - baseline);
+        while (need > 0) {
+            ItemStack out = Platform.extract(body.level(), at, item(id), Math.min(need, new ItemStack(item(id)).getMaxStackSize()));
+            if (out.isEmpty()) break;
+            need -= out.getCount();
+            ItemStack rest = me.inventory.addItem(out);
+            if (!rest.isEmpty()) { me.spawnAtLocation(rest); body.fail("my backpack is full"); return Status.FAILED; }
+        }
+        Containers.observe(body.level(), at, me.ownerId());
+        // An unobservable or already emptied container mustn't be tried for ever.
+        if (storage().holding(id, here(), RANGE).contains(from.get(0)) && need > 0) storage().gone(from.get(0));
+        return body.count(id) - baseline >= count ? Status.SUCCESS : Status.RUNNING;
+    }
+
+    /** Put the surplus away: a hand-picked container, else marked ones, ones already holding the item, then any not excluded. */
+    Status unload() {
+        if (body.stuckAbort()) { body.fail("I can't get to the container"); return Status.FAILED; }
+        Map<Integer, Integer> surplus = body.surplus();
+        if (surplus.isEmpty()) { chosen = null; full.clear(); return Status.SUCCESS; }
+        BlockPos at = chosen != null && Containers.isStorage(body.level(), chosen) ? chosen : null;
+        if (at == null) {
+            glance();
+            for (var e : surplus.entrySet()) {
+                at = storage().depositTargets(EntityBody.idOf(me.inventory.getItem(e.getKey())), here(), RANGE).stream()
+                        .map(WorldData::pos).filter(p -> !full.contains(p)).findFirst().orElse(null);
+                if (at != null) break;
+            }
+        }
+        if (at == null) { chosen = null; body.fail(full.isEmpty() ? "I don't see a container" : "every container is full"); full.clear(); return Status.FAILED; }
+        if (!body.walkTo(at)) return Status.RUNNING;
+        me.swing(InteractionHand.MAIN_HAND);
+        boolean moved = false, left = false;
+        Spot spot = WorldData.spot(body.level(), at);
+        for (var e : surplus.entrySet()) {
+            ItemStack s = me.inventory.getItem(e.getKey());
+            // Leave for another container what belongs there rather than here.
+            if (chosen == null) {
+                List<Spot> want = storage().depositTargets(EntityBody.idOf(s), here(), RANGE).stream().filter(p -> !full.contains(WorldData.pos(p))).toList();
+                if (!want.isEmpty() && !want.get(0).equals(spot) && preferred(want.get(0), EntityBody.idOf(s)) && !preferred(spot, EntityBody.idOf(s))) { left = true; continue; }
+            }
+            int in = Platform.insert(body.level(), at, Compat.copyWithCount(s, e.getValue()));
+            s.shrink(in);
+            moved |= in > 0;
+            left |= in < e.getValue();
+        }
+        body.cleanEmpty();
+        Containers.observe(body.level(), at, me.ownerId());
+        if (!moved) full.add(at);
+        if (chosen != null && left && !moved) { chosen = null; body.fail("that container is full"); return Status.FAILED; }
+        if (left) return Status.RUNNING;
+        chosen = null; full.clear();
+        return Status.SUCCESS;
+    }
+
+    private boolean preferred(Spot at, String id) {
+        return storage().get(at).map(c -> c.mark() == Storage.Mark.DEPOSIT || c.contents().containsKey(id)).orElse(false);
+    }
+
+    private int delivered;
+    private String deliveryKey;
+
+    /** Hand to the owner, or put into the container at a marked place. */
+    Status deliver(String id, int count, String to) {
+        String key = id + "|" + count + "|" + to;
+        if (!key.equals(deliveryKey)) { deliveryKey = key; delivered = 0; }
+        if (body.stuckAbort()) { deliveryKey = null; body.fail("I can't get there"); return Status.FAILED; }
+        int give = Math.min(count - delivered, body.count(id));
+        if (give <= 0) { deliveryKey = null; if (delivered > 0) return Status.SUCCESS; body.fail("I don't have any"); return Status.FAILED; }
+        if (to.equals("owner")) {
+            ServerPlayer owner = me.ownerPlayer();
+            if (owner == null || owner.level() != me.level()) { body.fail("I can't find you"); deliveryKey = null; return Status.FAILED; }
+            if (me.distanceToSqr(owner) > 9) { body.followOwner(2.0); return Status.RUNNING; }
+            ItemStack stack = me.inventory.removeItemType(item(id), Math.min(give, new ItemStack(item(id)).getMaxStackSize()));
+            delivered += stack.getCount();
+            if (!owner.getInventory().add(stack)) owner.drop(stack, false);
+            me.swing(InteractionHand.MAIN_HAND);
+            return Status.RUNNING;
+        }
+        var place = WorldData.get(body.level().getServer()).orders(me.ownerId()).place(to);
+        if (place.isEmpty()) { body.fail("I don't know a place called " + to); deliveryKey = null; return Status.FAILED; }
+        if (!WorldData.here(body.level(), place.get())) { body.fail(to + " is in another dimension"); deliveryKey = null; return Status.FAILED; }
+        BlockPos centre = WorldData.pos(place.get());
+        if (me.blockPosition().distSqr(centre) > 36) { body.travel(centre); return Status.RUNNING; }
+        for (BlockPos p : Containers.around(body.level(), centre, 6, 4)) {
+            if (!body.walkTo(p)) return Status.RUNNING;
+            int in = Platform.insert(body.level(), p, new ItemStack(item(id), Math.min(give, new ItemStack(item(id)).getMaxStackSize())));
+            if (in == 0) continue;
+            me.inventory.removeItemType(item(id), in);
+            delivered += in;
+            Containers.observe(body.level(), p, me.ownerId());
+            me.swing(InteractionHand.MAIN_HAND);
+            return Status.RUNNING;
+        }
+        body.fail("no container with room at " + to);
+        deliveryKey = null;
+        return Status.FAILED;
+    }
+}

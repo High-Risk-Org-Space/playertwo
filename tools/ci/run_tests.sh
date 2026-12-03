@@ -33,6 +33,9 @@ MODULES="fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1"
     set -- $t
     echo "mods-$1-$2|$SHARED compat-$1 platform-fabric fabric-$1 tools/dev tools/ci/mods_test.sh tools/ci/scenarios.py|tools/ci/mods_test.sh $1 $2"
   done
+  echo "forge-pack|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/forge_pack.sh tools/ci/pack_mods.py tools/ci/scenarios.py|tools/ci/forge_pack.sh"
+  # Alone in meaning: the numbers are only comparable between runs with the same number of servers at once.
+  echo "forge-perf|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/scenarios.py|env SCENARIO_SET=perf python3 tools/ci/scenarios.py forge-1.20.1 -PwithForge"
   echo "unit|$SHARED|sh ./gradlew --no-daemon --console=plain :core:test"
 } | awk -v s="${SHARD:-1}" -v n="${SHARDS:-1}" '(NR - 1) % n == s - 1' > slots/tasks.txt
 touch ci-out/summary.txt

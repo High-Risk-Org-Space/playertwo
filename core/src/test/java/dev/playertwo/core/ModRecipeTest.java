@@ -1,0 +1,72 @@
+package dev.playertwo.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import com.google.gson.*;
+import dev.playertwo.core.adapter.AdapterRegistry;
+import dev.playertwo.core.adapter.RecipeJson;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.zip.*;
+import org.junit.jupiter.api.Test;
+
+class ModRecipeTest {
+    static final List<String> PACKS = List.of("minecraft", "farmersdelight", "create", "botania", "techreborn", "mekanism", "thermal", "ae2",
+            "immersiveengineering", "powah", "enderio", "industrialforegoing", "mysticalagriculture", "ars_nouveau", "bloodmagic");
+
+    static AdapterRegistry packs() throws IOException {
+        AdapterRegistry ad = new AdapterRegistry();
+        for (String f : PACKS) try (var r = new InputStreamReader(ModRecipeTest.class.getResourceAsStream("/playertwo/adapters/" + f + ".json"))) { ad.load(r); }
+        return ad;
+    }
+
+    private static Optional<RecipeJson.Parsed> parse(String type, String json) throws IOException {
+        return RecipeJson.parse(JsonParser.parseString(json).getAsJsonObject(), packs().shape(type).orElseThrow());
+    }
+
+    @Test
+    void readsEachModsRecipeShapes() throws IOException {
+        var steel = parse("mekanism:metallurgic_infusing", "{\"chemicalInput\":{\"amount\":10,\"tag\":\"mekanism:carbon\"},\"itemInput\":{\"ingredient\":{\"tag\":\"forge:ingots/iron\"}},\"output\":{\"item\":\"mekanism:enriched_iron\"}}").orElseThrow();
+        assertEquals(List.of(new RecipeJson.Slot(List.of("#forge:ingots/iron"), 1), new RecipeJson.Slot(List.of("minecraft:coal"), 1)), steel.inputs());
+        var saw = parse("thermal:sawmill", "{\"ingredient\":{\"tag\":\"minecraft:cherry_logs\"},\"result\":[{\"item\":\"minecraft:cherry_planks\",\"count\":6},{\"item\":\"thermal:sawdust\",\"chance\":1.25}]}").orElseThrow();
+        assertEquals("minecraft:cherry_planks", saw.output());
+        assertEquals(6, saw.outputCount());
+        var ie = parse("immersiveengineering:alloy", "{\"input0\":{\"base_ingredient\":{\"tag\":\"forge:glass\"},\"count\":2},\"input1\":{\"tag\":\"forge:dusts/iron\"},\"result\":{\"count\":2,\"item\":\"immersiveengineering:insulating_glass\"}}").orElseThrow();
+        assertEquals(2, ie.inputs().get(0).count());
+        var ender = parse("enderio:sag_milling", "{\"input\":{\"tag\":\"forge:gems/quartz\"},\"outputs\":[{\"chance\":1.0,\"item\":{\"item\":\"enderio:powdered_quartz\"},\"optional\":false}]}").orElseThrow();
+        assertEquals("enderio:powdered_quartz", ender.output());
+        var ars = parse("ars_nouveau:imbuement", "{\"count\":2,\"input\":{\"tag\":\"forge:gems/source\"},\"output\":\"ars_nouveau:air_essence\",\"pedestalItems\":[{\"item\":{\"item\":\"minecraft:feather\"}},{\"item\":{\"tag\":\"minecraft:arrows\"}}]}").orElseThrow();
+        assertEquals(3, ars.inputs().size());
+        assertEquals(List.of("#forge:gems/source"), ars.inputs().get(2).alternatives());
+        assertEquals(2, ars.outputCount());
+        assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
+    }
+
+    /** Against real mod jars: set PLAYERTWO_JARS to a folder of them to see how many recipes of each type can be read. */
+    @Test
+    void coverageOfRealMods() throws IOException {
+        String dir = System.getenv("PLAYERTWO_JARS");
+        assumeTrue(dir != null);
+        AdapterRegistry ad = packs();
+        Map<String, int[]> seen = new TreeMap<>();
+        try (var jars = Files.newDirectoryStream(Path.of(dir), "*.jar")) {
+            for (Path jar : jars) try (ZipFile z = new ZipFile(jar.toFile())) {
+                for (var e : Collections.list(z.entries())) {
+                    if (!e.getName().matches("data/[^/]+/recipes/.*\\.json")) continue;
+                    JsonObject o;
+                    try { o = JsonParser.parseString(new String(z.getInputStream(e).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject(); } catch (RuntimeException x) { continue; }
+                    if (!o.has("type")) continue;
+                    var shape = ad.shape(o.get("type").getAsString());
+                    if (shape.isEmpty()) continue;
+                    int[] n = seen.computeIfAbsent(o.get("type").getAsString(), k -> new int[2]);
+                    n[1]++;
+                    if (RecipeJson.parse(o, shape.get()).isPresent()) n[0]++;
+                }
+            }
+        }
+        seen.forEach((k, v) -> System.out.println("COVERAGE " + k + " " + v[0] + "/" + v[1]));
+    }
+}

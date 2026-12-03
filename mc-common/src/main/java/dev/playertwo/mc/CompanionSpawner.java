@@ -18,11 +18,17 @@ public final class CompanionSpawner {
         return e;
     }
 
+    static boolean atLimit(ServerPlayer owner) {
+        return RosterStore.get(owner.getServer()).all().stream().filter(e -> owner.getUUID().equals(e.owner())).count() >= SettingsStore.SETTINGS.maxCompanions;
+    }
+
     /** Smallest number from 2 up that no companion uses, loaded or not (so a replacement for a dead one reuses its number). */
     private static int nextNumber(ServerLevel level, CompanionEntity self) {
         java.util.List<Integer> loaded = new java.util.ArrayList<>();
         for (ServerLevel l : level.getServer().getAllLevels())
             for (var c : l.getEntities(CompanionEntity.TYPE, x -> x != self)) loaded.add(CompanionEntity.numberIn(c.getName().getString()));
+        // The fallen keep their numbers until revived.
+        WorldData.get(level.getServer()).graves.forEach(g -> loaded.add(g.number()));
         return RosterStore.get(level.getServer()).nextNumber(loaded);
     }
 }

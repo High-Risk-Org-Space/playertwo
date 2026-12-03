@@ -1,0 +1,42 @@
+{
+  "mod": "ars_nouveau",
+  "recipe_types": {
+    "ars_nouveau:enchanting_apparatus": {
+      "mode": "pedestal",
+      "station": "ars_nouveau:enchanting_apparatus",
+      "pedestal": "ars_nouveau:arcane_pedestal",
+      "cost": 10,
+      "shape": {
+        "inputs": [
+          "pedestalItems[]"
+        ],
+        "centre": "reagent",
+        "output": "output"
+      }
+    },
+    "ars_nouveau:imbuement": {
+      "mode": "pedestal",
+      "station": "ars_nouveau:imbuement_chamber",
+      "pedestal": "ars_nouveau:arcane_pedestal",
+      "cost": 10,
+      "shape": {
+        "inputs": [
+          "pedestalItems[]"
+        ],
+        "centre": "input",
+        "output": "output"
+      }
+    }
+  },
+  "refuel": [
+    {
+      "block": "ars_nouveau:volcanic_sourcelink",
+      "how": "drop",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal",
+        "minecraft:oak_log"
+      ]
+    }
+  ]
+}

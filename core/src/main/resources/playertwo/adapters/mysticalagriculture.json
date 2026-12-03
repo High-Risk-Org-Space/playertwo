@@ -1,0 +1,33 @@
+{
+  "mod": "mysticalagriculture",
+  "recipe_types": {
+    "mysticalagriculture:reprocessor": {
+      "mode": "machine",
+      "station": "mysticalagriculture:seed_reprocessor",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "input"
+        ],
+        "output": "result"
+      },
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    },
+    "mysticalagriculture:infusion": {
+      "mode": "pedestal",
+      "station": "mysticalagriculture:infusion_altar",
+      "pedestal": "mysticalagriculture:infusion_pedestal",
+      "cost": 10,
+      "shape": {
+        "inputs": [
+          "ingredients[]"
+        ],
+        "centre": "input",
+        "output": "result"
+      }
+    }
+  }
+}

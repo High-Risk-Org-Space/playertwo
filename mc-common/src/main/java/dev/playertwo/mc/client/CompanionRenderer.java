@@ -18,5 +18,5 @@ public final class CompanionRenderer extends HumanoidMobRenderer<CompanionEntity
     }
 
     @Override
-    public ResourceLocation getTextureLocation(CompanionEntity e) { return SKINS[Math.floorMod(e.getUUID().hashCode(), SKINS.length)]; }
+    public ResourceLocation getTextureLocation(CompanionEntity e) { return SKINS[Math.floorMod(e.skin() > 0 ? e.skin() - 1 : e.getUUID().hashCode(), SKINS.length)]; }
 }

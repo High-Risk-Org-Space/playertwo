@@ -29,6 +29,7 @@ final class CompanionCommand {
                     var src = c.getSource();
                     var owner = src.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp ? sp : null;
                     var pos = owner != null ? owner.blockPosition() : BlockPos.containing(src.getPosition()); // console: world spawn, or wherever /execute positioned says
+                    if (owner != null && CompanionSpawner.atLimit(owner)) { src.sendFailure(Component.literal("You have as many companions as are allowed (" + SettingsStore.SETTINGS.maxCompanions + ").")); return 0; }
                     var e = CompanionSpawner.spawn(src.getLevel(), pos, owner);
                     src.sendSuccess(() -> Component.literal(e == null ? "Couldn't spawn." : "Spawned at " + pos.toShortString()), false);
                     return e == null ? 0 : 1;
@@ -47,7 +48,7 @@ final class CompanionCommand {
                                         addressed.get(), target, out);
                                 return 1;
                             }
-                            String reply = CompanionChat.apply(target, text, out);
+                            String reply = CompanionChat.apply(src.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp ? sp : null, target, text, out);
                             out.accept(reply == null ? "ok" : reply);
                             return 1;
                         })))

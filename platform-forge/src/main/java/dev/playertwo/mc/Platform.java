@@ -1,5 +1,6 @@
 package dev.playertwo.mc;
 
+import com.mojang.authlib.GameProfile;
 import java.nio.file.Path;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -19,7 +20,7 @@ final class Platform {
 
     static Path configDir() { return FMLPaths.CONFIGDIR.get(); }
 
-    static ServerPlayer fakePlayer(ServerLevel level) { return FakePlayerFactory.getMinecraft(level); }
+    static ServerPlayer fakePlayer(ServerLevel level, GameProfile owner) { return owner == null ? FakePlayerFactory.getMinecraft(level) : FakePlayerFactory.get(level, owner); }
 
     // Item storage of whatever is at pos, through the loader's own interface so modded machines work.
     private static final Direction[] SIDES = {Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.DOWN, null};
@@ -51,5 +52,29 @@ final class Platform {
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    /** Ask land-claim and protection mods whether this player may change the block here. */
+    static boolean mayChange(ServerLevel level, BlockPos pos, ServerPlayer player) {
+        return level.mayInteract(player, pos) && !net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                new net.minecraftforge.event.level.BlockEvent.BreakEvent(level, pos, level.getBlockState(pos), player));
+    }
+
+    /** Put into an item that holds items (a backpack); returns what didn't fit. */
+    static ItemStack stow(ItemStack holder, ItemStack in) {
+        var h = holder.getCapability(ForgeCapabilities.ITEM_HANDLER).orElse(null);
+        return h == null ? in : ItemHandlerHelper.insertItem(h, in.copy(), false);
+    }
+
+    /** Every slot of the item storage at pos (copies), or null if it has none. */
+    static java.util.List<ItemStack> contents(ServerLevel level, BlockPos pos) {
+        for (Direction side : SIDES) {
+            IItemHandler h = handler(level, pos, side);
+            if (h == null || h.getSlots() == 0) continue;
+            java.util.List<ItemStack> out = new java.util.ArrayList<>();
+            for (int i = 0; i < h.getSlots(); i++) out.add(h.getStackInSlot(i).copy());
+            return out;
+        }
+        return null;
     }
 }

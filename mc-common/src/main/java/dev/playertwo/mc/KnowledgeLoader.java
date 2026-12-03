@@ -88,6 +88,7 @@ public final class KnowledgeLoader {
                 var recipe = h.recipe();
                 String type = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType()).toString();
                 SEEN_TYPES.add(type);
+                if (ADAPTERS.shape(type).isPresent()) { fromFile(server, h.id(), type); continue; } // the object itself says too little
                 EXAMPLES.computeIfAbsent(type, t -> h.id() + " [" + recipe.getClass().getSimpleName() + ", " + recipe.getIngredients().size() + " ingredient slots, result "
                         + id(Compat.result(recipe, server)) + "]");
                 ItemStack out = Compat.result(recipe, server);
@@ -112,6 +113,51 @@ public final class KnowledgeLoader {
                 LOG.debug("Skipped recipe {}: {}", h.id(), ex.toString());
             }
         }
+    }
+
+    private static com.google.gson.JsonObject recipeFile(MinecraftServer server, String recipeId) {
+        int colon = recipeId.indexOf(':');
+        String ns = recipeId.substring(0, colon), path = recipeId.substring(colon + 1);
+        var file = server.getResourceManager().getResource(Compat.id(ns, "recipes/" + path + ".json"))
+                .or(() -> server.getResourceManager().getResource(Compat.id(ns, "recipe/" + path + ".json")));
+        if (file.isEmpty()) return null;
+        try (Reader r = file.get().openAsReader()) { return com.google.gson.JsonParser.parseReader(r).getAsJsonObject(); }
+        catch (Exception e) { LOG.debug("Unreadable recipe file for {}: {}", recipeId, e.toString()); return null; }
+    }
+
+    /** Items for a name, or for a tag written {@code #namespace:path}; only ones that exist. */
+    private static List<String> expand(List<String> names) {
+        List<String> out = new ArrayList<>();
+        for (String name : names) {
+            if (name.startsWith("#")) {
+                var tag = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ITEM, Compat.id(name.substring(1)));
+                BuiltInRegistries.ITEM.getTagOrEmpty(tag).forEach(h -> out.add(BuiltInRegistries.ITEM.getKey(h.value()).toString()));
+            } else if (ITEM_IDS.contains(name)) out.add(name);
+        }
+        return out.stream().distinct().sorted().toList();
+    }
+
+    /** A recipe read from its data file, the way the adapter pack says this type is laid out. */
+    private static void fromFile(MinecraftServer server, String recipeId, String type) {
+        var json = recipeFile(server, recipeId);
+        if (json == null) return;
+        var parsed = dev.playertwo.core.adapter.RecipeJson.parse(json, ADAPTERS.shape(type).orElseThrow());
+        if (parsed.isEmpty()) return;
+        boolean pedestal = ADAPTERS.supportFor(type).mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.PEDESTAL;
+        List<Ingredient> inputs = new ArrayList<>();
+        for (var slot : parsed.get().inputs()) {
+            List<String> alts = expand(slot.alternatives());
+            if (alts.isEmpty()) return;
+            int same = -1;
+            // Pedestal recipes keep their order (the last goes in the middle); elsewhere identical slots collapse.
+            for (int i = 0; !pedestal && i < inputs.size(); i++) if (inputs.get(i).alternatives().equals(alts)) same = i;
+            if (same < 0) inputs.add(new Ingredient(alts, slot.count()));
+            else inputs.set(same, new Ingredient(alts, inputs.get(same).count() + slot.count()));
+        }
+        List<String> out = expand(List.of(parsed.get().output()));
+        if (out.isEmpty()) return;
+        String output = out.stream().filter(i -> i.startsWith("minecraft:")).findFirst().orElse(out.get(0));
+        KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount()));
     }
 
     /**

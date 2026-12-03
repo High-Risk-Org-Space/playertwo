@@ -1,5 +1,6 @@
 package dev.playertwo.mc;
 
+import com.mojang.authlib.GameProfile;
 import java.nio.file.Path;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -19,7 +20,7 @@ final class Platform {
 
     static Path configDir() { return FabricLoader.getInstance().getConfigDir(); }
 
-    static ServerPlayer fakePlayer(ServerLevel level) { return FakePlayer.get(level); }
+    static ServerPlayer fakePlayer(ServerLevel level, GameProfile owner) { return owner == null ? FakePlayer.get(level) : FakePlayer.get(level, owner); }
 
     // Item storage of whatever is at pos, through the loader's own interface so modded machines work.
     private static final Direction[] SIDES = {Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.DOWN, null};
@@ -47,5 +48,26 @@ final class Platform {
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    /** Ask land-claim and protection mods whether this player may change the block here. */
+    static boolean mayChange(ServerLevel level, BlockPos pos, ServerPlayer player) {
+        return level.mayInteract(player, pos) && net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.invoker()
+                .beforeBlockBreak(level, player, pos, level.getBlockState(pos), level.getBlockEntity(pos));
+    }
+
+    /** Putting into backpack items needs each backpack mod's own interface on Fabric; not done. */
+    static ItemStack stow(ItemStack holder, ItemStack in) { return in; }
+
+    /** Every slot of the item storage at pos (copies), or null if it has none. */
+    static java.util.List<ItemStack> contents(ServerLevel level, BlockPos pos) {
+        for (Direction side : SIDES) {
+            var storage = ItemStorage.SIDED.find(level, pos, side);
+            if (storage == null) continue;
+            java.util.List<ItemStack> out = new java.util.ArrayList<>();
+            for (var view : storage) out.add(view.isResourceBlank() ? ItemStack.EMPTY : view.getResource().toStack((int) Math.min(Integer.MAX_VALUE, view.getAmount())));
+            if (!out.isEmpty()) return out;
+        }
+        return null;
     }
 }

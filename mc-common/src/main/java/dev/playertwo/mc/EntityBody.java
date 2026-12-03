@@ -57,9 +57,133 @@ final class EntityBody implements Body {
     private int noProgress;
     private int stationPhase, stationWait;
 
-    EntityBody(CompanionEntity me) { this.me = me; }
+    private final Logistics logistics;
+    private final Survivor survivor;
+    private final WorkRunner runner;
 
-    private ServerLevel level() { return (ServerLevel) me.level(); }
+    EntityBody(CompanionEntity me) {
+        this.me = me;
+        logistics = new Logistics(me, this);
+        survivor = new Survivor(me, this);
+        runner = new WorkRunner(me, this);
+        seenCooldown = me.getId() % 100; // companions don't all look around on the same tick
+    }
+
+    ServerLevel level() { return (ServerLevel) me.level(); }
+
+    // ---- shared with the other parts of the body ----------------------------------------------
+
+    private String problem = "";
+    private int problemAt;
+
+    void fail(String why) { problem = why; problemAt = me.tickCount; dbg("problem: " + why); }
+
+    @Override
+    public String problem() { return me.tickCount - problemAt < 1200 ? problem : ""; }
+
+    /** A stand-in player at the companion's position, acting for its owner, so claims and protections apply as they would to them. */
+    ServerPlayer fakePlayer() {
+        var owner = me.ownerId();
+        ServerPlayer fake = Platform.fakePlayer(level(), owner == null ? null : new com.mojang.authlib.GameProfile(owner, "[PlayerTwo]"));
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        return fake;
+    }
+
+    /** May the companion put down or remove a block here without going through an ordinary break? */
+    boolean mayChange(BlockPos p) { return Platform.mayChange(level(), p, fakePlayer()); }
+
+    /** Into the backpack, into any carried bag that holds items, else on the ground. */
+    void keepOrDrop(ItemStack stack) {
+        ItemStack rest = me.inventory.addItem(stack);
+        for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
+            ItemStack bag = me.inventory.getItem(i);
+            if (!bag.isEmpty() && isBag(bag)) rest = Platform.stow(bag, rest);
+        }
+        if (!rest.isEmpty()) me.spawnAtLocation(rest);
+    }
+
+    private static boolean isBag(ItemStack s) { return idOf(s).matches("[^:]+:.*(backpack|satchel|knapsack|pouch)"); }
+
+    int freeSlots() {
+        int free = 0;
+        for (int i = 0; i < me.inventory.open(); i++) if (me.inventory.getItem(i).isEmpty()) free++;
+        return free;
+    }
+
+    /** Head towards somewhere far off, in hops pathfinding can manage; teleport like a pet if allowed and not getting there. */
+    void travel(BlockPos to) {
+        markWork();
+        if (travelTo == null || !travelTo.equals(to) || me.tickCount - travelSeen > 20) { travelTo = to; travelBest = Double.MAX_VALUE; travelProgress = me.tickCount; }
+        travelSeen = me.tickCount;
+        double d = me.blockPosition().distSqr(to);
+        if (d < travelBest - 4) { travelBest = d; travelProgress = me.tickCount; }
+        if (SettingsStore.SETTINGS.teleport && me.tickCount - travelProgress > 300 && level().hasChunkAt(to)) {
+            BlockPos spot = to;
+            for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
+            me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
+            travelProgress = me.tickCount;
+            return;
+        }
+        if (!me.getNavigation().isDone()) return;
+        Vec3 c = Vec3.atBottomCenterOf(to), v = c.subtract(me.position());
+        Vec3 t = v.length() > 16 ? me.position().add(v.scale(16 / v.length())) : c;
+        if (!me.getNavigation().moveTo(t.x, t.y, t.z, 1.0)) me.getMoveControl().setWantedPosition(t.x, t.y, t.z, 1.0);
+    }
+
+    private BlockPos travelTo;
+    private int travelSeen, travelProgress;
+    private double travelBest;
+
+    private java.util.function.Predicate<BlockPos> within;
+
+    /** Limit what gathering may touch (null: no limit), for work confined to an area. */
+    void restrict(java.util.function.Predicate<BlockPos> area) { within = area; }
+
+    // ---- the rest of Body, handled by the parts ----------------------------------------------
+
+    @Override public dev.playertwo.core.survival.Vitals vitals() { return survivor.feel(); }
+    @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { markWork(); return survivor.react(r); }
+    void attack(LivingEntity enemy) { survivor.fight(enemy); }
+    boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
+
+    @Override public Status deliver(String item, int count, String to) { markWork(); return logistics.deliver(item, count, to); }
+    @Override public Status scanStorage() { markWork(); return logistics.scan(); }
+    @Override public Map<String, Integer> stored() { return logistics.stored(); }
+    Status withdraw(String item, int count, int baseline) { return logistics.withdraw(item, count, baseline); }
+    @Override public Map<String, Integer> stockRules() { return WorldData.get(level().getServer()).storage(me.ownerId()).stockRules(); }
+    @Override public long dayTime() { return level().getDayTime(); }
+    @Override public Status job(Goal.Job job) { return runner.job(job); }
+    @Override public Status work(dev.playertwo.core.work.Order order) { return runner.run(order); }
+
+    @Override
+    public Status goTo(String place) {
+        var spot = WorldData.get(level().getServer()).orders(me.ownerId()).place(place);
+        if (spot.isEmpty()) { fail("I don't know a place called " + place); return Status.FAILED; }
+        if (!WorldData.here(level(), spot.get())) { fail("it's in another dimension"); return Status.FAILED; }
+        BlockPos to = WorldData.pos(spot.get());
+        if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); return Status.SUCCESS; }
+        travel(to);
+        return Status.RUNNING;
+    }
+
+    @Override
+    public java.util.Optional<dev.playertwo.core.work.Order> nextOrder(Map<Integer, Long> lastWorked, Set<Integer> resting) {
+        var orders = WorldData.get(level().getServer()).orders(me.ownerId());
+        return orders.candidates(me.number(), o -> !resting.contains(o.id()) && WorldData.here(level(), o.at()) && me.role().takes(o.job())
+                && me.blockPosition().distSqr(WorldData.pos(o.at())) <= 128 * 128
+                && !(o.redstonePause() && level().hasChunkAt(WorldData.pos(o.at())) && level().hasNeighborSignal(WorldData.pos(o.at()))), lastWorked)
+                .stream().findFirst();
+    }
+
+    /** Off shift: wait (or sleep) at home if one is marked, else stay with the owner. */
+    @Override
+    public void offShift(boolean sleeping) {
+        var home = WorldData.get(level().getServer()).orders(me.ownerId()).place("home").filter(s -> WorldData.here(level(), s));
+        if (home.isEmpty()) { followOwner(4.0); return; }
+        BlockPos to = WorldData.pos(home.get());
+        if (me.blockPosition().distSqr(to) > 16) travel(to);
+        else { me.getNavigation().stop(); if (sleeping && me.tickCount % 200 == 0) me.heal(1); }
+    }
 
     String debug() {
         return "job=" + jobKey + " target=" + (target == null ? "none" : target.toShortString()) + " navDone=" + me.getNavigation().isDone()
@@ -78,7 +202,7 @@ final class EntityBody implements Body {
     private String lastDbg = ""; private int lastDbgTick = -1000, suppressed;
 
     /** Same line again within 5 s is counted, not repeated, so a stuck loop doesn't bury the log. */
-    private void dbg(String line) {
+    void dbg(String line) {
         if (line.equals(lastDbg) && me.tickCount - lastDbgTick < 100) { suppressed++; return; }
         if (suppressed > 0) DebugLog.log(me.getName().getString(), "(previous line repeated " + suppressed + " more times)");
         suppressed = 0; lastDbg = line; lastDbgTick = me.tickCount;
@@ -93,10 +217,10 @@ final class EntityBody implements Body {
     private float wdMining;
     private boolean stuckFlag;
 
-    private void markWork() { wdWorkTick = me.tickCount; if (stuckFlag) stuckFlag = false; }
+    void markWork() { wdWorkTick = me.tickCount; if (stuckFlag) stuckFlag = false; }
 
     /** True once if the watchdog decided this job is hopeless; the brain gets FAILED and re-plans. */
-    private boolean stuckAbort() {
+    boolean stuckAbort() {
         markWork();
         if (!pendingAbort) return false;
         pendingAbort = false; endJob(); releaseStation();
@@ -210,9 +334,9 @@ final class EntityBody implements Body {
         return inv;
     }
 
-    private int count(String item) { return inventory().getOrDefault(item, 0); }
+    int count(String item) { return inventory().getOrDefault(item, 0); }
 
-    private static String idOf(ItemStack s) { return BuiltInRegistries.ITEM.getKey(s.getItem()).toString(); }
+    static String idOf(ItemStack s) { return BuiltInRegistries.ITEM.getKey(s.getItem()).toString(); }
 
     @Override
     public int ownerIdleTicks() { return idleTicks; }
@@ -296,12 +420,20 @@ final class EntityBody implements Body {
 
     @Override
     public Status gather(String item, int count, Source source) {
-        if (stuckAbort()) return Status.FAILED;
+        if (stuckAbort()) { fail("I can't get to " + source.id()); return Status.FAILED; }
+        if (source.kind() == Source.Kind.CHEST) {
+            String key = item + "|" + count + "|chest";
+            if (!key.equals(jobKey)) { jobKey = key; jobBaseline = count(item); }
+            markWork();
+            Status st = logistics.withdraw(item, count, jobBaseline);
+            if (st != Status.RUNNING) jobKey = null;
+            return st;
+        }
         if (escaping && ascend()) { markWork(); return Status.RUNNING; }
         String key = item + "|" + count + "|" + source.id();
         if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; surveyed.clear(); surveyPicks.clear(); }
         if (count(item) - jobBaseline >= count) { endJob(); return Status.SUCCESS; }
-        if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); return Status.FAILED; }
+        if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
             case MOB: return huntStep(source);
@@ -327,6 +459,7 @@ final class EntityBody implements Body {
             if (approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
             Set<Block> any = new HashSet<>(wanted); any.add(block);
             target = findBlock(any);
+            if (target == null && within != null) { endJob(); return Status.FAILED; }
             bestDist = Double.MAX_VALUE; noProgress = 0;
             if (target == null) {
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
@@ -365,21 +498,22 @@ final class EntityBody implements Body {
             if (blocker != null) { dbg("clearing " + BuiltInRegistries.BLOCK.getKey(level().getBlockState(blocker).getBlock()) + " at " + blocker.toShortString() + " in front of " + target.toShortString()); detour = blocker; mining = 0; work = blocker; } // cut through the leaves instead of reaching through them
         }
         BlockState state = level().getBlockState(work);
-        ServerPlayer fake = Platform.fakePlayer(level());
+        ServerPlayer fake = fakePlayer();
         ItemStack tool = equipBestTool(state);
         fake.setPos(me.getX(), me.getY(), me.getZ());
         fake.setOnGround(true); // otherwise the fake player mines at a fifth of normal speed
         fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
         if (detour != null && state.getDestroySpeed(level(), work) < 0) { giveUp(); return Status.RUNNING; }
         // Without the right tool a block that needs one yields nothing; fail fast so the planner re-plans with a tool.
-        if (detour == null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) { endJob(); return Status.FAILED; }
-        mining += state.getDestroyProgress(fake, level(), work);
+        if (detour == null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) { endJob(); fail("I don't have the right tool for " + src.id()); return Status.FAILED; }
+        mining += state.getDestroyProgress(fake, level(), work) * me.progress().workSpeed("mining");
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), work, Math.min(9, (int) (mining * 10)));
         if (mining >= 1f) {
             level().destroyBlockProgress(me.getId(), work, -1);
             fake.gameMode.destroyBlock(work);
             absorbFresh(new net.minecraft.world.phys.AABB(work).inflate(4.0));
+            me.gain("break", 1);
             if (state.is(BlockTags.LOGS)) { lastLog = work; treeAnchor = work; tidyTicks = 0; }
             if (isOre(state)) { lastOre = work; veinAnchor = work; veinBlock = state.getBlock(); tidyTicks = 0; }
             if (detour == null && isBulk(state)) lastBulk = work;
@@ -521,17 +655,20 @@ final class EntityBody implements Body {
         return false;
     }
 
+    private BlockPos miningAt;
+
     /** Break one adjacent block with the best tool; false while it's still in progress. */
-    private boolean mineCell(BlockPos cell) {
+    boolean mineCell(BlockPos cell) {
         BlockState st = level().getBlockState(cell);
         if (st.isAir() || !st.getFluidState().isEmpty()) return true;
         Vec3 c = Vec3.atCenterOf(cell);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
-        ServerPlayer fake = Platform.fakePlayer(level());
+        ServerPlayer fake = fakePlayer();
         ItemStack tool = equipBestTool(st);
         fake.setPos(me.getX(), me.getY(), me.getZ()); fake.setOnGround(true);
         fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
-        mining += st.getDestroyProgress(fake, level(), cell);
+        if (!cell.equals(miningAt)) { mining = 0; miningAt = cell.immutable(); }
+        mining += st.getDestroyProgress(fake, level(), cell) * me.progress().workSpeed("mining");
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), cell, Math.min(9, (int) (mining * 10)));
         if (mining < 1f) return false;
@@ -560,7 +697,7 @@ final class EntityBody implements Body {
 
     private void torchIfDark(BlockPos p) {
         if (prospectAdvances % 7 != 6 || count("minecraft:torch") == 0) return;
-        if (level().getBlockState(p).isAir() && level().getBlockState(p.below()).isSolid()) {
+        if (level().getBlockState(p).isAir() && level().getBlockState(p.below()).isSolid() && mayChange(p)) {
             level().setBlock(p, net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3);
             removeItems("minecraft:torch", 1);
         }
@@ -664,7 +801,7 @@ final class EntityBody implements Body {
             restockAt = findScaffoldBlock(); mining = 0;
             if (restockAt == null) {
                 restocking = false; restockBlockedUntil = me.tickCount + 600;
-                say("I need some blocks to climb up there.");
+                say("I need some blocks to climb up there."); fail("I need blocks to climb with");
                 return false;
             }
         }
@@ -728,7 +865,7 @@ final class EntityBody implements Body {
             if (me.onGround()) { pillarBase = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ()); pillarSince = me.tickCount; me.getJumpControl().jump(); }
         } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) { // grass and snow give way
             String id = scaffoldItem();
-            if (id == null) { pillarBase = null; return false; }
+            if (id == null || !mayChange(pillarBase)) { pillarBase = null; return false; }
             level().setBlock(pillarBase, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
             removeItems(id, 1);
             scaffold.push(pillarBase);
@@ -759,7 +896,7 @@ final class EntityBody implements Body {
             if (me.getNavigation().isDone()) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
             return Status.RUNNING;
         }
-        ServerPlayer fake = Platform.fakePlayer(level());
+        ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         fake.setItemInHand(InteractionHand.MAIN_HAND, equipBestTool(level().getBlockState(top)));
         fake.gameMode.destroyBlock(top);
@@ -842,7 +979,7 @@ final class EntityBody implements Body {
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS / 2; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
             m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
             BlockState s = level().getBlockState(m);
-            if (!blocks.contains(s.getBlock()) || skipUntil.containsKey(m)) continue;
+            if (!blocks.contains(s.getBlock()) || skipUntil.containsKey(m) || within != null && !within.test(m)) continue;
             boolean logs = s.is(BlockTags.LOGS), wet = !s.getFluidState().isEmpty(), bulk = isBulk(s);
             if (!wet && !logs && unsafe(m)) continue; // under or beside water/lava: a player digs somewhere drier
             double d;
@@ -958,7 +1095,7 @@ final class EntityBody implements Body {
         var state = level().getBlockState(cropTarget);
         var block = state.getBlock();
         me.swing(InteractionHand.MAIN_HAND);
-        Platform.fakePlayer(level()).gameMode.destroyBlock(cropTarget);
+        fakePlayer().gameMode.destroyBlock(cropTarget);
         absorbFresh(new net.minecraft.world.phys.AABB(cropTarget).inflate(3.0));
         // Replant with the matching seed: from what we carry (auto-loot just put it there), else from the ground.
         var seed = block.asItem();
@@ -979,7 +1116,7 @@ final class EntityBody implements Body {
         var toolItem = BuiltInRegistries.ITEM.get(Compat.id(src.tool()));
         int slot = -1;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) if (me.inventory.getItem(i).is(toolItem)) { slot = i; break; }
-        if (slot < 0) { endJob(); return Status.FAILED; }
+        if (slot < 0) { endJob(); fail("I need a " + src.tool()); return Status.FAILED; }
         if (BuiltInRegistries.ENTITY_TYPE.containsKey(rl) && !BuiltInRegistries.BLOCK.containsKey(rl)) {
             var type = BuiltInRegistries.ENTITY_TYPE.get(rl);
             var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS), e -> e.getType() == type && e.isAlive());
@@ -987,7 +1124,7 @@ final class EntityBody implements Body {
             var animal = near.stream().min(java.util.Comparator.comparingDouble(me::distanceToSqr)).get();
             if (me.distanceToSqr(animal) > 4.0) { me.getNavigation().moveTo(animal, 1.0); return Status.RUNNING; }
             me.getNavigation().stop();
-            ServerPlayer fake = Platform.fakePlayer(level());
+            ServerPlayer fake = fakePlayer();
             fake.setPos(me.getX(), me.getY(), me.getZ());
             ItemStack held = Compat.copyWithCount(me.inventory.getItem(slot), 1);
             fake.setItemInHand(InteractionHand.MAIN_HAND, held);
@@ -1022,7 +1159,7 @@ final class EntityBody implements Body {
     }
 
     /** Walk to loose items nearby (our own mining drops land a few blocks away); returns false when there are none. */
-    private boolean approachDrops() {
+    boolean approachDrops() {
         ItemEntity nearest = null; double best = Double.MAX_VALUE;
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0), e -> e.isAlive())) {
             double d = me.distanceToSqr(ie);
@@ -1100,7 +1237,7 @@ final class EntityBody implements Body {
         wanderCooldown = me.tickCount + 40; // nowhere reachable right now: stand still instead of turning on the spot
     }
 
-    private ItemStack equipBestTool(BlockState state) {
+    ItemStack equipBestTool(BlockState state) {
         int best = -1; float bestSpeed = 1f;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
@@ -1113,7 +1250,7 @@ final class EntityBody implements Body {
         return tool;
     }
 
-    private void cleanEmpty() {
+    void cleanEmpty() {
         for (int i = 0; i < me.inventory.getContainerSize(); i++) if (me.inventory.getItem(i).isEmpty()) me.inventory.setItem(i, ItemStack.EMPTY);
     }
 
@@ -1126,7 +1263,7 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
-    private void fight(LivingEntity enemy) {
+    void fight(LivingEntity enemy) {
         int best = -1; double bestDmg = 0;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
@@ -1154,6 +1291,7 @@ final class EntityBody implements Body {
             case TRANSFORM: return transformCraft(recipe, runs, support);
             case APPLY: return applyCraft(recipe, runs);
             case POLISH: return polishCraft(recipe, runs, support);
+            case PEDESTAL: return pedestalCraft(recipe, runs, support);
             default:
                 if (warned.put(support.mode().name(), true) == null) say("I can't use " + support.station() + " yet.");
                 return Status.FAILED;
@@ -1185,7 +1323,7 @@ final class EntityBody implements Body {
         return true;
     }
 
-    private void removeItems(String id, int n) {
+    void removeItems(String id, int n) {
         for (int i = 0; i < me.inventory.getContainerSize() && n > 0; i++) {
             ItemStack s = me.inventory.getItem(i);
             if (s.isEmpty() || !idOf(s).equals(id)) continue;
@@ -1196,7 +1334,7 @@ final class EntityBody implements Body {
         }
     }
 
-    private void giveItem(String id, int n) {
+    void giveItem(String id, int n) {
         Item item = BuiltInRegistries.ITEM.get(Compat.id(id));
         ItemStack stack = new ItemStack(item, n);
         ItemStack rest = me.inventory.addItem(stack);
@@ -1212,7 +1350,7 @@ final class EntityBody implements Body {
         if (station == null) {
             station = findBlock(stationBlock);
             if (station == null) {
-                if (count(sup.station()) == 0) return Status.FAILED;
+                if (count(sup.station()) == 0) { fail("I need a " + sup.station()); return Status.FAILED; }
                 station = placeStation(stationBlock, sup.station());
                 if (station == null) return makeRoom() ? Status.RUNNING : Status.FAILED;
             }
@@ -1236,14 +1374,14 @@ final class EntityBody implements Body {
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         if (stationPhase == 0) {
             Map<String, Integer> use = chooseInputs(r, runs);
-            if (use == null) { releaseStation(); return Status.FAILED; }
+            if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             for (var e : use.entrySet()) {
                 removeItems(e.getKey(), e.getValue());
                 ItemStack cur = furnace.getItem(0);
                 furnace.setItem(0, cur.isEmpty() ? new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(e.getKey())), e.getValue())
                         : Compat.copyWithCount(cur, cur.getCount() + e.getValue()));
             }
-            if (!loadFuel(furnace, runs)) { releaseStation(); return Status.FAILED; }
+            if (!loadFuel(furnace, runs)) { releaseStation(); fail("I've no fuel for the furnace"); return Status.FAILED; }
             stationPhase = 1;
         }
         // Keep the fire lit if a long batch outlasts the first load.
@@ -1261,8 +1399,58 @@ final class EntityBody implements Body {
     }
 
     private int produced;
+    private Map<String, Integer> inserted = Map.of();
 
-    private boolean walkTo(BlockPos p) {
+    private String pedestalKey;
+    private int pedestalWait;
+
+    /** Inputs onto the pedestals around the station, the last one into the station, then wait for what comes of it. */
+    private Status pedestalCraft(Recipe r, int runs, RecipeSupport sup) {
+        BlockPos at = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
+        if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
+        if (!walkTo(at)) return Status.RUNNING;
+        station = at; lastStationTick = me.tickCount;
+        String key = r.id() + "|" + at.toShortString();
+        int before = count(r.output());
+        ItemStack out = Platform.extract(level(), at, itemOf(r.output()), r.outputCount());
+        if (!key.equals(pedestalKey)) {
+            if (!out.isEmpty()) giveItem(r.output(), out.getCount()); // left over from earlier
+            Block stand = BuiltInRegistries.BLOCK.get(Compat.id(KnowledgeLoader.ADAPTERS.pedestal(r.type())));
+            List<BlockPos> stands = new ArrayList<>();
+            for (BlockPos p : BlockPos.betweenClosed(at.offset(-6, -2, -6), at.offset(6, 3, 6))) {
+                if (!level().getBlockState(p).is(stand)) continue;
+                var held = Platform.contents(level(), p);
+                if (held == null || held.stream().allMatch(ItemStack::isEmpty)) stands.add(p.immutable());
+            }
+            // One item to a pedestal; every input but the last, which goes into the station.
+            List<String> ring = new ArrayList<>();
+            Map<String, Integer> have = inventory();
+            String centre = null;
+            for (int i = 0; i < r.inputs().size(); i++) {
+                Ingredient ing = r.inputs().get(i);
+                for (int n = 0; n < ing.count(); n++) {
+                    String id = ing.alternatives().stream().filter(a -> have.getOrDefault(a, 0) > 0).findFirst().orElse(null);
+                    if (id == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
+                    have.merge(id, -1, Integer::sum);
+                    if (i == r.inputs().size() - 1) centre = id; else ring.add(id);
+                }
+            }
+            if (stands.size() < ring.size()) { releaseStation(); fail("it needs " + ring.size() + " empty pedestals nearby"); return Status.FAILED; }
+            for (int i = 0; i < ring.size(); i++) useOn(stands.get(i), ring.get(i));
+            useOn(at, centre);
+            pedestalKey = key; pedestalWait = 0;
+            return Status.RUNNING;
+        }
+        if (!out.isEmpty()) giveItem(r.output(), out.getCount());
+        if (count(r.output()) > before) {
+            pedestalKey = null; releaseStation();
+            return Status.SUCCESS; // one at a time; the brain asks again for the rest
+        }
+        if (++pedestalWait > 20 * 60) { pedestalKey = null; releaseStation(); fail(sup.station() + " produced nothing: does it need power or a signal?"); return Status.FAILED; }
+        return Status.RUNNING;
+    }
+
+    boolean walkTo(BlockPos p) {
         Vec3 c = Vec3.atCenterOf(p);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         if (me.getEyePosition().distanceToSqr(c) <= REACH_SQ) { me.getNavigation().stop(); return true; }
@@ -1277,11 +1465,12 @@ final class EntityBody implements Body {
         if (!walkTo(station)) return Status.RUNNING;
         if (stationPhase == 0) {
             Map<String, Integer> use = chooseInputs(r, runs);
-            if (use == null) { releaseStation(); return Status.FAILED; }
+            if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
+            inserted = use;
             for (var e : use.entrySet()) {
                 int in = Platform.insert(level(), station, new ItemStack(itemOf(e.getKey()), e.getValue()));
                 if (in > 0) removeItems(e.getKey(), in);
-                if (in < e.getValue()) { dbg(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
+                if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }
             for (String fuel : sup.fuel()) {
                 int n = Math.min(count(fuel), (int) Math.ceil(runs / 8.0));
@@ -1294,8 +1483,11 @@ final class EntityBody implements Body {
         int want = r.outputCount() * runs - produced;
         ItemStack out = Platform.extract(level(), station, itemOf(r.output()), want);
         if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
-        if (produced >= r.outputCount() * runs) { releaseStation(); return Status.SUCCESS; }
-        if (++stationWait > 20 * 60) { dbg(sup.station() + " produced nothing for a minute: is it powered?"); releaseStation(); return Status.FAILED; }
+        if (produced >= r.outputCount() * runs) {
+            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = Platform.extract(level(), station, itemOf(id), n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
+            releaseStation(); return Status.SUCCESS;
+        }
+        if (++stationWait > 20 * 60) { fail(sup.station() + " produced nothing for a minute: is it powered?"); releaseStation(); return Status.FAILED; }
         return Status.RUNNING;
     }
 
@@ -1308,7 +1500,7 @@ final class EntityBody implements Body {
     private Status dropCraft(Recipe r, int runs, RecipeSupport sup) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
         BlockPos at = findBlock(block);
-        if (at == null) return Status.FAILED;
+        if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
         String key = r.id() + "|" + at.toShortString();
         if (!key.equals(dropKey)) {
@@ -1355,8 +1547,8 @@ final class EntityBody implements Body {
     }
 
     /** Right-click a block with one of the carried item; whatever the hand holds afterwards (an emptied bucket) comes back to us. */
-    private void useOn(BlockPos at, String item) {
-        ServerPlayer fake = Platform.fakePlayer(level());
+    void useOn(BlockPos at, String item) {
+        ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         ItemStack hand = new ItemStack(itemOf(item));
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
@@ -1393,7 +1585,7 @@ final class EntityBody implements Body {
             if (id != null && itemOf(id) instanceof net.minecraft.world.item.BlockItem bi) {
                 for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
                     BlockPos p = at.offset(dx, 0, dz);
-                    if (p.equals(at) || !level().getBlockState(p).isAir() || p.equals(me.blockPosition())) continue;
+                    if (p.equals(at) || !level().getBlockState(p).isAir() || p.equals(me.blockPosition()) || !mayChange(p)) continue;
                     level().setBlock(p, bi.getBlock().defaultBlockState(), 3);
                     removeItems(id, 1);
                     transforming.add(p.immutable());
@@ -1458,7 +1650,7 @@ final class EntityBody implements Body {
         if (base == null || applied == null || !(itemOf(base) instanceof net.minecraft.world.item.BlockItem bi)) return Status.FAILED;
         BlockPos at = placeStation(bi.getBlock(), base);
         if (at == null) return makeRoom() ? Status.RUNNING : Status.FAILED;
-        ServerPlayer fake = Platform.fakePlayer(level());
+        ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         ItemStack hand = new ItemStack(itemOf(applied));
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
@@ -1479,7 +1671,7 @@ final class EntityBody implements Body {
         String tool = sup.requires().stream().filter(t -> count(t) > 0).findFirst().orElse(null);
         if (use == null || tool == null) return Status.FAILED;
         String input = use.keySet().iterator().next();
-        ServerPlayer fake = Platform.fakePlayer(level());
+        ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         fake.getInventory().clearContent();
         ItemStack paper = new ItemStack(itemOf(tool));
@@ -1518,7 +1710,7 @@ final class EntityBody implements Body {
         Map<String, Integer> use = chooseInputs(r, 1);
         if (tool.isEmpty() || use == null) { releaseStation(); return Status.FAILED; }
         int before = count(r.output());
-        ServerPlayer fake = Platform.fakePlayer(level());
+        ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         var hit = new net.minecraft.world.phys.BlockHitResult(c.add(0, 0.5, 0), net.minecraft.core.Direction.UP, station, false);
         for (var e : use.entrySet()) {
@@ -1555,9 +1747,7 @@ final class EntityBody implements Body {
 
     // ---- unloading ----------------------------------------------------------------
 
-    private BlockPos unloadPos; // chosen container; null = pick the nearest
-
-    void unloadAt(BlockPos p) { unloadPos = p; }
+    void unloadAt(BlockPos p) { logistics.unloadAt(p); }
 
     private static final java.util.List<String> SCAFFOLD_BLOCKS = java.util.List.of("minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:dirt",
             "minecraft:stone", "minecraft:netherrack", "minecraft:andesite", "minecraft:diorite", "minecraft:granite", "minecraft:tuff", "minecraft:blackstone",
@@ -1583,87 +1773,33 @@ final class EntityBody implements Body {
         return best != null ? best : fallback;
     }
 
-    private boolean isContainer(BlockPos p) {
-        BlockEntity be = level().getBlockEntity(p);
-        return be instanceof net.minecraft.world.Container && !(be instanceof AbstractFurnaceBlockEntity) && !(be instanceof net.minecraft.world.level.block.entity.HopperBlockEntity)
-                && !(be instanceof net.minecraft.world.level.block.entity.DispenserBlockEntity);
-    }
-
-    private BlockPos nearestContainer() {
-        BlockPos c = me.blockPosition(), best = null; double bd = Double.MAX_VALUE;
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -12; x <= 12; x++) for (int y = -4; y <= 6; y++) for (int z = -12; z <= 12; z++) {
-            m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-            double d = x * x + y * y + z * z;
-            if (d < bd && isContainer(m)) { bd = d; best = m.immutable(); }
-        }
-        return best;
-    }
-
     /**
      * What stays on the worker: tools and armour (anything with durability), plus one stack of its scaffolding block.
      * Everything else is surplus.
      */
-    private Map<Integer, Integer> surplus() {
+    Map<Integer, Integer> surplus() {
         String scaffold = scaffoldItem();
-        int keepScaffold = scaffold == null ? 0 : 64;
+        int keepScaffold = scaffold == null ? 0 : 64, keepFood = 16, keepTorches = 32, keepArrows = 64;
         Map<Integer, Integer> out = new LinkedHashMap<>();
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || s.isDamageableItem()) continue;
+            if (s.isEmpty() || s.isDamageableItem() || isBag(s)) continue;
             int n = s.getCount();
-            if (idOf(s).equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
+            String id = idOf(s);
+            if (id.equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
+            else if (id.equals("minecraft:torch")) { int k = Math.min(keepTorches, n); keepTorches -= k; n -= k; }
+            else if (id.equals("minecraft:arrow")) { int k = Math.min(keepArrows, n); keepArrows -= k; n -= k; }
+            else if (Compat.nutrition(s) > 0 && !kept.containsKey(id)) { int k = Math.min(keepFood, n); keepFood -= k; n -= k; }
             if (n > 0) out.put(i, n);
         }
         return out;
     }
 
     @Override
-    public Status unload() {
-        if (stuckAbort()) return Status.FAILED;
-        if (unloadPos == null || !isContainer(unloadPos)) unloadPos = nearestContainer();
-        if (unloadPos == null) return Status.FAILED;
-        Vec3 c = Vec3.atCenterOf(unloadPos);
-        if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) {
-            if (me.getNavigation().isDone()) {
-                Vec3 d = c.subtract(me.position()); double len = d.length();
-                Vec3 t = len > 16.0 ? me.position().add(d.scale(16.0 / len)) : c; // pathfinding gives up far out: go in hops
-                if (!me.getNavigation().moveTo(t.x, t.y, t.z, 1.0)) me.getMoveControl().setWantedPosition(t.x, t.y, t.z, 1.0);
-            }
-            return Status.RUNNING;
-        }
-        me.getNavigation().stop();
-        me.getLookControl().setLookAt(c.x, c.y, c.z);
-        me.swing(InteractionHand.MAIN_HAND);
-        var chest = (net.minecraft.world.Container) level().getBlockEntity(unloadPos);
-        boolean leftovers = false;
-        for (var e : surplus().entrySet()) {
-            ItemStack s = me.inventory.getItem(e.getKey());
-            ItemStack moving = Compat.copyWithCount(s, e.getValue());
-            int want = moving.getCount();
-            ItemStack rest = addToContainer(chest, moving);
-            s.shrink(want - rest.getCount());
-            leftovers |= !rest.isEmpty();
-        }
-        cleanEmpty();
-        unloadPos = null;
-        return leftovers ? Status.FAILED : Status.SUCCESS;
-    }
+    public Status unload() { markWork(); return logistics.unload(); }
 
-    private static ItemStack addToContainer(net.minecraft.world.Container c, ItemStack stack) {
-        for (int i = 0; i < c.getContainerSize() && !stack.isEmpty(); i++) {
-            ItemStack in = c.getItem(i);
-            if (!in.isEmpty() && Compat.sameItem(in, stack) && in.getCount() < in.getMaxStackSize()) {
-                int move = Math.min(stack.getCount(), in.getMaxStackSize() - in.getCount());
-                in.grow(move); stack.shrink(move);
-            }
-        }
-        for (int i = 0; i < c.getContainerSize() && !stack.isEmpty(); i++) {
-            if (c.getItem(i).isEmpty()) { c.setItem(i, stack.copy()); stack.setCount(0); }
-        }
-        c.setChanged();
-        return stack;
-    }
+    /** Unloading as part of another job. */
+    Status unloadStep() { return logistics.unload(); }
 
     /** Stations we set down ourselves; picked back up when the job ends so a worker leaves nothing behind. */
     private final Map<BlockPos, String> placedStations = new HashMap<>();
@@ -1679,7 +1815,7 @@ final class EntityBody implements Body {
         if (itemId != null) {
             int before = count(itemId);
             BlockState state = level().getBlockState(station);
-            ServerPlayer fake = Platform.fakePlayer(level());
+            ServerPlayer fake = fakePlayer();
             fake.setPos(me.getX(), me.getY(), me.getZ());
             fake.setItemInHand(InteractionHand.MAIN_HAND, equipBestTool(state));
             fake.gameMode.destroyBlock(station);
@@ -1728,7 +1864,7 @@ final class EntityBody implements Body {
         for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {
             BlockPos p = base.offset(dx, 0, dz);
             if (dx == 0 && dz == 0) continue;
-            if (level().getBlockState(p).isAir() && level().getBlockState(p.below()).isSolid()) {
+            if (level().getBlockState(p).isAir() && level().getBlockState(p.below()).isSolid() && mayChange(p)) {
                 level().setBlock(p, block.defaultBlockState(), 3);
                 removeItems(itemId, 1);
                 placedStations.put(p, itemId);

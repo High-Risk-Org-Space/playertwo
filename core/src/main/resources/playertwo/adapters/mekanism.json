@@ -1,0 +1,104 @@
+{
+  "mod": "mekanism",
+  "recipe_types": {
+    "mekanism:enriching": {
+      "mode": "machine",
+      "station": "mekanism:enrichment_chamber",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "input"
+        ],
+        "output": "output"
+      }
+    },
+    "mekanism:crushing": {
+      "mode": "machine",
+      "station": "mekanism:crusher",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "input"
+        ],
+        "output": "output"
+      }
+    },
+    "mekanism:combining": {
+      "mode": "machine",
+      "station": "mekanism:combiner",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "mainInput",
+          "extraInput"
+        ],
+        "output": "output"
+      }
+    },
+    "mekanism:sawing": {
+      "mode": "machine",
+      "station": "mekanism:precision_sawmill",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "input"
+        ],
+        "output": "mainOutput"
+      }
+    },
+    "mekanism:metallurgic_infusing": {
+      "mode": "machine",
+      "station": "mekanism:metallurgic_infuser",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "itemInput"
+        ],
+        "output": "output",
+        "chemical": "chemicalInput",
+        "chemicals": {
+          "mekanism:redstone": {
+            "item": "minecraft:redstone",
+            "per": 10
+          },
+          "mekanism:carbon": {
+            "item": "minecraft:coal",
+            "per": 10
+          },
+          "mekanism:gold": {
+            "item": "minecraft:gold_nugget",
+            "per": 10
+          }
+        }
+      }
+    },
+    "mekanism:compressing": {
+      "mode": "machine",
+      "station": "mekanism:osmium_compressor",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "itemInput"
+        ],
+        "output": "output",
+        "chemical": "chemicalInput",
+        "chemicals": {
+          "mekanism:osmium": {
+            "item": "mekanism:ingot_osmium",
+            "per": 200
+          }
+        }
+      }
+    }
+  },
+  "refuel": [
+    {
+      "block": "mekanismgenerators:heat_generator",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    }
+  ]
+}

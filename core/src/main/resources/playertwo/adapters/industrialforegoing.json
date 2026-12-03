@@ -1,0 +1,14 @@
+{
+  "mod": "industrialforegoing",
+  "recipe_types": {},
+  "refuel": [
+    {
+      "block": "industrialforegoing:pitiful_generator",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    }
+  ]
+}

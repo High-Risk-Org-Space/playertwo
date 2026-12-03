@@ -20,8 +20,8 @@ import net.minecraft.world.item.Items;
  */
 final class ActionMenu extends ChestMenu {
     private enum Act {
-        FOLLOW(Icons.FOLLOW, "Follow"), STAY(Icons.STAY, "Stay"), FARM(Icons.FARM, "Farm"), GET(Icons.GET, "Get"),
-        UNLOAD(Icons.UNLOAD, "Unload"), FLATTEN(0, "Flatten"), REFUEL(0, "Refuel"), PREFS(Icons.PREFS, "Preferences"), SETTINGS(Icons.AUTONOMY, "Settings");
+        FOLLOW(Icons.FOLLOW, "Follow"), STAY(Icons.STAY, "Stay"), GET(Icons.GET, "Get"), JOBS(Icons.FARM, "Jobs"), ORDERS(0, "Orders"),
+        UNLOAD(Icons.UNLOAD, "Unload"), STATUS(Icons.STATUS, "Status"), PREFS(Icons.PREFS, "Preferences"), SETTINGS(Icons.AUTONOMY, "Settings");
         final int icon; final String label;
         Act(int icon, String label) { this.icon = icon; this.label = label; }
     }
@@ -66,10 +66,11 @@ final class ActionMenu extends ChestMenu {
         for (int i = 0; i < acts.length; i++) {
             Act a = acts[i];
             boolean active = switch (a) {
-                case FOLLOW -> g instanceof Goal.Follow; case STAY -> g instanceof Goal.Stay; case FARM -> g instanceof Goal.Farm;
-                case UNLOAD -> g instanceof Goal.Unload; case FLATTEN -> g instanceof Goal.Flatten; case REFUEL -> g instanceof Goal.Refuel; default -> false;
+                case FOLLOW -> g instanceof Goal.Follow; case STAY -> g instanceof Goal.Stay; case UNLOAD -> g instanceof Goal.Unload;
+                case JOBS -> g instanceof Goal.Job || g instanceof Goal.Farm || g instanceof Goal.Flatten || g instanceof Goal.Refuel;
+                case ORDERS -> g instanceof Goal.Duty; default -> false;
             };
-            ItemStack icon = a == Act.FLATTEN ? new ItemStack(Items.IRON_SHOVEL) : a == Act.REFUEL ? new ItemStack(Items.COAL) : Icons.stack(a.icon);
+            ItemStack icon = a == Act.ORDERS ? new ItemStack(Items.WRITABLE_BOOK) : Icons.stack(a.icon);
             view.tabs[i] = Compat.named(icon, Component.literal((active ? "> " : "") + a.label));
         }
         broadcastChanges();
@@ -90,16 +91,11 @@ final class ActionMenu extends ChestMenu {
         switch (a) {
             case FOLLOW -> brain.setGoal(new Goal.Follow());
             case STAY -> brain.setGoal(new Goal.Stay());
-            case FARM -> brain.setGoal(new Goal.Farm());
-            case REFUEL -> brain.setGoal(new Goal.Refuel());
-            case UNLOAD -> { companion.body().unloadAt(null); brain.setGoal(new Goal.Unload()); } // nearest container
-            case FLATTEN -> {
-                companion.awaitMark(sp);
-                sp.closeContainer();
-                sp.sendSystemMessage(Component.literal("<" + companion.getName().getString() + "> Shift+right-click the level to flatten to."));
-                return;
-            }
+            case UNLOAD -> { companion.body().unloadAt(null); brain.setGoal(new Goal.Unload()); } // wherever it belongs
             case GET -> { PageMenu.open(sp, companion, PageMenu.Page.GET); return; }
+            case JOBS -> { PageMenu.open(sp, companion, PageMenu.Page.JOBS); return; }
+            case ORDERS -> { PageMenu.open(sp, companion, PageMenu.Page.ORDERS); return; }
+            case STATUS -> { PageMenu.open(sp, companion, PageMenu.Page.STATUS); return; }
             case PREFS -> { PageMenu.open(sp, companion, PageMenu.Page.LISTS); return; }
             case SETTINGS -> { PageMenu.open(sp, companion, PageMenu.Page.SETTINGS); return; }
         }

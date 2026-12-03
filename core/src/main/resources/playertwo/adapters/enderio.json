@@ -1,0 +1,37 @@
+{
+  "mod": "enderio",
+  "recipe_types": {
+    "enderio:sag_milling": {
+      "mode": "machine",
+      "station": "enderio:sag_mill",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "input"
+        ],
+        "output": "outputs"
+      }
+    },
+    "enderio:alloy_smelting": {
+      "mode": "machine",
+      "station": "enderio:alloy_smelter",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "inputs[]"
+        ],
+        "output": "result"
+      }
+    }
+  },
+  "refuel": [
+    {
+      "block": "enderio:stirling_generator",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    }
+  ]
+}

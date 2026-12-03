@@ -1,0 +1,74 @@
+{
+  "mod": "powah",
+  "recipe_types": {
+    "powah:energizing": {
+      "mode": "machine",
+      "station": "powah:energizing_orb",
+      "cost": 6,
+      "shape": {
+        "inputs": [
+          "ingredients[]"
+        ],
+        "output": "result"
+      }
+    }
+  },
+  "refuel": [
+    {
+      "block": "powah:furnator_starter",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    },
+    {
+      "block": "powah:furnator_basic",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    },
+    {
+      "block": "powah:furnator_hardened",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    },
+    {
+      "block": "powah:furnator_blazing",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    },
+    {
+      "block": "powah:furnator_niotic",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    },
+    {
+      "block": "powah:furnator_spirited",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    },
+    {
+      "block": "powah:furnator_nitro",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    }
+  ]
+}

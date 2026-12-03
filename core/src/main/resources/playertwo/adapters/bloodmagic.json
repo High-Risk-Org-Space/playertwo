@@ -1,0 +1,27 @@
+{
+  "mod": "bloodmagic",
+  "recipe_types": {
+    "bloodmagic:altar": {
+      "mode": "machine",
+      "station": "bloodmagic:altar",
+      "cost": 20,
+      "shape": {
+        "inputs": [
+          "input"
+        ],
+        "output": "output"
+      }
+    },
+    "bloodmagic:alchemytable": {
+      "mode": "machine",
+      "station": "bloodmagic:alchemytable",
+      "cost": 20,
+      "shape": {
+        "inputs": [
+          "input[]"
+        ],
+        "output": "output"
+      }
+    }
+  }
+}

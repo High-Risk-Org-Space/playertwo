@@ -1,0 +1,71 @@
+{
+  "mod": "thermal",
+  "recipe_types": {
+    "thermal:pulverizer": {
+      "mode": "machine",
+      "station": "thermal:machine_pulverizer",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredient"
+        ],
+        "output": "result"
+      }
+    },
+    "thermal:sawmill": {
+      "mode": "machine",
+      "station": "thermal:machine_sawmill",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredient"
+        ],
+        "output": "result"
+      }
+    },
+    "thermal:smelter": {
+      "mode": "machine",
+      "station": "thermal:machine_smelter",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredient",
+          "ingredients[]"
+        ],
+        "output": "result"
+      }
+    },
+    "thermal:furnace": {
+      "mode": "machine",
+      "station": "thermal:machine_furnace",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredient"
+        ],
+        "output": "result"
+      }
+    },
+    "thermal:centrifuge": {
+      "mode": "machine",
+      "station": "thermal:machine_centrifuge",
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredient"
+        ],
+        "output": "result"
+      }
+    }
+  },
+  "refuel": [
+    {
+      "block": "thermal:dynamo_stirling",
+      "how": "insert",
+      "fuel": [
+        "minecraft:coal",
+        "minecraft:charcoal"
+      ]
+    }
+  ]
+}

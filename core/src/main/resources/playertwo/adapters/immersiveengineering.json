@@ -1,0 +1,28 @@
+{
+  "mod": "immersiveengineering",
+  "recipe_types": {
+    "immersiveengineering:coke_oven": {
+      "mode": "machine",
+      "station": "immersiveengineering:coke_oven",
+      "cost": 12,
+      "shape": {
+        "inputs": [
+          "input"
+        ],
+        "output": "result"
+      }
+    },
+    "immersiveengineering:alloy": {
+      "mode": "machine",
+      "station": "immersiveengineering:alloy_smelter",
+      "cost": 8,
+      "shape": {
+        "inputs": [
+          "input0",
+          "input1"
+        ],
+        "output": "result"
+      }
+    }
+  }
+}
