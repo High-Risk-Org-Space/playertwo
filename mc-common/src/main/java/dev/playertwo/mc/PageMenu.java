@@ -268,7 +268,7 @@ final class PageMenu extends ChestMenu {
             case "shear" -> Items.SHEARS; case "milk" -> Items.MILK_BUCKET; case "breed" -> Items.EGG; case "butcher" -> Items.PORKCHOP;
             case "collect" -> Items.HOPPER; case "torch" -> Items.TORCH; case "extinguish" -> Items.WATER_BUCKET; case "guard" -> Items.SHIELD;
             case "fill" -> Items.BUCKET; case "empty" -> Items.BARREL; case "provide" -> Items.CHEST; case "keep" -> Items.ITEM_FRAME;
-            case "haul" -> Items.MINECART; case "brew" -> Items.BREWING_STAND; case "refuel" -> Items.COAL; default -> Items.PAPER;
+            case "haul" -> Items.MINECART; case "sort" -> Items.COMPARATOR; case "brew" -> Items.BREWING_STAND; case "refuel" -> Items.COAL; default -> Items.PAPER;
         };
     }
 
