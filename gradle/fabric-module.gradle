@@ -24,7 +24,7 @@ dependencies {
 }
 
 // Layers: version-free core, version-free MC code, this version's Compat, this loader's Platform.
-sourceSets.main.java.srcDirs = ['../core/src/main/java', '../mc-common/src/main/java', "../${compatDir}/src/main/java", '../platform-fabric/src/main/java']
+sourceSets.main.java.srcDirs = ['../core/src/main/java', '../mc-common/src/main/java', "../${compatDir}/src/main/java", '../platform-fabric/src/main/java', 'src/main/java']
 sourceSets.main.resources.srcDirs = ['../core/src/main/resources', '../mc-common/src/main/resources', '../platform-fabric/src/main/resources']
 
 processResources {

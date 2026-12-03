@@ -57,7 +57,7 @@ final class Platform {
     }
 
     /** Putting into backpack items needs each backpack mod's own interface on Fabric; not done. */
-    static ItemStack stow(ItemStack holder, ItemStack in) { return in; }
+    static ItemStack stow(ItemStack holder, ItemStack in) { return Bags.stow(holder, in); }
 
     /** Every slot of the item storage at pos (copies), or null if it has none. */
     static java.util.List<ItemStack> contents(ServerLevel level, BlockPos pos) {
@@ -74,4 +74,35 @@ final class Platform {
     /** Storage network access is only done for Forge 1.20.1 so far. */
     static boolean isNetwork(ServerLevel level, BlockPos pos) { return false; }
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
+
+    /** Ids of the fluids the tanks at pos hold. */
+    static java.util.Set<String> fluids(ServerLevel level, BlockPos pos) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (Direction side : SIDES) {
+            var storage = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.find(level, pos, side);
+            if (storage == null) continue;
+            for (var view : storage) if (!view.isResourceBlank() && view.getAmount() > 0)
+                out.add(net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(view.getResource().getFluid()).toString());
+        }
+        return out;
+    }
+
+    /** Empty one bucket (or other fluid container) into the tank at pos: what is left of it, or null if the tank won't take it. */
+    static ItemStack pour(ServerLevel level, BlockPos pos, ItemStack one) {
+        var hand = new net.minecraft.world.SimpleContainer(1);
+        hand.setItem(0, one.copy());
+        var context = net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.ofSingleSlot(
+                net.fabricmc.fabric.api.transfer.v1.item.InventoryStorage.of(hand, null).getSlot(0));
+        var from = context.find(net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.ITEM);
+        if (from == null) return null;
+        for (Direction side : SIDES) {
+            var storage = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.find(level, pos, side);
+            if (storage == null) continue;
+            try (Transaction t = Transaction.openOuter()) {
+                long n = net.fabricmc.fabric.api.transfer.v1.storage.StorageUtil.move(from, storage, v -> true, Long.MAX_VALUE, t);
+                if (n > 0) { t.commit(); return hand.getItem(0).copy(); }
+            }
+        }
+        return null;
+    }
 }

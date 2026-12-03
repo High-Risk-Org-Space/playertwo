@@ -87,4 +87,29 @@ final class Platform {
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) {
         return Networks.at(level, pos) && Networks.craft(level, pos, item, count, as);
     }
+
+    /** Ids of the fluids the tanks at pos hold. */
+    static java.util.Set<String> fluids(ServerLevel level, BlockPos pos) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        var be = level.getBlockEntity(pos);
+        if (be == null) return out;
+        for (Direction side : SIDES) be.getCapability(ForgeCapabilities.FLUID_HANDLER, side).ifPresent(h -> {
+            for (int i = 0; i < h.getTanks(); i++) if (!h.getFluidInTank(i).isEmpty())
+                out.add(net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(h.getFluidInTank(i).getFluid()).toString());
+        });
+        return out;
+    }
+
+    /** Empty one bucket (or other fluid container) into the tank at pos: what is left of it, or null if the tank won't take it. */
+    static ItemStack pour(ServerLevel level, BlockPos pos, ItemStack one) {
+        var be = level.getBlockEntity(pos);
+        if (be == null) return null;
+        for (Direction side : SIDES) {
+            var h = be.getCapability(ForgeCapabilities.FLUID_HANDLER, side).orElse(null);
+            if (h == null) continue;
+            var done = net.minecraftforge.fluids.FluidUtil.tryEmptyContainer(one.copy(), h, Integer.MAX_VALUE, null, true);
+            if (done.isSuccess()) return done.getResult();
+        }
+        return null;
+    }
 }

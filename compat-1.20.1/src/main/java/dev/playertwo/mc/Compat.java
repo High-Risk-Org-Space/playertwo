@@ -62,5 +62,7 @@ public final class Compat {
     public static ItemStack named(ItemStack s, Component name) { return s.setHoverName(name); }
     public static ItemStack modelData(ItemStack s, int n) { s.getOrCreateTag().putInt("CustomModelData", n); return s; }
     public static boolean sameItem(ItemStack a, ItemStack b) { return ItemStack.isSameItemSameTags(a, b); }
+    public static int useDuration(ItemStack s, net.minecraft.world.entity.LivingEntity user) { return s.getUseDuration(); }
+
     public static ItemStack copyWithCount(ItemStack s, int n) { ItemStack c = s.copy(); c.setCount(n); return c; }
 }

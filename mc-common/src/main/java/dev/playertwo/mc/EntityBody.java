@@ -1306,6 +1306,7 @@ final class EntityBody implements Body {
             case APPLY: return applyCraft(recipe, runs);
             case POLISH: return polishCraft(recipe, runs, support);
             case PEDESTAL: return pedestalCraft(recipe, runs, support);
+            case CAST: return castCraft(recipe, runs, support);
             default:
                 if (warned.put(support.mode().name(), true) == null) say("I can't use " + support.station() + " yet.");
                 return Status.FAILED;
@@ -1415,6 +1416,82 @@ final class EntityBody implements Body {
     private int produced;
     private Map<String, Integer> inserted = Map.of();
 
+    /** Fluid goes into a machine by emptying buckets into it; the empty ones come back. */
+    private boolean pour(String bucket, int count) {
+        for (int i = 0; i < count; i++) {
+            ItemStack left = Platform.pour(level(), station, new ItemStack(itemOf(bucket)));
+            if (left == null) return i > 0;
+            removeItems(bucket, 1);
+            if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+        }
+        return true;
+    }
+
+    /** A faucet over a table or basin whose tanks beside it hold the fluid; the station name says which of each. */
+    private BlockPos faucetFor(String station) {
+        String[] want = station.split("\\|"); // cast|block|fluid
+        BlockPos c = me.blockPosition(), best = null;
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString().equals(want[1])) continue;
+            if (feeding(p).contains(want[2]) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
+        }
+        return best;
+    }
+
+    private Set<String> feeding(BlockPos faucet) {
+        Set<String> out = new HashSet<>();
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
+            if (d != net.minecraft.core.Direction.DOWN) out.addAll(Platform.fluids(level(), faucet.relative(d)));
+        return out;
+    }
+
+    private BlockPos casting;
+    private int castWait, cast;
+
+    private Status castCraft(Recipe r, int runs, RecipeSupport sup) {
+        if (casting == null) {
+            BlockPos faucet = faucetFor(sup.station());
+            if (faucet == null) { fail("there's no faucet with that fluid over a table nearby"); return Status.FAILED; }
+            if (!walkTo(faucet.below())) return Status.RUNNING;
+            for (Ingredient in : r.inputs()) {
+                String id = in.alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
+                if (id == null || Platform.insert(level(), faucet.below(), new ItemStack(itemOf(id))) == 0) { fail("I couldn't set the cast"); return Status.FAILED; }
+                removeItems(id, 1);
+            }
+            useOn(faucet, "minecraft:air");
+            casting = faucet.below(); castWait = 0; cast = 0;
+            return Status.RUNNING;
+        }
+        station = casting; lastStationTick = me.tickCount;
+        ItemStack out = Platform.extract(level(), casting, itemOf(r.output()), r.outputCount());
+        if (!out.isEmpty()) {
+            giveItem(r.output(), out.getCount());
+            // a reusable cast stays on the table
+            for (Ingredient in : r.inputs()) for (String a : in.alternatives()) {
+                ItemStack back = Platform.extract(level(), casting, itemOf(a), 1);
+                if (!back.isEmpty()) { giveItem(a, 1); break; }
+            }
+            casting = null; releaseStation();
+            return Status.SUCCESS; // one pour at a time; the brain asks again for the rest
+        }
+        if (++castWait > 20 * 60) { casting = null; releaseStation(); fail("nothing was cast: is there enough fluid?"); return Status.FAILED; }
+        return Status.RUNNING;
+    }
+
+    /** Give the station a fresh redstone signal from a lever or button beside it. */
+    private boolean pulse(BlockPos at) {
+        for (BlockPos p : BlockPos.betweenClosed(at.offset(-1, -1, -1), at.offset(1, 1, 1))) {
+            BlockState s = level().getBlockState(p);
+            boolean lever = s.getBlock() instanceof net.minecraft.world.level.block.LeverBlock;
+            if (!lever && !(s.getBlock() instanceof net.minecraft.world.level.block.ButtonBlock)) continue;
+            if (lever && s.getValue(net.minecraft.world.level.block.LeverBlock.POWERED)) useOn(p.immutable(), "minecraft:air");
+            useOn(p.immutable(), "minecraft:air");
+            return true;
+        }
+        return false;
+    }
+
     private String pedestalKey;
     private int pedestalWait;
 
@@ -1452,6 +1529,7 @@ final class EntityBody implements Body {
             if (stands.size() < ring.size()) { releaseStation(); fail("it needs " + ring.size() + " empty pedestals nearby"); return Status.FAILED; }
             for (int i = 0; i < ring.size(); i++) useOn(stands.get(i), ring.get(i));
             useOn(at, centre);
+            if (KnowledgeLoader.ADAPTERS.switched(r.type()) && !pulse(at)) { releaseStation(); fail("it needs a lever or button beside it"); return Status.FAILED; }
             pedestalKey = key; pedestalWait = 0;
             return Status.RUNNING;
         }
@@ -1482,6 +1560,7 @@ final class EntityBody implements Body {
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;
             for (var e : use.entrySet()) {
+                if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 int in = Platform.insert(level(), station, new ItemStack(itemOf(e.getKey()), e.getValue()));
                 if (in > 0) removeItems(e.getKey(), in);
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
@@ -1574,7 +1653,7 @@ final class EntityBody implements Body {
         me.swing(InteractionHand.MAIN_HAND);
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-        if (after.isEmpty() || !idOf(after).equals(item)) { removeItems(item, 1); if (!after.isEmpty()) giveItem(idOf(after), after.getCount()); }
+        if (!item.equals("minecraft:air") && (after.isEmpty() || !idOf(after).equals(item))) { removeItems(item, 1); if (!after.isEmpty()) giveItem(idOf(after), after.getCount()); }
     }
 
     private final List<BlockPos> transforming = new ArrayList<>();
@@ -1865,13 +1944,18 @@ final class EntityBody implements Body {
         // one pass over the surroundings for every station any adapter knows about
         Map<Block, String> stations = new HashMap<>();
         stations.put(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE, "minecraft:crafting_table");
-        for (String id : KnowledgeLoader.ADAPTERS.stations()) if (BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
+        for (String id : KnowledgeLoader.ADAPTERS.stations()) if (!id.startsWith("cast|") && BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
         Set<String> found = new HashSet<>();
         BlockPos c = me.blockPosition();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS / 2; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
             String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
             if (id != null && !found.contains(id) && visible(m)) found.add(id);
+        }
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
+            String below = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString();
+            for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
         }
         return nearby = found;
     }

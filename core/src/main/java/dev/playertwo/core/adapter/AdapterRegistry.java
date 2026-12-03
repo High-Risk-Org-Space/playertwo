@@ -23,6 +23,7 @@ public final class AdapterRegistry {
     private final Map<String, RecipeJson.Shape> shapes = new HashMap<>();
     private final Map<String, String> pedestals = new HashMap<>();
     private final Map<String, Integer> fuelSlots = new HashMap<>();
+    private final Set<String> switched = new HashSet<>();
     private final Set<String> loadedMods = new TreeSet<>();
     private final Map<String, List<String>> extraInputs = new HashMap<>();
     private final List<dev.playertwo.core.knowledge.Recipe> declared = new ArrayList<>();
@@ -54,6 +55,7 @@ public final class AdapterRegistry {
                 if (t.has("extra")) { List<String> x = new ArrayList<>(); t.getAsJsonArray("extra").forEach(f -> x.add(f.getAsString())); extraInputs.put(e.getKey(), x); }
                 types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires)));
                 if (t.has("fuel_slot")) fuelSlots.put(e.getKey(), t.get("fuel_slot").getAsInt()); else fuelSlots.remove(e.getKey());
+                if (t.has("switch")) switched.add(e.getKey()); else switched.remove(e.getKey());
                 if (t.has("pedestal")) pedestals.put(e.getKey(), t.get("pedestal").getAsString());
                 if (t.has("shape")) shapes.put(e.getKey(), shape(t.getAsJsonObject("shape"))); else shapes.remove(e.getKey());
             }
@@ -107,7 +109,8 @@ public final class AdapterRegistry {
             chemicals.put(c.getKey(), new RecipeJson.Chemical(v.get("item").getAsString(), v.get("per").getAsInt()));
         }
         return new RecipeJson.Shape(List.copyOf(in), s.has("centre") ? s.get("centre").getAsString() : null,
-                s.has("output") ? s.get("output").getAsString() : "output", s.has("chemical") ? s.get("chemical").getAsString() : null, chemicals);
+                s.has("output") ? s.get("output").getAsString() : "output", s.has("chemical") ? s.get("chemical").getAsString() : null, chemicals,
+                s.has("fluid") ? s.get("fluid").getAsString() : null, s.has("centre_first_fallback"));
     }
 
     /** Where to find the inputs and result in this recipe type's data files, if the pack says to read them there. */
@@ -115,6 +118,20 @@ public final class AdapterRegistry {
 
     /** Where fuel goes, for machines whose item interface would put it in the wrong slot; -1 if the interface will do. */
     public int fuelSlot(String recipeType) { return fuelSlots.getOrDefault(recipeType, -1); }
+
+    /** Casting depends on what a particular faucet is fed with, so each fluid becomes its own kind of recipe and station. */
+    public String casting(String recipeType, String fluid) {
+        String type = recipeType + "/" + fluid;
+        RecipeSupport base = types.get(recipeType);
+        types.put(type, new RecipeSupport(base.mode(), castingStation(base.station(), fluid), base.cost(), base.fuel(), base.requires()));
+        return type;
+    }
+
+    /** The name under which a table or basin with a faucet full of this fluid is known. */
+    public static String castingStation(String block, String fluid) { return "cast|" + block + "|" + fluid; }
+
+    /** Whether the station only starts on a redstone signal: a lever or button beside it is worked. */
+    public boolean switched(String recipeType) { return switched.contains(recipeType); }
 
     /** The pedestal block a PEDESTAL recipe type sets its inputs on. */
     public String pedestal(String recipeType) { return pedestals.get(recipeType); }

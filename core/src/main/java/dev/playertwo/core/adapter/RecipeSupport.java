@@ -17,15 +17,16 @@ import java.util.List;
  *   <li>{@code APPLY}: place the first input as a block and right-click it with the second.</li>
  *   <li>{@code POLISH}: hold a {@code requires} tool in one hand and the input in the other, and use it.</li>
  *   <li>{@code PEDESTAL}: set the inputs on the pedestals around a standing station, put the last into the station, wait.</li>
+ *   <li>{@code CAST}: put the cast on a casting table or basin whose faucet is fed with the fluid, open the faucet, wait.</li>
  *   <li>{@code UNSUPPORTED}: planner ignores recipes of this type.</li>
  * </ul>
  */
 public record RecipeSupport(Mode mode, String station, double cost, List<String> fuel, List<String> requires) {
-    public enum Mode { HAND, STATION, STATION_TOOL, MACHINE, DROP, TRANSFORM, APPLY, POLISH, PEDESTAL, UNSUPPORTED }
+    public enum Mode { HAND, STATION, STATION_TOOL, MACHINE, DROP, TRANSFORM, APPLY, POLISH, PEDESTAL, CAST, UNSUPPORTED }
     public static final RecipeSupport UNSUPPORTED = new RecipeSupport(Mode.UNSUPPORTED, null, Double.MAX_VALUE, List.of(), List.of());
     public RecipeSupport(Mode mode, String station, double cost) { this(mode, station, cost, List.of(), List.of()); }
     public RecipeSupport(Mode mode, String station, double cost, List<String> fuel) { this(mode, station, cost, fuel, List.of()); }
     /** The station must already be standing in the world. */
-    public boolean standingOnly() { return mode == Mode.MACHINE || mode == Mode.DROP || mode == Mode.TRANSFORM || mode == Mode.PEDESTAL; }
+    public boolean standingOnly() { return mode == Mode.MACHINE || mode == Mode.DROP || mode == Mode.TRANSFORM || mode == Mode.PEDESTAL || mode == Mode.CAST; }
     public boolean supported() { return mode != Mode.UNSUPPORTED; }
 }

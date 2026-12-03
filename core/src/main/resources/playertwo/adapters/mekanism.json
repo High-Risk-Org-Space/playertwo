@@ -66,7 +66,27 @@
             "per": 10
           },
           "mekanism:gold": {
-            "item": "minecraft:gold_nugget",
+            "item": "#forge:dusts/gold",
+            "per": 10
+          },
+          "mekanism:diamond": {
+            "item": "#forge:dusts/diamond",
+            "per": 10
+          },
+          "mekanism:tin": {
+            "item": "#forge:dusts/tin",
+            "per": 10
+          },
+          "mekanism:refined_obsidian": {
+            "item": "#forge:dusts/refined_obsidian",
+            "per": 10
+          },
+          "mekanism:bio": {
+            "item": "mekanism:bio_fuel",
+            "per": 5
+          },
+          "mekanism:fungi": {
+            "item": "#forge:mushrooms",
             "per": 10
           }
         }

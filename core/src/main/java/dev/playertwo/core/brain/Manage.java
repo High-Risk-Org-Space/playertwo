@@ -35,6 +35,7 @@ public record Manage(Verb verb, String name, String value, int number) {
         if (t.matches("(grave|graves|where did you die)")) return Optional.of(of(Verb.GRAVE));
         if (t.matches("(play|play a game|game|gomoku|five in a row)")) return Optional.of(of(Verb.GAME));
         Matcher m;
+        if (t.matches("(remove|delete|cancel|clear)( all)?( work)? orders")) return Optional.of(new Manage(Verb.ORDER_REMOVE, "", "all", 0));
         if ((m = CHEST.matcher(t)).matches()) return Optional.of(new Manage(Verb.CHEST, "", m.group(1), 0));
         if ((m = ORDER_REMOVE.matcher(t)).matches()) return Optional.of(new Manage(Verb.ORDER_REMOVE, "", "", Integer.parseInt(m.group(1))));
         if ((m = ORDER_SET.matcher(t)).matches()) return Optional.of(new Manage(Verb.ORDER_SET, m.group(2), m.group(3), m.group(1) == null ? 0 : Integer.parseInt(m.group(1))));

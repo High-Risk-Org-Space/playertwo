@@ -264,7 +264,7 @@ public class CompanionEntity extends CompanionBase {
     @Override
     public void die(net.minecraft.world.damagesource.DamageSource source) {
         if (!level().isClientSide && !isRemoved() && !dead) {
-            if (owner != null && SettingsStore.SETTINGS.deathNeedsRevival) Graves.bury(this);
+            if (SettingsStore.SETTINGS.deathNeedsRevival) Graves.bury(this);
             else {
                 for (int i = 0; i < inventory.getContainerSize(); i++) spawnAtLocation(inventory.removeItemNoUpdate(i));
                 for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) if (slot.getType() != net.minecraft.world.entity.EquipmentSlot.Type.HAND) spawnAtLocation(getItemBySlot(slot));

@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 
 class ModRecipeTest {
     static final List<String> PACKS = List.of("minecraft", "farmersdelight", "create", "botania", "techreborn", "mekanism", "thermal", "ae2",
-            "immersiveengineering", "powah", "enderio", "industrialforegoing", "mysticalagriculture", "ars_nouveau", "bloodmagic");
+            "immersiveengineering", "powah", "enderio", "industrialforegoing", "mysticalagriculture", "ars_nouveau", "bloodmagic", "tconstruct");
 
     static AdapterRegistry packs() throws IOException {
         AdapterRegistry ad = new AdapterRegistry();
@@ -42,6 +42,10 @@ class ModRecipeTest {
         assertEquals(3, ars.inputs().size());
         assertEquals(List.of("#forge:gems/source"), ars.inputs().get(2).alternatives());
         assertEquals(2, ars.outputCount());
+        var slime = parse("industrialforegoing:dissolution_chamber", "{\"input\":[{\"tag\":\"forge:glass\"}],\"inputFluid\":\"{Amount:500,FluidName:\\\"industrialforegoing:latex\\\"}\",\"output\":{\"count\":1,\"item\":\"a:b\"}}").orElseThrow();
+        assertEquals(new RecipeJson.Fluid("industrialforegoing:latex", 500), slime.fluid());
+        var cast = parse("tconstruct:casting_table", "{\"cast\":{\"tag\":\"tconstruct:casts/multi_use/ingot\"},\"fluid\":{\"amount\":90,\"tag\":\"forge:molten_iron\"},\"result\":\"minecraft:iron_ingot\"}").orElseThrow();
+        assertEquals(new RecipeJson.Fluid("#forge:molten_iron", 90), cast.fluid());
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
     }
 

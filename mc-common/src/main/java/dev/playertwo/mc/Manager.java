@@ -67,7 +67,9 @@ final class Manager {
                 orders.all().forEach(o -> j.add(o.describe()));
                 return said + (j.length() == 0 ? "No work orders." : j.toString());
             }
-            case ORDER_REMOVE: { boolean had = orders.remove(m.number()); data.changed(); return said + (had ? "Order removed." : "There's no order #" + m.number() + "."); }
+            case ORDER_REMOVE: {
+                if (m.value().equals("all")) { orders.clear(); data.changed(); return said + "All work orders removed."; }
+                boolean had = orders.remove(m.number()); data.changed(); return said + (had ? "Order removed." : "There's no order #" + m.number() + "."); }
             case ORDER_SET: {
                 Optional<Order> found = m.number() == 0 ? orders.last() : orders.get(m.number());
                 if (found.isEmpty()) return said + "There's no such order.";

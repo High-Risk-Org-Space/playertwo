@@ -21,12 +21,17 @@ public final class RecipeJson {
      * @param output    path of the result
      * @param chemical  path of a chemical input, or null
      */
-    public record Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals) {}
+    public record Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame) {}
+
+    /** {@code name} is a fluid id, or a tag written {@code #namespace:path}; {@code amount} in millibuckets. */
+    public record Fluid(String name, int amount) {}
 
     /** {@code alternatives} are item ids, or tags written {@code #namespace:path}. */
     public record Slot(List<String> alternatives, int count) {}
 
-    public record Parsed(List<Slot> inputs, String output, int outputCount) {}
+    public record Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid) {
+        public Parsed(List<Slot> inputs, String output, int outputCount) { this(inputs, output, outputCount, null); }
+    }
 
     private static final class No extends RuntimeException { No() { super(null, null, false, false); } }
 
@@ -34,7 +39,13 @@ public final class RecipeJson {
         try {
             if (recipe.has("type") && recipe.get("type").getAsString().endsWith(":conditional"))
                 recipe = recipe.getAsJsonArray("recipes").get(0).getAsJsonObject().getAsJsonObject("recipe");
-            for (String fluid : new String[] {"inputFluid", "fluid", "fluidInput", "water"}) if (recipe.has(fluid)) return Optional.empty();
+            // A fluid the pack doesn't say how to read means the recipe can't be done.
+            for (String f : new String[] {"inputFluid", "fluid", "fluidInput", "water"}) if (recipe.has(f) && !f.equals(shape.fluid())) return Optional.empty();
+            Fluid fluid = null;
+            if (shape.fluid() != null && recipe.has(shape.fluid())) {
+                fluid = fluid(recipe.get(shape.fluid()));
+                if (fluid == null) return Optional.empty();
+            }
             List<Slot> in = new ArrayList<>();
             for (String path : shape.inputs()) {
                 boolean each = path.endsWith("[]");
@@ -58,14 +69,29 @@ public final class RecipeJson {
                 in.add(slot(e));
             }
             JsonElement out = at(recipe, shape.output());
-            if (in.isEmpty() || out == null) return Optional.empty();
+            if (in.isEmpty() && fluid == null || out == null) return Optional.empty();
             Slot result = result(out);
             // Some mods put the result count beside the result rather than in it.
             int count = result.count() == 1 && recipe.has("count") && out.isJsonPrimitive() ? recipe.get("count").getAsInt() : result.count();
-            return Optional.of(new Parsed(List.copyOf(in), result.alternatives().get(0), count));
+            return Optional.of(new Parsed(List.copyOf(in), result.alternatives().get(0), count, fluid));
         } catch (No | IllegalStateException | NullPointerException | UnsupportedOperationException | IndexOutOfBoundsException | NumberFormatException | ClassCastException e) {
             return Optional.empty();
         }
+    }
+
+    private static final java.util.regex.Pattern NBT_NAME = java.util.regex.Pattern.compile("FluidName:\\s*\"([^\"]+)\""), NBT_AMOUNT = java.util.regex.Pattern.compile("Amount:\\s*(\\d+)");
+
+    /** Written as an object with a name or tag, or (some mods) as the game's own tag text. */
+    private static Fluid fluid(JsonElement e) {
+        if (e.isJsonPrimitive()) {
+            var name = NBT_NAME.matcher(e.getAsString());
+            var amount = NBT_AMOUNT.matcher(e.getAsString());
+            return name.find() && amount.find() ? new Fluid(name.group(1), Integer.parseInt(amount.group(1))) : null;
+        }
+        JsonObject o = e.getAsJsonObject();
+        String name = o.has("tag") ? "#" + o.get("tag").getAsString() : o.has("fluid") ? o.get("fluid").getAsString()
+                : o.has("name") ? o.get("name").getAsString() : null;
+        return name == null || !o.has("amount") ? null : new Fluid(name, o.get("amount").getAsInt());
     }
 
     private static JsonElement at(JsonObject o, String path) {

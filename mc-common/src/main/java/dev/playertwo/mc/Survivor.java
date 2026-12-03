@@ -23,6 +23,7 @@ import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ProjectileWeaponItem;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.TridentItem;
@@ -94,7 +95,7 @@ final class Survivor {
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             var item = me.inventory.getItem(i).getItem();
             if (item instanceof SwordItem || item instanceof AxeItem || item instanceof TridentItem
-                    || (item instanceof BowItem || item instanceof CrossbowItem) && body.count("minecraft:arrow") > 0) return i;
+                    || modded(me.inventory.getItem(i)) || (item instanceof BowItem || item instanceof CrossbowItem) && body.count("minecraft:arrow") > 0) return i;
         }
         return -1;
     }
@@ -163,7 +164,8 @@ final class Survivor {
         int ranged = -1;
         for (int i = 0; i < me.inventory.getContainerSize() && ranged < 0; i++) {
             var item = me.inventory.getItem(i).getItem();
-            if (item instanceof TridentItem || (item instanceof BowItem || item instanceof CrossbowItem) && body.count("minecraft:arrow") > 0) ranged = i;
+            if (item instanceof TridentItem || modded(me.inventory.getItem(i))
+                    || (item instanceof BowItem || item instanceof CrossbowItem) && body.count("minecraft:arrow") > 0) ranged = i;
         }
         double d = me.distanceToSqr(enemy);
         if (ranged >= 0 && d > 25 && d < 256 && me.hasLineOfSight(enemy)) { shoot(enemy, ranged); return Status.RUNNING; }
@@ -182,6 +184,7 @@ final class Survivor {
         me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
         if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return;
         shotAt = me.tickCount;
+        if (modded(weapon)) { useAsPlayer(enemy, weapon); return; }
         var level = body.level();
         AbstractArrow arrow = newArrow();
         double dx = enemy.getX() - me.getX(), dz = enemy.getZ() - me.getZ();
@@ -194,6 +197,42 @@ final class Survivor {
         if (!(weapon.getItem() instanceof TridentItem)) me.inventory.removeItemType(Items.ARROW, 1);
         weapon.setDamageValue(weapon.getDamageValue() + 1);
         if (weapon.getDamageValue() >= weapon.getMaxDamage()) weapon.shrink(1);
+        body.cleanEmpty();
+    }
+
+    /** Another mod's ranged weapon (bows, wands that fire bullet patterns): only the item knows what it shoots. */
+    private boolean modded(ItemStack s) {
+        return s.getItem() instanceof ProjectileWeaponItem && !EntityBody.idOf(s).startsWith("minecraft:")
+                && (!(s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) || body.count("minecraft:arrow") > 0);
+    }
+
+    /** Aim, draw and let go as a player would, with the companion's own weapon and ammunition. */
+    private void useAsPlayer(LivingEntity enemy, ItemStack weapon) {
+        var fake = body.fakePlayer();
+        var level = body.level();
+        Vec3 to = enemy.getEyePosition().subtract(me.getEyePosition());
+        double flat = Math.sqrt(to.x * to.x + to.z * to.z);
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        fake.setYRot((float) Math.toDegrees(Math.atan2(-to.x, to.z)));
+        fake.setXRot((float) -Math.toDegrees(Math.atan2(to.y, flat)) - (float) (flat * 0.2)); // a little high for the drop
+        fake.setYHeadRot(fake.getYRot());
+        // Lend it whatever the weapon fires, and take back what's left.
+        var ammo = ((ProjectileWeaponItem) weapon.getItem()).getAllSupportedProjectiles();
+        int lent = -1;
+        for (int i = 0; i < me.inventory.getContainerSize() && lent < 0; i++)
+            if (!me.inventory.getItem(i).isEmpty() && ammo.test(me.inventory.getItem(i))) lent = i;
+        fake.getInventory().clearContent();
+        fake.setItemInHand(InteractionHand.MAIN_HAND, weapon);
+        if (lent >= 0) { fake.getInventory().setItem(1, me.inventory.getItem(lent)); }
+        try {
+            weapon.use(level, fake, InteractionHand.MAIN_HAND);
+            weapon.releaseUsing(level, fake, Compat.useDuration(weapon, fake) - 25); // drawn for over a second
+            fake.stopUsingItem();
+            if (weapon.getItem() instanceof CrossbowItem) weapon.use(level, fake, InteractionHand.MAIN_HAND);
+        } finally {
+            fake.getInventory().clearContent();
+        }
+        me.swing(InteractionHand.MAIN_HAND);
         body.cleanEmpty();
     }
 

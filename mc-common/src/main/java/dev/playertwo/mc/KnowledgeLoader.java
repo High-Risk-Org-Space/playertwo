@@ -58,7 +58,7 @@ public final class KnowledgeLoader {
         }
         for (String type : SEEN_TYPES) {
             var sup = ADAPTERS.supportFor(type);
-            if (sup.station() != null && !BuiltInRegistries.BLOCK.containsKey(Compat.id(sup.station()))) LOG.warn("Adapter station missing: {} for {}", sup.station(), type);
+            if (sup.station() != null && !sup.station().startsWith("cast|") && !BuiltInRegistries.BLOCK.containsKey(Compat.id(sup.station()))) LOG.warn("Adapter station missing: {} for {}", sup.station(), type);
         }
         for (String type : uncovered) LOG.info("No adapter for {}: {}", type, EXAMPLES.get(type)); // what an adapter pack would need to cover
         LOG.info("Companion knowledge: {} recipes, {} adapter packs {}, {} recipe types without an adapter",
@@ -88,7 +88,7 @@ public final class KnowledgeLoader {
                 var recipe = h.recipe();
                 String type = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType()).toString();
                 SEEN_TYPES.add(type);
-                if (ADAPTERS.shape(type).isPresent()) { fromFile(server, h.id(), type); continue; } // the object itself says too little
+                if (ADAPTERS.shape(type).isPresent()) { fromFile(server, h.id().toString(), type, recipe); continue; } // the object itself says too little
                 EXAMPLES.computeIfAbsent(type, t -> h.id() + " [" + recipe.getClass().getSimpleName() + ", " + recipe.getIngredients().size() + " ingredient slots, result "
                         + id(Compat.result(recipe, server)) + "]");
                 ItemStack out = Compat.result(recipe, server);
@@ -138,26 +138,74 @@ public final class KnowledgeLoader {
     }
 
     /** A recipe read from its data file, the way the adapter pack says this type is laid out. */
-    private static void fromFile(MinecraftServer server, String recipeId, String type) {
+    private static void fromFile(MinecraftServer server, String recipeId, String type, net.minecraft.world.item.crafting.Recipe<?> object) {
         var json = recipeFile(server, recipeId);
         if (json == null) return;
-        var parsed = dev.playertwo.core.adapter.RecipeJson.parse(json, ADAPTERS.shape(type).orElseThrow());
-        if (parsed.isEmpty()) return;
-        boolean pedestal = ADAPTERS.supportFor(type).mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.PEDESTAL;
+        var shape = ADAPTERS.shape(type).orElseThrow();
+        var parsed = dev.playertwo.core.adapter.RecipeJson.parse(json, shape);
+        var support = ADAPTERS.supportFor(type);
+        if (parsed.isEmpty()) {
+            if (shape.askTheGame()) fromObject(server, recipeId, type, object);
+            return;
+        }
+        boolean pedestal = support.mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.PEDESTAL;
         List<Ingredient> inputs = new ArrayList<>();
         for (var slot : parsed.get().inputs()) {
             List<String> alts = expand(slot.alternatives());
             if (alts.isEmpty()) return;
-            int same = -1;
-            // Pedestal recipes keep their order (the last goes in the middle); elsewhere identical slots collapse.
-            for (int i = 0; !pedestal && i < inputs.size(); i++) if (inputs.get(i).alternatives().equals(alts)) same = i;
-            if (same < 0) inputs.add(new Ingredient(alts, slot.count()));
-            else inputs.set(same, new Ingredient(alts, inputs.get(same).count() + slot.count()));
+            add(inputs, new Ingredient(alts, slot.count()), pedestal);
         }
         List<String> out = expand(List.of(parsed.get().output()));
         if (out.isEmpty()) return;
         String output = out.stream().filter(i -> i.startsWith("minecraft:")).findFirst().orElse(out.get(0));
+        var fluid = parsed.get().fluid();
+        if (fluid == null) { KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount())); return; }
+        if (support.mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.CAST) {
+            // The fluid comes from whatever the faucet is fed with, so it is part of the station, not something to fetch.
+            for (String f : fluids(fluid.name()))
+                KNOWLEDGE.addRecipe(new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, parsed.get().outputCount()));
+            return;
+        }
+        // Otherwise it is poured in from buckets.
+        List<String> buckets = new ArrayList<>();
+        for (String f : fluids(fluid.name())) {
+            var bucket = BuiltInRegistries.FLUID.get(Compat.id(f)).getBucket();
+            if (bucket != net.minecraft.world.item.Items.AIR) buckets.add(BuiltInRegistries.ITEM.getKey(bucket).toString());
+        }
+        if (buckets.isEmpty()) return;
+        add(inputs, new Ingredient(buckets, (fluid.amount() + 999) / 1000), false);
         KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount()));
+    }
+
+    /** Pedestal recipes keep their order (the last goes in the middle); elsewhere identical slots collapse. */
+    private static void add(List<Ingredient> inputs, Ingredient in, boolean keepOrder) {
+        for (int i = 0; !keepOrder && i < inputs.size(); i++)
+            if (inputs.get(i).alternatives().equals(in.alternatives())) { inputs.set(i, new Ingredient(in.alternatives(), inputs.get(i).count() + in.count())); return; }
+        inputs.add(in);
+    }
+
+    private static List<String> fluids(String name) {
+        List<String> out = new ArrayList<>();
+        if (name.startsWith("#")) {
+            var tag = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.FLUID, Compat.id(name.substring(1)));
+            BuiltInRegistries.FLUID.getTagOrEmpty(tag).forEach(h -> {
+                if (h.value().isSource(h.value().defaultFluidState())) out.add(BuiltInRegistries.FLUID.getKey(h.value()).toString());
+            });
+        } else if (BuiltInRegistries.FLUID.containsKey(Compat.id(name))) out.add(name);
+        return out;
+    }
+
+    /** For ingredient kinds only the mod itself can resolve: take them from the recipe object, whose first goes in the middle. */
+    private static void fromObject(MinecraftServer server, String recipeId, String type, net.minecraft.world.item.crafting.Recipe<?> object) {
+        List<Ingredient> all = new ArrayList<>();
+        for (var in : object.getIngredients()) {
+            List<String> alts = Arrays.stream(in.getItems()).map(KnowledgeLoader::id).distinct().sorted().toList();
+            if (!alts.isEmpty()) all.add(new Ingredient(alts, 1));
+        }
+        ItemStack out = Compat.result(object, server);
+        if (all.size() < 2 || out.isEmpty()) return;
+        all.add(all.remove(0));
+        KNOWLEDGE.addRecipe(new Recipe(recipeId, type, all, id(out), out.getCount()));
     }
 
     /**

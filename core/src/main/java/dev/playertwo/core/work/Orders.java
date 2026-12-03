@@ -17,6 +17,7 @@ public final class Orders {
     }
 
     public void put(Order o) { orders.put(o.id(), o); nextId = Math.max(nextId, o.id() + 1); }
+    public void clear() { orders.clear(); }
     public boolean remove(int id) { return orders.remove(id) != null; }
     public Optional<Order> get(int id) { return Optional.ofNullable(orders.get(id)); }
     public Collection<Order> all() { return orders.values(); }

@@ -95,9 +95,20 @@ final class Graves {
                 }
             }
         }
-        CompanionEntity c = CompanionEntity.TYPE.spawn(player.serverLevel(), player.blockPosition(), net.minecraft.world.entity.MobSpawnType.COMMAND);
+        return back(data, grave, player.serverLevel(), player.blockPosition(), player);
+    }
+
+    /** A server operator brings back the last fallen companion that nobody owns (spawned from the console), free of charge. */
+    static String reviveHere(ServerLevel level, BlockPos pos) {
+        var data = WorldData.get(level.getServer());
+        var grave = data.graves.stream().filter(g -> g.owner() == null).reduce((a, b) -> b).orElse(null); // the latest
+        return grave == null ? "There's no one to revive." : back(data, grave, level, pos, null);
+    }
+
+    private static String back(WorldData data, WorldData.Grave grave, ServerLevel level, BlockPos pos, ServerPlayer player) {
+        CompanionEntity c = CompanionEntity.TYPE.spawn(level, pos, net.minecraft.world.entity.MobSpawnType.COMMAND);
         if (c == null) return "I couldn't come back here.";
-        c.setOwner(player);
+        if (player != null) c.setOwner(player);
         c.setCustomName(Component.literal(CompanionEntity.nameFor(grave.number())));
         try {
             c.restore(JsonParser.parseString(grave.state()).getAsJsonObject());
@@ -114,8 +125,8 @@ final class Graves {
         RosterStore.track(c);
         data.graves.remove(grave);
         data.changed();
-        WorldData.flush(player.getServer());
-        ServerLevel old = WorldData.level(player.getServer(), grave.at());
+        WorldData.flush(level.getServer());
+        ServerLevel old = WorldData.level(level.getServer(), grave.at());
         if (old != null && old.hasChunkAt(WorldData.pos(grave.at())))
             old.getEntitiesOfClass(ArmorStand.class, new AABB(WorldData.pos(grave.at())).inflate(3), a -> a.getTags().contains(tag(grave.number(), grave.owner()))).forEach(a -> a.discard());
         return "<" + c.getName().getString() + "> I'm back.";

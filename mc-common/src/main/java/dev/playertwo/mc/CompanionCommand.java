@@ -79,6 +79,12 @@ final class CompanionCommand {
                     if (mine.isPresent()) ActionMenu.open(sp, mine.get()); else PageMenu.open(sp, null, PageMenu.Page.LISTS);
                     return 1;
                 }))
+                .then(Commands.literal("revive").requires(src -> src.hasPermission(2)).executes(c -> {
+                    var src = c.getSource();
+                    String said = Graves.reviveHere(src.getLevel(), BlockPos.containing(src.getPosition()));
+                    src.sendSuccess(() -> Component.literal(said), false);
+                    return 1;
+                }))
                 .then(Commands.literal("status").executes(c -> {
                     var src = c.getSource();
                     for (var e : src.getLevel().getEntities(CompanionEntity.TYPE, x -> true)) {

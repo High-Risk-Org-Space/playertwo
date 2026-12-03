@@ -15,7 +15,7 @@ curl -sSfL -A dev-build -o "$SERVER/installer.jar" "https://maven.minecraftforge
 (cd "$SERVER" && java -jar installer.jar --installServer > "$OUT/forge-install.log" 2>&1)
 cp "$JAR" "$SERVER/mods/"
 python3 -I tools/ci/pack_mods.py "$SERVER/mods" create botania mekanism mekanism-generators thermal-expansion ae2 refined-storage \
-  ars-nouveau immersiveengineering tinkers-construct powah enderio industrial-foregoing mystical-agriculture blood-magic farmers-delight | tee "$OUT/pack-mods.txt"
+  ars-nouveau immersiveengineering tinkers-construct powah enderio industrial-foregoing mystical-agriculture blood-magic farmers-delight touhou-little-maid | tee "$OUT/pack-mods.txt"
 echo "-Xmx${PACK_HEAP:-4G}" > "$SERVER/user_jvm_args.txt"
 
 SCENARIO_SET=$SET SERVER_DIR=$SERVER python3 tools/ci/scenarios.py forge-1.20.1 && rc=0 || rc=$?

@@ -26,8 +26,10 @@
           "ingredients[]"
         ],
         "centre": "input",
-        "output": "result"
-      }
+        "output": "result",
+        "centre_first_fallback": true
+      },
+      "switch": true
     }
   }
 }

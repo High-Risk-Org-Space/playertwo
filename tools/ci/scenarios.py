@@ -134,6 +134,77 @@ def firefighting(ox):
     cmds = [f"setblock {ox+7} -60 5 minecraft:fire"]
     return cmds, (ox + 2, -60, 5), [], "put out fires 8", probe(f"execute unless block {ox+7} -60 5 minecraft:fire", f"FIRE OUT {ox}")
 
+def gone(ox, kind):
+    return probe(f"execute positioned {ox+5} -60 5 unless entity @e[type={kind},distance=..24]", f"GONE {ox}")
+
+def fishing(ox):
+    cmds = [f"fill {ox+6} -62 3 {ox+9} -61 7 minecraft:water"]
+    return cmds, (ox + 3, -60, 5), ["companion give minecraft:fishing_rod 1"], "fish 8", lambda y, inv, log: any(k != "minecraft:fishing_rod" for k in inv)
+
+def milking(ox):
+    cmds = [f"summon minecraft:cow {ox+6} -60 5 {{NoAI:1b}}"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:bucket 1"], "milk 8", lambda y, inv, log: inv.get("minecraft:milk_bucket", 0) >= 1
+
+def breeding(ox):
+    cmds = [f"summon minecraft:cow {ox+6} -60 4 {{NoAI:1b}}", f"summon minecraft:cow {ox+6} -60 6 {{NoAI:1b}}"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:wheat 4"], "breed 8", lambda y, inv, log: inv.get("minecraft:wheat", 0) <= 2
+
+def cane(ox):
+    cmds = [f"setblock {ox+7} -61 5 minecraft:water", f"setblock {ox+6} -61 5 minecraft:sand",
+            f"setblock {ox+6} -60 5 minecraft:sugar_cane", f"setblock {ox+6} -59 5 minecraft:sugar_cane"]
+    return cmds, (ox + 2, -60, 5), [], "sugarcane 8", lambda y, inv, log: inv.get("minecraft:sugar_cane", 0) >= 1
+
+def pumpkins(ox):
+    cmds = [f"setblock {ox+6} -61 5 minecraft:farmland", f"setblock {ox+6} -60 5 minecraft:attached_pumpkin_stem[facing=east]", f"setblock {ox+7} -60 5 minecraft:pumpkin"]
+    return cmds, (ox + 2, -60, 5), [], "pumpkin 8", lambda y, inv, log: inv.get("minecraft:pumpkin", 0) >= 1
+
+def filled(block, item):
+    return f"item replace block {block} container.0 with {item}"
+
+def sorting(ox):
+    a, b = f"{ox+7} -60 3", f"{ox+7} -60 7"
+    cmds = [f"setblock {a} minecraft:chest", f"setblock {b} minecraft:chest", filled(a, "minecraft:cobblestone 10"), filled(b, "minecraft:cobblestone 2")]
+    return cmds, (ox + 4, -60, 5), [], "sort 8", probe(f"execute unless data block {b} Items[0]", f"SORTED {ox}")
+
+def linked(job):
+    """Two chests; haul and empty work from the marked source, fill is ordered at the destination."""
+    def build(ox):
+        src, dst = f"{ox+1} -60 5", f"{ox+10} -60 5"
+        cmds = [f"setblock {src} minecraft:chest", f"setblock {dst} minecraft:chest", filled(src, "minecraft:apple 5")]
+        near = "tp @e[type=playertwo:companion,distance=..24] "
+        here, other = (f"dst{ox}", f"src{ox}") if job == "fill" else (f"src{ox}", f"dst{ox}")
+        gear = [near + f"{ox+2} -60 5", f"companion tell mark src{ox}", near + f"{ox+9} -60 5", f"companion tell mark dst{ox}",
+                f"companion tell order {job} 2 at {here}", f"companion tell order link {other}", "companion tell order priority 9"]
+        return cmds, (ox + 5, -60, 5), gear, None, probe(f"execute if data block {dst} Items[{{id:\"minecraft:apple\"}}]", f"MOVED {ox}")
+    return build
+
+def keeping(ox):
+    box = f"{ox+7} -60 5"
+    gear = [f"companion give minecraft:torch 8", "tp @e[type=playertwo:companion,distance=..24] " + f"{ox+6} -60 5",
+            "companion tell order keep 2", "companion tell order only torch", "companion tell order count 4", "companion tell order priority 10"]
+    return [f"setblock {box} minecraft:chest"], (ox + 4, -60, 5), gear, None, probe(f"execute if data block {box} Items[{{id:\"minecraft:torch\"}}]", f"KEPT {ox}")
+
+def stock_rule(ox):
+    return [], (ox + 5, -60, 5), ["companion give minecraft:oak_planks 4", "companion tell keep 4 stick"], "follow", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
+
+def brewing(ox):
+    stand = f"{ox+6} -60 5"
+    potion = 'minecraft:potion{Potion:"minecraft:water"}' if "1.20" in MOD else 'minecraft:potion[potion_contents={potion:"minecraft:water"}]'
+    gear = ["companion give minecraft:blaze_powder 1", "companion give minecraft:nether_wart 1",
+            "companion tell order brew 8", "companion tell order only nether wart", "companion tell order priority 11"]
+    cmds = [f"setblock {stand} minecraft:brewing_stand", f"item replace block {stand} container.0 with {potion}"]
+    # a loaded bottle stands in for one it carries; the ingredient and fuel are its job
+    return cmds, (ox + 3, -60, 5), gear, None, probe(f"execute if data block {stand} Items[{{id:\"minecraft:nether_wart\"}}]", f"BREWING {ox}")
+
+def death_and_revival(ox):
+    gear = ["companion give minecraft:diamond 5", "kill @e[type=playertwo:companion,distance=..24]", "companion revive"]
+    return [], (ox + 5, -60, 5), gear, None, lambda y, inv, log: "I'm back" in log and inv.get("minecraft:diamond", 0) >= 5
+
+def archery(ox):
+    cmds = [f"summon minecraft:husk {ox+11} -60 5 {{NoAI:1b,PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 32"]
+    return cmds, (ox + 3, -60, 5), gear, "guard 8", gone(ox, "minecraft:husk")
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -154,7 +225,21 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("shear a sheep", 90, shearing),
              ("pick up drops under a work order", 90, collecting),
              ("guard an area against a husk", 120, guarding),
-             ("put out a fire", 90, firefighting)]
+             ("put out a fire", 90, firefighting),
+             ("catch something fishing", 150, fishing),
+             ("milk a cow", 90, milking),
+             ("feed a pair of cows to breed", 90, breeding),
+             ("cut sugar cane", 90, cane),
+             ("pick a pumpkin", 90, pumpkins),
+             ("sort a split stack into one chest", 120, sorting),
+             ("haul from one chest to another", 120, linked("haul")),
+             ("empty a chest into another", 120, linked("empty")),
+             ("fill a chest from another", 120, linked("fill")),
+             ("keep a chest stocked", 90, keeping),
+             ("keep to a stock rule", 90, stock_rule),
+             ("load a brewing stand", 90, brewing),
+             ("die and be revived with its things", 90, death_and_revival),
+             ("shoot a husk with a bow", 120, archery)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
@@ -181,6 +266,36 @@ def fluix(ox):
     cmds = [f"setblock {ox+5} -61 5 minecraft:water"]
     return cmds, (ox + 2, -60, 5), ["companion give ae2:charged_certus_quartz_crystal 1", "companion give minecraft:redstone 1", "companion give minecraft:quartz 1"], "get 1 ae2:fluix_crystal", lambda y, inv, log: inv.get("ae2:fluix_crystal", 0) >= 1
 
+def ranged(weapon, ammo=()):
+    def build(ox):
+        cmds = [f"summon minecraft:husk {ox+11} -60 5 {{NoAI:1b,PersistenceRequired:1b}}"]
+        gear = [f"companion give {g}" for g in (weapon + " 1", *ammo)]
+        return cmds, (ox + 3, -60, 5), gear, "guard 8", gone(ox, "minecraft:husk")
+    return build
+
+def casting(ox):
+    tank = 'tconstruct:seared_fuel_tank{tank:{FluidName:"tconstruct:molten_iron",Amount:4000}}'
+    cmds = [f"setblock {ox+4} -59 5 {tank}", f"setblock {ox+6} -59 5 {tank}", f"setblock {ox+5} -60 5 tconstruct:seared_table",
+            f"setblock {ox+5} -59 5 tconstruct:seared_faucet[facing=east]"]
+    return cmds, (ox + 5, -60, 8), ["companion give tconstruct:ingot_cast 1"], "get 1 iron ingot", lambda y, inv, log: inv.get("minecraft:iron_ingot", 0) >= 1
+
+def dissolving(ox):
+    cmds = [f"setblock {ox+5} -60 5 industrialforegoing:dissolution_chamber", f"setblock {ox+6} -60 5 powah:energy_cell_creative", f"setblock {ox+5} -59 5 powah:energy_cell_creative"]
+    gear = ["companion give minecraft:white_dye 1", "companion give minecraft:glass_pane 4", "companion give industrialforegoing:latex_bucket 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 1 industrialforegoing:laser_lens0", lambda y, inv, log: inv.get("industrialforegoing:laser_lens0", 0) >= 1
+
+def metal_infusing(ox):
+    cmds = [f"setblock {ox+5} -60 5 mekanism:metallurgic_infuser", f"setblock {ox+6} -60 5 powah:energy_cell_creative", f"setblock {ox+5} -59 5 powah:energy_cell_creative"]
+    gear = ["companion give minecraft:iron_ingot 1", "companion give minecraft:redstone 2"]
+    return cmds, (ox + 2, -60, 5), gear, "get 1 mekanism:alloy_infused", lambda y, inv, log: inv.get("mekanism:alloy_infused", 0) >= 1
+
+def seed_infusing(ox):
+    ring = [(3, 0), (-3, 0), (0, 3), (0, -3), (2, 2), (2, -2), (-2, 2), (-2, -2)]
+    cmds = [f"setblock {ox+5+dx} -60 {5+dz} mysticalagriculture:infusion_pedestal" for dx, dz in ring]
+    cmds += [f"setblock {ox+5} -60 5 mysticalagriculture:infusion_altar", f"setblock {ox+6} -60 5 minecraft:lever[face=floor,facing=east]"]
+    gear = ["companion give mysticalagriculture:prosperity_seed_base 1", "companion give mysticalagriculture:inferium_essence 4", "companion give minecraft:dirt 4"]
+    return cmds, (ox + 5, -60, 9), gear, "get 1 mysticalagriculture:dirt_seeds", lambda y, inv, log: inv.get("mysticalagriculture:dirt_seeds", 0) >= 1
+
 MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a stirling dynamo", 90, refuels("thermal:dynamo_stirling")),
     ("refuel an Ender IO stirling generator", 90, refuels("enderio:stirling_generator")),
@@ -188,6 +303,12 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a furnator", 90, refuels("powah:furnator_starter")),
     ("refuel a heat generator", 90, refuels("mekanismgenerators:heat_generator")),
     ("grow fluix crystals in water", 120, fluix),
+    ("shoot a husk with a Botania bow", 150, ranged("botania:livingwood_bow", ("minecraft:arrow 32",))),
+    ("fight with a Little Maid danmaku gohei", 150, ranged("touhou_little_maid:hakurei_gohei")),
+    ("cast an ingot at a Tinkers table", 150, casting),
+    ("dissolve a laser lens in latex", 180, dissolving),
+    ("infuse an alloy with redstone", 180, metal_infusing),
+    ("infuse seeds on a pedestal altar", 180, seed_infusing),
     ("imbue a source gem", 240, make([(-60, "ars_nouveau:imbuement_chamber")], ["minecraft:amethyst_shard 1"], "ars_nouveau:source_gem")),
     ("reprocess seeds", 120, make([(-60, "mysticalagriculture:seed_reprocessor")], ["mysticalagriculture:inferium_seeds 1", "minecraft:coal 4"], "mysticalagriculture:inferium_essence")),
 ]
@@ -247,6 +368,7 @@ try:
         here = "execute positioned %d %d %d run " % pos  # companion commands act on the one nearest this arena
         send(here + "companion spawn", 0.2)
         send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
+        send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them
         for c in gear: send(here + c)
         if order: send(here + "companion tell " + order)
         t0, ok, y, inv = time.time(), False, None, {}

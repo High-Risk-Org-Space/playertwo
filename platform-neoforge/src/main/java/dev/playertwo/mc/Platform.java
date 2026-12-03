@@ -78,4 +78,27 @@ final class Platform {
     /** Storage network access is only done for Forge 1.20.1 so far. */
     static boolean isNetwork(ServerLevel level, BlockPos pos) { return false; }
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
+
+    /** Ids of the fluids the tanks at pos hold. */
+    static java.util.Set<String> fluids(ServerLevel level, BlockPos pos) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (Direction side : SIDES) {
+            var h = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side);
+            if (h == null) continue;
+            for (int i = 0; i < h.getTanks(); i++) if (!h.getFluidInTank(i).isEmpty())
+                out.add(net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(h.getFluidInTank(i).getFluid()).toString());
+        }
+        return out;
+    }
+
+    /** Empty one bucket (or other fluid container) into the tank at pos: what is left of it, or null if the tank won't take it. */
+    static ItemStack pour(ServerLevel level, BlockPos pos, ItemStack one) {
+        for (Direction side : SIDES) {
+            var h = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side);
+            if (h == null) continue;
+            var done = net.neoforged.neoforge.fluids.FluidUtil.tryEmptyContainer(one.copy(), h, Integer.MAX_VALUE, null, true);
+            if (done.isSuccess()) return done.getResult();
+        }
+        return null;
+    }
 }

@@ -1,0 +1,29 @@
+{
+  "mod": "tconstruct",
+  "recipe_types": {
+    "tconstruct:casting_table": {
+      "mode": "cast",
+      "station": "tconstruct:seared_table",
+      "cost": 6,
+      "shape": {
+        "inputs": [
+          "cast"
+        ],
+        "output": "result",
+        "fluid": "fluid"
+      }
+    },
+    "tconstruct:casting_basin": {
+      "mode": "cast",
+      "station": "tconstruct:seared_basin",
+      "cost": 6,
+      "shape": {
+        "inputs": [
+          "cast"
+        ],
+        "output": "result",
+        "fluid": "fluid"
+      }
+    }
+  }
+}

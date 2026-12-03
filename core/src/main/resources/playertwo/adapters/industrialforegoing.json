@@ -1,6 +1,19 @@
 {
   "mod": "industrialforegoing",
-  "recipe_types": {},
+  "recipe_types": {
+    "industrialforegoing:dissolution_chamber": {
+      "mode": "machine",
+      "station": "industrialforegoing:dissolution_chamber",
+      "cost": 8,
+      "shape": {
+        "inputs": [
+          "input[]"
+        ],
+        "output": "output",
+        "fluid": "inputFluid"
+      }
+    }
+  },
   "refuel": [
     {
       "block": "industrialforegoing:pitiful_generator",
