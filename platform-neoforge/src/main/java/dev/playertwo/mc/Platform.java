@@ -112,7 +112,7 @@ final class Platform {
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
 
     /** Millibuckets of each fluid in the tank at pos, in tank order (a faucet pours the first). */
-    static java.util.LinkedHashMap<String, Integer> contents(ServerLevel level, BlockPos pos) {
+    static java.util.LinkedHashMap<String, Integer> tankContents(ServerLevel level, BlockPos pos) {
         var out = new java.util.LinkedHashMap<String, Integer>();
         for (Direction side : SIDES) {
             var h = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side);

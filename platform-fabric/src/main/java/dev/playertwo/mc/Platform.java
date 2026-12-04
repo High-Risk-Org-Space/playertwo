@@ -76,7 +76,7 @@ final class Platform {
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
 
     /** Millibuckets of each fluid in the tank at pos, in tank order. */
-    static java.util.LinkedHashMap<String, Integer> contents(ServerLevel level, BlockPos pos) {
+    static java.util.LinkedHashMap<String, Integer> tankContents(ServerLevel level, BlockPos pos) {
         var out = new java.util.LinkedHashMap<String, Integer>();
         for (Direction side : SIDES) {
             var storage = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.find(level, pos, side);

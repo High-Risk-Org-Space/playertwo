@@ -105,7 +105,7 @@ final class Platform {
     }
 
     /** Millibuckets of each fluid in the tank at pos, in tank order (a faucet pours the first). */
-    static java.util.LinkedHashMap<String, Integer> contents(ServerLevel level, BlockPos pos) {
+    static java.util.LinkedHashMap<String, Integer> tankContents(ServerLevel level, BlockPos pos) {
         var out = new java.util.LinkedHashMap<String, Integer>();
         var be = level.getBlockEntity(pos);
         if (be == null) return out;

@@ -65,7 +65,7 @@ final class SmelteryWork {
     private static String fluidName(String fluid) { return fluid.substring(fluid.indexOf(':') + 1).replace('_', ' '); }
 
     /** Ids in tank order: a faucet pours the first. */
-    private LinkedHashMap<String, Integer> contents(BlockPos p) { return Platform.contents(body.level(), p); }
+    private LinkedHashMap<String, Integer> contents(BlockPos p) { return Platform.tankContents(body.level(), p); }
 
     private int hottestFuel(Smeltery s) {
         int best = 0;
