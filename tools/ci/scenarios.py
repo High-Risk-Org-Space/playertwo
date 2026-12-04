@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Targeted in-game scenarios on a superflat world: each builds a small arena, spawns a companion in it and checks one behaviour.
 Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-module> [gradle flags...]"""
-import os, re, subprocess, sys, threading, time, pathlib
+import os, random, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
 SERVER_DIR = os.environ.get("SERVER_DIR")  # an installed production server (mods already in place) instead of a Gradle dev run
@@ -533,6 +533,43 @@ SCENARIOS += [("cut a whole branched tree log by log", 150, branched_tree(True, 
 # with a tree mod installed it does the felling, whatever the setting says
 MOD_SCENARIOS["trees"] = [("a tree mod brings the tree down for it", 90, felling_case(True, False, True)),
                           ("and it still finishes one without the mod's axe", 240, branched_tree(False, False))]
+
+def water_case(kind, seed):
+    """A way to get into trouble in water, its size and layout drawn from the seed. Passing is simply staying alive."""
+    def build(ox):
+        rnd = random.Random(seed)
+        depth, length = rnd.randint(2, 5), rnd.randint(5, 12)
+        top, end = -60 + depth, ox + 1 + length
+        cmds = [f"fill {ox} -61 3 {end+1} {top+1} 7 minecraft:glass", f"fill {ox+1} -60 4 {end} {top-1} 6 minecraft:water",
+                f"fill {ox+1} -61 4 {end} -61 6 minecraft:stone"]
+        hole = ox + rnd.randint(1, length)
+        gear, order = [], None
+        if kind == "open pool":
+            cmds.append(f"fill {ox+1} {top} 4 {end} {top+1} 6 minecraft:air")
+        else:  # roofed, with one way up somewhere
+            cmds.append(f"fill {hole} {top} {rnd.randint(4, 6)} {hole} {top+1} 5 minecraft:air")
+        if kind == "ledges":
+            for _ in range(2):
+                ledge = rnd.randint(-59, top - 1)
+                cmds.append(f"fill {rnd.randint(ox+2, end-3)} {ledge} 4 {end-2} {ledge} 6 minecraft:stone")
+        if kind == "current":
+            cmds += [f"fill {ox+1} -60 4 {end} {top-1} 6 minecraft:air", f"fill {ox+1} -58 4 {end-3} -58 6 minecraft:stone",
+                     f"setblock {ox+1} -60 5 minecraft:water", f"setblock {ox+1} -59 5 minecraft:water"]
+        if kind == "mining":
+            gear, order = ["companion give minecraft:wooden_pickaxe 1"], "get 8 cobblestone"
+        gear.append(f"tp @e[type=playertwo:companion,distance=..24] {end} -60 5")
+        start = []
+        def passed(y, inv, log):
+            if not start: start.append(time.time()); return False
+            if time.time() - start[0] < 40: return False
+            return "diag died" not in log and probe(f"execute if entity @e[type=playertwo:companion,x={ox+6},y=-60,z=5,distance=..20]", f"ALIVE {ox}")(y, inv, log)
+        print(f"water case {kind}: seed {seed} depth {depth} length {length} way up at {hole - ox}", flush=True)
+        return cmds, (end - 1, -60, 5), gear, order, passed
+    return build
+
+SEED = int(os.environ.get("SEED", "1"))
+MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, water_case(kind, SEED * 100 + i))
+                          for i, kind in enumerate(["roofed", "ledges", "mining", "current", "open pool", "roofed", "ledges", "mining"])]
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
