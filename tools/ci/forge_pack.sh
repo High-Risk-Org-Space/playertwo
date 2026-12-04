@@ -11,7 +11,7 @@ JAR=$(ls "$ROOT"/out/*forge*.jar "$ROOT"/forge-1.20.1/build/libs/*.jar 2>/dev/nu
 JDK17=${JAVA_HOME_17_X64:-${JAVA17_HOME:-/opt/jdk-17}}
 export PATH="$JDK17/bin:$PATH" JAVA_HOME="$JDK17"
 
-curl -sSfL -A dev-build -o "$SERVER/installer.jar" "https://maven.minecraftforge.net/net/minecraftforge/forge/$FORGE/forge-$FORGE-installer.jar"
+curl -sSfL --retry 5 --retry-all-errors -A dev-build -o "$SERVER/installer.jar" "https://maven.minecraftforge.net/net/minecraftforge/forge/$FORGE/forge-$FORGE-installer.jar"
 (cd "$SERVER" && java -jar installer.jar --installServer > "$OUT/forge-install.log" 2>&1)
 cp "$JAR" "$SERVER/mods/"
 MODS="create botania mekanism mekanism-generators thermal-expansion ae2 refined-storage ars-nouveau immersiveengineering tinkers-construct \

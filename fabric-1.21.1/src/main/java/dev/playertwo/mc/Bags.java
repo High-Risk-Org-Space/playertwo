@@ -56,8 +56,8 @@ final class Bags {
         ItemStack[] slots = new ItemStack[size];
         Arrays.fill(slots, ItemStack.EMPTY);
         if (holder.get(type) != null) {
-            var held = (List<ItemStack>) component.getMethod("getBackpackContents", ItemStack.class).invoke(null, holder);
-            for (int i = 0; i < Math.min(size, held.size()); i++) slots[i] = held.get(i).copy();
+            var held = (SimpleContainer) component.getMethod("getSimpleInventory").invoke(holder.get(type));
+            for (int i = 0; i < Math.min(size, held.getContainerSize()); i++) slots[i] = held.getItem(i).copy();
         }
         return new Slots(slots, now -> {
             try {
