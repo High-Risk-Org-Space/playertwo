@@ -106,6 +106,8 @@ final class Survivor {
             BlockPos next = way.get(0);
             me.getMoveControl().setWantedPosition(next.getX() + 0.5, next.getY() - 1, next.getZ() + 0.5, 1.0);
             if (next.getY() > head.getY()) me.getJumpControl().jump();
+            // The way round can lead down first, and floating would hold it up against the roof: dive.
+            else if (next.getY() < head.getY()) me.setDeltaMovement(me.getDeltaMovement().x, -0.15, me.getDeltaMovement().z);
         } else {
             BlockPos above = head.above();
             if (!level.getBlockState(above).getCollisionShape(level, above).isEmpty() && level.getBlockState(above).getDestroySpeed(level, above) >= 0) body.mineCell(above);
