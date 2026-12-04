@@ -1,0 +1,12 @@
+name = "playertwo-telemetry"
+main = "src/index.js"
+compatibility_date = "2026-06-01"
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "playertwo-telemetry"
+database_id = "" # from: wrangler d1 create playertwo-telemetry

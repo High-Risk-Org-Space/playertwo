@@ -113,6 +113,7 @@ public class CompanionEntity extends CompanionBase {
         brain = new Companion(body, new Planner(KnowledgeLoader.KNOWLEDGE, KnowledgeLoader.ADAPTERS, PrefsStore.PREFS,
                 KnowledgeLoader.TOOLS, KnowledgeLoader.SEEN), PrefsStore.PREFS);
         brain.settings(SettingsStore.SETTINGS);
+        brain.watch(TelemetrySender::ended);
         if (saved != null) { brain.load(saved); saved = null; }
     }
 

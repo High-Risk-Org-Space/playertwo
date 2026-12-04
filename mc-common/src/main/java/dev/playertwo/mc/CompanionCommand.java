@@ -32,6 +32,10 @@ final class CompanionCommand {
                         .executes(c -> ReportCommand.run(c.getSource(), ""))
                         .then(Commands.argument("message", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                                 .executes(c -> ReportCommand.run(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "message")))))
+                .then(Commands.literal("telemetry").requires(src -> src.hasPermission(2) || !src.getServer().isDedicatedServer())
+                        .executes(c -> telemetry(c.getSource(), null))
+                        .then(Commands.literal("on").executes(c -> telemetry(c.getSource(), true)))
+                        .then(Commands.literal("off").executes(c -> telemetry(c.getSource(), false))))
                 .then(Commands.literal("spawn").executes(c -> {
                     var src = c.getSource();
                     var owner = src.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp ? sp : null;
@@ -205,6 +209,12 @@ final class CompanionCommand {
         var unc = KnowledgeLoader.ADAPTERS.uncovered(KnowledgeLoader.SEEN_TYPES);
         src.sendSuccess(() -> Component.literal(KnowledgeLoader.KNOWLEDGE.recipeCount() + " recipes; adapters: "
                 + KnowledgeLoader.ADAPTERS.mods() + "; unsupported recipe types: " + (unc.isEmpty() ? "none" : unc)), false);
+        return 1;
+    }
+
+    private static int telemetry(CommandSourceStack src, Boolean on) {
+        if (on != null) TelemetrySender.enable(on);
+        src.sendSuccess(() -> Component.literal(TelemetrySender.describe()), false);
         return 1;
     }
 }

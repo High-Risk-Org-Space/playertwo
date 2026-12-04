@@ -108,7 +108,7 @@ public final class CompanionChat {
             var goals = dev.playertwo.core.llm.BundledModel.load(parser).map(m -> m.goals(command)).orElse(java.util.List.of());
             if (!goals.isEmpty()) order = Optional.of(new CommandParser.Order(goals, false));
         }
-        if (order.isEmpty()) return "<" + c.getName().getString() + "> I didn't understand that.";
+        if (order.isEmpty()) { TelemetrySender.unrecognised(); return "<" + c.getName().getString() + "> I didn't understand that."; }
         var goals = order.get().goals();
         boolean queued = order.get().append();
         for (int i = 0; i < goals.size(); i++) {
@@ -131,7 +131,7 @@ public final class CompanionChat {
         java.util.concurrent.CompletableFuture.supplyAsync(() -> client.interpret(command, context)).thenAccept(goal -> server.execute(() -> {
             String name = c.getName().getString();
             if (goal.isPresent()) { c.brain().setGoal(goal.get()); later.accept("<" + name + "> " + describe(goal.get())); }
-            else later.accept("<" + name + "> I didn't understand that.");
+            else { TelemetrySender.unrecognised(); later.accept("<" + name + "> I didn't understand that."); }
         }));
     }
 
