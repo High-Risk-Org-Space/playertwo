@@ -1030,6 +1030,7 @@ final class EntityBody implements Body {
         int out = (int) Math.max(0, Math.hypot(t.getX() + 0.5 - me.getX(), t.getZ() + 0.5 - me.getZ()) - 4);
         int need = Math.max(1, Math.min(48, t.getY() - me.getBlockY() - 3 + out));
         if (!escaping && (scaffoldItem() == null || scaffold.isEmpty() && pillarBase == null && scaffoldCount() < need)) { // down a hole there's nowhere to go fetching
+            if (me.tickCount < restockBlockedUntil) { restockWant = Math.max(RESTOCK, need); planksFromLogs(); } // no ground to dig, but logs may have come in since
             if (me.tickCount >= restockBlockedUntil) { restocking = true; restockWant = Math.min(64, Math.max(RESTOCK, (need * 3 + 1) / 2)); pillarBase = null; return true; }
             if (scaffoldItem() == null) return false;
         }
@@ -1264,6 +1265,7 @@ final class EntityBody implements Body {
         if (tree.isEmpty()) return Status.SUCCESS;
         BlockPos next = footOfTree();
         if (next == null) {
+            if (treeRetries < 1 && !scaffold.isEmpty()) return tearDownScaffold(); // try again from the ground, from another side
             if (treeRetries++ < 1) { tree.forEach(skipUntil::remove); return Status.RUNNING; }
             say("I couldn't reach the rest of that tree."); tree.clear();
             return Status.SUCCESS;
