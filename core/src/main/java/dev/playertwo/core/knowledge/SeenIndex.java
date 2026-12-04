@@ -8,6 +8,7 @@ public final class SeenIndex implements Availability {
     private final Map<String, Integer> seen = new HashMap<>();
     private final double unseenBlock, unseenMob;
     private final Map<String, Double> priors = new HashMap<>();
+    private final java.util.Set<String> grown = new java.util.HashSet<>();
 
     public SeenIndex(double unseenBlock, double unseenMob) { this.unseenBlock = unseenBlock; this.unseenMob = unseenMob; }
     public SeenIndex() { this(3.0, 2.0); }
@@ -16,11 +17,15 @@ public final class SeenIndex implements Availability {
     /** Prior for sources that are common in the world even when none are in view (logs, stone). */
     public void prior(String sourceId, double factor) { priors.put(sourceId, factor); }
 
+    /** A source that has to grow: only counted on while a ripe one is in sight, never waited for or gone looking for. */
+    public void grows(String sourceId) { grown.add(sourceId); }
+
     public int count(String sourceId) { return seen.getOrDefault(sourceId, 0); }
 
     @Override
     public double factor(Source s) {
-        int n = count(s.id());
+        int n = count(s.id()); // for things that grow, only ripe ones are counted
+        if (grown.contains(s.id())) return n > 0 ? 1.0 : Double.POSITIVE_INFINITY;
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
         if (n >= 8 || prior != null && n >= 2) return 1.0; // a prior is only the not-seen estimate; seeing some beats it

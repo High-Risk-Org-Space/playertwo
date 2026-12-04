@@ -41,21 +41,24 @@ class MeltingTest {
     }
 
     @Test void picksIngotSizedThingsToMeltAndNeverTheResult() {
-        var iron = metals().forPour("iron", 90, "minecraft:iron_ingot").orElseThrow();
+        var iron = metals().forPour("iron", 90, "minecraft:iron_ingot").get(0);
         assertEquals(List.of(new Ingredient(List.of("minecraft:raw_iron"), 1)), iron.melts());
         assertEquals(800, iron.temperature());
-        assertEquals(4, metals().forPour("iron", 360, "minecraft:compass").orElseThrow().melts().get(0).count());
+        assertEquals(4, metals().forPour("iron", 360, "minecraft:compass").get(0).melts().get(0).count());
         assertTrue(metals().forPour("tin", 90, "x:y").isEmpty());
     }
 
     @Test void alloysFromItsPartsAndKnowsWhatWouldMix() {
         var m = metals();
-        var rose = m.forPour("rose_gold", 90, "x:rose_gold_ingot").orElseThrow();
+        var rose = m.forPour("rose_gold", 90, "x:rose_gold_ingot").get(0);
         assertEquals(List.of(new Ingredient(List.of("minecraft:raw_copper"), 1), new Ingredient(List.of("minecraft:raw_gold"), 1)), rose.melts());
         assertEquals(Set.of("copper", "gold", "rose_gold"), rose.fluids());
         assertEquals(700, rose.temperature());
         assertEquals(Set.of("rose_gold"), m.forms(Set.of("copper", "gold", "iron")));
         assertTrue(m.forms(Set.of("copper", "iron")).isEmpty());
+        // something else melting straight into it doesn't hide the alloy
+        m.add("rose_gold", 90, List.of("othermod:rose_gold_dust"), 550);
+        assertEquals(2, m.forPour("rose_gold", 90, "x:rose_gold_ingot").size());
         assertTrue(m.meltsBack("minecraft:iron_nugget", "iron"));
         assertFalse(m.meltsBack("minecraft:iron_nugget", "gold"));
     }

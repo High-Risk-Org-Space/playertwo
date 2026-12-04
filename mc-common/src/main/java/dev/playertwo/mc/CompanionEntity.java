@@ -39,6 +39,7 @@ public class CompanionEntity extends CompanionBase {
 
     public CompanionEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
+        moveControl = new SwimMoveControl(this);
         setPersistenceRequired();
         // Held and worn items are the companion's own; they leave only with its grave.
         java.util.Arrays.fill(handDropChances, 0f);

@@ -81,6 +81,16 @@ def floating_tree(ox):
     cmds = cmds + [f"fill {ox+5} -60 5 {ox+5} -58 5 minecraft:air"]  # bottom three logs knocked out
     return cmds, pos, [], "get 4 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 4
 
+def across_a_gap(ox):
+    """Standing on a platform, the log level with it across a gap with nothing underneath."""
+    cmds = [f"fill {ox} -55 3 {ox+3} -55 7 minecraft:stone", f"setblock {ox+9} -54 5 minecraft:oak_log"]
+    return cmds, (ox + 2, -54, 5), ["companion give minecraft:dirt 16"], "get 1 oak log", lambda y, inv, log: y > -55 and inv.get("minecraft:oak_log", 0) >= 1  # without falling off
+
+def planks_to_climb(ox):
+    """Nothing to dig (a bedrock floor) and a log high up: the spare birch logs have to become planks to stand on."""
+    cmds = [f"fill {ox-8} -61 -6 {ox+16} -61 16 minecraft:bedrock", f"setblock {ox+5} -53 5 minecraft:oak_log"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:birch_log 3"], "get 1 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 1
+
 def dirt_stack(ox):
     return [], (ox + 5, -60, 5), [], "get 64 dirt", lambda y, inv, log: inv.get("minecraft:dirt", 0) >= 64
 
@@ -242,6 +252,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("mine ore and smelt an iron ingot", 360, iron),
              ("unload into a chest", 150, unload),
              ("take down a tree with its bottom knocked out", 240, floating_tree),
+             ("bridge across a gap to a log", 150, across_a_gap),
+             ("make planks from spare logs to climb with", 180, planks_to_climb),
              ("dig 64 dirt", 300, dirt_stack),
              ("flatten an area to a marked block", 300, flatten),
              ("do two queued orders in turn", 90, queued),
@@ -359,8 +371,7 @@ def smeltery_report(ox):
 
 def alloying(ox):
     (x, z), cmds = smeltery(ox)
-    # (otherwise the planner counts on growing rose gold essence, which the flat world can't)
-    return cmds, (x + 3, -60, z + 3), ["companion pref blacklist add mysticalagriculture:rose_gold_essence", "companion give tconstruct:ingot_cast 1",
+    return cmds, (x + 3, -60, z + 3), ["companion give tconstruct:ingot_cast 1",
             "companion give minecraft:raw_copper 1", "companion give minecraft:raw_gold 1"], "get 1 tconstruct:rose_gold_ingot", lambda y, inv, log: inv.get("tconstruct:rose_gold_ingot", 0) >= 1
 
 def smeltery_fuel(ox):

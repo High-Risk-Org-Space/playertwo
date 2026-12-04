@@ -65,7 +65,8 @@ public final class AdapterRegistry {
         String type = castingType + "~melt";
         RecipeSupport base = types.get(castingType);
         types.put(type, new RecipeSupport(base.mode(), smelteryStation(base.station()), base.cost() + 2, base.fuel(), base.requires()));
-        String id = recipeId + "/melt/" + pour.fluid();
+        // an alloy is its own way to the same result, so it is named by what goes through the tank
+        String id = recipeId + "/melt/" + (pour.fluids().size() > 1 ? String.join("+", new java.util.TreeSet<>(pour.fluids())) + "/" : "") + pour.fluid();
         pours.put(id, pour);
         List<Ingredient> inputs = new ArrayList<>(casts);
         inputs.addAll(pour.melts());

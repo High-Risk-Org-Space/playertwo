@@ -6,6 +6,7 @@ An AI companion that plays alongside you ("player 2"), in single- and multiplaye
 
 ## What it does
 - A real mob (`playertwo:companion`) with its own 45-slot inventory, saved with the world.
+- **No waiting on growth**: crops and the like only count when a ripe one is already in sight.
 - **Planner**: backward-chains through every recipe the game has loaded (vanilla and modded), world drops (blocks, mobs, bucket/fluid interactions), tool tiers, stations (furnace, cutting board, cooking pot...) and fuel. It uses what it already carries first, preferring whichever alternative it has most of.
 - **Idle chores**: with nothing to do it punches trees and keeps a stock of logs. `farm` harvests ripe crops and replants them.
 - **Queues and reasons**: several orders ("get 16 oak log then deliver them", "also..."), kept across fights, death and restarts; when stuck it says why.
@@ -16,7 +17,7 @@ An AI companion that plays alongside you ("player 2"), in single- and multiplaye
 - **Right-click the companion** for its backpack (45 slots) with action tabs along the top: follow (which also defends you), stay, farm, get, unload, flatten, preferences, settings. The title shows what it's doing. **Shift+right-click** the companion and then open a container to have it unload into that container. Companions are named Player Two, Player 3, Player 4… and each gets one of 16 generated skins.
 - **Auto-loot**: what it mines or kills goes straight into its inventory in the same tick, so no item entities are spawned, tracked or synced. It runs after the break/kill has finished, so loot modifiers and other mods' drop logic are already applied; anything it can't hold or isn't allowed to take is left as a normal drop.
 - **Unload**: the menu's Unload button (or "unload" in chat) walks to the container you're looking at, or the nearest one, and stores everything except tools, armour and one stack of its scaffolding block.
-- **Climbing and finishing jobs**: it pillars up with scaffolding blocks to reach high targets (and takes the pillar down after), cuts through leaves in the way instead of reaching through them, and finishes the whole tree before moving on.
+- **Climbing and finishing jobs**: it pillars up, or bridges out across a gap, with scaffolding blocks to reach targets (fetching about half as many again as it expects to need, or turning spare logs into planks, and taking them down after), cuts through leaves in the way instead of reaching through them, and finishes the whole tree before moving on.
 - **Trees**: the whole connected tree is found when the first log is targeted and cut from the bottom up, log by log; it is never left half done unless the rest can't be reached. Instant felling (Settings, off by default) drops it all at once, taking as long as the logs would one by one. FallingTree, Tree Harvester and HT's TreeChop are used when installed.
 - **Tidy work**: whole trees and whole ore veins are taken; dirt, sand and stone come out as one cut two blocks high, kept away from water.
 - **Flatten**: the menu's Flatten button, then shift+right-click a block: everything higher than it in the square around is removed (containers and machines are left). "p2 flatten" uses the level you stand on.

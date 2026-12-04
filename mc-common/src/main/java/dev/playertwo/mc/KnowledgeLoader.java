@@ -209,7 +209,7 @@ public final class KnowledgeLoader {
                 Recipe cast = new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made);
                 KNOWLEDGE.addRecipe(cast);
                 FORMS.add(new Form(cast, f, fluid.amount()));
-                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).ifPresent(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
+                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).forEach(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
                         new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, fluid.amount(), p.melts(), p.fluids(), p.temperature())))));
             }
             return;
@@ -327,6 +327,7 @@ public final class KnowledgeLoader {
                     // Worldgen materials are exempt however many recipes (mod conversions included) also produce them.
                     if (selfDrop && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool));
+                    if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
                 LOG.debug("Skipped block {}: {}", block, ex.toString());
@@ -343,6 +344,24 @@ public final class KnowledgeLoader {
                 || s.is(BlockTags.FLOWERS) || s.is(BlockTags.CROPS) || s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
                 || s.is(BlockTags.GOLD_ORES) || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES)
                 || s.is(BlockTags.EMERALD_ORES) || s.is(ORES);
+    }
+
+    /** Crops and the like: worth something only once grown. (Cane and cactus are takeable at any age.) */
+    static boolean grows(Block block) {
+        return block instanceof net.minecraft.world.level.block.CropBlock
+                || (block instanceof net.minecraft.world.level.block.BushBlock || block instanceof net.minecraft.world.level.block.CocoaBlock) && age(block.defaultBlockState()) != null;
+    }
+
+    static boolean ripe(BlockState s) {
+        if (s.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop) return crop.isMaxAge(s);
+        var age = age(s);
+        return age == null || s.getValue(age).equals(Collections.max(age.getPossibleValues()));
+    }
+
+    private static net.minecraft.world.level.block.state.properties.IntegerProperty age(BlockState s) {
+        for (var p : s.getProperties())
+            if (p instanceof net.minecraft.world.level.block.state.properties.IntegerProperty ip && ip.getName().equals("age")) return ip;
+        return null;
     }
 
     /** Default state, plus the fully grown state for anything with an integer "age" property (vanilla and modded crops). */

@@ -51,6 +51,21 @@ class PlannerTest {
     }
 
     @Test
+    void neverCountsOnGrowingSomething() {
+        k.addSource("x:essence", new Source(Source.Kind.BLOCK, "x:essence_crop", 1, 1));
+        k.addRecipe(new Recipe("essence_iron", "minecraft:crafting", List.of(Ingredient.of(1, "x:essence")), "minecraft:iron_ingot", 1));
+        var seen = new dev.playertwo.core.knowledge.SeenIndex();
+        seen.grows("x:essence_crop");
+        var planner = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen);
+        assertFalse(planner.plan("x:essence", 1, Map.of()).feasible());
+        // the ingot is still had the other way, by mining and smelting
+        var p = planner.plan("minecraft:iron_ingot", 1, Map.of());
+        assertTrue(p.steps().stream().noneMatch(s -> s instanceof Step.Gather g && g.item().equals("x:essence")));
+        seen.replace(Map.of("x:essence_crop", 2)); // two ripe ones in sight
+        assertTrue(planner.plan("x:essence", 1, Map.of()).feasible());
+    }
+
+    @Test
     void sticksShareLeftoverPlanks() {
         Plan p = new Planner(k, ad).plan("minecraft:stick", 8, Map.of());
         assertTrue(p.feasible());

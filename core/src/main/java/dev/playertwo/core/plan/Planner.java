@@ -117,6 +117,7 @@ public final class Planner {
             for (Source src : knowledge.sourcesFor(item)) {
                 if (goodEnough(best)) break;
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
+                if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
                 State s = in.copy();
                 int actions = (int) Math.ceil(need / Math.max(src.yield(), 0.01));
                 if (src.kind() == Source.Kind.INTERACT) {
@@ -186,6 +187,8 @@ public final class Planner {
         List<Recipe> recipes = knowledge.recipesFor(item);
         if (recipes.isEmpty() && knowledge.sourcesFor(item).isEmpty()) return "I know no way to get " + item;
         if (recipes.isEmpty() && !prefs.mayGather(item)) return item + " isn't on the whitelist";
+        if (recipes.isEmpty() && knowledge.sourcesFor(item).stream().allMatch(s -> Double.isInfinite(availability.factor(s))))
+            return item + " has to grow, and I see none ready";
         if (!seen.add(item) || depth > 4) return "";
         for (Recipe r : recipes) {
             RecipeSupport sup = adapters.supportFor(r.type());

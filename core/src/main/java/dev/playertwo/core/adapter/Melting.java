@@ -52,10 +52,13 @@ public final class Melting {
 
     public void clear() { byFluid.clear(); heat.clear(); meltsInto.clear(); fuels.clear(); alloys.clear(); }
 
-    /** Melt the fluid directly if something solid gives it, otherwise melt the parts of an alloy in their proportions. */
-    public Optional<Plan> forPour(String fluid, int amount, String output) {
-        var direct = solid(fluid, amount, output);
-        if (direct.isPresent()) return direct.map(i -> new Plan(List.of(i), Set.of(fluid), heat.get(fluid)));
+    /**
+     * Every way to get the fluid: melting something that gives it, and melting the parts of each alloy that makes it.
+     * All are offered, since what melts straight into an alloy may be nothing that can be had here.
+     */
+    public List<Plan> forPour(String fluid, int amount, String output) {
+        List<Plan> ways = new ArrayList<>();
+        solid(fluid, amount, output).ifPresent(i -> ways.add(new Plan(List.of(i), Set.of(fluid), heat.get(fluid))));
         for (Alloy a : alloys) {
             if (!a.result().fluid().equals(fluid)) continue;
             int batches = (amount + a.result().amount() - 1) / a.result().amount();
@@ -69,9 +72,9 @@ public final class Melting {
                 through.add(p.fluid());
                 temperature = Math.max(temperature, heat.get(p.fluid()));
             }
-            if (melts.size() == a.inputs().size()) return Optional.of(new Plan(List.copyOf(melts), through, temperature));
+            if (melts.size() == a.inputs().size()) ways.add(new Plan(List.copyOf(melts), through, temperature));
         }
-        return Optional.empty();
+        return ways;
     }
 
     /**
