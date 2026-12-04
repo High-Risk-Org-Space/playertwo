@@ -162,5 +162,9 @@ final class Platform {
         }
     }
 
+    static java.util.List<String> mods() {
+        return net.fabricmc.loader.api.FabricLoader.getInstance().getAllMods().stream().map(m -> m.getMetadata().getId() + " " + m.getMetadata().getVersion().getFriendlyString()).sorted().toList();
+    }
+
     static boolean modLoaded(String id) { return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded(id); }
 }

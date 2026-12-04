@@ -25,6 +25,11 @@ final class CompanionCommand {
                                         .executes(c -> plan(c.getSource(), ResourceLocationArgument.getId(c, "item").toString(),
                                                 IntegerArgumentType.getInteger(c, "count"))))))
                 .then(prefCommands())
+                // someone else's server only sends reports for its operators
+                .then(Commands.literal("report").requires(src -> src.hasPermission(2) || !src.getServer().isDedicatedServer())
+                        .executes(c -> ReportCommand.run(c.getSource(), ""))
+                        .then(Commands.argument("message", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
+                                .executes(c -> ReportCommand.run(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "message")))))
                 .then(Commands.literal("spawn").executes(c -> {
                     var src = c.getSource();
                     var owner = src.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp ? sp : null;

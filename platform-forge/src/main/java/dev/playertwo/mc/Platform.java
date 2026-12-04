@@ -169,5 +169,9 @@ final class Platform {
         return h == null ? 0 : stack.getCount() - ItemHandlerHelper.insertItem(h, stack.copy(), false).getCount();
     }
 
+    static java.util.List<String> mods() {
+        return net.minecraftforge.fml.ModList.get().getMods().stream().map(m -> m.getModId() + " " + m.getVersion()).sorted().toList();
+    }
+
     static boolean modLoaded(String id) { return net.minecraftforge.fml.ModList.get().isLoaded(id); }
 }

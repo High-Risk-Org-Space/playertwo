@@ -591,6 +591,16 @@ def explaining(ox):
 
 SCENARIOS.append(("explain itself when asked why", 30, explaining))
 
+def reporting(ox):
+    """/companion report with nowhere to send to keeps the zip on this computer and says so."""
+    asked = []
+    def passed(y, inv, log):
+        if not asked: send("companion report the tree thing again"); asked.append(True); return False
+        return "Report saved to" in log
+    return [], (ox + 5, -60, 5), [], None, passed
+
+SCENARIOS.append(("report a problem", 40, reporting))
+
 def branched_tree(axe, at_once):
     return felling_case(axe, at_once, at_once)
 
