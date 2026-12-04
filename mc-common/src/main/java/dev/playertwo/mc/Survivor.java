@@ -132,7 +132,8 @@ final class Survivor {
             }
             for (Direction d : new Direction[] {Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.DOWN}) {
                 BlockPos q = p.relative(d);
-                if (!came.containsKey(q) && level.getBlockState(q).getCollisionShape(level, q).isEmpty()) { came.put(q, p); queue.add(q); }
+                // the head goes here and the body under it: a gap one block high is no way through
+                if (!came.containsKey(q) && level.getBlockState(q).getCollisionShape(level, q).isEmpty() && level.getBlockState(q.below()).getCollisionShape(level, q.below()).isEmpty()) { came.put(q, p); queue.add(q); }
             }
         }
         return null;
