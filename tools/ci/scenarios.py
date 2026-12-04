@@ -386,6 +386,7 @@ def refined_autocraft(ox):
     return keep_planks(ox, "RSCRAFT", cmds, f'execute if data block {chest} Items[{{id:"minecraft:oak_planks"}}]')
 
 MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
+    ("feed a Gourmaryllis", 90, refuels("botania:gourmaryllis", "minecraft:bread")),
     ("refuel a stirling dynamo", 90, refuels("thermal:dynamo_stirling")),
     ("refuel an Ender IO stirling generator", 90, refuels("enderio:stirling_generator")),
     ("refuel an AE2 vibration chamber", 90, refuels("ae2:vibration_chamber")),
