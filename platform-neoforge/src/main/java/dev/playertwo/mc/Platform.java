@@ -111,6 +111,19 @@ final class Platform {
     static boolean isNetwork(ServerLevel level, BlockPos pos) { return false; }
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
 
+    /** How much of one fluid the tank at pos holds, in millibuckets. */
+    static int fluidAmount(ServerLevel level, BlockPos pos, String fluid) {
+        for (Direction side : SIDES) {
+            var h = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side);
+            if (h == null) continue;
+            int total = 0;
+            for (int i = 0; i < h.getTanks(); i++)
+                if (net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(h.getFluidInTank(i).getFluid()).toString().equals(fluid)) total += h.getFluidInTank(i).getAmount();
+            if (total > 0) return total;
+        }
+        return 0;
+    }
+
     /** Ids of the fluids the tanks at pos hold. */
     static java.util.Set<String> fluids(ServerLevel level, BlockPos pos) {
         java.util.Set<String> out = new java.util.HashSet<>();

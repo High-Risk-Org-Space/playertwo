@@ -275,6 +275,67 @@ final class EntityBody implements Body {
                 + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem() + " inv=" + inventory();
     }
 
+    // ---- the record kept while in danger ----------------------------------------------------
+
+    private float diagHealth;
+    private int diagUntil;
+
+    /** Once a second while short of air, in lava, stuck in a block, stuck on a job, or for 10 s after being hurt. */
+    private void diagnose() {
+        if (me.getHealth() < diagHealth) diagUntil = me.tickCount + 200;
+        diagHealth = me.getHealth();
+        if (me.tickCount % 20 != 0) return;
+        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) diag("");
+    }
+
+    /**
+     * One line of state, then the blocks around: layers from two above the feet to one below, each a 5x5 square with rows
+     * north to south and columns west to east, the companion in the middle.
+     */
+    void diag(String why) {
+        BlockPos feet = me.blockPosition(), head = BlockPos.containing(me.getX(), me.getEyeY(), me.getZ());
+        Vec3 v = me.getDeltaMovement();
+        DebugLog.log(me.getName().getString(), String.format(Locale.ROOT, "diag %sair=%d/%d health=%.1f pos=%.2f,%.2f,%.2f motion=%.2f,%.2f,%.2f %s%s%s overhead: %s | %s",
+                why.isEmpty() ? "" : why + " ", me.getAirSupply(), me.getMaxAirSupply(), me.getHealth(), me.getX(), me.getY(), me.getZ(), v.x, v.y, v.z,
+                me.isUnderWater() ? "head-under " : "", me.onGround() ? "on-ground " : "", me.getNavigation().isDone() ? "nav-idle" : "nav-moving", overhead(head), activity()));
+        StringBuilder b = new StringBuilder("diag blocks (~ water, ! lava, # solid, + passable, . air, @ itself)");
+        for (int dy = 2; dy >= -1; dy--) {
+            b.append("  y").append(dy >= 0 ? "+" : "").append(dy).append('=');
+            for (int dz = -2; dz <= 2; dz++) {
+                if (dz > -2) b.append('/');
+                for (int dx = -2; dx <= 2; dx++) b.append(dx == 0 && dz == 0 && (dy == 0 || dy == 1) ? '@' : symbol(feet.offset(dx, dy, dz)));
+            }
+        }
+        DebugLog.log(me.getName().getString(), b.toString());
+    }
+
+    private char symbol(BlockPos p) {
+        BlockState s = level().getBlockState(p);
+        var fluid = s.getFluidState();
+        if (!s.getCollisionShape(level(), p).isEmpty()) return '#';
+        if (!fluid.isEmpty()) return fluid.is(net.minecraft.tags.FluidTags.LAVA) ? '!' : '~';
+        return s.isAir() ? '.' : '+';
+    }
+
+    /** What is above the head: how far to the water's surface, or what is in the way first. */
+    private String overhead(BlockPos head) {
+        for (int up = 0; up <= 64; up++) {
+            BlockPos p = head.above(up);
+            if (!level().getBlockState(p).getCollisionShape(level(), p).isEmpty()) return blockName(p) + " " + up + " up";
+            if (level().getFluidState(p).isEmpty()) return "surface " + up + " up";
+        }
+        return "water for 64+";
+    }
+
+    /** Out of air and not getting out by swimming: to the nearest dry spot, if there is one. */
+    void teleportToAir() {
+        BlockPos dry = nearestDrySpot();
+        if (dry == null) return;
+        diag("teleporting to " + dry.toShortString());
+        me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
+        me.getNavigation().stop();
+    }
+
     void tickServer() {
         ServerPlayer owner = me.ownerPlayer();
         if (owner != null) {
@@ -288,6 +349,7 @@ final class EntityBody implements Body {
         // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
         watchdog();
+        diagnose();
         if (me.tickCount % 200 == 0 && DebugLog.on()) dbg("snapshot " + debugSnapshot());
         pickUpItems();
         swim();
@@ -1572,12 +1634,12 @@ final class EntityBody implements Body {
 
     /** A faucet over a table or basin whose tanks beside it hold the fluid; the station name says which of each. */
     private BlockPos faucetFor(String station) {
-        String[] want = station.split("\\|"); // cast|block|fluid
+        String[] want = station.split("\\|"); // cast|block|fluid, or melt|block
         BlockPos c = me.blockPosition(), best = null;
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString().equals(want[1])) continue;
-            if (feeding(p).contains(want[2]) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
+            if ((want[0].equals("melt") ? smelteryBehind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
         }
         return best;
     }
@@ -1589,6 +1651,43 @@ final class EntityBody implements Body {
         return out;
     }
 
+    /** The drain a faucet draws from and the controller that melts into it. */
+    private record Smeltery(BlockPos drain, BlockPos controller) {}
+
+    private Smeltery smelteryBehind(BlockPos faucet) {
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+            BlockPos drain = faucet.relative(d);
+            if (d == net.minecraft.core.Direction.DOWN || !KnowledgeLoader.ADAPTERS.drains().contains(blockId(drain))) continue;
+            BlockPos best = null;
+            for (BlockPos p : BlockPos.betweenClosed(drain.offset(-8, -6, -8), drain.offset(8, 6, 8)))
+                if (KnowledgeLoader.ADAPTERS.meltingControllers().contains(blockId(p)) && (best == null || p.distSqr(drain) < best.distSqr(drain))) best = p.immutable();
+            if (best != null) return new Smeltery(drain.immutable(), best);
+        }
+        return null;
+    }
+
+    private String blockId(BlockPos p) { return BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString(); }
+
+    private String meltingFor;
+    private int toMelt, meltWait;
+
+    /** Feed the smeltery until its drain holds enough to pour. RUNNING until then. */
+    private Status melt(BlockPos faucet, String recipeId, dev.playertwo.core.adapter.AdapterRegistry.Pour pour) {
+        Smeltery s = smelteryBehind(faucet);
+        if (s == null) { fail("the smeltery behind that faucet is gone"); return Status.FAILED; }
+        Set<String> in = Platform.fluids(level(), s.drain());
+        if (in.stream().anyMatch(f -> !f.equals(pour.fluid()))) { fail("the smeltery already holds something else"); return Status.FAILED; }
+        if (!recipeId.equals(meltingFor)) { meltingFor = recipeId; toMelt = pour.melt().count(); meltWait = 0; }
+        if (Platform.fluidAmount(level(), s.drain(), pour.fluid()) >= pour.amount()) { meltingFor = null; return Status.SUCCESS; }
+        station = faucet.below(); lastStationTick = me.tickCount;
+        if (toMelt > 0) { // a small smeltery has few slots, so they go in as room appears
+            String id = pour.melt().alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
+            if (id != null && Platform.insert(level(), s.controller(), new ItemStack(itemOf(id))) > 0) { removeItems(id, 1); toMelt--; meltWait = 0; return Status.RUNNING; }
+        }
+        if (++meltWait > 20 * 90) { meltingFor = null; releaseStation(); fail("it didn't melt: is the smeltery complete and fuelled?"); return Status.FAILED; }
+        return Status.RUNNING;
+    }
+
     private BlockPos casting;
     private int castWait, cast;
 
@@ -1597,7 +1696,13 @@ final class EntityBody implements Body {
             BlockPos faucet = faucetFor(sup.station());
             if (faucet == null) { fail("there's no faucet with that fluid over a table nearby"); return Status.FAILED; }
             if (!walkTo(faucet.below())) return Status.RUNNING;
-            for (Ingredient in : r.inputs()) {
+            var pour = KnowledgeLoader.ADAPTERS.pour(r.id());
+            if (pour != null) {
+                Status melted = melt(faucet, r.id(), pour);
+                if (melted != Status.SUCCESS) return melted;
+            }
+            // what was melted is already in the smeltery; the rest is the cast
+            for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - 1)) {
                 String id = in.alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
                 if (id == null || Platform.insert(level(), faucet.below(), new ItemStack(itemOf(id))) == 0) { fail("I couldn't set the cast"); return Status.FAILED; }
                 removeItems(id, 1);
@@ -1611,7 +1716,7 @@ final class EntityBody implements Body {
         if (!out.isEmpty()) {
             giveItem(r.output(), out.getCount());
             // a reusable cast stays on the table
-            for (Ingredient in : r.inputs()) for (String a : in.alternatives()) {
+            for (Ingredient in : KnowledgeLoader.ADAPTERS.pour(r.id()) == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - 1)) for (String a : in.alternatives()) {
                 ItemStack back = Platform.extract(level(), casting, itemOf(a), 1);
                 if (!back.isEmpty()) { giveItem(a, 1); break; }
             }
@@ -1746,6 +1851,12 @@ final class EntityBody implements Body {
         if (!walkTo(at)) return Status.RUNNING;
         String key = r.id() + "|" + at.toShortString();
         if (!key.equals(dropKey)) {
+            String chosen = KnowledgeLoader.ADAPTERS.chosen(r.type());
+            if (chosen != null && !r.id().equals(Compat.savedString(level().getBlockEntity(at), chosen))) {
+                // picking costs the player's experience, so it stays their choice
+                fail("pick " + itemOf(r.output()).getDescription().getString() + " on the " + block.getName().getString() + " first, then ask me again");
+                return Status.FAILED;
+            }
             Map<String, Integer> use = chooseInputs(r, 1);
             if (use == null) return Status.FAILED;
             dropKey = key; dropWait = 0; produced = 0; thrown.clear(); toThrow.clear();
@@ -2108,7 +2219,7 @@ final class EntityBody implements Body {
         // one pass over the surroundings for every station any adapter knows about
         Map<Block, String> stations = new HashMap<>();
         stations.put(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE, "minecraft:crafting_table");
-        for (String id : KnowledgeLoader.ADAPTERS.stations()) if (!id.startsWith("cast|") && BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
+        for (String id : KnowledgeLoader.ADAPTERS.stations()) if (!id.contains("|") && BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
         Set<String> found = new HashSet<>();
         BlockPos c = me.blockPosition();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -2120,6 +2231,7 @@ final class EntityBody implements Body {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             String below = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString();
             for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
+            if (smelteryBehind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
         }
         return nearby = found;
     }

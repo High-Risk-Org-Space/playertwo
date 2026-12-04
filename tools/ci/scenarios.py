@@ -313,6 +313,25 @@ def casting(ox):
             f"setblock {ox+5} -59 5 tconstruct:seared_faucet[facing=east]"]
     return cmds, (ox + 5, -60, 8), ["companion give tconstruct:ingot_cast 1"], "get 1 iron ingot", lambda y, inv, log: inv.get("minecraft:iron_ingot", 0) >= 1
 
+def smelting_and_casting(ox):
+    """A 1x1 smeltery (controller, drain, lava tank) with a faucet over a table. The flat world has no stone, so no furnace."""
+    x, z = ox + 4, 5
+    cmds = [f"setblock {x} -60 {z} tconstruct:seared_bricks", f"setblock {x+1} -59 {z} tconstruct:seared_drain[facing=east]",
+            f'setblock {x-1} -59 {z} tconstruct:seared_fuel_tank{{tank:{{FluidName:"minecraft:lava",Amount:4000}}}}',
+            f"setblock {x} -59 {z+1} tconstruct:seared_bricks", f"setblock {x+2} -60 {z} tconstruct:seared_table",
+            f"setblock {x+2} -59 {z} tconstruct:seared_faucet[facing=east]", f"setblock {x} -59 {z-1} tconstruct:smeltery_controller[facing=north]"]
+    return cmds, (x + 2, -60, z + 3), ["companion give tconstruct:ingot_cast 1", "companion give minecraft:raw_iron 1"], "get 1 iron ingot", \
+        lambda y, inv, log: inv.get("minecraft:iron_ingot", 0) >= 1
+
+def glyph(picked):
+    """A Scribe's Table, with the glyph already picked on it or not."""
+    def build(ox):
+        tag = '{recipe:"ars_nouveau:glyph_light"}' if picked else ""
+        done = (lambda y, inv, log: inv.get("ars_nouveau:glyph_light", 0) >= 1) if picked else (lambda y, inv, log: "first, then ask me again" in log)
+        return ([f"setblock {ox+5} -60 5 ars_nouveau:scribes_table[part=head]{tag}"], (ox + 2, -60, 5),
+                ["companion give minecraft:torch 1", "companion give minecraft:lantern 1"], "get 1 ars_nouveau:glyph_light", done)
+    return build
+
 def dissolving(ox):
     cmds = [f"setblock {ox+5} -60 5 industrialforegoing:dissolution_chamber", f"setblock {ox+6} -60 5 powah:energy_cell_creative", f"setblock {ox+5} -59 5 powah:energy_cell_creative"]
     gear = ["companion give minecraft:white_dye 1", "companion give minecraft:glass_pane 4", "companion give industrialforegoing:latex_bucket 1"]
@@ -386,6 +405,7 @@ def refined_autocraft(ox):
     return keep_planks(ox, "RSCRAFT", cmds, f'execute if data block {chest} Items[{{id:"minecraft:oak_planks"}}]')
 
 MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
+    ("feed a Gourmaryllis", 90, refuels("botania:gourmaryllis", "minecraft:bread")),
     ("refuel a stirling dynamo", 90, refuels("thermal:dynamo_stirling")),
     ("refuel an Ender IO stirling generator", 90, refuels("enderio:stirling_generator")),
     ("refuel an AE2 vibration chamber", 90, refuels("ae2:vibration_chamber")),
@@ -395,6 +415,9 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("shoot a husk with a Botania bow", 150, ranged("botania:livingwood_bow", ("minecraft:arrow 32",))),
     ("fight with a Little Maid danmaku gohei", 150, ranged("touhou_little_maid:hakurei_gohei")),
     ("cast an ingot at a Tinkers table", 150, casting),
+    ("write a glyph picked on the Scribe's Table", 150, glyph(True)),
+    ("ask for the glyph to be picked first", 100, glyph(False)),
+    ("melt raw iron in a smeltery and cast it", 200, smelting_and_casting),
     ("dissolve a laser lens in latex", 180, dissolving),
     ("infuse an alloy with redstone", 180, metal_infusing),
     ("infuse seeds on a pedestal altar", 180, seed_infusing),
@@ -470,6 +493,21 @@ def current(ox):
     return cmds, (ox + 8, -60, 5), gear, "bring 1 cobblestone to depot", lambda y, inv, log: stored(y, inv, log) and "stuck in water" not in log
 
 SCENARIOS.append(("swim upstream against a current", 45, current))
+
+def flooded_room(ox):
+    """Under a roof, under water, with the way up off to one side: floating straight up only drowns."""
+    cmds = [f"fill {ox} -60 3 {ox+9} -56 7 minecraft:glass", f"fill {ox+1} -60 4 {ox+8} -58 6 minecraft:water",
+            f"fill {ox+1} -57 4 {ox+1} -56 6 minecraft:air"]
+    gear = [f"tp @e[type=playertwo:companion,distance=..24] {ox+8} -60 5"]
+    start = []
+    def passed(y, inv, log):
+        if not start: start.append(time.time()); return False
+        # air lasts 15 s and then health about 10 more
+        if time.time() - start[0] < 40: return False
+        return probe(f"execute if entity @e[type=playertwo:companion,x={ox+4},y=-60,z=5,distance=..12]", f"BREATHING {ox}")(y, inv, log) and "diag air=" in log and "diag died" not in log
+    return cmds, (ox + 4, -60, 5), gear, None, passed
+
+SCENARIOS.append(("get out from under a roof under water", 70, flooded_room))
 
 def floor_of(block, spare, tool=None):
     """Logs only reachable by pillaring, over a floor of one tagged block: some drop themselves, some something else,

@@ -58,6 +58,9 @@ public final class Compat {
     }
 
     public static ListTag saveInventory(SimpleContainer c, Entity e) { return c.createTag(e.registryAccess()); }
+    /** One string from what a block entity would save. */
+    public static String savedString(net.minecraft.world.level.block.entity.BlockEntity be, String key) { return be == null ? "" : be.saveWithoutMetadata(be.getLevel().registryAccess()).getString(key); }
+
     public static void loadInventory(SimpleContainer c, ListTag tag, Entity e) { c.fromTag(tag, e.registryAccess()); }
     public static ItemStack named(ItemStack s, Component name) { s.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, name); return s; }
     public static ItemStack modelData(ItemStack s, int n) { s.set(net.minecraft.core.component.DataComponents.CUSTOM_MODEL_DATA, new net.minecraft.world.item.component.CustomModelData(n)); return s; }

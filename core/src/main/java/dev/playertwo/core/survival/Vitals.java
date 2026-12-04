@@ -13,8 +13,14 @@ package dev.playertwo.core.survival;
  * @param fireNearby    something close by is on fire that shouldn't be
  * @param dark          where it stands is dark enough for monsters to appear
  * @param torches       it carries torches
+ * @param drowning      its head is under water and its air is running out
  */
 public record Vitals(double health, boolean burning, double threat, int threats, boolean food, boolean weapon,
-                     int ownerFood, boolean fireNearby, boolean dark, boolean torches) {
+                     int ownerFood, boolean fireNearby, boolean dark, boolean torches, boolean drowning) {
+    public Vitals(double health, boolean burning, double threat, int threats, boolean food, boolean weapon,
+                  int ownerFood, boolean fireNearby, boolean dark, boolean torches) {
+        this(health, burning, threat, threats, food, weapon, ownerFood, fireNearby, dark, torches, false);
+    }
+
     public static final Vitals CALM = new Vitals(1, false, -1, 0, false, false, 20, false, false, false);
 }

@@ -68,6 +68,16 @@
   ],
   "refuel": [
     {
+      "block": "botania:gourmaryllis",
+      "how": "drop",
+      "fuel": [
+        "minecraft:bread",
+        "minecraft:baked_potato",
+        "minecraft:cooked_porkchop",
+        "minecraft:cooked_beef"
+      ]
+    },
+    {
       "block": "botania:endoflame",
       "how": "drop",
       "fuel": [

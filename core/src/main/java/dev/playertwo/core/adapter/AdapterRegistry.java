@@ -1,6 +1,7 @@
 package dev.playertwo.core.adapter;
 
 import com.google.gson.*;
+import dev.playertwo.core.knowledge.Ingredient;
 import java.io.Reader;
 import java.util.*;
 
@@ -22,6 +23,7 @@ public final class AdapterRegistry {
     private final Set<String> naturalBlocks = new HashSet<>();
     private final Map<String, RecipeJson.Shape> shapes = new HashMap<>();
     private final Map<String, String> pedestals = new HashMap<>();
+    private final Map<String, String> chosen = new HashMap<>();
     private final Map<String, Integer> fuelSlots = new HashMap<>();
     private final Set<String> switched = new HashSet<>();
     private final Set<String> loadedMods = new TreeSet<>();
@@ -36,6 +38,35 @@ public final class AdapterRegistry {
     public List<dev.playertwo.core.knowledge.Recipe> declaredRecipes() { return declared; }
 
     public List<Refuel> refuels() { return refuels; }
+
+    /** A pour that starts with melting: what the finished metal is, how much, and which ingredient goes in the smeltery. */
+    public record Pour(String fluid, int amount, Ingredient melt) {}
+
+    private final Set<String> meltingTypes = new HashSet<>(), meltingControllers = new HashSet<>(), drains = new HashSet<>();
+    private final Map<String, Pour> pours = new HashMap<>();
+
+    /** Recipe types whose data files say what melts into what. */
+    public Set<String> meltingTypes() { return meltingTypes; }
+    /** Blocks that melt what is put into them. */
+    public Set<String> meltingControllers() { return meltingControllers; }
+    /** Blocks a faucet draws the melt out through. */
+    public Set<String> drains() { return drains; }
+    public Pour pour(String recipeId) { return pours.get(recipeId); }
+
+    /** The same casting recipe, fed by melting solid items first in the smeltery behind the faucet. */
+    public dev.playertwo.core.knowledge.Recipe melted(String recipeId, String castingType, List<Ingredient> casts, String output, int count, Pour pour) {
+        String type = castingType + "~melt";
+        RecipeSupport base = types.get(castingType);
+        types.put(type, new RecipeSupport(base.mode(), smelteryStation(base.station()), base.cost() + 2, base.fuel(), base.requires()));
+        String id = recipeId + "/melt/" + pour.fluid();
+        pours.put(id, pour);
+        List<Ingredient> inputs = new ArrayList<>(casts);
+        inputs.add(pour.melt());
+        return new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count);
+    }
+
+    /** The name under which a table or basin with a faucet on a smeltery's drain is known. */
+    public static String smelteryStation(String block) { return "melt|" + block; }
     private final List<dev.playertwo.core.knowledge.Source> extraSourceList = new ArrayList<>();
     private final List<String> extraSourceItems = new ArrayList<>();
 
@@ -56,6 +87,7 @@ public final class AdapterRegistry {
                 types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires)));
                 if (t.has("fuel_slot")) fuelSlots.put(e.getKey(), t.get("fuel_slot").getAsInt()); else fuelSlots.remove(e.getKey());
                 if (t.has("switch")) switched.add(e.getKey()); else switched.remove(e.getKey());
+                if (t.has("chosen")) chosen.put(e.getKey(), t.get("chosen").getAsString()); else chosen.remove(e.getKey());
                 if (t.has("pedestal")) pedestals.put(e.getKey(), t.get("pedestal").getAsString());
                 if (t.has("shape")) shapes.put(e.getKey(), shape(t.getAsJsonObject("shape"))); else shapes.remove(e.getKey());
             }
@@ -69,6 +101,12 @@ public final class AdapterRegistry {
                 declared.add(new dev.playertwo.core.knowledge.Recipe(x.get("id").getAsString(), x.get("type").getAsString(),
                         List.of(new dev.playertwo.core.knowledge.Ingredient(List.copyOf(in), 1)), x.get("output").getAsString(), 1));
             }
+        }
+        if (o.has("melting")) {
+            JsonObject m = o.getAsJsonObject("melting");
+            m.getAsJsonArray("types").forEach(x -> meltingTypes.add(x.getAsString()));
+            m.getAsJsonArray("controllers").forEach(x -> meltingControllers.add(x.getAsString()));
+            m.getAsJsonArray("drains").forEach(x -> drains.add(x.getAsString()));
         }
         if (o.has("refuel")) {
             for (JsonElement el : o.getAsJsonArray("refuel")) {
@@ -133,6 +171,12 @@ public final class AdapterRegistry {
     /** Whether the station only starts on a redstone signal: a lever or button beside it is worked. */
     public boolean switched(String recipeType) { return switched.contains(recipeType); }
 
+    /**
+     * For stations where a player first picks what to make (and pays for it): the block entity's tag naming the picked
+     * recipe. Null if there's nothing to pick.
+     */
+    public String chosen(String recipeType) { return chosen.get(recipeType); }
+
     /** The pedestal block a PEDESTAL recipe type sets its inputs on. */
     public String pedestal(String recipeType) { return pedestals.get(recipeType); }
 
@@ -175,6 +219,7 @@ public final class AdapterRegistry {
     public Set<String> uncovered(Collection<String> seenTypes) {
         Set<String> s = new TreeSet<>(seenTypes);
         s.removeIf(types::containsKey);
+        s.removeIf(meltingTypes::contains);
         return s;
     }
 }

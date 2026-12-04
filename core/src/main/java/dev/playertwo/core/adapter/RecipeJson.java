@@ -33,6 +33,20 @@ public final class RecipeJson {
         public Parsed(List<Slot> inputs, String output, int outputCount) { this(inputs, output, outputCount, null); }
     }
 
+    /** Solid items that melt down to a fluid. */
+    public record Melt(List<String> items, Fluid result) {}
+
+    public static Optional<Melt> melting(JsonObject recipe) {
+        try {
+            if (recipe.has("type") && recipe.get("type").getAsString().endsWith(":conditional"))
+                recipe = recipe.getAsJsonArray("recipes").get(0).getAsJsonObject().getAsJsonObject("recipe");
+            Fluid result = fluid(recipe.get("result"));
+            return result == null ? Optional.empty() : Optional.of(new Melt(slot(recipe.get("ingredient")).alternatives(), result));
+        } catch (No | IllegalStateException | NullPointerException | UnsupportedOperationException | IndexOutOfBoundsException | NumberFormatException | ClassCastException e) {
+            return Optional.empty();
+        }
+    }
+
     private static final class No extends RuntimeException { No() { super(null, null, false, false); } }
 
     public static Optional<Parsed> parse(JsonObject recipe, Shape shape) {

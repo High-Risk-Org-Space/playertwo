@@ -104,6 +104,21 @@ final class Platform {
         return Networks.at(level, pos) && Networks.craft(level, pos, item, count, as);
     }
 
+    /** How much of one fluid the tank at pos holds, in millibuckets. */
+    static int fluidAmount(ServerLevel level, BlockPos pos, String fluid) {
+        var be = level.getBlockEntity(pos);
+        if (be == null) return 0;
+        for (Direction side : SIDES) {
+            var h = be.getCapability(ForgeCapabilities.FLUID_HANDLER, side).orElse(null);
+            if (h == null) continue;
+            int total = 0;
+            for (int i = 0; i < h.getTanks(); i++)
+                if (net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(h.getFluidInTank(i).getFluid()).toString().equals(fluid)) total += h.getFluidInTank(i).getAmount();
+            if (total > 0) return total;
+        }
+        return 0;
+    }
+
     /** Ids of the fluids the tanks at pos hold. */
     static java.util.Set<String> fluids(ServerLevel level, BlockPos pos) {
         java.util.Set<String> out = new java.util.HashSet<>();

@@ -1,5 +1,10 @@
 {
   "mod": "tconstruct",
+  "melting": {
+    "types": ["tconstruct:melting", "tconstruct:ore_melting"],
+    "controllers": ["tconstruct:smeltery_controller", "tconstruct:foundry_controller"],
+    "drains": ["tconstruct:seared_drain", "tconstruct:scorched_drain"]
+  },
   "recipe_types": {
     "tconstruct:casting_table": {
       "mode": "cast",

@@ -36,7 +36,11 @@ public final class KnowledgeLoader {
 
     private KnowledgeLoader() {}
 
-    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); EXAMPLES.clear(); }
+    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); }
+
+    private static final dev.playertwo.core.adapter.Melting MELTING = new dev.playertwo.core.adapter.Melting();
+    /** Casting recipes waiting for all the melting recipes to have been read. */
+    private static final List<Runnable> CASTS = new ArrayList<>();
 
     private static final Map<String, String> EXAMPLES = new HashMap<>();
 
@@ -58,7 +62,7 @@ public final class KnowledgeLoader {
         }
         for (String type : SEEN_TYPES) {
             var sup = ADAPTERS.supportFor(type);
-            if (sup.station() != null && !sup.station().startsWith("cast|") && !BuiltInRegistries.BLOCK.containsKey(Compat.id(sup.station()))) LOG.warn("Adapter station missing: {} for {}", sup.station(), type);
+            if (sup.station() != null && !sup.station().contains("|") && !BuiltInRegistries.BLOCK.containsKey(Compat.id(sup.station()))) LOG.warn("Adapter station missing: {} for {}", sup.station(), type);
         }
         for (String type : uncovered) LOG.info("No adapter for {}: {}", type, EXAMPLES.get(type)); // what an adapter pack would need to cover
         LOG.info("Companion knowledge: {} recipes, {} adapter packs {}, {} recipe types without an adapter",
@@ -90,6 +94,7 @@ public final class KnowledgeLoader {
                 if (typeId == null) continue; // some mods never register their recipe type
                 String type = typeId.toString();
                 SEEN_TYPES.add(type);
+                if (ADAPTERS.meltingTypes().contains(type)) { melting(server, h.id().toString()); continue; }
                 if (ADAPTERS.shape(type).isPresent()) { fromFile(server, h.id().toString(), type, recipe); continue; } // the object itself says too little
                 EXAMPLES.computeIfAbsent(type, t -> h.id() + " [" + recipe.getClass().getSimpleName() + ", " + recipe.getIngredients().size() + " ingredient slots, result "
                         + id(Compat.result(recipe, server)) + "]");
@@ -115,6 +120,16 @@ public final class KnowledgeLoader {
                 LOG.debug("Skipped recipe {}: {}", h.id(), ex.toString());
             }
         }
+        CASTS.forEach(Runnable::run);
+        CASTS.clear();
+    }
+
+    private static void melting(MinecraftServer server, String recipeId) {
+        var json = recipeFile(server, recipeId);
+        if (json == null) return;
+        dev.playertwo.core.adapter.RecipeJson.melting(json).ifPresent(m -> {
+            for (String f : fluids(m.result().name())) MELTING.add(f, m.result().amount(), expand(m.items()));
+        });
     }
 
     private static com.google.gson.JsonObject recipeFile(MinecraftServer server, String recipeId) {
@@ -171,8 +186,12 @@ public final class KnowledgeLoader {
         if (fluid == null) { KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount())); return; }
         if (support.mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.CAST) {
             // The fluid comes from whatever the faucet is fed with, so it is part of the station, not something to fetch.
-            for (String f : fluids(fluid.name()))
-                KNOWLEDGE.addRecipe(new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, parsed.get().outputCount()));
+            int made = parsed.get().outputCount();
+            for (String f : fluids(fluid.name())) {
+                KNOWLEDGE.addRecipe(new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made));
+                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).ifPresent(melt -> KNOWLEDGE.addRecipe(
+                        ADAPTERS.melted(recipeId, type, inputs, output, made, new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, fluid.amount(), melt)))));
+            }
             return;
         }
         // Otherwise it is poured in from buckets.

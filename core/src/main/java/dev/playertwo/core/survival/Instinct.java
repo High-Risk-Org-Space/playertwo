@@ -4,7 +4,7 @@ package dev.playertwo.core.survival;
  * Looking after itself comes before the job; the job is left as it was and picked up again afterwards.
  */
 public final class Instinct {
-    public enum Reflex { NONE, ESCAPE_FIRE, FLEE, FIGHT, EAT, FEED_OWNER, EXTINGUISH, TORCH }
+    public enum Reflex { NONE, ESCAPE_FIRE, SURFACE, FLEE, FIGHT, EAT, FEED_OWNER, EXTINGUISH, TORCH }
 
     /** Below this it runs from a fight it could otherwise take. */
     public static final double FLEE_HEALTH = 0.3;
@@ -13,6 +13,7 @@ public final class Instinct {
 
     public static Reflex decide(Vitals v, boolean working) {
         if (v.burning()) return Reflex.ESCAPE_FIRE;
+        if (v.drowning()) return Reflex.SURFACE;
         boolean attacked = v.threat() >= 0 && v.threat() <= 12;
         if (attacked) {
             // Badly hurt: eat if there's room to, otherwise get away. Hopeless odds with bare hands: also get away.

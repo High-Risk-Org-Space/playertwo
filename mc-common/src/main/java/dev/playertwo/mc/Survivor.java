@@ -1,5 +1,6 @@
 package dev.playertwo.mc;
 
+import net.minecraft.core.Direction;
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.progress.Progress;
 import dev.playertwo.core.survival.Instinct;
@@ -64,12 +65,13 @@ final class Survivor {
         int ownerFood = o != null && !o.isCreative() && !o.isSpectator() && me.distanceToSqr(o) < 100 ? o.getFoodData().getFoodLevel() : 20;
         return felt = new Vitals(me.getHealth() / me.getMaxHealth(), me.isOnFire() && !me.fireImmune() || me.isInLava(),
                 threat == null ? -1 : me.distanceTo(threat), hostile.size(), food() >= 0 && me.tickCount - ateAt >= 40, weapon() >= 0,
-                ownerFood, fire != null, dark, body.count("minecraft:torch") > 0);
+                ownerFood, fire != null, dark, body.count("minecraft:torch") > 0, drowning());
     }
 
     Status react(Instinct.Reflex r) {
         switch (r) {
             case ESCAPE_FIRE: return escapeFire();
+            case SURFACE: return surface();
             case FLEE: return flee();
             case FIGHT: return fight(threat);
             case EAT: return eat();
@@ -78,6 +80,58 @@ final class Survivor {
             case TORCH: placeTorch(me.blockPosition()); return Status.SUCCESS;
             default: return Status.SUCCESS;
         }
+    }
+
+    private boolean surfacing;
+
+    /** From well before the air runs out until it has its breath back, so it doesn't dive straight down again. */
+    private boolean drowning() {
+        boolean under = me.isUnderWater();
+        if (under && me.getAirSupply() < me.getMaxAirSupply() * 6 / 10) surfacing = true;
+        else if (!under && me.getAirSupply() >= me.getMaxAirSupply() * 9 / 10) surfacing = false;
+        return surfacing;
+    }
+
+    /** Swim to the nearest place the head fits in air, round whatever is overhead; dig up, or teleport out, if there is none. */
+    private Status surface() {
+        var level = body.level();
+        BlockPos head = BlockPos.containing(me.getX(), me.getEyeY(), me.getZ());
+        if (!me.isUnderWater()) { me.getNavigation().stop(); return Status.RUNNING; } // breathing: stay put a moment
+        List<BlockPos> way = wayToAir(head);
+        me.getNavigation().stop();
+        if (way != null && !way.isEmpty()) {
+            // Aim one cell ahead: cutting corners catches on the very ledge being swum around.
+            BlockPos next = way.get(0);
+            me.getMoveControl().setWantedPosition(next.getX() + 0.5, next.getY() - 1, next.getZ() + 0.5, 1.0);
+            if (next.getY() > head.getY()) me.getJumpControl().jump();
+        } else {
+            BlockPos above = head.above();
+            if (!level.getBlockState(above).getCollisionShape(level, above).isEmpty() && level.getBlockState(above).getDestroySpeed(level, above) >= 0) body.mineCell(above);
+            me.getJumpControl().jump();
+        }
+        if (me.getAirSupply() <= 0 && SettingsStore.SETTINGS.teleport) body.teleportToAir();
+        return Status.RUNNING;
+    }
+
+    /** Cells to swim through to reach air, nearest air first; null if none is connected. */
+    private List<BlockPos> wayToAir(BlockPos from) {
+        var level = body.level();
+        Map<BlockPos, BlockPos> came = new HashMap<>();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        came.put(from, from); queue.add(from);
+        while (!queue.isEmpty() && came.size() < 4000) {
+            BlockPos p = queue.poll();
+            if (level.getFluidState(p).isEmpty() && level.getBlockState(p).getCollisionShape(level, p).isEmpty()) {
+                LinkedList<BlockPos> way = new LinkedList<>();
+                for (BlockPos q = p; !q.equals(from); q = came.get(q)) way.addFirst(q);
+                return way;
+            }
+            for (Direction d : new Direction[] {Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST, Direction.DOWN}) {
+                BlockPos q = p.relative(d);
+                if (!came.containsKey(q) && level.getBlockState(q).getCollisionShape(level, q).isEmpty()) { came.put(q, p); queue.add(q); }
+            }
+        }
+        return null;
     }
 
     private int food() {
