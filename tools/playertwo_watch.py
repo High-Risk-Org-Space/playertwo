@@ -3,7 +3,9 @@
     python playertwo_watch.py "<instance folder>"
 
 The loader and game version are read from the instance, and the folder is remembered, so later runs need no arguments.
-Options: --autostart (also start at Windows login), --branch=NAME (default dev), --target=fabric-1.21.1 (skip detection).
+By default it takes the newest build, whichever branch it came from.
+Options: --autostart (also start at Windows login), --branch=NAME (stick to one branch; --branch=latest to stop),
+--target=fabric-1.21.1 (skip detection).
 """
 import hashlib, json, logging, os, shutil, sys, tempfile, time, urllib.request
 from pathlib import Path
@@ -48,15 +50,17 @@ def fetch(url):
         return response.read()
 
 
-def latest_tag(branch):
+def latest_build(branch):
+    """The highest numbered build and the branch it came from; branch "latest" looks at all of them."""
     releases = json.loads(fetch(f"https://api.github.com/repos/{REPO}/releases?per_page=100"))
-    tags = [r["tag_name"] for r in releases
-            if r["tag_name"].startswith("0.1+") and r["name"].split(" ")[1] == branch]
-    return max(tags, key=lambda t: int(t.split("+")[1]), default=None)
+    builds = [(int(r["tag_name"].split("+")[1]), r["tag_name"], r["name"].split(" ")[1]) for r in releases
+              if r["tag_name"].startswith("0.1+") and not r["draft"]]
+    wanted = [b for b in builds if branch in ("latest", b[2])]
+    return max(wanted)[1:] if wanted else (None, None)
 
 
 def update(mods, target, branch):
-    tag = latest_tag(branch)
+    tag, built_from = latest_build(branch)
     if not tag:
         raise LookupError(f"no release for branch {branch}")
     name = f"playertwo-{target}-{tag}.jar"
@@ -75,7 +79,7 @@ def update(mods, target, branch):
     for old in mods.glob(f"playertwo-{target}-*.jar"):
         old.unlink()  # fails while Minecraft has it open; we try again next round
     shutil.move(str(staged), str(mods / name))
-    logging.info("updated to %s", tag)
+    logging.info("updated to %s (%s)", tag, built_from)
 
 
 def autostart():
@@ -111,14 +115,14 @@ def main():
     mods = instance / "mods"
     if not mods.is_dir():
         sys.exit(f"No mods folder in {instance}")
-    branch = options.get("branch") or saved.get("branch") or "dev"
+    branch = options.get("branch") or saved.get("pin") or "latest"
     forced = options.get("target") or saved.get("target")
     target = forced or detect(instance)
-    SAVED.write_text(json.dumps({"folder": str(instance), "branch": branch, "target": forced}), encoding="utf-8")
+    SAVED.write_text(json.dumps({"folder": str(instance), "pin": branch, "target": forced}), encoding="utf-8")
     if "autostart" in options:
         autostart()
 
-    logging.info("watching %s for %s builds of %s", mods, target, branch)
+    logging.info("watching %s for %s builds (%s)", mods, target, "newest of any branch" if branch == "latest" else branch)
     last_error = None
     while True:
         try:
