@@ -1,6 +1,7 @@
 package dev.playertwo.core.adapter;
 
 import com.google.gson.*;
+import dev.playertwo.core.knowledge.Ingredient;
 import java.io.Reader;
 import java.util.*;
 
@@ -36,6 +37,35 @@ public final class AdapterRegistry {
     public List<dev.playertwo.core.knowledge.Recipe> declaredRecipes() { return declared; }
 
     public List<Refuel> refuels() { return refuels; }
+
+    /** A pour that starts with melting: what the finished metal is, how much, and which ingredient goes in the smeltery. */
+    public record Pour(String fluid, int amount, Ingredient melt) {}
+
+    private final Set<String> meltingTypes = new HashSet<>(), meltingControllers = new HashSet<>(), drains = new HashSet<>();
+    private final Map<String, Pour> pours = new HashMap<>();
+
+    /** Recipe types whose data files say what melts into what. */
+    public Set<String> meltingTypes() { return meltingTypes; }
+    /** Blocks that melt what is put into them. */
+    public Set<String> meltingControllers() { return meltingControllers; }
+    /** Blocks a faucet draws the melt out through. */
+    public Set<String> drains() { return drains; }
+    public Pour pour(String recipeId) { return pours.get(recipeId); }
+
+    /** The same casting recipe, fed by melting solid items first in the smeltery behind the faucet. */
+    public dev.playertwo.core.knowledge.Recipe melted(String recipeId, String castingType, List<Ingredient> casts, String output, int count, Pour pour) {
+        String type = castingType + "~melt";
+        RecipeSupport base = types.get(castingType);
+        types.put(type, new RecipeSupport(base.mode(), smelteryStation(base.station()), base.cost() + 2, base.fuel(), base.requires()));
+        String id = recipeId + "/melt/" + pour.fluid();
+        pours.put(id, pour);
+        List<Ingredient> inputs = new ArrayList<>(casts);
+        inputs.add(pour.melt());
+        return new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count);
+    }
+
+    /** The name under which a table or basin with a faucet on a smeltery's drain is known. */
+    public static String smelteryStation(String block) { return "melt|" + block; }
     private final List<dev.playertwo.core.knowledge.Source> extraSourceList = new ArrayList<>();
     private final List<String> extraSourceItems = new ArrayList<>();
 
@@ -69,6 +99,12 @@ public final class AdapterRegistry {
                 declared.add(new dev.playertwo.core.knowledge.Recipe(x.get("id").getAsString(), x.get("type").getAsString(),
                         List.of(new dev.playertwo.core.knowledge.Ingredient(List.copyOf(in), 1)), x.get("output").getAsString(), 1));
             }
+        }
+        if (o.has("melting")) {
+            JsonObject m = o.getAsJsonObject("melting");
+            m.getAsJsonArray("types").forEach(x -> meltingTypes.add(x.getAsString()));
+            m.getAsJsonArray("controllers").forEach(x -> meltingControllers.add(x.getAsString()));
+            m.getAsJsonArray("drains").forEach(x -> drains.add(x.getAsString()));
         }
         if (o.has("refuel")) {
             for (JsonElement el : o.getAsJsonArray("refuel")) {
@@ -175,6 +211,7 @@ public final class AdapterRegistry {
     public Set<String> uncovered(Collection<String> seenTypes) {
         Set<String> s = new TreeSet<>(seenTypes);
         s.removeIf(types::containsKey);
+        s.removeIf(meltingTypes::contains);
         return s;
     }
 }

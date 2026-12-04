@@ -313,6 +313,16 @@ def casting(ox):
             f"setblock {ox+5} -59 5 tconstruct:seared_faucet[facing=east]"]
     return cmds, (ox + 5, -60, 8), ["companion give tconstruct:ingot_cast 1"], "get 1 iron ingot", lambda y, inv, log: inv.get("minecraft:iron_ingot", 0) >= 1
 
+def smelting_and_casting(ox):
+    """A 1x1 smeltery (controller, drain, lava tank) with a faucet over a table. The flat world has no stone, so no furnace."""
+    x, z = ox + 4, 5
+    cmds = [f"setblock {x} -60 {z} tconstruct:seared_bricks", f"setblock {x+1} -59 {z} tconstruct:seared_drain[facing=east]",
+            f'setblock {x-1} -59 {z} tconstruct:seared_fuel_tank{{tank:{{FluidName:"minecraft:lava",Amount:4000}}}}',
+            f"setblock {x} -59 {z+1} tconstruct:seared_bricks", f"setblock {x+2} -60 {z} tconstruct:seared_table",
+            f"setblock {x+2} -59 {z} tconstruct:seared_faucet[facing=east]", f"setblock {x} -59 {z-1} tconstruct:smeltery_controller[facing=north]"]
+    return cmds, (x + 2, -60, z + 3), ["companion give tconstruct:ingot_cast 1", "companion give minecraft:raw_iron 1"], "get 1 iron ingot", \
+        lambda y, inv, log: inv.get("minecraft:iron_ingot", 0) >= 1
+
 def dissolving(ox):
     cmds = [f"setblock {ox+5} -60 5 industrialforegoing:dissolution_chamber", f"setblock {ox+6} -60 5 powah:energy_cell_creative", f"setblock {ox+5} -59 5 powah:energy_cell_creative"]
     gear = ["companion give minecraft:white_dye 1", "companion give minecraft:glass_pane 4", "companion give industrialforegoing:latex_bucket 1"]
@@ -396,6 +406,7 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("shoot a husk with a Botania bow", 150, ranged("botania:livingwood_bow", ("minecraft:arrow 32",))),
     ("fight with a Little Maid danmaku gohei", 150, ranged("touhou_little_maid:hakurei_gohei")),
     ("cast an ingot at a Tinkers table", 150, casting),
+    ("melt raw iron in a smeltery and cast it", 200, smelting_and_casting),
     ("dissolve a laser lens in latex", 180, dissolving),
     ("infuse an alloy with redstone", 180, metal_infusing),
     ("infuse seeds on a pedestal altar", 180, seed_infusing),
