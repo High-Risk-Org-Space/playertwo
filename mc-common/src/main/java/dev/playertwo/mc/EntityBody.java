@@ -612,7 +612,8 @@ final class EntityBody implements Body {
         boolean byMod = inTree && treeModActs(tool);
         boolean felling = byMod || inTree && SettingsStore.SETTINGS.instantFelling;
         // Tree Harvester only fells for someone crouching; the pose is what counts as crouching, not just the key.
-        crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree"));
+        // (a vein mining mod may be set to want it too; with the default setting it makes no difference)
+        crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree") || isOre(state) && Platform.modLoaded("veinminer"));
         // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
         mining += state.getDestroyProgress(fake, level(), work) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
         me.swing(InteractionHand.MAIN_HAND);
@@ -634,7 +635,11 @@ final class EntityBody implements Body {
             absorbFresh(box.inflate(4.0));
             me.gain("break", 1);
             if (state.is(BlockTags.LOGS)) lastLog = work;
-            if (isOre(state)) { lastOre = work; veinAnchor = work; veinBlock = state.getBlock(); tidyTicks = 0; }
+            if (isOre(state)) {
+                lastOre = work; veinAnchor = work; veinBlock = state.getBlock(); tidyTicks = 0;
+                // A vein mining mod breaks the rest a moment later: stay for what drops.
+                if (Platform.modLoaded("veinminer")) { veinModAt = work; veinModUntil = me.tickCount + 15; }
+            }
             if (detour == null && isBulk(state)) lastBulk = work;
             if (tool.isEmpty()) cleanEmpty();
             if (detour != null) detour = null; else target = null;
@@ -900,7 +905,8 @@ final class EntityBody implements Body {
     private final Deque<BlockPos> scaffold = new ArrayDeque<>();
     private BlockPos detour, pillarBase, lastLog;
     private int pillarSince, tidyTicks;
-    private int pillarFails, bridging;
+    private int pillarFails, bridging, veinModUntil;
+    private BlockPos veinModAt;
 
     // ---- keeping blocks to build with ----------------------------------------------------
 
@@ -1128,6 +1134,12 @@ final class EntityBody implements Body {
     @Override
     public Status tidyUp() {
         markWork();
+        if (veinModAt != null) {
+            absorbFresh(new net.minecraft.world.phys.AABB(veinModAt).inflate(8.0));
+            if (me.tickCount < veinModUntil) return Status.RUNNING;
+            if (nextOfVein() == null) dbg("nothing left of the vein at " + veinModAt.toShortString() + " after the vein mod");
+            veinModAt = null;
+        }
         if (tidyTicks++ > 20 * 90) { tree.clear(); veinAnchor = null; scaffold.clear(); tidyTicks = 0; return Status.SUCCESS; }
         if (!tree.isEmpty() && finishTree() == Status.RUNNING) return Status.RUNNING;
         if (veinAnchor != null) {

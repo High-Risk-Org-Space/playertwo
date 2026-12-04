@@ -609,6 +609,14 @@ SCENARIOS += [("cut a whole branched tree log by log", 150, branched_tree(True, 
 MOD_SCENARIOS["trees"] = [("a tree mod brings the tree down for it", 90, felling_case(True, False, True)),
                           ("and it still finishes one without the mod's axe", 240, branched_tree(False, False))]
 
+def vein(ox):
+    """With VeinMiner installed one break brings down the whole vein, and everything it drops is picked up."""
+    cmds = [f"fill {ox+5} -60 4 {ox+6} -58 5 minecraft:iron_ore"]
+    down = probe(f"execute unless block {ox+5} -58 4 minecraft:iron_ore unless block {ox+6} -58 5 minecraft:iron_ore", f"VEIN {ox}")
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:stone_pickaxe 1"], "get 1 raw iron", \
+        lambda y, inv, log: down(y, inv, log) and inv.get("minecraft:raw_iron", 0) >= 12 and "after the vein mod" in log
+MOD_SCENARIOS["veinminer"] = [("a vein mining mod brings the whole vein down", 90, vein)]
+
 def water_case(kind, seed):
     """A way to get into trouble in water, its size and layout drawn from the seed. Passing is simply staying alive."""
     def build(ox):
