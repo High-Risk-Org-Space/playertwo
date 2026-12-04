@@ -508,7 +508,7 @@ def felling_case(axe, instant, at_once):
         cmds.append("companion felling " + ("instant" if instant else "logs"))
         gear = ["companion give minecraft:dirt 24"] + (["companion give minecraft:iron_axe 1"] if axe else [])
         # idle chores may already have turned a few of the logs into tools by the time it is looked at
-        return cmds, (ox + 2, -60, 5), gear, "get 1 oak log", lambda y, inv, log: down(y, inv, log) and not (at_once and "oak_leaves in front" in log) and inv.get("minecraft:oak_log", 0) >= len(logs) - 7
+        return cmds, (ox + 2, -60, 5), gear, "get 1 oak log", lambda y, inv, log: down(y, inv, log) and not (at_once and "clearing minecraft:oak_leaves" in log) and inv.get("minecraft:oak_log", 0) >= len(logs) - 7
     return build
 
 SCENARIOS += [("cut a whole branched tree log by log", 150, branched_tree(True, False)),
