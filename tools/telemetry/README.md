@@ -1,6 +1,6 @@
 # Telemetry receiver
 
-A Cloudflare Worker with a D1 database. It only accepts `POST /v1/events`; there is no read or admin endpoint.
+A Cloudflare Worker with a D1 database. It only accepts `POST /v1/events` and `POST /v1/maps` (the blocks around a failure); there is no read or admin endpoint.
 Deployed by hand only.
 
     wrangler d1 create playertwo-telemetry          # put the id in wrangler.toml
@@ -12,5 +12,5 @@ shown by `/companion telemetry` and written into each `/companion report`.
 
     wrangler d1 execute playertwo-telemetry --remote --command "UPDATE installs SET state=1 WHERE substr(id,1,12)='<ID>'"
 
-Use `state=2` to block one, and `DELETE FROM events WHERE substr(install,1,12)='<ID>'` to remove what it sent.
+Use `state=2` to block one, and `DELETE FROM events WHERE substr(install,1,12)='<ID>'` (likewise `maps`, `unrecognised`) to remove what it sent.
 Check the ID is 12 hex digits before putting it in a command. The same SQL works in the D1 console of the Cloudflare dashboard.

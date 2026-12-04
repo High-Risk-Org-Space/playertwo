@@ -17,6 +17,8 @@ public final class Telemetry {
     private Telemetry() {}
 
     public static final int BATCH = 50;
+    /** A failure's surroundings are a cube this many blocks on a side, the companion's feet in the middle. */
+    public static final int SIDE = 9, PALETTE = 64;
 
     private static final Pattern ITEM = Pattern.compile("[a-z0-9_.-]{1,32}:[a-z0-9_./-]{1,64}");
     private static final Pattern VERSION = Pattern.compile("[A-Za-z0-9.+_-]{1,32}");
@@ -48,11 +50,7 @@ public final class Telemetry {
     }
 
     public static String batch(String mod, String minecraft, String loader, int unrecognised, List<Event> events) {
-        JsonObject o = new JsonObject();
-        o.addProperty("v", 1);
-        o.addProperty("mod", version(mod));
-        o.addProperty("mc", version(minecraft));
-        o.addProperty("loader", Set.of("fabric", "forge", "neoforge").contains(loader) ? loader : "other");
+        JsonObject o = header(mod, minecraft, loader);
         o.addProperty("unrecognised", clamp(unrecognised, 10_000));
         JsonArray list = new JsonArray();
         for (Event e : events.subList(0, Math.min(events.size(), BATCH))) {
@@ -68,6 +66,41 @@ public final class Telemetry {
         }
         o.add("events", list);
         return o.toString();
+    }
+
+    /**
+     * The blocks around a failure, as block ids only: nothing of where in the world it was, and nothing written on or held in them.
+     * {@code blocks} runs bottom layer first, north to south within a layer, west to east within a row.
+     */
+    public static Optional<String> map(String mod, String minecraft, String loader, Event failure, List<String> blocks) {
+        if (blocks.size() != SIDE * SIDE * SIDE) return Optional.empty();
+        List<String> palette = new ArrayList<>();
+        JsonArray cells = new JsonArray();
+        for (String block : blocks) {
+            String id = ITEM.matcher(block).matches() ? block : "other:block";
+            if (!palette.contains(id) && palette.size() >= PALETTE - 1) id = "other:block";
+            if (!palette.contains(id)) palette.add(id);
+            cells.add(palette.indexOf(id));
+        }
+        JsonObject o = header(mod, minecraft, loader);
+        o.addProperty("task", failure.task());
+        o.addProperty("item", failure.item());
+        o.addProperty("reason", failure.reason());
+        o.addProperty("size", SIDE);
+        JsonArray names = new JsonArray();
+        palette.forEach(names::add);
+        o.add("palette", names);
+        o.add("cells", cells);
+        return Optional.of(o.toString());
+    }
+
+    private static JsonObject header(String mod, String minecraft, String loader) {
+        JsonObject o = new JsonObject();
+        o.addProperty("v", 1);
+        o.addProperty("mod", version(mod));
+        o.addProperty("mc", version(minecraft));
+        o.addProperty("loader", Set.of("fabric", "forge", "neoforge").contains(loader) ? loader : "other");
+        return o;
     }
 
     /** A random key for this installation. Nothing about the computer goes into it. */

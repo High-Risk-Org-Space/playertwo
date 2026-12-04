@@ -20,6 +20,20 @@ class TelemetryTest {
     }
 
     @Test
+    void surroundingsAreBlockIdsOnly() {
+        var e = Telemetry.event("obtain", "minecraft:iron_ore", "failed", "I can't get there", 1, 2, 3).orElseThrow();
+        var blocks = new java.util.ArrayList<>(java.util.Collections.nCopies(729, "minecraft:stone"));
+        blocks.set(0, "Steve's chest");
+        String sent = Telemetry.map("0.1+1", "1.21.1", "neoforge", e, blocks).orElseThrow();
+        assertFalse(sent.contains("Steve"));
+        assertTrue(sent.contains("\"palette\":[\"other:block\",\"minecraft:stone\"]"));
+        for (int i = 0; i < 100; i++) blocks.set(i, "mod:b" + i);
+        var palette = com.google.gson.JsonParser.parseString(Telemetry.map("1", "1", "forge", e, blocks).orElseThrow()).getAsJsonObject().getAsJsonArray("palette");
+        assertTrue(palette.size() <= Telemetry.PALETTE);
+        assertTrue(Telemetry.map("1", "1", "forge", e, List.of()).isEmpty());
+    }
+
+    @Test
     void keysAreRandomAndShownOnlyAsAHash() {
         String key = Telemetry.newKey();
         assertTrue(Telemetry.isKey(key));

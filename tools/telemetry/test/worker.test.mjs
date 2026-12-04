@@ -61,3 +61,17 @@ test("waiting installs and daily writes are capped", async () => {
   for (let i = 0; i < 41 && status === 204; i++) status = (await send(db, batch(Array(50).fill(event)), { Authorization: `Bearer ${"0".repeat(64)}` })).status;
   assert.equal(status, 429);
 });
+
+test("a failure's surroundings: exact shape only, approved installs only", async () => {
+  const db = d1();
+  const map = { v: 1, mod: "0.1+1", mc: "1.21.1", loader: "neoforge", task: "obtain", item: "minecraft:iron_ore", reason: "no_path", size: 9, palette: ["minecraft:air", "minecraft:stone"], cells: Array(729).fill(1) };
+  const post = (m) => send(db, JSON.stringify(m), undefined, "/v1/maps");
+  await post(map);
+  assert.equal(count(db, "maps"), 0);
+  db.sql.exec("UPDATE installs SET state = 1");
+  assert.equal((await post(map)).status, 204);
+  assert.equal(count(db, "maps"), 1);
+  for (const bad of [{ ...map, note: "hi" }, { ...map, palette: ["say hello"] }, { ...map, cells: Array(729).fill(2) }, { ...map, cells: [1] }, { ...map, size: 99 }])
+    assert.equal((await post(bad)).status, 400);
+  assert.equal(count(db, "maps"), 1);
+});
