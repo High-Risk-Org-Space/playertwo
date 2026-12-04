@@ -6,7 +6,9 @@ MOD=$1; MIN=${2:-12}; shift 2 2>/dev/null; FLAGS="$*"
 OUT=$PWD/ci-out; mkdir -p "$OUT"
 RUN=$PWD/$MOD/run; mkdir -p "$RUN"; rm -rf "$RUN/world" "$RUN/config/playertwo" # the scenarios may have run here first
 echo "eula=true" > "$RUN/eula.txt"
-printf 'level-seed=777\nlevel-type=minecraft\\:normal\nonline-mode=false\nspawn-protection=0\ndifficulty=normal\nserver-port=%s\n' "${MC_PORT:-25565}" > "$RUN/server.properties"
+WORLD=777; [ "${SEED:-1}" -gt 4 ] && WORLD=$((1000 + SEED))
+echo "world seed $WORLD"
+printf "level-seed=$WORLD\nlevel-type=minecraft\\:normal\nonline-mode=false\nspawn-protection=0\ndifficulty=normal\nserver-port=%s\n" "${MC_PORT:-25565}" > "$RUN/server.properties"
 LOG=$OUT/server-$MOD.log; FIFO=$(mktemp -u); mkfifo "$FIFO"
 (
   until grep -q 'Done (' "$LOG" 2>/dev/null; do sleep 2; done
@@ -31,6 +33,9 @@ grep -E "Player Two @" "$LOG" | tail -1 | tee "$OUT/final-status-$MOD.txt"
 cp "$RUN/logs/playertwo-debug.log" "$OUT/debug-$MOD.log" 2>/dev/null || true
 # The run only passes if the companion got somewhere and didn't spin on a failing step.
 FAILS=$(grep -c 'step FAILED' "$LOG")
+echo "came up for air: $(grep -c 'instinct SURFACE' "$LOG"), seconds recorded in danger: $(grep -c 'diag air=' "$LOG"), deaths: $(grep -c "CompanionEntity.*died:" "$LOG")"
+grep "CompanionEntity.*died:" "$LOG" | sed 's/.*died: //'
+grep -q "CompanionEntity.*died:.*drowned" "$LOG" && { echo "it drowned"; exit 1; }
 echo "failed steps: $FAILS"
 grep -q 'step SUCCESS: Craft\[recipe=Recipe\[id=minecraft:stone_pickaxe' "$LOG" || { echo "never made a stone pickaxe"; exit 1; } # by the end it may have worn out
 [ "$FAILS" -le 30 ] || { echo "too many failed steps"; exit 1; }

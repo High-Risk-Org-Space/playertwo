@@ -67,7 +67,7 @@ jobs:
           done
           exit $failed
       - name: Publish pre-release and prune old ones
-        if: "!cancelled() && matrix.shard == 1"
+        if: "!cancelled() && matrix.shard == 1 && !startsWith(github.ref_name, 'ci/')"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
