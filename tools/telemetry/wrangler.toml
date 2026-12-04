@@ -1,4 +1,5 @@
-name = "playertwo-telemetry"
+name = "xkbgbgqdth" # random on purpose: the address is in the jar
+workers_dev = true
 main = "src/index.js"
 compatibility_date = "2026-06-01"
 preview_urls = false
