@@ -68,4 +68,11 @@ public final class Compat {
     public static int useDuration(ItemStack s, net.minecraft.world.entity.LivingEntity user) { return s.getUseDuration(user); }
 
     public static ItemStack copyWithCount(ItemStack s, int n) { return s.copyWithCount(n); }
+
+    /** One spark of the signature colour, shown to this player only. */
+    static void spark(net.minecraft.server.level.ServerPlayer to, double x, double y, double z) {
+        var level = to.serverLevel();
+        var dust = new net.minecraft.core.particles.DustParticleOptions(new org.joml.Vector3f(0x99 / 255f, 0xae / 255f, 0xbb / 255f), 1f);
+        level.sendParticles(to, dust, true, x, y, z, 1, 0, 0, 0, 0);
+    }
 }

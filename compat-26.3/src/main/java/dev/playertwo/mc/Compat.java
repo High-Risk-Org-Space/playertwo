@@ -53,4 +53,11 @@ public final class Compat {
     public static ItemStack modelData(ItemStack s, int n) { return s; }
     public static boolean sameItem(ItemStack a, ItemStack b) { return ItemStack.isSameItemSameComponents(a, b); }
     public static ItemStack copyWithCount(ItemStack s, int n) { return s.copyWithCount(n); }
+
+    /** One spark of the signature colour, shown to this player only. */
+    static void spark(net.minecraft.server.level.ServerPlayer to, double x, double y, double z) {
+        var level = to.level();
+        var dust = new net.minecraft.core.particles.DustParticleOptions(0x99aebb, 1f);
+        level.sendParticles(to, dust, true, true, x, y, z, 1, 0, 0, 0, 0);
+    }
 }

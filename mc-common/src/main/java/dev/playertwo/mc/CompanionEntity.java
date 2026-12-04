@@ -208,7 +208,33 @@ public class CompanionEntity extends CompanionBase {
         if (tickCount % 100 == 1) RosterStore.track(this);
         if (tickCount % 20 == 2) slowTick();
         pollQuickAction();
+        if (tickCount < pointUntil && tickCount % 4 == 0) drawPointer();
         brain.tick();
+    }
+
+    private java.util.UUID pointFor;
+    private int pointUntil;
+
+    /** "Where are you?": for a few seconds, an outline that shows through walls and a line of sparks leading here from the one asking. */
+    void pointOut(ServerPlayer asker) {
+        pointFor = asker.getUUID();
+        pointUntil = tickCount + 120;
+        addEffect(new net.minecraft.world.effect.MobEffectInstance(net.minecraft.world.effect.MobEffects.GLOWING, 120, 0, false, false));
+        drawPointer();
+    }
+
+    private void drawPointer() {
+        var server = level().getServer();
+        ServerPlayer asker = server == null || pointFor == null ? null : server.getPlayerList().getPlayer(pointFor);
+        if (asker == null || asker.level() != level()) return;
+        var from = asker.position().add(0, asker.getBbHeight() / 2, 0);
+        var line = position().add(0, getBbHeight() / 2, 0).subtract(from);
+        double length = line.length();
+        // beyond what is rendered there is nothing to see; the start is left clear of the asker's eyes
+        for (double at = 1.0; at < Math.min(length, 64); at += 0.5) {
+            var p = from.add(line.scale(at / length));
+            Compat.spark(asker, p.x, p.y, p.z);
+        }
     }
 
     /**

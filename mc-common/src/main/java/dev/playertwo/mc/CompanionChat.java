@@ -70,6 +70,7 @@ public final class CompanionChat {
         for (Roster.Entry e : meant) {
             CompanionEntity c = RosterStore.loaded(server, e);
             String name = CompanionEntity.nameFor(e.number());
+            if (a.asksWhere() && c != null && sender != null) c.pointOut(sender);
             if (a.asksWhere() || c == null) {
                 var p = c == null ? new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()) : c.blockPosition();
                 String dim = c == null ? e.dimension() : c.level().dimension().location().toString();
