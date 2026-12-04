@@ -342,20 +342,20 @@ def smeltery(ox, fuelled=True):
             f"setblock {x} -60 {z+2} tconstruct:seared_basin", f"setblock {x} -59 {z+2} tconstruct:seared_faucet[facing=south]",
             f"setblock {x} -59 {z-1} tconstruct:smeltery_controller[facing=north]"]
 
-def filled(x, z, fluids):
+def tank_filled(x, z, fluids):
     listed = ",".join(f'{{FluidName:"{f}",Amount:{n}}}' for f, n in fluids)
     return f"data merge block {x} -59 {z-1} {{tank:{{fluids:[{listed}],capacity:12000}}}}"
 
 def emptying(ox):
     (x, z), cmds = smeltery(ox)
-    cmds.append(filled(x, z, [("tconstruct:molten_iron", 900)]))
+    cmds.append(tank_filled(x, z, [("tconstruct:molten_iron", 900)]))
     return cmds, (x + 3, -60, z + 3), ["companion give tconstruct:ingot_cast 1"], "empty the smeltery", \
         lambda y, inv, log: inv.get("minecraft:iron_block", 0) >= 1 and inv.get("minecraft:iron_ingot", 0) >= 1
 
 def smeltery_report(ox):
     (x, z), cmds = smeltery(ox)
-    cmds.append(filled(x, z, [("tconstruct:molten_gold", 270)]))
-    return cmds, (x + 3, -60, z + 3), [], "check the smeltery", lambda y, inv, log: "The smeltery holds 270 mB molten gold" in log
+    cmds.append(tank_filled(x, z, [("tconstruct:molten_gold", 270)]))
+    return cmds, (x + 3, -60, z + 3), [], "check the smeltery", lambda y, inv, log: "The smeltery holds 270 mB molten gold. Fuel burns at 1000 degrees." in log
 
 def alloying(ox):
     (x, z), cmds = smeltery(ox)

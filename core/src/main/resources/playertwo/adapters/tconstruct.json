@@ -5,8 +5,8 @@
     "controllers": ["tconstruct:smeltery_controller", "tconstruct:foundry_controller"],
     "drains": ["tconstruct:seared_drain", "tconstruct:scorched_drain"],
     "fuel_tanks": ["tconstruct:seared_fuel_tank", "tconstruct:scorched_fuel_tank", "tconstruct:seared_fuel_gauge", "tconstruct:scorched_fuel_gauge"],
-    "alloys": ["tconstruct:alloy"],
-    "fuels": ["tconstruct:melting_fuel"]
+    "alloys": ["tconstruct:alloying"],
+    "fuels": ["tconstruct:fuel"]
   },
   "recipe_types": {
     "tconstruct:casting_table": {
