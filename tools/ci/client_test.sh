@@ -6,6 +6,8 @@ OUT=$PWD/ci-out; mkdir -p "$OUT"
 RUN=$PWD/forge-1.20.1/run; rm -rf "$RUN/saves" "$RUN/screenshots" "$RUN/config/playertwo"; mkdir -p "$RUN"
 command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri >/dev/null; }
 printf 'onboardAccessibility:false\npauseOnLostFocus:false\ntutorialStep:none\nguiScale:2\nrenderDistance:4\nsimulationDistance:5\nmaxFps:30\nsoundCategory_master:0.0\nnarrator:0\nskipMultiplayerWarning:true\n' > "$RUN/options.txt"
+# Forge's early loading window can't be created on a software-rendered virtual display; the game's own window can.
+mkdir -p "$RUN/config"; echo 'earlyWindowControl = false' > "$RUN/config/fml.toml"
 LOG=$OUT/client.log
 timeout 1200 xvfb-run -a -s '-screen 0 1280x720x24' sh ./gradlew --no-daemon --console=plain -PwithForge -PclientTest :forge-1.20.1:runClient > "$LOG" 2>&1 || true
 cp -r "$RUN/screenshots" "$OUT/screenshots" 2>/dev/null
