@@ -494,20 +494,25 @@ def explaining(ox):
 
 SCENARIOS.append(("explain itself when asked why", 30, explaining))
 
-def branched_tree(axe):
-    """A grown tree with a tall trunk and branches off to the sides: every log comes down, with no pillar and no leaf cut."""
+def branched_tree(axe, instant):
+    """A grown tree with a tall trunk and branches off to the sides: asked for one log, every one comes down. Felled at once
+    there is no pillar and no leaf to cut."""
     def build(ox):
         logs = [(5, y, 5) for y in range(-60, -50)] + [(6, -55, 6), (7, -54, 7), (8, -54, 8), (4, -53, 4), (3, -52, 3), (2, -52, 3), (6, -51, 4)]
         cmds = [f"fill {ox+1} -53 1 {ox+9} -50 9 minecraft:oak_leaves[distance=1]"]
         cmds += [f"setblock {ox+x} {y} {z} minecraft:oak_log" for x, y, z in logs]
         down = probe("execute " + " ".join(f"unless block {ox+x} {y} {z} minecraft:oak_log" for x, y, z in logs), f"FELLED {ox}")
-        gear = ["companion give minecraft:iron_axe 1"] if axe else []
-        return cmds, (ox + 2, -60, 5), gear, "get 1 oak log", lambda y, inv, log: down(y, inv, log) and "oak_leaves in front" not in log and inv.get("minecraft:oak_log", 0) >= len(logs) - 1
+        cmds.append("companion felling " + ("instant" if instant else "logs"))
+        gear = ["companion give minecraft:dirt 24"] + (["companion give minecraft:iron_axe 1"] if axe else [])
+        return cmds, (ox + 2, -60, 5), gear, "get 1 oak log", lambda y, inv, log: down(y, inv, log) and not (instant and "oak_leaves in front" in log) and inv.get("minecraft:oak_log", 0) >= len(logs) - 1
     return build
 
-TREES = [("fell a whole branched tree with an axe", 90, branched_tree(True)), ("fell a whole branched tree by hand", 150, branched_tree(False))]
-SCENARIOS += TREES
-MOD_SCENARIOS["trees"] = TREES
+SCENARIOS += [("cut a whole branched tree log by log", 150, branched_tree(True, False)),
+              ("fell a whole branched tree at once", 150, branched_tree(False, True)),
+              ("cut a whole branched tree by hand", 240, branched_tree(False, False))]  # last: leaves instant felling off
+# with a tree mod installed it does the felling, whatever the setting says
+MOD_SCENARIOS["trees"] = [("a tree mod brings the tree down for it", 90, branched_tree(True, False)),
+                          ("and it still finishes one without the mod's axe", 240, branched_tree(False, False))]
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]

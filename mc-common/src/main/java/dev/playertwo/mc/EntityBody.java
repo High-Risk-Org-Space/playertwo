@@ -542,11 +542,13 @@ final class EntityBody implements Body {
         if (detour != null && state.getDestroySpeed(level(), work) < 0) { giveUp(); return Status.RUNNING; }
         // Without the right tool a block that needs one yields nothing; fail fast so the planner re-plans with a tool.
         if (detour == null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) { endJob(); fail("I don't have the right tool for " + src.id()); return Status.FAILED; }
-        boolean felling = detour == null && tree.contains(work);
-        boolean byMod = felling && treeModActs(tool);
+        // The whole tree is known either way; it only comes down at once through a tree mod or when that's switched on.
+        boolean inTree = detour == null && tree.contains(work);
+        boolean byMod = inTree && treeModActs(tool);
+        boolean felling = byMod || inTree && SettingsStore.SETTINGS.instantFelling;
         // Tree Harvester only fells for someone crouching.
         fake.setShiftKeyDown(byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree"));
-        // Felling without a tree mod costs what cutting the logs one by one would have. A tree mod sets its own price.
+        // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
         mining += state.getDestroyProgress(fake, level(), work) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), work, Math.min(9, (int) (mining * 10)));
