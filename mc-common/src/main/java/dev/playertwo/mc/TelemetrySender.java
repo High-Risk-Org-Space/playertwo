@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 final class TelemetrySender {
     private TelemetrySender() {}
 
-    private static final String ENDPOINT = ""; // set once the receiver is deployed; until then nothing is sent
+    private static final String ENDPOINT = "https://xkbgbgqdth.bmqhjhsnrh.workers.dev/v1/events"; // write-only, see tools/telemetry
     private static final List<Telemetry.Event> QUEUE = new ArrayList<>();
     private static Properties config;
     private static int unrecognised;
@@ -88,7 +88,7 @@ final class TelemetrySender {
         String body = Telemetry.batch(versions.getOrDefault(PlayerTwoCommon.ID, ""), versions.getOrDefault("minecraft", ""), loader, unrecognised, QUEUE);
         QUEUE.clear();
         unrecognised = 0;
-        if (ENDPOINT.isEmpty() || !enabled()) return;
+        if (!enabled()) return;
         try {
             var request = HttpRequest.newBuilder(URI.create(ENDPOINT)).timeout(Duration.ofSeconds(10))
                     .header("Content-Type", "application/json").header("Authorization", "Bearer " + config().getProperty("key"))

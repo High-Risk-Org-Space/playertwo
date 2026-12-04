@@ -1,5 +1,6 @@
 name: build
-# Public repo, standard runners. No push touches a secret: only the hand-started Modrinth job below does. A push builds every loader, publishes the jars as the pre-release 0.1+<run>,
+# Public repo, standard runners. The build job sees no secret. A push builds every loader, publishes the jars as the pre-release 0.1+<run>,
+# starts a separate run that uploads them to the private Modrinth project (the owner asked for this on 2026-12-04),
 # and only then, if flagged, tests. Flags in the head commit's message: "[test]" tests on that same VM; "[test-parallel]"
 # spreads the checks over four VMs to finish sooner; "[only:<regex>]"
 # narrows them to the checks whose names match. Tests are diagnostics: the jars are already out when they start.
@@ -23,7 +24,7 @@ on:
         description: "Minutes the companion works on its own in each play-through"
         default: "15"
       publish:
-        description: "Release tag to upload to the private Modrinth project (nothing is built)"
+        description: "Release tag to upload to the private Modrinth project (nothing is built; builds do this themselves)"
         default: ""
 permissions:
   contents: read
@@ -31,8 +32,8 @@ env:
   VERSION: 0.1+${{ github.run_number }}
   TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || github.event_name == 'push' && (contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[test-parallel]')) }}
 concurrency:
-  # dev and main keep every run; elsewhere only the latest matters
-  group: build-${{ github.ref }}-${{ (github.ref_name == 'dev' || github.ref_name == 'main') && github.run_id || github.event_name }}
+  # dev, main and uploads keep every run; elsewhere only the latest matters
+  group: build-${{ github.ref }}-${{ (github.ref_name == 'dev' || github.ref_name == 'main' || inputs.publish) && github.run_id || github.event_name }}
   cancel-in-progress: true
 jobs:
   build:
@@ -45,7 +46,7 @@ jobs:
         shard: ${{ fromJSON((contains(github.event.head_commit.message, '[test-parallel]') || inputs.shards == '4') && '[1,2,3,4]' || '[1]') }}
     permissions:
       contents: write # only handed to the publish step
-      actions: read # to find the pass markers of earlier runs
+      actions: write # to find the pass markers of earlier runs and to start the upload
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -70,7 +71,8 @@ jobs:
             echo "::endgroup::"
           done
           exit $failed
-      - name: Publish pre-release and prune old ones
+      - id: release
+        name: Publish pre-release and prune old ones
         if: "!cancelled() && matrix.shard == 1 && !startsWith(github.ref_name, 'ci/')"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,6 +94,13 @@ jobs:
             | sort_by(.n) | reverse | .[$keep:] | .[].tag' \
             | while read -r old; do gh release delete "$old" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true; done
 
+      # The upload runs on its own so that the token never shares a machine with the build, and doesn't wait for tests.
+      - name: Start the Modrinth upload
+        if: "!cancelled() && steps.build.outcome == 'success' && steps.release.outcome == 'success' && matrix.shard == 1 && !startsWith(github.ref_name, 'ci/')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f publish="$VERSION"
+
       # ---- tests, only when flagged ----
       - id: tests
         if: "!cancelled() && env.TESTS == 'true' && steps.build.outcome == 'success'"
@@ -108,7 +117,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with: { name: "passed-${{ matrix.shard }}", retention-days: 30, path: ci-out/passed.txt }
 
-  # Started by hand only. Uploads the jars of an existing release; checks out and runs none of the repository's code.
+  # Started by a build, or by hand. Uploads the jars of an existing release; checks out and runs none of the repository's code.
   modrinth:
     if: github.event_name == 'workflow_dispatch' && inputs.publish != ''
     runs-on: ubuntu-latest
@@ -129,11 +138,12 @@ jobs:
           [ "$seen" = 404 ] || { echo "::error::the project answers $seen without a token, so it is not private"; exit 1; }
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D jars
           (cd jars && sha256sum -c SHA256SUMS)
+          title=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json name -q .name) # "<version> <branch> <sha>"
           for jar in jars/*.jar; do
             name=$(basename "$jar" .jar)
             IFS=- read -r _ loader mc version <<< "$name"
             deps='[]'; [ "$loader" = fabric ] && deps='[{"project_id":"P7dR8mSH","dependency_type":"required"}]'
-            data=$(jq -nc --arg p "$PROJECT" --arg l "$loader" --arg m "$mc" --arg v "$version" --arg t "$TAG" --argjson d "$deps" \
+            data=$(jq -nc --arg p "$PROJECT" --arg l "$loader" --arg m "$mc" --arg v "$version" --arg t "$title" --argjson d "$deps" \
               '{project_id: $p, name: "\($v) \($l) \($m)", version_number: "\($v)-\($l)-\($m)", changelog: "Development build \($t).",
                 version_type: "alpha", loaders: [$l], game_versions: [$m], dependencies: $d, featured: false, file_parts: ["file"], primary_file: "file"}')
             code=$(curl -sS -o reply.json -w '%{http_code}' -H "$agent" -H "Authorization: $MODRINTH_TOKEN" \
