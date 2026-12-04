@@ -26,8 +26,10 @@ ds = load_dataset("json", data_files=a.data, split="train")
 # Prompt/completion form: loss is computed on the JSON answer only.
 ds = ds.map(lambda e: {"prompt": e["messages"][:2], "completion": e["messages"][2:]}, remove_columns=["messages"])
 bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+# a step count: newer transformers dropped warmup_ratio
+warmup = int(0.03 * a.epochs * len(ds) / a.bs)
 cfg = SFTConfig(output_dir=a.out + "-ckpt", num_train_epochs=a.epochs, per_device_train_batch_size=a.bs, learning_rate=a.lr, lr_scheduler_type="cosine",
-                warmup_ratio=0.03, logging_steps=25, save_strategy="no", max_length=512, bf16=bf16, fp16=torch.cuda.is_available() and not bf16, report_to=[])
+                warmup_steps=warmup, logging_steps=25, save_strategy="no", max_length=512, bf16=bf16, fp16=torch.cuda.is_available() and not bf16, report_to=[])
 SFTTrainer(model=model, args=cfg, train_dataset=ds, processing_class=tok,
            peft_config=LoraConfig(r=a.rank, lora_alpha=2 * a.rank, lora_dropout=0.05, target_modules="all-linear", task_type="CAUSAL_LM")).train()
 merged = model.merge_and_unload() if hasattr(model, "merge_and_unload") else model

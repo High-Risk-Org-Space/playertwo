@@ -359,8 +359,9 @@ def smeltery_report(ox):
 
 def alloying(ox):
     (x, z), cmds = smeltery(ox)
-    return cmds, (x + 3, -60, z + 3), ["companion give tconstruct:ingot_cast 1", "companion give minecraft:raw_copper 1",
-            "companion give minecraft:raw_gold 1"], "get 1 tconstruct:rose_gold_ingot", lambda y, inv, log: inv.get("tconstruct:rose_gold_ingot", 0) >= 1
+    # (otherwise the planner counts on growing rose gold essence, which the flat world can't)
+    return cmds, (x + 3, -60, z + 3), ["companion pref blacklist add mysticalagriculture:rose_gold_essence", "companion give tconstruct:ingot_cast 1",
+            "companion give minecraft:raw_copper 1", "companion give minecraft:raw_gold 1"], "get 1 tconstruct:rose_gold_ingot", lambda y, inv, log: inv.get("tconstruct:rose_gold_ingot", 0) >= 1
 
 def smeltery_fuel(ox):
     """An empty fuel tank, lava standing in another tank, and one bucket."""

@@ -99,6 +99,8 @@ final class Survivor {
         if (!me.isUnderWater()) { me.getNavigation().stop(); return Status.RUNNING; } // breathing: stay put a moment
         List<BlockPos> way = wayToAir(head);
         me.getNavigation().stop();
+        if (me.tickCount % 20 == 0) body.dbg("diag way to air: " + (way == null ? "none" : way.size() + " cells, next " + (way.isEmpty() ? "-" : way.get(0).toShortString())
+                + ", air at " + (way.isEmpty() ? "-" : way.get(way.size() - 1).toShortString())) + " from " + head.toShortString() + " yaw " + (int) me.getYRot());
         if (way != null && !way.isEmpty()) {
             // Aim one cell ahead: cutting corners catches on the very ledge being swum around.
             BlockPos next = way.get(0);
