@@ -1,7 +1,8 @@
 name: build
 # Public repo, standard runners, no secrets. A push builds every loader, publishes the jars as the pre-release 0.1+<run>,
 # and only then, if flagged, tests. Flags in the head commit's message: "[test]" tests on that same VM; "[test-parallel]"
-# spreads the checks over four VMs to finish sooner. Tests are diagnostics: the jars are already out when they start.
+# spreads the checks over four VMs to finish sooner; "[only:<regex>]"
+# narrows them to the checks whose names match. Tests are diagnostics: the jars are already out when they start.
 # A newer push to a working branch cancels the older run. Nothing is deployed anywhere.
 on:
   push:
@@ -94,6 +95,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: tools/ci/run_tests.sh ${{ inputs.parallel || '2' }} ${{ inputs.minutes || '15' }}
       - if: "!cancelled() && steps.tests.outcome != 'skipped'"
         uses: actions/upload-artifact@v4

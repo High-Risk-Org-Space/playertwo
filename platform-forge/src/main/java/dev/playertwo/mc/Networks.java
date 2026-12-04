@@ -95,12 +95,13 @@ final class Networks {
 
         static boolean craft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) {
             IGridNode n = node(level, pos);
-            if (n == null) return false;
+            if (n == null) return no("no active grid at " + pos.toShortString());
             var service = n.getGrid().getCraftingService();
             AEItemKey key = AEItemKey.of(item);
-            if (!service.isCraftable(key)) return false;
+            if (!service.isCraftable(key)) return no("no pattern for " + item);
             if (service.isRequesting(key)) return true;
-            IActionSource source = IActionSource.ofPlayer(as);
+            // The calculation finds the network's patterns through the machine named here; with a player alone it finds none.
+            IActionSource source = IActionSource.ofPlayer(as, () -> n);
             String id = level.dimension().location() + " " + pos.asLong() + " " + BuiltInRegistries.ITEM.getKey(item);
             Future<ICraftingPlan> plan = PENDING.get(id);
             if (plan == null) {
@@ -111,9 +112,20 @@ final class Networks {
             PENDING.remove(id);
             try {
                 ICraftingPlan ready = plan.get();
-                if (!ready.missingItems().isEmpty()) return false;
-                return service.submitJob(ready, null, null, false, source).successful();
-            } catch (Exception e) { return false; }
+                if (!ready.missingItems().isEmpty()) {
+                    StringBuilder lacking = new StringBuilder(), held = new StringBuilder();
+                    for (var e : ready.missingItems()) lacking.append(' ').append(e.getLongValue()).append('x').append(e.getKey().getId());
+                    for (var e : n.getGrid().getStorageService().getCachedInventory()) held.append(' ').append(e.getLongValue()).append('x').append(e.getKey().getId());
+                    return no("ingredients are missing for " + item + ": lacking" + lacking + "; the network holds" + held);
+                }
+                var submitted = service.submitJob(ready, null, null, false, source);
+                return submitted.successful() || no("the job was not accepted: " + submitted.errorCode());
+            } catch (Exception e) { return no(e.toString()); }
+        }
+
+        private static boolean no(String why) {
+            if (DebugLog.on()) KnowledgeLoader.LOG.info("AE2 autocraft: {}", why);
+            return false;
         }
     }
 

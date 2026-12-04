@@ -359,6 +359,32 @@ def refined_network(ox):
             f"companion tell order haul 1 at net{ox}", f"companion tell order link dst{ox}", "companion tell order only apple"]
     return cmds, (ox + 4, -60, 5), gear, None, probe(f"execute if data block {dst} Items[{{id:\"minecraft:apple\"}}]", f"REFINED {ox}")
 
+def keep_planks(ox, tag, cmds, made):
+    """A keep order on a network with no planks and none anywhere else: only its own autocrafting can supply them."""
+    gear = ["tp @e[type=playertwo:companion,distance=..24] " + f"{ox+5} -60 5",
+            "companion tell order keep 2", "companion tell order only oak planks", "companion tell order count 4", "companion tell order priority 10"]
+    return cmds, (ox + 5, -60, 5), gear, None, probe(made, f"{tag} {ox}")
+
+def ae2_autocraft(ox):
+    drive = f"{ox+7} -60 4"
+    cell = 'id:"ae2:item_storage_cell_1k",Count:1b,tag:{keys:[{"#c":"ae2:i",id:"minecraft:oak_log"}],amts:[L;4L],ic:4L}'
+    logs, planks = 'id:"minecraft:oak_log",Count:1b', 'id:"minecraft:oak_planks",Count:4b'  # plain item stacks, unlike a cell's keys
+    pattern = f'{{Slot:0,id:"ae2:crafting_pattern",Count:1b,tag:{{in:[{{{logs}}},{{}},{{}},{{}},{{}},{{}},{{}},{{}},{{}}],out:{{{planks}}},recipe:"minecraft:oak_planks",substitute:0b,substituteFluids:0b}}}}'
+    cmds = [f"setblock {ox+7} -60 6 ae2:creative_energy_cell", f"setblock {drive} ae2:drive{{inv:{{item0:{{{cell}}}}}}}",
+            f"setblock {ox+7} -60 5 ae2:interface", f"setblock {ox+7} -59 5 ae2:pattern_provider{{patterns:[{pattern}]}}",
+            f"setblock {ox+7} -58 5 ae2:molecular_assembler", f"setblock {ox+7} -59 6 ae2:1k_crafting_storage"]
+    cmds, pos, gear, order, passed = keep_planks(ox, "AE2CRAFT", cmds, f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:oak_planks"}}]')
+    return cmds, pos, gear, order, passed
+
+def refined_autocraft(ox):
+    chest = f"{ox+7} -60 12"
+    pattern = 'Slot:0b,id:"refinedstorage:pattern",Count:1b,tag:{Version:1,Processing:0b,Exact:1b,Input_0:{id:"minecraft:oak_log",Count:1b}}'
+    cmds = [f"setblock {ox+7} -60 5 refinedstorage:interface"] + [f"setblock {ox+7} -60 {z} refinedstorage:cable" for z in range(7, 11)]
+    cmds += [f"setblock {chest} minecraft:chest", f"setblock {ox+7} -60 11 refinedstorage:external_storage[direction=south]", filled(chest, "minecraft:oak_log 4"),
+             f"setblock {ox+8} -60 6 refinedstorage:crafter", f"setblock {ox+8} -59 6 minecraft:hopper[facing=down]{{Items:[{{{pattern}}}]}}",
+             f"setblock {ox+7} -60 6 refinedstorage:creative_controller"]
+    return keep_planks(ox, "RSCRAFT", cmds, f'execute if data block {chest} Items[{{id:"minecraft:oak_planks"}}]')
+
 MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a stirling dynamo", 90, refuels("thermal:dynamo_stirling")),
     ("refuel an Ender IO stirling generator", 90, refuels("enderio:stirling_generator")),
@@ -374,6 +400,8 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("infuse seeds on a pedestal altar", 180, seed_infusing),
     ("put into and take out of an AE2 network", 180, network),
     ("put into and take out of a Refined Storage network", 180, refined_network),
+    ("have AE2 autocraft what a network is short of", 180, ae2_autocraft),
+    ("have Refined Storage autocraft what a network is short of", 180, refined_autocraft),
     ("imbue a source gem", 240, make([(-60, "ars_nouveau:imbuement_chamber")], ["minecraft:amethyst_shard 1"], "ars_nouveau:source_gem")),
     ("reprocess seeds", 120, make([(-60, "mysticalagriculture:seed_reprocessor")], ["mysticalagriculture:inferium_seeds 1", "minecraft:coal 4"], "mysticalagriculture:inferium_essence")),
 ]
@@ -407,8 +435,47 @@ def crowd(n):
 
 MOD_SCENARIOS["perf"] = [(f"{n} working companions keep the tick rate", 150, crowd(n)) for n in (1, 5, 20)]
 
+def backpack(item):
+    """With every slot of its own taken, what it picks up goes into the backpack it carries, still counts as carried,
+    and comes out again when asked for."""
+    def build(ox):
+        at, box = f"{ox+8} -60 5", f"{ox+1} -60 5"
+        stack = 'Item:{id:"minecraft:apple",count:3}' if "1.21" in MOD else 'Item:{id:"minecraft:apple",Count:3b}'
+        gear = [f"companion give {item} 1", "companion give minecraft:cobblestone 2304", "companion tell mark depot",
+                f"summon minecraft:item {at} {{{stack},PickupDelay:0}}", f"tp @e[type=playertwo:companion,distance=..24] {at}"]
+        stored = probe(f'execute if data block {box} Items[{{id:"minecraft:apple"}}]', f"UNPACKED {ox}")
+        asked = []
+        def passed(y, inv, log):
+            if not asked:
+                # Its slots are full of cobblestone, so apples it knows it has can only be in the backpack.
+                if inv.get("minecraft:apple", 0) >= 3: send(f"execute positioned {ox+3} -60 5 run companion tell bring 3 apple to depot"); asked.append(True)
+                return False
+            return stored(y, inv, log) and not inv.get("minecraft:apple")
+        return [f"setblock {box} minecraft:chest"], (ox + 3, -60, 5), gear, None, passed
+    return build
+
+BAGS = [("a Traveler's Backpack", "travelersbackpack:standard"), ("a Sophisticated backpack", "sophisticatedbackpacks:backpack")]
+if "fabric" in MOD: BAGS.append(("an Inmis backpack", "inmis:frayed_backpack"))
+MOD_SCENARIOS["backpacks"] = [(f"stow into and take back out of {name}", 90, backpack(item)) for name, item in BAGS]
+
+def current(ox):
+    """Up a walled stream to the chest at its head, from the far end: only a swimmer as strong as a player gets there."""
+    box = f"{ox} -60 5"
+    cmds = [f"fill {ox} -60 4 {ox+9} -58 6 minecraft:glass", f"fill {ox+1} -60 5 {ox+8} -58 5 minecraft:air",
+            f"setblock {box} minecraft:chest", f"setblock {ox+1} -60 5 minecraft:water"]
+    here = "@e[type=playertwo:companion,distance=..24]"
+    gear = ["companion give minecraft:cobblestone 1", f"tp {here} {ox+2} -60 5", "companion tell mark depot",
+            "companion status", "companion status", f"tp {here} {ox+8} -60 5"]
+    stored = probe(f'execute if data block {box} Items[{{id:"minecraft:cobblestone"}}]', f"UPSTREAM {ox}")
+    return cmds, (ox + 8, -60, 5), gear, "bring 1 cobblestone to depot", lambda y, inv, log: stored(y, inv, log) and "stuck in water" not in log
+
+SCENARIOS.append(("swim upstream against a current", 45, current))
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
+# "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
+picked = re.search(r"\[scenario:([^\]]*)\]", os.environ.get("HEAD_MESSAGE", ""))
+if picked: SCENARIOS = [s for s in SCENARIOS if re.search(picked[1], s[0])]
 
 def wait_generated(xs, zs):
     """Block until the forceloaded chunks exist, so world generation never counts against a time limit."""

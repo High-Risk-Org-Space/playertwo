@@ -56,5 +56,11 @@ processResources {
     from('../core/src/main/resources/playertwo/adapters') { into 'data/playertwo/playertwo_adapters' }
 }
 
+// Dev servers can load third-party mods for tests (never shipped): -PtestMods-neoforge=slug:versionId,...
+if (!lowMem && project.hasProperty('testMods-neoforge')) {
+    repositories { exclusiveContent { forRepository { maven { url = 'https://api.modrinth.com/maven' } } filter { includeGroup 'maven.modrinth' } } }
+    dependencies { project.property('testMods-neoforge').split(',').each { runtimeOnly "maven.modrinth:$it" } }
+}
+
 // Headless test runs feed console commands through stdin (dev only).
 tasks.matching { it.name == "runServer" }.configureEach { standardInput = System.in }

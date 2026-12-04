@@ -92,17 +92,12 @@ final class EntityBody implements Body {
     /** May the companion put down or remove a block here without going through an ordinary break? */
     boolean mayChange(BlockPos p) { return Platform.mayChange(level(), p, fakePlayer()); }
 
-    /** Into the backpack, into any carried bag that holds items, else on the ground. */
+    /** Into the inventory, into any carried backpack, else on the ground. */
     void keepOrDrop(ItemStack stack) {
-        ItemStack rest = me.inventory.addItem(stack);
-        for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
-            ItemStack bag = me.inventory.getItem(i);
-            if (!bag.isEmpty() && isBag(bag)) rest = Platform.stow(bag, rest);
-        }
+        ItemStack rest = me.inventory.stow(stack);
         if (!rest.isEmpty()) me.spawnAtLocation(rest);
     }
 
-    private static boolean isBag(ItemStack s) { return idOf(s).matches("[^:]+:.*(backpack|satchel|knapsack|pouch)"); }
 
     int freeSlots() {
         int free = 0;
@@ -295,7 +290,7 @@ final class EntityBody implements Body {
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive() && e.tickCount <= 2)) {
             ItemStack stack = ie.getItem();
             if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
-            ItemStack rest = me.inventory.addItem(stack.copy());
+            ItemStack rest = me.inventory.stow(stack.copy());
             absorbed += stack.getCount() - rest.getCount();
             if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
         }
@@ -307,8 +302,8 @@ final class EntityBody implements Body {
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(2.0, 1.0, 2.0), e -> !e.hasPickUpDelay() && e.isAlive())) {
             ItemStack stack = ie.getItem();
             if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
-            ItemStack rest = me.inventory.addItem(stack.copy());
-            if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
+            ItemStack rest = me.inventory.stow(stack.copy());
+            if (rest.isEmpty()) ie.discard(); else if (rest.getCount() != stack.getCount()) ie.setItem(rest);
         }
     }
 
@@ -337,14 +332,16 @@ final class EntityBody implements Body {
             ItemStack s = me.inventory.getItem(i);
             if (!s.isEmpty()) inv.merge(idOf(s), s.getCount(), Integer::sum);
         }
+        for (ItemStack s : me.inventory.packed()) inv.merge(idOf(s), s.getCount(), Integer::sum);
         return inv;
     }
 
     @Override
     public Set<String> wornOut() {
         Set<String> worn = new HashSet<>(), good = new HashSet<>();
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
+        List<ItemStack> all = me.inventory.packed();
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) all.add(me.inventory.getItem(i));
+        for (ItemStack s : all) {
             if (!s.isEmpty() && s.isDamageableItem()) (s.getDamageValue() >= s.getMaxDamage() * 0.9 ? worn : good).add(idOf(s));
         }
         worn.removeAll(good);
@@ -399,21 +396,21 @@ final class EntityBody implements Body {
 
     // ---- water ------------------------------------------------------------------------
 
-    private int waterTicks;
+    private BlockPos waterFrom;
+    private int waterSince;
 
-    /** Push against currents toward where we're headed; if still in the water after 10 s, get out (when teleporting is allowed). */
+    /** Not getting anywhere in water for 10 s: swim for dry ground; after 30 s, teleport there (when that is allowed). */
     private void swim() {
-        if (!me.isInWater()) { waterTicks = 0; return; }
-        BlockPos to = me.getNavigation().getTargetPos();
-        if (to != null && !me.getNavigation().isDone()) {
-            Vec3 d = Vec3.atBottomCenterOf(to).subtract(me.position());
-            double flat = Math.hypot(d.x, d.z);
-            if (flat > 0.3) me.setDeltaMovement(me.getDeltaMovement().add(d.x / flat * 0.03, d.y > 0 ? 0.02 : 0, d.z / flat * 0.03));
-        }
-        if (++waterTicks < 200 || !SettingsStore.SETTINGS.teleport) return;
-        waterTicks = 0;
+        if (!me.isInWater()) { waterFrom = null; return; }
+        if (waterFrom == null || me.blockPosition().distSqr(waterFrom) > 9) { waterFrom = me.blockPosition(); waterSince = me.tickCount; return; }
+        int held = me.tickCount - waterSince;
+        if (held < 200) return;
+        boolean giveUp = held >= 600 && SettingsStore.SETTINGS.teleport;
+        if (!giveUp && !me.getNavigation().isDone()) return; // already headed somewhere
         BlockPos dry = nearestDrySpot();
         if (dry == null) return;
+        if (!giveUp) { me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0); return; }
+        waterFrom = null;
         dbg("stuck in water: teleporting to " + dry.toShortString());
         me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
         me.getNavigation().stop();
@@ -1131,8 +1128,7 @@ final class EntityBody implements Body {
     private Status interactStep(Source src, String item) {
         var rl = Compat.id(src.id());
         var toolItem = BuiltInRegistries.ITEM.get(Compat.id(src.tool()));
-        int slot = -1;
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) if (me.inventory.getItem(i).is(toolItem)) { slot = i; break; }
+        int slot = me.inventory.find(s -> s.is(toolItem));
         if (slot < 0) { endJob(); fail("I need a " + src.tool()); return Status.FAILED; }
         if (BuiltInRegistries.ENTITY_TYPE.containsKey(rl) && !BuiltInRegistries.BLOCK.containsKey(rl)) {
             var type = BuiltInRegistries.ENTITY_TYPE.get(rl);
@@ -1151,7 +1147,7 @@ final class EntityBody implements Body {
             me.inventory.removeItem(slot, 1);
             ItemStack out = fake.getItemInHand(InteractionHand.MAIN_HAND);
             fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            me.inventory.addItem(out.isEmpty() ? new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(item))) : out);
+            keepOrDrop(out.isEmpty() ? new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(item))) : out);
             return Status.RUNNING;
         }
         // Fluid source block: the block disappears, the container fills.
@@ -1170,7 +1166,7 @@ final class EntityBody implements Body {
         me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
         level().setBlock(target, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
         me.inventory.removeItem(slot, 1);
-        me.inventory.addItem(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(item))));
+        keepOrDrop(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(item))));
         target = null;
         return Status.RUNNING;
     }
@@ -1262,6 +1258,11 @@ final class EntityBody implements Body {
             float sp = s.getDestroySpeed(state);
             if (sp > bestSpeed) { bestSpeed = sp; best = i; }
         }
+        // The one that's needed may be in a backpack.
+        if (state.requiresCorrectToolForDrops() && (best < 0 || !me.inventory.getItem(best).isCorrectToolForDrops(state))) {
+            int packed = me.inventory.find(s -> s.isCorrectToolForDrops(state));
+            if (packed >= 0) best = packed;
+        } else if (best < 0) best = me.inventory.find(s -> s.getDestroySpeed(state) > 1f);
         ItemStack tool = best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY;
         me.setItemSlot(EquipmentSlot.MAINHAND, tool);
         return tool;
@@ -1288,6 +1289,7 @@ final class EntityBody implements Body {
             double dmg = s.getItem() instanceof net.minecraft.world.item.SwordItem ? 8 : s.getItem() instanceof net.minecraft.world.item.AxeItem ? 6 : 0;
             if (dmg > bestDmg) { bestDmg = dmg; best = i; }
         }
+        if (best < 0) best = me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.SwordItem || s.getItem() instanceof net.minecraft.world.item.AxeItem);
         me.setItemSlot(EquipmentSlot.MAINHAND, best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY);
         me.getLookControl().setLookAt(enemy);
         lastFought = enemy;
@@ -1348,15 +1350,18 @@ final class EntityBody implements Body {
             int t = Math.min(n, s.getCount());
             ItemStack remainder = s.getItem().hasCraftingRemainingItem() ? new ItemStack(s.getItem().getCraftingRemainingItem(), t) : ItemStack.EMPTY;
             s.shrink(t); n -= t;
-            if (!remainder.isEmpty()) me.inventory.addItem(remainder);
+            if (!remainder.isEmpty()) me.inventory.stow(remainder);
         }
+        if (n <= 0) return;
+        Item item = BuiltInRegistries.ITEM.get(Compat.id(id));
+        int taken = me.inventory.removeItemType(item, n).getCount(); // the rest comes out of a backpack
+        if (taken > 0 && item.hasCraftingRemainingItem()) keepOrDrop(new ItemStack(item.getCraftingRemainingItem(), taken));
     }
 
     void giveItem(String id, int n) {
         Item item = BuiltInRegistries.ITEM.get(Compat.id(id));
         ItemStack stack = new ItemStack(item, n);
-        ItemStack rest = me.inventory.addItem(stack);
-        if (!rest.isEmpty()) me.spawnAtLocation(rest);
+        keepOrDrop(stack);
     }
 
     /** Furnace, blast furnace and smoker: find or place one, load input and fuel, wait, collect. */
@@ -1806,7 +1811,8 @@ final class EntityBody implements Body {
         if (stationWait++ > 40 + 40 * runs) { releaseStation(); return Status.FAILED; }
         ItemStack tool = ItemStack.EMPTY;
         for (String t : sup.requires()) {
-            for (int i = 0; i < me.inventory.getContainerSize() && tool.isEmpty(); i++) if (idOf(me.inventory.getItem(i)).equals(t)) tool = me.inventory.getItem(i);
+            int at = me.inventory.find(s -> idOf(s).equals(t));
+            if (at >= 0) tool = me.inventory.getItem(at);
             if (!tool.isEmpty()) break;
         }
         Map<String, Integer> use = chooseInputs(r, 1);
@@ -1839,7 +1845,11 @@ final class EntityBody implements Body {
             int t = AbstractFurnaceBlockEntity.getFuel().getOrDefault(s.getItem(), 0);
             if (t > bestTime) { bestTime = t; best = i; }
         }
-        if (best < 0) return false;
+        if (best < 0) {
+            best = me.inventory.find(s -> PrefsStore.PREFS.allowed(idOf(s)) && AbstractFurnaceBlockEntity.getFuel().containsKey(s.getItem()));
+            if (best < 0) return false;
+            bestTime = AbstractFurnaceBlockEntity.getFuel().get(me.inventory.getItem(best).getItem());
+        }
         ItemStack fuel = me.inventory.getItem(best);
         int n = Math.min(fuel.getCount(), Math.max(1, (int) Math.ceil(runs * 200.0 / bestTime)));
         furnace.setItem(1, Compat.copyWithCount(fuel, n));
@@ -1885,7 +1895,7 @@ final class EntityBody implements Body {
         Map<Integer, Integer> out = new LinkedHashMap<>();
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || s.isDamageableItem() || isBag(s)) continue;
+            if (s.isEmpty() || s.isDamageableItem() || Backpack.isBag(s)) continue;
             int n = s.getCount();
             String id = idOf(s);
             if (id.equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
@@ -1899,6 +1909,13 @@ final class EntityBody implements Body {
 
     @Override
     public Status unload() { markWork(); return logistics.unload(); }
+
+    /** Once the slots are cleared, bring out what the backpacks hold that should go to storage too. */
+    boolean unpackSurplus() {
+        String scaffold = scaffoldItem();
+        return me.inventory.unpack(s -> !s.isDamageableItem() && !Backpack.isBag(s) && Compat.nutrition(s) == 0
+                && !idOf(s).equals(scaffold) && !idOf(s).equals("minecraft:torch") && !idOf(s).equals("minecraft:arrow"));
+    }
 
     /** Unloading as part of another job. */
     Status unloadStep() { return logistics.unload(); }

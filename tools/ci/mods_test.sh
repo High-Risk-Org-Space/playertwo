@@ -38,5 +38,5 @@ grep -E 'Companion knowledge|No adapter for|Adapter station missing|unsupported 
 [ -s "$OUT/recipe-types-$MC.txt" ] || { tail -60 "$LOG"; exit 1; }
 
 # End-to-end: does the companion actually get the item out of the mod's station?
-case $1 in create-fabric) SET=create;; *) SET=$1;; esac
+case $1 in create-fabric) SET=create;; inmis) SET=backpacks;; *) SET=$1;; esac
 SCENARIO_SET=$SET python3 tools/ci/scenarios.py "$MOD" "-PtestMods-$MC=$IDS" "-PtestModJars-$MC=$JARS"

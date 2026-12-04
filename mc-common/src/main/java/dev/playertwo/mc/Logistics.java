@@ -82,7 +82,7 @@ final class Logistics {
             ItemStack out = Platform.extract(body.level(), at, item(id), Math.min(need, new ItemStack(item(id)).getMaxStackSize()));
             if (out.isEmpty()) break;
             need -= out.getCount();
-            ItemStack rest = me.inventory.addItem(out);
+            ItemStack rest = me.inventory.stow(out);
             if (!rest.isEmpty()) { me.spawnAtLocation(rest); body.fail("my backpack is full"); return Status.FAILED; }
         }
         Containers.observe(body.level(), at, me.ownerId());
@@ -95,7 +95,10 @@ final class Logistics {
     Status unload() {
         if (body.stuckAbort()) { body.fail("I can't get to the container"); return Status.FAILED; }
         Map<Integer, Integer> surplus = body.surplus();
-        if (surplus.isEmpty()) { chosen = null; full.clear(); return Status.SUCCESS; }
+        if (surplus.isEmpty()) {
+            if (body.unpackSurplus()) return Status.RUNNING;
+            chosen = null; full.clear(); return Status.SUCCESS;
+        }
         BlockPos at = chosen != null && Containers.isStorage(body.level(), chosen) ? chosen : null;
         if (at == null) {
             glance();

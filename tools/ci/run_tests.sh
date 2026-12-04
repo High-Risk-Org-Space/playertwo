@@ -29,15 +29,22 @@ MODULES="fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1"
         || echo "$m-live|$own tools/ci/live_test.sh|tools/ci/live_test.sh $m $MINUTES $flags"
     done
   done
-  for t in "1.20.1 create-fabric" "1.20.1 botania" "1.20.1 techreborn" "1.21.1 techreborn"; do
+  BAGS="travelersbackpack sophisticated-backpacks-unoffical-fabric-port"
+  for t in "1.20.1 create-fabric" "1.20.1 botania" "1.20.1 techreborn" "1.21.1 techreborn" "1.20.1 inmis $BAGS" "1.21.1 inmis $BAGS"; do
     set -- $t
-    echo "mods-$1-$2|$SHARED compat-$1 platform-fabric fabric-$1 tools/dev tools/ci/mods_test.sh tools/ci/scenarios.py|tools/ci/mods_test.sh $1 $2"
+    echo "mods-$1-$2|$SHARED compat-$1 platform-fabric fabric-$1 tools/dev tools/ci/mods_test.sh tools/ci/scenarios.py|tools/ci/mods_test.sh $t"
   done
+  echo "forge-bags|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/forge_pack.sh tools/ci/pack_mods.py tools/ci/scenarios.py|tools/ci/forge_pack.sh backpacks"
+  echo "neoforge-bags|$SHARED compat-1.21.1 platform-neoforge neoforge-1.21.1 tools/ci/scenarios.py tools/dev|tools/ci/neoforge_bags.sh"
   echo "forge-pack|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/forge_pack.sh tools/ci/pack_mods.py tools/ci/scenarios.py|tools/ci/forge_pack.sh"
   # Alone in meaning: the numbers are only comparable between runs with the same number of servers at once.
   echo "forge-perf|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/scenarios.py|env SCENARIO_SET=perf python3 tools/ci/scenarios.py forge-1.20.1 -PwithForge"
+  echo "forge-client|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/client_test.sh tools/ci/clienttest|tools/ci/client_test.sh"
   echo "unit|$SHARED|sh ./gradlew --no-daemon --console=plain :core:test"
-} | awk -v s="${SHARD:-1}" -v n="${SHARDS:-1}" '(NR - 1) % n == s - 1' > slots/tasks.txt
+} > slots/all.txt
+# "[only:<regex>]" in the commit message narrows the run to the checks whose names match
+only=$(printf '%s\n' "${HEAD_MESSAGE:-}" | sed -n 's/.*\[only:\([^]]*\)\].*/\1/p' | head -1)
+awk -F'|' -v only="${only:-.}" '$1 ~ only' slots/all.txt | awk -v s="${SHARD:-1}" -v n="${SHARDS:-1}" '(NR - 1) % n == s - 1' > slots/tasks.txt
 touch ci-out/summary.txt
 
 run_one() {
@@ -53,7 +60,7 @@ run_one() {
   mkdir -p "$ROOT/ci-out/$name"
   cp -r "$dir"/ci-out/. "$dir"/core/build/reports/tests "$ROOT/ci-out/$name/" 2>/dev/null
   tps=$(python3 -I "$ROOT/tools/ci/tps.py" $(find "$ROOT/ci-out/$name" -name 'server-*.log' -o -name 'scenarios-*.log'))
-  if [ $rc = 0 ]; then result=pass; echo "$key" >> "$ROOT/ci-out/passed.txt"; else result="FAIL ($rc)"; fi
+  if [ $rc = 0 ]; then result=pass; case "${HEAD_MESSAGE:-}" in *"[scenario:"*) ;; *) echo "$key" >> "$ROOT/ci-out/passed.txt";; esac; else result="FAIL ($rc)"; fi
   echo "| $name | $result in ${secs}s | $tps |" >> "$ROOT/ci-out/summary.txt"
   echo "done $name: $result in ${secs}s, TPS average | worst: $tps"
   rm -rf "$dir"

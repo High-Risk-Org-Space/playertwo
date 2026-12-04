@@ -327,8 +327,7 @@ final class WorkRunner {
     private int biteAt;
 
     private Status fish(Order o) {
-        int rod = -1;
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) if (me.inventory.getItem(i).getItem() instanceof FishingRodItem) { rod = i; break; }
+        int rod = me.inventory.find(s -> s.getItem() instanceof FishingRodItem);
         if (rod < 0) return fetch("minecraft:fishing_rod", "I need a fishing rod");
         BiPredicate<BlockPos, BlockState> water = (p, s) -> s.getFluidState().is(Fluids.WATER) && level().getBlockState(p.above()).isAir()
                 && level().getFluidState(p.below()).is(Fluids.WATER);
@@ -400,8 +399,7 @@ final class WorkRunner {
     }
 
     private int slotOf(Item item) {
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) if (me.inventory.getItem(i).is(item)) return i;
-        return -1;
+        return me.inventory.find(s -> s.is(item));
     }
 
     private Status shear(Order o) {
@@ -427,8 +425,7 @@ final class WorkRunner {
     }
 
     private int foodFor(Animal a) {
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) if (!me.inventory.getItem(i).isEmpty() && a.isFood(me.inventory.getItem(i))) return i;
-        return -1;
+        return me.inventory.find(a::isFood);
     }
 
     /** Pairs are fed until the herd is the size asked for. */
@@ -513,6 +510,7 @@ final class WorkRunner {
         sources.removeAll(sinks);
         if (sinks.isEmpty()) return nothing("there's no container at the destination");
         // Deliver what is carried first.
+        me.inventory.unpack(s -> !s.isDamageableItem() && !Backpack.isBag(s) && o.allows(EntityBody.idOf(s)));
         for (BlockPos sink : sinks) {
             for (int i = 0; i < me.inventory.getContainerSize(); i++) {
                 ItemStack s = me.inventory.getItem(i);
@@ -617,7 +615,8 @@ final class WorkRunner {
     private Status keep(Order o) {
         if (o.filter().isEmpty()) return nothing("tell me which items: order only <item>");
         if (o.link() != null) return move(o, o.link(), o.at(), o.count());
-        List<BlockPos> sinks = containersAt(o.at(), o.radius());
+        // A way into a network comes first: it can make what is short, which the other boxes around it can't.
+        List<BlockPos> sinks = containersAt(o.at(), o.radius()).stream().sorted(Comparator.comparing((BlockPos p) -> !Platform.isNetwork(level(), p))).toList();
         if (sinks.isEmpty()) return nothing("there's no container there");
         for (String id : o.filter()) {
             if (!BuiltInRegistries.ITEM.containsKey(Compat.id(id))) continue;
@@ -670,10 +669,8 @@ final class WorkRunner {
         if (empty) {
             brewStage = 0;
             int loaded = 0;
-            for (int i = 0; i < me.inventory.getContainerSize() && loaded < 3; i++) {
-                if (!me.inventory.getItem(i).is(Items.POTION)) continue;
+            for (int i; loaded < 3 && (i = me.inventory.find(s -> s.is(Items.POTION))) >= 0; )
                 be.setItem(loaded++, me.inventory.removeItemNoUpdate(i));
-            }
             if (loaded == 0) return nothing("I need bottles of water");
             be.setChanged();
             return Status.RUNNING;
