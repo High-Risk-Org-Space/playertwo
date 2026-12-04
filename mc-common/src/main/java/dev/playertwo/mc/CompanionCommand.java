@@ -25,6 +25,8 @@ final class CompanionCommand {
                                         .executes(c -> plan(c.getSource(), ResourceLocationArgument.getId(c, "item").toString(),
                                                 IntegerArgumentType.getInteger(c, "count"))))))
                 .then(prefCommands())
+                .then(Commands.literal("reportfolder").requires(src -> src.hasPermission(2) || !src.getServer().isDedicatedServer())
+                        .executes(c -> ReportCommand.openFolder(c.getSource())))
                 // someone else's server only sends reports for its operators
                 .then(Commands.literal("report").requires(src -> src.hasPermission(2) || !src.getServer().isDedicatedServer())
                         .executes(c -> ReportCommand.run(c.getSource(), ""))

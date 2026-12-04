@@ -60,4 +60,20 @@ public final class Compat {
         var dust = new net.minecraft.core.particles.DustParticleOptions(0x99aebb, 1f);
         level.sendParticles(to, dust, true, true, x, y, z, 1, 0, 0, 0, 0);
     }
+
+    // ---- links in chat ----
+
+    static Component openUrl(String label, String value) {
+        return Component.literal(label).withStyle(s -> s.withColor(0x99aebb).withUnderlined(true).withClickEvent(new net.minecraft.network.chat.ClickEvent.OpenUrl(java.net.URI.create(value))));
+    }
+
+    static Component runCommand(String label, String value) {
+        return Component.literal(label).withStyle(s -> s.withColor(0x99aebb).withUnderlined(true).withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand(value)));
+    }
+
+    static Component copyText(String label, String value) {
+        return Component.literal(label).withStyle(s -> s.withColor(0x99aebb).withUnderlined(true).withClickEvent(new net.minecraft.network.chat.ClickEvent.CopyToClipboard(value)));
+    }
+
+    static void openFolder(java.io.File folder) { net.minecraft.util.Util.getPlatform().openFile(folder); }
 }

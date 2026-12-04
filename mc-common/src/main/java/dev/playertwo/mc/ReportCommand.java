@@ -14,14 +14,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * /companion report [message]: what the companions have been doing, packed and sent to the private repository named in
- * config/playertwo/report.properties (repo=owner/name, token=...). Without that file nothing leaves the computer. A copy
- * of what was sent is kept under config/playertwo/reports.
+ * /companion report [message]: what the companions have been doing, packed into a zip under config/playertwo/reports, with
+ * links to upload it and to open an issue about it under one's own account. Only if config/playertwo/report.properties
+ * has a token= does the mod send the zip itself.
  */
 final class ReportCommand {
     private ReportCommand() {}
 
     private static long lastSent;
+    private static final String REPO = "oxwhcul/playertwo-reports"; // private; report.properties can name another with repo=
 
     static int run(CommandSourceStack src, String message) {
         MinecraftServer server = src.getServer();
@@ -63,18 +64,48 @@ final class ReportCommand {
                 Path config = dir.resolve("report.properties");
                 Properties p = new Properties();
                 if (Files.exists(config)) try (var r = Files.newBufferedReader(config)) { p.load(r); }
-                String repo = p.getProperty("repo", "").trim(), token = p.getProperty("token", "").trim();
-                if (repo.isEmpty() || token.isEmpty()) return "Report saved to " + name + " in config/playertwo/reports. To send them, put repo= and token= in config/playertwo/report.properties.";
+                String repo = p.getProperty("repo", REPO).trim(), token = p.getProperty("token", "").trim();
+                if (!repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")) repo = REPO;
+                if (token.isEmpty()) return new Done("Report saved: " + name, repo, issue(repo, name, message, Report.scrub(about.toString(), players)), copy.getParent());
                 String failed = Report.upload("https://api.github.com", repo, token, "reports/" + name, zip);
-                return failed == null ? "Report sent: " + name : "Report saved to " + name + " but not sent: " + failed + ".";
+                return failed == null ? new Done("Report sent: " + name, repo, null, copy.getParent())
+                        : new Done("Report saved but not sent: " + failed + ".", repo, issue(repo, name, message, Report.scrub(about.toString(), players)), copy.getParent());
             } catch (Exception e) {
                 KnowledgeLoader.LOG.warn("report failed: {}", e.toString());
-                return "The report failed: " + e.getClass().getSimpleName() + ".";
+                return new Done("The report failed: " + e.getClass().getSimpleName() + ".", null, null, null);
             }
-        }).thenAccept(said -> server.execute(() -> {
-            KnowledgeLoader.LOG.info("{}", said);
-            src.sendSuccess(() -> Component.literal(said), false);
+        }).thenAccept(done -> server.execute(() -> {
+            KnowledgeLoader.LOG.info("{}", done.said());
+            var line = Component.literal(done.said());
+            if (done.issue() != null) {
+                line.append(" ").append(Compat.openUrl("[Upload zip]", "https://github.com/" + done.repo() + "/upload/main/reports"));
+                line.append(" ").append(Compat.openUrl("[New issue]", done.issue()));
+            }
+            // the folder can only be opened where the game runs on the reader's own computer
+            if (done.folder() != null) line.append(" ").append(server.isDedicatedServer()
+                    ? Compat.copyText("[Copy folder path]", done.folder().toAbsolutePath().toString())
+                    : Compat.runCommand("[Open folder]", "/companion reportfolder"));
+            src.sendSuccess(() -> line, false);
         }));
+        return 1;
+    }
+
+    private record Done(String said, String repo, String issue, Path folder) {}
+
+    /** A new-issue page with the title and the gist already filled in, short enough for a link. */
+    private static String issue(String repo, String zip, String message, String about) {
+        String title = message.isEmpty() ? "Report " + zip : Report.scrub(message, List.of());
+        String body = "Log: reports/" + zip + "\n\n```\n" + about.substring(0, Math.min(about.length(), 2500)) + "\n```\n";
+        return "https://github.com/" + repo + "/issues/new?title=" + encode(title.substring(0, Math.min(title.length(), 100))) + "&body=" + encode(body);
+    }
+
+    private static String encode(String s) { return java.net.URLEncoder.encode(s, StandardCharsets.UTF_8); }
+
+    static int openFolder(CommandSourceStack src) {
+        if (src.getServer().isDedicatedServer()) return 0;
+        Path folder = Platform.configDir().resolve("playertwo").resolve("reports");
+        if (!Files.isDirectory(folder)) return 0;
+        Compat.openFolder(folder.toFile());
         return 1;
     }
 
