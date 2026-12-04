@@ -1056,7 +1056,6 @@ final class EntityBody implements Body {
         return true;
     }
 
-    private boolean open(BlockPos p) { return level().getBlockState(p).getCollisionShape(level(), p).isEmpty() && level().getFluidState(p).isEmpty(); }
 
     /** Whether a straight step toward {@code to} goes off a ledge. */
     private boolean dropAhead(Vec3 to) {
