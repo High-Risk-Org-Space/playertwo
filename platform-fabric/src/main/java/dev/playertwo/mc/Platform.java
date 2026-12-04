@@ -75,17 +75,49 @@ final class Platform {
     static boolean isNetwork(ServerLevel level, BlockPos pos) { return false; }
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
 
-    /** How much of one fluid the tank at pos holds, in millibuckets. */
-    static int fluidAmount(ServerLevel level, BlockPos pos, String fluid) {
+    /** Millibuckets of each fluid in the tank at pos, in tank order. */
+    static java.util.LinkedHashMap<String, Integer> contents(ServerLevel level, BlockPos pos) {
+        var out = new java.util.LinkedHashMap<String, Integer>();
         for (Direction side : SIDES) {
             var storage = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.find(level, pos, side);
             if (storage == null) continue;
-            long total = 0;
-            for (var view : storage) if (!view.isResourceBlank() && net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(view.getResource().getFluid()).toString().equals(fluid))
-                total += view.getAmount();
-            if (total > 0) return (int) (total * 1000 / net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants.BUCKET);
+            for (var view : storage) if (!view.isResourceBlank() && view.getAmount() > 0)
+                out.merge(net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(view.getResource().getFluid()).toString(),
+                        (int) (view.getAmount() * 1000 / net.fabricmc.fabric.api.transfer.v1.fluid.FluidConstants.BUCKET), Integer::sum);
+            if (!out.isEmpty()) return out;
         }
-        return 0;
+        return out;
+    }
+
+    /** Fill one empty container from the tank at pos: the filled item, or null. With {@code simulate} nothing is drawn. */
+    static ItemStack fill(ServerLevel level, BlockPos pos, ItemStack one, boolean simulate) {
+        var hand = new net.minecraft.world.SimpleContainer(1);
+        hand.setItem(0, one.copy());
+        var context = net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.ofSingleSlot(net.fabricmc.fabric.api.transfer.v1.item.InventoryStorage.of(hand, null).getSlot(0));
+        var into = context.find(net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.ITEM);
+        if (into == null) return null;
+        for (Direction side : SIDES) {
+            var storage = net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.SIDED.find(level, pos, side);
+            if (storage == null) continue;
+            try (Transaction t = Transaction.openOuter()) {
+                long n = net.fabricmc.fabric.api.transfer.v1.storage.StorageUtil.move(storage, into, v -> true, Long.MAX_VALUE, t);
+                if (n > 0) {
+                    ItemStack filled = hand.getItem(0).copy();
+                    if (!simulate) t.commit();
+                    return filled;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The fluid a carried container holds, or null. */
+    static String heldFluid(ItemStack stack) {
+        var storage = net.fabricmc.fabric.api.transfer.v1.context.ContainerItemContext.withConstant(stack.copyWithCount(1)).find(net.fabricmc.fabric.api.transfer.v1.fluid.FluidStorage.ITEM);
+        if (storage == null) return null;
+        for (var view : storage) if (!view.isResourceBlank() && view.getAmount() > 0)
+            return net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(view.getResource().getFluid()).toString();
+        return null;
     }
 
     /** Ids of the fluids the tanks at pos hold. */

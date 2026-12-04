@@ -141,6 +141,7 @@ public final class CompanionChat {
         if (g instanceof Goal.Farm) return "I'll tend the crops.";
         if (g instanceof Goal.Unload) return "Unloading.";
         if (g instanceof Goal.Refuel) return "Refuelling.";
+        if (g instanceof Goal.Smeltery s) return s.empty() ? "Casting out the smeltery." : "Checking the smeltery.";
         if (g instanceof Goal.Deliver d) return "Delivering " + d.item() + (d.to().equals("owner") ? " to you." : " to " + d.to() + ".");
         if (g instanceof Goal.GoTo t) return "Going to " + t.place() + ".";
         if (g instanceof Goal.Job j) return "Working: " + j.job() + ".";

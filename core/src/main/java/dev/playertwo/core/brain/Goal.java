@@ -9,6 +9,8 @@ public sealed interface Goal {
     record Flatten() implements Goal {}
     /** Feed whatever fuel-burning blocks are nearby from what's carried. No reading of power or mana levels: just top them up. */
     record Refuel() implements Goal {}
+    /** Report on the smeltery nearby, or empty it into blocks, ingots and nuggets. */
+    record Smeltery(boolean empty) implements Goal {}
     /** Harvest ripe crops nearby and replant them, until told otherwise. */
     record Farm() implements Goal {}
     /** Put surplus into storage, keeping tools, armour and a stack of scaffolding blocks; then resume what it was doing. */
@@ -26,7 +28,7 @@ public sealed interface Goal {
 
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
-        return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Unload
+        return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Smeltery || this instanceof Unload
                 || this instanceof Deliver || this instanceof Job || this instanceof Scan;
     }
 }

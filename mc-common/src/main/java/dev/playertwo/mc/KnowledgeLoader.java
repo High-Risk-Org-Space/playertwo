@@ -36,9 +36,12 @@ public final class KnowledgeLoader {
 
     private KnowledgeLoader() {}
 
-    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); }
+    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); FORMS.clear(); }
 
-    private static final dev.playertwo.core.adapter.Melting MELTING = new dev.playertwo.core.adapter.Melting();
+    static final dev.playertwo.core.adapter.Melting MELTING = new dev.playertwo.core.adapter.Melting();
+    /** What can be cast from each fluid, for turning a smeltery's contents back into solid things. */
+    record Form(Recipe recipe, String fluid, int amount) {}
+    static final List<Form> FORMS = new ArrayList<>();
     /** Casting recipes waiting for all the melting recipes to have been read. */
     private static final List<Runnable> CASTS = new ArrayList<>();
 
@@ -94,7 +97,10 @@ public final class KnowledgeLoader {
                 if (typeId == null) continue; // some mods never register their recipe type
                 String type = typeId.toString();
                 SEEN_TYPES.add(type);
-                if (ADAPTERS.meltingTypes().contains(type)) { melting(server, h.id().toString()); continue; }
+                if (ADAPTERS.meltingTypes().contains(type) || ADAPTERS.alloyTypes().contains(type) || ADAPTERS.fuelTypes().contains(type)) {
+                    smelteryData(server, type, h.id().toString());
+                    continue;
+                }
                 if (ADAPTERS.shape(type).isPresent()) { fromFile(server, h.id().toString(), type, recipe); continue; } // the object itself says too little
                 EXAMPLES.computeIfAbsent(type, t -> h.id() + " [" + recipe.getClass().getSimpleName() + ", " + recipe.getIngredients().size() + " ingredient slots, result "
                         + id(Compat.result(recipe, server)) + "]");
@@ -124,11 +130,23 @@ public final class KnowledgeLoader {
         CASTS.clear();
     }
 
-    private static void melting(MinecraftServer server, String recipeId) {
+    private static void smelteryData(MinecraftServer server, String type, String recipeId) {
         var json = recipeFile(server, recipeId);
         if (json == null) return;
-        dev.playertwo.core.adapter.RecipeJson.melting(json).ifPresent(m -> {
-            for (String f : fluids(m.result().name())) MELTING.add(f, m.result().amount(), expand(m.items()));
+        if (ADAPTERS.meltingTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.melting(json).ifPresent(m -> {
+            for (String f : fluids(m.result().name())) MELTING.add(f, m.result().amount(), expand(m.items()), m.temperature());
+        });
+        else if (ADAPTERS.alloyTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.alloy(json).ifPresent(a -> {
+            List<dev.playertwo.core.adapter.Melting.Part> in = new ArrayList<>();
+            for (var part : a.inputs()) {
+                List<String> f = fluids(part.name());
+                if (f.isEmpty()) return;
+                in.add(new dev.playertwo.core.adapter.Melting.Part(f.get(0), part.amount()));
+            }
+            for (String f : fluids(a.result().name())) MELTING.alloy(in, new dev.playertwo.core.adapter.Melting.Part(f, a.result().amount()), a.temperature());
+        });
+        else dev.playertwo.core.adapter.RecipeJson.fuel(json).ifPresent(f -> {
+            for (String id : fluids(f.fluid().name())) MELTING.fuel(id, f.temperature());
         });
     }
 
@@ -188,9 +206,11 @@ public final class KnowledgeLoader {
             // The fluid comes from whatever the faucet is fed with, so it is part of the station, not something to fetch.
             int made = parsed.get().outputCount();
             for (String f : fluids(fluid.name())) {
-                KNOWLEDGE.addRecipe(new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made));
-                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).ifPresent(melt -> KNOWLEDGE.addRecipe(
-                        ADAPTERS.melted(recipeId, type, inputs, output, made, new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, fluid.amount(), melt)))));
+                Recipe cast = new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made);
+                KNOWLEDGE.addRecipe(cast);
+                FORMS.add(new Form(cast, f, fluid.amount()));
+                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).ifPresent(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
+                        new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, fluid.amount(), p.melts(), p.fluids(), p.temperature())))));
             }
             return;
         }

@@ -1633,13 +1633,13 @@ final class EntityBody implements Body {
     }
 
     /** A faucet over a table or basin whose tanks beside it hold the fluid; the station name says which of each. */
-    private BlockPos faucetFor(String station) {
+    BlockPos faucetFor(String station) {
         String[] want = station.split("\\|"); // cast|block|fluid, or melt|block
         BlockPos c = me.blockPosition(), best = null;
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString().equals(want[1])) continue;
-            if ((want[0].equals("melt") ? smelteryBehind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
+            if ((want[0].equals("melt") ? smeltery().behind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
         }
         return best;
     }
@@ -1651,58 +1651,32 @@ final class EntityBody implements Body {
         return out;
     }
 
-    /** The drain a faucet draws from and the controller that melts into it. */
-    private record Smeltery(BlockPos drain, BlockPos controller) {}
+    private SmelteryWork smelteryWork;
+    private SmelteryWork smeltery() { return smelteryWork != null ? smelteryWork : (smelteryWork = new SmelteryWork(this, me)); }
 
-    private Smeltery smelteryBehind(BlockPos faucet) {
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
-            BlockPos drain = faucet.relative(d);
-            if (d == net.minecraft.core.Direction.DOWN || !KnowledgeLoader.ADAPTERS.drains().contains(blockId(drain))) continue;
-            BlockPos best = null;
-            for (BlockPos p : BlockPos.betweenClosed(drain.offset(-8, -6, -8), drain.offset(8, 6, 8)))
-                if (KnowledgeLoader.ADAPTERS.meltingControllers().contains(blockId(p)) && (best == null || p.distSqr(drain) < best.distSqr(drain))) best = p.immutable();
-            if (best != null) return new Smeltery(drain.immutable(), best);
-        }
-        return null;
-    }
+    @Override
+    public Status smeltery(boolean empty) { return empty ? smeltery().empty() : smeltery().report(); }
 
-    private String blockId(BlockPos p) { return BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString(); }
+    /** Waiting beside a station isn't being stuck. */
+    void waitingAt(BlockPos p) { station = p; lastStationTick = me.tickCount; }
 
-    private String meltingFor;
-    private int toMelt, meltWait;
-
-    /** Feed the smeltery until its drain holds enough to pour. RUNNING until then. */
-    private Status melt(BlockPos faucet, String recipeId, dev.playertwo.core.adapter.AdapterRegistry.Pour pour) {
-        Smeltery s = smelteryBehind(faucet);
-        if (s == null) { fail("the smeltery behind that faucet is gone"); return Status.FAILED; }
-        Set<String> in = Platform.fluids(level(), s.drain());
-        if (in.stream().anyMatch(f -> !f.equals(pour.fluid()))) { fail("the smeltery already holds something else"); return Status.FAILED; }
-        if (!recipeId.equals(meltingFor)) { meltingFor = recipeId; toMelt = pour.melt().count(); meltWait = 0; }
-        if (Platform.fluidAmount(level(), s.drain(), pour.fluid()) >= pour.amount()) { meltingFor = null; return Status.SUCCESS; }
-        station = faucet.below(); lastStationTick = me.tickCount;
-        if (toMelt > 0) { // a small smeltery has few slots, so they go in as room appears
-            String id = pour.melt().alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
-            if (id != null && Platform.insert(level(), s.controller(), new ItemStack(itemOf(id))) > 0) { removeItems(id, 1); toMelt--; meltWait = 0; return Status.RUNNING; }
-        }
-        if (++meltWait > 20 * 90) { meltingFor = null; releaseStation(); fail("it didn't melt: is the smeltery complete and fuelled?"); return Status.FAILED; }
-        return Status.RUNNING;
-    }
+    static Item item(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
 
     private BlockPos casting;
     private int castWait, cast;
 
-    private Status castCraft(Recipe r, int runs, RecipeSupport sup) {
+    Status castCraft(Recipe r, int runs, RecipeSupport sup) {
         if (casting == null) {
             BlockPos faucet = faucetFor(sup.station());
             if (faucet == null) { fail("there's no faucet with that fluid over a table nearby"); return Status.FAILED; }
             if (!walkTo(faucet.below())) return Status.RUNNING;
             var pour = KnowledgeLoader.ADAPTERS.pour(r.id());
             if (pour != null) {
-                Status melted = melt(faucet, r.id(), pour);
+                Status melted = smeltery().melt(faucet, r.id(), pour);
                 if (melted != Status.SUCCESS) return melted;
             }
             // what was melted is already in the smeltery; the rest is the cast
-            for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - 1)) {
+            for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - pour.melts().size())) {
                 String id = in.alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
                 if (id == null || Platform.insert(level(), faucet.below(), new ItemStack(itemOf(id))) == 0) { fail("I couldn't set the cast"); return Status.FAILED; }
                 removeItems(id, 1);
@@ -1712,11 +1686,12 @@ final class EntityBody implements Body {
             return Status.RUNNING;
         }
         station = casting; lastStationTick = me.tickCount;
+        var pour = KnowledgeLoader.ADAPTERS.pour(r.id());
         ItemStack out = Platform.extract(level(), casting, itemOf(r.output()), r.outputCount());
         if (!out.isEmpty()) {
             giveItem(r.output(), out.getCount());
             // a reusable cast stays on the table
-            for (Ingredient in : KnowledgeLoader.ADAPTERS.pour(r.id()) == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - 1)) for (String a : in.alternatives()) {
+            for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - pour.melts().size())) for (String a : in.alternatives()) {
                 ItemStack back = Platform.extract(level(), casting, itemOf(a), 1);
                 if (!back.isEmpty()) { giveItem(a, 1); break; }
             }
@@ -1970,7 +1945,12 @@ final class EntityBody implements Body {
             }
         }
         var next = burners.peek();
-        if (next == null) { refuelling = false; return fed > 0 ? Status.SUCCESS : Status.FAILED; }
+        if (next == null) {
+            Status tanks = smeltery().refuel();
+            if (tanks == Status.RUNNING) return Status.RUNNING;
+            refuelling = false;
+            return fed > 0 || tanks == Status.SUCCESS ? Status.SUCCESS : Status.FAILED;
+        }
         if (!walkTo(next.getKey())) return Status.RUNNING;
         var f = next.getValue();
         String fuel = f.fuel().stream().filter(i -> count(i) > 0 && PrefsStore.PREFS.allowed(i)).findFirst().orElse(null);
@@ -2231,7 +2211,7 @@ final class EntityBody implements Body {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             String below = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString();
             for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
-            if (smelteryBehind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
+            if (smeltery().behind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
         }
         return nearby = found;
     }

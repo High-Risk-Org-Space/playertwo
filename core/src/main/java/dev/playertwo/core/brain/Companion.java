@@ -121,6 +121,7 @@ public final class Companion {
         }
         else if (goal instanceof Goal.Stay) body.stay();
         else if (goal instanceof Goal.Refuel) once(body.refuel(), "Refuelled.", "I couldn't refuel", "nothing here to refuel, or I've no fuel for it");
+        else if (goal instanceof Goal.Smeltery s) once(body.smeltery(s.empty()), "Done.", s.empty() ? "I couldn't empty the smeltery" : "I couldn't check the smeltery", "");
         else if (goal instanceof Goal.Flatten) once(body.flatten(), "Flattened.", "I couldn't flatten all of it", "");
         else if (goal instanceof Goal.Deliver d) once(body.deliver(d.item(), d.count(), d.to()), "Delivered.", "I couldn't deliver " + d.item(), "");
         else if (goal instanceof Goal.GoTo g) {

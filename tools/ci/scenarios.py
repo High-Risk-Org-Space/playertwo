@@ -332,6 +332,43 @@ def glyph(picked):
                 ["companion give minecraft:torch 1", "companion give minecraft:lantern 1"], "get 1 ars_nouveau:glyph_light", done)
     return build
 
+def smeltery(ox, fuelled=True):
+    """The 1x1 smeltery, with a faucet over a table to the east and over a basin to the south."""
+    x, z = ox + 4, 5
+    fuel = '{tank:{FluidName:"minecraft:lava",Amount:4000}}' if fuelled else ""
+    return (x, z), [f"setblock {x} -60 {z} tconstruct:seared_bricks", f"setblock {x+1} -59 {z} tconstruct:seared_drain[facing=east]",
+            f"setblock {x-1} -59 {z} tconstruct:seared_fuel_tank{fuel}", f"setblock {x} -59 {z+1} tconstruct:seared_drain[facing=south]",
+            f"setblock {x+2} -60 {z} tconstruct:seared_table", f"setblock {x+2} -59 {z} tconstruct:seared_faucet[facing=east]",
+            f"setblock {x} -60 {z+2} tconstruct:seared_basin", f"setblock {x} -59 {z+2} tconstruct:seared_faucet[facing=south]",
+            f"setblock {x} -59 {z-1} tconstruct:smeltery_controller[facing=north]"]
+
+def filled(x, z, fluids):
+    listed = ",".join(f'{{FluidName:"{f}",Amount:{n}}}' for f, n in fluids)
+    return f"data merge block {x} -59 {z-1} {{tank:{{fluids:[{listed}],capacity:12000}}}}"
+
+def emptying(ox):
+    (x, z), cmds = smeltery(ox)
+    cmds.append(filled(x, z, [("tconstruct:molten_iron", 900)]))
+    return cmds, (x + 3, -60, z + 3), ["companion give tconstruct:ingot_cast 1"], "empty the smeltery", \
+        lambda y, inv, log: inv.get("minecraft:iron_block", 0) >= 1 and inv.get("minecraft:iron_ingot", 0) >= 1
+
+def smeltery_report(ox):
+    (x, z), cmds = smeltery(ox)
+    cmds.append(filled(x, z, [("tconstruct:molten_gold", 270)]))
+    return cmds, (x + 3, -60, z + 3), [], "check the smeltery", lambda y, inv, log: "The smeltery holds 270 mB molten gold" in log
+
+def alloying(ox):
+    (x, z), cmds = smeltery(ox)
+    return cmds, (x + 3, -60, z + 3), ["companion give tconstruct:ingot_cast 1", "companion give minecraft:raw_copper 1",
+            "companion give minecraft:raw_gold 1"], "get 1 tconstruct:rose_gold_ingot", lambda y, inv, log: inv.get("tconstruct:rose_gold_ingot", 0) >= 1
+
+def smeltery_fuel(ox):
+    """An empty fuel tank, lava standing in another tank, and one bucket."""
+    (x, z), cmds = smeltery(ox, fuelled=False)
+    cmds.append(f'setblock {x-3} -60 {z} tconstruct:seared_ingot_tank{{tank:{{FluidName:"minecraft:lava",Amount:3000}}}}')
+    full = probe(f'execute if data block {x-1} -59 {z} tank{{FluidName:"minecraft:lava"}}', f"FUELLED {ox}")
+    return cmds, (x + 3, -60, z + 3), ["companion give minecraft:bucket 1"], "refuel", full
+
 def dissolving(ox):
     cmds = [f"setblock {ox+5} -60 5 industrialforegoing:dissolution_chamber", f"setblock {ox+6} -60 5 powah:energy_cell_creative", f"setblock {ox+5} -59 5 powah:energy_cell_creative"]
     gear = ["companion give minecraft:white_dye 1", "companion give minecraft:glass_pane 4", "companion give industrialforegoing:latex_bucket 1"]
@@ -418,6 +455,10 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("write a glyph picked on the Scribe's Table", 150, glyph(True)),
     ("ask for the glyph to be picked first", 100, glyph(False)),
     ("melt raw iron in a smeltery and cast it", 200, smelting_and_casting),
+    ("say what the smeltery holds", 90, smeltery_report),
+    ("cast the smeltery out into a block and ingots", 200, emptying),
+    ("alloy rose gold in the smeltery", 240, alloying),
+    ("carry lava from a tank into the smeltery", 150, smeltery_fuel),
     ("dissolve a laser lens in latex", 180, dissolving),
     ("infuse an alloy with redstone", 180, metal_infusing),
     ("infuse seeds on a pedestal altar", 180, seed_infusing),
