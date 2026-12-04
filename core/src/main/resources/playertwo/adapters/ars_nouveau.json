@@ -1,6 +1,18 @@
 {
   "mod": "ars_nouveau",
   "recipe_types": {
+    "ars_nouveau:glyph": {
+      "mode": "drop",
+      "station": "ars_nouveau:scribes_table",
+      "chosen": "recipe",
+      "cost": 10,
+      "shape": {
+        "inputs": [
+          "inputItems[]"
+        ],
+        "output": "output"
+      }
+    },
     "ars_nouveau:enchanting_apparatus": {
       "mode": "pedestal",
       "station": "ars_nouveau:enchanting_apparatus",

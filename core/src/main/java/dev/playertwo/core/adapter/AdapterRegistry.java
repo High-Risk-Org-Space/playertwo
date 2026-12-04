@@ -23,6 +23,7 @@ public final class AdapterRegistry {
     private final Set<String> naturalBlocks = new HashSet<>();
     private final Map<String, RecipeJson.Shape> shapes = new HashMap<>();
     private final Map<String, String> pedestals = new HashMap<>();
+    private final Map<String, String> chosen = new HashMap<>();
     private final Map<String, Integer> fuelSlots = new HashMap<>();
     private final Set<String> switched = new HashSet<>();
     private final Set<String> loadedMods = new TreeSet<>();
@@ -86,6 +87,7 @@ public final class AdapterRegistry {
                 types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires)));
                 if (t.has("fuel_slot")) fuelSlots.put(e.getKey(), t.get("fuel_slot").getAsInt()); else fuelSlots.remove(e.getKey());
                 if (t.has("switch")) switched.add(e.getKey()); else switched.remove(e.getKey());
+                if (t.has("chosen")) chosen.put(e.getKey(), t.get("chosen").getAsString()); else chosen.remove(e.getKey());
                 if (t.has("pedestal")) pedestals.put(e.getKey(), t.get("pedestal").getAsString());
                 if (t.has("shape")) shapes.put(e.getKey(), shape(t.getAsJsonObject("shape"))); else shapes.remove(e.getKey());
             }
@@ -168,6 +170,12 @@ public final class AdapterRegistry {
 
     /** Whether the station only starts on a redstone signal: a lever or button beside it is worked. */
     public boolean switched(String recipeType) { return switched.contains(recipeType); }
+
+    /**
+     * For stations where a player first picks what to make (and pays for it): the block entity's tag naming the picked
+     * recipe. Null if there's nothing to pick.
+     */
+    public String chosen(String recipeType) { return chosen.get(recipeType); }
 
     /** The pedestal block a PEDESTAL recipe type sets its inputs on. */
     public String pedestal(String recipeType) { return pedestals.get(recipeType); }

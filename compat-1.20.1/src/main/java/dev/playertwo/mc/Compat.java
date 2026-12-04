@@ -57,6 +57,9 @@ public final class Compat {
     }
 
     public static ListTag saveInventory(SimpleContainer c, Entity e) { return c.createTag(); }
+    /** One string from what a block entity would save. */
+    public static String savedString(net.minecraft.world.level.block.entity.BlockEntity be, String key) { return be == null ? "" : be.saveWithoutMetadata().getString(key); }
+
     public static void loadInventory(SimpleContainer c, ListTag tag, Entity e) { c.fromTag(tag); }
 
     public static ItemStack named(ItemStack s, Component name) { return s.setHoverName(name); }

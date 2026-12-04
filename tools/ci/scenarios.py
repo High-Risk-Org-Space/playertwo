@@ -323,6 +323,15 @@ def smelting_and_casting(ox):
     return cmds, (x + 2, -60, z + 3), ["companion give tconstruct:ingot_cast 1", "companion give minecraft:raw_iron 1"], "get 1 iron ingot", \
         lambda y, inv, log: inv.get("minecraft:iron_ingot", 0) >= 1
 
+def glyph(picked):
+    """A Scribe's Table, with the glyph already picked on it or not."""
+    def build(ox):
+        tag = '{recipe:"ars_nouveau:glyph_light"}' if picked else ""
+        done = (lambda y, inv, log: inv.get("ars_nouveau:glyph_light", 0) >= 1) if picked else (lambda y, inv, log: "first, then ask me again" in log)
+        return ([f"setblock {ox+5} -60 5 ars_nouveau:scribes_table[part=head]{tag}"], (ox + 2, -60, 5),
+                ["companion give minecraft:torch 1", "companion give minecraft:lantern 1"], "get 1 ars_nouveau:glyph_light", done)
+    return build
+
 def dissolving(ox):
     cmds = [f"setblock {ox+5} -60 5 industrialforegoing:dissolution_chamber", f"setblock {ox+6} -60 5 powah:energy_cell_creative", f"setblock {ox+5} -59 5 powah:energy_cell_creative"]
     gear = ["companion give minecraft:white_dye 1", "companion give minecraft:glass_pane 4", "companion give industrialforegoing:latex_bucket 1"]
@@ -406,6 +415,8 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("shoot a husk with a Botania bow", 150, ranged("botania:livingwood_bow", ("minecraft:arrow 32",))),
     ("fight with a Little Maid danmaku gohei", 150, ranged("touhou_little_maid:hakurei_gohei")),
     ("cast an ingot at a Tinkers table", 150, casting),
+    ("write a glyph picked on the Scribe's Table", 150, glyph(True)),
+    ("ask for the glyph to be picked first", 100, glyph(False)),
     ("melt raw iron in a smeltery and cast it", 200, smelting_and_casting),
     ("dissolve a laser lens in latex", 180, dissolving),
     ("infuse an alloy with redstone", 180, metal_infusing),

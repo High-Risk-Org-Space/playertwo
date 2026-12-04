@@ -1851,6 +1851,12 @@ final class EntityBody implements Body {
         if (!walkTo(at)) return Status.RUNNING;
         String key = r.id() + "|" + at.toShortString();
         if (!key.equals(dropKey)) {
+            String chosen = KnowledgeLoader.ADAPTERS.chosen(r.type());
+            if (chosen != null && !r.id().equals(Compat.savedString(level().getBlockEntity(at), chosen))) {
+                // picking costs the player's experience, so it stays their choice
+                fail("pick " + itemOf(r.output()).getDescription().getString() + " on the " + block.getName().getString() + " first, then ask me again");
+                return Status.FAILED;
+            }
             Map<String, Integer> use = chooseInputs(r, 1);
             if (use == null) return Status.FAILED;
             dropKey = key; dropWait = 0; produced = 0; thrown.clear(); toThrow.clear();
