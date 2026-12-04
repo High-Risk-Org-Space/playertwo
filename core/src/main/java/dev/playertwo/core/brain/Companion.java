@@ -52,6 +52,21 @@ public final class Companion {
     private int orderTicks, orderNothing, ticks;
     private final Map<Integer, Long> orderWorked = new HashMap<>(), orderResting = new HashMap<>();
 
+    /** Told how each thing that was asked for ended: "done", "failed" or "cancelled". Idle chores aren't. */
+    public interface Watcher { void ended(Goal goal, String result, String problem, int step, int steps, int seconds); }
+    private Watcher watcher = (goal, result, problem, step, steps, seconds) -> {};
+    private boolean told;
+    private int startedAt;
+
+    public void watch(Watcher w) { watcher = w; }
+
+    private void ended(String result, String problem) {
+        if (told || idleDriven || !(goal.finite() || goal instanceof Goal.GoTo || goal instanceof Goal.Farm) || goal instanceof Goal.Scan) return;
+        told = true;
+        int total = goal instanceof Goal.Obtain && planned ? planSize : 0;
+        watcher.ended(goal, result, problem, total == 0 ? 0 : Math.min(total, total - steps.size() + 1), total, (ticks - startedAt) / 20);
+    }
+
     public Companion(Body body, Planner planner) { this(body, planner, new Preferences()); }
 
     public Companion(Body body, Planner planner, Preferences prefs) { this.body = body; this.planner = planner; this.prefs = prefs; body.keep(Collections.unmodifiableMap(kept)); }
@@ -76,7 +91,7 @@ public final class Companion {
     public boolean busy() { return !idleDriven && (goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty); }
 
     /** Explicit command: replaces whatever the companion was doing, including idle chores and anything queued. */
-    public void setGoal(Goal g) { queue.clear(); if (g instanceof Goal.Unload) { start(g, false); return; } resume = new Goal.Follow(); start(g, false); }
+    public void setGoal(Goal g) { if (!(g instanceof Goal.Unload)) ended("cancelled", ""); queue.clear(); if (g instanceof Goal.Unload) { start(g, false); return; } resume = new Goal.Follow(); start(g, false); }
 
     /** Do this after what's already been asked. Starts at once if there is nothing finite to wait for. */
     public boolean enqueue(Goal g) {
@@ -87,7 +102,7 @@ public final class Companion {
     }
 
     /** Give up the current job and move on to the next. */
-    public void skip() { next(); }
+    public void skip() { ended("cancelled", ""); next(); }
 
     private void next() {
         Goal g = queue.poll();
@@ -99,6 +114,7 @@ public final class Companion {
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0;
         idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
+        told = false; startedAt = ticks;
     }
 
     public void tick() {
@@ -118,8 +134,8 @@ public final class Companion {
         else if (goal instanceof Goal.Unload) {
             Status st = body.unload();
             if (st == Status.RUNNING) return;
-            if (st == Status.SUCCESS) { kept.clear(); body.say("Unloaded."); }
-            else trouble("I couldn't unload", "no container nearby, or it's full");
+            if (st == Status.SUCCESS) { kept.clear(); body.say("Unloaded."); ended("done", ""); }
+            else { trouble("I couldn't unload", "no container nearby, or it's full"); ended("failed", lastProblem); }
             if (queue.isEmpty() || !(resume instanceof Goal.Follow)) start(resume, false); else next();
         }
         else if (goal instanceof Goal.Stay) body.stay();
@@ -129,8 +145,8 @@ public final class Companion {
         else if (goal instanceof Goal.Deliver d) once(body.deliver(d.item(), d.count(), d.to()), "Delivered.", "I couldn't deliver " + d.item(), "");
         else if (goal instanceof Goal.GoTo g) {
             Status st = body.goTo(g.place());
-            if (st == Status.SUCCESS) start(new Goal.Stay(), false);
-            else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); next(); }
+            if (st == Status.SUCCESS) { ended("done", ""); start(new Goal.Stay(), false); }
+            else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
         else if (goal instanceof Goal.Farm) {
@@ -144,6 +160,7 @@ public final class Companion {
             if (st != Status.FAILED) idleJobTicks = 0;
             else if (++idleJobTicks > NOTHING_TICKS) {
                 String why = body.problem();
+                ended(why.isEmpty() ? "done" : "failed", why);
                 finish(why.isEmpty() ? "Nothing more to do for " + j.job() + "." : "Stopping " + j.job() + ": " + why + ".");
             }
         }
@@ -171,7 +188,7 @@ public final class Companion {
     private void once(Status st, String done, String failed, String why) {
         if (st == Status.RUNNING) return;
         if (st == Status.SUCCESS) finish(done);
-        else { trouble(failed, why); next(); }
+        else { trouble(failed, why); ended("failed", lastProblem); next(); }
     }
 
     /** Say what went wrong and why, preferring what the body actually saw. */
@@ -266,6 +283,7 @@ public final class Companion {
     }
 
     private void finish(String msg) {
+        ended("done", ""); // unless it has already been told otherwise
         if (!idleDriven) body.say(msg);
         next();
     }
@@ -308,7 +326,7 @@ public final class Companion {
             if (!p.feasible()) {
                 String why = planner.explain(o.item(), body.inventory(), body.nearbyStations());
                 lastProblem = "I don't know how to get " + o.item() + " here" + (why.isEmpty() ? "" : ": " + why);
-                finish(lastProblem + "."); return;
+                ended("failed", lastProblem); finish(lastProblem + "."); return;
             }
             steps = new ArrayDeque<>(p.steps());
             planSize = steps.size();
@@ -328,6 +346,7 @@ public final class Companion {
             if (why.isEmpty()) why = describe(s) + " keeps failing";
             if (idleDriven) givenUp.put(o.item(), clock + 20 * 30);
             lastProblem = "I'm stuck on " + o.item() + ": " + why;
+            ended("failed", lastProblem);
             finish(lastProblem + ".");
         }
         else if (st == Status.FAILED) planned = false;

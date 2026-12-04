@@ -35,6 +35,7 @@ final class ReportCommand {
         List<String> players = new ArrayList<>();
         server.getPlayerList().getPlayers().forEach(p -> players.add(p.getScoreboardName()));
         StringBuilder about = new StringBuilder("Message: ").append(message.isEmpty() ? "(none)" : message).append('\n');
+        about.append("Install ").append(TelemetrySender.installId()).append('\n');
         if (src.getEntity() instanceof ServerPlayer p) about.append("Reporter at ").append(p.blockPosition().toShortString()).append(" in ").append(p.level().dimension().location()).append('\n');
         // the game state is read here, on the server thread; packing and sending happen off it
         for (ServerLevel level : server.getAllLevels()) {

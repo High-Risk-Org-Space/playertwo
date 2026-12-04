@@ -61,6 +61,23 @@ class RoadmapTest {
     }
 
     @Test
+    void eachAskedForTaskIsReportedOnceWithHowItEnded() {
+        Fake f = new Fake();
+        f.refuel = Status.FAILED; f.problem = "I've no coal";
+        Companion c = companion(f);
+        List<String> seen = new ArrayList<>();
+        c.watch((goal, result, problem, step, steps, seconds) -> seen.add(goal.getClass().getSimpleName() + " " + result));
+        c.enqueue(new Goal.Refuel());
+        c.enqueue(new Goal.Flatten());
+        c.tick();
+        c.tick();
+        c.enqueue(new Goal.Refuel());
+        c.setGoal(new Goal.Stay());
+        c.setGoal(new Goal.Follow());
+        assertEquals(List.of("Refuel failed", "Flatten done", "Refuel cancelled"), seen);
+    }
+
+    @Test
     void failureSaysWhyAndMovesOn() {
         Fake f = new Fake();
         f.refuel = Status.FAILED; f.problem = "I've no coal";

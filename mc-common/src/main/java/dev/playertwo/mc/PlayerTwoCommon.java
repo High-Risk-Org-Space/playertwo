@@ -14,7 +14,7 @@ public final class PlayerTwoCommon {
     public static void init() { PrefsStore.load(); SettingsStore.load(); }
     public static void serverStarted(MinecraftServer s) { KnowledgeLoader.reload(s); AreaKeeper.wake(s); }
     public static void dataReloaded(MinecraftServer s) { KnowledgeLoader.reload(s); }
-    public static void serverStopped() { KnowledgeLoader.clear(); WorldData.unload(); }
+    public static void serverStopped() { TelemetrySender.flush(); KnowledgeLoader.clear(); WorldData.unload(); }
     public static void chat(ServerPlayer p, String text) { CompanionChat.onChat(p, text); }
     /** A player right-clicked a block; true if the companion used the click (marking a level while sneaking). */
     public static boolean useBlock(ServerPlayer p, net.minecraft.core.BlockPos pos) {
