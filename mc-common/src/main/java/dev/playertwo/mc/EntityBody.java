@@ -546,8 +546,8 @@ final class EntityBody implements Body {
         boolean inTree = detour == null && tree.contains(work);
         boolean byMod = inTree && treeModActs(tool);
         boolean felling = byMod || inTree && SettingsStore.SETTINGS.instantFelling;
-        // Tree Harvester only fells for someone crouching.
-        fake.setShiftKeyDown(byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree"));
+        // Tree Harvester only fells for someone crouching; the pose is what counts as crouching, not just the key.
+        crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree"));
         // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
         mining += state.getDestroyProgress(fake, level(), work) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
         me.swing(InteractionHand.MAIN_HAND);
@@ -557,7 +557,7 @@ final class EntityBody implements Body {
             level().destroyBlockProgress(me.getId(), work, -1);
             var box = felling ? treeBox() : new net.minecraft.world.phys.AABB(work);
             fake.gameMode.destroyBlock(work);
-            fake.setShiftKeyDown(false);
+            crouch(fake, false);
             // Some tree mods take several chops, leaving a part-chopped block behind until the tree goes.
             if (felling && Platform.modLoaded("treechop") && !level().getBlockState(work).isAir()) {
                 chopping = work; mining = 0;
@@ -576,6 +576,11 @@ final class EntityBody implements Body {
             mining = 0;
         }
         return Status.RUNNING;
+    }
+
+    private static void crouch(ServerPlayer fake, boolean down) {
+        fake.setShiftKeyDown(down);
+        fake.setPose(down ? net.minecraft.world.entity.Pose.CROUCHING : net.minecraft.world.entity.Pose.STANDING);
     }
 
     private void giveUp() {
