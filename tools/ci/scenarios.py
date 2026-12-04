@@ -11,6 +11,12 @@ subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo
 (RUN / "eula.txt").write_text("eula=true\n")
 (RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=easy\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n")
 
+if os.environ.get("SCENARIO_SET") == "polymorph":  # two things out of one input, for the station to be told which
+    pack = RUN / "world" / "datapacks" / "conflict"; (pack / "data" / "pt" / "recipe").mkdir(parents=True)
+    (pack / "pack.mcmeta").write_text('{"pack":{"pack_format":48,"description":"conflicting recipes"}}')
+    (pack / "data" / "pt" / "recipe" / "brick_from_cobblestone.json").write_text(
+        '{"type":"minecraft:smelting","ingredient":{"item":"minecraft:cobblestone"},"result":{"id":"minecraft:brick"},"experience":0.1,"cookingtime":200}')
+
 lines = []
 proc = subprocess.Popen(["bash", "run.sh", "nogui"] if SERVER_DIR else ["sh", "./gradlew", "--no-daemon", "--console=plain", *FLAGS, f":{MOD}:runServer"],
                         cwd=RUN if SERVER_DIR else ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -616,6 +622,14 @@ def vein(ox):
     return cmds, (ox + 2, -60, 5), ["companion give minecraft:stone_pickaxe 1"], "get 1 raw iron", \
         lambda y, inv, log: down(y, inv, log) and inv.get("minecraft:raw_iron", 0) >= 12 and "after the vein mod" in log
 MOD_SCENARIOS["veinminer"] = [("a vein mining mod brings the whole vein down", 90, vein)]
+
+def smelts_to(item):
+    """With Polymorph installed, cobblestone smelts to either of two things: the furnace has to give the one asked for."""
+    def build(ox):
+        gear = ["companion give minecraft:furnace 1", "companion give minecraft:cobblestone 2", "companion give minecraft:coal 1"]
+        return [], (ox + 2, -60, 5), gear, f"get 2 {item.replace('_', ' ')}", lambda y, inv, log: inv.get(f"minecraft:{item}", 0) >= 2
+    return build
+MOD_SCENARIOS["polymorph"] = [(f"smelt cobblestone into {i} when it could be either", 90, smelts_to(i)) for i in ("brick", "stone", "brick")]
 
 def water_case(kind, seed):
     """A way to get into trouble in water, its size and layout drawn from the seed. Passing is simply staying alive."""

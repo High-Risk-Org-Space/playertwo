@@ -1685,6 +1685,7 @@ final class EntityBody implements Body {
             return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the table is packed up shortly after the last use
         }
         BlockEntity be = level().getBlockEntity(station);
+        if (stationPhase == 0) PolymorphSupport.choose(be, r.id());
         if (sup.mode() == RecipeSupport.Mode.STATION_TOOL && !(be instanceof AbstractFurnaceBlockEntity)) return toolStationStep(r, runs, sup);
         if (!(be instanceof AbstractFurnaceBlockEntity furnace) || r.inputs().size() != 1) return machineStep(r, runs, sup);
         Vec3 c = Vec3.atCenterOf(station);
