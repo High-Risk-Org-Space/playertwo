@@ -592,11 +592,11 @@ def explaining(ox):
 SCENARIOS.append(("explain itself when asked why", 30, explaining))
 
 def reporting(ox):
-    """/companion report with nowhere to send to keeps the zip on this computer and says so."""
+    """/companion report without a token keeps the zip here and offers the links to send it with."""
     asked = []
     def passed(y, inv, log):
         if not asked: send("companion report the tree thing again"); asked.append(True); return False
-        return "Report saved to" in log
+        return "Report saved" in log and "[Upload zip]" in log and "[New issue]" in log
     return [], (ox + 5, -60, 5), [], None, passed
 
 SCENARIOS.append(("report a problem", 40, reporting))
