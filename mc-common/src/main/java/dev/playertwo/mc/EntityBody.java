@@ -253,6 +253,22 @@ final class EntityBody implements Body {
         else if (me.onGround()) me.getJumpControl().jump();
     }
 
+    /** What its hands and feet are busy with, in words. */
+    String activity() {
+        String at = restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
+                : escaping ? "heading up to the surface"
+                : pillarBase != null ? "pillaring up"
+                : detour != null ? "clearing the way" + digging(detour)
+                : station != null ? "working at " + station.toShortString()
+                : target != null ? (mining > 0 ? "mining" + digging(target) : "going to " + blockName(target) + " at " + target.toShortString())
+                : !me.getNavigation().isDone() ? "walking" : "standing by";
+        return at;
+    }
+
+    private String blockName(BlockPos p) { return BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath(); }
+
+    private String digging(BlockPos p) { return p == null ? "" : ", digging " + blockName(p) + " at " + p.toShortString(); }
+
     String debugSnapshot() {
         return "pos=" + me.blockPosition().toShortString() + " target=" + (target == null ? "none" : target.toShortString()) + " detour=" + (detour == null ? "none" : detour.toShortString())
                 + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " mining=" + mining
@@ -446,7 +462,12 @@ final class EntityBody implements Body {
         if (escaping && ascend()) { markWork(); return Status.RUNNING; }
         String key = item + "|" + count + "|" + source.id();
         if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; surveyed.clear(); surveyPicks.clear(); }
-        if (count(item) - jobBaseline >= count) { endJob(); return Status.SUCCESS; }
+        if (count(item) - jobBaseline >= count) {
+            if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
+                jobTicks = 0; markWork(); return Status.RUNNING;
+            }
+            endJob(); return Status.SUCCESS;
+        }
         if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
@@ -465,7 +486,7 @@ final class EntityBody implements Body {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
         if (restocking && restock()) { noProgress = 0; return Status.RUNNING; }
         if (detour != null && level().getBlockState(detour).isAir()) { detour = null; mining = 0; }
-        if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock())) { target = null; detour = null; mining = 0; }
+        if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock()) && !target.equals(chopping)) { target = null; detour = null; mining = 0; }
         if (target == null) {
             if (--scanCooldown > 0) { if (prospecting(src.id())) prospect(block, src.id()); return Status.RUNNING; } // keep digging between looks around
             scanCooldown = 20;
@@ -480,6 +501,7 @@ final class EntityBody implements Body {
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
                 dbg("no reachable " + src.id() + " in sight; wandering"); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
             }
+            aimAtTrunk();
             dbg("target " + src.id() + " at " + target.toShortString());
         }
         BlockPos work = detour != null ? detour : target;
@@ -520,15 +542,33 @@ final class EntityBody implements Body {
         if (detour != null && state.getDestroySpeed(level(), work) < 0) { giveUp(); return Status.RUNNING; }
         // Without the right tool a block that needs one yields nothing; fail fast so the planner re-plans with a tool.
         if (detour == null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) { endJob(); fail("I don't have the right tool for " + src.id()); return Status.FAILED; }
-        mining += state.getDestroyProgress(fake, level(), work) * me.progress().workSpeed("mining");
+        // The whole tree is known either way; it only comes down at once through a tree mod or when that's switched on.
+        boolean inTree = detour == null && tree.contains(work);
+        boolean byMod = inTree && treeModActs(tool);
+        boolean felling = byMod || inTree && SettingsStore.SETTINGS.instantFelling;
+        // Tree Harvester only fells for someone crouching; the pose is what counts as crouching, not just the key.
+        crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree"));
+        // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
+        mining += state.getDestroyProgress(fake, level(), work) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), work, Math.min(9, (int) (mining * 10)));
+        tidyTicks = 0;
         if (mining >= 1f) {
             level().destroyBlockProgress(me.getId(), work, -1);
+            var box = felling ? treeBox() : new net.minecraft.world.phys.AABB(work);
             fake.gameMode.destroyBlock(work);
-            absorbFresh(new net.minecraft.world.phys.AABB(work).inflate(4.0));
+            crouch(fake, false);
+            // Some tree mods take several chops, leaving a part-chopped block behind until the tree goes.
+            if (felling && Platform.modLoaded("treechop") && !level().getBlockState(work).isAir()) {
+                chopping = work; mining = 0;
+                absorbFresh(box.inflate(4.0));
+                return Status.RUNNING;
+            }
+            chopping = null;
+            if (felling) fell(fake, work, byMod);
+            absorbFresh(box.inflate(4.0));
             me.gain("break", 1);
-            if (state.is(BlockTags.LOGS)) { lastLog = work; treeAnchor = work; tidyTicks = 0; }
+            if (state.is(BlockTags.LOGS)) lastLog = work;
             if (isOre(state)) { lastOre = work; veinAnchor = work; veinBlock = state.getBlock(); tidyTicks = 0; }
             if (detour == null && isBulk(state)) lastBulk = work;
             if (tool.isEmpty()) cleanEmpty();
@@ -536,6 +576,11 @@ final class EntityBody implements Body {
             mining = 0;
         }
         return Status.RUNNING;
+    }
+
+    private static void crouch(ServerPlayer fake, boolean down) {
+        fake.setShiftKeyDown(down);
+        fake.setPose(down ? net.minecraft.world.entity.Pose.CROUCHING : net.minecraft.world.entity.Pose.STANDING);
     }
 
     private void giveUp() {
@@ -788,7 +833,7 @@ final class EntityBody implements Body {
     // ---- climbing: build a pillar under ourselves --------------------------------------
 
     private final Deque<BlockPos> scaffold = new ArrayDeque<>();
-    private BlockPos detour, pillarBase, lastLog, treeAnchor;
+    private BlockPos detour, pillarBase, lastLog;
     private int pillarSince, tidyTicks;
     private int pillarFails;
 
@@ -797,6 +842,7 @@ final class EntityBody implements Body {
     private static final int RESTOCK = 8;
     private int restockWant = RESTOCK;
     private boolean restocking;
+    private int restockHad, restockDry;
     private BlockPos restockAt;
     private int restockBlockedUntil;
 
@@ -810,6 +856,11 @@ final class EntityBody implements Body {
     private boolean restock() {
         if (scaffoldCount() >= restockWant) { restocking = false; restockAt = null; return false; }
         if (restockAt != null && level().getBlockState(restockAt).isAir()) restockAt = null;
+        if (restockAt == null && restockDry >= 6) { // digging, but nothing to show for it (a full inventory, a pack that changes drops)
+            restockDry = 0; restocking = false; restockBlockedUntil = me.tickCount + 600;
+            say("I can't collect any blocks to build with."); fail("I can't collect blocks to climb with");
+            return false;
+        }
         if (restockAt == null) {
             if (approachDrops()) return true;
             restockAt = findScaffoldBlock(); mining = 0;
@@ -825,7 +876,10 @@ final class EntityBody implements Body {
             return true;
         }
         me.getNavigation().stop();
-        if (mineCell(restockAt)) restockAt = null;
+        int have = scaffoldCount();
+        restockDry = have > restockHad ? 0 : restockDry;
+        restockHad = have;
+        if (mineCell(restockAt)) { restockAt = null; restockDry = scaffoldCount() > have ? 0 : restockDry + 1; }
         return true;
     }
 
@@ -842,11 +896,17 @@ final class EntityBody implements Body {
             if (!(s.is(BlockTags.DIRT) || pick && s.is(BlockTags.BASE_STONE_OVERWORLD))) continue;
             if (skipUntil.containsKey(m) || unsafe(m) || nearWater(m) || !PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) continue;
             double d = x * x + y * y + z * z;
-            if (d < bestD && visible(m)) { bestD = d; best = m.immutable(); }
+            if (d < bestD && visible(m) && givesScaffold(s, m)) { bestD = d; best = m.immutable(); }
         }
         return best;
     }
 
+    /** Whether digging it yields something to build with. The tags say what a block is like, not what it drops (moss, mud...). */
+    private boolean givesScaffold(BlockState s, BlockPos p) {
+        for (ItemStack drop : Block.getDrops(s, (net.minecraft.server.level.ServerLevel) level(), p, null, me, equipBestTool(s)))
+            if (SCAFFOLD_BLOCKS.contains(idOf(drop)) && PrefsStore.PREFS.allowed(idOf(drop))) return true;
+        return false;
+    }
 
     /** The target is above anything we can walk to: go to its foot, then jump-and-place blocks beneath us until it's in reach. */
     private boolean climbToward(BlockPos t) {
@@ -910,12 +970,8 @@ final class EntityBody implements Body {
             if (me.getNavigation().isDone()) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
             return Status.RUNNING;
         }
-        ServerPlayer fake = fakePlayer();
-        fake.setPos(me.getX(), me.getY(), me.getZ());
-        fake.setItemInHand(InteractionHand.MAIN_HAND, equipBestTool(level().getBlockState(top)));
-        fake.gameMode.destroyBlock(top);
-        absorbFresh(new net.minecraft.world.phys.AABB(top).inflate(3.0));
-        scaffold.pop();
+        me.getNavigation().stop();
+        if (mineCell(top)) scaffold.pop();
         return Status.RUNNING;
     }
 
@@ -923,17 +979,8 @@ final class EntityBody implements Body {
     @Override
     public Status tidyUp() {
         markWork();
-        if (tidyTicks++ > 20 * 90) { treeAnchor = null; veinAnchor = null; scaffold.clear(); tidyTicks = 0; return Status.SUCCESS; }
-        if (treeAnchor != null) {
-            BlockPos next = nextTreeLog();
-            if (next != null) {
-                if (!next.equals(target)) { target = next; detour = null; mining = 0; bestDist = Double.MAX_VALUE; noProgress = 0; }
-                Status st = mineStep(new Source(Source.Kind.BLOCK, BuiltInRegistries.BLOCK.getKey(level().getBlockState(next).getBlock()).toString(), 1, 1, null));
-                if (st == Status.FAILED) treeAnchor = null;
-                return Status.RUNNING;
-            }
-            treeAnchor = null;
-        }
+        if (tidyTicks++ > 20 * 90) { tree.clear(); veinAnchor = null; scaffold.clear(); tidyTicks = 0; return Status.SUCCESS; }
+        if (!tree.isEmpty() && finishTree() == Status.RUNNING) return Status.RUNNING;
         if (veinAnchor != null) {
             BlockPos next = nextOfVein();
             if (next != null) {
@@ -948,25 +995,113 @@ final class EntityBody implements Body {
         return Status.SUCCESS;
     }
 
-    /** Lowest log connected to the one we just cut, within a tree's size of it. */
-    private BlockPos nextTreeLog() {
-        BlockPos a = treeAnchor;
-        Deque<BlockPos> queue = new ArrayDeque<>(); Set<BlockPos> seen = new HashSet<>();
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -2; x <= 2; x++) for (int y = -1; y <= 2; y++) for (int z = -2; z <= 2; z++) {
-            BlockPos p = a.offset(x, y, z);
-            if (level().getBlockState(p).is(BlockTags.LOGS) && seen.add(p)) queue.add(p);
-        }
-        BlockPos best = null;
-        while (!queue.isEmpty() && seen.size() < 1000) {
+    // ---- trees: found whole, cut at the foot ------------------------------------------------
+
+    private static final int MAX_TREE = 256;
+    /** Logs still standing of the tree being felled. It isn't done until this is empty. */
+    private final Set<BlockPos> tree = new LinkedHashSet<>();
+    private BlockPos chopping;
+    private int treeRetries;
+    private boolean treeModIdle;
+
+    @Override
+    public boolean unfinished() { return !tree.isEmpty() || !scaffold.isEmpty(); }
+
+    /**
+     * Every log of the grown tree this one belongs to. Empty for anything built: a tree has leaves of its own (not ones someone
+     * placed) and no planks, doors or glass against it.
+     */
+    private Set<BlockPos> grownTree(BlockPos from) {
+        Block kind = level().getBlockState(from).getBlock();
+        Set<BlockPos> logs = new LinkedHashSet<>();
+        Deque<BlockPos> queue = new ArrayDeque<>();
+        logs.add(from.immutable()); queue.add(from.immutable());
+        boolean leaves = false;
+        while (!queue.isEmpty()) {
             BlockPos p = queue.poll();
-            if (!skipUntil.containsKey(p) && (best == null || p.getY() < best.getY() || p.getY() == best.getY() && p.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition()))) best = p;
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+                BlockState s = level().getBlockState(p.relative(d));
+                if (s.is(BlockTags.PLANKS) || s.is(BlockTags.DOORS) || BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath().contains("glass")) return Set.of();
+                if (s.is(BlockTags.WART_BLOCKS) || s.is(BlockTags.LEAVES) && (!s.hasProperty(net.minecraft.world.level.block.LeavesBlock.PERSISTENT)
+                        || !s.getValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT))) leaves = true;
+            }
             for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
                 BlockPos q = p.offset(x, y, z);
-                if (Math.abs(q.getX() - a.getX()) <= 8 && Math.abs(q.getZ() - a.getZ()) <= 8 && q.getY() - a.getY() <= 40 && level().getBlockState(q).is(BlockTags.LOGS) && seen.add(q)) queue.add(q);
+                if (logs.size() < MAX_TREE && Math.abs(q.getX() - from.getX()) <= 8 && Math.abs(q.getZ() - from.getZ()) <= 8
+                        && Math.abs(q.getY() - from.getY()) <= 40 && level().getBlockState(q).is(kind) && logs.add(q)) queue.add(q);
             }
         }
+        return leaves ? logs : Set.of();
+    }
+
+    /** Aiming at any log of a tree means starting at its foot. */
+    private void aimAtTrunk() {
+        if (target == null || !level().getBlockState(target).is(BlockTags.LOGS)) return;
+        if (!tree.contains(target)) {
+            Set<BlockPos> found = grownTree(target);
+            if (found.isEmpty()) return;
+            tree.clear(); tree.addAll(found); treeRetries = 0; treeModIdle = false;
+        }
+        BlockPos foot = footOfTree();
+        if (foot != null) target = foot;
+    }
+
+    private BlockPos footOfTree() {
+        BlockPos best = null, here = me.blockPosition();
+        for (BlockPos p : tree) {
+            if (skipUntil.containsKey(p) || !level().getBlockState(p).is(BlockTags.LOGS) && !p.equals(chopping)) continue;
+            if (best == null || p.getY() < best.getY() || p.getY() == best.getY() && p.distSqr(here) < best.distSqr(here)) best = p;
+        }
         return best;
+    }
+
+    private boolean treeModActs(ItemStack tool) {
+        if (treeModIdle) return false;
+        if (Platform.modLoaded("treechop")) return true;
+        return tool.getItem() instanceof net.minecraft.world.item.AxeItem && (Platform.modLoaded("fallingtree") || Platform.modLoaded("treeharvester"));
+    }
+
+    private net.minecraft.world.phys.AABB treeBox() {
+        net.minecraft.world.phys.AABB box = null;
+        for (BlockPos p : tree) box = box == null ? new net.minecraft.world.phys.AABB(p) : box.minmax(new net.minecraft.world.phys.AABB(p));
+        return box;
+    }
+
+    /** The foot has just been cut: bring down the rest, unless a tree mod already has. */
+    private void fell(ServerPlayer fake, BlockPos cut, boolean byMod) {
+        int before = tree.size();
+        tree.remove(cut);
+        tree.removeIf(p -> !level().getBlockState(p).is(BlockTags.LOGS));
+        if (byMod) {
+            // Installed but did nothing (switched off, tree too big for it...): do it ourselves from here on.
+            if (before > 1 && tree.size() == before - 1) treeModIdle = true;
+            return;
+        }
+        for (BlockPos p : List.copyOf(tree)) {
+            BlockState s = level().getBlockState(p);
+            if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) { tree.remove(p); continue; }
+            fake.setItemInHand(InteractionHand.MAIN_HAND, equipBestTool(s));
+            fake.gameMode.destroyBlock(p);
+            cleanEmpty();
+            if (level().getBlockState(p).isAir()) tree.remove(p);
+        }
+    }
+
+    /** Whatever is left of the tree, log by log. RUNNING until it is all down or truly out of reach. */
+    private Status finishTree() {
+        tree.removeIf(p -> !level().getBlockState(p).is(BlockTags.LOGS) && !p.equals(chopping));
+        if (tree.isEmpty()) return Status.SUCCESS;
+        BlockPos next = footOfTree();
+        if (next == null) {
+            if (treeRetries++ < 1) { tree.forEach(skipUntil::remove); return Status.RUNNING; }
+            say("I couldn't reach the rest of that tree."); tree.clear();
+            return Status.SUCCESS;
+        }
+        if (next.distSqr(me.blockPosition()) > 48 * 48) { tree.clear(); return Status.SUCCESS; } // led far away since
+        if (!next.equals(target)) { target = next; detour = null; mining = 0; bestDist = Double.MAX_VALUE; noProgress = 0; }
+        String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(next).getBlock()).toString();
+        if (mineStep(new Source(Source.Kind.BLOCK, id, 1, 1, null)) == Status.FAILED) tree.clear();
+        return Status.RUNNING;
     }
 
     /** The nearest block of the same ore touching the vein we're on that we haven't given up on. */
@@ -1862,7 +1997,7 @@ final class EntityBody implements Body {
     void unloadAt(BlockPos p) { logistics.unloadAt(p); }
 
     private static final java.util.List<String> SCAFFOLD_BLOCKS = java.util.List.of("minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:dirt",
-            "minecraft:stone", "minecraft:netherrack", "minecraft:andesite", "minecraft:diorite", "minecraft:granite", "minecraft:tuff", "minecraft:blackstone",
+            "minecraft:coarse_dirt", "minecraft:rooted_dirt", "minecraft:stone", "minecraft:netherrack", "minecraft:andesite", "minecraft:diorite", "minecraft:granite", "minecraft:tuff", "minecraft:blackstone",
             "minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks", "minecraft:acacia_planks", "minecraft:dark_oak_planks");
 
     /** The block it builds with: whichever scaffolding material it carries the most of. */

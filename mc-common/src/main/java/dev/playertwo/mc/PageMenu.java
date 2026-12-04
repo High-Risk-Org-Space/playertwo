@@ -246,6 +246,7 @@ final class PageMenu extends ChestMenu {
         int side = s.flattenRadius * 2 + 1;
         setting(3, new ItemStack(Items.IRON_SHOVEL), "Flatten area: " + side + " x " + side, b -> s.flattenRadius = 1 + Math.floorMod(s.flattenRadius - 1 + (b == 1 ? -1 : 1), 16));
         setting(4, new ItemStack(Items.BOOK), "Debug log: " + onOff(s.debug), b -> s.debug = !s.debug);
+        setting(5, new ItemStack(Items.IRON_AXE), "Instant felling: " + onOff(s.instantFelling), b -> s.instantFelling = !s.instantFelling);
     }
 
     private static String onOff(boolean on) { return on ? "on" : "off"; }

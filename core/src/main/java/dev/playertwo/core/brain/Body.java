@@ -62,6 +62,8 @@ public interface Body {
     default String problem() { return ""; }
     /** Housekeeping after a goal's item count is met (finish the tree, take scaffolding down); RUNNING until finished. */
     default Status tidyUp() { return Status.SUCCESS; }
+    /** Something half done that shouldn't be left that way: a tree partly cut, a pillar still standing. */
+    default boolean unfinished() { return false; }
     /** Ticks the owner has stood essentially still; drives idle work. */
     default int ownerIdleTicks() { return 0; }
     void say(String message);

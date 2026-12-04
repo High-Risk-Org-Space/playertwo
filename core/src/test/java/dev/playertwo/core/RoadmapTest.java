@@ -199,6 +199,7 @@ class RoadmapTest {
         assertEquals(new Goal.Obtain("minecraft:oak_log", 1), parser.parse("collect oak log").orElseThrow());
         assertTrue(parser.parseOrder("get 8 torches then dance").isEmpty());
 
+        assertEquals(Manage.Verb.WHY, Manage.parse("why?").orElseThrow().verb());
         assertEquals(new Manage(Manage.Verb.MARK, "home", "", 0), Manage.parse("mark home").orElseThrow());
         assertEquals(new Manage(Manage.Verb.ORDER_ADD, "trees", "farm", 12), Manage.parse("order chop trees 12 at farm").orElseThrow());
         assertEquals(new Manage(Manage.Verb.ORDER_SET, "priority", "-2", 3), Manage.parse("order 3 priority -2").orElseThrow());

@@ -26,6 +26,7 @@ public final class Settings {
     public boolean autoLoot = true;                 // blocks/mobs it breaks or kills deposit straight into its inventory instead of spawning item entities
 
     public boolean teleport = true;                 // like a pet: teleport to the owner when left behind, stuck or caught in a current
+    public boolean instantFelling = false;          // cutting a tree's foot drops the whole tree at once; off = log by log
     public int flattenRadius = 5;                   // "flatten" covers a square of 2r+1 blocks around the marked one
 
     public boolean survival = true;                 // protect itself, eat, feed the owner, put out fires
@@ -42,6 +43,7 @@ public final class Settings {
         if (o.has("debug")) debug = o.get("debug").getAsBoolean();
         if (o.has("auto_loot")) autoLoot = o.get("auto_loot").getAsBoolean();
         if (o.has("teleport")) teleport = o.get("teleport").getAsBoolean();
+        if (o.has("instant_felling")) instantFelling = o.get("instant_felling").getAsBoolean();
         if (o.has("flatten_radius")) flattenRadius = Math.max(1, Math.min(16, o.get("flatten_radius").getAsInt()));
         if (o.has("survival")) survival = o.get("survival").getAsBoolean();
         if (o.has("keep_loaded")) keepLoaded = Math.max(0, o.get("keep_loaded").getAsInt());
@@ -65,6 +67,7 @@ public final class Settings {
         o.addProperty("auto_loot", autoLoot);
         o.addProperty("debug", debug);
         o.addProperty("teleport", teleport);
+        o.addProperty("instant_felling", instantFelling);
         o.addProperty("flatten_radius", flattenRadius);
         o.addProperty("survival", survival);
         o.addProperty("keep_loaded", keepLoaded);

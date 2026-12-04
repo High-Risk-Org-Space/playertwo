@@ -471,6 +471,53 @@ def current(ox):
 
 SCENARIOS.append(("swim upstream against a current", 45, current))
 
+def floor_of(block, spare, tool=None):
+    """Logs only reachable by pillaring, over a floor of one tagged block: some drop themselves, some something else,
+    some nothing it can build with (then the spare dirt is what it has to find). It must not dig forever."""
+    def build(ox):
+        cmds = [f"fill {ox-4} -61 -4 {ox+14} -61 14 minecraft:{block}", f"fill {ox+5} -55 5 {ox+5} -53 5 minecraft:oak_log"]
+        if spare: cmds.append(f"fill {ox+9} -60 3 {ox+10} -60 7 minecraft:dirt")
+        gear = [f"companion give minecraft:{tool} 1"] if tool else []
+        return cmds, (ox + 3, -60, 5), gear, "get 3 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 3
+    return build
+
+for block, spare, tool in (("coarse_dirt", False, None), ("rooted_dirt", False, None), ("podzol", False, None),
+                           ("moss_block", True, None), ("mud", True, None), ("deepslate", False, "wooden_pickaxe")):
+    SCENARIOS.append((f"climb for logs over a floor of {block}", 120, floor_of(block, spare, tool)))
+
+def explaining(ox):
+    asked = []
+    def passed(y, inv, log):
+        if not asked: send(f"execute positioned {ox+5} -60 5 run companion tell why"); asked.append(True); return False
+        return "Goal: " in log and "Now: " in log
+    return [], (ox + 5, -60, 5), [], "get 64 dirt", passed
+
+SCENARIOS.append(("explain itself when asked why", 30, explaining))
+
+def branched_tree(axe, at_once):
+    return felling_case(axe, at_once, at_once)
+
+def felling_case(axe, instant, at_once):
+    """A grown tree with a tall trunk and branches off to the sides: asked for one log, every one comes down. Felled at once
+    there is no pillar and no leaf to cut."""
+    def build(ox):
+        logs = [(5, y, 5) for y in range(-60, -50)] + [(6, -55, 6), (7, -54, 7), (8, -54, 8), (4, -53, 4), (3, -52, 3), (2, -52, 3), (6, -51, 4)]
+        cmds = [f"fill {ox+1} -53 1 {ox+9} -50 9 minecraft:oak_leaves[distance=1]"]
+        cmds += [f"setblock {ox+x} {y} {z} minecraft:oak_log" for x, y, z in logs]
+        down = probe("execute " + " ".join(f"unless block {ox+x} {y} {z} minecraft:oak_log" for x, y, z in logs), f"FELLED {ox}")
+        cmds.append("companion felling " + ("instant" if instant else "logs"))
+        gear = ["companion give minecraft:dirt 24"] + (["companion give minecraft:iron_axe 1"] if axe else [])
+        # idle chores may already have turned a few of the logs into tools by the time it is looked at
+        return cmds, (ox + 2, -60, 5), gear, "get 1 oak log", lambda y, inv, log: down(y, inv, log) and not (at_once and "clearing minecraft:oak_leaves" in log) and inv.get("minecraft:oak_log", 0) >= len(logs) - 7
+    return build
+
+SCENARIOS += [("cut a whole branched tree log by log", 150, branched_tree(True, False)),
+              ("fell a whole branched tree at once", 150, branched_tree(False, True)),
+              ("cut a whole branched tree by hand", 240, branched_tree(False, False))]  # last: leaves instant felling off
+# with a tree mod installed it does the felling, whatever the setting says
+MOD_SCENARIOS["trees"] = [("a tree mod brings the tree down for it", 90, felling_case(True, False, True)),
+                          ("and it still finishes one without the mod's axe", 240, branched_tree(False, False))]
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)

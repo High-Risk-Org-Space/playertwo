@@ -113,6 +113,9 @@ final class CompanionCommand {
                         return 1;
                     } catch (Exception e) { c.getSource().sendFailure(Component.literal(e.toString())); return 0; }
                 }))
+                .then(Commands.literal("felling").requires(src -> src.hasPermission(2))
+                        .then(Commands.literal("instant").executes(c -> setFelling(c.getSource(), true)))
+                        .then(Commands.literal("logs").executes(c -> setFelling(c.getSource(), false))))
                 .then(Commands.literal("debug").executes(c -> debug(c.getSource()))
                         .then(Commands.literal("on").requires(src -> src.hasPermission(2)).executes(c -> setDebug(c.getSource(), true)))
                         .then(Commands.literal("off").requires(src -> src.hasPermission(2)).executes(c -> setDebug(c.getSource(), false)))
@@ -175,6 +178,13 @@ final class CompanionCommand {
             src.sendSuccess(() -> Component.literal(" " + idx + ". " + line), false);
         }
         return plan.steps().size();
+    }
+
+    private static int setFelling(CommandSourceStack src, boolean instant) {
+        SettingsStore.SETTINGS.instantFelling = instant;
+        SettingsStore.save();
+        src.sendSuccess(() -> Component.literal(instant ? "Trees come down whole." : "Trees are cut log by log."), true);
+        return 1;
     }
 
     private static int setDebug(CommandSourceStack src, boolean on) {

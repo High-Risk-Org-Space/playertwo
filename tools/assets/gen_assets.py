@@ -43,7 +43,7 @@ def make_skin(n):
     shoes = shade(pants, 0.6); accent = shade(shirt, 0.72)
     s = Skin()
     s.box(0, 0, 8, 8, 8, skin, seed=n)                                    # head
-    s.rect(8, 0, 8, 2, hair, 0.03, n); s.rect(16, 0, 8, 8, hair, 0.03, n)  # fringe + top (hat/top faces)
+    s.rect(8, 0, 8, 8, hair, 0.03, n)                                      # top of the head ((16,0) is the underside)
     s.rect(0, 8, 8, 4, hair, 0.03, n); s.rect(16, 8, 8, 4, hair, 0.03, n); s.rect(24, 8, 8, 8, hair, 0.03, n)  # sides + back of head
     s.rect(8, 8, 8, 2, hair, 0.03, n)
     if n % 4 == 1: s.rect(8, 10, 1, 2, hair); s.rect(15, 10, 1, 2, hair)   # sideburns

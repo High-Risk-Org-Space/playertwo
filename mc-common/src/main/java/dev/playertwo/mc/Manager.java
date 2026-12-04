@@ -36,6 +36,7 @@ final class Manager {
         Storage storage = data.storage(c.ownerId());
         switch (m.verb()) {
             case STATUS: return said + status(c);
+            case WHY: return said + why(c);
             case SKIP: c.brain().skip(); return said + CompanionChat.describe(c.brain().goal());
             case MARK: {
                 Spot at = here(sender, c, false);
@@ -146,6 +147,23 @@ final class Manager {
                 default: return null;
             }
         } catch (NumberFormatException e) { return null; }
+    }
+
+    /** The reasoning behind what it is doing: goal, plan, present action and the latest decisions. */
+    static String why(CompanionEntity c) {
+        var brain = c.brain();
+        StringBuilder b = new StringBuilder("Goal: ").append(brain.goal()).append(brain.idleDriven() ? " (my own idea)" : "");
+        var plan = brain.plan();
+        for (int i = 0; i < Math.min(6, plan.size()); i++)
+            b.append("\n ").append(i == 0 ? "> " : "  ").append(i + 1).append(". ").append(dev.playertwo.core.brain.Companion.describe(plan.get(i)));
+        if (plan.size() > 6) b.append("\n   and ").append(plan.size() - 6).append(" more steps");
+        b.append("\nNow: ").append(c.body().activity());
+        String problem = c.body().problem().isEmpty() ? brain.problem() : c.body().problem();
+        if (!problem.isEmpty()) b.append("\nTrouble: ").append(problem);
+        String tag = "[" + c.getName().getString() + "] ";
+        var mine = DebugLog.tail(300).stream().filter(l -> l.contains(tag)).map(l -> l.replace(tag, "")).toList();
+        for (String l : mine.subList(Math.max(0, mine.size() - 6), mine.size())) b.append("\n ").append(l.length() > 120 ? l.substring(0, 117) + "..." : l);
+        return b.toString();
     }
 
     /** What it is doing, how it is, and what has gone wrong lately. */

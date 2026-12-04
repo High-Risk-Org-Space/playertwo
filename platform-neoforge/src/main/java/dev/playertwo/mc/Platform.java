@@ -59,8 +59,10 @@ final class Platform {
 
     /** The inside of a backpack item, or null if it doesn't offer one. */
     static Bag bag(ItemStack holder) {
-        IItemHandler h = holder.getCapability(Capabilities.ItemHandler.ITEM);
-        if (h == null) return null;
+        IItemHandler found = holder.getItem().getClass().getName().startsWith("net.p3pp3rf1y.sophisticatedbackpacks.")
+                ? sophisticated(holder) : holder.getCapability(Capabilities.ItemHandler.ITEM);
+        if (found == null) return null;
+        IItemHandler h = found;
         return new Bag() {
             @Override public ItemStack put(ItemStack in) { return ItemHandlerHelper.insertItem(h, in.copy(), false); }
             @Override public java.util.List<ItemStack> list() {
@@ -77,6 +79,20 @@ final class Platform {
                 return ItemStack.EMPTY;
             }
         };
+    }
+
+    /** A Sophisticated backpack has no storage until somebody has opened it, so give it its identity as opening would. */
+    private static IItemHandler sophisticated(ItemStack holder) {
+        try {
+            var type = Class.forName("net.p3pp3rf1y.sophisticatedbackpacks.backpack.wrapper.IBackpackWrapper");
+            Object wrapper = Class.forName("net.p3pp3rf1y.sophisticatedbackpacks.backpack.wrapper.BackpackWrapper").getMethod("fromStack", ItemStack.class).invoke(null, holder);
+            var uuid = (java.util.Optional<?>) wrapper.getClass().getMethod("getContentsUuid").invoke(wrapper);
+            if (uuid.isEmpty()) wrapper.getClass().getMethod("setContentsUuid", java.util.UUID.class).invoke(wrapper, java.util.UUID.randomUUID());
+            return (IItemHandler) type.getMethod("getInventoryForInputOutput").invoke(wrapper);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            KnowledgeLoader.LOG.warn("Couldn't open a backpack", e);
+            return null;
+        }
     }
 
     /** Every slot of the item storage at pos (copies), or null if it has none. */
@@ -123,4 +139,6 @@ final class Platform {
         IItemHandler h = handler(level, pos, side);
         return h == null ? 0 : stack.getCount() - ItemHandlerHelper.insertItem(h, stack.copy(), false).getCount();
     }
+
+    static boolean modLoaded(String id) { return net.neoforged.fml.ModList.get().isLoaded(id); }
 }
