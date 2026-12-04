@@ -161,7 +161,7 @@ final class Manager {
         String problem = c.body().problem().isEmpty() ? brain.problem() : c.body().problem();
         if (!problem.isEmpty()) b.append("\nTrouble: ").append(problem);
         String tag = "[" + c.getName().getString() + "] ";
-        var mine = DebugLog.tail(300).stream().filter(l -> l.contains(tag)).map(l -> l.replace(tag, "")).toList();
+        var mine = DebugLog.tail(300).stream().filter(l -> l.contains(tag) && !l.contains("] diag ")).map(l -> l.replace(tag, "")).toList();
         for (String l : mine.subList(Math.max(0, mine.size() - 6), mine.size())) b.append("\n ").append(l.length() > 120 ? l.substring(0, 117) + "..." : l);
         return b.toString();
     }

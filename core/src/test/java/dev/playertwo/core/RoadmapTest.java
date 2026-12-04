@@ -101,6 +101,7 @@ class RoadmapTest {
     @Test
     void instincts() {
         assertEquals(Instinct.Reflex.ESCAPE_FIRE, Instinct.decide(new Vitals(1, true, 2, 1, true, true, 20, false, false, false), true));
+        assertEquals(Instinct.Reflex.SURFACE, Instinct.decide(new Vitals(1, false, 2, 1, true, true, 20, false, false, false, true), true));
         assertEquals(Instinct.Reflex.FLEE, Instinct.decide(new Vitals(0.2, false, 3, 1, true, true, 20, false, false, false), true));
         assertEquals(Instinct.Reflex.EAT, Instinct.decide(new Vitals(0.5, false, -1, 0, true, true, 20, false, false, false), true));
         assertEquals(Instinct.Reflex.FEED_OWNER, Instinct.decide(new Vitals(1, false, -1, 0, true, false, 8, false, false, false), true));

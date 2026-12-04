@@ -275,6 +275,67 @@ final class EntityBody implements Body {
                 + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem() + " inv=" + inventory();
     }
 
+    // ---- the record kept while in danger ----------------------------------------------------
+
+    private float diagHealth;
+    private int diagUntil;
+
+    /** Once a second while short of air, in lava, stuck in a block, stuck on a job, or for 10 s after being hurt. */
+    private void diagnose() {
+        if (me.getHealth() < diagHealth) diagUntil = me.tickCount + 200;
+        diagHealth = me.getHealth();
+        if (me.tickCount % 20 != 0) return;
+        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) diag("");
+    }
+
+    /**
+     * One line of state, then the blocks around: layers from two above the feet to one below, each a 5x5 square with rows
+     * north to south and columns west to east, the companion in the middle.
+     */
+    void diag(String why) {
+        BlockPos feet = me.blockPosition(), head = BlockPos.containing(me.getX(), me.getEyeY(), me.getZ());
+        Vec3 v = me.getDeltaMovement();
+        DebugLog.log(me.getName().getString(), String.format(Locale.ROOT, "diag %sair=%d/%d health=%.1f pos=%.2f,%.2f,%.2f motion=%.2f,%.2f,%.2f %s%s%s overhead: %s | %s",
+                why.isEmpty() ? "" : why + " ", me.getAirSupply(), me.getMaxAirSupply(), me.getHealth(), me.getX(), me.getY(), me.getZ(), v.x, v.y, v.z,
+                me.isUnderWater() ? "head-under " : "", me.onGround() ? "on-ground " : "", me.getNavigation().isDone() ? "nav-idle" : "nav-moving", overhead(head), activity()));
+        StringBuilder b = new StringBuilder("diag blocks (~ water, ! lava, # solid, + passable, . air, @ itself)");
+        for (int dy = 2; dy >= -1; dy--) {
+            b.append("  y").append(dy >= 0 ? "+" : "").append(dy).append('=');
+            for (int dz = -2; dz <= 2; dz++) {
+                if (dz > -2) b.append('/');
+                for (int dx = -2; dx <= 2; dx++) b.append(dx == 0 && dz == 0 && (dy == 0 || dy == 1) ? '@' : symbol(feet.offset(dx, dy, dz)));
+            }
+        }
+        DebugLog.log(me.getName().getString(), b.toString());
+    }
+
+    private char symbol(BlockPos p) {
+        BlockState s = level().getBlockState(p);
+        var fluid = s.getFluidState();
+        if (!s.getCollisionShape(level(), p).isEmpty()) return '#';
+        if (!fluid.isEmpty()) return fluid.is(net.minecraft.tags.FluidTags.LAVA) ? '!' : '~';
+        return s.isAir() ? '.' : '+';
+    }
+
+    /** What is above the head: how far to the water's surface, or what is in the way first. */
+    private String overhead(BlockPos head) {
+        for (int up = 0; up <= 64; up++) {
+            BlockPos p = head.above(up);
+            if (!level().getBlockState(p).getCollisionShape(level(), p).isEmpty()) return blockName(p) + " " + up + " up";
+            if (level().getFluidState(p).isEmpty()) return "surface " + up + " up";
+        }
+        return "water for 64+";
+    }
+
+    /** Out of air and not getting out by swimming: to the nearest dry spot, if there is one. */
+    void teleportToAir() {
+        BlockPos dry = nearestDrySpot();
+        if (dry == null) return;
+        diag("teleporting to " + dry.toShortString());
+        me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
+        me.getNavigation().stop();
+    }
+
     void tickServer() {
         ServerPlayer owner = me.ownerPlayer();
         if (owner != null) {
@@ -288,6 +349,7 @@ final class EntityBody implements Body {
         // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
         watchdog();
+        diagnose();
         if (me.tickCount % 200 == 0 && DebugLog.on()) dbg("snapshot " + debugSnapshot());
         pickUpItems();
         swim();

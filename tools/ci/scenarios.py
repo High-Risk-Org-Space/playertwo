@@ -471,6 +471,21 @@ def current(ox):
 
 SCENARIOS.append(("swim upstream against a current", 45, current))
 
+def flooded_room(ox):
+    """Under a roof, under water, with the way up off to one side: floating straight up only drowns."""
+    cmds = [f"fill {ox} -60 3 {ox+9} -56 7 minecraft:glass", f"fill {ox+1} -60 4 {ox+8} -58 6 minecraft:water",
+            f"fill {ox+1} -57 4 {ox+1} -56 6 minecraft:air"]
+    gear = [f"tp @e[type=playertwo:companion,distance=..24] {ox+8} -60 5"]
+    start = []
+    def passed(y, inv, log):
+        if not start: start.append(time.time()); return False
+        # air lasts 15 s and then health about 10 more
+        if time.time() - start[0] < 40: return False
+        return probe(f"execute if entity @e[type=playertwo:companion,x={ox+4},y=-60,z=5,distance=..12]", f"BREATHING {ox}")(y, inv, log) and "diag air=" in log and "diag died" not in log
+    return cmds, (ox + 4, -60, 5), gear, None, passed
+
+SCENARIOS.append(("get out from under a roof under water", 70, flooded_room))
+
 def floor_of(block, spare, tool=None):
     """Logs only reachable by pillaring, over a floor of one tagged block: some drop themselves, some something else,
     some nothing it can build with (then the spare dirt is what it has to find). It must not dig forever."""

@@ -288,6 +288,7 @@ public class CompanionEntity extends CompanionBase {
 
     @Override
     public void die(net.minecraft.world.damagesource.DamageSource source) {
+        if (!level().isClientSide) body().diag("died of " + source.getMsgId());
         if (!level().isClientSide && !isRemoved() && !dead) {
             if (SettingsStore.SETTINGS.deathNeedsRevival) Graves.bury(this);
             else {
