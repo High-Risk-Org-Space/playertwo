@@ -62,6 +62,9 @@ public final class Companion {
     public boolean idleDriven() { return idleDriven; }
     /** What is left of the current plan; the first step is the one being worked on. */
     public List<Step> plan() { return List.copyOf(steps); }
+    /** How many steps that plan had to begin with. */
+    public int planSize() { return planSize; }
+    private int planSize;
     public List<Goal> queued() { return List.copyOf(queue); }
     public Instinct.Reflex reflex() { return reflex; }
     /** Why the last thing that went wrong did, or empty. */
@@ -308,6 +311,7 @@ public final class Companion {
                 finish(lastProblem + "."); return;
             }
             steps = new ArrayDeque<>(p.steps());
+            planSize = steps.size();
             planned = true;
             body.debug("plan for " + o.count() + "x " + o.item() + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
         }

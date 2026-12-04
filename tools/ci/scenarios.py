@@ -586,7 +586,7 @@ def explaining(ox):
     asked = []
     def passed(y, inv, log):
         if not asked: send(f"execute positioned {ox+5} -60 5 run companion tell why"); asked.append(True); return False
-        return "Goal: " in log and "Now: " in log
+        return "I'm trying to get 64 dirt" in log and "Right now I'm" in log
     return [], (ox + 5, -60, 5), [], "get 64 dirt", passed
 
 SCENARIOS.append(("explain itself when asked why", 30, explaining))

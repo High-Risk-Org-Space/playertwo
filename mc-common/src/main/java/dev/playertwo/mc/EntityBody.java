@@ -265,6 +265,17 @@ final class EntityBody implements Body {
         return at;
     }
 
+    /** The same for a person to read: the end of "Right now I'm ...". */
+    String doing() {
+        if (restocking) return "collecting blocks to climb with (" + scaffoldCount() + " of " + restockWant + ")";
+        if (escaping) return "making my way back up to the surface";
+        if (pillarBase != null) return "building up to reach it";
+        if (detour != null) return "clearing " + blockName(detour).replace('_', ' ') + " out of the way";
+        if (target != null) return (mining > 0 ? "breaking the " : "walking to the ") + blockName(target).replace('_', ' ');
+        if (station != null) return "busy at the " + blockName(station).replace('_', ' ');
+        return me.getNavigation().isDone() ? "looking for what to do next" : "walking";
+    }
+
     private String blockName(BlockPos p) { return BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath(); }
 
     private String digging(BlockPos p) { return p == null ? "" : ", digging " + blockName(p) + " at " + p.toShortString(); }
