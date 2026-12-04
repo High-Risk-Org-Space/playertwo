@@ -14,8 +14,11 @@ export PATH="$JDK17/bin:$PATH" JAVA_HOME="$JDK17"
 curl -sSfL -A dev-build -o "$SERVER/installer.jar" "https://maven.minecraftforge.net/net/minecraftforge/forge/$FORGE/forge-$FORGE-installer.jar"
 (cd "$SERVER" && java -jar installer.jar --installServer > "$OUT/forge-install.log" 2>&1)
 cp "$JAR" "$SERVER/mods/"
-python3 -I tools/ci/pack_mods.py "$SERVER/mods" create botania mekanism mekanism-generators thermal-expansion ae2 refined-storage \
-  ars-nouveau immersiveengineering tinkers-construct powah enderio industrial-foregoing mystical-agriculture blood-magic farmers-delight touhou-little-maid travelersbackpack sophisticated-backpacks | tee "$OUT/pack-mods.txt"
+MODS="create botania mekanism mekanism-generators thermal-expansion ae2 refined-storage ars-nouveau immersiveengineering tinkers-construct \
+  powah enderio industrial-foregoing mystical-agriculture blood-magic farmers-delight touhou-little-maid travelersbackpack sophisticated-backpacks"
+# a second argument runs the set against just those mods
+[ $# -gt 1 ] && MODS="${*:2}"
+python3 -I tools/ci/pack_mods.py "$SERVER/mods" $MODS | tee "$OUT/pack-mods.txt"
 echo "-Xmx${PACK_HEAP:-4G}" > "$SERVER/user_jvm_args.txt"
 
 SCENARIO_SET=$SET SERVER_DIR=$SERVER python3 tools/ci/scenarios.py forge-1.20.1 && rc=0 || rc=$?

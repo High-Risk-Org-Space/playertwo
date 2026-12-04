@@ -134,4 +134,6 @@ final class Platform {
         IItemHandler h = handler(level, pos, side);
         return h == null ? 0 : stack.getCount() - ItemHandlerHelper.insertItem(h, stack.copy(), false).getCount();
     }
+
+    static boolean modLoaded(String id) { return net.minecraftforge.fml.ModList.get().isLoaded(id); }
 }

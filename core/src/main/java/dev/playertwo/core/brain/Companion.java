@@ -60,6 +60,8 @@ public final class Companion {
 
     public Goal goal() { return goal; }
     public boolean idleDriven() { return idleDriven; }
+    /** What is left of the current plan; the first step is the one being worked on. */
+    public List<Step> plan() { return List.copyOf(steps); }
     public List<Goal> queued() { return List.copyOf(queue); }
     public Instinct.Reflex reflex() { return reflex; }
     /** Why the last thing that went wrong did, or empty. */
@@ -105,6 +107,7 @@ public final class Companion {
             if (!queue.isEmpty()) { next(); return; }
             body.followOwner(4.0);
             if (settings.autonomy == Settings.Autonomy.COMMANDED_ONLY) return;
+            if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.unfinished() && body.tidyUp() == Status.RUNNING) return;
             Optional<Goal> tool = quickTick++ % 20 == 0 ? freeTool() : Optional.empty();
             if (tool.isPresent()) { start(tool.get(), true); quickCraft = true; }
             else if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS) pickIdleChore().ifPresent(g -> start(g, true));
@@ -143,7 +146,10 @@ public final class Companion {
         else if (goal instanceof Goal.Duty) duty();
         else if (goal instanceof Goal.Obtain o) {
             // An idle chore yields as soon as the owner starts moving again.
-            if (idleDriven && !quickCraft && body.ownerIdleTicks() < IDLE_AFTER_TICKS / 2) { start(new Goal.Follow(), false); return; }
+            if (idleDriven && !quickCraft && body.ownerIdleTicks() < IDLE_AFTER_TICKS / 2) {
+                if (body.unfinished() && body.tidyUp() == Status.RUNNING) return; // not with a tree half down
+                start(new Goal.Follow(), false); return;
+            }
             tickObtain(o);
         }
     }
@@ -322,7 +328,7 @@ public final class Companion {
         else if (st == Status.FAILED) planned = false;
     }
 
-    private static String describe(Step s) {
+    public static String describe(Step s) {
         return s instanceof Step.Gather g ? "getting " + g.item() + " from " + g.source().id() : "making " + ((Step.Craft) s).recipe().output();
     }
 

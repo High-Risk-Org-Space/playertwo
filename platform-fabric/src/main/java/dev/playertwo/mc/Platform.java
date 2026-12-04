@@ -116,4 +116,6 @@ final class Platform {
             return (int) n;
         }
     }
+
+    static boolean modLoaded(String id) { return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded(id); }
 }

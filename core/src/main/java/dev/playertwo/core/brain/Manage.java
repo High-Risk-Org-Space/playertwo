@@ -8,7 +8,7 @@ public record Manage(Verb verb, String name, String value, int number) {
     public enum Verb {
         STATUS, SKIP, MARK, FORGET, PLACES,
         ORDER_ADD, ORDERS, ORDER_SET, ORDER_REMOVE,
-        SCHEDULE, KEEP, UNKEEP, CHEST, ROLE, SKIN, REVIVE, GRAVE, GAME
+        SCHEDULE, KEEP, UNKEEP, CHEST, ROLE, SKIN, REVIVE, GRAVE, GAME, WHY
     }
 
     private static Manage of(Verb v) { return new Manage(v, "", "", 0); }
@@ -28,6 +28,7 @@ public record Manage(Verb verb, String name, String value, int number) {
     public static Optional<Manage> parse(String text) {
         String t = text.toLowerCase(Locale.ROOT).trim().replaceAll("[.!?]+$", "");
         if (t.matches("(status|jobs|queue|what are you (doing|up to)|how are you|report)")) return Optional.of(of(Verb.STATUS));
+        if (t.matches("(why|explain|what are you thinking)")) return Optional.of(of(Verb.WHY));
         if (t.matches("(skip|cancel|cancel that|never ?mind|next job)")) return Optional.of(of(Verb.SKIP));
         if (t.matches("(places|list places)")) return Optional.of(of(Verb.PLACES));
         if (t.matches("(orders|list orders)")) return Optional.of(of(Verb.ORDERS));

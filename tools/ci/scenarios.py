@@ -471,6 +471,44 @@ def current(ox):
 
 SCENARIOS.append(("swim upstream against a current", 45, current))
 
+def floor_of(block, spare, tool=None):
+    """Logs only reachable by pillaring, over a floor of one tagged block: some drop themselves, some something else,
+    some nothing it can build with (then the spare dirt is what it has to find). It must not dig forever."""
+    def build(ox):
+        cmds = [f"fill {ox-4} -61 -4 {ox+14} -61 14 minecraft:{block}", f"fill {ox+5} -55 5 {ox+5} -53 5 minecraft:oak_log"]
+        if spare: cmds.append(f"fill {ox+9} -60 3 {ox+10} -60 7 minecraft:dirt")
+        gear = [f"companion give minecraft:{tool} 1"] if tool else []
+        return cmds, (ox + 3, -60, 5), gear, "get 3 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 3
+    return build
+
+for block, spare, tool in (("coarse_dirt", False, None), ("rooted_dirt", False, None), ("podzol", False, None),
+                           ("moss_block", True, None), ("mud", True, None), ("deepslate", False, "wooden_pickaxe")):
+    SCENARIOS.append((f"climb for logs over a floor of {block}", 120, floor_of(block, spare, tool)))
+
+def explaining(ox):
+    asked = []
+    def passed(y, inv, log):
+        if not asked: send(f"execute positioned {ox+5} -60 5 run companion tell why"); asked.append(True); return False
+        return "Goal: " in log and "Now: " in log
+    return [], (ox + 5, -60, 5), [], "get 64 dirt", passed
+
+SCENARIOS.append(("explain itself when asked why", 30, explaining))
+
+def branched_tree(axe):
+    """A grown tree with a tall trunk and branches off to the sides: every log comes down, with no pillar and no leaf cut."""
+    def build(ox):
+        logs = [(5, y, 5) for y in range(-60, -50)] + [(6, -55, 6), (7, -54, 7), (8, -54, 8), (4, -53, 4), (3, -52, 3), (2, -52, 3), (6, -51, 4)]
+        cmds = [f"fill {ox+1} -53 1 {ox+9} -50 9 minecraft:oak_leaves[distance=1]"]
+        cmds += [f"setblock {ox+x} {y} {z} minecraft:oak_log" for x, y, z in logs]
+        down = probe("execute " + " ".join(f"unless block {ox+x} {y} {z} minecraft:oak_log" for x, y, z in logs), f"FELLED {ox}")
+        gear = ["companion give minecraft:iron_axe 1"] if axe else []
+        return cmds, (ox + 2, -60, 5), gear, "get 1 oak log", lambda y, inv, log: down(y, inv, log) and "oak_leaves in front" not in log and inv.get("minecraft:oak_log", 0) >= len(logs) - 1
+    return build
+
+TREES = [("fell a whole branched tree with an axe", 90, branched_tree(True)), ("fell a whole branched tree by hand", 150, branched_tree(False))]
+SCENARIOS += TREES
+MOD_SCENARIOS["trees"] = TREES
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
