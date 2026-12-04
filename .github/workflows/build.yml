@@ -1,5 +1,5 @@
 name: build
-# Public repo, standard runners, no secrets. A push builds every loader, publishes the jars as the pre-release 0.1+<run>,
+# Public repo, standard runners. No push touches a secret: only the hand-started Modrinth job below does. A push builds every loader, publishes the jars as the pre-release 0.1+<run>,
 # and only then, if flagged, tests. Flags in the head commit's message: "[test]" tests on that same VM; "[test-parallel]"
 # spreads the checks over four VMs to finish sooner; "[only:<regex>]"
 # narrows them to the checks whose names match. Tests are diagnostics: the jars are already out when they start.
@@ -22,6 +22,9 @@ on:
       minutes:
         description: "Minutes the companion works on its own in each play-through"
         default: "15"
+      publish:
+        description: "Release tag to upload to the private Modrinth project (nothing is built)"
+        default: ""
 permissions:
   contents: read
 env:
@@ -33,6 +36,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.publish == ''
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -103,3 +107,37 @@ jobs:
       - if: "!cancelled() && steps.tests.outcome != 'skipped' && hashFiles('ci-out/passed.txt') != ''"
         uses: actions/upload-artifact@v4
         with: { name: "passed-${{ matrix.shard }}", retention-days: 30, path: ci-out/passed.txt }
+
+  # Started by hand only. Uploads the jars of an existing release; checks out and runs none of the repository's code.
+  modrinth:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Upload a release to Modrinth
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.publish }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_VERSION_PAT }}
+          PROJECT: ${{ secrets.MODRINTH_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          [ -n "$MODRINTH_TOKEN" ] && [ -n "$PROJECT" ] || { echo "::error::MODRINTH_VERSION_PAT and MODRINTH_PROJECT_ID must both be set"; exit 1; }
+          api=https://api.modrinth.com/v2; agent="User-Agent: playertwo-publish"
+          # anyone can read a public or unlisted project: refuse to upload to one
+          seen=$(curl -sS -o /dev/null -w '%{http_code}' -H "$agent" "$api/project/$PROJECT")
+          [ "$seen" = 404 ] || { echo "::error::the project answers $seen without a token, so it is not private"; exit 1; }
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D jars
+          (cd jars && sha256sum -c SHA256SUMS)
+          for jar in jars/*.jar; do
+            name=$(basename "$jar" .jar)
+            IFS=- read -r _ loader mc version <<< "$name"
+            deps='[]'; [ "$loader" = fabric ] && deps='[{"project_id":"P7dR8mSH","dependency_type":"required"}]'
+            data=$(jq -nc --arg p "$PROJECT" --arg l "$loader" --arg m "$mc" --arg v "$version" --arg t "$TAG" --argjson d "$deps" \
+              '{project_id: $p, name: "\($v) \($l) \($m)", version_number: "\($v)-\($l)-\($m)", changelog: "Development build \($t).",
+                version_type: "alpha", loaders: [$l], game_versions: [$m], dependencies: $d, featured: false, file_parts: ["file"], primary_file: "file"}')
+            code=$(curl -sS -o reply.json -w '%{http_code}' -H "$agent" -H "Authorization: $MODRINTH_TOKEN" \
+              --form-string "data=$data" -F "file=@$jar" "$api/version")
+            [ "$code" = 200 ] || { echo "::error::$name: HTTP $code $(jq -r '.description // empty' reply.json)"; exit 1; }
+            echo "uploaded $name"
+          done
