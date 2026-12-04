@@ -77,6 +77,8 @@ public final class CommandParser {
         if (t.matches("(farm|harvest|tend( the)? (crops|farm)|farm for me|harvest( the)? crops)")) return Optional.of(new Goal.Farm());
         if (t.matches("(unload|unload (your )?(inventory|stuff|items)|drop (it )?off|drop off (your )?(stuff|items|inventory)|empty (out )?(your )?(inventory|backpack)|store (your )?(stuff|items)|put (your )?(stuff|things|items) away|stash (your )?(stuff|items))")) return Optional.of(new Goal.Unload());
         if (t.matches("(refuel|fuel( up)?|feed)( (the |your )?(generators?|machines?|burners?|endoflames?))?")) return Optional.of(new Goal.Refuel());
+        if (t.matches("(empty|drain|clear|cast out)( (the|your|my))? (smeltery|foundry)")) return Optional.of(new Goal.Smeltery(true));
+        if (t.matches("((check|inspect)( on)?|what( is|'s|s)? in)( (the|your|my))? (smeltery|foundry)\\??") || t.matches("(smeltery|foundry)")) return Optional.of(new Goal.Smeltery(false));
         Matcher m = GET.matcher(t);
         if (m.matches()) {
             int n = m.group(1) == null ? 1 : Integer.parseInt(m.group(1));

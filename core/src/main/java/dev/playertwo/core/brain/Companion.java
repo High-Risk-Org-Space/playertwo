@@ -62,6 +62,9 @@ public final class Companion {
     public boolean idleDriven() { return idleDriven; }
     /** What is left of the current plan; the first step is the one being worked on. */
     public List<Step> plan() { return List.copyOf(steps); }
+    /** How many steps that plan had to begin with. */
+    public int planSize() { return planSize; }
+    private int planSize;
     public List<Goal> queued() { return List.copyOf(queue); }
     public Instinct.Reflex reflex() { return reflex; }
     /** Why the last thing that went wrong did, or empty. */
@@ -121,6 +124,7 @@ public final class Companion {
         }
         else if (goal instanceof Goal.Stay) body.stay();
         else if (goal instanceof Goal.Refuel) once(body.refuel(), "Refuelled.", "I couldn't refuel", "nothing here to refuel, or I've no fuel for it");
+        else if (goal instanceof Goal.Smeltery s) once(body.smeltery(s.empty()), "Done.", s.empty() ? "I couldn't empty the smeltery" : "I couldn't check the smeltery", "");
         else if (goal instanceof Goal.Flatten) once(body.flatten(), "Flattened.", "I couldn't flatten all of it", "");
         else if (goal instanceof Goal.Deliver d) once(body.deliver(d.item(), d.count(), d.to()), "Delivered.", "I couldn't deliver " + d.item(), "");
         else if (goal instanceof Goal.GoTo g) {
@@ -307,6 +311,7 @@ public final class Companion {
                 finish(lastProblem + "."); return;
             }
             steps = new ArrayDeque<>(p.steps());
+            planSize = steps.size();
             planned = true;
             body.debug("plan for " + o.count() + "x " + o.item() + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
         }

@@ -265,6 +265,17 @@ final class EntityBody implements Body {
         return at;
     }
 
+    /** The same for a person to read: the end of "Right now I'm ...". */
+    String doing() {
+        if (restocking) return "collecting blocks to climb with (" + scaffoldCount() + " of " + restockWant + ")";
+        if (escaping) return "making my way back up to the surface";
+        if (pillarBase != null) return "building up to reach it";
+        if (detour != null) return "clearing " + blockName(detour).replace('_', ' ') + " out of the way";
+        if (target != null) return (mining > 0 ? "breaking the " : "walking to the ") + blockName(target).replace('_', ' ');
+        if (station != null) return "busy at the " + blockName(station).replace('_', ' ');
+        return me.getNavigation().isDone() ? "looking for what to do next" : "walking";
+    }
+
     private String blockName(BlockPos p) { return BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath(); }
 
     private String digging(BlockPos p) { return p == null ? "" : ", digging " + blockName(p) + " at " + p.toShortString(); }
@@ -393,7 +404,7 @@ final class EntityBody implements Body {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -r; x <= r; x++) for (int y = -r / 2; y <= r; y++) for (int z = -r; z <= r; z++) {
             BlockState s = level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z));
-            if (!s.isAir() && exposed(m)) counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
+            if (!s.isAir() && exposed(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s))) counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
         }
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(24))) {
             if (e != me) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
@@ -557,7 +568,7 @@ final class EntityBody implements Body {
             Set<Block> any = new HashSet<>(wanted); any.add(block);
             target = findBlock(any);
             if (target == null && within != null) { endJob(); return Status.FAILED; }
-            bestDist = Double.MAX_VALUE; noProgress = 0;
+            bestDist = Double.MAX_VALUE; noProgress = 0; bridging = 0;
             if (target == null) {
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
@@ -576,6 +587,9 @@ final class EntityBody implements Body {
         // ...or high above its own ground (a trunk with the bottom knocked out): walking closer will never bring it into reach.
         boolean overhead = dist > REACH_SQ && center.y - me.getEyeY() > 2.8 && (flat <= 4.0 || flat <= 16.0 && work.getY() - groundUnder(work) >= 3);
         if (!escaping && detour == null && (overhead || pillarBase != null) && climbToward(work)) { noProgress = 0; return Status.RUNNING; }
+        // Level with it, or nearly, but walking gets no closer: build out to it.
+        if (dist > REACH_SQ && !escaping && detour == null && noProgress > 20 && bridgeToward(work)) { noProgress = 21; if (++bridging < 200) return Status.RUNNING; }
+        if (dist <= REACH_SQ) bridging = 0;
         if (dist > REACH_SQ) {
             // Give up on blocks we can't get closer to (walled off, across water...) for a while.
             if (dist < bestDist - 0.25) { bestDist = dist; noProgress = 0; } else if (++noProgress > 60) { giveUp(); return Status.RUNNING; }
@@ -585,7 +599,7 @@ final class EntityBody implements Body {
                     if (climbToward(work)) { noProgress = 0; return Status.RUNNING; } // too high to walk to: build up
                     giveUp(); return Status.RUNNING;
                 }
-                if (!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone())
+                if ((!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone()) && !dropAhead(center))
                     me.getMoveControl().setWantedPosition(center.x, me.getY(), center.z, 1.0); // path ended short of reach: walk the last bit
             }
             return Status.RUNNING;
@@ -609,7 +623,8 @@ final class EntityBody implements Body {
         boolean byMod = inTree && treeModActs(tool);
         boolean felling = byMod || inTree && SettingsStore.SETTINGS.instantFelling;
         // Tree Harvester only fells for someone crouching; the pose is what counts as crouching, not just the key.
-        crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree"));
+        // (a vein mining mod may be set to want it too; with the default setting it makes no difference)
+        crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree") || isOre(state) && Platform.modLoaded("veinminer"));
         // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
         mining += state.getDestroyProgress(fake, level(), work) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
         me.swing(InteractionHand.MAIN_HAND);
@@ -631,7 +646,11 @@ final class EntityBody implements Body {
             absorbFresh(box.inflate(4.0));
             me.gain("break", 1);
             if (state.is(BlockTags.LOGS)) lastLog = work;
-            if (isOre(state)) { lastOre = work; veinAnchor = work; veinBlock = state.getBlock(); tidyTicks = 0; }
+            if (isOre(state)) {
+                lastOre = work; veinAnchor = work; veinBlock = state.getBlock(); tidyTicks = 0;
+                // A vein mining mod breaks the rest a moment later: stay for what drops.
+                if (Platform.modLoaded("veinminer")) { veinModAt = work; veinModUntil = me.tickCount + 15; }
+            }
             if (detour == null && isBulk(state)) lastBulk = work;
             if (tool.isEmpty()) cleanEmpty();
             if (detour != null) detour = null; else target = null;
@@ -897,7 +916,8 @@ final class EntityBody implements Body {
     private final Deque<BlockPos> scaffold = new ArrayDeque<>();
     private BlockPos detour, pillarBase, lastLog;
     private int pillarSince, tidyTicks;
-    private int pillarFails;
+    private int pillarFails, bridging, veinModUntil;
+    private BlockPos veinModAt;
 
     // ---- keeping blocks to build with ----------------------------------------------------
 
@@ -926,6 +946,11 @@ final class EntityBody implements Body {
         if (restockAt == null) {
             if (approachDrops()) return true;
             restockAt = findScaffoldBlock(); mining = 0;
+            // no ground to dig here: planks out of the logs we're carrying come before cutting more, or giving up
+            if (restockAt == null || level().getBlockState(restockAt).is(BlockTags.LOGS)) {
+                planksFromLogs();
+                if (scaffoldCount() >= restockWant || restockAt == null && scaffoldCount() > 0) { restocking = false; restockAt = null; restockBlockedUntil = me.tickCount + 200; return false; }
+            }
             if (restockAt == null) {
                 restocking = false; restockBlockedUntil = me.tickCount + 600;
                 say("I need some blocks to climb up there."); fail("I need blocks to climb with");
@@ -960,7 +985,34 @@ final class EntityBody implements Body {
             double d = x * x + y * y + z * z;
             if (d < bestD && visible(m) && givesScaffold(s, m)) { bestD = d; best = m.immutable(); }
         }
+        if (best != null) return best;
+        // no ground worth digging: a log from a natural tree will do, as planks
+        for (int x = -8; x <= 8; x++) for (int y = -1; y <= 2; y++) for (int z = -8; z <= 8; z++) {
+            m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+            double d = x * x + y * y + z * z;
+            if (d >= bestD || !level().getBlockState(m).is(BlockTags.LOGS) || skipUntil.containsKey(m)) continue;
+            if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(level().getBlockState(m).getBlock()).toString()) || !visible(m) || grownTree(m.immutable()).isEmpty()) continue;
+            bestD = d; best = m.immutable();
+        }
         return best;
+    }
+
+    /** Turn spare logs (not ones being held for the owner) into planks to build with, as far as is wanted. */
+    private void planksFromLogs() {
+        for (var held : inventory().entrySet()) {
+            String log = held.getKey();
+            int spare = held.getValue() - kept.getOrDefault(log, 0);
+            if (spare <= 0 || scaffoldCount() >= restockWant || !PrefsStore.PREFS.allowed(log)
+                    || !new ItemStack(itemOf(log)).is(net.minecraft.tags.ItemTags.LOGS)) continue;
+            for (String planks : SCAFFOLD_BLOCKS) {
+                if (!planks.endsWith("_planks") || !PrefsStore.PREFS.allowed(planks)) continue;
+                var recipe = KnowledgeLoader.KNOWLEDGE.recipesFor(planks).stream()
+                        .filter(r -> r.inputs().size() == 1 && r.inputs().get(0).count() == 1 && r.inputs().get(0).alternatives().contains(log)).findFirst().orElse(null);
+                if (recipe == null) continue;
+                while (spare-- > 0 && scaffoldCount() < restockWant) { removeItems(log, 1); giveItem(planks, recipe.outputCount()); }
+                break;
+            }
+        }
     }
 
     /** Whether digging it yields something to build with. The tags say what a block is like, not what it drops (moss, mud...). */
@@ -973,10 +1025,13 @@ final class EntityBody implements Body {
     /** The target is above anything we can walk to: go to its foot, then jump-and-place blocks beneath us until it's in reach. */
     private boolean climbToward(BlockPos t) {
         if (t.getY() - me.getY() < 2.0) return false;
-        // Fetch enough before starting up: a tall trunk needs more than a handful, and there's nothing to dig from the top of a pillar.
-        int need = Math.max(1, Math.min(32, t.getY() - me.getBlockY() - 3));
+        // Eyeball it before starting up (up, plus any reach out sideways at the top) and fetch half as much again:
+        // there's nothing to dig from the top of a pillar.
+        int out = (int) Math.max(0, Math.hypot(t.getX() + 0.5 - me.getX(), t.getZ() + 0.5 - me.getZ()) - 4);
+        int need = Math.max(1, Math.min(48, t.getY() - me.getBlockY() - 3 + out));
         if (!escaping && (scaffoldItem() == null || scaffold.isEmpty() && pillarBase == null && scaffoldCount() < need)) { // down a hole there's nowhere to go fetching
-            if (me.tickCount >= restockBlockedUntil) { restocking = true; restockWant = Math.max(RESTOCK, need); pillarBase = null; return true; }
+            if (me.tickCount < restockBlockedUntil) { restockWant = Math.max(RESTOCK, need); planksFromLogs(); } // no ground to dig, but logs may have come in since
+            if (me.tickCount >= restockBlockedUntil) { restocking = true; restockWant = Math.min(64, Math.max(RESTOCK, (need * 3 + 1) / 2)); pillarBase = null; return true; }
             if (scaffoldItem() == null) return false;
         }
         double h = Math.hypot(me.getX() - (t.getX() + 0.5), me.getZ() - (t.getZ() + 0.5));
@@ -1013,6 +1068,46 @@ final class EntityBody implements Body {
         return true;
     }
 
+
+    /** Whether a straight step toward {@code to} goes off a ledge. */
+    private boolean dropAhead(Vec3 to) {
+        Vec3 d = new Vec3(to.x - me.getX(), 0, to.z - me.getZ()).normalize();
+        BlockPos below = BlockPos.containing(me.getX() + d.x, me.getY() - 0.5, me.getZ() + d.z);
+        return me.onGround() && open(below) && open(below.below()) && open(below.below(2));
+    }
+
+    /**
+     * Out of reach sideways with nothing to walk on (a gap, or a branch off the side of a pillar): lay blocks out toward
+     * it one at a time, level with our feet, and step along them.
+     */
+    private boolean bridgeToward(BlockPos t) {
+        double dx = t.getX() + 0.5 - me.getX(), dz = t.getZ() + 0.5 - me.getZ();
+        double rise = t.getY() - me.getY();
+        if (rise < -2 || rise > 4 || Math.hypot(dx, dz) > 12 || Math.hypot(dx, dz) < 1.5) return false;
+        BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
+        var dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? net.minecraft.core.Direction.EAST : net.minecraft.core.Direction.WEST)
+                : (dz > 0 ? net.minecraft.core.Direction.SOUTH : net.minecraft.core.Direction.NORTH);
+        BlockPos next = feet.relative(dir), floor = next.below();
+        if (!open(next) || !open(next.above())) return false;
+        if (level().getBlockState(floor).canBeReplaced()) {
+            if (level().getBlockState(floor.below()).isSolid()) return false; // only a step down: that's walking
+            if (!me.onGround()) return true;
+            String id = scaffoldItem();
+            if (id == null) {
+                if (me.tickCount < restockBlockedUntil || !scaffold.isEmpty()) return false;
+                restocking = true; restockWant = Math.max(RESTOCK, (int) Math.hypot(dx, dz) * 3 / 2);
+                return true;
+            }
+            if (!mayChange(floor)) return false;
+            level().setBlock(floor, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
+            removeItems(id, 1);
+            scaffold.push(floor.immutable());
+        }
+        me.getNavigation().stop();
+        me.getMoveControl().setWantedPosition(next.getX() + 0.5, feet.getY(), next.getZ() + 0.5, 0.6);
+        return true;
+    }
+
     /** A solid block in the space a jump needs. The whole body counts: standing off-centre, a neighbouring ledge stops the jump. */
     private BlockPos headroomBlocker() {
         var box = me.getBoundingBox();
@@ -1033,6 +1128,15 @@ final class EntityBody implements Body {
             return Status.RUNNING;
         }
         me.getNavigation().stop();
+        // Never dig the end of a bridge from on top of it: step back first.
+        if (top.equals(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ())) && open(top.below()) && open(top.below(2)) && open(top.below(3))) {
+            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos back = top.relative(dir);
+                if (open(back) || !open(back.above()) || !open(back.above(2))) continue;
+                me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
+                return Status.RUNNING;
+            }
+        }
         if (mineCell(top)) scaffold.pop();
         return Status.RUNNING;
     }
@@ -1041,6 +1145,12 @@ final class EntityBody implements Body {
     @Override
     public Status tidyUp() {
         markWork();
+        if (veinModAt != null) {
+            absorbFresh(new net.minecraft.world.phys.AABB(veinModAt).inflate(8.0));
+            if (me.tickCount < veinModUntil) return Status.RUNNING;
+            if (nextOfVein() == null) dbg("nothing left of the vein at " + veinModAt.toShortString() + " after the vein mod");
+            veinModAt = null;
+        }
         if (tidyTicks++ > 20 * 90) { tree.clear(); veinAnchor = null; scaffold.clear(); tidyTicks = 0; return Status.SUCCESS; }
         if (!tree.isEmpty() && finishTree() == Status.RUNNING) return Status.RUNNING;
         if (veinAnchor != null) {
@@ -1155,6 +1265,7 @@ final class EntityBody implements Body {
         if (tree.isEmpty()) return Status.SUCCESS;
         BlockPos next = footOfTree();
         if (next == null) {
+            if (treeRetries < 1 && !scaffold.isEmpty()) return tearDownScaffold(); // try again from the ground, from another side
             if (treeRetries++ < 1) { tree.forEach(skipUntil::remove); return Status.RUNNING; }
             say("I couldn't reach the rest of that tree."); tree.clear();
             return Status.SUCCESS;
@@ -1191,6 +1302,7 @@ final class EntityBody implements Body {
             m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
             BlockState s = level().getBlockState(m);
             if (!blocks.contains(s.getBlock()) || skipUntil.containsKey(m) || within != null && !within.test(m)) continue;
+            if (KnowledgeLoader.grows(s.getBlock()) && !KnowledgeLoader.ripe(s)) continue; // leave it to grow
             boolean logs = s.is(BlockTags.LOGS), wet = !s.getFluidState().isEmpty(), bulk = isBulk(s);
             if (!wet && !logs && !s.hasBlockEntity() && unsafe(m)) continue; // under or beside water/lava: a player digs somewhere drier (a machine is used, not dug)
             double d;
@@ -1586,6 +1698,7 @@ final class EntityBody implements Body {
             return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the table is packed up shortly after the last use
         }
         BlockEntity be = level().getBlockEntity(station);
+        if (stationPhase == 0) PolymorphSupport.choose(be, r.id());
         if (sup.mode() == RecipeSupport.Mode.STATION_TOOL && !(be instanceof AbstractFurnaceBlockEntity)) return toolStationStep(r, runs, sup);
         if (!(be instanceof AbstractFurnaceBlockEntity furnace) || r.inputs().size() != 1) return machineStep(r, runs, sup);
         Vec3 c = Vec3.atCenterOf(station);
@@ -1633,13 +1746,13 @@ final class EntityBody implements Body {
     }
 
     /** A faucet over a table or basin whose tanks beside it hold the fluid; the station name says which of each. */
-    private BlockPos faucetFor(String station) {
+    BlockPos faucetFor(String station) {
         String[] want = station.split("\\|"); // cast|block|fluid, or melt|block
         BlockPos c = me.blockPosition(), best = null;
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString().equals(want[1])) continue;
-            if ((want[0].equals("melt") ? smelteryBehind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
+            if ((want[0].equals("melt") ? smeltery().behind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
         }
         return best;
     }
@@ -1651,58 +1764,32 @@ final class EntityBody implements Body {
         return out;
     }
 
-    /** The drain a faucet draws from and the controller that melts into it. */
-    private record Smeltery(BlockPos drain, BlockPos controller) {}
+    private SmelteryWork smelteryWork;
+    private SmelteryWork smeltery() { return smelteryWork != null ? smelteryWork : (smelteryWork = new SmelteryWork(this, me)); }
 
-    private Smeltery smelteryBehind(BlockPos faucet) {
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
-            BlockPos drain = faucet.relative(d);
-            if (d == net.minecraft.core.Direction.DOWN || !KnowledgeLoader.ADAPTERS.drains().contains(blockId(drain))) continue;
-            BlockPos best = null;
-            for (BlockPos p : BlockPos.betweenClosed(drain.offset(-8, -6, -8), drain.offset(8, 6, 8)))
-                if (KnowledgeLoader.ADAPTERS.meltingControllers().contains(blockId(p)) && (best == null || p.distSqr(drain) < best.distSqr(drain))) best = p.immutable();
-            if (best != null) return new Smeltery(drain.immutable(), best);
-        }
-        return null;
-    }
+    @Override
+    public Status smeltery(boolean empty) { return empty ? smeltery().empty() : smeltery().report(); }
 
-    private String blockId(BlockPos p) { return BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString(); }
+    /** Waiting beside a station isn't being stuck. */
+    void waitingAt(BlockPos p) { station = p; lastStationTick = me.tickCount; }
 
-    private String meltingFor;
-    private int toMelt, meltWait;
-
-    /** Feed the smeltery until its drain holds enough to pour. RUNNING until then. */
-    private Status melt(BlockPos faucet, String recipeId, dev.playertwo.core.adapter.AdapterRegistry.Pour pour) {
-        Smeltery s = smelteryBehind(faucet);
-        if (s == null) { fail("the smeltery behind that faucet is gone"); return Status.FAILED; }
-        Set<String> in = Platform.fluids(level(), s.drain());
-        if (in.stream().anyMatch(f -> !f.equals(pour.fluid()))) { fail("the smeltery already holds something else"); return Status.FAILED; }
-        if (!recipeId.equals(meltingFor)) { meltingFor = recipeId; toMelt = pour.melt().count(); meltWait = 0; }
-        if (Platform.fluidAmount(level(), s.drain(), pour.fluid()) >= pour.amount()) { meltingFor = null; return Status.SUCCESS; }
-        station = faucet.below(); lastStationTick = me.tickCount;
-        if (toMelt > 0) { // a small smeltery has few slots, so they go in as room appears
-            String id = pour.melt().alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
-            if (id != null && Platform.insert(level(), s.controller(), new ItemStack(itemOf(id))) > 0) { removeItems(id, 1); toMelt--; meltWait = 0; return Status.RUNNING; }
-        }
-        if (++meltWait > 20 * 90) { meltingFor = null; releaseStation(); fail("it didn't melt: is the smeltery complete and fuelled?"); return Status.FAILED; }
-        return Status.RUNNING;
-    }
+    static Item item(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
 
     private BlockPos casting;
     private int castWait, cast;
 
-    private Status castCraft(Recipe r, int runs, RecipeSupport sup) {
+    Status castCraft(Recipe r, int runs, RecipeSupport sup) {
         if (casting == null) {
             BlockPos faucet = faucetFor(sup.station());
             if (faucet == null) { fail("there's no faucet with that fluid over a table nearby"); return Status.FAILED; }
             if (!walkTo(faucet.below())) return Status.RUNNING;
             var pour = KnowledgeLoader.ADAPTERS.pour(r.id());
             if (pour != null) {
-                Status melted = melt(faucet, r.id(), pour);
+                Status melted = smeltery().melt(faucet, r.id(), pour);
                 if (melted != Status.SUCCESS) return melted;
             }
             // what was melted is already in the smeltery; the rest is the cast
-            for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - 1)) {
+            for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - pour.melts().size())) {
                 String id = in.alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
                 if (id == null || Platform.insert(level(), faucet.below(), new ItemStack(itemOf(id))) == 0) { fail("I couldn't set the cast"); return Status.FAILED; }
                 removeItems(id, 1);
@@ -1712,11 +1799,12 @@ final class EntityBody implements Body {
             return Status.RUNNING;
         }
         station = casting; lastStationTick = me.tickCount;
+        var pour = KnowledgeLoader.ADAPTERS.pour(r.id());
         ItemStack out = Platform.extract(level(), casting, itemOf(r.output()), r.outputCount());
         if (!out.isEmpty()) {
             giveItem(r.output(), out.getCount());
             // a reusable cast stays on the table
-            for (Ingredient in : KnowledgeLoader.ADAPTERS.pour(r.id()) == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - 1)) for (String a : in.alternatives()) {
+            for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - pour.melts().size())) for (String a : in.alternatives()) {
                 ItemStack back = Platform.extract(level(), casting, itemOf(a), 1);
                 if (!back.isEmpty()) { giveItem(a, 1); break; }
             }
@@ -1970,7 +2058,12 @@ final class EntityBody implements Body {
             }
         }
         var next = burners.peek();
-        if (next == null) { refuelling = false; return fed > 0 ? Status.SUCCESS : Status.FAILED; }
+        if (next == null) {
+            Status tanks = smeltery().refuel();
+            if (tanks == Status.RUNNING) return Status.RUNNING;
+            refuelling = false;
+            return fed > 0 || tanks == Status.SUCCESS ? Status.SUCCESS : Status.FAILED;
+        }
         if (!walkTo(next.getKey())) return Status.RUNNING;
         var f = next.getValue();
         String fuel = f.fuel().stream().filter(i -> count(i) > 0 && PrefsStore.PREFS.allowed(i)).findFirst().orElse(null);
@@ -2109,7 +2202,8 @@ final class EntityBody implements Body {
 
     private static final java.util.List<String> SCAFFOLD_BLOCKS = java.util.List.of("minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:dirt",
             "minecraft:coarse_dirt", "minecraft:rooted_dirt", "minecraft:stone", "minecraft:netherrack", "minecraft:andesite", "minecraft:diorite", "minecraft:granite", "minecraft:tuff", "minecraft:blackstone",
-            "minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks", "minecraft:acacia_planks", "minecraft:dark_oak_planks");
+            "minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks", "minecraft:acacia_planks", "minecraft:dark_oak_planks",
+            "minecraft:cherry_planks", "minecraft:mangrove_planks");
 
     /** The block it builds with: whichever scaffolding material it carries the most of. */
     private Map<String, Integer> kept = Map.of();
@@ -2231,7 +2325,7 @@ final class EntityBody implements Body {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             String below = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString();
             for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
-            if (smelteryBehind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
+            if (smeltery().behind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
         }
         return nearby = found;
     }

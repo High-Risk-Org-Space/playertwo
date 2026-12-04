@@ -24,7 +24,7 @@ public final class CompanionChat {
 
     static void onChat(ServerPlayer sender, String text) {
         if (sender == null || text == null) return;
-        // Chat events don't promise the server thread (Forge fires them off it), and a command can spawn or change entities.
+        // Forge 1.20.1 delivers chat on a worker thread; a command can spawn or change entities, which off the server thread crashes.
         Address.parse(text).ifPresent(a -> sender.getServer().execute(() -> deliver(sender.getServer(), sender, a, companionOf(sender).orElse(null),
                 m -> sender.sendSystemMessage(net.minecraft.network.chat.Component.literal(m)))));
     }
@@ -70,6 +70,7 @@ public final class CompanionChat {
         for (Roster.Entry e : meant) {
             CompanionEntity c = RosterStore.loaded(server, e);
             String name = CompanionEntity.nameFor(e.number());
+            if (a.asksWhere() && c != null && sender != null) c.pointOut(sender);
             if (a.asksWhere() || c == null) {
                 var p = c == null ? new net.minecraft.core.BlockPos(e.x(), e.y(), e.z()) : c.blockPosition();
                 String dim = c == null ? e.dimension() : c.level().dimension().location().toString();
@@ -141,6 +142,7 @@ public final class CompanionChat {
         if (g instanceof Goal.Farm) return "I'll tend the crops.";
         if (g instanceof Goal.Unload) return "Unloading.";
         if (g instanceof Goal.Refuel) return "Refuelling.";
+        if (g instanceof Goal.Smeltery s) return s.empty() ? "Casting out the smeltery." : "Checking the smeltery.";
         if (g instanceof Goal.Deliver d) return "Delivering " + d.item() + (d.to().equals("owner") ? " to you." : " to " + d.to() + ".");
         if (g instanceof Goal.GoTo t) return "Going to " + t.place() + ".";
         if (g instanceof Goal.Job j) return "Working: " + j.job() + ".";

@@ -39,10 +39,13 @@ public final class AdapterRegistry {
 
     public List<Refuel> refuels() { return refuels; }
 
-    /** A pour that starts with melting: what the finished metal is, how much, and which ingredient goes in the smeltery. */
-    public record Pour(String fluid, int amount, Ingredient melt) {}
-
-    private final Set<String> meltingTypes = new HashSet<>(), meltingControllers = new HashSet<>(), drains = new HashSet<>();
+    /**
+     * A pour that starts with melting: the fluid to cast and how much, the items that go in the smeltery (the last inputs of
+     * the recipe), every fluid they pass through, and the heat needed.
+     */
+    public record Pour(String fluid, int amount, List<Ingredient> melts, Set<String> fluids, int temperature) {}
+    private final Set<String> meltingTypes = new HashSet<>(), meltingControllers = new HashSet<>(), drains = new HashSet<>(),
+            fuelTanks = new HashSet<>(), alloyTypes = new HashSet<>(), fuelTypes = new HashSet<>();
     private final Map<String, Pour> pours = new HashMap<>();
 
     /** Recipe types whose data files say what melts into what. */
@@ -52,16 +55,21 @@ public final class AdapterRegistry {
     /** Blocks a faucet draws the melt out through. */
     public Set<String> drains() { return drains; }
     public Pour pour(String recipeId) { return pours.get(recipeId); }
+    /** Tanks a smeltery burns from. */
+    public Set<String> fuelTanks() { return fuelTanks; }
+    public Set<String> alloyTypes() { return alloyTypes; }
+    public Set<String> fuelTypes() { return fuelTypes; }
 
     /** The same casting recipe, fed by melting solid items first in the smeltery behind the faucet. */
     public dev.playertwo.core.knowledge.Recipe melted(String recipeId, String castingType, List<Ingredient> casts, String output, int count, Pour pour) {
         String type = castingType + "~melt";
         RecipeSupport base = types.get(castingType);
         types.put(type, new RecipeSupport(base.mode(), smelteryStation(base.station()), base.cost() + 2, base.fuel(), base.requires()));
-        String id = recipeId + "/melt/" + pour.fluid();
+        // an alloy is its own way to the same result, so it is named by what goes through the tank
+        String id = recipeId + "/melt/" + (pour.fluids().size() > 1 ? String.join("+", new java.util.TreeSet<>(pour.fluids())) + "/" : "") + pour.fluid();
         pours.put(id, pour);
         List<Ingredient> inputs = new ArrayList<>(casts);
-        inputs.add(pour.melt());
+        inputs.addAll(pour.melts());
         return new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count);
     }
 
@@ -107,6 +115,9 @@ public final class AdapterRegistry {
             m.getAsJsonArray("types").forEach(x -> meltingTypes.add(x.getAsString()));
             m.getAsJsonArray("controllers").forEach(x -> meltingControllers.add(x.getAsString()));
             m.getAsJsonArray("drains").forEach(x -> drains.add(x.getAsString()));
+            m.getAsJsonArray("fuel_tanks").forEach(x -> fuelTanks.add(x.getAsString()));
+            m.getAsJsonArray("alloys").forEach(x -> alloyTypes.add(x.getAsString()));
+            m.getAsJsonArray("fuels").forEach(x -> fuelTypes.add(x.getAsString()));
         }
         if (o.has("refuel")) {
             for (JsonElement el : o.getAsJsonArray("refuel")) {
@@ -219,7 +230,7 @@ public final class AdapterRegistry {
     public Set<String> uncovered(Collection<String> seenTypes) {
         Set<String> s = new TreeSet<>(seenTypes);
         s.removeIf(types::containsKey);
-        s.removeIf(meltingTypes::contains);
+        s.removeIf(t -> meltingTypes.contains(t) || alloyTypes.contains(t) || fuelTypes.contains(t));
         return s;
     }
 }

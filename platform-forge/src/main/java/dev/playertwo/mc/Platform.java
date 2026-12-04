@@ -104,19 +104,38 @@ final class Platform {
         return Networks.at(level, pos) && Networks.craft(level, pos, item, count, as);
     }
 
-    /** How much of one fluid the tank at pos holds, in millibuckets. */
-    static int fluidAmount(ServerLevel level, BlockPos pos, String fluid) {
+    /** Millibuckets of each fluid in the tank at pos, in tank order (a faucet pours the first). */
+    static java.util.LinkedHashMap<String, Integer> tankContents(ServerLevel level, BlockPos pos) {
+        var out = new java.util.LinkedHashMap<String, Integer>();
         var be = level.getBlockEntity(pos);
-        if (be == null) return 0;
+        if (be == null) return out;
         for (Direction side : SIDES) {
             var h = be.getCapability(ForgeCapabilities.FLUID_HANDLER, side).orElse(null);
             if (h == null) continue;
-            int total = 0;
-            for (int i = 0; i < h.getTanks(); i++)
-                if (net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(h.getFluidInTank(i).getFluid()).toString().equals(fluid)) total += h.getFluidInTank(i).getAmount();
-            if (total > 0) return total;
+            for (int i = 0; i < h.getTanks(); i++) if (!h.getFluidInTank(i).isEmpty())
+                out.merge(net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(h.getFluidInTank(i).getFluid()).toString(), h.getFluidInTank(i).getAmount(), Integer::sum);
+            if (!out.isEmpty()) return out;
         }
-        return 0;
+        return out;
+    }
+
+    /** Fill one empty container from the tank at pos: the filled item, or null. With {@code simulate} nothing is drawn. */
+    static ItemStack fill(ServerLevel level, BlockPos pos, ItemStack one, boolean simulate) {
+        var be = level.getBlockEntity(pos);
+        if (be == null) return null;
+        for (Direction side : SIDES) {
+            var h = be.getCapability(ForgeCapabilities.FLUID_HANDLER, side).orElse(null);
+            if (h == null) continue;
+            var done = net.minecraftforge.fluids.FluidUtil.tryFillContainer(one.copy(), h, Integer.MAX_VALUE, null, !simulate);
+            if (done.isSuccess()) return done.getResult();
+        }
+        return null;
+    }
+
+    /** The fluid a carried container holds, or null. */
+    static String heldFluid(ItemStack stack) {
+        var f = net.minecraftforge.fluids.FluidUtil.getFluidContained(stack.copyWithCount(1)).orElse(null);
+        return f == null || f.isEmpty() ? null : net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(f.getFluid()).toString();
     }
 
     /** Ids of the fluids the tanks at pos hold. */
@@ -148,6 +167,10 @@ final class Platform {
     static int insertThrough(ServerLevel level, BlockPos pos, ItemStack stack, Direction side) {
         IItemHandler h = handler(level, pos, side);
         return h == null ? 0 : stack.getCount() - ItemHandlerHelper.insertItem(h, stack.copy(), false).getCount();
+    }
+
+    static java.util.List<String> mods() {
+        return net.minecraftforge.fml.ModList.get().getMods().stream().map(m -> m.getModId() + " " + m.getVersion()).sorted().toList();
     }
 
     static boolean modLoaded(String id) { return net.minecraftforge.fml.ModList.get().isLoaded(id); }

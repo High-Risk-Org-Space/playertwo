@@ -16,7 +16,7 @@ import java.util.List;
  */
 public final class DebugLog {
     private static final Deque<String> RING = new ArrayDeque<>();
-    private static final int KEEP = 1000;
+    private static final int KEEP = 4000;
     private static Path file;
 
     private DebugLog() {}

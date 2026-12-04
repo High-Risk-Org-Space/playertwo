@@ -36,9 +36,12 @@ public final class KnowledgeLoader {
 
     private KnowledgeLoader() {}
 
-    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); }
+    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); FORMS.clear(); }
 
-    private static final dev.playertwo.core.adapter.Melting MELTING = new dev.playertwo.core.adapter.Melting();
+    static final dev.playertwo.core.adapter.Melting MELTING = new dev.playertwo.core.adapter.Melting();
+    /** What can be cast from each fluid, for turning a smeltery's contents back into solid things. */
+    record Form(Recipe recipe, String fluid, int amount) {}
+    static final List<Form> FORMS = new ArrayList<>();
     /** Casting recipes waiting for all the melting recipes to have been read. */
     private static final List<Runnable> CASTS = new ArrayList<>();
 
@@ -94,7 +97,10 @@ public final class KnowledgeLoader {
                 if (typeId == null) continue; // some mods never register their recipe type
                 String type = typeId.toString();
                 SEEN_TYPES.add(type);
-                if (ADAPTERS.meltingTypes().contains(type)) { melting(server, h.id().toString()); continue; }
+                if (ADAPTERS.meltingTypes().contains(type) || ADAPTERS.alloyTypes().contains(type) || ADAPTERS.fuelTypes().contains(type)) {
+                    smelteryData(server, type, h.id().toString());
+                    continue;
+                }
                 if (ADAPTERS.shape(type).isPresent()) { fromFile(server, h.id().toString(), type, recipe); continue; } // the object itself says too little
                 EXAMPLES.computeIfAbsent(type, t -> h.id() + " [" + recipe.getClass().getSimpleName() + ", " + recipe.getIngredients().size() + " ingredient slots, result "
                         + id(Compat.result(recipe, server)) + "]");
@@ -124,11 +130,23 @@ public final class KnowledgeLoader {
         CASTS.clear();
     }
 
-    private static void melting(MinecraftServer server, String recipeId) {
+    private static void smelteryData(MinecraftServer server, String type, String recipeId) {
         var json = recipeFile(server, recipeId);
         if (json == null) return;
-        dev.playertwo.core.adapter.RecipeJson.melting(json).ifPresent(m -> {
-            for (String f : fluids(m.result().name())) MELTING.add(f, m.result().amount(), expand(m.items()));
+        if (ADAPTERS.meltingTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.melting(json).ifPresent(m -> {
+            for (String f : fluids(m.result().name())) MELTING.add(f, m.result().amount(), expand(m.items()), m.temperature());
+        });
+        else if (ADAPTERS.alloyTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.alloy(json).ifPresent(a -> {
+            List<dev.playertwo.core.adapter.Melting.Part> in = new ArrayList<>();
+            for (var part : a.inputs()) {
+                List<String> f = fluids(part.name());
+                if (f.isEmpty()) return;
+                in.add(new dev.playertwo.core.adapter.Melting.Part(f.get(0), part.amount()));
+            }
+            for (String f : fluids(a.result().name())) MELTING.alloy(in, new dev.playertwo.core.adapter.Melting.Part(f, a.result().amount()), a.temperature());
+        });
+        else dev.playertwo.core.adapter.RecipeJson.fuel(json).ifPresent(f -> {
+            for (String id : fluids(f.fluid().name())) MELTING.fuel(id, f.temperature());
         });
     }
 
@@ -188,9 +206,11 @@ public final class KnowledgeLoader {
             // The fluid comes from whatever the faucet is fed with, so it is part of the station, not something to fetch.
             int made = parsed.get().outputCount();
             for (String f : fluids(fluid.name())) {
-                KNOWLEDGE.addRecipe(new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made));
-                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).ifPresent(melt -> KNOWLEDGE.addRecipe(
-                        ADAPTERS.melted(recipeId, type, inputs, output, made, new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, fluid.amount(), melt)))));
+                Recipe cast = new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made);
+                KNOWLEDGE.addRecipe(cast);
+                FORMS.add(new Form(cast, f, fluid.amount()));
+                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).forEach(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
+                        new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, fluid.amount(), p.melts(), p.fluids(), p.temperature())))));
             }
             return;
         }
@@ -307,6 +327,7 @@ public final class KnowledgeLoader {
                     // Worldgen materials are exempt however many recipes (mod conversions included) also produce them.
                     if (selfDrop && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool));
+                    if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
                 LOG.debug("Skipped block {}: {}", block, ex.toString());
@@ -323,6 +344,24 @@ public final class KnowledgeLoader {
                 || s.is(BlockTags.FLOWERS) || s.is(BlockTags.CROPS) || s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
                 || s.is(BlockTags.GOLD_ORES) || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES)
                 || s.is(BlockTags.EMERALD_ORES) || s.is(ORES);
+    }
+
+    /** Crops and the like: worth something only once grown. (Cane and cactus are takeable at any age.) */
+    static boolean grows(Block block) {
+        return block instanceof net.minecraft.world.level.block.CropBlock
+                || (block instanceof net.minecraft.world.level.block.BushBlock || block instanceof net.minecraft.world.level.block.CocoaBlock) && age(block.defaultBlockState()) != null;
+    }
+
+    static boolean ripe(BlockState s) {
+        if (s.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop) return crop.isMaxAge(s);
+        var age = age(s);
+        return age == null || s.getValue(age).equals(Collections.max(age.getPossibleValues()));
+    }
+
+    private static net.minecraft.world.level.block.state.properties.IntegerProperty age(BlockState s) {
+        for (var p : s.getProperties())
+            if (p instanceof net.minecraft.world.level.block.state.properties.IntegerProperty ip && ip.getName().equals("age")) return ip;
+        return null;
     }
 
     /** Default state, plus the fully grown state for anything with an integer "age" property (vanilla and modded crops). */

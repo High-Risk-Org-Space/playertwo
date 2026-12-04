@@ -33,15 +33,42 @@ public final class RecipeJson {
         public Parsed(List<Slot> inputs, String output, int outputCount) { this(inputs, output, outputCount, null); }
     }
 
-    /** Solid items that melt down to a fluid. */
-    public record Melt(List<String> items, Fluid result) {}
+    /** Solid items that melt down to a fluid, and the heat that takes. */
+    public record Melt(List<String> items, Fluid result, int temperature) {}
+    public record Alloy(List<Fluid> inputs, Fluid result, int temperature) {}
+    public record Fuel(Fluid fluid, int temperature) {}
 
     public static Optional<Melt> melting(JsonObject recipe) {
+        return read(recipe, r -> {
+            Fluid result = fluid(r.get("result"));
+            return result == null ? null : new Melt(slot(r.get("ingredient")).alternatives(), result, heat(r));
+        });
+    }
+
+    public static Optional<Alloy> alloy(JsonObject recipe) {
+        return read(recipe, r -> {
+            List<Fluid> in = new ArrayList<>();
+            for (JsonElement e : r.getAsJsonArray("inputs")) in.add(Objects.requireNonNull(fluid(e)));
+            Fluid result = fluid(r.get("result"));
+            return result == null ? null : new Alloy(in, result, heat(r));
+        });
+    }
+
+    /** Fuels without a fluid (solid fuel burners) are left out. */
+    public static Optional<Fuel> fuel(JsonObject recipe) {
+        return read(recipe, r -> {
+            Fluid f = r.has("fluid") ? fluid(r.get("fluid")) : null;
+            return f == null ? null : new Fuel(f, heat(r));
+        });
+    }
+
+    private static int heat(JsonObject r) { return r.has("temperature") ? r.get("temperature").getAsInt() : 0; }
+
+    private static <T> Optional<T> read(JsonObject recipe, java.util.function.Function<JsonObject, T> how) {
         try {
             if (recipe.has("type") && recipe.get("type").getAsString().endsWith(":conditional"))
                 recipe = recipe.getAsJsonArray("recipes").get(0).getAsJsonObject().getAsJsonObject("recipe");
-            Fluid result = fluid(recipe.get("result"));
-            return result == null ? Optional.empty() : Optional.of(new Melt(slot(recipe.get("ingredient")).alternatives(), result));
+            return Optional.ofNullable(how.apply(recipe));
         } catch (No | IllegalStateException | NullPointerException | UnsupportedOperationException | IndexOutOfBoundsException | NumberFormatException | ClassCastException e) {
             return Optional.empty();
         }

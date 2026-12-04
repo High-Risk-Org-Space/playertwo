@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Targeted in-game scenarios on a superflat world: each builds a small arena, spawns a companion in it and checks one behaviour.
 Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-module> [gradle flags...]"""
-import os, re, subprocess, sys, threading, time, pathlib
+import os, random, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
 SERVER_DIR = os.environ.get("SERVER_DIR")  # an installed production server (mods already in place) instead of a Gradle dev run
@@ -10,6 +10,12 @@ RUN = pathlib.Path(SERVER_DIR) if SERVER_DIR else ROOT / MOD / "run"; RUN.mkdir(
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
 (RUN / "eula.txt").write_text("eula=true\n")
 (RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=easy\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n")
+
+if os.environ.get("SCENARIO_SET") == "polymorph":  # two things out of one input, for the station to be told which
+    pack = RUN / "world" / "datapacks" / "conflict"; (pack / "data" / "pt" / "recipe").mkdir(parents=True)
+    (pack / "pack.mcmeta").write_text('{"pack":{"pack_format":48,"description":"conflicting recipes"}}')
+    (pack / "data" / "pt" / "recipe" / "brick_from_cobblestone.json").write_text(
+        '{"type":"minecraft:smelting","ingredient":{"item":"minecraft:cobblestone"},"result":{"id":"minecraft:brick"},"experience":0.1,"cookingtime":200}')
 
 lines = []
 proc = subprocess.Popen(["bash", "run.sh", "nogui"] if SERVER_DIR else ["sh", "./gradlew", "--no-daemon", "--console=plain", *FLAGS, f":{MOD}:runServer"],
@@ -80,6 +86,16 @@ def floating_tree(ox):
     cmds, pos, gear, order, _ = tree(ox)
     cmds = cmds + [f"fill {ox+5} -60 5 {ox+5} -58 5 minecraft:air"]  # bottom three logs knocked out
     return cmds, pos, [], "get 4 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 4
+
+def across_a_gap(ox):
+    """Standing on a platform, the log level with it across a gap with nothing underneath."""
+    cmds = [f"fill {ox} -55 3 {ox+3} -55 7 minecraft:stone", f"setblock {ox+9} -54 5 minecraft:oak_log"]
+    return cmds, (ox + 2, -54, 5), ["companion give minecraft:dirt 16"], "get 1 oak log", lambda y, inv, log: y > -55 and inv.get("minecraft:oak_log", 0) >= 1  # without falling off
+
+def planks_to_climb(ox):
+    """Nothing to dig (a bedrock floor) and a log high up: the spare birch logs have to become planks to stand on."""
+    cmds = [f"fill {ox-8} -61 -6 {ox+16} -61 16 minecraft:bedrock", f"setblock {ox+5} -53 5 minecraft:oak_log"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:birch_log 3"], "get 1 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 1
 
 def dirt_stack(ox):
     return [], (ox + 5, -60, 5), [], "get 64 dirt", lambda y, inv, log: inv.get("minecraft:dirt", 0) >= 64
@@ -242,6 +258,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("mine ore and smelt an iron ingot", 360, iron),
              ("unload into a chest", 150, unload),
              ("take down a tree with its bottom knocked out", 240, floating_tree),
+             ("bridge across a gap to a log", 150, across_a_gap),
+             ("make planks from spare logs to climb with", 180, planks_to_climb),
              ("dig 64 dirt", 300, dirt_stack),
              ("flatten an area to a marked block", 300, flatten),
              ("do two queued orders in turn", 90, queued),
@@ -332,6 +350,43 @@ def glyph(picked):
                 ["companion give minecraft:torch 1", "companion give minecraft:lantern 1"], "get 1 ars_nouveau:glyph_light", done)
     return build
 
+def smeltery(ox, fuelled=True):
+    """The 1x1 smeltery, with a faucet over a table to the east and over a basin to the south."""
+    x, z = ox + 4, 5
+    fuel = '{tank:{FluidName:"minecraft:lava",Amount:4000}}' if fuelled else ""
+    return (x, z), [f"setblock {x} -60 {z} tconstruct:seared_bricks", f"setblock {x+1} -59 {z} tconstruct:seared_drain[facing=east]",
+            f"setblock {x-1} -59 {z} tconstruct:seared_fuel_tank{fuel}", f"setblock {x} -59 {z+1} tconstruct:seared_drain[facing=south]",
+            f"setblock {x+2} -60 {z} tconstruct:seared_table", f"setblock {x+2} -59 {z} tconstruct:seared_faucet[facing=east]",
+            f"setblock {x} -60 {z+2} tconstruct:seared_basin", f"setblock {x} -59 {z+2} tconstruct:seared_faucet[facing=south]",
+            f"setblock {x} -59 {z-1} tconstruct:smeltery_controller[facing=north]"]
+
+def tank_filled(x, z, fluids):
+    listed = ",".join(f'{{FluidName:"{f}",Amount:{n}}}' for f, n in fluids)
+    return f"data merge block {x} -59 {z-1} {{tank:{{fluids:[{listed}],capacity:12000}}}}"
+
+def emptying(ox):
+    (x, z), cmds = smeltery(ox)
+    cmds.append(tank_filled(x, z, [("tconstruct:molten_iron", 900)]))
+    return cmds, (x + 3, -60, z + 3), ["companion give tconstruct:ingot_cast 1"], "empty the smeltery", \
+        lambda y, inv, log: inv.get("minecraft:iron_block", 0) >= 1 and inv.get("minecraft:iron_ingot", 0) >= 1
+
+def smeltery_report(ox):
+    (x, z), cmds = smeltery(ox)
+    cmds.append(tank_filled(x, z, [("tconstruct:molten_gold", 270)]))
+    return cmds, (x + 3, -60, z + 3), [], "check the smeltery", lambda y, inv, log: "The smeltery holds 270 mB molten gold. Fuel burns at 1000 degrees." in log
+
+def alloying(ox):
+    (x, z), cmds = smeltery(ox)
+    return cmds, (x + 3, -60, z + 3), ["companion give tconstruct:ingot_cast 1",
+            "companion give minecraft:raw_copper 1", "companion give minecraft:raw_gold 1"], "get 1 tconstruct:rose_gold_ingot", lambda y, inv, log: inv.get("tconstruct:rose_gold_ingot", 0) >= 1
+
+def smeltery_fuel(ox):
+    """An empty fuel tank, lava standing in another tank, and one bucket."""
+    (x, z), cmds = smeltery(ox, fuelled=False)
+    cmds.append(f'setblock {x-3} -60 {z} tconstruct:seared_ingot_tank{{tank:{{FluidName:"minecraft:lava",Amount:3000}}}}')
+    full = probe(f'execute if data block {x-1} -59 {z} tank{{FluidName:"minecraft:lava"}}', f"FUELLED {ox}")
+    return cmds, (x + 3, -60, z + 3), ["companion give minecraft:bucket 1"], "refuel", full
+
 def dissolving(ox):
     cmds = [f"setblock {ox+5} -60 5 industrialforegoing:dissolution_chamber", f"setblock {ox+6} -60 5 powah:energy_cell_creative", f"setblock {ox+5} -59 5 powah:energy_cell_creative"]
     gear = ["companion give minecraft:white_dye 1", "companion give minecraft:glass_pane 4", "companion give industrialforegoing:latex_bucket 1"]
@@ -418,6 +473,10 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("write a glyph picked on the Scribe's Table", 150, glyph(True)),
     ("ask for the glyph to be picked first", 100, glyph(False)),
     ("melt raw iron in a smeltery and cast it", 200, smelting_and_casting),
+    ("say what the smeltery holds", 90, smeltery_report),
+    ("cast the smeltery out into a block and ingots", 200, emptying),
+    ("alloy rose gold in the smeltery", 240, alloying),
+    ("carry lava from a tank into the smeltery", 150, smeltery_fuel),
     ("dissolve a laser lens in latex", 180, dissolving),
     ("infuse an alloy with redstone", 180, metal_infusing),
     ("infuse seeds on a pedestal altar", 180, seed_infusing),
@@ -527,10 +586,20 @@ def explaining(ox):
     asked = []
     def passed(y, inv, log):
         if not asked: send(f"execute positioned {ox+5} -60 5 run companion tell why"); asked.append(True); return False
-        return "Goal: " in log and "Now: " in log
+        return "I'm trying to get 64 dirt" in log and "Right now I'm" in log
     return [], (ox + 5, -60, 5), [], "get 64 dirt", passed
 
 SCENARIOS.append(("explain itself when asked why", 30, explaining))
+
+def reporting(ox):
+    """/companion report without a token keeps the zip here and offers the links to send it with."""
+    asked = []
+    def passed(y, inv, log):
+        if not asked: send("companion report the tree thing again"); asked.append(True); return False
+        return "Report saved" in log and "[Upload zip]" in log and "[New issue]" in log
+    return [], (ox + 5, -60, 5), [], None, passed
+
+SCENARIOS.append(("report a problem", 40, reporting))
 
 def branched_tree(axe, at_once):
     return felling_case(axe, at_once, at_once)
@@ -555,6 +624,59 @@ SCENARIOS += [("cut a whole branched tree log by log", 150, branched_tree(True, 
 # with a tree mod installed it does the felling, whatever the setting says
 MOD_SCENARIOS["trees"] = [("a tree mod brings the tree down for it", 90, felling_case(True, False, True)),
                           ("and it still finishes one without the mod's axe", 240, branched_tree(False, False))]
+
+def vein(ox):
+    """With VeinMiner installed one break brings down the whole vein, and everything it drops is picked up."""
+    cmds = [f"fill {ox+5} -60 4 {ox+6} -58 5 minecraft:iron_ore"]
+    down = probe(f"execute unless block {ox+5} -58 4 minecraft:iron_ore unless block {ox+6} -58 5 minecraft:iron_ore", f"VEIN {ox}")
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:stone_pickaxe 1"], "get 1 raw iron", \
+        lambda y, inv, log: down(y, inv, log) and inv.get("minecraft:raw_iron", 0) >= 12 and "after the vein mod" in log
+MOD_SCENARIOS["veinminer"] = [("a vein mining mod brings the whole vein down", 90, vein)]
+
+def smelts_to(item):
+    """With Polymorph installed, cobblestone smelts to either of two things: the furnace has to give the one asked for."""
+    def build(ox):
+        gear = ["companion give minecraft:furnace 1", "companion give minecraft:cobblestone 2", "companion give minecraft:coal 1"]
+        return [], (ox + 2, -60, 5), gear, f"get 2 {item.replace('_', ' ')}", lambda y, inv, log: inv.get(f"minecraft:{item}", 0) >= 2
+    return build
+MOD_SCENARIOS["polymorph"] = [(f"smelt cobblestone into {i} when it could be either", 90, smelts_to(i)) for i in ("brick", "stone", "brick")]
+
+def water_case(kind, seed):
+    """A way to get into trouble in water, its size and layout drawn from the seed. Passing is simply staying alive."""
+    def build(ox):
+        rnd = random.Random(seed)
+        depth, length = rnd.randint(2, 5), rnd.randint(5, 12)
+        top, end = -60 + depth, ox + 1 + length
+        cmds = [f"fill {ox} -61 3 {end+1} {top+1} 7 minecraft:glass", f"fill {ox+1} -60 4 {end} {top-1} 6 minecraft:water",
+                f"fill {ox+1} -61 4 {end} -61 6 minecraft:stone"]
+        hole = ox + rnd.randint(1, length)
+        gear, order = [], None
+        if kind == "open pool":
+            cmds.append(f"fill {ox+1} {top} 4 {end} {top+1} 6 minecraft:air")
+        else:  # roofed, with one way up somewhere
+            cmds.append(f"fill {hole} {top} {rnd.randint(4, 6)} {hole} {top+1} 5 minecraft:air")
+        if kind == "ledges":
+            for _ in range(2):
+                ledge = rnd.randint(-59, top - 1)
+                cmds.append(f"fill {rnd.randint(ox+2, end-3)} {ledge} 4 {end-2} {ledge} 6 minecraft:stone")
+        if kind == "current":
+            cmds += [f"fill {ox+1} -60 4 {end} {top-1} 6 minecraft:air", f"fill {ox+1} -58 4 {end-3} -58 6 minecraft:stone",
+                     f"setblock {ox+1} -60 5 minecraft:water", f"setblock {ox+1} -59 5 minecraft:water"]
+        if kind == "mining":
+            gear, order = ["companion give minecraft:wooden_pickaxe 1"], "get 8 cobblestone"
+        gear.append(f"tp @e[type=playertwo:companion,distance=..24] {end} -60 5")
+        start = []
+        def passed(y, inv, log):
+            if not start: start.append(time.time()); return False
+            if time.time() - start[0] < 40: return False
+            return "diag died" not in log and probe(f"execute if entity @e[type=playertwo:companion,x={ox+6},y=-60,z=5,distance=..20]", f"ALIVE {ox}")(y, inv, log)
+        print(f"water case {kind}: seed {seed} depth {depth} length {length} way up at {hole - ox}", flush=True)
+        return cmds, (end - 1, -60, 5), gear, order, passed
+    return build
+
+SEED = int(os.environ.get("SEED", "1"))
+MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, water_case(kind, SEED * 100 + i))
+                          for i, kind in enumerate(["roofed", "ledges", "mining", "current", "open pool", "roofed", "ledges", "mining"])]
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
