@@ -310,5 +310,14 @@ public final class ClientCheck {
         add("paying brings the companion back", () -> mc().player.connection.sendChat("p2 revive"),
                 () -> server(() -> companion() != null && WorldData.get(me().getServer()).graves.isEmpty())
                         && carried(Items.GOLD_INGOT) == 2 && carried(Items.IRON_INGOT) == 2);
+        // Reviving once crashed the server some of the time, so do it over and over.
+        for (int i = 2; i <= 25; i++) {
+            add("death " + i, () -> command("kill @e[type=playertwo:companion]"),
+                    () -> server(() -> companion() == null && !WorldData.get(me().getServer()).graves.isEmpty()));
+            add("price " + i, () -> { command("clear @s"); command("give @s minecraft:gold_ingot 4"); command("give @s minecraft:iron_ingot 8"); },
+                    () -> carried(Items.GOLD_INGOT) == 4 && carried(Items.IRON_INGOT) == 8);
+            add("revival " + i, () -> mc().player.connection.sendChat("p2 revive"),
+                    () -> server(() -> companion() != null && WorldData.get(me().getServer()).graves.isEmpty()));
+        }
     }
 }
