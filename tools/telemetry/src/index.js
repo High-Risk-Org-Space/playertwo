@@ -1,5 +1,5 @@
 // Write-only receiver for Player Two telemetry. There is no way to read anything back through it.
-const MAX_BYTES = 16384, BATCH = 50, PER_DAY = 2000, MAX_WAITING = 200, WAIT_DAYS = 7;
+const MAX_BYTES = 16384, BATCH = 50, SIDE = 9, PALETTE = 64, MAP_COST = 10, PER_DAY = 2000, MAX_WAITING = 200, WAIT_DAYS = 7;
 const TASKS = ["obtain", "deliver", "goto", "flatten", "refuel", "smeltery", "unload", "job", "farm"];
 const RESULTS = ["done", "failed", "cancelled"];
 const REASONS = ["", "no_route", "no_tool", "no_fuel", "no_container", "no_path", "no_station", "missing_item", "stuck", "other"];
@@ -25,6 +25,17 @@ export function parse(text) {
   return { ...b, events: b.events.filter(validEvent) };
 }
 
+export function parseMap(text) {
+  let m;
+  try { m = JSON.parse(text); } catch { return null; }
+  if (!exactly(m, ["v", "mod", "mc", "loader", "task", "item", "reason", "size", "palette", "cells"]) || m.v !== 1 || m.size !== SIDE) return null;
+  if (!matches(VERSION, m.mod) || !matches(VERSION, m.mc) || !oneOf(LOADERS, m.loader)) return null;
+  if (!oneOf(TASKS, m.task) || !matches(ITEM, m.item) || !oneOf(REASONS, m.reason)) return null;
+  if (!Array.isArray(m.palette) || m.palette.length < 1 || m.palette.length > PALETTE || !m.palette.every((id) => id !== "" && matches(ITEM, id))) return null;
+  if (!Array.isArray(m.cells) || m.cells.length !== SIDE ** 3 || !m.cells.every((c) => whole(c, m.palette.length - 1))) return null;
+  return m;
+}
+
 async function body(request) {
   if (!request.body) return "";
   const chunks = [];
@@ -43,12 +54,14 @@ const answer = (status) => new Response(null, { status });
 
 export default {
   async fetch(request, env) {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/events") return answer(404);
+    const path = new URL(request.url).pathname;
+    if (request.method !== "POST" || (path !== "/v1/events" && path !== "/v1/maps")) return answer(404);
     const key = /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
     if (!key) return answer(401);
     const text = await body(request);
     if (text === null) return answer(413);
-    const batch = parse(text);
+    const isMap = path === "/v1/maps";
+    const batch = isMap ? parseMap(text) : parse(text);
     if (!batch) return answer(400);
 
     const db = env.DB, id = await sha256(key), now = Math.floor(Date.now() / 1000), day = Math.floor(now / 86400);
@@ -61,14 +74,18 @@ export default {
     }
     if (install.state !== 1) return answer(204);
 
-    const used = (install.day === day ? install.used : 0) + batch.events.length + 1;
+    const used = (install.day === day ? install.used : 0) + (isMap ? MAP_COST : batch.events.length + 1);
     if (used > PER_DAY) return answer(429);
     const writes = [db.prepare("UPDATE installs SET seen = ?, day = ?, used = ? WHERE id = ?").bind(now, day, used, id)];
-    for (const e of batch.events) {
+    if (isMap) {
+      writes.push(db.prepare("INSERT INTO maps VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(id, now, batch.mod, batch.mc, batch.loader, batch.task, batch.item, batch.reason, JSON.stringify(batch.palette), JSON.stringify(batch.cells)));
+    }
+    for (const e of batch.events ?? []) {
       writes.push(db.prepare("INSERT INTO events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .bind(id, now, batch.mod, batch.mc, batch.loader, e.task, e.item, e.result, e.reason, e.step, e.steps, e.seconds));
     }
-    if (batch.unrecognised) writes.push(db.prepare("INSERT INTO unrecognised VALUES (?, ?, ?, ?)").bind(id, now, batch.mod, batch.unrecognised));
+    if (!isMap && batch.unrecognised) writes.push(db.prepare("INSERT INTO unrecognised VALUES (?, ?, ?, ?)").bind(id, now, batch.mod, batch.unrecognised));
     await db.batch(writes);
     return answer(204);
   },
