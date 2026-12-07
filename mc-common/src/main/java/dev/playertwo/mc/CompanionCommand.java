@@ -214,7 +214,7 @@ final class CompanionCommand {
 
     private static int telemetry(CommandSourceStack src, Boolean on) {
         if (on != null) TelemetrySender.enable(on);
-        src.sendSuccess(() -> Component.literal(TelemetrySender.describe()), false);
+        src.sendSuccess(TelemetrySender::describeComponent, false);
         return 1;
     }
 }

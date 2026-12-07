@@ -622,14 +622,14 @@ def reporting(ox):
 SCENARIOS.append(("report a problem", 40, reporting))
 
 def telemetry_switch(ox):
-    """Telemetry is off until asked for, and says which installation this is."""
+    """Telemetry is on by default, and says which installation this is."""
     asked = []
     def passed(y, inv, log):
         if not asked: send("companion telemetry"); asked.append(True); return False
-        return "Telemetry off. Install " in log
+        return "Telemetry on. Install " in log
     return [], (ox + 5, -60, 5), [], None, passed
 
-SCENARIOS.append(("telemetry is off by default", 40, telemetry_switch))
+SCENARIOS.append(("telemetry is on by default", 40, telemetry_switch))
 
 def branched_tree(axe, at_once):
     return felling_case(axe, at_once, at_once)

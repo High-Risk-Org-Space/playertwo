@@ -38,7 +38,9 @@ class TelemetryTest {
         String key = Telemetry.newKey();
         assertTrue(Telemetry.isKey(key));
         assertNotEquals(key, Telemetry.newKey());
-        assertEquals(12, Telemetry.installId(key).length());
-        assertFalse(key.contains(Telemetry.installId(key)));
+        String id = Telemetry.installId(key);
+        assertEquals(Telemetry.INSTALL_ID_LENGTH, id.length());
+        assertTrue(id.matches("[0-9a-f]{32}"));
+        assertFalse(key.contains(id));
     }
 }

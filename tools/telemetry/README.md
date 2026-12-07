@@ -13,7 +13,7 @@ Manual commands, if you need them:
 An install is listed as waiting the first time it sends, and nothing it sends is kept until approved. Its ID is
 shown by `/companion telemetry` and written into each `/companion report`.
 
-    wrangler d1 execute playertwo-telemetry --remote --command "UPDATE installs SET state=1 WHERE substr(id,1,12)='<ID>'"
+    wrangler d1 execute playertwo-telemetry --remote --command "UPDATE installs SET state=1 WHERE substr(id,1,32)='<ID>'"
 
-Use `state=2` to block one, and `DELETE FROM events WHERE substr(install,1,12)='<ID>'` (likewise `maps`, `unrecognised`) to remove what it sent.
-Check the ID is 12 hex digits before putting it in a command. The same SQL works in the D1 console of the Cloudflare dashboard.
+Use `state=2` to block one, and `DELETE FROM events WHERE substr(install,1,32)='<ID>'` (likewise `maps`, `unrecognised`) to remove what it sent.
+Check the ID is 32 hex digits before putting it in a command. The same SQL works in the D1 console of the Cloudflare dashboard.

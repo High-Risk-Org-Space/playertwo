@@ -15,6 +15,7 @@ public final class CompanionSpawner {
         if (owner != null) e.setOwner(owner);
         e.setCustomName(net.minecraft.network.chat.Component.literal(CompanionEntity.nameFor(nextNumber(level, e))));
         RosterStore.track(e);
+        TelemetrySender.maybeNotify(owner);
         return e;
     }
 

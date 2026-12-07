@@ -17,6 +17,8 @@ public final class Telemetry {
     private Telemetry() {}
 
     public static final int BATCH = 50;
+    /** Length in hex characters of the public install id (128 bits of the key's SHA-256). */
+    public static final int INSTALL_ID_LENGTH = 32;
     /** A failure's surroundings are a cube this many blocks on a side, the companion's feet in the middle. */
     public static final int SIDE = 9, PALETTE = 64;
 
@@ -114,7 +116,7 @@ public final class Telemetry {
 
     /** The short name an installation is approved by: part of the key's hash, so showing it gives nothing away. */
     public static String installId(String key) {
-        try { return hex(MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8))).substring(0, 12); }
+        try { return hex(MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8))).substring(0, INSTALL_ID_LENGTH); }
         catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     }
 

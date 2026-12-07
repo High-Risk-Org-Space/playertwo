@@ -87,7 +87,13 @@ public final class Compat {
     }
 
     static Component copyText(String label, String value) {
-        return Component.literal(label).withStyle(s -> s.withColor(0x99aebb).withUnderlined(true).withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.COPY_TO_CLIPBOARD, value)));
+        return copyText(label, value, "Click to copy");
+    }
+
+    static Component copyText(String label, String value, String hover) {
+        return Component.literal(label).withStyle(s -> s.withColor(0x99aebb).withUnderlined(true)
+                .withClickEvent(new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.COPY_TO_CLIPBOARD, value))
+                .withHoverEvent(new net.minecraft.network.chat.HoverEvent(net.minecraft.network.chat.HoverEvent.Action.SHOW_TEXT, Component.literal(hover))));
     }
 
     static void openFolder(java.io.File folder) { net.minecraft.Util.getPlatform().openFile(folder); }

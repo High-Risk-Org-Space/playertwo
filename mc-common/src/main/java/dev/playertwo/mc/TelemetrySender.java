@@ -14,10 +14,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 
 /**
- * Off unless turned on with /companion telemetry on. Finished tasks are collected and sent now and then, off the server
- * thread; whatever can't be sent is dropped. config/playertwo/telemetry.properties holds this installation's random key.
+ * On by default (/companion telemetry off to turn off). Finished tasks are collected and sent now and then, off the
+ * server thread; whatever can't be sent is dropped. config/playertwo/telemetry.properties holds this installation's random key.
  */
 final class TelemetrySender {
     private TelemetrySender() {}
@@ -51,7 +53,7 @@ final class TelemetrySender {
         } catch (Exception e) { KnowledgeLoader.LOG.warn("Couldn't save {}: {}", file(), e.toString()); }
     }
 
-    static boolean enabled() { return Boolean.parseBoolean(config().getProperty("enabled", "false")); }
+    static boolean enabled() { return Boolean.parseBoolean(config().getProperty("enabled", "true")); }
 
     static String installId() { return Telemetry.installId(config().getProperty("key")); }
 
@@ -62,6 +64,24 @@ final class TelemetrySender {
     }
 
     static String describe() { return "Telemetry " + (enabled() ? "on" : "off") + ". Install " + installId() + "."; }
+
+    static Component describeComponent() {
+        String id = installId();
+        return Component.literal("Telemetry " + (enabled() ? "on" : "off") + ". Install ")
+                .append(Compat.copyText(id, id, "Click to copy install ID"))
+                .append(".");
+    }
+
+    /** Show a one-time in-game notice when telemetry is on by default so players know how to copy their ID or opt out. */
+    static synchronized void maybeNotify(ServerPlayer player) {
+        if (player == null || !enabled() || Boolean.parseBoolean(config().getProperty("notified", "false"))) return;
+        config().setProperty("notified", "true");
+        save();
+        String id = installId();
+        player.sendSystemMessage(Component.literal("Player Two telemetry is on (task outcomes only, no names or coordinates). Install ")
+                .append(Compat.copyText(id, id, "Click to copy install ID"))
+                .append(". Use /companion telemetry off to disable."));
+    }
 
     static synchronized void unrecognised() {
         if (!enabled()) return;

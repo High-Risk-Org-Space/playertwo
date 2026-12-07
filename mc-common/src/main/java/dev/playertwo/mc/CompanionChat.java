@@ -25,8 +25,11 @@ public final class CompanionChat {
     static void onChat(ServerPlayer sender, String text) {
         if (sender == null || text == null) return;
         // Forge 1.20.1 delivers chat on a worker thread; a command can spawn or change entities, which off the server thread crashes.
-        Address.parse(text).ifPresent(a -> sender.getServer().execute(() -> deliver(sender.getServer(), sender, a, companionOf(sender).orElse(null),
-                m -> sender.sendSystemMessage(net.minecraft.network.chat.Component.literal(m)))));
+        Address.parse(text).ifPresent(a -> sender.getServer().execute(() -> {
+            TelemetrySender.maybeNotify(sender);
+            deliver(sender.getServer(), sender, a, companionOf(sender).orElse(null),
+                    m -> sender.sendSystemMessage(net.minecraft.network.chat.Component.literal(m)));
+        }));
     }
 
     /**

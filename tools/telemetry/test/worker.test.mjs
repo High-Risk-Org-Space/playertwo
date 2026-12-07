@@ -28,8 +28,11 @@ test("nothing is kept until the install is approved", async () => {
   assert.equal((await send(db, batch([event]))).status, 204);
   assert.equal(count(db, "installs"), 1);
   assert.equal(count(db, "events"), 0);
-  assert.ok(!db.sql.prepare("SELECT id FROM installs").get().id.includes(key));
-  db.sql.exec("UPDATE installs SET state = 1");
+  const stored = db.sql.prepare("SELECT id FROM installs").get().id;
+  assert.match(stored, /^[0-9a-f]{64}$/);
+  assert.ok(!stored.includes(key));
+  const installId = stored.slice(0, 32);
+  db.sql.prepare("UPDATE installs SET state = 1 WHERE substr(id, 1, 32) = ?").run(installId);
   assert.equal((await send(db, batch([event]))).status, 204);
   assert.equal(count(db, "events"), 1);
   assert.equal(count(db, "unrecognised"), 1);
