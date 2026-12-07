@@ -196,7 +196,10 @@ final class EntityBody implements Body {
     private LivingEntity lastFought;
 
     @Override
-    public void debug(String line) { dbg(line); }
+    public void debug(String line) {
+        if (line.startsWith("goal ") && !line.endsWith("(idle chore)")) DebugLog.markTask(me.getName().getString());
+        dbg(line);
+    }
 
     private String lastDbg = ""; private int lastDbgTick = -1000, suppressed;
 

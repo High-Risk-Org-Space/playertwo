@@ -359,7 +359,7 @@ public class CompanionEntity extends CompanionBase {
         if (tag.hasUUID("Owner")) owner = tag.getUUID("Owner");
         if (tag.contains("PlayerTwo", Tag.TAG_STRING)) {
             try { restore(com.google.gson.JsonParser.parseString(tag.getString("PlayerTwo")).getAsJsonObject()); }
-            catch (RuntimeException e) { KnowledgeLoader.LOG.warn("Couldn't read companion state: {}", e.toString()); }
+            catch (RuntimeException e) { KnowledgeLoader.LOG.warn("Couldn't read companion state: {}", e.toString()); TelemetrySender.error(this, "read companion state", e); }
         }
     }
 

@@ -40,7 +40,7 @@ final class WorldData {
             data = new WorldData();
             try {
                 if (Files.exists(file(server))) data.read(JsonParser.parseString(Files.readString(file(server))).getAsJsonObject());
-            } catch (Exception e) { KnowledgeLoader.LOG.warn("Couldn't read companion data", e); }
+            } catch (Exception e) { KnowledgeLoader.LOG.warn("Couldn't read companion data", e); TelemetrySender.error("read companion data", e); }
         }
         return data;
     }

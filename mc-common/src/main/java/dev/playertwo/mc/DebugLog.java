@@ -7,25 +7,36 @@ import java.time.LocalTime;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Debug trace. The last few hundred lines are always kept in memory (so /companion debug trace works even if debugging was
+ * Debug trace. The last few thousand lines are always kept in memory (so /companion debug trace works even if debugging was
  * never switched on); with {@code "debug": true} in settings.json, or /companion debug on, every line is also appended to
  * logs/playertwo-debug.log and mirrored to the server log.
  */
 public final class DebugLog {
-    private static final Deque<String> RING = new ArrayDeque<>();
-    private static final int KEEP = 4000;
+    private record Entry(long seq, String who, String line, String formatted) {}
+
+    private static final Deque<Entry> RING = new ArrayDeque<>();
+    private static final int KEEP = 8000;
+    private static final Map<String, Long> TASK_START = new HashMap<>();
+    private static long nextSeq = 1;
     private static Path file;
 
     private DebugLog() {}
 
     static boolean on() { return SettingsStore.SETTINGS.debug; }
 
+    /** Mark the start of a new task for {@code who} so failure telemetry can scope to this task's lines. */
+    static synchronized void markTask(String who) {
+        if (who != null && !who.isEmpty()) TASK_START.put(who, nextSeq);
+    }
+
     static synchronized void log(String who, String line) {
         String text = LocalTime.now().withNano(0) + " [" + who + "] " + line;
-        RING.addLast(text);
+        RING.addLast(new Entry(nextSeq++, who, line, text));
         while (RING.size() > KEEP) RING.removeFirst();
         if (!on()) return;
         KnowledgeLoader.LOG.info("debug {}", text);
@@ -36,7 +47,28 @@ public final class DebugLog {
     }
 
     static synchronized List<String> tail(int n) {
-        List<String> all = new ArrayList<>(RING);
+        List<String> all = new ArrayList<>(RING.size());
+        for (Entry e : RING) all.add(e.formatted());
         return all.subList(Math.max(0, all.size() - n), all.size());
+    }
+
+    /**
+     * Task-scoped log lines for {@code who} since its last {@link #markTask(String)}, filtering out repetitive
+     * tick-level noise and capped at the most recent {@code maxLines} lines.
+     */
+    static synchronized List<String> taskLines(String who, int maxLines) {
+        long from = who != null ? TASK_START.getOrDefault(who, 0L) : 0L;
+        List<String> out = new ArrayList<>();
+        String prevWho = null, prevLine = null;
+        for (Entry e : RING) {
+            if (e.seq() < from) continue;
+            if (who != null && !who.isEmpty() && !e.who().equals(who) && !e.who().equals("playertwo")) continue;
+            if (e.line().startsWith("(previous line repeated ") || e.line().startsWith("snapshot ")) continue;
+            if (e.who().equals(prevWho) && e.line().equals(prevLine)) continue;
+            prevWho = e.who();
+            prevLine = e.line();
+            out.add(e.formatted());
+        }
+        return out.size() <= maxLines ? out : new ArrayList<>(out.subList(out.size() - maxLines, out.size()));
     }
 }

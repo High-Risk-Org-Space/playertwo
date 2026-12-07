@@ -99,6 +99,7 @@ final class SmelteryWork {
             tank.getClass().getMethod("moveFluidToBottom", int.class).invoke(tank, i);
         } catch (ReflectiveOperationException | RuntimeException e) {
             body.dbg("couldn't reorder the smeltery: " + e);
+            TelemetrySender.error("smeltery reorder", e);
             return false;
         }
         return contents(s.drain()).keySet().iterator().next().equals(fluid);

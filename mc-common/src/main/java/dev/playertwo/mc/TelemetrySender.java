@@ -2,19 +2,23 @@ package dev.playertwo.mc;
 
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.telemetry.Telemetry;
+import java.io.ByteArrayOutputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPOutputStream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
@@ -28,10 +32,13 @@ final class TelemetrySender {
     private static final List<Telemetry.Event> QUEUE = new ArrayList<>();
     private static Properties config;
     private static int unrecognised;
-    /** Failures waiting to be sent with the blocks that were around them. */
-    private record Scene(Telemetry.Event failure, List<String> blocks) {}
+    /** Failures waiting to be sent with the blocks and biomes that were around them. */
+    private record Scene(Telemetry.Event failure, List<String> blocks, List<String> biomes) {}
+    private record FailureReport(String task, String item, String reason, String why, String error, List<String> lines, List<String> players) {}
     private static final List<Scene> SCENES = new ArrayList<>();
-    private static long sceneAt;
+    private static final List<FailureReport> FAILURES = new ArrayList<>();
+    private static long sceneAt, errorSentAt, lastErrorAt;
+    private static String lastError = "";
     private static boolean waiting;
 
     private static Path file() { return Platform.configDir().resolve("playertwo").resolve("telemetry.properties"); }
@@ -60,7 +67,7 @@ final class TelemetrySender {
     static synchronized void enable(boolean on) {
         config().setProperty("enabled", Boolean.toString(on));
         save();
-        if (!on) { QUEUE.clear(); SCENES.clear(); unrecognised = 0; }
+        if (!on) { QUEUE.clear(); SCENES.clear(); FAILURES.clear(); unrecognised = 0; lastError = ""; }
     }
 
     static String describe() { return "Telemetry " + (enabled() ? "on" : "off") + ". Install " + installId() + "."; }
@@ -95,22 +102,62 @@ final class TelemetrySender {
         var event = Telemetry.event(goal.getClass().getSimpleName().toLowerCase(Locale.ROOT), item, result, problem, step, steps, seconds);
         event.ifPresent(QUEUE::add);
         // not more than one picture every half minute: a companion failing over and over fails in the same place
-        if (event.isPresent() && result.equals("failed") && SCENES.size() < 10 && System.currentTimeMillis() - sceneAt > 30_000) {
-            sceneAt = System.currentTimeMillis();
-            SCENES.add(new Scene(event.get(), around(c)));
+        long now = System.currentTimeMillis();
+        if (event.isPresent() && result.equals("failed") && SCENES.size() < 10 && now - sceneAt > 30_000) {
+            sceneAt = now;
+            Telemetry.Event e = event.get();
+            SCENES.add(new Scene(e, around(c), biomesAround(c)));
+            String err = now - lastErrorAt < 30_000 ? lastError : "";
+            FAILURES.add(new FailureReport(e.task(), e.item(), e.reason(), Manager.why(c), err,
+                    DebugLog.taskLines(c.getName().getString(), Telemetry.MAX_LOG_LINES), onlinePlayers(c)));
         }
-        if (QUEUE.size() >= Telemetry.BATCH) flush(); else if (!QUEUE.isEmpty()) later();
+        if (QUEUE.size() >= Telemetry.BATCH) flush(); else if (!QUEUE.isEmpty() || !FAILURES.isEmpty()) later();
+    }
+
+    static void error(String context, Throwable t) { error(null, context, t); }
+
+    static synchronized void error(CompanionEntity c, String context, Throwable t) {
+        String summary = (context == null || context.isEmpty() ? "playertwo" : context) + ": " + Telemetry.stackSummary(t, 12);
+        DebugLog.log("playertwo", "error " + summary);
+        long now = System.currentTimeMillis();
+        lastError = summary;
+        lastErrorAt = now;
+        if (!enabled() || FAILURES.size() >= 10 || now - errorSentAt <= 30_000) return;
+        errorSentAt = now;
+        List<String> lines = c != null ? DebugLog.taskLines(c.getName().getString(), Telemetry.MAX_LOG_LINES) : DebugLog.tail(500);
+        String why = c != null ? Manager.why(c) : "";
+        FAILURES.add(new FailureReport("error", "", "", why, summary, lines, onlinePlayers(c)));
+        later();
+    }
+
+    private static List<String> onlinePlayers(CompanionEntity c) {
+        if (c == null || !(c.level() instanceof ServerLevel sl)) return List.of();
+        return sl.getServer().getPlayerList().getPlayers().stream().map(ServerPlayer::getScoreboardName).toList();
     }
 
     private static List<String> around(CompanionEntity c) {
-        List<String> blocks = new ArrayList<>();
-        int r = Telemetry.SIDE / 2;
+        List<String> blocks = new ArrayList<>(Telemetry.SIDE * Telemetry.SIDE * Telemetry.SIDE);
+        int min = -Telemetry.SIDE / 2, max = min + Telemetry.SIDE;
         BlockPos at = c.blockPosition();
-        for (int y = -r; y <= r; y++) for (int z = -r; z <= r; z++) for (int x = -r; x <= r; x++) {
+        for (int y = min; y < max; y++) for (int z = min; z < max; z++) for (int x = min; x < max; x++) {
             BlockPos p = at.offset(x, y, z);
             blocks.add(c.level().isLoaded(p) ? BuiltInRegistries.BLOCK.getKey(c.level().getBlockState(p).getBlock()).toString() : "unloaded:block");
         }
         return blocks;
+    }
+
+    private static List<String> biomesAround(CompanionEntity c) {
+        List<String> biomes = new ArrayList<>(Telemetry.BIOME_SIDE * Telemetry.BIOME_SIDE);
+        int r = Telemetry.BIOME_SIDE / 2;
+        BlockPos at = c.blockPosition();
+        int cx = at.getX() >> 4, cz = at.getZ() >> 4;
+        for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
+            BlockPos p = new BlockPos(((cx + dx) << 4) + 8, at.getY(), ((cz + dz) << 4) + 8);
+            biomes.add(c.level().isLoaded(p)
+                    ? c.level().getBiome(p).unwrapKey().map(k -> k.location().toString()).orElse("unknown:biome")
+                    : "unloaded:biome");
+        }
+        return biomes;
     }
 
     private static void later() {
@@ -121,7 +168,7 @@ final class TelemetrySender {
 
     static synchronized void flush() {
         waiting = false;
-        if (QUEUE.isEmpty() && SCENES.isEmpty() && unrecognised == 0) return;
+        if (QUEUE.isEmpty() && SCENES.isEmpty() && FAILURES.isEmpty() && unrecognised == 0) return;
         Map<String, String> versions = new HashMap<>();
         for (String line : Platform.mods()) {
             int space = line.indexOf(' ');
@@ -129,21 +176,31 @@ final class TelemetrySender {
         }
         String loader = versions.containsKey("neoforge") ? "neoforge" : versions.containsKey("fabricloader") ? "fabric" : "forge";
         String mod = versions.getOrDefault(PlayerTwoCommon.ID, ""), minecraft = versions.getOrDefault("minecraft", "");
-        String body = Telemetry.batch(mod, minecraft, loader, unrecognised, QUEUE);
-        List<String> maps = SCENES.stream().flatMap(s -> Telemetry.map(mod, minecraft, loader, s.failure(), s.blocks()).stream()).toList();
+        String body = QUEUE.isEmpty() && unrecognised == 0 ? null : Telemetry.batch(mod, minecraft, loader, unrecognised, QUEUE);
+        List<String> maps = SCENES.stream().flatMap(s -> Telemetry.map(mod, minecraft, loader, s.failure(), s.blocks(), s.biomes()).stream()).toList();
+        List<String> failures = FAILURES.stream()
+                .flatMap(f -> Telemetry.failure(mod, minecraft, loader, f.task(), f.item(), f.reason(), f.why(), f.error(), f.lines(), f.players()).stream())
+                .toList();
         QUEUE.clear();
         SCENES.clear();
+        FAILURES.clear();
         unrecognised = 0;
         if (!enabled()) return;
-        send(ENDPOINT + "/events", body);
+        if (body != null) send(ENDPOINT + "/events", body);
         maps.forEach(map -> send(ENDPOINT + "/maps", map));
+        failures.forEach(f -> send(ENDPOINT + "/failures", f));
     }
 
     private static void send(String url, String body) {
         try {
+            byte[] raw = body.getBytes(StandardCharsets.UTF_8);
+            ByteArrayOutputStream gz = new ByteArrayOutputStream();
+            try (GZIPOutputStream out = new GZIPOutputStream(gz)) { out.write(raw); }
             var request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "application/json").header("Authorization", "Bearer " + config().getProperty("key"))
-                    .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+                    .header("Content-Type", "application/json")
+                    .header("Content-Encoding", "gzip")
+                    .header("Authorization", "Bearer " + config().getProperty("key"))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(gz.toByteArray())).build();
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build().sendAsync(request, HttpResponse.BodyHandlers.discarding());
         } catch (Exception e) { KnowledgeLoader.LOG.debug("telemetry not sent: {}", e.toString()); }
     }

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { gzipSync } from "node:zlib";
 import worker from "../src/index.js";
 
 function d1() {
@@ -50,7 +51,7 @@ test("only the exact shape gets in", async () => {
   assert.equal(count(db, "events"), 1);
   for (const body of ["x", "[]", batch([], { message: "hi" }), batch([], { mod: "a b" }), batch(Array(51).fill(event))])
     assert.equal((await send(db, body)).status, 400);
-  assert.equal((await send(db, "x".repeat(20000))).status, 413);
+  assert.equal((await send(db, "x".repeat(140000))).status, 413);
   assert.equal((await send(db, batch([]), {})).status, 401);
   assert.equal((await send(db, null, {}, "/v1/events", "GET")).status, 404);
 });
@@ -67,14 +68,65 @@ test("waiting installs and daily writes are capped", async () => {
 
 test("a failure's surroundings: exact shape only, approved installs only", async () => {
   const db = d1();
-  const map = { v: 1, mod: "0.1+1", mc: "1.21.1", loader: "neoforge", task: "obtain", item: "minecraft:iron_ore", reason: "no_path", size: 9, palette: ["minecraft:air", "minecraft:stone"], cells: Array(729).fill(1) };
-  const post = (m) => send(db, JSON.stringify(m), undefined, "/v1/maps");
+  const volume = 48 ** 3;
+  const map = {
+    v: 1, mod: "0.1+1", mc: "1.21.1", loader: "neoforge", task: "obtain", item: "minecraft:iron_ore", reason: "no_path",
+    size: 48, palette: ["minecraft:air", "minecraft:stone"], cells: [1, volume],
+    biomes: { size: 7, palette: ["minecraft:plains"], grid: Array(49).fill("0") },
+  };
+  const post = (m, extraHeaders = {}) => send(db, JSON.stringify(m), { Authorization: `Bearer ${key}`, ...extraHeaders }, "/v1/maps");
   await post(map);
   assert.equal(count(db, "maps"), 0);
   db.sql.exec("UPDATE installs SET state = 1");
   assert.equal((await post(map)).status, 204);
   assert.equal(count(db, "maps"), 1);
-  for (const bad of [{ ...map, note: "hi" }, { ...map, palette: ["say hello"] }, { ...map, cells: Array(729).fill(2) }, { ...map, cells: [1] }, { ...map, size: 99 }])
+  // gzip-compressed body
+  const gzRes = await send(db, gzipSync(JSON.stringify(map)), { Authorization: `Bearer ${key}`, "Content-Encoding": "gzip" }, "/v1/maps");
+  assert.equal(gzRes.status, 204);
+  assert.equal(count(db, "maps"), 2);
+  const badGz = await send(db, Buffer.from("not gzip"), { Authorization: `Bearer ${key}`, "Content-Encoding": "gzip" }, "/v1/maps");
+  assert.equal(badGz.status, 400);
+
+  for (const bad of [
+    { ...map, note: "hi" },
+    { ...map, palette: ["say hello"] },
+    { ...map, cells: [2, volume] },
+    { ...map, cells: [1, volume - 1] },
+    { ...map, cells: [1] },
+    { ...map, size: 9 },
+    { ...map, biomes: { size: 7, palette: ["minecraft:plains"], grid: Array(49).fill("1") } },
+    { ...map, biomes: { size: 5, palette: ["minecraft:plains"], grid: Array(25).fill("0") } },
+  ])
     assert.equal((await post(bad)).status, 400);
-  assert.equal(count(db, "maps"), 1);
+  assert.equal(count(db, "maps"), 2);
+});
+
+test("failure logs: exact shape, gzip, approved installs, and daily cap", async () => {
+  const db = d1();
+  const failure = {
+    v: 1, mod: "0.1+1", mc: "1.21.1", loader: "neoforge",
+    task: "obtain", item: "minecraft:iron_ore", reason: "no_path",
+    why: "Can't reach iron ore", error: "", lines: ["10:00:00 [Companion] goal Obtain(minecraft:iron_ore)"],
+  };
+  const post = (f, gz = false) => send(
+    db,
+    gz ? gzipSync(JSON.stringify(f)) : JSON.stringify(f),
+    gz ? { Authorization: `Bearer ${key}`, "Content-Encoding": "gzip" } : undefined,
+    "/v1/failures"
+  );
+  assert.equal((await post(failure)).status, 204);
+  assert.equal(count(db, "failures"), 0);
+  db.sql.exec("UPDATE installs SET state = 1");
+  assert.equal((await post(failure, true)).status, 204);
+  assert.equal((await post({ ...failure, task: "error", item: "", reason: "", error: "IllegalStateException: boom" }, true)).status, 204);
+  assert.equal(count(db, "failures"), 2);
+
+  for (const bad of [
+    { ...failure, extra: 1 },
+    { ...failure, task: "unknown" },
+    { ...failure, lines: Array(5001).fill("x") },
+    { ...failure, why: "x".repeat(2001) },
+  ])
+    assert.equal((await post(bad)).status, 400);
+  assert.equal(count(db, "failures"), 2);
 });
