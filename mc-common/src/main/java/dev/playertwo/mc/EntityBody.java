@@ -495,22 +495,84 @@ final class EntityBody implements Body {
     private BlockPos waterFrom;
     private int waterSince;
 
-    /** Not getting anywhere in water for 10 s: swim for dry ground; after 30 s, teleport there (when that is allowed). */
+    /**
+     * Not getting anywhere in water for 10 s: swim for dry ground and jump onto 1-block ledges;
+     * if still stuck after a few seconds, dig a 1-block step or place a scaffold block to climb out;
+     * after 30 s, teleport there as a last resort (when that is allowed).
+     */
     private void swim() {
         if (!me.isInWater()) { waterFrom = null; return; }
         if (waterFrom == null || me.blockPosition().distSqr(waterFrom) > 9) { waterFrom = me.blockPosition(); waterSince = me.tickCount; return; }
         int held = me.tickCount - waterSince;
         if (held < 200) return;
+        if (me.isUnderWater() && me.getAirSupply() < me.getMaxAirSupply() * 6 / 10) return; // Survivor.surface() is getting air
         boolean giveUp = held >= 600 && SettingsStore.SETTINGS.teleport;
-        if (!giveUp && !me.getNavigation().isDone()) return; // already headed somewhere
+        if (!giveUp && held < 260 && !me.getNavigation().isDone()) return; // already headed somewhere
         BlockPos dry = nearestDrySpot();
         if (dry == null) return;
-        if (!giveUp) { me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0); return; }
+        if (!giveUp) {
+            if (held >= 260 && escapePool(dry)) return;
+            me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
+            if (me.horizontalCollision) me.getJumpControl().jump();
+            return;
+        }
         waterFrom = null;
         dbg("stuck in water: teleporting to " + dry.toShortString());
         me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
         scaffold.clear();
         me.getNavigation().stop();
+    }
+
+    /** Dig a 1-block step out of a steep bank or place a scaffold block to climb out; true while actively mining. */
+    private boolean escapePool(BlockPos dry) {
+        int waterY = me.getBlockY();
+        while (waterY < me.getBlockY() + 4 && !level().getFluidState(new BlockPos(me.getBlockX(), waterY + 1, me.getBlockZ())).isEmpty()) waterY++;
+        double dx = dry.getX() + 0.5 - me.getX(), dz = dry.getZ() + 0.5 - me.getZ();
+        List<net.minecraft.core.Direction> dirs = new ArrayList<>();
+        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (dx * d.getStepX() + dz * d.getStepZ() >= 0) dirs.add(d);
+        }
+        dirs.sort(Comparator.comparingDouble((net.minecraft.core.Direction d) -> -(dx * d.getStepX() + dz * d.getStepZ())));
+        BlockPos base = new BlockPos(me.getBlockX(), waterY, me.getBlockZ());
+        for (var d : dirs) {
+            BlockPos ahead = base.relative(d);
+            BlockPos step = ahead.above(), head = ahead.above(2);
+            BlockPos blocker = solid(step) ? step : solid(head) ? head : null;
+            if (blocker != null && canDigPoolBlock(blocker)) {
+                me.getNavigation().stop();
+                mineCell(blocker);
+                return true;
+            }
+        }
+        String id = scaffoldItem();
+        if (id != null) {
+            for (var d : dirs) {
+                BlockPos ahead = base.relative(d);
+                if (level().getBlockState(ahead).canBeReplaced() && !solid(ahead.above()) && !solid(ahead.above(2))
+                        && (within == null || within.test(ahead))
+                        && !me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(ahead))
+                        && placeScaffold(ahead, id)) {
+                    me.getNavigation().stop();
+                    return false;
+                }
+            }
+            BlockPos floor = base.below();
+            if (level().getBlockState(floor).canBeReplaced() && me.getY() >= floor.getY() + 1.0
+                    && (within == null || within.test(floor))
+                    && placeScaffold(floor, id)) {
+                me.getNavigation().stop();
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private boolean solid(BlockPos p) { return !level().getBlockState(p).getCollisionShape(level(), p).isEmpty(); }
+
+    private boolean canDigPoolBlock(BlockPos p) {
+        BlockState st = level().getBlockState(p);
+        return st.getDestroySpeed(level(), p) >= 0 && !st.hasBlockEntity() && !unsafe(p)
+                && mayChange(p) && (within == null || within.test(p));
     }
 
     private BlockPos nearestDrySpot() {
@@ -1123,12 +1185,7 @@ final class EntityBody implements Body {
             // containing(y + 0.5): on farmland or a path we stand just inside the block below
             if (me.onGround()) { pillarBase = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ()); pillarSince = me.tickCount; me.getJumpControl().jump(); }
         } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) { // grass and snow give way
-            String id = scaffoldItem();
-            if (id == null || !mayChange(pillarBase)) { pillarBase = null; return false; }
-            level().setBlock(pillarBase, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
-            removeItems(id, 1);
-            scaffold.push(pillarBase);
-            scaffoldJob = jobKey;
+            if (!placeScaffold(pillarBase, scaffoldItem())) { pillarBase = null; return false; }
             pillarBase = null; pillarFails = 0;
         } else if (me.tickCount - pillarSince > 30) {
             pillarBase = null; // the jump went nowhere; try again, but not forever
@@ -1167,11 +1224,7 @@ final class EntityBody implements Body {
                 restocking = true; restockWant = Math.max(RESTOCK, (int) Math.hypot(dx, dz) * 3 / 2);
                 return true;
             }
-            if (!mayChange(floor)) return false;
-            level().setBlock(floor, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
-            removeItems(id, 1);
-            scaffold.push(floor.immutable());
-            scaffoldJob = jobKey;
+            if (!placeScaffold(floor, id)) return false;
         }
         me.getNavigation().stop();
         me.getMoveControl().setWantedPosition(next.getX() + 0.5, feet.getY(), next.getZ() + 0.5, 0.6);
@@ -1192,6 +1245,15 @@ final class EntityBody implements Body {
     private double scaffoldBestDist;
     private int scaffoldProgressTick;
     private String scaffoldJob;
+
+    private boolean placeScaffold(BlockPos pos, String id) {
+        if (id == null || !mayChange(pos)) return false;
+        level().setBlock(pos, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
+        removeItems(id, 1);
+        scaffold.push(pos.immutable());
+        scaffoldJob = jobKey;
+        return true;
+    }
 
     /** Take the pillar back down (top first, so we step down one block at a time) and recover the blocks. */
     private Status tearDownScaffold() {
