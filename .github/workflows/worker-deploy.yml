@@ -40,27 +40,15 @@ jobs:
         run: node --test tools/telemetry/test/worker.test.mjs
 
       # wrangler.toml still has an empty database_id (never committed after the
-      # hand deploy). Resolve it by name before deploy; do not create a new
-      # database if the existing one is missing. The edit is only on this runner.
+      # hand deploy). Resolve it from the live worker binding or by name; do
+      # not create a new database if the existing one is missing. The edit is
+      # only on this runner.
       - name: Resolve D1 id and apply schema
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if grep -qE 'database_id = ""' wrangler.toml; then
-            LIST=$(npx wrangler@4 d1 list --json)
-            ID=$(printf '%s\n' "$LIST" | node -e '
-              const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
-              const rows = Array.isArray(j) ? j : (j.result || j.databases || []);
-              const hit = rows.find((r) => r.name === "playertwo-telemetry");
-              if (!hit) { console.error("D1 database playertwo-telemetry not found"); process.exit(1); }
-              const id = hit.uuid || hit.id || "";
-              if (!/^[0-9a-fA-F-]{36}$/.test(id)) { console.error("unexpected D1 id format: " + id); process.exit(1); }
-              process.stdout.write(id);
-            ')
-            sed -i "s/database_id = \"\"/database_id = \"$ID\"/" wrangler.toml
-            echo "Resolved playertwo-telemetry database_id=$ID"
-          fi
+          node ci-resolve-d1.mjs
           npx wrangler@4 d1 execute playertwo-telemetry --remote --file=schema.sql --yes
 
       - name: Deploy worker
