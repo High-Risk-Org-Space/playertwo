@@ -64,6 +64,24 @@ def stone(ox):
     cmds = [f"fill {ox} -60 0 {ox+12} -55 12 minecraft:stone", f"fill {ox} -54 0 {ox+12} -53 12 minecraft:dirt"]
     return cmds, (ox + 6, -52, 6), ["companion give minecraft:wooden_pickaxe 1"], "get 8 cobblestone", lambda y, inv, log: inv.get("minecraft:cobblestone", 0) >= 8
 
+def cave_stone(ox):
+    """Stone exposed in a nearby cave wall across a low ridge: walk in and mine it instead of digging down."""
+    cmds = [f"fill {ox} -60 0 {ox+14} -57 12 minecraft:stone", f"fill {ox} -56 0 {ox+14} -55 12 minecraft:dirt",
+            f"fill {ox+6} -54 3 {ox+7} -54 9 minecraft:dirt",
+            f"fill {ox+10} -54 2 {ox+14} -50 10 minecraft:stone",
+            f"fill {ox+10} -54 4 {ox+12} -52 8 minecraft:air"]
+    return cmds, (ox + 2, -54, 6), ["companion give minecraft:wooden_pickaxe 1"], "get 8 cobblestone", \
+        lambda y, inv, log: inv.get("minecraft:cobblestone", 0) >= 8 and "prospecting minecraft:stone" not in log
+
+def stone_after_tree(ox):
+    """Pillar up a tall tree with an unreachable drop nearby, then craft a pickaxe and mine stone for two stone swords."""
+    cmds = [f"fill {ox+4} -55 4 {ox+6} -52 6 minecraft:oak_leaves[distance=1]", f"fill {ox+5} -60 5 {ox+5} -52 5 minecraft:oak_log",
+            f"fill {ox+7} -60 1 {ox+9} -59 3 minecraft:glass", f"setblock {ox+8} -60 2 minecraft:air",
+            f'summon minecraft:item {ox+8} -60 2 {{Item:{{id:"minecraft:stick",Count:1b,count:1}}}}',
+            f"fill {ox+11} -60 4 {ox+12} -58 7 minecraft:stone"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:dirt 12"], "get 2 stone sword", \
+        lambda y, inv, log: inv.get("minecraft:stone_sword", 0) >= 2
+
 def iron(ox):
     cmds = [f"fill {ox+7} -60 4 {ox+7} -59 6 minecraft:iron_ore"]
     gear = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:cobblestone 8", "companion give minecraft:coal 2",
@@ -255,6 +273,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("fell a 7-log tree", 240, tree),
              ("fell a 7-log tree carrying no blocks", 300, tree_bare),
              ("dig down to 8 cobblestone", 270, stone),
+             ("mine 8 cobblestone from a nearby cave without digging down", 180, cave_stone),
+             ("craft two stone swords after pillaring a tree near unreachable drops", 300, stone_after_tree),
              ("mine ore and smelt an iron ingot", 360, iron),
              ("unload into a chest", 150, unload),
              ("take down a tree with its bottom knocked out", 240, floating_tree),

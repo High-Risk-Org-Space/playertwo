@@ -116,6 +116,7 @@ final class EntityBody implements Body {
             BlockPos spot = to;
             for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
             me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
+            scaffold.clear();
             travelProgress = me.tickCount;
             return;
         }
@@ -232,7 +233,7 @@ final class EntityBody implements Body {
 
     private void watchdog() {
         int t = me.tickCount;
-        if (t - wdWorkTick > 5) { wdProgressTick = t; wdAnchor = me.blockPosition(); stuckLevel = 0; return; } // not working on anything
+        if (t - wdWorkTick > 5) { wdProgressTick = t; wdAnchor = me.blockPosition(); stuckLevel = 0; pendingAbort = false; return; } // not working on anything
         int inv = 0;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) inv += me.inventory.getItem(i).getCount();
         boolean moved = wdAnchor == null || me.blockPosition().distSqr(wdAnchor) > 4;
@@ -261,6 +262,7 @@ final class EntityBody implements Body {
                 : detour != null ? "clearing the way" + digging(detour)
                 : station != null ? "working at " + station.toShortString()
                 : target != null ? (mining > 0 ? "mining" + digging(target) : "going to " + blockName(target) + " at " + target.toShortString())
+                : prospectActive ? "prospecting " + prospectId + (mining > 0 ? digging(miningAt) : "")
                 : !me.getNavigation().isDone() ? "walking" : "standing by";
         return at;
     }
@@ -273,6 +275,7 @@ final class EntityBody implements Body {
         if (detour != null) return "clearing " + blockName(detour).replace('_', ' ') + " out of the way";
         if (target != null) return (mining > 0 ? "breaking the " : "walking to the ") + blockName(target).replace('_', ' ');
         if (station != null) return "busy at the " + blockName(station).replace('_', ' ');
+        if (prospectActive) return "digging to look for " + Explain.name(prospectId);
         return me.getNavigation().isDone() ? "looking for what to do next" : "walking";
     }
 
@@ -344,6 +347,7 @@ final class EntityBody implements Body {
         if (dry == null) return;
         diag("teleporting to " + dry.toShortString());
         me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
+        scaffold.clear();
         me.getNavigation().stop();
     }
 
@@ -465,7 +469,7 @@ final class EntityBody implements Body {
         // Left behind, or not getting any closer for a while (a cliff, a river, a hole): come the way a pet would.
         if (followFrom == null || d <= (comfortable + 3) * (comfortable + 3) || me.blockPosition().distSqr(followFrom) > 4) { followFrom = me.blockPosition(); followStillSince = me.tickCount; }
         if (SettingsStore.SETTINGS.teleport && owner.onGround() && (d > 24 * 24 || me.tickCount - followStillSince > 100)) {
-            me.teleportTo(owner.getX(), owner.getY(), owner.getZ()); me.getNavigation().stop(); followFrom = null;
+            me.teleportTo(owner.getX(), owner.getY(), owner.getZ()); me.getNavigation().stop(); scaffold.clear(); followFrom = null;
         }
         else if (d > comfortable * comfortable) me.getNavigation().moveTo(owner, 1.1);
         else me.getNavigation().stop();
@@ -502,6 +506,7 @@ final class EntityBody implements Body {
         waterFrom = null;
         dbg("stuck in water: teleporting to " + dry.toShortString());
         me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
+        scaffold.clear();
         me.getNavigation().stop();
     }
 
@@ -534,9 +539,12 @@ final class EntityBody implements Body {
         }
         if (escaping && ascend()) { markWork(); return Status.RUNNING; }
         String key = item + "|" + count + "|" + source.id();
-        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; surveyed.clear(); surveyPicks.clear(); }
+        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
+                jobTicks = 0; markWork(); return Status.RUNNING;
+            }
+            if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
             }
             endJob(); return Status.SUCCESS;
@@ -553,15 +561,17 @@ final class EntityBody implements Body {
         }
     }
 
-    private void endJob() { jobKey = null; target = null; mining = 0; restocking = false; restockAt = null; me.getNavigation().stop(); }
+    private void endJob() { jobKey = null; target = null; mining = 0; restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; me.getNavigation().stop(); }
 
     private Status mineStep(Source src) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
         if (restocking && restock()) { noProgress = 0; return Status.RUNNING; }
+        // Climb back down from a previous step's pillar before scanning or digging for something else.
+        if (!scaffold.isEmpty() && !Objects.equals(jobKey, scaffoldJob) && tree.isEmpty() && !escaping && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
         if (detour != null && level().getBlockState(detour).isAir()) { detour = null; mining = 0; }
         if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock()) && !target.equals(chopping)) { target = null; detour = null; mining = 0; }
         if (target == null) {
-            if (--scanCooldown > 0) { if (prospecting(src.id())) prospect(block, src.id()); return Status.RUNNING; } // keep digging between looks around
+            if (--scanCooldown > 0) { if (prospectActive && prospecting(src.id())) prospect(block, src.id()); return Status.RUNNING; } // keep digging between looks around
             scanCooldown = 20;
             skipUntil.values().removeIf(t -> t < me.tickCount);
             if (approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
@@ -570,10 +580,13 @@ final class EntityBody implements Body {
             if (target == null && within != null) { endJob(); return Status.FAILED; }
             bestDist = Double.MAX_VALUE; noProgress = 0; bridging = 0;
             if (target == null) {
+                if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
+                prospectActive = false;
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
                 dbg("no reachable " + src.id() + " in sight; wandering"); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
             }
+            prospectActive = false;
             aimAtTrunk();
             dbg("target " + src.id() + " at " + target.toShortString());
         }
@@ -585,7 +598,7 @@ final class EntityBody implements Body {
         // A jump already under way is finished first, or the block would never be placed.
         double flat = Math.hypot(center.x - me.getX(), center.z - me.getZ());
         // ...or high above its own ground (a trunk with the bottom knocked out): walking closer will never bring it into reach.
-        boolean overhead = dist > REACH_SQ && center.y - me.getEyeY() > 2.8 && (flat <= 4.0 || flat <= 16.0 && work.getY() - groundUnder(work) >= 3);
+        boolean overhead = dist > REACH_SQ && center.y - me.getEyeY() > 2.8 && (flat <= 4.0 || flat <= 16.0 && work.getY() - groundUnder(work) >= 4);
         if (!escaping && detour == null && (overhead || pillarBase != null) && climbToward(work)) { noProgress = 0; return Status.RUNNING; }
         // Level with it, or nearly, but walking gets no closer: build out to it.
         if (dist > REACH_SQ && !escaping && detour == null && noProgress > 20 && bridgeToward(work)) { noProgress = 21; if (++bridging < 200) return Status.RUNNING; }
@@ -594,13 +607,14 @@ final class EntityBody implements Body {
             // Give up on blocks we can't get closer to (walled off, across water...) for a while.
             if (dist < bestDist - 0.25) { bestDist = dist; noProgress = 0; } else if (++noProgress > 60) { giveUp(); return Status.RUNNING; }
             if (me.getNavigation().isDone()) {
-                var path = me.getNavigation().createPath(work, 1);
+                if (!me.onGround() && !me.isInWater()) return Status.RUNNING; // GroundPathNavigation.createPath always returns null mid-jump or falling
+                var path = pathTo(work);
                 if (path == null) {
                     if (climbToward(work)) { noProgress = 0; return Status.RUNNING; } // too high to walk to: build up
                     giveUp(); return Status.RUNNING;
                 }
                 if ((!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone()) && !dropAhead(center))
-                    me.getMoveControl().setWantedPosition(center.x, me.getY(), center.z, 1.0); // path ended short of reach: walk the last bit
+                    me.getMoveControl().setWantedPosition(center.x, center.y - me.getY() <= 1.5 ? center.y : me.getY(), center.z, 1.0); // path ended short of reach: walk the last bit
             }
             return Status.RUNNING;
         }
@@ -653,10 +667,56 @@ final class EntityBody implements Body {
             }
             if (detour == null && isBulk(state)) lastBulk = work;
             if (tool.isEmpty()) cleanEmpty();
-            if (detour != null) detour = null; else target = null;
+            if (detour != null) detour = null; else { target = null; scanCooldown = 0; }
             mining = 0;
         }
         return Status.RUNNING;
+    }
+
+    /**
+     * A path that brings {@code work} within mining reach. Plain {@code createPath(work, 1)} fails or routes onto the
+     * cliff top when a block sits two or three up on a cave wall, so if it misses reach, try a standable spot at each
+     * nearby elevation within mining reach of {@code work}.
+     */
+    private net.minecraft.world.level.pathfinder.Path pathTo(BlockPos work) {
+        var path = me.getNavigation().createPath(work, 2);
+        if (path != null && reachesBlock(path, work)) return path;
+        for (BlockPos stand : standSpotsFor(work)) {
+            var alt = me.getNavigation().createPath(stand, 0);
+            if (alt != null && reachesBlock(alt, work)) return alt;
+            if (path == null) path = alt;
+        }
+        return path;
+    }
+
+    private boolean reachesBlock(net.minecraft.world.level.pathfinder.Path path, BlockPos work) {
+        var end = path.getEndNode();
+        if (end == null) return false;
+        Vec3 eye = Vec3.atBottomCenterOf(end.asBlockPos()).add(0, me.getEyeHeight(), 0);
+        return eye.distanceToSqr(Vec3.atCenterOf(work)) <= REACH_SQ;
+    }
+
+    /** Nearest standable spot at each elevation from which our eyes are within mining reach of {@code work}. */
+    private List<BlockPos> standSpotsFor(BlockPos work) {
+        List<BlockPos> spots = new ArrayList<>();
+        Vec3 target = Vec3.atCenterOf(work);
+        double eyeH = me.getEyeHeight();
+        BlockPos here = me.blockPosition();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dy = -3; dy <= 2; dy++) {
+            BlockPos best = null; double bestD = Double.MAX_VALUE;
+            for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
+                m.set(work.getX() + dx, work.getY() + dy, work.getZ() + dz);
+                if (!open(m) || !open(m.above()) || level().getBlockState(m.below()).getCollisionShape(level(), m.below()).isEmpty()) continue;
+                Vec3 eye = new Vec3(m.getX() + 0.5, m.getY() + eyeH, m.getZ() + 0.5);
+                if (eye.distanceToSqr(target) > REACH_SQ - 0.5) continue;
+                double d = m.distSqr(here);
+                if (d < bestD) { bestD = d; best = m.immutable(); }
+            }
+            if (best != null) spots.add(best);
+        }
+        spots.sort(Comparator.comparingDouble(p -> p.distSqr(here)));
+        return spots;
     }
 
     private static void crouch(ServerPlayer fake, boolean down) {
@@ -666,7 +726,7 @@ final class EntityBody implements Body {
 
     private void giveUp() {
         if (target != null) { dbg("give up on " + target.toShortString() + " (skip 30s)"); skipUntil.put(target, me.tickCount + 600); }
-        target = null; detour = null; mining = 0;
+        target = null; detour = null; mining = 0; scanCooldown = Math.min(scanCooldown, 5);
     }
 
     /** First solid block between the eyes and the target that isn't the target itself (leaves in front of a log), if we may break it. */
@@ -758,6 +818,7 @@ final class EntityBody implements Body {
      * Whatever becomes visible is mined by the normal path; this only decides where to dig next.
      */
     private String prospectId = "";
+    private boolean prospectActive;
     private int prospectY, prospectCyc, prospectK, prospectAdvances, prospectBlocked, lastProspectTick = -1000;
     private net.minecraft.core.Direction pdir = net.minecraft.core.Direction.NORTH;
     private BlockPos prospectCursor;
@@ -769,8 +830,9 @@ final class EntityBody implements Body {
         var lvl = KnowledgeLoader.ADAPTERS.oreLevel(blockId);
         boolean stoneLike = def.is(BlockTags.BASE_STONE_OVERWORLD) || def.is(BlockTags.STONE_ORE_REPLACEABLES) || def.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES);
         if (lvl.isEmpty() && !stoneLike) return false; // surface things (logs, crops) are found by walking, not digging
-        if (!prospecting(blockId)) {
-            if (!blockId.equals(prospectId) || me.tickCount - lastProspectTick >= 400) {
+        boolean movedAway = prospectCursor != null && prospectCursor.distSqr(me.blockPosition()) > 24 * 24;
+        if (!prospecting(blockId) || movedAway) {
+            if (!blockId.equals(prospectId) || me.tickCount - lastProspectTick >= 400 || movedAway) {
                 int surface = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX(), me.getBlockZ());
                 // Ground is where we stand: the heightmap would count a tree trunk beside us as surface and put the branch level in the open air.
                 prospectY = lvl.isPresent() ? lvl.getAsInt() : Math.min(surface, me.getBlockY() + 1) - 7;
@@ -781,6 +843,7 @@ final class EntityBody implements Body {
             prospectId = blockId;
             if (prospectBlocked >= 8 || prospectAdvances >= 600) return false;
         }
+        prospectActive = true;
         lastProspectTick = me.tickCount;
         BlockPos p = me.blockPosition();
         if (p.getY() > prospectY + 1) return stairDown(p);
@@ -901,7 +964,7 @@ final class EntityBody implements Body {
     private boolean ascend() {
         BlockPos p = me.blockPosition();
         int surface = surfaceAround();
-        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; return false; }
+        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); return false; }
         if (detour != null && !level().getBlockState(detour).isAir()) { if (mineCell(detour)) detour = null; return true; } // the roof the pillar is rising into
         detour = null;
         if (scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
@@ -959,7 +1022,7 @@ final class EntityBody implements Body {
         }
         Vec3 c = Vec3.atCenterOf(restockAt);
         if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) {
-            if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) { skipUntil.put(restockAt, me.tickCount + 600); restockAt = null; }
+            if (me.getNavigation().isDone() && (me.onGround() || me.isInWater()) && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) { skipUntil.put(restockAt, me.tickCount + 600); restockAt = null; }
             return true;
         }
         me.getNavigation().stop();
@@ -1028,7 +1091,8 @@ final class EntityBody implements Body {
         // Eyeball it before starting up (up, plus any reach out sideways at the top) and fetch half as much again:
         // there's nothing to dig from the top of a pillar.
         int out = (int) Math.max(0, Math.hypot(t.getX() + 0.5 - me.getX(), t.getZ() + 0.5 - me.getZ()) - 4);
-        int need = Math.max(1, Math.min(48, t.getY() - me.getBlockY() - 3 + out));
+        int baseY = Math.max(me.getBlockY(), groundUnder(t));
+        int need = Math.max(1, Math.min(48, t.getY() - baseY - 3 + out));
         if (!escaping && (scaffoldItem() == null || scaffold.isEmpty() && pillarBase == null && scaffoldCount() < need)) { // down a hole there's nowhere to go fetching
             if (me.tickCount < restockBlockedUntil) { restockWant = Math.max(RESTOCK, need); planksFromLogs(); } // no ground to dig, but logs may have come in since
             if (me.tickCount >= restockBlockedUntil) { restocking = true; restockWant = Math.min(64, Math.max(RESTOCK, (need * 3 + 1) / 2)); pillarBase = null; return true; }
@@ -1037,6 +1101,7 @@ final class EntityBody implements Body {
         double h = Math.hypot(me.getX() - (t.getX() + 0.5), me.getZ() - (t.getZ() + 0.5));
         if (h > 2.6) {
             if (me.getNavigation().isDone()) {
+                if (!me.onGround() && !me.isInWater()) return true;
                 BlockPos best = null; double bd = Double.MAX_VALUE;
                 for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                     int nx = t.getX() + dir.getStepX(), nz = t.getZ() + dir.getStepZ();
@@ -1060,6 +1125,7 @@ final class EntityBody implements Body {
             level().setBlock(pillarBase, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
             removeItems(id, 1);
             scaffold.push(pillarBase);
+            scaffoldJob = jobKey;
             pillarBase = null; pillarFails = 0;
         } else if (me.tickCount - pillarSince > 30) {
             pillarBase = null; // the jump went nowhere; try again, but not forever
@@ -1102,6 +1168,7 @@ final class EntityBody implements Body {
             level().setBlock(floor, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
             removeItems(id, 1);
             scaffold.push(floor.immutable());
+            scaffoldJob = jobKey;
         }
         me.getNavigation().stop();
         me.getMoveControl().setWantedPosition(next.getX() + 0.5, feet.getY(), next.getZ() + 0.5, 0.6);
@@ -1118,33 +1185,50 @@ final class EntityBody implements Body {
         return null;
     }
 
+    private BlockPos scaffoldTarget;
+    private double scaffoldBestDist;
+    private int scaffoldProgressTick;
+    private String scaffoldJob;
+
     /** Take the pillar back down (top first, so we step down one block at a time) and recover the blocks. */
     private Status tearDownScaffold() {
-        BlockPos top = scaffold.peek();
-        if (!SCAFFOLD_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); return Status.RUNNING; }
-        Vec3 c = Vec3.atCenterOf(top);
-        if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) {
-            if (me.getNavigation().isDone()) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
-            return Status.RUNNING;
-        }
-        me.getNavigation().stop();
-        // Never dig the end of a bridge from on top of it: step back first.
-        if (top.equals(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ())) && open(top.below()) && open(top.below(2)) && open(top.below(3))) {
-            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                BlockPos back = top.relative(dir);
-                if (open(back) || !open(back.above()) || !open(back.above(2))) continue;
-                me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
+        while (!scaffold.isEmpty()) {
+            BlockPos top = scaffold.peek();
+            if (!SCAFFOLD_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); continue; }
+            if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); scaffoldTarget = null; return Status.SUCCESS; }
+            Vec3 c = Vec3.atCenterOf(top);
+            double dist = me.getEyePosition().distanceToSqr(c);
+            if (dist > REACH_SQ) {
+                if (!top.equals(scaffoldTarget) || dist < scaffoldBestDist - 0.25) {
+                    scaffoldTarget = top; scaffoldBestDist = dist; scaffoldProgressTick = me.tickCount;
+                } else if (me.tickCount - scaffoldProgressTick > 60) {
+                    scaffold.pop(); scaffoldTarget = null; continue; // out of reach (e.g. fell off the pillar)
+                }
+                if (me.getNavigation().isDone() && (me.onGround() || me.isInWater())) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
                 return Status.RUNNING;
             }
+            scaffoldTarget = null;
+            me.getNavigation().stop();
+            // Never dig the end of a bridge from on top of it: step back first.
+            if (top.equals(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ())) && open(top.below()) && open(top.below(2)) && open(top.below(3))) {
+                for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                    BlockPos back = top.relative(dir);
+                    if (open(back) || !open(back.above()) || !open(back.above(2))) continue;
+                    me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
+                    return Status.RUNNING;
+                }
+            }
+            if (mineCell(top)) scaffold.pop();
+            return Status.RUNNING;
         }
-        if (mineCell(top)) scaffold.pop();
-        return Status.RUNNING;
+        scaffoldTarget = null;
+        return Status.SUCCESS;
     }
 
     /** After the item count is met: finish the tree we were in, then take down any scaffolding. */
     @Override
     public Status tidyUp() {
-        markWork();
+        if (stuckAbort()) { tree.clear(); veinAnchor = null; scaffold.clear(); tidyTicks = 0; return Status.SUCCESS; }
         if (veinModAt != null) {
             absorbFresh(new net.minecraft.world.phys.AABB(veinModAt).inflate(8.0));
             if (me.tickCount < veinModUntil) return Status.RUNNING;
@@ -1480,16 +1564,40 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
-    /** Walk to loose items nearby (our own mining drops land a few blocks away); returns false when there are none. */
+    private final Map<Integer, Integer> skipDropUntil = new HashMap<>();
+    private int dropTargetId = -1, dropProgressTick;
+    private double dropBestDist;
+
+    /** Walk to loose items nearby (our own mining drops land a few blocks away); skips drops we can't reach or take. */
     boolean approachDrops() {
-        ItemEntity nearest = null; double best = Double.MAX_VALUE;
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0), e -> e.isAlive())) {
+        if (!me.onGround() && !me.isInWater()) return false;
+        skipDropUntil.values().removeIf(t -> t < me.tickCount);
+        List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
+                e -> e.isAlive() && PrefsStore.PREFS.allowed(idOf(e.getItem())) && !skipDropUntil.containsKey(e.getId()));
+        if (drops.isEmpty()) { dropTargetId = -1; return false; }
+        drops.sort(Comparator.comparingDouble(me::distanceToSqr));
+        for (ItemEntity ie : drops) {
             double d = me.distanceToSqr(ie);
-            if (d < best) { best = d; nearest = ie; }
+            if (ie.getId() == dropTargetId) {
+                if (d < dropBestDist - 0.25) { dropBestDist = d; dropProgressTick = me.tickCount; }
+                else if (me.tickCount - dropProgressTick > 60) {
+                    skipDropUntil.put(ie.getId(), me.tickCount + 600);
+                    dropTargetId = -1;
+                    continue;
+                }
+                if (!me.getNavigation().isDone()) return true;
+            }
+            var path = me.getNavigation().createPath(ie.blockPosition(), 1);
+            if (path == null || !path.canReach() && (path.getEndNode() == null || path.getEndNode().asBlockPos().distSqr(ie.blockPosition()) > 4)
+                    || !me.getNavigation().moveTo(path, 1.0)) {
+                skipDropUntil.put(ie.getId(), me.tickCount + 600);
+                if (ie.getId() == dropTargetId) dropTargetId = -1;
+                continue;
+            }
+            if (ie.getId() != dropTargetId) { dropTargetId = ie.getId(); dropBestDist = d; dropProgressTick = me.tickCount; }
+            return true;
         }
-        if (nearest == null) return false;
-        me.getNavigation().moveTo(nearest.getX(), nearest.getY(), nearest.getZ(), 1.0);
-        return true;
+        return false;
     }
 
     private BlockPos wanderTo;
@@ -1540,7 +1648,7 @@ final class EntityBody implements Body {
         if (wanderTo != null) {
             if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil || me.getNavigation().isDone()) wanderTo = null; else return;
         }
-        if (me.tickCount < wanderCooldown) return;
+        if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return;
         if (forLogs) {
             BlockPos h = forestHeading();
             if (h != null) {
@@ -1680,6 +1788,7 @@ final class EntityBody implements Body {
         Block stationBlock = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
         if (station != null && !level().getBlockState(station).is(stationBlock)) releaseStation(); // still holding a different one
         if (station == null) {
+            if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
             station = findBlock(stationBlock);
             if (station == null) {
                 if (count(sup.station()) == 0) { fail("I need a " + sup.station()); return Status.FAILED; }

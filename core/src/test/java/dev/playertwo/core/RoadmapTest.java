@@ -86,7 +86,35 @@ class RoadmapTest {
         c.enqueue(new Goal.Flatten());
         c.tick();
         assertEquals("I couldn't refuel: I've no coal.", f.said.get(0));
+        assertEquals("I couldn't refuel: I've no coal", c.problem());
         assertInstanceOf(Goal.Flatten.class, c.goal());
+        c.tick(); // queued Flatten succeeds: old trouble is cleared
+        assertEquals("", c.problem());
+    }
+
+    @Test
+    void staleProblemClearsOnNewTaskSuccessOrExpiry() {
+        Fake f = new Fake();
+        f.refuel = Status.FAILED; f.problem = "I've no coal";
+        Companion c = companion(f);
+        c.setGoal(new Goal.Refuel());
+        c.tick();
+        assertEquals("I couldn't refuel: I've no coal", c.problem());
+
+        // Switching to Follow or Stay keeps the last failure visible for status/why.
+        c.setGoal(new Goal.Stay());
+        assertEquals("I couldn't refuel: I've no coal", c.problem());
+
+        // Starting a new explicit working goal clears the previous failure.
+        c.setGoal(new Goal.Flatten());
+        assertEquals("", c.problem());
+
+        // A failure that is never replaced still expires after two minutes.
+        c.setGoal(new Goal.Refuel());
+        c.tick();
+        assertFalse(c.problem().isEmpty());
+        for (int i = 0; i < 20 * 120; i++) c.tick();
+        assertEquals("", c.problem());
     }
 
     @Test
