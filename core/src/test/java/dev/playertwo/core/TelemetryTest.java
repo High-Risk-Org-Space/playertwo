@@ -26,6 +26,7 @@ class TelemetryTest {
         blocks.set(0, "Steve's chest");
         var biomes = new java.util.ArrayList<>(java.util.Collections.nCopies(Telemetry.BIOME_SIDE * Telemetry.BIOME_SIDE, "minecraft:plains"));
         biomes.set(0, "bad biome");
+        biomes.set(1, "unloaded:biome");
         String sent = Telemetry.map("0.1+1", "1.21.1", "neoforge", e, blocks, biomes).orElseThrow();
         assertFalse(sent.contains("Steve"));
         assertFalse(sent.contains("bad biome"));
@@ -34,11 +35,12 @@ class TelemetryTest {
         assertEquals("[\"other:block\",\"minecraft:stone\"]", obj.getAsJsonArray("palette").toString());
         assertEquals("[0,1,1,110591]", obj.getAsJsonArray("cells").toString());
         var bObj = obj.getAsJsonObject("biomes");
-        assertEquals(7, bObj.get("size").getAsInt());
-        assertEquals("[\"unknown:biome\",\"minecraft:plains\"]", bObj.getAsJsonArray("palette").toString());
-        assertEquals(49, bObj.getAsJsonArray("grid").size());
+        assertEquals(60, bObj.get("size").getAsInt());
+        assertEquals("[\"unknown:biome\",\"unloaded:biome\",\"minecraft:plains\"]", bObj.getAsJsonArray("palette").toString());
+        assertEquals(3600, bObj.getAsJsonArray("grid").size());
         assertEquals("0", bObj.getAsJsonArray("grid").get(0).getAsString());
         assertEquals("1", bObj.getAsJsonArray("grid").get(1).getAsString());
+        assertEquals("2", bObj.getAsJsonArray("grid").get(2).getAsString());
 
         for (int i = 0; i < 300; i++) blocks.set(i, "mod:b" + i);
         for (int i = 0; i < 45; i++) biomes.set(i, "mod:bio" + i);

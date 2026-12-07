@@ -1,5 +1,5 @@
 // Write-only receiver for Player Two telemetry. There is no way to read anything back through it.
-const MAX_BYTES = 131072, MAX_DECOMPRESSED = 1048576, BATCH = 50, SIDE = 48, PALETTE = 256, BIOME_SIDE = 7, BIOME_PALETTE = 1296, MAX_LOG_LINES = 5000;
+const MAX_BYTES = 131072, MAX_DECOMPRESSED = 1048576, BATCH = 50, SIDE = 48, PALETTE = 256, BIOME_SIDE = 60, BIOME_PALETTE = 1296, MAX_LOG_LINES = 5000;
 const MAP_COST = 10, FAILURE_COST = 20, PER_DAY = 2000, MAX_WAITING = 200, WAIT_DAYS = 7;
 const TASKS = ["obtain", "deliver", "goto", "flatten", "refuel", "smeltery", "unload", "job", "farm"];
 const RESULTS = ["done", "failed", "cancelled"];

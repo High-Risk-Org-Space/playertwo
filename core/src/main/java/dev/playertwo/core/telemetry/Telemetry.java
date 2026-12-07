@@ -23,7 +23,7 @@ public final class Telemetry {
     /** A failure's surroundings are a cube this many blocks on a side, the companion's feet in the middle. */
     public static final int SIDE = 48, PALETTE = 256;
     /** Chunk-level biome grid side length and max palette size (36x36 base-36 codes). */
-    public static final int BIOME_SIDE = 7, BIOME_PALETTE = 36 * 36;
+    public static final int BIOME_SIDE = 60, BIOME_PALETTE = 36 * 36;
     public static final int MAX_LOG_LINES = 5000;
 
     private static final Pattern ITEM = Pattern.compile("[a-z0-9_.-]{1,32}:[a-z0-9_./-]{1,64}");

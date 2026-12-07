@@ -148,14 +148,17 @@ final class TelemetrySender {
 
     private static List<String> biomesAround(CompanionEntity c) {
         List<String> biomes = new ArrayList<>(Telemetry.BIOME_SIDE * Telemetry.BIOME_SIDE);
-        int r = Telemetry.BIOME_SIDE / 2;
+        int min = -Telemetry.BIOME_SIDE / 2, max = min + Telemetry.BIOME_SIDE;
         BlockPos at = c.blockPosition();
         int cx = at.getX() >> 4, cz = at.getZ() >> 4;
-        for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
-            BlockPos p = new BlockPos(((cx + dx) << 4) + 8, at.getY(), ((cz + dz) << 4) + 8);
-            biomes.add(c.level().isLoaded(p)
-                    ? c.level().getBiome(p).unwrapKey().map(k -> k.location().toString()).orElse("unknown:biome")
-                    : "unloaded:biome");
+        for (int dz = min; dz < max; dz++) for (int dx = min; dx < max; dx++) {
+            int chunkX = cx + dx, chunkZ = cz + dz;
+            if (!c.level().hasChunk(chunkX, chunkZ)) {
+                biomes.add("unloaded:biome");
+                continue;
+            }
+            BlockPos p = new BlockPos((chunkX << 4) + 8, at.getY(), (chunkZ << 4) + 8);
+            biomes.add(c.level().getBiome(p).unwrapKey().map(k -> k.location().toString()).orElse("unknown:biome"));
         }
         return biomes;
     }

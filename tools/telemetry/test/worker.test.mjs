@@ -72,7 +72,7 @@ test("a failure's surroundings: exact shape only, approved installs only", async
   const map = {
     v: 1, mod: "0.1+1", mc: "1.21.1", loader: "neoforge", task: "obtain", item: "minecraft:iron_ore", reason: "no_path",
     size: 48, palette: ["minecraft:air", "minecraft:stone"], cells: [1, volume],
-    biomes: { size: 7, palette: ["minecraft:plains"], grid: Array(49).fill("0") },
+    biomes: { size: 60, palette: ["minecraft:plains", "unloaded:biome"], grid: [...Array(3599).fill("0"), "1"] },
   };
   const post = (m, extraHeaders = {}) => send(db, JSON.stringify(m), { Authorization: `Bearer ${key}`, ...extraHeaders }, "/v1/maps");
   await post(map);
@@ -94,8 +94,9 @@ test("a failure's surroundings: exact shape only, approved installs only", async
     { ...map, cells: [1, volume - 1] },
     { ...map, cells: [1] },
     { ...map, size: 9 },
-    { ...map, biomes: { size: 7, palette: ["minecraft:plains"], grid: Array(49).fill("1") } },
-    { ...map, biomes: { size: 5, palette: ["minecraft:plains"], grid: Array(25).fill("0") } },
+    { ...map, biomes: { size: 60, palette: ["minecraft:plains"], grid: Array(3600).fill("1") } },
+    { ...map, biomes: { size: 7, palette: ["minecraft:plains"], grid: Array(49).fill("0") } },
+    { ...map, biomes: { size: 60, palette: ["minecraft:plains"], grid: Array(3599).fill("0") } },
   ])
     assert.equal((await post(bad)).status, 400);
   assert.equal(count(db, "maps"), 2);
