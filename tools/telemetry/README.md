@@ -1,7 +1,10 @@
 # Telemetry receiver
 
 A Cloudflare Worker with a D1 database. It only accepts `POST /v1/events` and `POST /v1/maps` (the blocks around a failure); there is no read or admin endpoint.
-Deployed by hand only.
+
+A push to `dev` that touches this directory, or a manual run of the `worker-deploy` workflow, applies `schema.sql` to the remote D1 database and deploys the worker. The D1 id is looked up by name at deploy time because `wrangler.toml` still has an empty `database_id`.
+
+Manual commands, if you need them:
 
     wrangler d1 create playertwo-telemetry          # put the id in wrangler.toml
     wrangler d1 execute playertwo-telemetry --remote --file schema.sql   # run again when a table is added (IF NOT EXISTS)
