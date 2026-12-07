@@ -355,7 +355,12 @@ public final class Companion {
                 ? body.gather(g.item(), g.count(), g.source())
                 : body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
         if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
-        if (st == Status.SUCCESS) { steps.poll(); failures = 0; }
+        if (st == Status.SUCCESS) {
+            steps.poll(); failures = 0;
+            // Felling a whole tree or ore vein yields more than one step asked for: re-plan so we don't gather it again.
+            if (s instanceof Step.Gather g && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item())))
+                planned = false;
+        }
         else if (st == Status.FAILED && ++failures >= 3) {
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";

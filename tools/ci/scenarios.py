@@ -76,8 +76,8 @@ def cave_stone(ox):
 def stone_after_tree(ox):
     """Pillar up a tall tree with an unreachable drop nearby, then craft a pickaxe and mine stone for two stone swords."""
     cmds = [f"fill {ox+4} -55 4 {ox+6} -52 6 minecraft:oak_leaves[distance=1]", f"fill {ox+5} -60 5 {ox+5} -52 5 minecraft:oak_log",
-            f"fill {ox+7} -60 1 {ox+9} -59 3 minecraft:glass", f"setblock {ox+8} -60 2 minecraft:air",
-            f'summon minecraft:item {ox+8} -60 2 {{Item:{{id:"minecraft:stick",Count:1b,count:1}}}}',
+            f"fill {ox+7} -59 1 {ox+9} -57 3 minecraft:glass", f"setblock {ox+8} -58 2 minecraft:air",
+            f'summon minecraft:item {ox+8} -58 2 {{Item:{{id:"minecraft:stick",Count:1b,count:1}},Age:-32768}}',
             f"fill {ox+11} -60 4 {ox+12} -58 7 minecraft:stone"]
     return cmds, (ox + 2, -60, 5), ["companion give minecraft:dirt 12"], "get 2 stone sword", \
         lambda y, inv, log: inv.get("minecraft:stone_sword", 0) >= 2
