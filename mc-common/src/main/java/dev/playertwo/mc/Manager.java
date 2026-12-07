@@ -152,8 +152,10 @@ final class Manager {
     /** Why it is doing what it is doing, in plain words (positions and the like are in the debug log). */
     static String why(CompanionEntity c) {
         var brain = c.brain();
-        String problem = c.body().problem().isEmpty() ? brain.problem() : c.body().problem();
-        return dev.playertwo.core.brain.Explain.why(brain.goal(), brain.idleDriven(), brain.plan(), brain.planSize(), brain.reflex(), c.body().doing(), problem);
+        var goal = brain.goal();
+        boolean showLast = goal instanceof Goal.Follow || goal instanceof Goal.Stay || goal instanceof Goal.Duty;
+        String problem = !c.body().problem().isEmpty() ? c.body().problem() : showLast ? brain.problem() : "";
+        return dev.playertwo.core.brain.Explain.why(goal, brain.idleDriven(), brain.plan(), brain.planSize(), brain.reflex(), c.body().doing(), problem);
     }
 
     /** What it is doing, how it is, and what has gone wrong lately. */

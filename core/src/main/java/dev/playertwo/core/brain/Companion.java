@@ -45,6 +45,8 @@ public final class Companion {
     private final Map<String, Integer> kept = new HashMap<>();
     private Instinct.Reflex reflex = Instinct.Reflex.NONE;
     private String lastProblem = "";
+    private int lastProblemAt = -10000;
+    private static final int PROBLEM_TTL = 20 * 120; // 2 min before an old failure stops showing in status/why
 
     // duty
     private Schedule schedule = Schedule.ALWAYS;
@@ -83,7 +85,9 @@ public final class Companion {
     public List<Goal> queued() { return List.copyOf(queue); }
     public Instinct.Reflex reflex() { return reflex; }
     /** Why the last thing that went wrong did, or empty. */
-    public String problem() { return lastProblem; }
+    public String problem() { return !lastProblem.isEmpty() && ticks - lastProblemAt < PROBLEM_TTL ? lastProblem : ""; }
+    private void recordProblem(String p) { lastProblem = p; lastProblemAt = ticks; }
+    private void clearProblem() { lastProblem = ""; }
     public Schedule schedule() { return schedule; }
     public void schedule(Schedule s) { schedule = s; }
     public Optional<Order> order() { return Optional.ofNullable(order); }
@@ -91,11 +95,20 @@ public final class Companion {
     public boolean busy() { return !idleDriven && (goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty); }
 
     /** Explicit command: replaces whatever the companion was doing, including idle chores and anything queued. */
-    public void setGoal(Goal g) { if (!(g instanceof Goal.Unload)) ended("cancelled", ""); queue.clear(); if (g instanceof Goal.Unload) { start(g, false); return; } resume = new Goal.Follow(); start(g, false); }
+    public void setGoal(Goal g) {
+        if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
+        if (!(g instanceof Goal.Unload)) ended("cancelled", "");
+        queue.clear();
+        if (g instanceof Goal.Unload) { start(g, false); return; }
+        resume = new Goal.Follow(); start(g, false);
+    }
 
     /** Do this after what's already been asked. Starts at once if there is nothing finite to wait for. */
     public boolean enqueue(Goal g) {
-        if (idleDriven || !goal.finite() && queue.isEmpty()) { start(g, false); return true; }
+        if (idleDriven || !goal.finite() && queue.isEmpty()) {
+            if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
+            start(g, false); return true;
+        }
         if (queue.size() >= MAX_QUEUE) return false;
         queue.add(g);
         return true;
@@ -134,7 +147,7 @@ public final class Companion {
         else if (goal instanceof Goal.Unload) {
             Status st = body.unload();
             if (st == Status.RUNNING) return;
-            if (st == Status.SUCCESS) { kept.clear(); body.say("Unloaded."); ended("done", ""); }
+            if (st == Status.SUCCESS) { kept.clear(); clearProblem(); body.say("Unloaded."); ended("done", ""); }
             else { trouble("I couldn't unload", "no container nearby, or it's full"); ended("failed", lastProblem); }
             if (queue.isEmpty() || !(resume instanceof Goal.Follow)) start(resume, false); else next();
         }
@@ -145,7 +158,7 @@ public final class Companion {
         else if (goal instanceof Goal.Deliver d) once(body.deliver(d.item(), d.count(), d.to()), "Delivered.", "I couldn't deliver " + d.item(), "");
         else if (goal instanceof Goal.GoTo g) {
             Status st = body.goTo(g.place());
-            if (st == Status.SUCCESS) { ended("done", ""); start(new Goal.Stay(), false); }
+            if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
             else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
@@ -153,13 +166,14 @@ public final class Companion {
             // Nothing ripe for a while -> go back to following instead of idling at the field.
             Status st = body.farm();
             if (st != Status.FAILED) idleJobTicks = 0;
-            else if (++idleJobTicks > NOTHING_TICKS) finish("Nothing left to harvest.");
+            else if (++idleJobTicks > NOTHING_TICKS) { clearProblem(); finish("Nothing left to harvest."); }
         }
         else if (goal instanceof Goal.Job j) {
             Status st = body.job(j);
             if (st != Status.FAILED) idleJobTicks = 0;
             else if (++idleJobTicks > NOTHING_TICKS) {
                 String why = body.problem();
+                if (why.isEmpty()) clearProblem(); else recordProblem("Stopping " + j.job() + ": " + why);
                 ended(why.isEmpty() ? "done" : "failed", why);
                 finish(why.isEmpty() ? "Nothing more to do for " + j.job() + "." : "Stopping " + j.job() + ": " + why + ".");
             }
@@ -187,7 +201,7 @@ public final class Companion {
 
     private void once(Status st, String done, String failed, String why) {
         if (st == Status.RUNNING) return;
-        if (st == Status.SUCCESS) finish(done);
+        if (st == Status.SUCCESS) { clearProblem(); finish(done); }
         else { trouble(failed, why); ended("failed", lastProblem); next(); }
     }
 
@@ -195,7 +209,7 @@ public final class Companion {
     private void trouble(String what, String fallback) {
         String why = body.problem();
         if (why.isEmpty()) why = fallback;
-        lastProblem = why.isEmpty() ? what : what + ": " + why;
+        recordProblem(why.isEmpty() ? what : what + ": " + why);
         body.say(lastProblem + ".");
     }
 
@@ -214,7 +228,7 @@ public final class Companion {
         orderWorked.put(order.id(), (long) ticks);
         if (st != Status.FAILED) orderNothing = 0;
         else if (++orderNothing > ORDER_NOTHING_TICKS) {
-            if (!body.problem().isEmpty()) lastProblem = "Order #" + order.id() + ": " + body.problem();
+            if (!body.problem().isEmpty()) recordProblem("Order #" + order.id() + ": " + body.problem());
             orderResting.put(order.id(), (long) ticks + ORDER_REST_TICKS);
             order = null;
         }
@@ -319,13 +333,14 @@ public final class Companion {
         if (body.inventory().getOrDefault(o.item(), 0) >= o.count()) {
             if (body.tidyUp() == Status.RUNNING) return; // finish the tree, take scaffolding down
             if (!idleDriven) kept.merge(o.item(), o.count(), Math::max);
+            if (!idleDriven || ticks - lastProblemAt >= 600) clearProblem();
             finish("Got " + o.count() + " " + o.item() + "."); return;
         }
         if (!planned) {
             Plan p = planner.plan(o.item(), o.count(), idleDriven ? spendable(o.item()) : body.inventory(), body.nearbyStations(), body.stored());
             if (!p.feasible()) {
                 String why = planner.explain(o.item(), body.inventory(), body.nearbyStations());
-                lastProblem = "I don't know how to get " + o.item() + " here" + (why.isEmpty() ? "" : ": " + why);
+                recordProblem("I don't know how to get " + o.item() + " here" + (why.isEmpty() ? "" : ": " + why));
                 ended("failed", lastProblem); finish(lastProblem + "."); return;
             }
             steps = new ArrayDeque<>(p.steps());
@@ -340,12 +355,17 @@ public final class Companion {
                 ? body.gather(g.item(), g.count(), g.source())
                 : body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
         if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
-        if (st == Status.SUCCESS) { steps.poll(); failures = 0; }
+        if (st == Status.SUCCESS) {
+            steps.poll(); failures = 0;
+            // Felling a whole tree or ore vein yields more than one step asked for: re-plan so we don't gather it again.
+            if (s instanceof Step.Gather g && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item())))
+                planned = false;
+        }
         else if (st == Status.FAILED && ++failures >= 3) {
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";
             if (idleDriven) givenUp.put(o.item(), clock + 20 * 30);
-            lastProblem = "I'm stuck on " + o.item() + ": " + why;
+            recordProblem("I'm stuck on " + o.item() + ": " + why);
             ended("failed", lastProblem);
             finish(lastProblem + ".");
         }
