@@ -22,7 +22,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 final class TelemetrySender {
     private TelemetrySender() {}
 
-    private static final String ENDPOINT = "https://xkbgbgqdth.bmqhjhsnrh.workers.dev/v1"; // write-only, see tools/telemetry
+    private static final String ENDPOINT = "https://xkbgbgqdth.kytmtelbhbdjsazbab-ho2na4ynmee4vulf1i2r2.workers.dev/v1"; // write-only, see tools/telemetry
     private static final List<Telemetry.Event> QUEUE = new ArrayList<>();
     private static Properties config;
     private static int unrecognised;

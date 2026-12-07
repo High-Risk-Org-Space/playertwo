@@ -86,6 +86,6 @@ jobs:
           # a new workers.dev address can take a minute to answer
           code=000; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do code=$(curl -sS -o /dev/null -w "%{http_code}" "$URL/v1/maps" || true); [ "$code" = "404" ] && break; sleep 10; done
           echo "GET /v1/maps -> $code (expect 404)"; test "$code" = "404"
-          code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $KEY" --data '{"v":1,"mod":"ci","mc":"0","loader":"other","unrecognised":0,"events":[]}' "$URL/v1/events"); echo "POST /v1/events -> $code (expect 204)"; test "$code" = "204"
+          for i in 1 2 3 4 5 6; do code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $KEY" --data '{"v":1,"mod":"ci","mc":"0","loader":"other","unrecognised":0,"events":[]}' "$URL/v1/events" || true); [ "$code" = "204" ] && break; sleep 10; done; echo "POST /v1/events -> $code (expect 204)"; test "$code" = "204"
           code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST -H "Authorization: Bearer $KEY" --data '{"x":1}' "$URL/v1/maps"); echo "POST bad /v1/maps -> $code (expect 400)"; test "$code" = "400"
           npx wrangler@4 d1 execute playertwo-telemetry --remote --command "SELECT COUNT(*) AS probes FROM installs WHERE id='$HASH'" --json | node -e 'console.log("probe install rows:", require("fs").readFileSync(0,"utf8").match(/"probes":\s*(\d+)/)?.[1])'

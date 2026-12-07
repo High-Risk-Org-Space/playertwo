@@ -2,7 +2,7 @@
 
 A Cloudflare Worker with a D1 database. It only accepts `POST /v1/events` and `POST /v1/maps` (the blocks around a failure); there is no read or admin endpoint.
 
-A push to `dev` that touches this directory, or a manual run of the `worker-deploy` workflow, applies `schema.sql` to the remote D1 database and deploys the worker. The D1 id is looked up by name at deploy time because `wrangler.toml` still has an empty `database_id`.
+A push to `dev` that touches this directory, or a manual run of the `worker-deploy` workflow, applies `schema.sql` to the remote D1 database and deploys the worker. The workflow also creates the workers.dev subdomain and the `playertwo-telemetry` D1 database if the Cloudflare account has none, and prints the worker's address in the run summary. The receiver moved to the account the Actions token belongs to on 2026-12-07; data in the old account was not copied.
 
 Manual commands, if you need them:
 
