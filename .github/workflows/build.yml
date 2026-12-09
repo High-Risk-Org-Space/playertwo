@@ -13,7 +13,7 @@ on:
     branches: ["**"]
     tags-ignore: ["**"]
   pull_request:
-    types: [edited] # a PR title/body edit can add or change a [scenario:] marker
+    types: [opened, reopened, edited] # opening a PR, or editing its title/body, can add or change a marker
   workflow_dispatch:
     inputs:
       modrinth_tag:

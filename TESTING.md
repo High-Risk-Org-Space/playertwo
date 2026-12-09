@@ -12,7 +12,7 @@ Put these in the commit message **or** the PR title/body (a squash merge looks t
 - `[scenario:<regex>]` matches scenario names in `tools/ci/scenarios.py`; several markers are OR-ed. A regex that matches nothing fails.
 - `[module:<name>]` optional; default `fabric-1.21.1`. Use `forge-1.20.1`, `neoforge-1.21.1` or `fabric-1.20.1` only for loader-specific behaviour.
 - `[set:<name>]` optional scenario set (e.g. `water`).
-A new behaviour adds its scenario in the same PR. Editing a PR's title/body re-runs the marker. Mod-specific sets (backpacks, trees, ...) are only covered nightly.
+A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Mod-specific sets (backpacks, trees, ...) are only covered nightly.
 
 ## Publishing (dev only)
 - Only `dev` publishes. Other branches build and test only. A newer push to a branch cancels its older gate/scenario run.
