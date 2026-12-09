@@ -15,6 +15,9 @@ on:
         description: "Test the reporting: fail on purpose (opens a [test] issue the auto-fix bot ignores)"
         type: boolean
         default: false
+      only:
+        description: "Regex: run only the checks whose names match (e.g. ^unit$). Empty runs everything"
+        default: ""
       minutes:
         description: "Minutes the companion works on its own in each play-through"
         default: "15"
@@ -36,7 +39,9 @@ jobs:
           FORCE: ${{ inputs.force || inputs.force_failure }}
         run: |
           sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" -q .object.sha)
+          # gh prints the 404 body on stdout when the tag does not exist yet, so only keep a real SHA
           last=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/nightly-last-tested" -q .object.sha 2>/dev/null || true)
+          [[ "$last" =~ ^[0-9a-f]{40}$ ]] || last=""
           echo "sha=$sha" >> "$GITHUB_OUTPUT"; echo "last=$last" >> "$GITHUB_OUTPUT"
           if [ "$sha" = "$last" ] && [ "$FORCE" != true ]; then
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -82,7 +87,9 @@ jobs:
           SHARDS: ${{ strategy.job-total }}
           FULL: "1"
           FORCE_FAILURE: ${{ inputs.force_failure }}
+          ONLY: ${{ inputs.only }}
         run: |
+          [ -z "$ONLY" ] || export HEAD_MESSAGE="[only:$ONLY]"
           tools/ci/run_tests.sh 2 "${{ inputs.minutes || '15' }}" || rc=$?
           # a forced failure exercises the issue reporting without touching real checks
           if [ "$FORCE_FAILURE" = true ] && [ "$SHARD" = 1 ]; then echo "| forced-failure | FAIL (1) in 0s | | |" >> ci-out/summary.txt; rc=1; fi

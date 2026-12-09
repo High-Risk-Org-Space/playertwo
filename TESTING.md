@@ -31,7 +31,7 @@ key (armor lines optional); it is converted in that one step, in a temp file tha
 
 ## Nightly
 `nightly.yml` runs at 03:17 UTC and by hand (Actions > nightly > Run workflow). It skips when `dev` still equals the commit recorded in the tag
-`nightly-last-tested`; the `force` input overrides that. The workflow file must be on `main` for the schedule/dispatch to exist.
+`nightly-last-tested`; the `force` input overrides that, and `only` (a check-name regex, e.g. `^unit$`) narrows a manual run. The workflow file must be on `main` for the schedule/dispatch to exist.
 On failure it opens (or comments on) **one issue per failing check**, titled `Nightly failure: <check>`, with the log tail, failing commit range and a link to
 the run's `test-logs-*` artifacts. Labels: `nightly-failure` + `auto-fix` for the monitor bot.
 Bot contract: work on a separate branch; merge only if the targeted `[scenario:]` and the fast gate pass; mark attempts with `autofix-attempt-1`/`-2`;
