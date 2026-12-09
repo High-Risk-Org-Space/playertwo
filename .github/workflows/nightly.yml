@@ -1,0 +1,124 @@
+name: nightly
+# The comprehensive suite (tools/ci/run_tests.sh, 4 shards) against `dev`, only if dev has commits since the last nightly run.
+# "Last nightly run's head" is the lightweight tag nightly-last-tested, moved after each completed run.
+# This file must be on the default branch for the schedule and the manual dispatch to exist.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even if dev has not changed since the last nightly run"
+        type: boolean
+        default: false
+      force_failure:
+        description: "Test the reporting: fail on purpose (opens a [test] issue the auto-fix bot ignores)"
+        type: boolean
+        default: false
+      minutes:
+        description: "Minutes the companion works on its own in each play-through"
+        default: "15"
+permissions:
+  contents: read
+concurrency: { group: nightly, cancel-in-progress: false }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+      sha: ${{ steps.c.outputs.sha }}
+      last: ${{ steps.c.outputs.last }}
+    steps:
+      - id: c
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || inputs.force_failure }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" -q .object.sha)
+          last=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/nightly-last-tested" -q .object.sha 2>/dev/null || true)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"; echo "last=$last" >> "$GITHUB_OUTPUT"
+          if [ "$sha" = "$last" ] && [ "$FORCE" != true ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "dev is still at ${sha::7}, which the last nightly run covered: skipping" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "testing dev at ${sha::7} (last nightly head: ${last:0:7})" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  suite:
+    needs: check
+    if: needs.check.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3, 4] }
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ needs.check.outputs.sha }}", persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: gradle-
+      - name: Build every loader (the checks run from this checkout)
+        run: |
+          failed=0
+          for m in fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1; do
+            flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge
+            sh ./gradlew --no-daemon --console=plain $flags :$m:build || { failed=1; echo "::error::$m failed to build"; }
+          done
+          exit $failed
+      - id: tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+          FULL: "1"
+          FORCE_FAILURE: ${{ inputs.force_failure }}
+        run: |
+          tools/ci/run_tests.sh 2 "${{ inputs.minutes || '15' }}" || rc=$?
+          # a forced failure exercises the issue reporting without touching real checks
+          if [ "$FORCE_FAILURE" = true ] && [ "$SHARD" = 1 ]; then echo "| forced-failure | FAIL (1) in 0s | | |" >> ci-out/summary.txt; rc=1; fi
+          exit ${rc:-0}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "test-logs-${{ matrix.shard }}", retention-days: 14, path: ci-out/, if-no-files-found: ignore }
+
+  report:
+    needs: [check, suite]
+    if: always() && needs.check.outputs.run == 'true' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write, issues: write, actions: read }
+    steps:
+      - uses: actions/checkout@v4 # the default branch's scripts; no secret is in scope
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "test-logs-*", path: logs }
+        continue-on-error: true
+      - name: One issue per failing check
+        if: needs.suite.result != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCED: ${{ inputs.force_failure }}
+        run: |
+          mkdir -p logs
+          args=(--logs logs --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+                --sha "${{ needs.check.outputs.sha }}" --last "${{ needs.check.outputs.last }}" --repo "$GITHUB_REPOSITORY")
+          [ "$FORCED" = true ] && args+=(--forced)
+          # a shard that died before writing a summary is still a failure worth an issue
+          for n in 1 2 3 4; do [ -f logs/test-logs-$n/summary.txt ] || [ -f logs/test-logs-$n/ci-out/summary.txt ] || [ "$FORCED" = true ] || args+=(--extra "nightly-shard-$n"); done
+          python3 -I tools/ci/nightly_issues.py "${args[@]}"
+      - name: Record the commit this run covered
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          sha=${{ needs.check.outputs.sha }}
+          gh api "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly-last-tested" -X PATCH -f sha="$sha" -F force=true >/dev/null 2>&1 \
+            || gh api "repos/$GITHUB_REPOSITORY/git/refs" -X POST -f ref=refs/tags/nightly-last-tested -f sha="$sha" >/dev/null

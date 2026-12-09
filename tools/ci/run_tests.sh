@@ -11,7 +11,7 @@ mkdir -p ci-out slots
 echo "cpus: $(nproc)"; free -h
 
 # keys of everything that passed in earlier runs
-if [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ]; then
+if [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ] && [ -z "${FULL:-}" ]; then  # FULL=1 (nightly): run everything
   for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" -q '[.artifacts[]|select((.name|startswith("passed-")) and (.expired|not))][:30][].id'); do
     gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > slots/p.zip && unzip -p slots/p.zip passed.txt >> slots/known.txt
   done

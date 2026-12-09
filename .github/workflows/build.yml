@@ -1,57 +1,43 @@
 name: build
-# Public repo, standard runners. The build job sees no secret. A push builds every loader, publishes the jars as the pre-release 0.1+<run>,
-# starts a separate run that uploads them to the private Modrinth project (the owner asked for this on 2026-12-04),
-# and only then, if flagged, tests. Flags in the head commit's message: "[test]" tests on that same VM; "[test-parallel]"
-# spreads the checks over four VMs to finish sooner; "[only:<regex>]"
-# narrows them to the checks whose names match. Tests are diagnostics: the jars are already out when they start.
-# A newer push to a working branch cancels the older run. Nothing is deployed anywhere.
+# Every push runs the basic gate: :core:test, the telemetry worker test, and a build of fabric-1.21.1, neoforge-1.21.1,
+# fabric-1.20.1 and forge-1.20.1. Pull requests get the same gate from pr-fast.yml.
+#
+# Intention-based tests: "[scenario:<regex>]" (plus optional "[module:<name>]" / "[set:<name>]") in the commit message, or in the
+# title/body of the PR the commit belongs to (so squash merges keep it), runs only the matching scenarios on one module.
+#
+# Only `dev` publishes. After the gate passes and all four jars exist, the publish job signs them (detached Ed25519, key only in
+# that job), writes SHA256SUMS, and creates one GitHub pre-release; the modrinth job then uploads the same jars as alpha versions.
+# Heavy tests are not run here: see nightly.yml.
 on:
   push:
-    branches: [main, dev, "feat/**", "fix/**", "ci/**", "perf/**", "chore/**"]
+    branches: ["**"]
+    tags-ignore: ["**"]
+  pull_request:
+    types: [edited] # a PR title/body edit can add or change a [scenario:] marker
   workflow_dispatch:
     inputs:
-      tests:
-        description: "Run the tests after building"
-        type: boolean
-        default: true
-      parallel:
-        description: "Test servers to run at once"
-        default: "2"
-      shards:
-        description: "VMs to spread the tests over (1 or 4)"
-        default: "1"
-      minutes:
-        description: "Minutes the companion works on its own in each play-through"
-        default: "15"
-      publish:
-        description: "Release tag to upload to the private Modrinth project (nothing is built; builds do this themselves)"
+      modrinth_tag:
+        description: "Re-upload an existing dev release (tag, e.g. 0.1+42) to Modrinth; nothing is built"
         default: ""
 permissions:
   contents: read
 env:
   VERSION: 0.1+${{ github.run_number }}
-  TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || github.event_name == 'push' && (contains(github.event.head_commit.message, '[test]') || contains(github.event.head_commit.message, '[test-parallel]')) }}
-concurrency:
-  # dev, main and uploads keep every run; elsewhere only the latest matters
-  group: build-${{ github.ref }}-${{ (github.ref_name == 'dev' || github.ref_name == 'main' || inputs.publish) && github.run_id || github.event_name }}
-  cancel-in-progress: true
+  LOADER_MODULES: fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1
 jobs:
-  build:
-    if: github.event_name != 'workflow_dispatch' || inputs.publish == ''
+  gate:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 300
-    strategy:
-      fail-fast: false
-      matrix: # the first VM also publishes; extra ones exist only to share the tests
-        shard: ${{ fromJSON((contains(github.event.head_commit.message, '[test-parallel]') || inputs.shards == '4') && '[1,2,3,4]' || '[1]') }}
-    permissions:
-      contents: write # only handed to the publish step
-      actions: write # to find the pass markers of earlier runs and to start the upload
+    timeout-minutes: 40
+    # a newer push to the same branch supersedes this run
+    concurrency: { group: "gate-${{ github.ref }}", cancel-in-progress: true }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
       - uses: actions/cache@v4
         with:
           path: |
@@ -59,74 +45,209 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
-      - id: build
+      - name: Basic gate
         run: |
-          mkdir out; failed=0
-          for m in fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1; do
+          failed=0
+          sh ./gradlew --no-daemon --console=plain :core:test || failed=1
+          node --test tools/telemetry/test/worker.test.mjs || failed=1
+          mkdir out
+          for m in $LOADER_MODULES; do
             flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge
             echo "::group::$m"
             if sh ./gradlew --no-daemon --console=plain $flags "-Pmod_version=$VERSION" :$m:build; then
               find $m/build/libs -name '*.jar' ! -name '*-sources.jar' ! -name '*-dev*.jar' -exec cp {} out/ \;
-            else failed=1; echo "::error::$m failed to build"; fi
+            else failed=1; echo "::error::$m failed"; fi
             echo "::endgroup::"
           done
+          # all four jars must exist, or there is nothing to publish
+          for m in $LOADER_MODULES; do
+            [ -f "out/playertwo-$m-$VERSION.jar" ] || { echo "::error::missing out/playertwo-$m-$VERSION.jar"; failed=1; }
+          done
           exit $failed
+      - if: github.ref == 'refs/heads/dev' && success()
+        uses: actions/upload-artifact@v4
+        with: { name: jars, retention-days: 7, path: out/*.jar, if-no-files-found: error }
+
+  # ---- intention-based tests ----
+  scenario:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency: { group: "scenario-${{ github.ref }}", cancel-in-progress: true }
+    permissions: { contents: read, pull-requests: read }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          {
+            printf '%s\n' "$COMMIT_MESSAGE" "$PR_TITLE" "$PR_BODY"
+            # the PR(s) this commit belongs to: a squash merge keeps the marker in the PR even if the commit message lost it
+            if [ "${{ github.event_name }}" = push ]; then
+              gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[] | .title, (.body // "")' || true
+            fi
+          } | python3 -I tools/ci/markers.py >> "$GITHUB_OUTPUT"
+      - if: steps.marker.outputs.regex != ''
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - if: steps.marker.outputs.regex != ''
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: gradle-
+      - name: Run the matching scenarios only
+        if: steps.marker.outputs.regex != ''
+        env:
+          REGEX: ${{ steps.marker.outputs.regex }}
+          MODULE: ${{ steps.marker.outputs.module }}
+          SCENARIO_SET: ${{ steps.marker.outputs.set }}
+        run: |
+          flags=; [ "$MODULE" = forge-1.20.1 ] && flags=-PwithForge
+          echo "scenario regex: $REGEX on $MODULE ${SCENARIO_SET:+(set $SCENARIO_SET)}" | tee -a "$GITHUB_STEP_SUMMARY"
+          HEAD_MESSAGE="[scenario:$REGEX]" python3 tools/ci/scenarios.py "$MODULE" $flags
+      - if: "!cancelled() && steps.marker.outputs.regex != ''"
+        uses: actions/upload-artifact@v4
+        with: { name: scenario-logs, retention-days: 7, path: ci-out/, if-no-files-found: ignore }
+
+  # ---- publish: dev only ----
+  publish:
+    needs: gate
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # never cancelled halfway; an older run that is still queued is replaced and, anyway, fails the tip check
+    concurrency: { group: publish-dev, cancel-in-progress: false }
+    permissions: { contents: write }
+    outputs:
+      published: ${{ steps.release.outputs.published }}
+    steps:
+      - name: Only the tip of dev may publish
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" -q .object.sha)
+          [ "$tip" = "$GITHUB_SHA" ] || { echo "::warning::dev moved to ${tip::7}; ${GITHUB_SHA::7} is superseded, publishing nothing"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with: { name: jars, path: out }
+      - uses: actions/checkout@v4 # only the committed public key is needed; no repository code runs next to the secret
+        with: { persist-credentials: false, sparse-checkout: tools/signing, path: pub }
+      - name: Check the four jars
+        run: |
+          for m in $LOADER_MODULES; do [ -f "out/playertwo-$m-$VERSION.jar" ] || { echo "::error::missing playertwo-$m-$VERSION.jar"; exit 1; }; done
+          [ "$(ls out/*.jar | wc -l)" = 4 ] || { echo "::error::expected exactly four jars"; ls out; exit 1; }
+      - name: Sign the jars
+        env:
+          SIGNING_KEY_PRIVATE: ${{ secrets.SIGNING_KEY_PRIVATE }}
+        run: |
+          set -euo pipefail
+          set +x # never trace this step: the key is in the environment
+          [ -n "$SIGNING_KEY_PRIVATE" ] || { echo "::error::SIGNING_KEY_PRIVATE is not set"; exit 1; }
+          umask 077
+          key=$(mktemp -p "$RUNNER_TEMP")
+          trap 'shred -u "$key" 2>/dev/null || rm -f "$key"' EXIT
+          # accepts PKCS#8 PEM, or an unencrypted OpenSSH ed25519 key (armor lines optional), armor lines optional
+          python3 - "$key" <<'PY'
+          import base64, os, re, struct, sys
+          raw = os.environ["SIGNING_KEY_PRIVATE"].strip()
+          def pkcs8(seed):
+              der = bytes.fromhex("302e020100300506032b657004220420") + seed
+              return "-----BEGIN PRIVATE KEY-----\n" + base64.encodebytes(der).decode() + "-----END PRIVATE KEY-----\n"
+          def unwrap(text):
+              body = re.sub(r"-----[^-]+-----|\s", "", text)
+              return base64.b64decode(body + "=" * (-len(body) % 4))
+          if "BEGIN PRIVATE KEY" in raw:
+              out = raw + "\n"
+          else:
+              blob = unwrap(raw)
+              if blob.startswith(b"-----BEGIN PRIVATE KEY"):
+                  out = blob.decode() + "\n"
+              elif blob.startswith(b"openssh-key-v1\0"):
+                  p = 15
+                  def string(buf, at):
+                      n = struct.unpack(">I", buf[at:at+4])[0]
+                      return buf[at+4:at+4+n], at + 4 + n
+                  cipher, p = string(blob, p); _, p = string(blob, p); _, p = string(blob, p)
+                  if cipher != b"none": sys.exit("::error::the OpenSSH key is passphrase-protected; use an unencrypted key")
+                  p += 4; _, p = string(blob, p)
+                  priv, _ = string(blob, p)
+                  ktype, q = string(priv, 8)
+                  if ktype != b"ssh-ed25519": sys.exit("::error::the OpenSSH key is not ed25519")
+                  pub, q = string(priv, q); sec, q = string(priv, q)
+                  if len(sec) != 64 or sec[32:] != pub: sys.exit("::error::unexpected OpenSSH key layout")
+                  out = pkcs8(sec[:32])
+              else:
+                  sys.exit("::error::SIGNING_KEY_PRIVATE is neither a PKCS#8 PEM nor an OpenSSH ed25519 key (PGP/minisign/RSA are not supported)")
+          with open(sys.argv[1], "w") as f: f.write(out)
+          PY
+          # must be a PKCS#8 Ed25519 key; anything else (PGP, minisign, RSA...) is not supported and we stop
+          der=$(openssl pkey -in "$key" -pubout -outform DER 2>/dev/null | od -An -tx1 | tr -d ' \n') \
+            || { echo "::error::SIGNING_KEY_PRIVATE is not a PEM private key OpenSSL can read (expected an Ed25519 key)"; exit 1; }
+          case "$der" in 302a300506032b6570032100*) ;; *) echo "::error::SIGNING_KEY_PRIVATE is not an Ed25519 key"; exit 1 ;; esac
+          pub=${der#302a300506032b6570032100}
+          fp=$(printf '%s' "$pub" | python3 -c 'import sys,hashlib;print(hashlib.sha256(bytes.fromhex(sys.stdin.read())).hexdigest())')
+          echo "signing key fingerprint (public): $fp"
+          committed=pub/tools/signing/release.pub
+          [ -f "$committed" ] || { echo "::error::tools/signing/release.pub is not committed. Commit the public key (and pin fingerprint $fp in tools/playertwo_update.py) before dev can publish"; exit 1; }
+          [ "$(openssl pkey -pubin -in "$committed" -pubout -outform DER | od -An -tx1 | tr -d ' \n')" = "$der" ] \
+            || { echo "::error::the secret's key does not match tools/signing/release.pub"; exit 1; }
+          for jar in out/*.jar; do
+            openssl pkeyutl -sign -rawin -inkey "$key" -in "$jar" -out "$jar.raw"
+            # <jar>.sig: line 1 the raw public key (hex), line 2 the signature (hex)
+            printf '%s\n%s\n' "$pub" "$(od -An -tx1 "$jar.raw" | tr -d ' \n')" > "$jar.sig"
+            openssl pkeyutl -verify -rawin -pubin -inkey "$committed" -in "$jar" -sigfile "$jar.raw" >/dev/null
+            rm "$jar.raw"
+          done
+          ls out
       - id: release
-        name: Publish pre-release and prune old ones
-        if: "!cancelled() && matrix.shard == 1 && !startsWith(github.ref_name, 'ci/')"
+        name: Checksums, then one pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls out/*.jar >/dev/null 2>&1 || exit 0
-          (cd out && sha256sum *.jar > SHA256SUMS)
-          # The title is "<version> <branch> <sha>"; pruning reads the branch back from it.
-          gh release create "$VERSION" out/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "$VERSION $GITHUB_REF_NAME ${GITHUB_SHA::7}" \
-            --notes "Development build of ${GITHUB_SHA::7} on $GITHUB_REF_NAME. Any tests run after publishing."
-          # keep the five newest builds of dev and main, and the newest one of every other branch
+          set -euo pipefail
+          tip() { [ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/dev" -q .object.sha)" = "$GITHUB_SHA" ]; }
+          (cd out && sha256sum *.jar *.jar.sig > SHA256SUMS)
+          tip || { echo "::error::superseded, publishing nothing"; exit 1; }
+          # a draft is invisible to the watcher until every file is attached
+          gh release create "$VERSION" out/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
+            --title "$VERSION dev ${GITHUB_SHA::7}" \
+            --notes "Signed development build of ${GITHUB_SHA::7} on dev. Verify with tools/playertwo_update.py."
+          if tip; then
+            gh release edit "$VERSION" -R "$GITHUB_REPOSITORY" --draft=false --prerelease
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            gh release delete "$VERSION" --yes --cleanup-tag -R "$GITHUB_REPOSITORY"
+            echo "::error::superseded while uploading, publishing nothing"; exit 1
+          fi
+          # keep the five newest dev builds
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" -q '
-            [.[] | select(.tag_name | test("^(0\\.1\\+|dev-)"))
-                 | {tag: .tag_name,
-                    n: (if (.tag_name | startswith("0.1+")) then (.tag_name | split("+")[1] | tonumber) else 0 end),
-                    branch: (if (.tag_name | startswith("dev-")) then "dev" else (.name | split(" ")[1]) end)}]
-            | group_by(.branch)[]
-            | (if .[0].branch == "dev" or .[0].branch == "main" then 5 else 1 end) as $keep
-            | sort_by(.n) | reverse | .[$keep:] | .[].tag' \
+            [.[] | select((.tag_name | startswith("0.1+")) and (.name | split(" ")[1] == "dev"))
+                 | {tag: .tag_name, n: (.tag_name | split("+")[1] | tonumber)}]
+            | sort_by(.n) | reverse | .[5:] | .[].tag' \
             | while read -r old; do gh release delete "$old" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true; done
+      - name: Remove a half-made draft
+        if: failure() || cancelled()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release view "$VERSION" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null | grep -q true && gh release delete "$VERSION" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true
 
-      # The upload runs on its own so that the token never shares a machine with the build, and doesn't wait for tests.
-      - name: Start the Modrinth upload
-        if: "!cancelled() && steps.build.outcome == 'success' && steps.release.outcome == 'success' && matrix.shard == 1 && !startsWith(github.ref_name, 'ci/')"
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run build.yml -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f publish="$VERSION"
-
-      # ---- tests, only when flagged ----
-      - id: tests
-        if: "!cancelled() && env.TESTS == 'true' && steps.build.outcome == 'success'"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
-          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
-        run: tools/ci/run_tests.sh ${{ inputs.parallel || '2' }} ${{ inputs.minutes || '15' }}
-      - if: "!cancelled() && steps.tests.outcome != 'skipped'"
-        uses: actions/upload-artifact@v4
-        with: { name: "test-logs-${{ matrix.shard }}", retention-days: 7, path: ci-out/ }
-      - if: "!cancelled() && steps.tests.outcome != 'skipped' && hashFiles('ci-out/passed.txt') != ''"
-        uses: actions/upload-artifact@v4
-        with: { name: "passed-${{ matrix.shard }}", retention-days: 30, path: ci-out/passed.txt }
-
-  # Started by a build, or by hand. Uploads the jars of an existing release; checks out and runs none of the repository's code.
+  # Own machine, no checkout: the Modrinth token never sits next to the build. Also the manual re-upload path.
   modrinth:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish != ''
+    needs: publish
+    if: always() && (needs.publish.outputs.published == 'true' || (github.event_name == 'workflow_dispatch' && inputs.modrinth_tag != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency: { group: modrinth-dev, cancel-in-progress: false }
     steps:
       - name: Upload a release to Modrinth
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.publish }}
+          TAG: ${{ inputs.modrinth_tag || format('0.1+{0}', github.run_number) }}
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_VERSION_PAT }}
           PROJECT: ${{ secrets.MODRINTH_PROJECT_ID }}
         run: |
@@ -138,7 +259,8 @@ jobs:
           [ "$seen" = 404 ] || { echo "::error::the project answers $seen without a token, so it is not private"; exit 1; }
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D jars
           (cd jars && sha256sum -c SHA256SUMS)
-          title=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json name -q .name) # "<version> <branch> <sha>"
+          title=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json name -q .name) # "<version> dev <sha>"
+          [ "$(ls jars/*.jar | wc -l)" = 4 ] || { echo "::error::the release does not have exactly four jars"; exit 1; }
           for jar in jars/*.jar; do
             name=$(basename "$jar" .jar)
             IFS=- read -r _ loader mc version <<< "$name"

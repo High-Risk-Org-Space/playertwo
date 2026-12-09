@@ -1,3 +1,49 @@
+# Automated testing and publishing
+
+## Tiers
+| Tier | When | What |
+|---|---|---|
+| Basic gate | every push to any branch (`build.yml`) and every PR to dev/main (`pr-fast.yml`) | `:core:test`, the telemetry worker test, builds of fabric-1.21.1, neoforge-1.21.1, fabric-1.20.1, forge-1.20.1 (`-PwithForge`) |
+| Intention test | a `[scenario:...]` marker | only the matching scenario(s), on one module |
+| Comprehensive | nightly (`nightly.yml`) | the full `tools/ci/run_tests.sh` suite, 4 shards |
+
+### Scenario markers
+Put these in the commit message **or** the PR title/body (a squash merge looks the PR up, so the marker survives):
+- `[scenario:<regex>]` matches scenario names in `tools/ci/scenarios.py`; several markers are OR-ed. A regex that matches nothing fails.
+- `[module:<name>]` optional; default `fabric-1.21.1`. Use `forge-1.20.1`, `neoforge-1.21.1` or `fabric-1.20.1` only for loader-specific behaviour.
+- `[set:<name>]` optional scenario set (e.g. `water`).
+A new behaviour adds its scenario in the same PR. Editing a PR's title/body re-runs the marker. Mod-specific sets (backpacks, trees, ...) are only covered nightly.
+
+## Publishing (dev only)
+- Only `dev` publishes. Other branches build and test only. A newer push to a branch cancels its older gate/scenario run.
+- After the gate passes and all four jars exist, the publish job checks the run's SHA is still the tip of `dev`, signs the jars, writes `SHA256SUMS`
+  (jars and `.sig` files), and creates one pre-release `0.1+<run> dev <sha>` (as a draft, made public only once complete and the tip check passes again).
+  A second job uploads the four jars to Modrinth as alpha versions (keeps the checksum check and the refusal to upload to a non-private project).
+- A failed gate, a missing jar or a superseded run publishes nothing. To redo a Modrinth upload: run `build` by hand with `modrinth_tag`.
+
+## Signing
+Jars get a detached Ed25519 signature `<jar>.sig` (line 1: public key hex, line 2: signature hex) made in the publish job from the `SIGNING_KEY_PRIVATE`
+secret. It checks that a jar came out of this CI; it is not Java `jarsigner` signing. The secret may be a PKCS#8 PEM or an unencrypted OpenSSH ed25519
+key (armor lines optional); it is converted in that one step, in a temp file that is shredded afterwards, and never printed.
+- The public key is committed as `tools/signing/release.pub`; the publish job refuses to sign if the secret's key doesn't match it.
+- Its SHA-256 fingerprint is pinned in `PINNED_FINGERPRINT` in `tools/playertwo_update.py` (currently `a7c161e6...b254d`).
+- Rotating the key means replacing the secret, `release.pub` and the pinned fingerprint, and updating the script on every machine that runs it.
+
+## Nightly
+`nightly.yml` runs at 03:17 UTC and by hand (Actions > nightly > Run workflow). It skips when `dev` still equals the commit recorded in the tag
+`nightly-last-tested`; the `force` input overrides that. The workflow file must be on `main` for the schedule/dispatch to exist.
+On failure it opens (or comments on) **one issue per failing check**, titled `Nightly failure: <check>`, with the log tail, failing commit range and a link to
+the run's `test-logs-*` artifacts. Labels: `nightly-failure` + `auto-fix` for the monitor bot.
+Bot contract: work on a separate branch; merge only if the targeted `[scenario:]` and the fast gate pass; mark attempts with `autofix-attempt-1`/`-2`;
+after attempt 2 the next nightly failure removes `auto-fix` and adds `needs-human`.
+Test the reporting with `force_failure`: it opens `[test] Nightly failure: forced-failure` labelled `test-issue`, without `auto-fix`, so the bot ignores it
+(close it afterwards).
+
+## Watcher (`tools/playertwo_update.py`)
+`python tools/playertwo_update.py "<instance folder>" [--autostart]` keeps one instance on the newest **dev** build. It detects loader and game version from
+CurseForge, Modrinth app profiles (`app.db`, `profile.json`, `modrinth.index.json`) or an installed jar (`--target=` overrides). Before installing it checks
+`SHA256SUMS`, then that the `.sig` was made by the key whose fingerprint is pinned in the script, then the signature itself. Any failure is logged and nothing is installed.
+
 # Manual Testing
 
 Checks that still need a real Minecraft client rather than headless scenarios.

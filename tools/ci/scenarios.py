@@ -713,6 +713,7 @@ if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
 picked = re.search(r"\[scenario:([^\]]*)\]", os.environ.get("HEAD_MESSAGE", ""))
 if picked: SCENARIOS = [s for s in SCENARIOS if re.search(picked[1], s[0])]
+if picked and not SCENARIOS: sys.exit(f"[scenario:{picked[1]}] matches no scenario")  # a typo must not pass silently
 
 def wait_generated(xs, zs):
     """Block until the forceloaded chunks exist, so world generation never counts against a time limit."""

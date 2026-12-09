@@ -36,7 +36,7 @@ An AI companion that plays alongside you ("player 2"), in single- and multiplaye
 Recipes, tags and loot tables are read from the running game, so most mods work with no help. A mod's custom recipe types need an *adapter pack*: a JSON file at `data/<namespace>/playertwo_adapters/<mod>.json` (datapacks and modpacks can ship or override these). `/companion debug` lists recipe types that have no adapter yet. Bundled: vanilla, Farmer's Delight, Create, Botania, Tech Reborn, Mekanism, Thermal, AE2, Immersive Engineering, Powah, Ender IO, Industrial Foregoing (generators only), Mystical Agriculture, Ars Nouveau and Blood Magic. Recipes that need fluids are not done.
 
 ## Keeping the jar up to date
-`python tools/playertwo_watch.py "<instance folder>"` swaps the jar in that instance whenever a new build is released, picking the build from the instance's loader and game version. It takes the newest build from any branch; `--branch=dev` sticks to one. The folder is remembered. Add `--autostart` once to also run it at Windows login.
+`python tools/playertwo_update.py "<instance folder>"` swaps the jar in that instance whenever a new signed `dev` build is released, picking the build from the instance's loader and game version (CurseForge, Modrinth app or an installed jar). It verifies the checksum and the signature against a key pinned in the script before installing (see TESTING.md). The folder is remembered. Add `--autostart` once to also run it at Windows login. The older `tools/playertwo_watch.py` is unchanged.
 
 ## Custom looks and sounds
 A resource pack can replace any skin (`assets/playertwo/textures/entity/companion_0.png` to `companion_15.png`, standard player skin layout) and any sound (`assets/playertwo/sounds.json`). Pick one with `p2 skin 3`.
