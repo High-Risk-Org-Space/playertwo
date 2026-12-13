@@ -60,6 +60,12 @@ def tree(ox):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[persistent=true]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]
     return cmds, (ox + 1, -60, 5), ["companion give minecraft:dirt 12"], "get 7 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 7
 
+def two_tall_trees(ox):
+    """Pillar up a tall tree, then climb back down the pillar to reach a second tree in the same gather job."""
+    cmds = [f"fill {ox+4} -54 4 {ox+6} -52 6 minecraft:oak_leaves[distance=1]", f"fill {ox+5} -60 5 {ox+5} -52 5 minecraft:oak_log",
+            f"fill {ox+17} -57 4 {ox+19} -55 6 minecraft:oak_leaves[distance=1]", f"fill {ox+18} -60 5 {ox+18} -56 5 minecraft:oak_log"]
+    return cmds, (ox + 1, -60, 5), ["companion give minecraft:cobblestone 16"], "get 12 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 12
+
 def stone(ox):
     cmds = [f"fill {ox} -60 0 {ox+12} -55 12 minecraft:stone", f"fill {ox} -54 0 {ox+12} -53 12 minecraft:dirt"]
     return cmds, (ox + 6, -52, 6), ["companion give minecraft:wooden_pickaxe 1"], "get 8 cobblestone", lambda y, inv, log: inv.get("minecraft:cobblestone", 0) >= 8
@@ -271,6 +277,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
              ("dig out of a shaft empty-handed", 240, lambda ox: shaft(ox, False)),
              ("fell a 7-log tree", 240, tree),
+             ("climb down a pillar between two trees", 300, two_tall_trees),
              ("fell a 7-log tree carrying no blocks", 300, tree_bare),
              ("dig down to 8 cobblestone", 270, stone),
              ("mine 8 cobblestone from a nearby cave without digging down", 180, cave_stone),

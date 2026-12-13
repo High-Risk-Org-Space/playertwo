@@ -626,11 +626,15 @@ final class EntityBody implements Body {
         }
     }
 
-    private void endJob() { jobKey = null; target = null; mining = 0; restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; me.getNavigation().stop(); }
+    private void endJob() { jobKey = null; target = null; detour = null; mining = 0; restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; me.getNavigation().stop(); }
 
     private Status mineStep(Source src) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
         if (restocking && restock()) { noProgress = 0; return Status.RUNNING; }
+        if (tearingScaffold) {
+            if (!scaffold.isEmpty() && !escaping && tearDownScaffold() == Status.RUNNING) { noProgress = 0; return Status.RUNNING; }
+            tearingScaffold = false;
+        }
         // Climb back down from a previous step's pillar before scanning or digging for something else.
         if (!scaffold.isEmpty() && !Objects.equals(jobKey, scaffoldJob) && tree.isEmpty() && !escaping && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
         if (detour != null && level().getBlockState(detour).isAir()) { detour = null; mining = 0; }
@@ -676,6 +680,7 @@ final class EntityBody implements Body {
                 var path = pathTo(work);
                 if (path == null) {
                     if (climbToward(work)) { noProgress = 0; return Status.RUNNING; } // too high to walk to: build up
+                    if (!scaffold.isEmpty() && !escaping) { tearingScaffold = true; noProgress = 0; return Status.RUNNING; } // stranded on a pillar: climb down first
                     giveUp(); return Status.RUNNING;
                 }
                 if ((!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone()) && !dropAhead(center))
@@ -1245,6 +1250,7 @@ final class EntityBody implements Body {
     private double scaffoldBestDist;
     private int scaffoldProgressTick;
     private String scaffoldJob;
+    private boolean tearingScaffold;
 
     private boolean placeScaffold(BlockPos pos, String id) {
         if (id == null || !mayChange(pos)) return false;
@@ -1293,7 +1299,11 @@ final class EntityBody implements Body {
     /** After the item count is met: finish the tree we were in, then take down any scaffolding. */
     @Override
     public Status tidyUp() {
-        if (stuckAbort()) { tree.clear(); veinAnchor = null; scaffold.clear(); tidyTicks = 0; return Status.SUCCESS; }
+        boolean hadTreeOrVein = !tree.isEmpty() || veinAnchor != null;
+        if (stuckAbort()) {
+            if (hadTreeOrVein && !scaffold.isEmpty()) return Status.RUNNING;
+            scaffold.clear(); tidyTicks = 0; return Status.SUCCESS;
+        }
         if (veinModAt != null) {
             absorbFresh(new net.minecraft.world.phys.AABB(veinModAt).inflate(8.0));
             if (me.tickCount < veinModUntil) return Status.RUNNING;
