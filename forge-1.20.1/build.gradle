@@ -15,6 +15,18 @@ repositories {
     exclusiveContent { forRepository { maven { url = 'https://api.modrinth.com/maven' } } filter { includeGroup 'maven.modrinth' } }
 }
 
+// Forge 1.20.1's transitive dependencies (accesstransformers, unsafe) declare dynamic version 2.11.+
+// for log4j-api/core, which forces Maven Central metadata lookups and can hit HTTP 429 rate limits
+// when multiple CI shards run concurrently. Pin 2.11.+ to the final 2.11.x release.
+configurations.configureEach {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'org.apache.logging.log4j' && details.requested.version == '2.11.+') {
+            details.useVersion '2.11.2'
+            details.because 'Avoid dynamic version metadata lookups to Maven Central (HTTP 429 on concurrent CI shards)'
+        }
+    }
+}
+
 // Optional integrations: compiled against, never shipped or required.
 dependencies {
     modCompileOnly 'maven.modrinth:ae2:QRpVsqDI'
