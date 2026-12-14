@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   pr-fast:
-    uses: oxwhcul/.github/.github/workflows/pr-fast.yml@main
+    uses: High-Risk-Org-Space/.github/.github/workflows/pr-fast.yml@main
     with:
       java_version: "25"
       node_version: "22"

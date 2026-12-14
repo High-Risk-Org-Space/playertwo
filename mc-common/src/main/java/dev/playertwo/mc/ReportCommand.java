@@ -22,7 +22,7 @@ final class ReportCommand {
     private ReportCommand() {}
 
     private static long lastSent;
-    private static final String REPO = "oxwhcul/playertwo-reports"; // private; report.properties can name another with repo=
+    private static final String REPO = "High-Risk-Org-Space/playertwo-reports"; // private; report.properties can name another with repo=
 
     static int run(CommandSourceStack src, String message) {
         MinecraftServer server = src.getServer();
