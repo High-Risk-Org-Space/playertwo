@@ -40,9 +40,17 @@ final class WorldData {
             data = new WorldData();
             try {
                 if (Files.exists(file(server))) data.read(JsonParser.parseString(Files.readString(file(server))).getAsJsonObject());
-            } catch (Exception e) { KnowledgeLoader.LOG.warn("Couldn't read companion data", e); TelemetrySender.error("read companion data", e); }
+            } catch (Exception e) { KnowledgeLoader.LOG.warn("Couldn't read companion data", e); TelemetrySender.error(server, "read companion data", e); }
         }
         return data;
+    }
+
+    /** Every marked place name in the loaded world, so telemetry can scrub them out of failure text. */
+    static List<String> placeNames(MinecraftServer server) {
+        if (server == null || loadedFor != server) return List.of();
+        List<String> names = new ArrayList<>();
+        for (Orders o : data.orders.values()) names.addAll(o.places().keySet());
+        return names;
     }
 
     Orders orders(UUID owner) { return orders.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Orders()); }
