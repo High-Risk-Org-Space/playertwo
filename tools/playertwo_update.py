@@ -12,7 +12,7 @@ swap it. Options: --autostart (also start at Windows login), --branch=NAME (defa
 import hashlib, json, logging, os, shutil, sqlite3, sys, tempfile, time, urllib.request
 from pathlib import Path
 
-REPO = "oxwhcul/playertwo"
+REPO = "High-Risk-Org-Space/playertwo"
 TARGETS = ("fabric-1.20.1", "fabric-1.21.1", "forge-1.20.1", "neoforge-1.21.1")
 # SHA-256 of the raw 32-byte Ed25519 public key that signs releases (see tools/signing/README in TESTING.md). Empty = refuse to install.
 PINNED_FINGERPRINT = "a7c161e633f4f7f4efae106c459a86597f07867456a82e13a9294a40ad7b254d"
