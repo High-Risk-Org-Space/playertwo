@@ -49,11 +49,12 @@ CurseForge, Modrinth app profiles (`app.db`, `profile.json`, `modrinth.index.jso
 Checks that still need a real Minecraft client rather than headless scenarios.
 
 ## Reports
-- Run `/companion report <message>` in a real client and verify the report links, `[Open folder]` button, and auto-upload to the private repo when `config/playertwo/report.properties` has a `token=` (since telemetry only sends task outcomes and 9×9×9 block maps, not `debug.log` or `game.log`).
+- Run `/companion report <message>` in a real client and verify the report links, `[Open folder]` button, and auto-upload to the private repo when `config/playertwo/report.properties` has a `token=` (telemetry sends task outcomes, 48×48×48 block maps and scrubbed failure logs, but not the full `debug.log` or `game.log`).
 
 ## Telemetry
-- Approve a test install's 32-hex `installId` in the Cloudflare D1 database (`tools/telemetry/README.md`), run a real game session, finish and fail a few tasks, and confirm events and failure maps arrive in D1.
+- Approve a test install's 32-hex `installId` in the Cloudflare D1 database (`tools/telemetry/README.md`), run a real game session, finish and fail a few tasks, and confirm events, failure maps and failure logs arrive in D1. Check a failure log row contains no player/companion names, marked place names or coordinates (fail a `goto` to a marked place far from origin to make this easy to spot).
 - Verify the one-time in-game telemetry notice appears, clicking the install ID copies it to the clipboard, and `/companion telemetry off` stops sending.
+- Crash reporting: force a crash in playertwo code (or hand-write `config/playertwo/pending-crashes.json`), restart, start a world, and confirm one `crash: ...` row arrives in the D1 `failures` table and the pending file is gone. Repeat with telemetry off: nothing arrives and the pending file is deleted unsent.
 
 ## Vein mining & Polymorph
 - Verify VeinMiner and Polymorph integration outside NeoForge 1.21.1 (Fabric 1.20.1, Fabric 1.21.1, Forge 1.20.1).

@@ -11,8 +11,8 @@ public final class PlayerTwoCommon {
 
     private PlayerTwoCommon() {}
 
-    public static void init() { PrefsStore.load(); SettingsStore.load(); }
-    public static void serverStarted(MinecraftServer s) { KnowledgeLoader.reload(s); AreaKeeper.wake(s); }
+    public static void init() { PrefsStore.load(); SettingsStore.load(); TelemetrySender.init(); }
+    public static void serverStarted(MinecraftServer s) { KnowledgeLoader.reload(s); AreaKeeper.wake(s); TelemetrySender.sendPendingCrashes(); }
     public static void dataReloaded(MinecraftServer s) { KnowledgeLoader.reload(s); }
     public static void serverStopped() { TelemetrySender.flush(); KnowledgeLoader.clear(); WorldData.unload(); }
     public static void chat(ServerPlayer p, String text) { CompanionChat.onChat(p, text); }

@@ -71,6 +71,57 @@ class TelemetryTest {
     }
 
     @Test
+    void failurePayloadCarriesNoCoordinatesPlaceNamesOrNames() {
+        // Shapes copied from the real debug/why strings: diag lines, STUCK snapshots, goal records,
+        // work orders, and the "why" prose that names marked places verbatim.
+        var lines = List.of(
+                "12:00:01 [Buddy] diag air=300/300 health=20.0 pos=1234.50,64.00,-987.25 motion=0.00,-0.08,0.00 on-ground nav-moving overhead: clear | going to iron_ore at 1240, 63, -990",
+                "12:00:02 [Buddy] STUCK level 1: pos=1234, 64, -987 target=1240, 63, -990 detour=none nav=moving station=BlockPos{x=1200, y=64, z=-900} scaffold=3 skipped=1 hand=1 minecraft:diamond_sword inv={minecraft:stone=64, minecraft:iron_ingot=12}",
+                "12:00:03 [Buddy] goal GoTo[place=secret base]",
+                "12:00:04 [Buddy] goal Deliver[item=minecraft:iron_ingot, count=3, to=secret base]",
+                "12:00:05 [Buddy] work order #3 farm at 1234, 64, -987 r16 -> 1300, 64, -900 only minecraft:wheat",
+                "12:00:06 [Buddy] problem: I don't know a place called secret base",
+                "12:00:07 [Buddy] prospecting minecraft:iron_ore: branch level y=16 from y=64",
+                "12:00:08 [Buddy] stuck in water: teleporting to 1234, 65, -987",
+                "12:00:09 [Buddy] target minecraft:iron_ore at 1240, 63, -990");
+        String why = "I'm trying to get to secret base.\nRight now I'm walking.\nThe trouble: secret base is in another dimension.";
+        String error = "read companion state: java.lang.IllegalStateException: Steve_1 at 1234, 64, -987 near secret base";
+        String sent = Telemetry.failure("0.1+1", "1.21.1", "neoforge", "goto", "", "no_route", why, error, lines,
+                List.of("Steve_1", "Buddy", "secret base")).orElseThrow();
+        for (String leaked : List.of("1234", "-987", "1240", "-990", "1200", "-900", "1300", "secret base", "Steve_1", "Buddy", "diamond_sword", "iron_ingot=12"))
+            assertFalse(sent.contains(leaked), "leaked: " + leaked + " in " + sent);
+        // Still useful: task words, block ids and the shape of what happened survive.
+        assertTrue(sent.contains("going to iron_ore at <pos>"));
+        assertTrue(sent.contains("[companion]"));
+        assertTrue(sent.contains("place=<place>"));
+    }
+
+    @Test
+    void scrubBackstopWorksWithoutAKnownNameList() {
+        // Companion-less error sites may not know every name; the patterns alone must still strip
+        // coordinates, place prose and the companion prefix.
+        String out = Telemetry.scrub(
+                "12:00:01 [Whoever] diag pos=10.5,64.0,-20.5 | going to stone at 11, 64, -21\n"
+                        + "I'm trying to bring iron ingot to hidden stash.\n"
+                        + "I don't know a place called hidden stash\n"
+                        + "no container with room at hidden stash",
+                List.of());
+        for (String leaked : List.of("10.5", "-20.5", "11, 64", "hidden stash", "Whoever"))
+            assertFalse(out.contains(leaked), "leaked: " + leaked + " in " + out);
+    }
+
+    @Test
+    void errorFingerprintIgnoresTheMessage() {
+        var a = new IllegalStateException("broke at 1, 2, 3 for Steve_1");
+        var b = new IllegalStateException("broke at 4000, 70, -9000 for Alex");
+        // Same throw site, different message: one fingerprint, so repeats dedupe.
+        assertEquals(Telemetry.errorFingerprint("ctx", a), Telemetry.errorFingerprint("ctx", b));
+        assertNotEquals(Telemetry.errorFingerprint("ctx", a), Telemetry.errorFingerprint("other", a));
+        assertNotEquals(Telemetry.errorFingerprint("ctx", a),
+                Telemetry.errorFingerprint("ctx", new IllegalArgumentException("x")));
+    }
+
+    @Test
     void keysAreRandomAndShownOnlyAsAHash() {
         String key = Telemetry.newKey();
         assertTrue(Telemetry.isKey(key));

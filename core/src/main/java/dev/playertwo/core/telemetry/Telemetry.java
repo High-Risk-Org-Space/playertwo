@@ -142,8 +142,81 @@ public final class Telemetry {
         return idx;
     }
 
+    // Debug lines and "why" text are written for the player, so they carry exact positions, the names of marked
+    // places and the companion's name. None of that may leave the machine: strip it here, at the one choke point
+    // every failure payload passes through, on top of Report.scrub's names/IPs/paths/URLs/tokens.
+    private static final Pattern LOG_PREFIX = Pattern.compile("(?m)^(\\d{2}:\\d{2}:\\d{2}) \\[[^\\]\\n]*\\]");
+    private static final Pattern BLOCK_POS = Pattern.compile("\\b(?:BlockPos|Vec3|Spot)\\{[^}]*\\}|\\bSpot\\[[^\\]]*\\]");
+    private static final Pattern COORDS = Pattern.compile("-?\\d+(?:\\.\\d+)?\\s*,\\s*-?\\d+(?:\\.\\d+)?\\s*,\\s*-?\\d+(?:\\.\\d+)?");
+    private static final Pattern AXIS = Pattern.compile("\\b[xyz]=-?\\d+(?:\\.\\d+)?");
+    private static final Pattern NAMED_VALUE = Pattern.compile("\\b(place|to|job)=[^,\\]\\s]+");
+    private static final Pattern INVENTORY = Pattern.compile("\\binv=\\{[^}]*\\}");
+    private static final Pattern HELD = Pattern.compile("(?m)\\b(hand|mainhand)=.*?(?=\\s+inv=|$)");
+    private static final Pattern[] PLACE_PROSE = {
+            Pattern.compile("(?i)(place called )[^.\\n]+"),
+            Pattern.compile("(?i)(trying to get to )[^.\\n]+"),
+            Pattern.compile("(?i)(bring .+? to )(?!you\\b)[^.\\n]+"),
+            Pattern.compile("(?i)(no container with room at )[^.\\n]+"),
+            Pattern.compile("(?im)^[^.\\n]+?( is in another dimension)"),
+    };
+
     /**
-     * Task-scoped failure log and/or caught error summary, scrubbed of player names, IPs, paths, URLs, and tokens.
+     * Make player-facing text safe to send: known names (players, the companion, marked places) become
+     * {@code <name>}, coordinates and place names in prose are stripped, and Report.scrub removes the rest.
+     * The patterns are a backstop; callers should still pass every name they know.
+     */
+    public static String scrub(String text, List<String> names) {
+        if (text == null || text.isEmpty()) return "";
+        String out = text;
+        if (names != null) {
+            List<String> sorted = new ArrayList<>(names);
+            sorted.sort(Comparator.comparingInt(String::length).reversed());
+            for (String name : sorted) {
+                if (name == null || name.isBlank()) continue;
+                out = out.replaceAll("(?i)(?<![A-Za-z0-9_])" + Pattern.quote(name) + "(?![A-Za-z0-9_])", "<name>");
+            }
+        }
+        out = LOG_PREFIX.matcher(out).replaceAll("$1 [companion]");
+        out = BLOCK_POS.matcher(out).replaceAll("<pos>");
+        out = COORDS.matcher(out).replaceAll("<pos>");
+        out = AXIS.matcher(out).replaceAll("<pos>");
+        out = NAMED_VALUE.matcher(out).replaceAll("$1=<place>");
+        out = INVENTORY.matcher(out).replaceAll("inv={}");
+        out = HELD.matcher(out).replaceAll("$1=<held>");
+        for (Pattern p : PLACE_PROSE) out = p.matcher(out).replaceAll(p == PLACE_PROSE[4] ? "<place>$1" : "$1<place>");
+        return Report.scrub(out, List.of());
+    }
+
+    static boolean isTask(String task) { return task != null && TASKS.contains(task); }
+
+    /** Short stable fingerprint of the given parts, for dropping repeats of the same error or crash. */
+    public static String fingerprint(String... parts) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String part : parts) digest.update((part == null ? "" : part).getBytes(StandardCharsets.UTF_8));
+            return hex(digest.digest()).substring(0, 16);
+        } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    /**
+     * Identity of a caught error for dedupe: where it was caught, what it was, and the first playertwo frame.
+     * The message is left out on purpose — it varies with positions and names, which would defeat dedupe.
+     */
+    public static String errorFingerprint(String context, Throwable t) {
+        String frame = "";
+        if (t != null) {
+            for (StackTraceElement f : t.getStackTrace()) {
+                if (frame.isEmpty()) frame = f.getClassName() + "." + f.getMethodName();
+                if (f.getClassName().startsWith("dev.playertwo.")) { frame = f.getClassName() + "." + f.getMethodName(); break; }
+            }
+        }
+        return fingerprint(context == null ? "" : context, t == null ? "" : t.getClass().getName(), frame);
+    }
+
+    /**
+     * Task-scoped failure log and/or caught error summary, scrubbed of names, coordinates, place names, IPs,
+     * paths, URLs, and tokens. {@code players} should list every known name: online players, the companion,
+     * and marked places.
      */
     public static Optional<String> failure(String mod, String minecraft, String loader, String task, String item, String reason,
             String why, String error, List<String> lines, List<String> players) {
@@ -151,14 +224,14 @@ public final class Telemetry {
         String safeItem = item != null && ITEM.matcher(item).matches() ? item : "";
         String safeReason = reason != null && REASONS.contains(reason) ? reason : ("error".equals(task) ? "" : reason(reason == null ? "" : reason));
         List<String> safePlayers = players == null ? List.of() : players;
-        String safeWhy = truncate(Report.scrub(why == null ? "" : why, safePlayers), 2000);
-        String safeError = truncate(Report.scrub(error == null ? "" : error, safePlayers), 8000);
+        String safeWhy = truncate(scrub(why, safePlayers), 2000);
+        String safeError = truncate(scrub(error, safePlayers), 8000);
         JsonArray logLines = new JsonArray();
         if (lines != null && !lines.isEmpty()) {
             int start = Math.max(0, lines.size() - MAX_LOG_LINES);
             for (int i = start; i < lines.size(); i++) {
                 String line = lines.get(i);
-                if (line != null) logLines.add(truncate(Report.scrub(line, safePlayers), 1000));
+                if (line != null) logLines.add(truncate(scrub(line, safePlayers), 1000));
             }
         }
         JsonObject o = header(mod, minecraft, loader);
