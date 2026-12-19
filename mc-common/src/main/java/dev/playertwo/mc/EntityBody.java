@@ -5,6 +5,7 @@ import dev.playertwo.core.brain.*;
 import dev.playertwo.core.knowledge.Ingredient;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.knowledge.Source;
+import dev.playertwo.core.plan.Step;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
