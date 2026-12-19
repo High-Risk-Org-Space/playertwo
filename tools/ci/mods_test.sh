@@ -13,18 +13,30 @@ python3 -I - "$JARS" "$IDS" <<'PY'
 import io, json, os, sys, urllib.request, zipfile
 out, ids = sys.argv[1], sys.argv[2]
 def get(u): return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'dev-test-resolver'})).read()
+best = {}
+def version_key(v):
+    return tuple(int(x) if x.isdigit() else x for x in __import__('re').split(r'[^0-9A-Za-z]+', v) if x)
 def nested(data):
     z = zipfile.ZipFile(io.BytesIO(data))
     for n in z.namelist():
         if n.startswith('META-INF/jars/') and n.endswith('.jar'):
             inner = z.read(n); name = os.path.basename(n)
             if not name.startswith('fabric-'):  # Fabric API modules already come with the build
-                open(os.path.join(out, name), 'wb').write(inner)
+                # Loose extraction bypasses Fabric's one-version-per-mod-id selection;
+                # duplicate older/newer copies (e.g. Porting Lib) break worldgen.
+                try:
+                    meta = json.loads(zipfile.ZipFile(io.BytesIO(inner)).read('fabric.mod.json'))
+                    key, ver = meta['id'], version_key(str(meta.get('version','')))
+                except Exception:
+                    key, ver = name, ()
+                if key not in best or ver > best[key][0]:
+                    best[key] = (ver, name, inner)
             nested(inner)
 for item in ids.split(','):
     v = json.loads(get('https://api.modrinth.com/v2/version/' + item.split(':')[1]))
     f = next((f for f in v['files'] if f['primary']), v['files'][0])
     nested(get(f['url']))
+for ver, name, inner in best.values(): open(os.path.join(out, name), 'wb').write(inner)
 print(len(os.listdir(out)), 'nested libraries')
 PY
 echo "eula=true" > "$RUN/eula.txt"
