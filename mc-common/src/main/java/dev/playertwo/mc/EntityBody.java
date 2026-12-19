@@ -722,7 +722,17 @@ final class EntityBody implements Body {
         // (a vein mining mod may be set to want it too; with the default setting it makes no difference)
         crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree") || isOre(state) && Platform.modLoaded("veinminer"));
         // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
-        mining += state.getDestroyProgress(fake, level(), work) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
+        float progress;
+        try {
+            progress = state.getDestroyProgress(fake, level(), work);
+        } catch (RuntimeException e) {
+            // Some mods' break-speed handlers assume a real client connection and NPE on a fake
+            // player (Tree Harvester via Collective: Connection.channel() is null). Fall back to
+            // the vanilla formula with the equipped tool so mining continues instead of crashing.
+            float hardness = state.getDestroySpeed(level(), work);
+            progress = hardness < 0 ? 0 : tool.getDestroySpeed(state) / hardness / (tool.isCorrectToolForDrops(state) ? 30f : 100f);
+        }
+        mining += progress * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), work, Math.min(9, (int) (mining * 10)));
         tidyTicks = 0;
