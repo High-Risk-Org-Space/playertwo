@@ -40,4 +40,20 @@ public final class ToolCatalog {
         for (int t = min; t < byTier.size(); t++) out.addAll(byTier.get(t));
         return out;
     }
+
+    /** Tool category ({@code "pickaxe"}, {@code "axe"}, etc.) for a known tool, or {@code null}. */
+    public String kindOf(String item) {
+        for (var e : tools.entrySet()) {
+            for (var set : e.getValue()) if (set.contains(item)) return e.getKey();
+        }
+        return null;
+    }
+
+    /** Tier index (0 = wood .. 4 = netherite) for a known tool, or {@code -1}. */
+    public int tierOf(String item) {
+        for (var byTier : tools.values()) {
+            for (int t = 0; t < byTier.size(); t++) if (byTier.get(t).contains(item)) return t;
+        }
+        return -1;
+    }
 }

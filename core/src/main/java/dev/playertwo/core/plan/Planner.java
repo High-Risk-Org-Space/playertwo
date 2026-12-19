@@ -19,9 +19,9 @@ public final class Planner {
      * whatever works first, cheapest-looking first, for at most the second.
      */
     private static final int SEARCH_THOROUGH = 3_000, SEARCH_LIMIT = 20_000;
-    /** The source id of a step that takes something out of storage. */
-    public static final String STORAGE = "playertwo:storage";
-    private static final double FETCH_COST = 0.1;
+    /** The source id of a step that takes something out of storage or from a peer companion. */
+    public static final String STORAGE = "playertwo:storage", PEER = "playertwo:peer";
+    private static final double FETCH_COST = 0.1, PEER_COST = 0.05;
 
     private final Knowledge knowledge;
     private final AdapterRegistry adapters;
@@ -52,12 +52,13 @@ public final class Planner {
         final List<Step> steps;
         final Set<String> stations;
         double cost;
-        /** Remembered storage contents not yet planned for. */
+        /** Remembered storage contents and peer spares not yet planned for. */
         final Map<String, Integer> stored;
-        State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored) {
-            this.have = have; this.steps = steps; this.stations = stations; this.cost = cost; this.stored = stored;
+        final Map<String, Integer> peerSpares;
+        State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
+            this.have = have; this.steps = steps; this.stations = stations; this.cost = cost; this.stored = stored; this.peerSpares = peerSpares;
         }
-        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored)); }
+        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored), new HashMap<>(peerSpares)); }
     }
 
     public Plan plan(String item, int count, Map<String, Integer> inventory) { return plan(item, count, inventory, Set.of()); }
@@ -67,14 +68,20 @@ public final class Planner {
 
     /** {@code stored}: what remembered containers hold; fetching it is much cheaper than getting it anew. */
     public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored) {
+        return plan(item, count, inventory, standing, stored, Map.of());
+    }
+
+    /** {@code peerSpares}: spares held by nearby companions of the same owner. */
+    public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
         Set<String> standingStations = adapters.standingStations();
-        State s = new State(new HashMap<>(inventory), new ArrayList<>(), new HashSet<>(), 0, new HashMap<>(stored));
+        State s = new State(new HashMap<>(inventory), new ArrayList<>(), new HashSet<>(), 0, new HashMap<>(stored), new HashMap<>(peerSpares));
         // Stations the companion already carries count as available.
         for (var e : inventory.entrySet()) if (e.getValue() > 0 && !standingStations.contains(e.getKey())) s.stations.add(e.getKey());
         s.stations.addAll(standing);
         Set<String> held = new HashSet<>();
         inventory.forEach((k, v) -> { if (v > 0) held.add(k); });
         stored.forEach((k, v) -> { if (v > 0) held.add(k); });
+        peerSpares.forEach((k, v) -> { if (v > 0) held.add(k); });
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
         unlocked = estimates.unlockedBy(held);
         searched = 0; limit = SEARCH_THOROUGH; greedy = false;
@@ -94,10 +101,23 @@ public final class Planner {
         if (have >= count) return in;
         if (depth > MAX_DEPTH || stack.contains(item)) return null;
         int need = count - have;
-        if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 || ++searched > limit) return null;
+        if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0 || ++searched > limit) return null;
 
         State best = null;
         stack.push(item);
+
+        int borrow = Math.min(need, in.peerSpares.getOrDefault(item, 0));
+        if (borrow > 0 && prefs.allowed(item)) {
+            State s = in.copy();
+            s.peerSpares.merge(item, -borrow, Integer::sum);
+            s.steps.add(new Step.Gather(item, borrow, new Source(Source.Kind.PEER, PEER, 1, PEER_COST)));
+            s.cost += borrow * PEER_COST;
+            s.have.merge(item, borrow, Integer::sum);
+            stack.pop();
+            State rest = obtain(item, count, s, stack, depth);
+            stack.push(item);
+            if (rest != null) best = cheaper(best, rest);
+        }
 
         int fetch = Math.min(need, in.stored.getOrDefault(item, 0));
         if (fetch > 0 && prefs.allowed(item)) {
@@ -110,7 +130,7 @@ public final class Planner {
             stack.pop();
             State rest = obtain(item, count, s, stack, depth);
             stack.push(item);
-            if (rest != null) best = rest;
+            if (rest != null) best = cheaper(best, rest);
         }
 
         if (prefs.mayGather(item)) {
@@ -252,7 +272,7 @@ public final class Planner {
 
         // Try the best-ranked few; later alternatives only win if strictly cheaper.
         List<String> byRank = new ArrayList<>(alts);
-        byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0);
+        byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0 && s.peerSpares.getOrDefault(a, 0) == 0);
         byRank.sort(Comparator.comparingInt(prefs::rank).thenComparingDouble(estimates::of).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {

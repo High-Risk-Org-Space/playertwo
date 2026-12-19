@@ -56,6 +56,12 @@ public interface Body {
     default Status react(Instinct.Reflex reflex) { return Status.SUCCESS; }
     /** What is remembered to be in reachable storage. */
     default Map<String, Integer> stored() { return Map.of(); }
+    /** Refresh remembered storage from nearby containers without walking. */
+    default void glanceStorage() {}
+    /** Spares held by nearby companions of the same owner that can be borrowed safely. */
+    default Map<String, Integer> peerSpares() { return Map.of(); }
+    /** One step of borrowing spare items from a nearby companion of the same owner. */
+    default Status borrow(String item, int count) { return Status.FAILED; }
     /** Items the player wants kept on hand. */
     default Map<String, Integer> stockRules() { return Map.of(); }
     /** Tools of which every held copy is nearly worn out, so a replacement is wanted. */

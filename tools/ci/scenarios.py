@@ -638,6 +638,13 @@ def telemetry_switch(ox):
 
 SCENARIOS.append(("telemetry is on by default", 40, telemetry_switch))
 
+def cooperation_chest_tool(ox):
+    """A freshly spawned companion glances at a nearby chest and takes a spare tool without being told."""
+    cmds = [f"setblock {ox+7} -60 5 minecraft:chest", f"item replace block {ox+7} -60 5 container.0 with minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 5, -60, 5), [], "follow", lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
+
+SCENARIOS.append(("cooperation: fresh companion takes spare tool from nearby chest", 60, cooperation_chest_tool))
+
 def branched_tree(axe, at_once):
     return felling_case(axe, at_once, at_once)
 

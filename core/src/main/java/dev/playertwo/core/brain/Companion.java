@@ -252,20 +252,40 @@ public final class Companion {
         return inv;
     }
 
-    /** A wanted tool that can be crafted right now from what's held, without gathering anything. */
+    /** A wanted tool that can be crafted or borrowed right now from held, stored, or peer spares, without gathering in the world. */
     private Optional<Goal> freeTool() {
         var inv = usable();
-        if (inv.isEmpty()) return Optional.empty();
+        body.glanceStorage();
+        Map<String, Integer> stored = body.stored();
+        Map<String, Integer> peerSpares = body.peerSpares();
+        if (inv.isEmpty() && stored.isEmpty() && peerSpares.isEmpty()) return Optional.empty();
         for (var w : prefs.idleWants) {
             if (!w.ordered() || w.anyOf().stream().anyMatch(this::resting) || w.anyOf().stream().anyMatch(i -> inv.getOrDefault(i, 0) >= w.stock())) continue;
+            // Prefer a ready-made higher-tier tool already sitting in storage or on a peer.
+            for (int idx = w.anyOf().size() - 1; idx >= 0; idx--) {
+                String direct = w.anyOf().get(idx);
+                if (!prefs.mayGather(direct)) continue;
+                if (stored.getOrDefault(direct, 0) > 0 || peerSpares.getOrDefault(direct, 0) > 0) {
+                    Map<String, Integer> have = spendable(direct);
+                    have.keySet().removeAll(body.wornOut());
+                    Plan p = planner.plan(direct, 1, have, body.nearbyStations(), stored, peerSpares);
+                    if (isFreeToolPlan(p)) return Optional.of(new Goal.Obtain(direct, 1));
+                }
+            }
             String item = w.anyOf().stream().filter(prefs::mayGather).findFirst().orElse(null);
             if (item == null) continue;
             Map<String, Integer> have = spendable(item);
             have.keySet().removeAll(body.wornOut());
-            Plan p = planner.plan(item, 1, have, body.nearbyStations());
-            if (p.feasible() && p.steps().stream().allMatch(s -> s instanceof Step.Craft)) return Optional.of(new Goal.Obtain(item, 1));
+            Plan p = planner.plan(item, 1, have, body.nearbyStations(), stored, peerSpares);
+            if (isFreeToolPlan(p)) return Optional.of(new Goal.Obtain(item, 1));
         }
         return Optional.empty();
+    }
+
+    private static boolean isFreeToolPlan(Plan p) {
+        return p.feasible() && p.steps().stream().allMatch(s -> s instanceof Step.Craft
+                || (s instanceof Step.Gather g && (g.source().kind() == dev.playertwo.core.knowledge.Source.Kind.CHEST
+                        || g.source().kind() == dev.playertwo.core.knowledge.Source.Kind.PEER)));
     }
 
     private boolean resting(String item) { return givenUp.getOrDefault(item, 0L) > clock; }
@@ -273,10 +293,13 @@ public final class Companion {
     /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
     private Optional<Goal> pickIdleChore() {
         if (body.scanDue()) return Optional.of(new Goal.Scan());
+        body.glanceStorage();
         var inv = usable();
+        Map<String, Integer> stored = body.stored();
+        Map<String, Integer> peerSpares = body.peerSpares();
         for (var rule : body.stockRules().entrySet()) {
             if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue() || resting(rule.getKey())) continue;
-            if (planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()), body.nearbyStations(), body.stored()).feasible())
+            if (planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()), body.nearbyStations(), stored, peerSpares).feasible())
                 return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
         }
         for (var w : prefs.idleWants) {
@@ -337,7 +360,7 @@ public final class Companion {
             finish("Got " + o.count() + " " + o.item() + "."); return;
         }
         if (!planned) {
-            Plan p = planner.plan(o.item(), o.count(), idleDriven ? spendable(o.item()) : body.inventory(), body.nearbyStations(), body.stored());
+            Plan p = planner.plan(o.item(), o.count(), idleDriven ? spendable(o.item()) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
             if (!p.feasible()) {
                 String why = planner.explain(o.item(), body.inventory(), body.nearbyStations());
                 recordProblem("I don't know how to get " + o.item() + " here" + (why.isEmpty() ? "" : ": " + why));
