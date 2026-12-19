@@ -53,6 +53,7 @@ class CompanionSharingTest {
         assertEquals(new Goal.Obtain("minecraft:stone_pickaxe", 1), c.goal());
         c.tick();
         assertEquals(1, inv.get("minecraft:stone_pickaxe"));
+        c.tick();
         assertTrue(c.goal() instanceof Goal.Follow);
 
         // With empty inventory and only logs in storage, freeTool crafts a wooden pickaxe from stored logs.
