@@ -722,17 +722,7 @@ final class EntityBody implements Body {
         // (a vein mining mod may be set to want it too; with the default setting it makes no difference)
         crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree") || isOre(state) && Platform.modLoaded("veinminer"));
         // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
-        float progress;
-        try {
-            progress = state.getDestroyProgress(fake, level(), work);
-        } catch (RuntimeException e) {
-            // Some mods' break-speed handlers assume a real client connection and NPE on a fake
-            // player (Tree Harvester via Collective: Connection.channel() is null). Fall back to
-            // the vanilla formula with the equipped tool so mining continues instead of crashing.
-            float hardness = state.getDestroySpeed(level(), work);
-            progress = hardness < 0 ? 0 : tool.getDestroySpeed(state) / hardness / (tool.isCorrectToolForDrops(state) ? 30f : 100f);
-        }
-        mining += progress * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
+        mining += destroyProgress(state, fake, work, tool) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), work, Math.min(9, (int) (mining * 10)));
         tidyTicks = 0;
@@ -950,6 +940,18 @@ final class EntityBody implements Body {
         return false;
     }
 
+
+    /** Destroy progress, guarded: some mods' break-speed handlers assume a real client connection
+     *  and NPE on a fake player (Tree Harvester via Collective). Fall back to the vanilla formula. */
+    private float destroyProgress(BlockState state, ServerPlayer fake, BlockPos pos, ItemStack tool) {
+        try {
+            return state.getDestroyProgress(fake, level(), pos);
+        } catch (RuntimeException e) {
+            float hardness = state.getDestroySpeed(level(), pos);
+            return hardness < 0 ? 0 : tool.getDestroySpeed(state) / hardness / (tool.isCorrectToolForDrops(state) ? 30f : 100f);
+        }
+    }
+
     private BlockPos miningAt;
 
     /** Break one adjacent block with the best tool; false while it's still in progress. */
@@ -963,7 +965,7 @@ final class EntityBody implements Body {
         fake.setPos(me.getX(), me.getY(), me.getZ()); fake.setOnGround(true);
         fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
         if (!cell.equals(miningAt)) { mining = 0; miningAt = cell.immutable(); }
-        mining += st.getDestroyProgress(fake, level(), cell) * me.progress().workSpeed("mining");
+        mining += destroyProgress(st, fake, cell, tool) * me.progress().workSpeed("mining");
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), cell, Math.min(9, (int) (mining * 10)));
         if (mining < 1f) return false;
