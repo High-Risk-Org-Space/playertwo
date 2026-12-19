@@ -61,6 +61,7 @@ public final class Explain {
             String item = name(g.item()), from = name(g.source().id());
             return switch (g.source().kind()) {
                 case CHEST -> "taking " + item + " out of storage";
+                case PEER -> "borrowing " + item + " from a companion";
                 case MOB -> "hunting " + from + " for " + item;
                 case INTERACT -> "getting " + item + " from a " + from;
                 case FISHING -> "fishing for " + item;

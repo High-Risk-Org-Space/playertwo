@@ -68,6 +68,51 @@ final class Logistics {
 
     Map<String, Integer> stored() { return storage().available(here(), RANGE); }
 
+    private List<CompanionEntity> peers() {
+        UUID owner = me.ownerId();
+        if (owner == null) return List.of();
+        return body.level().getEntitiesOfClass(CompanionEntity.class, me.getBoundingBox().inflate(RANGE),
+                c -> c != me && c.isAlive() && owner.equals(c.ownerId()) && c.distanceToSqr(me) <= (double) RANGE * RANGE);
+    }
+
+    Map<String, Integer> peerSpares() {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (CompanionEntity peer : peers()) {
+            peer.body().spareItems().forEach((id, n) -> { if (n > 0) out.merge(id, n, Integer::sum); });
+        }
+        return out;
+    }
+
+    /** Walk to a companion with the same owner and borrow up to {@code count} spare items. */
+    Status borrowFromPeer(String id, int count, int baseline) {
+        if (body.count(id) - baseline >= count) return Status.SUCCESS;
+        if (body.stuckAbort()) return Status.FAILED;
+        CompanionEntity peer = peers().stream()
+                .filter(c -> c.body().spareItems().getOrDefault(id, 0) > 0)
+                .min(Comparator.comparingDouble(me::distanceToSqr))
+                .orElse(null);
+        if (peer == null) { body.fail("no companion nearby has " + id + " to spare"); return Status.FAILED; }
+        if (me.distanceToSqr(peer) > 9) {
+            me.getNavigation().moveTo(peer, 1.0);
+            me.getLookControl().setLookAt(peer);
+            return Status.RUNNING;
+        }
+        me.getNavigation().stop();
+        me.swing(InteractionHand.MAIN_HAND);
+        peer.swing(InteractionHand.MAIN_HAND);
+        int need = count - (body.count(id) - baseline);
+        ItemStack got = peer.body().takeSpare(id, need);
+        if (!got.isEmpty()) {
+            ItemStack rest = me.inventory.stow(got);
+            if (!rest.isEmpty()) {
+                peer.inventory.stow(rest);
+                body.fail("my backpack is full");
+                return Status.FAILED;
+            }
+        }
+        return body.count(id) - baseline >= count ? Status.SUCCESS : Status.RUNNING;
+    }
+
     /** Fetch from remembered containers until {@code count} more are held. */
     Status withdraw(String id, int count, int baseline) {
         if (body.count(id) - baseline >= count) return Status.SUCCESS;

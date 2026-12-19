@@ -148,6 +148,9 @@ final class EntityBody implements Body {
 
     @Override public Status scanStorage() { markWork(); return logistics.scan(); }
     @Override public Map<String, Integer> stored() { return logistics.stored(); }
+    @Override public void glanceStorage() { logistics.glance(); }
+    @Override public Map<String, Integer> peerSpares() { return logistics.peerSpares(); }
+    @Override public Status borrow(String item, int count) { return gather(item, count, new Source(Source.Kind.PEER, dev.playertwo.core.plan.Planner.PEER, 1, 0.05)); }
     Status withdraw(String item, int count, int baseline) { return logistics.withdraw(item, count, baseline); }
     @Override public Map<String, Integer> stockRules() { return WorldData.get(level().getServer()).storage(me.ownerId()).stockRules(); }
     @Override public long dayTime() { return level().getDayTime(); }
@@ -599,6 +602,14 @@ final class EntityBody implements Body {
             if (!key.equals(jobKey)) { jobKey = key; jobBaseline = count(item); }
             markWork();
             Status st = logistics.withdraw(item, count, jobBaseline);
+            if (st != Status.RUNNING) jobKey = null;
+            return st;
+        }
+        if (source.kind() == Source.Kind.PEER) {
+            String key = item + "|" + count + "|peer";
+            if (!key.equals(jobKey)) { jobKey = key; jobBaseline = count(item); }
+            markWork();
+            Status st = logistics.borrowFromPeer(item, count, jobBaseline);
             if (st != Status.RUNNING) jobKey = null;
             return st;
         }
@@ -2409,17 +2420,105 @@ final class EntityBody implements Body {
         return best != null ? best : fallback;
     }
 
+    private static boolean isWornOut(ItemStack s) {
+        return s.isDamageableItem() && s.getDamageValue() >= s.getMaxDamage() * 0.9;
+    }
+
+    private static String toolCategory(ItemStack s) {
+        String kind = KnowledgeLoader.TOOLS.kindOf(idOf(s));
+        if (kind != null) return kind;
+        if (s.getItem() instanceof net.minecraft.world.item.ArmorItem a) return "armor:" + a.getEquipmentSlot().getName();
+        return "other:" + idOf(s);
+    }
+
+    private static long toolScore(ItemStack s) {
+        int tier = KnowledgeLoader.TOOLS.tierOf(idOf(s));
+        long base = tier >= 0 ? (tier + 1L) * 1_000_000L
+                : (s.getItem() instanceof net.minecraft.world.item.ArmorItem a ? a.getDefense() * 1_000_000L : 0L);
+        return base + Math.max(0, s.getMaxDamage() - s.getDamageValue());
+    }
+
+    private Map<String, Integer> reservedItems() {
+        Map<String, Integer> reserved = new HashMap<>(kept);
+        Companion brain = me.brain();
+        Goal g = brain.goal();
+        if (g instanceof Goal.Obtain o) reserved.merge(o.item(), o.count(), Integer::max);
+        else if (g instanceof Goal.Deliver d) reserved.merge(d.item(), d.count(), Integer::max);
+        for (Step s : brain.plan()) {
+            if (s instanceof Step.Craft c) {
+                if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);
+                for (String req : c.support().requires()) reserved.merge(req, 1, Integer::max);
+                for (Ingredient ing : c.recipe().inputs()) {
+                    int need = ing.count() * c.runs();
+                    for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
+                }
+            } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
+                reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
+            }
+        }
+        brain.order().ifPresent(o -> {
+            if (!o.deny()) {
+                for (String f : o.filter()) if (!f.endsWith(":*")) reserved.merge(f, Math.max(1, o.count()), Integer::max);
+            }
+        });
+        return reserved;
+    }
+
     /**
-     * What stays on the worker: tools and armour (anything with durability), plus one stack of its scaffolding block.
-     * Everything else is surplus.
+     * Slots holding damageable items that must stay: the best non-worn-out copy of each tool/armour category,
+     * worn-out tools, backpacks, and any copy reserved by {@code reserved}.
+     */
+    private Set<Integer> protectedToolSlots(Map<String, Integer> reserved) {
+        Map<String, Integer> bestSlot = new HashMap<>();
+        Map<String, Long> bestScore = new HashMap<>();
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || !s.isDamageableItem() || Backpack.isBag(s) || isWornOut(s)) continue;
+            String cat = toolCategory(s);
+            long score = toolScore(s);
+            if (s.getItem() instanceof net.minecraft.world.item.ArmorItem a) {
+                ItemStack worn = me.getItemBySlot(a.getEquipmentSlot());
+                if (!worn.isEmpty() && !isWornOut(worn) && toolScore(worn) >= score) continue;
+            }
+            if (!bestScore.containsKey(cat) || score > bestScore.get(cat)) {
+                bestScore.put(cat, score);
+                bestSlot.put(cat, i);
+            }
+        }
+        Set<Integer> keep = new HashSet<>(bestSlot.values());
+        Map<String, Integer> resLeft = new HashMap<>(reserved);
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || !s.isDamageableItem()) continue;
+            if (Backpack.isBag(s) || isWornOut(s)) { keep.add(i); continue; }
+            String id = idOf(s);
+            int need = resLeft.getOrDefault(id, 0);
+            if (need > 0 && !keep.contains(i)) {
+                keep.add(i);
+                resLeft.put(id, need - s.getCount());
+            } else if (keep.contains(i) && need > 0) {
+                resLeft.put(id, need - s.getCount());
+            }
+        }
+        return keep;
+    }
+
+    /**
+     * What stays on the worker: the best tool/armour of each category, worn-out tools, backpacks, and one stack of scaffolding/food/torches/arrows.
+     * Duplicate or superseded tools and everything else are surplus.
      */
     Map<Integer, Integer> surplus() {
         String scaffold = scaffoldItem();
         int keepScaffold = scaffold == null ? 0 : 64, keepFood = 16, keepTorches = 32, keepArrows = 64;
+        Set<Integer> protectedTools = protectedToolSlots(kept);
         Map<Integer, Integer> out = new LinkedHashMap<>();
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || s.isDamageableItem() || Backpack.isBag(s)) continue;
+            if (s.isEmpty() || Backpack.isBag(s)) continue;
+            if (s.isDamageableItem()) {
+                if (!protectedTools.contains(i)) out.put(i, s.getCount());
+                continue;
+            }
             int n = s.getCount();
             String id = idOf(s);
             if (id.equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
@@ -2431,14 +2530,100 @@ final class EntityBody implements Body {
         return out;
     }
 
+    /** Items this companion can safely hand off to a same-owner peer without breaking reserves or ping-ponging. */
+    Map<String, Integer> spareItems() {
+        String scaffold = scaffoldItem();
+        int keepScaffold = scaffold == null ? 0 : 64, keepFood = 16, keepTorches = 32, keepArrows = 64;
+        Map<String, Integer> reserved = reservedItems();
+        Set<Integer> protectedTools = protectedToolSlots(reserved);
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || Backpack.isBag(s)) continue;
+            String id = idOf(s);
+            if (s.isDamageableItem()) {
+                if (!protectedTools.contains(i)) out.merge(id, s.getCount(), Integer::sum);
+                continue;
+            }
+            int n = s.getCount();
+            int res = reserved.getOrDefault(id, 0);
+            if (res > 0) { int k = Math.min(res, n); reserved.put(id, res - k); n -= k; }
+            if (id.equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
+            else if (id.equals("minecraft:torch")) { int k = Math.min(keepTorches, n); keepTorches -= k; n -= k; }
+            else if (id.equals("minecraft:arrow")) { int k = Math.min(keepArrows, n); keepArrows -= k; n -= k; }
+            else if (Compat.nutrition(s) > 0) { int k = Math.min(keepFood, n); keepFood -= k; n -= k; }
+            if (n > 0) out.merge(id, n, Integer::sum);
+        }
+        for (ItemStack s : me.inventory.packed()) {
+            if (s.isEmpty() || Backpack.isBag(s)) continue;
+            String id = idOf(s);
+            if (s.isDamageableItem()) {
+                if (isWornOut(s)) continue;
+                int res = reserved.getOrDefault(id, 0);
+                if (res > 0) { reserved.put(id, res - s.getCount()); continue; }
+                if (hasBetterOrEqualTool(s)) out.merge(id, s.getCount(), Integer::sum);
+                continue;
+            }
+            int n = s.getCount();
+            int res = reserved.getOrDefault(id, 0);
+            if (res > 0) { int k = Math.min(res, n); reserved.put(id, res - k); n -= k; }
+            if (id.equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
+            else if (id.equals("minecraft:torch")) { int k = Math.min(keepTorches, n); keepTorches -= k; n -= k; }
+            else if (id.equals("minecraft:arrow")) { int k = Math.min(keepArrows, n); keepArrows -= k; n -= k; }
+            else if (Compat.nutrition(s) > 0) { int k = Math.min(keepFood, n); keepFood -= k; n -= k; }
+            if (n > 0) out.merge(id, n, Integer::sum);
+        }
+        return out;
+    }
+
+    private boolean hasBetterOrEqualTool(ItemStack candidate) {
+        String cat = toolCategory(candidate);
+        long score = toolScore(candidate);
+        if (candidate.getItem() instanceof net.minecraft.world.item.ArmorItem a) {
+            ItemStack worn = me.getItemBySlot(a.getEquipmentSlot());
+            if (!worn.isEmpty() && !isWornOut(worn) && toolScore(worn) >= score) return true;
+        }
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (!s.isEmpty() && s.isDamageableItem() && !isWornOut(s) && toolCategory(s).equals(cat) && toolScore(s) >= score) return true;
+        }
+        return false;
+    }
+
+    /** Remove up to {@code max} spare copies of {@code id} for a same-owner peer. */
+    ItemStack takeSpare(String id, int max) {
+        int available = spareItems().getOrDefault(id, 0);
+        int want = Math.min(max, available);
+        if (want <= 0) return ItemStack.EMPTY;
+        Set<Integer> protectedTools = protectedToolSlots(reservedItems());
+        ItemStack out = ItemStack.EMPTY;
+        for (int i = 0; i < me.inventory.getContainerSize() && want > 0; i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || Backpack.isBag(s) || !idOf(s).equals(id)) continue;
+            if (s.isDamageableItem() && protectedTools.contains(i)) continue;
+            int take = Math.min(want, s.getCount());
+            ItemStack part = s.split(take);
+            want -= part.getCount();
+            if (out.isEmpty()) out = part; else if (Compat.sameItem(out, part)) out.grow(part.getCount()); else { me.inventory.stow(part); break; }
+        }
+        while (want > 0) {
+            ItemStack got = me.inventory.takePacked(s -> idOf(s).equals(id) && !isWornOut(s), want);
+            if (got.isEmpty()) break;
+            want -= got.getCount();
+            if (out.isEmpty()) out = got; else if (Compat.sameItem(out, got)) out.grow(got.getCount()); else { me.inventory.stow(got); break; }
+        }
+        cleanEmpty();
+        return out;
+    }
+
     @Override
     public Status unload() { markWork(); return logistics.unload(); }
 
     /** Once the slots are cleared, bring out what the backpacks hold that should go to storage too. */
     boolean unpackSurplus() {
         String scaffold = scaffoldItem();
-        return me.inventory.unpack(s -> !s.isDamageableItem() && !Backpack.isBag(s) && Compat.nutrition(s) == 0
-                && !idOf(s).equals(scaffold) && !idOf(s).equals("minecraft:torch") && !idOf(s).equals("minecraft:arrow"));
+        return me.inventory.unpack(s -> !Backpack.isBag(s) && (!s.isDamageableItem() || (!isWornOut(s) && hasBetterOrEqualTool(s)))
+                && Compat.nutrition(s) == 0 && !idOf(s).equals(scaffold) && !idOf(s).equals("minecraft:torch") && !idOf(s).equals("minecraft:arrow"));
     }
 
     /** Unloading as part of another job. */
