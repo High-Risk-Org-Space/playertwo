@@ -109,6 +109,8 @@ jobs:
           REGEX: ${{ steps.marker.outputs.regex }}
           MODULE: ${{ steps.marker.outputs.module }}
           SCENARIO_SET: ${{ steps.marker.outputs.set }}
+          TICK_RATE: ${{ steps.marker.outputs.set == 'outcomes' && '60' || '' }}
+          RANDOM_TICK: ${{ steps.marker.outputs.set == 'outcomes' && '30' || '' }}
         run: |
           flags=; [ "$MODULE" = forge-1.20.1 ] && flags=-PwithForge
           echo "scenario regex: $REGEX on $MODULE ${SCENARIO_SET:+(set $SCENARIO_SET)}" | tee -a "$GITHUB_STEP_SUMMARY"
