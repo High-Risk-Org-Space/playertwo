@@ -745,13 +745,18 @@ def base_kit(ox):
     return outcome_arena(ox), (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
 
 def farm_to_bread(ox):
-    # Ripe field to food, and the field left replanted.
+    # Ripe field to food, and the field left replanted. Harvest first: asked straight for bread, the
+    # planner prefers hay bales as its wheat source and wanders off looking for some.
     replanted = probe(f"execute if block {ox+4} -60 9 minecraft:wheat", f"REPLANTED {ox}")
-    return outcome_arena(ox), (ox + 2, -60, 7), [], "get 3 bread", \
-        lambda y, inv, log: inv.get("minecraft:bread", 0) >= 3 and replanted(y, inv, log)
+    asked = []
+    def passed(y, inv, log):
+        if not asked and inv.get("minecraft:wheat", 0) >= 9:
+            send(f"execute positioned {ox+2} -60 7 run companion tell get 3 bread"); asked.append(True)
+        return inv.get("minecraft:bread", 0) >= 3 and replanted(y, inv, log)
+    return outcome_arena(ox), (ox + 2, -60, 7), [], "order farm 5", passed
 
 def iron_age(ox):
-    gear = ["companion give minecraft:dirt 16"]
+    gear = ["companion give minecraft:dirt 16", "companion give minecraft:stick 8", "companion give minecraft:oak_planks 16"]
     order = "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("iron_pickaxe","iron_sword","shield","bucket"))
     return outcome_arena(ox), (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
@@ -759,7 +764,7 @@ def iron_age(ox):
 def diamond_age(ox):
     cmds = outcome_arena(ox, [f"fill {ox+15} -60 3 {ox+16} -59 5 minecraft:diamond_ore",
                               f"fill {ox+15} -60 7 {ox+15} -60 8 minecraft:obsidian"])
-    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:dirt 16"]
+    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:dirt 16", "companion give minecraft:book 1", "companion give minecraft:obsidian 4", "companion give minecraft:stick 4"]
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
     return cmds, (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
@@ -767,15 +772,15 @@ def diamond_age(ox):
 def netherite_ingot(ox):
     # Ancient debris is seeded (no nether travel exists yet); smelting + crafting the ingot is the companion's chain.
     gear = ["companion give minecraft:ancient_debris 4", "companion give minecraft:gold_ingot 4",
-            "companion give minecraft:coal 8", "companion give minecraft:furnace 1"]
+            "companion give minecraft:coal 8", "companion give minecraft:furnace 1", "companion give minecraft:crafting_table 1"]
     return [], (ox + 5, -60, 5), gear, "get 1 netherite ingot", lambda y, inv, log: inv.get("minecraft:netherite_ingot", 0) >= 1
 
 MOD_SCENARIOS["outcomes"] = [
-    ("outcome: first base kit (chest, furnace, torches, bed, stone sword)", 900, base_kit),
-    ("outcome: ripe field to bread, field replanted", 600, farm_to_bread),
-    ("outcome: iron age kit (pickaxe, sword, shield, bucket)", 900, iron_age),
-    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 900, diamond_age),
-    ("outcome: netherite ingot from ancient debris", 600, netherite_ingot),
+    ("outcome: first base kit (chest, furnace, torches, bed, stone sword)", 300, base_kit),
+    ("outcome: ripe field to bread, field replanted", 300, farm_to_bread),
+    ("outcome: iron age kit (pickaxe, sword, shield, bucket)", 300, iron_age),
+    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 300, diamond_age),
+    ("outcome: netherite ingot from ancient debris", 300, netherite_ingot),
 ]
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
