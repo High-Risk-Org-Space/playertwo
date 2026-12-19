@@ -25,14 +25,14 @@ final class CompanionCommand {
                                         .executes(c -> plan(c.getSource(), ResourceLocationArgument.getId(c, "item").toString(),
                                                 IntegerArgumentType.getInteger(c, "count"))))))
                 .then(prefCommands())
-                .then(Commands.literal("reportfolder").requires(src -> src.hasPermission(2) || !src.getServer().isDedicatedServer())
+                .then(Commands.literal("reportfolder").requires(CompanionCommand::isPrivileged)
                         .executes(c -> ReportCommand.openFolder(c.getSource())))
                 // someone else's server only sends reports for its operators
-                .then(Commands.literal("report").requires(src -> src.hasPermission(2) || !src.getServer().isDedicatedServer())
+                .then(Commands.literal("report").requires(CompanionCommand::isPrivileged)
                         .executes(c -> ReportCommand.run(c.getSource(), ""))
                         .then(Commands.argument("message", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                                 .executes(c -> ReportCommand.run(c.getSource(), com.mojang.brigadier.arguments.StringArgumentType.getString(c, "message")))))
-                .then(Commands.literal("telemetry").requires(src -> src.hasPermission(2) || !src.getServer().isDedicatedServer())
+                .then(Commands.literal("telemetry").requires(CompanionCommand::isPrivileged)
                         .executes(c -> telemetry(c.getSource(), null))
                         .then(Commands.literal("on").executes(c -> telemetry(c.getSource(), true)))
                         .then(Commands.literal("off").executes(c -> telemetry(c.getSource(), false))))
@@ -98,7 +98,14 @@ final class CompanionCommand {
                 }))
                 .then(Commands.literal("status").executes(c -> {
                     var src = c.getSource();
-                    for (var e : src.getLevel().getEntities(CompanionEntity.TYPE, x -> true)) {
+                    var companions = visibleCompanions(src);
+                    if (companions.isEmpty()) {
+                        src.sendSuccess(() -> Component.literal(isPrivileged(src)
+                                ? "No companions in this level."
+                                : "You have no companions in this level."), false);
+                        return 0;
+                    }
+                    for (var e : companions) {
                         var inv = e.body().inventory();
                         src.sendSuccess(() -> Component.literal(e.getName().getString() + " @ " + e.blockPosition().toShortString()
                                 + " goal=" + e.brain().goal() + (e.brain().idleDriven() ? " (idle chore)" : "") + " inv=" + inv + " | " + e.body().debug()), false);
@@ -130,13 +137,21 @@ final class CompanionCommand {
                 .then(Commands.literal("debug").executes(c -> debug(c.getSource()))
                         .then(Commands.literal("on").requires(src -> src.hasPermission(2)).executes(c -> setDebug(c.getSource(), true)))
                         .then(Commands.literal("off").requires(src -> src.hasPermission(2)).executes(c -> setDebug(c.getSource(), false)))
-                        .then(Commands.literal("trace").executes(c -> {
+                        .then(Commands.literal("trace").requires(CompanionCommand::isPrivileged).executes(c -> {
                             DebugLog.tail(25).forEach(l -> c.getSource().sendSuccess(() -> Component.literal(l), false));
                             return 1;
                         }))
                         .then(Commands.literal("snapshot").executes(c -> {
-                            for (var e : c.getSource().getLevel().getEntities(CompanionEntity.TYPE, x -> true))
-                                c.getSource().sendSuccess(() -> Component.literal(e.getName().getString() + ": " + e.body().debugSnapshot()), false);
+                            var src = c.getSource();
+                            var companions = visibleCompanions(src);
+                            if (companions.isEmpty()) {
+                                src.sendSuccess(() -> Component.literal(isPrivileged(src)
+                                        ? "No companions in this level."
+                                        : "You have no companions in this level."), false);
+                                return 0;
+                            }
+                            for (var e : companions)
+                                src.sendSuccess(() -> Component.literal(e.getName().getString() + ": " + e.body().debugSnapshot()), false);
                             return 1;
                         }))));
     }
@@ -160,6 +175,24 @@ final class CompanionCommand {
                     .then(Commands.literal("list").executes(c -> { c.getSource().sendSuccess(() -> Component.literal(l.name() + ": " + l.set()), false); return 1; })));
         }
         return root;
+    }
+
+    private static boolean isPrivileged(CommandSourceStack src) {
+        return src.hasPermission(2) || !src.getServer().isDedicatedServer();
+    }
+
+    /** Companions visible to {@code src}: all for operators/singleplayer, only owned ones for non-op dedicated-server players. */
+    private static List<CompanionEntity> visibleCompanions(CommandSourceStack src) {
+        if (isPrivileged(src)) {
+            return src.getLevel().getEntities(CompanionEntity.TYPE, e -> true).stream()
+                    .map(e -> (CompanionEntity) e)
+                    .toList();
+        }
+        if (!(src.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp)) return List.of();
+        UUID caller = sp.getUUID();
+        return src.getLevel().getEntities(CompanionEntity.TYPE, e -> caller.equals(e.ownerId())).stream()
+                .map(e -> (CompanionEntity) e)
+                .toList();
     }
 
     /** The companion closest to where the command was run from, so /execute positioned picks one among several. */
