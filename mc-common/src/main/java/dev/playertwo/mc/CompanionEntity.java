@@ -254,8 +254,11 @@ public class CompanionEntity extends CompanionBase {
         return net.minecraft.world.InteractionResult.SUCCESS;
     }
 
+    private static long nextMarkSeq;
+
     private java.util.UUID markPlayer;
     private int markUntil;
+    private long markSeq;
 
     /** What the next shift+right-click is for. */
     enum Marking { FLATTEN, LINK, CONTAINER }
@@ -263,14 +266,44 @@ public class CompanionEntity extends CompanionBase {
     private Marking marking;
 
     /** The next block this player shift+right-clicks (within 30 s) is the answer. */
-    void awaitMark(ServerPlayer p, Marking what) { markPlayer = p.getUUID(); markUntil = tickCount + 600; marking = what; quickPlayer = null; }
+    void awaitMark(ServerPlayer p, Marking what) {
+        if (p == null || what == null) return;
+        var id = p.getUUID();
+        if (p.getServer() != null) {
+            for (var l : p.getServer().getAllLevels()) {
+                for (var other : l.getEntities(TYPE, e -> e != this && id.equals(e.markPlayer))) other.clearMark();
+            }
+        }
+        markPlayer = id;
+        markUntil = tickCount + 600;
+        marking = what;
+        markSeq = ++nextMarkSeq;
+        quickPlayer = null;
+    }
+
+    private void clearMark() {
+        markPlayer = null;
+        markUntil = 0;
+        marking = null;
+        markSeq = 0;
+    }
+
+    boolean isAwaitingMark(ServerPlayer p) {
+        return p != null && isAlive() && p.getUUID().equals(markPlayer) && tickCount <= markUntil && marking != null;
+    }
+
+    long markSeq() { return markSeq; }
 
     boolean takeMark(ServerPlayer p, net.minecraft.core.BlockPos pos) {
-        if (!p.getUUID().equals(markPlayer) || tickCount > markUntil) return false;
-        markPlayer = null;
-        var level = (net.minecraft.server.level.ServerLevel) level();
+        if (p == null || pos == null || !isAwaitingMark(p)) {
+            if (p != null && p.getUUID().equals(markPlayer) && tickCount > markUntil) clearMark();
+            return false;
+        }
+        if (!(level() instanceof net.minecraft.server.level.ServerLevel level)) return false;
+        var what = marking;
+        clearMark();
         var data = WorldData.get(level.getServer());
-        switch (marking) {
+        switch (what) {
             case FLATTEN -> { body().flattenAt(pos); brain().setGoal(new dev.playertwo.core.brain.Goal.Flatten()); }
             case LINK -> {
                 var orders = data.orders(owner);

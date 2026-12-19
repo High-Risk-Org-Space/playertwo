@@ -22,6 +22,16 @@ public final class CompanionChat {
                 .min(Comparator.comparingDouble(e -> e.distanceToSqr(p)));
     }
 
+    /** The player's loaded companion in the same level currently awaiting a block mark from them. */
+    static Optional<CompanionEntity> markingCompanionOf(ServerPlayer p) {
+        if (p == null) return Optional.empty();
+        return p.serverLevel().getEntities(CompanionEntity.TYPE,
+                        e -> e.isAlive() && p.getUUID().equals(e.ownerId()) && e.isAwaitingMark(p)).stream()
+                .map(e -> (CompanionEntity) e)
+                .max(Comparator.comparingLong(CompanionEntity::markSeq)
+                        .thenComparingDouble(e -> -e.distanceToSqr(p)));
+    }
+
     static void onChat(ServerPlayer sender, String text) {
         if (sender == null || text == null) return;
         // Forge 1.20.1 delivers chat on a worker thread; a command can spawn or change entities, which off the server thread crashes.

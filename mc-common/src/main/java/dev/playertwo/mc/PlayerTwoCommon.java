@@ -16,9 +16,10 @@ public final class PlayerTwoCommon {
     public static void dataReloaded(MinecraftServer s) { KnowledgeLoader.reload(s); }
     public static void serverStopped() { TelemetrySender.flush(); KnowledgeLoader.clear(); WorldData.unload(); }
     public static void chat(ServerPlayer p, String text) { CompanionChat.onChat(p, text); }
-    /** A player right-clicked a block; true if the companion used the click (marking a level while sneaking). */
+    /** A player right-clicked a block; true if a companion used the click (marking a level while sneaking). */
     public static boolean useBlock(ServerPlayer p, net.minecraft.core.BlockPos pos) {
-        return p.isShiftKeyDown() && CompanionChat.companionOf(p).map(c -> c.takeMark(p, pos)).orElse(false);
+        return p != null && pos != null && p.isShiftKeyDown()
+                && CompanionChat.markingCompanionOf(p).map(c -> c.takeMark(p, pos)).orElse(false);
     }
     public static void commands(CommandDispatcher<CommandSourceStack> d) { CompanionCommand.register(d); }
 }
