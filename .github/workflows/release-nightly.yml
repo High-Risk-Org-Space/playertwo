@@ -1,10 +1,14 @@
-name: nightly
+name: release-nightly
 # The comprehensive suite (tools/ci/run_tests.sh, 4 shards) against `dev`, only if dev has commits since the last nightly run.
 # "Last nightly run's head" is the lightweight tag nightly-last-tested, moved after each completed run.
 # This file must be on the default branch for the schedule and the manual dispatch to exist.
+# Main trigger: Cloudflare dispatcher discovery (release-nightly.yml convention,
+# 15:37 UTC shard) dispatching this workflow on main; it tests dev. The GitHub
+# schedule below is backup only, kept until dispatcher clean-night verification
+# completes, then removed with the other nightly backups.
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "37 15 * * *"
   workflow_dispatch:
     inputs:
       force:
