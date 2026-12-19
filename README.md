@@ -61,5 +61,3 @@ NeoForge on a machine with about 4 GiB available: the NeoForm decompile step lau
 
 Layers: `core` (pure Java, no Minecraft) + `mc-common` (version-agnostic game code) + `compat-<mc>` (one class per Minecraft version) + `platform-<loader>`.
 
-## Rights
-Copyright (c) 2026 oxwhcul. All rights reserved. This repository is public for viewing only; no licence is granted to copy, modify, redistribute or reuse the code or assets.
