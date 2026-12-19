@@ -722,6 +722,67 @@ SEED = int(os.environ.get("SEED", "1"))
 MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, water_case(kind, SEED * 100 + i))
                           for i, kind in enumerate(["roofed", "ledges", "mining", "current", "open pool", "roofed", "ledges", "mining"])]
 
+
+# Long outcome tests: player-desired end states across progression, not single behaviours. Arenas seed the
+# resources a player would have found; the companion must chain gathering/crafting/smelting itself.
+# Run with TICK_RATE set (1.21.1+ /tick rate) to speed the headless server; limits are wall seconds.
+def outcome_arena(ox, extra=()):
+    cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]",
+            f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log",
+            f"fill {ox+9} -60 3 {ox+12} -58 7 minecraft:stone",
+            f"fill {ox+9} -60 8 {ox+10} -60 9 minecraft:coal_ore",
+            f"fill {ox+13} -60 3 {ox+14} -59 6 minecraft:iron_ore",
+            f"fill {ox+3} -61 8 {ox+6} -61 10 minecraft:farmland",
+            f"fill {ox+3} -60 8 {ox+6} -60 10 minecraft:wheat[age=7]"]
+    return cmds + list(extra)
+
+def base_kit(ox):
+    # A first base's kit from raw surroundings: storage, cooking, light, sleep, a weapon.
+    gear = ["companion give minecraft:white_wool 3", "companion give minecraft:dirt 16"]
+    order = "get 1 chest then get 1 furnace then get 8 torch then get 1 white bed then get 1 stone sword"
+    want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= n for i, n in
+                           (("chest",1),("furnace",1),("torch",8),("white_bed",1),("stone_sword",1)))
+    return outcome_arena(ox), (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
+
+def farm_to_bread(ox):
+    # Ripe field to food, and the field left replanted. Harvest first: asked straight for bread, the
+    # planner prefers hay bales as its wheat source and wanders off looking for some.
+    replanted = probe(f"execute if block {ox+4} -60 9 minecraft:wheat", f"REPLANTED {ox}")
+    asked = []
+    def passed(y, inv, log):
+        if not asked and inv.get("minecraft:wheat", 0) >= 9:
+            send(f"execute positioned {ox+2} -60 7 run companion tell get 3 bread"); asked.append(True)
+        return inv.get("minecraft:bread", 0) >= 3 and replanted(y, inv, log)
+    return outcome_arena(ox), (ox + 2, -60, 7), [], "order farm 5", passed
+
+def iron_age(ox):
+    gear = ["companion give minecraft:dirt 16", "companion give minecraft:stick 8", "companion give minecraft:oak_planks 16"]
+    order = "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket"
+    want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("iron_pickaxe","iron_sword","shield","bucket"))
+    return outcome_arena(ox), (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
+
+def diamond_age(ox):
+    cmds = outcome_arena(ox, [f"fill {ox+15} -60 3 {ox+16} -59 5 minecraft:diamond_ore",
+                              f"fill {ox+15} -60 7 {ox+15} -60 8 minecraft:obsidian"])
+    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:dirt 16", "companion give minecraft:book 1", "companion give minecraft:obsidian 4", "companion give minecraft:stick 4"]
+    order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
+    want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
+    return cmds, (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
+
+def netherite_ingot(ox):
+    # Ancient debris is seeded (no nether travel exists yet); smelting + crafting the ingot is the companion's chain.
+    gear = ["companion give minecraft:ancient_debris 4", "companion give minecraft:gold_ingot 4",
+            "companion give minecraft:coal 8", "companion give minecraft:furnace 1", "companion give minecraft:crafting_table 1"]
+    return [], (ox + 5, -60, 5), gear, "get 1 netherite ingot", lambda y, inv, log: inv.get("minecraft:netherite_ingot", 0) >= 1
+
+MOD_SCENARIOS["outcomes"] = [
+    ("outcome: first base kit (chest, furnace, torches, bed, stone sword)", 300, base_kit),
+    ("outcome: ripe field to bread, field replanted", 300, farm_to_bread),
+    ("outcome: iron age kit (pickaxe, sword, shield, bucket)", 300, iron_age),
+    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 300, diamond_age),
+    ("outcome: netherite ingot from ancient debris", 300, netherite_ingot),
+]
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
@@ -742,6 +803,8 @@ results = []
 try:
     if not wait_for(r"Done \(", 1500): sys.exit("server never started")
     for c in ("gamerule doDaylightCycle false", "gamerule doMobSpawning false", "companion debug on"): send(c)
+    if os.environ.get("TICK_RATE"): send("tick rate " + os.environ["TICK_RATE"])  # 1.21.1+; speeds the whole server
+    if os.environ.get("RANDOM_TICK"): send("gamerule randomTickSpeed " + os.environ["RANDOM_TICK"])
     for i, (name, limit, build) in enumerate(SCENARIOS):
         ox = i * 64
         cmds, pos, gear, order, passed = build(ox)

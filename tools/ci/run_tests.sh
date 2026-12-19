@@ -45,6 +45,7 @@ MODULES="fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1"
   echo "neoforge-polymorph|$SHARED compat-1.21.1 platform-neoforge neoforge-1.21.1 tools/ci/neoforge_polymorph.sh tools/ci/scenarios.py tools/dev|tools/ci/neoforge_polymorph.sh"
   echo "forge-pack|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/forge_pack.sh tools/ci/pack_mods.py tools/ci/scenarios.py|tools/ci/forge_pack.sh"
   # Alone in meaning: the numbers are only comparable between runs with the same number of servers at once.
+  echo "fabric-1.21.1-outcomes|$SHARED compat-1.21.1 platform-fabric fabric-1.21.1 tools/ci/scenarios.py|env SCENARIO_SET=outcomes TICK_RATE=60 RANDOM_TICK=30 python3 tools/ci/scenarios.py fabric-1.21.1"
   echo "forge-perf|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/scenarios.py|env SCENARIO_SET=perf python3 tools/ci/scenarios.py forge-1.20.1 -PwithForge"
   echo "forge-client|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/client_test.sh tools/ci/clienttest|tools/ci/client_test.sh"
   echo "forge-water|$SHARED compat-1.20.1 platform-forge forge-1.20.1 tools/ci/scenarios.py|env SCENARIO_SET=water python3 tools/ci/scenarios.py forge-1.20.1 -PwithForge"
