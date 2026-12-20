@@ -21,12 +21,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.context.UseOnContext;
-import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
-import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -370,12 +368,6 @@ final class DragonFight {
         return Math.hypot(me.getX() - to.x, me.getZ() - to.z) <= within && Math.abs(me.getY() - to.y) <= 2.5;
     }
 
-    private boolean clearShot(Vec3 target) {
-        var hit = body.level().clip(new ClipContext(me.getEyePosition(), target,
-                ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, me));
-        return hit.getType() == HitResult.Type.MISS;
-    }
-
     // ---- the fight ------------------------------------------------------------------------------
 
     Status fight() {
@@ -620,14 +612,9 @@ final class DragonFight {
             }
             return done(Status.FAILED, "I can't get a clear shot at the crystal");
         }
-        if (arrived(point, 3.5) && !clearShot(aim) && me.tickCount - crystalShotAt > 100) {
-            crystalShots = 0;
-            crystalAngle++;
-            crystalShotAt = me.tickCount;
-            body.dbg("dragon: no clear shot at the crystal, trying angle " + crystalAngle);
-            return Status.RUNNING;
-        }
-        boolean inPlace = arrived(point, 3.5) && clearShot(aim) && me.onGround();
+        // No straight-line clearance check: the shot is lobbed, and the straight line to a crystal
+        // clips its pillar cap from every side even when the arc sails over it. Misses rotate the angle.
+        boolean inPlace = arrived(point, 3.5) && me.onGround();
         if (!inPlace || blast < 13) {
             if (!avoidEndermen()) moveToward(point, 1.3);
             return Status.RUNNING;
