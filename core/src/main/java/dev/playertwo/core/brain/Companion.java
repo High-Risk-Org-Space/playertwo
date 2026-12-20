@@ -39,6 +39,7 @@ public final class Companion {
     private final Set<String> failedSources = new HashSet<>();
     /** Times the excluded-source list has been cleared and the plan retried for this goal. */
     private int planRetries;
+    private int undergroundRetries;
     private int idleJobTicks;
     private Step lastStep;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
@@ -131,7 +132,7 @@ public final class Companion {
     private void start(Goal g, boolean idle) {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0;
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0;
         idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
@@ -454,7 +455,9 @@ public final class Companion {
             // re-planning from scratch every tick at unlimited tick rate blew the server
             // watchdog (diamond run 50618870219, 60 s tick in executePlan). Keep the plan
             // and step; retry as-is while the escape cooldown lets work proceed.
-            if (body.problem().contains("can't get out from underground")) return PlanResult.RUNNING;
+            if (body.problem().contains("can't get out from underground") && ++undergroundRetries <= 20)
+                return PlanResult.RUNNING;
+            undergroundRetries = 0;
             planned = false;
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.
