@@ -62,6 +62,28 @@ public final class Compat {
     public static ListTag saveInventory(SimpleContainer c, Entity e) { return c.createTag(e.registryAccess()); }
     /** One string from what a block entity would save. */
     public static String savedString(net.minecraft.world.level.block.entity.BlockEntity be, String key) { return be == null ? "" : be.saveWithoutMetadata(be.getLevel().registryAccess()).getString(key); }
+/** Put items into one slot of a block entity's saved inventory (handler shapes: an
+        "Items" compound, or a plain "Inventory" list), for slots no handler exposes. */
+    public static boolean putSaved(net.minecraft.world.level.block.entity.BlockEntity be, String itemId, int count, int slot) {
+        if (be == null || be.getLevel() == null) return false;
+        var tag = be.saveWithoutMetadata(be.getLevel().registryAccess());
+        var entry = new net.minecraft.nbt.CompoundTag();
+        entry.putByte("Slot", (byte) slot); entry.putString("id", itemId); entry.putInt("count", count);
+        if (tag.contains("Items")) {
+            var items = tag.getCompound("Items");
+            if (!items.contains("Items")) return false;
+            var list = items.getList("Items", net.minecraft.nbt.Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) if (list.getCompound(i).getByte("Slot") == slot) return false;
+            list.add(entry); items.put("Items", list); tag.put("Items", items);
+        } else if (tag.contains("Inventory")) {
+            var list = tag.getList("Inventory", net.minecraft.nbt.Tag.TAG_COMPOUND);
+            for (int i = 0; i < list.size(); i++) if (list.getCompound(i).getByte("Slot") == slot) return false;
+            list.add(entry); tag.put("Inventory", list);
+        } else return false;
+        be.loadWithComponents(tag, be.getLevel().registryAccess()); be.setChanged();
+        return true;
+    }
+
     /** Put one item into the last slot of a block entity's saved item handler, for install
         slots no handler exposes (an Ender IO capacitor). False if the shape is not that. */
     public static boolean installSaved(net.minecraft.world.level.block.entity.BlockEntity be, String itemId) {

@@ -3796,6 +3796,8 @@ final class EntityBody implements Body {
                             box.setItem(i, new ItemStack(itemOf(fuel), Math.min(place.fuelCount(), count(fuel))));
                             box.setChanged(); in = Math.min(place.fuelCount(), count(fuel));
                         }
+                if (in == 0 && Compat.putSaved(level().getBlockEntity(p), fuel, Math.min(place.fuelCount(), count(fuel)), 0))
+                    in = Math.min(place.fuelCount(), count(fuel));
                 removeItems(fuel, in);
                 if (in == 0 && builtHere) { fail("the " + there + " took no fuel"); return false; }
             }
