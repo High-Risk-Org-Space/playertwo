@@ -261,7 +261,7 @@ final class EntityBody implements Body {
         wdInv = inv; wdMining = mining;
         if (t - wdProgressTick < STUCK_TICKS) return;
         wdProgressTick = t; stuckLevel++;
-        dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
+        if (stuckLevel <= 2 || stuckLevel % 20 == 0) dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
         me.getNavigation().stop();
         giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
@@ -315,13 +315,16 @@ final class EntityBody implements Body {
 
     private float diagHealth;
     private int diagUntil;
+    private long lastDiagWall;
 
     /** Once a second while short of air, in lava, stuck in a block, stuck on a job, or for 10 s after being hurt. */
     private void diagnose() {
         if (me.getHealth() < diagHealth) diagUntil = me.tickCount + 200;
         diagHealth = me.getHealth();
         if (me.tickCount % 20 != 0) return;
-        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) diag("");
+        long now = System.currentTimeMillis();
+        if (now - lastDiagWall < 1000) return; // at unlimited tick rate, once per game second is a log flood
+        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) { lastDiagWall = now; diag(""); }
     }
 
     /**
@@ -1031,6 +1034,7 @@ final class EntityBody implements Body {
         if (unsafe(dest)) return Dig.BLOCKED;
         Vec3 c = Vec3.atBottomCenterOf(dest);
         if (me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
+        if (c.y > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump(); // a staircase step is a hop, not a walk
         if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
         return Dig.WORKING;
     }
@@ -1097,17 +1101,26 @@ final class EntityBody implements Body {
     /** At least this many blocks below the surrounding ground (an open shaft counts: the pathfinder can't climb out of it). */
     private boolean below(int depth) { return me.getBlockY() <= surfaceAround() - depth; }
 
+    private int escapeBestY = Integer.MIN_VALUE, escapeProgressTick, escapeStairUntil;
+
     /** Head for the open sky the way a player would: pillar up on blocks if we have any, otherwise dig a staircase up. True while still below ground. */
     private boolean ascend() {
         BlockPos p = me.blockPosition();
         int surface = surfaceAround();
-        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); return false; }
+        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; return false; }
+        if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; }
+        else if (me.tickCount - escapeProgressTick > 300 && me.tickCount >= escapeStairUntil) {
+            // Pillaring in place (full nightly 50572617995: bouncing at one height until the server
+            // watchdog killed the tick): dig a staircase out instead, in a fresh direction each time.
+            dbg("escape gained no height at y=" + p.getY() + ": digging a staircase " + pdir);
+            escapeStairUntil = me.tickCount + 200; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
+        }
         if (detour != null && !level().getBlockState(detour).isAir()) { if (mineCell(detour)) detour = null; return true; } // the roof the pillar is rising into
         detour = null;
-        if (scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
+        if (me.tickCount >= escapeStairUntil && scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
         BlockPos a = p.relative(pdir);
         Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
-        if (r == Dig.BLOCKED) pdir = pdir.getClockWise();
+        if (r == Dig.BLOCKED || r == Dig.DONE) pdir = pdir.getClockWise();
         return true;
     }
 
