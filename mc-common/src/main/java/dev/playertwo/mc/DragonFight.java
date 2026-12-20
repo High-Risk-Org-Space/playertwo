@@ -667,8 +667,10 @@ final class DragonFight {
         int columnTop = contiguousTop(stand);
         if (me.onGround()) {
             if (me.getY() >= columnTop + 0.9) me.getJumpControl().jump();
-        } else if (me.getY() > columnTop + 1.0
+        } else if (me.getY() > columnTop + 1.85
                 && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.6) {
+            // Placed near jump apex, feet above the new block's top: placing earlier intersects the
+            // companion's own bounding box and shoves it off sideways.
             // A 2x2 platform, not a single column: drift, knockback and breath make a one-block pillar
             // a coin flip, and a block placed at the feet's edge shoves the companion off sideways.
             int sideX = -cageAwayZ, sideZ = cageAwayX;
@@ -720,7 +722,7 @@ final class DragonFight {
                 // or not it is still tracked as scaffold, and floating remnants block headroom, so mine
                 // the whole stand column clear before re-climbing.
                 activity = "clearing the old cage pillar";
-                if (me.position().distanceToSqr(stand) > 36) {
+                if (me.position().distanceToSqr(stand) > 16) {
                     // Knocked well away from the pillar: get back to it before trying to mine it.
                     moveToward(safePoint(stand), 1.3);
                     return Status.RUNNING;
