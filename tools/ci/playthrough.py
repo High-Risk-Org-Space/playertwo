@@ -46,6 +46,10 @@ checkpoint = None
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
 if CHECKPOINT_IN:
     src = pathlib.Path(CHECKPOINT_IN)
+    if not (src / "checkpoint.json").exists():
+        # upload-artifact keeps the checkpoint-<segment> folder inside the artifact
+        nested = [d for d in src.iterdir() if (d / "checkpoint.json").exists()] if src.exists() else []
+        if len(nested) == 1: src = nested[0]
     checkpoint = json.loads((src / "checkpoint.json").read_text())
     shutil.copytree(src / "world", RUN / "world")
     if (src / "config" / "playertwo").exists():
@@ -244,7 +248,11 @@ try:
         if dim is None: sys.exit(f"checkpoint companion never loaded (expected at {checkpoint['pos']} in {checkpoint['dim']})")
         print(f"checkpoint companion loaded at {pos} in {dim} goal={goal} inv={inv}", flush=True)
         for merge_dir in MERGE_IN:
-            other = json.loads((pathlib.Path(merge_dir) / "checkpoint.json").read_text())
+            msrc = pathlib.Path(merge_dir)
+            if not (msrc / "checkpoint.json").exists():
+                nested = [d for d in msrc.iterdir() if (d / "checkpoint.json").exists()] if msrc.exists() else []
+                if len(nested) == 1: msrc = nested[0]
+            other = json.loads((msrc / "checkpoint.json").read_text())
             for item, n in sorted(other["inv"].items()):
                 delta = n - other.get("start_inv", {}).get(item, 0)
                 if delta > 0:
