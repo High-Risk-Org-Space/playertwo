@@ -179,7 +179,8 @@ public final class AdapterRegistry {
                 extraSourceList.add(new dev.playertwo.core.knowledge.Source(
                         dev.playertwo.core.knowledge.Source.Kind.valueOf(x.get("kind").getAsString().toUpperCase(Locale.ROOT)),
                         x.get("id").getAsString(), x.has("yield") ? x.get("yield").getAsDouble() : 1.0,
-                        x.has("cost") ? x.get("cost").getAsDouble() : 5.0, x.has("tool") ? x.get("tool").getAsString() : null));
+                        x.has("cost") ? x.get("cost").getAsDouble() : 5.0, x.has("tool") ? x.get("tool").getAsString() : null,
+                        x.has("prospectable") && x.get("prospectable").getAsBoolean() || oreLevel(x.get("id").getAsString()).isPresent()));
             }
         }
         if (o.has("ore_levels")) for (var e : o.getAsJsonObject("ore_levels").entrySet()) oreLevels.put(e.getKey(), e.getValue().getAsInt());

@@ -1241,6 +1241,9 @@ final class EntityBody implements Body {
     public Status gather(String item, int count, Source source) {
         if (source.kind() == Source.Kind.MOB) escaping = false;
         if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
+        // Generated ore is dug for, not refused: a watchdog abort relocates the branch
+        // pattern instead of failing the gather back to a planner exclusion.
+        if (source.prospectable() && pendingAbort) { pendingAbort = false; relocateProspect("watchdog abort"); }
         if (stuckAbort()) { fail(below(6) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
@@ -1303,7 +1306,7 @@ final class EntityBody implements Body {
         if (detour != null && level().getBlockState(detour).isAir()) { detour = null; resetMining("mineStep", "detour already air"); }
         if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock()) && !target.equals(chopping)) { target = null; detour = null; resetMining("mineStep", "target no longer wanted block"); }
         if (target == null) {
-            if (--scanCooldown > 0) { if (prospectActive && prospecting(src.id())) prospect(block, src.id()); return Status.RUNNING; } // keep digging between looks around
+            if (--scanCooldown > 0) { if (prospectActive && prospecting(src.id())) prospect(block, src.id(), src.prospectable()); return Status.RUNNING; } // keep digging between looks around
             scanCooldown = 20;
             skipUntil.values().removeIf(t -> t < me.tickCount);
             if (approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
@@ -1313,7 +1316,7 @@ final class EntityBody implements Body {
             bestDist = Double.MAX_VALUE; noProgress = 0;
             if (target == null) {
                 if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
-                if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
+                if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
                 dbg("no reachable " + src.id() + " in sight; wandering"); event("gather", "mineStep", "wander", null, "no reachable " + src.id() + " escaping=" + escaping + " below=" + below(6)); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
@@ -1730,7 +1733,7 @@ final class EntityBody implements Body {
         for (Source s : KnowledgeLoader.KNOWLEDGE.sourcesFor(item)) {
             if (s.kind() != Source.Kind.BLOCK || s.yield() < 0.5 || !Objects.equals(s.tool(), source.tool()) || !PrefsStore.PREFS.mayBreak(s.id())) continue;
             Block b = BuiltInRegistries.BLOCK.get(Compat.id(s.id()));
-            if (KnowledgeLoader.isWorldgenMaterial(b.defaultBlockState())) out.add(b); // never someone's cobblestone wall
+            if (s.prospectable() || KnowledgeLoader.isWorldgenMaterial(b.defaultBlockState())) out.add(b); // never someone's cobblestone wall
         }
         return out;
     }
@@ -1804,10 +1807,24 @@ final class EntityBody implements Body {
 
     private boolean prospecting(String id) { return id.equals(prospectId) && me.tickCount - lastProspectTick < 400 && prospectBlocked < 8 && prospectAdvances < 3000; }
 
-    private boolean prospect(Block block, String blockId) {
+    /** Turn the dig and start a fresh branch pattern here: an empty/wedged branch relocates, never refuses the ore. */
+    private void relocateProspect(String reason) {
+        pdir = pdir.getClockWise();
+        prospectBlocked = 0; prospectAdvances = 0; prospectCursor = null; prospectCyc = 0; prospectK = 0;
+        prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
+        resetMining("prospect", "relocate: " + reason);
+        dbg("prospecting " + prospectId + " relocating (" + reason + ") at " + me.blockPosition().toShortString() + " heading " + pdir);
+        event("prospect", "prospect", "relocate", null, reason);
+    }
+
+    private boolean prospect(Block block, String blockId, boolean prospectable) {
         BlockState def = block.defaultBlockState();
-        boolean stoneLike = def.is(BlockTags.BASE_STONE_OVERWORLD) || def.is(BlockTags.STONE_ORE_REPLACEABLES) || def.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES);
-        if (!stoneLike && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false; // surface things (logs, crops) are found by walking, not digging
+        boolean stoneLike = def.is(BlockTags.BASE_STONE_OVERWORLD) || def.is(BlockTags.BASE_STONE_NETHER)
+                || def.is(BlockTags.STONE_ORE_REPLACEABLES) || def.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES);
+        // Any block a placed ore feature generates (overworld, Nether, End, modded host rock)
+        // is dug to its worldgen level and branch-mined; only non-ore surface things are
+        // found by walking instead of digging.
+        if (!prospectable && !stoneLike && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false;
         boolean movedAway = prospectCursor != null && prospectCursor.distSqr(me.blockPosition()) > 24 * 24;
         if (!prospecting(blockId) || movedAway) {
             // Same ore, same ground: resume the branch pattern where it left off, however long
@@ -1830,7 +1847,7 @@ final class EntityBody implements Body {
                         + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
             }
             prospectId = blockId;
-            if (prospectBlocked >= 8 || prospectAdvances >= 3000) return false;
+            if (prospectBlocked >= 8 || prospectAdvances >= 3000) relocateProspect(prospectBlocked >= 8 ? "branch blocked" : "branch exhausted");
         }
         prospectActive = true;
         lastProspectTick = me.tickCount;
@@ -1845,7 +1862,7 @@ final class EntityBody implements Body {
             prospectBlocked++;
             prospectCursor = null; prospectCyc = 0; prospectK = 0; resetMining("prospect", "prospect restart");
             prospectAdvanceTick = me.tickCount;
-            if (prospectBlocked >= 8) return false;
+            if (prospectBlocked >= 8) relocateProspect("wedged");
         }
         BlockPos p = me.blockPosition();
         // Digging a staircase while swimming goes nowhere: mining is slow afloat, the current

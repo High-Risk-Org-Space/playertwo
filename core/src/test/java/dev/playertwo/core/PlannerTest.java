@@ -225,6 +225,22 @@ class PlannerTest {
     }
 
     @Test
+    void generatedOreIsNeverRefusedForBeingOutOfSight() {
+        // Diamond at the surface: both ore variants "failed" (none in sight / empty branch)
+        // and were excluded, so the planner declared diamond unknowable. A generated ore
+        // route is dig to worldgen level and branch mine, relocating -- never exclusion.
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:deepslate_diamond_ore", 1, 4, "pickaxe:iron", true));
+        Plan p = new Planner(k, ad).plan("minecraft:diamond", 3,
+                Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 32),
+                Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:diamond|minecraft:diamond_ore", "minecraft:diamond|minecraft:deepslate_diamond_ore"));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.item().equals("minecraft:diamond") && g.source().prospectable()), p.steps().toString());
+    }
+
+    @Test
     void ownedToolIsNotRecrafted() {
         k.clearSources("minecraft:raw_iron");
         k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 3, "pickaxe:stone"));

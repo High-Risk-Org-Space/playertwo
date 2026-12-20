@@ -11,7 +11,8 @@ package dev.playertwo.core.knowledge;
  * </ul>
  * {@code yield} is the expected item count per action; {@code cost} the relative effort of one action.
  */
-public record Source(Kind kind, String id, double yield, double cost, String tool) {
+public record Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable) {
     public enum Kind { BLOCK, MOB, INTERACT, FISHING, CHEST, PEER }
-    public Source(Kind kind, String id, double yield, double cost) { this(kind, id, yield, cost, null); }
+    public Source(Kind kind, String id, double yield, double cost, String tool) { this(kind, id, yield, cost, tool, false); }
+    public Source(Kind kind, String id, double yield, double cost) { this(kind, id, yield, cost, null, false); }
 }

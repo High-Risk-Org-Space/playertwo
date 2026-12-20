@@ -490,6 +490,14 @@ public final class Companion {
             // A missing/broken tool is not the source's fault: re-planning crafts a replacement
             // and tries the same source again, so it is not excluded.
             boolean toolFailure = body.problem().contains("right tool");
+            // Generated ore: an empty branch or a wedged shaft relocates the dig, it does
+            // not rule the ore out. Re-plan (resupplying tools/food as needed) and dig again
+            // rather than refusing diamond etc. because none was visible at the surface.
+            if (!toolFailure && s instanceof Step.Gather g && g.source().prospectable()) {
+                body.debug("ore gather failed (" + body.problem() + "); relocating prospecting for " + g.source().id());
+                failures = 0;
+                return PlanResult.RUNNING;
+            }
             boolean newRoute = !toolFailure && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
             if (!toolFailure && s instanceof Step.Gather g) {
                 // No oak here means no oak in any form: without this, charcoal for torches

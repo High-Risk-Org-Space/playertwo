@@ -342,8 +342,25 @@ public final class KnowledgeLoader {
      * Loot is random, so each state is sampled many times and the expected yield per break is kept.
      * Crops are also evaluated fully grown, since their default state only drops seeds.
      */
+    /** Blocks any placed ore feature generates, in any dimension: the generic prospecting set. */
+    static Set<String> generatedOreBlocks(MinecraftServer server) {
+        Set<String> out = new HashSet<>();
+        try {
+            var registry = server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.PLACED_FEATURE);
+            for (var placed : registry) {
+                if (!(placed.feature().value().config() instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)) continue;
+                for (var target : ore.targetStates)
+                    out.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()).toString());
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("Placed-feature registry unavailable for ore prospecting: {}", e.toString());
+        }
+        return out;
+    }
+
     private static void loadBlockSources(MinecraftServer server) {
         ServerLevel level = server.overworld();
+        Set<String> generatedOres = generatedOreBlocks(server);
         BlockPos origin = level.getSharedSpawnPos();
         for (Block block : BuiltInRegistries.BLOCK) {
             try {
@@ -362,19 +379,22 @@ public final class KnowledgeLoader {
                 }
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
+                boolean prospectable = generatedOres.contains(blockId) || isWorldgenMaterial(sample) && isOreBlock(sample)
+                        || ADAPTERS.oreLevel(blockId).isPresent();
                 // A planted crop is somebody's field, not something to count on finding: making the item from what's held beats it.
                 double cost = 1.0 + sample.getDestroySpeed(level, origin) + (block instanceof net.minecraft.world.level.block.CropBlock ? 15 : 0);
                 Set<String> grown = new HashSet<>();
                 for (var e : totals.entrySet()) {
                     String item = e.getKey();
                     double yield = e.getValue()[0] / SAMPLES;
-                    if (yield < MIN_YIELD) continue;
+                    if (yield < MIN_YIELD && !prospectable) continue; // a rare generated ore is still a route: dig to its level
+                    if (prospectable) yield = Math.max(yield, MIN_YIELD);
                     // A placed form dropping its own item (piston, furnace, redstone wire) isn't a way to obtain it.
                     // The block's own placed-item form (piston, furnace, redstone wire) isn't a way to obtain that item.
                     // Compared by placed item, not block id: the wheat crop block and wheat item share an id but aren't the same thing.
                     boolean selfDrop = BuiltInRegistries.ITEM.getKey(block.asItem()).toString().equals(item);
                     // Worldgen materials are exempt however many recipes (mod conversions included) also produce them.
-                    if (selfDrop && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
+                    if (selfDrop && !prospectable && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
                     // Breaking a crafted block back down (hay bale -> wheat, bookshelf -> book) is dismantling
                     // somebody's placed block, not a way to obtain the item: it made the planner wander off
                     // looking for hay bales instead of harvesting the ripe field in front of it.
@@ -387,12 +407,12 @@ public final class KnowledgeLoader {
                             // recipe, so potted_bamboo slipped through and outbid crafting sticks
                             // from logs once log sources were excluded (run 50650680575).
                             || blockId.contains(":potted_");
-                    if (!ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && placedForm) continue;
+                    if (!prospectable && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && placedForm) continue;
                     // Sticks come from planks, not from stripping leaves or dead bushes:
                     // those sources outbid log gathering once log species were excluded
                     // and sent the companion wandering after foliage (run 50658150394).
                     if (item.equals("minecraft:stick")) continue;
-                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool));
+                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
@@ -410,6 +430,12 @@ public final class KnowledgeLoader {
             "minecraft:prismarine", "minecraft:dark_prismarine", "minecraft:prismarine_bricks", "minecraft:packed_ice",
             "minecraft:blue_ice", "minecraft:snow_block", "minecraft:red_mushroom_block", "minecraft:brown_mushroom_block",
             "minecraft:mushroom_stem", "minecraft:moss_block", "minecraft:moss_carpet", "minecraft:rooted_dirt", "minecraft:nether_wart_block", "minecraft:warped_wart_block", "minecraft:shroomlight");
+
+    static boolean isOreBlock(BlockState s) {
+        return s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES) || s.is(BlockTags.GOLD_ORES)
+                || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES) || s.is(BlockTags.EMERALD_ORES)
+                || s.is(ORES);
+    }
 
     static boolean isWorldgenMaterial(BlockState s) {
         return s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.BASE_STONE_NETHER)
