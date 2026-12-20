@@ -363,34 +363,60 @@ final class Survivor {
         double pitch = 0;
         for (int round = 0; round < 3; round++) {
             Vec3 point = target.add(velocity.scale(flight));
+            // Two families of solution: a flat shot and a lob. Refining only around the coarse best
+            // traps the search in whichever family sampled better first; a tall crystal's flat shot
+            // buries itself in the pillar below the cap while the lob drops onto it.
+            java.util.List<double[]> coarse = new java.util.ArrayList<>();
+            for (double p = -90; p <= 90; p += 2) coarse.add(new double[]{p, missAt(start, point, ahead, speed, p)[0]});
+            coarse.sort(java.util.Comparator.comparingDouble(a -> a[1]));
+            java.util.List<Double> centres = new java.util.ArrayList<>();
+            for (double[] c : coarse) {
+                if (centres.stream().allMatch(x -> Math.abs(x - c[0]) > 15)) centres.add(c[0]);
+                if (centres.size() == 2) break;
+            }
             double bestMiss = Double.MAX_VALUE, bestPitch = 0, bestFlight = flight;
-            for (double step = 2.0, centre = 0, span = 90; step >= 0.05; step /= 4, span = step * 8) {
-                for (double p = centre - span; p <= centre + span; p += step) {
-                    double rad = Math.toRadians(p);
-                    Vec3 v = ahead.scale(Math.cos(rad) * speed).add(0, Math.sin(rad) * speed, 0);
-                    Vec3 pos = start;
-                    double miss = Double.MAX_VALUE;
-                    int t = 0, closestAt = 0;
-                    for (; t < 160; t++) {
-                        pos = pos.add(v);
-                        double d = pos.distanceToSqr(point);
-                        if (d < miss) { miss = d; closestAt = t; }
-                        // Stop once it is falling well below both ends of the shot. (Not merely below the
-                        // target: a crystal 40 blocks up starts 40 above the bow, and that cut every
-                        // simulated flight off on its first tick.)
-                        if (v.y < 0 && pos.y < Math.min(start.y, point.y) - 24
-                                || pos.distanceToSqr(start) > (range + 48) * (range + 48)) break;
-                        v = v.scale(0.99).add(0, -0.05, 0);
+            for (double centre0 : centres) {
+                double centre = centre0, localMiss = Double.MAX_VALUE, localPitch = centre0, localFlight = flight;
+                for (double step = 0.5, span = 4; step >= 0.05; step /= 4, span = step * 8) {
+                    for (double p = centre - span; p <= centre + span; p += step) {
+                        double[] r = missAt(start, point, ahead, speed, p);
+                        if (r[0] < localMiss) { localMiss = r[0]; localPitch = p; localFlight = Math.max(1, r[1]); }
                     }
-                    if (miss < bestMiss) { bestMiss = miss; bestPitch = p; bestFlight = Math.max(1, closestAt); }
+                    centre = localPitch;
                 }
-                centre = bestPitch;
+                // Prefer the flatter shot unless the lob is clearly more accurate: a lob onto a caged
+                // crystal hits the cage roof, while the flat shot goes through the mined opening.
+                if (bestMiss == Double.MAX_VALUE || localMiss < bestMiss * (localPitch > bestPitch ? 0.49 : 1.0)) {
+                    bestMiss = localMiss; bestPitch = localPitch; bestFlight = localFlight;
+                }
             }
             pitch = bestPitch;
             flight = bestFlight;
         }
         double rad = Math.toRadians(pitch);
         return ahead.scale(Math.cos(rad)).add(0, Math.sin(rad), 0);
+    }
+
+    /** Squared miss distance and flight ticks of a simulated arrow at this pitch. */
+    private static double[] missAt(Vec3 start, Vec3 point, Vec3 ahead, double speed, double pitchDeg) {
+        double rad = Math.toRadians(pitchDeg);
+        Vec3 v = ahead.scale(Math.cos(rad) * speed).add(0, Math.sin(rad) * speed, 0);
+        Vec3 pos = start;
+        double miss = Double.MAX_VALUE;
+        int closestAt = 0;
+        double range = Math.hypot(point.x - start.x, point.z - start.z);
+        for (int t = 0; t < 160; t++) {
+            pos = pos.add(v);
+            double d = pos.distanceToSqr(point);
+            if (d < miss) { miss = d; closestAt = t; }
+            // Stop once it is falling well below both ends of the shot. (Not merely below the
+            // target: a crystal 40 blocks up starts 40 above the bow, and that cut every
+            // simulated flight off on its first tick.)
+            if (v.y < 0 && pos.y < Math.min(start.y, point.y) - 24
+                    || pos.distanceToSqr(start) > (range + 48) * (range + 48)) break;
+            v = v.scale(0.99).add(0, -0.05, 0);
+        }
+        return new double[]{miss, closestAt};
     }
 
     private AbstractArrow newArrow() {
