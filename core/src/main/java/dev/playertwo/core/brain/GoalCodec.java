@@ -35,6 +35,8 @@ public final class GoalCodec {
                 case "Unload" -> new Goal.Unload();
                 case "Duty" -> new Goal.Duty();
                 case "Scan" -> new Goal.Scan();
+                case "DragonFight" -> new Goal.DragonFight();
+                case "RespawnDragon" -> new Goal.RespawnDragon();
                 default -> null;
             });
         } catch (RuntimeException e) { return Optional.empty(); }

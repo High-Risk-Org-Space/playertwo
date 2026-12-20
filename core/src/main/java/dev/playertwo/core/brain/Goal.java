@@ -25,10 +25,14 @@ public sealed interface Goal {
     record Duty() implements Goal {}
     /** Look into the containers nearby and remember what's in them. */
     record Scan() implements Goal {}
+    /** Fight the ender dragon here: crystals first (pillaring up to caged ones), then the perch, then wait at the exit portal. */
+    record DragonFight() implements Goal {}
+    /** Bring the dragon back: craft any missing end crystals and place four on the exit portal's bedrock edges. */
+    record RespawnDragon() implements Goal {}
 
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
         return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Smeltery || this instanceof Unload
-                || this instanceof Deliver || this instanceof Job || this instanceof Scan;
+                || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof DragonFight || this instanceof RespawnDragon;
     }
 }

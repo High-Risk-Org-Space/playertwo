@@ -280,6 +280,10 @@ class RoadmapTest {
         assertEquals(new Goal.Job("collect", 8), parser.parse("collect drops").orElseThrow());
         assertEquals(new Goal.Obtain("minecraft:oak_log", 1), parser.parse("collect oak log").orElseThrow());
         assertTrue(parser.parseOrder("get 8 torches then dance").isEmpty());
+        assertEquals(new Goal.DragonFight(), parser.parse("fight the ender dragon").orElseThrow());
+        assertEquals(new Goal.RespawnDragon(), parser.parse("respawn the dragon").orElseThrow());
+        assertEquals(List.of(new Goal.DragonFight(), new Goal.RespawnDragon(), new Goal.DragonFight()),
+                parser.parseOrder("fight the dragon then respawn the dragon then fight the dragon").orElseThrow().goals());
 
         assertEquals(Manage.Verb.WHY, Manage.parse("why?").orElseThrow().verb());
         assertEquals(new Manage(Manage.Verb.MARK, "home", "", 0), Manage.parse("mark home").orElseThrow());

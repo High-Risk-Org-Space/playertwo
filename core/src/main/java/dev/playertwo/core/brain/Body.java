@@ -39,6 +39,10 @@ public interface Body {
     default Status goTo(String place) { return Status.FAILED; }
     /** One step of looking through nearby containers. */
     default Status scanStorage() { return Status.FAILED; }
+    /** One tick of the ender dragon fight here; SUCCESS once the dragon is down and the exit portal is reached. */
+    default Status dragonFight() { return Status.FAILED; }
+    /** One tick of respawning the dragon at the exit portal; SUCCESS once a dragon is alive again. */
+    default Status respawnDragon() { return Status.FAILED; }
     /** There are containers about that haven't been looked into for a while. */
     default boolean scanDue() { return false; }
     /** One step of area work around where it was ordered; FAILED while there is nothing to do. */

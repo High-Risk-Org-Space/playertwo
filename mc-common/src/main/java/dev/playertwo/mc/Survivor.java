@@ -57,6 +57,7 @@ final class Survivor {
         if (owner != null && owner.level() != level) owner = null;
         ServerPlayer o = owner;
         List<Mob> hostile = level.getEntitiesOfClass(Mob.class, me.getBoundingBox().inflate(12), m -> m.isAlive() && m instanceof Enemy
+                && !(m instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)
                 && (m.getTarget() == me || o != null && (m.getTarget() == o || o.getLastHurtByMob() == m) || me.getLastHurtByMob() == m));
         threat = hostile.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
         if (me.tickCount % 20 < 5) fire = nearbyFire();
@@ -311,6 +312,78 @@ final class Survivor {
         }
         me.swing(InteractionHand.MAIN_HAND);
         body.cleanEmpty();
+    }
+
+    /** A bow or crossbow and something to shoot with it. */
+    boolean hasBow() {
+        return body.count("minecraft:arrow") > 0
+                && me.inventory.find(s -> s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) >= 0;
+    }
+
+    /**
+     * One full-draw shot at a point moving with {@code velocity} (per tick), arced for arrow drop and led for
+     * the flight time. {@code asPlayer} lends the arrow to the fake player: the ender dragon only takes
+     * player (or explosion) damage, so an arrow owned by a mob would bounce off it harmlessly.
+     * True if a shot was loosed this tick.
+     */
+    boolean shootAt(Vec3 target, Vec3 velocity, boolean asPlayer) {
+        int slot = me.inventory.find(s -> s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem);
+        if (slot < 0 || body.count("minecraft:arrow") == 0) return false;
+        ItemStack weapon = me.inventory.getItem(slot);
+        me.getNavigation().stop();
+        body.patient();
+        me.getLookControl().setLookAt(target.x, target.y, target.z);
+        me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
+        if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return false;
+        shotAt = me.tickCount;
+        Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
+        Vec3 dir = aim(start, target, velocity, 3.0);
+        AbstractArrow arrow = newArrow();
+        if (asPlayer) arrow.setOwner(body.fakePlayer());
+        arrow.shoot(dir.x, dir.y, dir.z, 3.0f, 0.5f);
+        arrow.setBaseDamage(2 + me.progress().level(Progress.Stat.DAMAGE) * 0.2);
+        arrow.setCritArrow(true); // a full draw, as a player's would be
+        body.level().addFreshEntity(arrow);
+        me.playSound(SoundEvents.ARROW_SHOOT, 1f, 1f);
+        me.inventory.removeItemType(Items.ARROW, 1);
+        weapon.setDamageValue(weapon.getDamageValue() + 1);
+        if (weapon.getDamageValue() >= weapon.getMaxDamage()) weapon.shrink(1);
+        body.cleanEmpty();
+        return true;
+    }
+
+    /** Launch direction for an arrow of the given speed to pass through a moving point, drop and drag included. */
+    private static Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed) {
+        Vec3 flat = new Vec3(target.x - start.x, 0, target.z - start.z);
+        double range = Math.max(1.0, flat.length());
+        Vec3 ahead = flat.normalize();
+        double flight = range / (speed * 0.85);
+        double pitch = 0;
+        for (int round = 0; round < 3; round++) {
+            Vec3 point = target.add(velocity.scale(flight));
+            double bestMiss = Double.MAX_VALUE, bestPitch = 0, bestFlight = flight;
+            for (double step = 2.0, centre = 0, span = 90; step >= 0.05; step /= 4, span = step * 8) {
+                for (double p = centre - span; p <= centre + span; p += step) {
+                    double rad = Math.toRadians(p);
+                    Vec3 v = ahead.scale(Math.cos(rad) * speed).add(0, Math.sin(rad) * speed, 0);
+                    Vec3 pos = start;
+                    double miss = Double.MAX_VALUE;
+                    int t = 0;
+                    for (; t < 160; t++) {
+                        pos = pos.add(v);
+                        miss = Math.min(miss, pos.distanceToSqr(point));
+                        if (pos.y < point.y - 24 || pos.distanceToSqr(start) > (range + 48) * (range + 48)) break;
+                        v = v.scale(0.99).add(0, -0.05, 0);
+                    }
+                    if (miss < bestMiss) { bestMiss = miss; bestPitch = p; bestFlight = Math.max(1, t); }
+                }
+                centre = bestPitch;
+            }
+            pitch = bestPitch;
+            flight = bestFlight;
+        }
+        double rad = Math.toRadians(pitch);
+        return ahead.scale(Math.cos(rad)).add(0, Math.sin(rad), 0);
     }
 
     private AbstractArrow newArrow() {

@@ -36,10 +36,10 @@ def wait_for(pattern, secs, start=0):
         time.sleep(1)
     return False
 
-def status(pos):
+def status(pos, dimension=None):
     """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
     send("time query gametime", 0)  # for tps.py
-    mark = len(lines); send("companion status", 1.5)
+    mark = len(lines); send((f"execute in {dimension} run " if dimension else "") + "companion status", 1.5)
     found = []
     for l in lines[mark:]:
         m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=.*? inv=\{([^}]*)\}", l)
@@ -775,6 +775,56 @@ def netherite_ingot(ox):
     gear = ["companion give minecraft:ancient_debris 4"]
     return cmds, (ox + 2, -60, 5), gear, "get 1 netherite ingot", lambda y, inv, log: inv.get("minecraft:netherite_ingot", 0) >= 1
 
+# The dragon fight, in a seeded arena in the End itself so the exit portal and the four-crystal respawn
+# are the game's own mechanics: a flat end-stone island, ten obsidian pillars of known heights (the two
+# shortest caged in iron bars, as the game cages them), endermen about, and a companion handed a bow,
+# arrows, armour, food, blocks to pillar with, ender pearls, two end crystals and the glass, eyes and
+# ghast tears to make the other two. It must kill the dragon, respawn it, and kill it again.
+def dragon_arena(ox):
+    end = "execute in minecraft:the_end run "
+    cmds = [end + "kill @e[type=minecraft:end_crystal]", end + "kill @e[type=minecraft:enderman]"]
+    def fill(x1, y1, z1, x2, y2, z2, block):
+        # split into commands under the game's 32768-block fill limit
+        width = max(1, 30000 // ((y2 - y1 + 1) * (z2 - z1 + 1)))
+        for x in range(x1, x2 + 1, width):
+            cmds.append(end + f"fill {x} {y1} {z1} {min(x2, x + width - 1)} {y2} {z2} {block}")
+    # island platform, leaving the natural exit-portal podium in the middle untouched
+    fill(-56, 58, -56, 56, 63, -8, "minecraft:end_stone")
+    fill(-56, 58, 8, 56, 63, 56, "minecraft:end_stone")
+    fill(-56, 58, -7, -8, 63, 7, "minecraft:end_stone")
+    fill(8, 58, -7, 56, 63, 7, "minecraft:end_stone")
+    # flat ground around the podium (hills cleared, podium itself preserved)
+    fill(-20, 64, -20, 20, 75, -5, "minecraft:air")
+    fill(-20, 64, 5, 20, 75, 20, "minecraft:air")
+    fill(-20, 64, -4, -5, 75, 4, "minecraft:air")
+    fill(5, 64, -4, 20, 75, 4, "minecraft:air")
+    pillars = [(42, 0), (34, 25), (13, 40), (-13, 40), (-34, 25), (-42, 0), (-34, -25), (-13, -40), (13, -40), (34, -25)]
+    for i, (x, z) in enumerate(pillars):
+        top = 76 + 3 * i  # crystal heights 76..103, as the game's pillars run
+        fill(x - 4, 64, z - 4, x + 4, 110, z + 4, "minecraft:air")
+        fill(x - 2, 64, z - 2, x + 2, top - 1, z + 2, "minecraft:obsidian")
+        fill(x - 2, top, z - 2, x + 2, top, z + 2, "minecraft:bedrock")
+        cmds.append(end + f"summon minecraft:end_crystal {x + 0.5} {top + 1} {z + 0.5} {{ShowBottom:0b}}")
+        if i < 2:  # the two shortest are caged
+            cmds.append(end + f"fill {x - 1} {top + 1} {z - 1} {x + 1} {top + 2} {z + 1} minecraft:iron_bars hollow")
+    for x, z in ((18, 6), (-14, 10), (6, -18)):
+        cmds.append(end + f"summon minecraft:enderman {x} 64 {z} {{PersistenceRequired:1b}}")
+    gear = [f"companion give minecraft:{g}" for g in (
+        "diamond_helmet 1", "diamond_chestplate 1", "diamond_leggings 1", "diamond_boots 1",
+        "diamond_sword 1", "bow 1", "arrow 384", "cobblestone 128", "cooked_beef 64", "ender_pearl 8",
+        "water_bucket 1", "crafting_table 1", "end_crystal 2", "glass 14", "ender_eye 2", "ghast_tear 2")]
+    # one enderman already angry at the companion, to be fought off rather than stared at
+    gear += ["execute as @e[type=playertwo:companion,limit=1] run summon minecraft:enderman ~4 ~ ~ {PersistenceRequired:1b,AngerTime:1200}",
+             "data modify entity @e[type=minecraft:enderman,limit=1,sort=nearest] AngryAt set from entity @e[type=playertwo:companion,limit=1] UUID"]
+    def passed(y, inv, log):
+        return (log.count("The dragon is down.") >= 2 and "The dragon is back." in log
+                and "exit portal is open" in log and bool(inv))
+    return cmds, (11, 64, 0), gear, "fight the dragon then respawn the dragon then fight the dragon", passed
+
+MOD_SCENARIOS["dragon"] = [
+    ("dragon: seeded End arena fight, respawn and fight again", 900, dragon_arena),
+]
+
 MOD_SCENARIOS["outcomes"] = [
     ("outcome: first base kit (chest, furnace, torches, stone sword)", 300, base_kit),
     ("outcome: ripe field to bread", 300, farm_to_bread),
@@ -790,9 +840,9 @@ picked = re.search(r"\[scenario:([^\]]*)\]", os.environ.get("HEAD_MESSAGE", ""))
 if picked: SCENARIOS = [s for s in SCENARIOS if re.search(picked[1], s[0])]
 if picked and not SCENARIOS: sys.exit(f"[scenario:{picked[1]}] matches no scenario")  # a typo must not pass silently
 
-def wait_generated(xs, zs):
+def wait_generated(xs, zs, dimension=None):
     """Block until the forceloaded chunks exist, so world generation never counts against a time limit."""
-    cmd = "execute " + " ".join(f"if loaded {x} -60 {z}" for x in xs for z in zs) + " run say WORLD READY"
+    cmd = ("execute in " + dimension + " " if dimension else "execute ") + " ".join(f"if loaded {x} {64 if dimension else -60} {z}" for x in xs for z in zs) + " run say WORLD READY"
     mark, end = len(lines), time.time() + 900
     while time.time() < end and proc.poll() is None:
         send(cmd, 2)
@@ -808,11 +858,17 @@ try:
     for i, (name, limit, build) in enumerate(SCENARIOS):
         ox = i * 64
         cmds, pos, gear, order, passed = build(ox)
-        send("kill @e[type=playertwo:companion]", 2); send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
+        dimension = "minecraft:the_end" if SUFFIX == "dragon" else None
+        send("kill @e[type=playertwo:companion]", 2)
+        if dimension:
+            send(f"execute in {dimension} run kill @e[type=playertwo:companion]", 1)
+            send(f"execute in {dimension} run forceload add -80 -80 79 79", 1)
+            wait_generated((-80, -16, 0, 16, 79), (-80, -16, 0, 16, 79), dimension)
+        send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
         wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
         for c in cmds: send(c)
         mark = len(lines)
-        here = "execute positioned %d %d %d run " % pos  # companion commands act on the one nearest this arena
+        here = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos  # companion commands act on the one nearest this arena
         send(here + "companion spawn", 0.2)
         send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
         send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them
@@ -821,7 +877,7 @@ try:
         t0, ok, y, inv = time.time(), False, None, {}
         while time.time() - t0 < limit and proc.poll() is None and not ok:
             time.sleep(3)
-            y, inv = status(pos)
+            y, inv = status(pos, dimension)
             ok = passed(y, inv, "".join(lines[mark:]))
         results.append((name, ok, int(time.time() - t0), limit, f"y={y} inv={inv}"))
         print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "s", flush=True)

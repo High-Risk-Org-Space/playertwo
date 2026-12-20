@@ -53,6 +53,8 @@ public final class Explain {
         if (g instanceof Goal.Job j) return "I'm working as asked: " + j.job().toString().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
         if (g instanceof Goal.Duty) return "I'm on duty, taking work orders";
         if (g instanceof Goal.Scan) return "I'm trying to see what's in the containers";
+        if (g instanceof Goal.DragonFight) return "I'm fighting the ender dragon";
+        if (g instanceof Goal.RespawnDragon) return "I'm respawning the ender dragon";
         return "I'm trying to flatten the ground";
     }
 

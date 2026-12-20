@@ -11,7 +11,7 @@
 Put these in the commit message **or** the PR title/body (a squash merge looks the PR up, so the marker survives):
 - `[scenario:<regex>]` matches scenario names in `tools/ci/scenarios.py`; several markers are OR-ed. A regex that matches nothing fails.
 - `[module:<name>]` optional; default `fabric-1.21.1`. Use `forge-1.20.1`, `neoforge-1.21.1` or `fabric-1.20.1` only for loader-specific behaviour.
-- `[set:<name>]` optional scenario set (e.g. `water`).
+- `[set:<name>]` optional scenario set (e.g. `water`; `dragon` is the seeded End arena fight/respawn/fight, run at high tick rate like `outcomes`).
 A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Mod-specific sets (backpacks, trees, ...) are only covered nightly.
 
 ## Publishing (dev only)
