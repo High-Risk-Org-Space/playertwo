@@ -15,6 +15,9 @@ public final class GoalCodec {
         else if (g instanceof Goal.Smeltery x) o.addProperty("empty", x.empty());
         else if (g instanceof Goal.GoTo x) o.addProperty("to", x.place());
         else if (g instanceof Goal.Job x) { o.addProperty("job", x.job()); o.addProperty("radius", x.radius()); }
+        else if (g instanceof Goal.Enchant x) { o.addProperty("item", x.item()); o.addProperty("enchantment", x.enchantment()); }
+        else if (g instanceof Goal.Anvil x) { o.addProperty("item", x.item()); o.addProperty("combine", x.combine()); }
+        else if (g instanceof Goal.Grindstone x) o.addProperty("item", x.item());
         return o;
     }
 
@@ -35,6 +38,9 @@ public final class GoalCodec {
                 case "Unload" -> new Goal.Unload();
                 case "Duty" -> new Goal.Duty();
                 case "Scan" -> new Goal.Scan();
+                case "Enchant" -> new Goal.Enchant(o.get("item").getAsString(), o.has("enchantment") ? o.get("enchantment").getAsString() : "");
+                case "Anvil" -> new Goal.Anvil(o.get("item").getAsString(), o.has("combine") && o.get("combine").getAsBoolean());
+                case "Grindstone" -> new Goal.Grindstone(o.get("item").getAsString());
                 default -> null;
             });
         } catch (RuntimeException e) { return Optional.empty(); }

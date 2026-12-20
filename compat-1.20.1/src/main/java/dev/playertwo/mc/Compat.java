@@ -69,6 +69,39 @@ public final class Compat {
 
     public static ItemStack copyWithCount(ItemStack s, int n) { ItemStack c = s.copy(); c.setCount(n); return c; }
 
+/** The enchantment an enchanting-table offer shows as its clue, or null if it shows none. */
+    public static String enchantmentClue(ServerLevel level, int clue) {
+        var e = net.minecraft.core.registries.BuiltInRegistries.ENCHANTMENT.byId(clue);
+        return e == null ? null : String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENCHANTMENT.getKey(e));
+    }
+
+    /** Enchantments on a stack (a book's stored ones included), id to level. */
+    public static java.util.Map<String, Integer> enchantments(ItemStack s) {
+        java.util.Map<String, Integer> out = new java.util.TreeMap<>();
+        net.minecraft.world.item.enchantment.EnchantmentHelper.getEnchantments(s).forEach((e, lvl) ->
+                out.put(String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENCHANTMENT.getKey(e)), lvl));
+        if (out.isEmpty() && s.is(net.minecraft.world.item.Items.ENCHANTED_BOOK))
+            for (var t : net.minecraft.world.item.EnchantedBookItem.getEnchantments(s))
+                if (t instanceof net.minecraft.nbt.CompoundTag c)
+                    out.put(c.getString("id"), (int) c.getShort("lvl"));
+        return out;
+    }
+
+    /** What a kill is worth in experience points, as the mob itself reckons it (0 for most animals' young, and so on). */
+    public static int experienceReward(LivingEntity e, ServerLevel level, Entity killer) {
+        try {
+            for (Class<?> c = e.getClass(); c != null; c = c.getSuperclass())
+                for (var m : c.getDeclaredMethods()) {
+                    if (!m.getName().equals("getExperienceReward")) continue;
+                    m.setAccessible(true);
+                    Object v = m.getParameterCount() == 2 ? m.invoke(e, level, killer)
+                            : m.getParameterCount() == 0 ? m.invoke(e) : null;
+                    if (v instanceof Number n) return Math.max(0, n.intValue());
+                }
+        } catch (ReflectiveOperationException ignored) {}
+        return 0;
+    }
+
     /** One spark of the signature colour, shown to this player only. */
     static void spark(net.minecraft.server.level.ServerPlayer to, double x, double y, double z) {
         var level = to.serverLevel();

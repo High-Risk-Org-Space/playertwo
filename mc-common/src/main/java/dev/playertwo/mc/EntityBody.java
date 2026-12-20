@@ -61,6 +61,7 @@ final class EntityBody implements Body {
     private final Logistics logistics;
     private final Survivor survivor;
     private final WorkRunner runner;
+    private EnchantWork enchantWork;
 
     EntityBody(CompanionEntity me) {
         this.me = me;
@@ -141,6 +142,7 @@ final class EntityBody implements Body {
     @Override public dev.playertwo.core.survival.Vitals vitals() { return survivor.feel(); }
     @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { markWork(); return survivor.react(r); }
     void attack(LivingEntity enemy) { survivor.fight(enemy); }
+    void noteFought(LivingEntity enemy) { lastFought = enemy; }
     boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
 
     @Override public Status deliver(String item, int count, String to) { markWork(); return logistics.deliver(item, count, to); }
@@ -367,7 +369,12 @@ final class EntityBody implements Body {
         } else {
             idleTicks = Integer.MAX_VALUE / 2; // no owner: free to work on its own
         }
-        if (lastFought != null && !lastFought.isAlive()) { absorbFresh(lastFought.getBoundingBox().inflate(4.0)); lastFought = null; }
+        if (lastFought != null && !lastFought.isAlive()) {
+            absorbFresh(lastFought.getBoundingBox().inflate(4.0));
+            if ((lastFought.deathTime > 0 || lastFought.getHealth() <= 0) && me.distanceToSqr(lastFought) < 1024)
+                me.gainXp(Compat.experienceReward(lastFought, level(), me), "kill");
+            lastFought = null;
+        }
         // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
         watchdog();
@@ -398,7 +405,26 @@ final class EntityBody implements Body {
 
     private int absorbed; // items deposited straight into the inventory (shown by /companion status)
 
+    /** Experience orbs its own work just spawned (an ore, a furnace, a grindstone): taken before they drift to anyone else. */
+    void absorbXp(net.minecraft.world.phys.AABB box, String source) {
+        int points = 0;
+        for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class, box,
+                e -> e.isAlive() && e.tickCount <= 2)) {
+            points += orb.getValue();
+            orb.discard();
+        }
+        if (points > 0) me.gainXp(points, source);
+    }
+
     private void pickUpItems() {
+        // Orbs it walks through are its, as they would be a player's (a thrown bottle feeds it too).
+        int points = 0;
+        for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class,
+                me.getBoundingBox().inflate(1.0, 0.5, 1.0), e -> e.isAlive())) {
+            points += orb.getValue();
+            orb.discard();
+        }
+        if (points > 0) me.gainXp(points, "orb");
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(2.0, 1.0, 2.0), e -> !e.hasPickUpDelay() && e.isAlive())) {
             ItemStack stack = ie.getItem();
             if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
@@ -740,6 +766,7 @@ final class EntityBody implements Body {
             chopping = null;
             if (felling) fell(fake, work, byMod);
             absorbFresh(box.inflate(4.0));
+            absorbXp(box.inflate(4.0), "mining");
             me.gain("break", 1);
             if (state.is(BlockTags.LOGS)) lastLog = work;
             if (isOre(state)) {
@@ -972,6 +999,7 @@ final class EntityBody implements Body {
         level().destroyBlockProgress(me.getId(), cell, -1);
         fake.gameMode.destroyBlock(cell);
         absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
+        absorbXp(new net.minecraft.world.phys.AABB(cell).inflate(3.0), "mining");
         if (tool.isEmpty()) cleanEmpty();
         mining = 0;
         return true;
@@ -1471,13 +1499,13 @@ final class EntityBody implements Body {
         return best;
     }
 
-    private BlockPos findBlock(Block block) { return findBlock(Set.of(block)); }
+    BlockPos findBlock(Block block) { return findBlock(Set.of(block)); }
 
     /**
      * The best visible block of any of these. Ordinary things: nearest, low first. Trees: finish the one we're in. Ores: finish
      * the vein. Dirt, sand and stone: grow one tidy cut, two high from our feet, away from water.
      */
-    private BlockPos findBlock(Set<Block> blocks) {
+    BlockPos findBlock(Set<Block> blocks) {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -1932,6 +1960,10 @@ final class EntityBody implements Body {
             int take = out.getCount();
             furnace.setItem(2, ItemStack.EMPTY);
             giveItem(r.output(), take);
+            ServerPlayer fake = fakePlayer();
+            fake.setPos(me.getX(), me.getY(), me.getZ());
+            furnace.awardUsedRecipes(fake, java.util.List.of());
+            absorbXp(me.getBoundingBox().inflate(3.0), "furnace");
             runs -= take;
         }
         if (count(r.output()) >= 0 && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty()) { releaseStation(); return Status.SUCCESS; }
@@ -1977,6 +2009,10 @@ final class EntityBody implements Body {
 
     @Override
     public Status smeltery(boolean empty) { return empty ? smeltery().empty() : smeltery().report(); }
+    private EnchantWork enchanting() { return enchantWork != null ? enchantWork : (enchantWork = new EnchantWork(this, me)); }
+    @Override public Status enchant(String item, String enchantment) { markWork(); return enchanting().enchant(item, enchantment); }
+    @Override public Status anvil(String item, boolean combine) { markWork(); return enchanting().anvil(item, combine); }
+    @Override public Status grindstone(String item) { markWork(); return enchanting().grindstone(item); }
 
     /** Waiting beside a station isn't being stuck. */
     void waitingAt(BlockPos p) { station = p; lastStationTick = me.tickCount; }
@@ -2651,7 +2687,7 @@ final class EntityBody implements Body {
      * Done with the current station. If we placed it, take it (and anything inside) back: break it with the fake player holding
      * our best tool, then make sure the item is in the inventory even when the block gives nothing without a pickaxe (furnaces).
      */
-    private void releaseStation() {
+    void releaseStation() {
         String itemId = station == null ? null : placedStations.remove(station);
         if (itemId != null) {
             int before = count(itemId);
@@ -2712,7 +2748,7 @@ final class EntityBody implements Body {
         return nearby = found;
     }
 
-    private BlockPos placeStation(Block block, String itemId) {
+    BlockPos placeStation(Block block, String itemId) {
         BlockPos base = me.blockPosition();
         for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {
             BlockPos p = base.offset(dx, 0, dz);

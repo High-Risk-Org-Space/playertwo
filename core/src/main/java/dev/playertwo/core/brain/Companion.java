@@ -163,6 +163,9 @@ public final class Companion {
             else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
+        else if (goal instanceof Goal.Enchant e) once(body.enchant(e.item(), e.enchantment()), "", "I couldn't enchant that", "");
+        else if (goal instanceof Goal.Anvil a) once(body.anvil(a.item(), a.combine()), "", a.combine() ? "I couldn't combine those" : "I couldn't repair that", "");
+        else if (goal instanceof Goal.Grindstone g) once(body.grindstone(g.item()), "", "I couldn't grind that down", "");
         else if (goal instanceof Goal.Farm) {
             // Nothing ripe for a while -> go back to following instead of idling at the field.
             Status st = body.farm();
@@ -330,7 +333,7 @@ public final class Companion {
 
     private void finish(String msg) {
         ended("done", ""); // unless it has already been told otherwise
-        if (!idleDriven) body.say(msg);
+        if (!idleDriven && !msg.isEmpty()) body.say(msg); // empty: the body already said what happened
         next();
     }
 

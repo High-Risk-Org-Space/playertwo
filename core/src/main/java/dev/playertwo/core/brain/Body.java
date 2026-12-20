@@ -39,6 +39,12 @@ public interface Body {
     default Status goTo(String place) { return Status.FAILED; }
     /** One step of looking through nearby containers. */
     default Status scanStorage() { return Status.FAILED; }
+    /** One step of enchanting at a table, paid for with the companion's own levels and lapis. */
+    default Status enchant(String item, String enchantment) { return Status.FAILED; }
+    /** One step of anvil repair/combine, paid for with the companion's own levels. */
+    default Status anvil(String item, boolean combine) { return Status.FAILED; }
+    /** One step of stripping enchantments at a grindstone. */
+    default Status grindstone(String item) { return Status.FAILED; }
     /** There are containers about that haven't been looked into for a while. */
     default boolean scanDue() { return false; }
     /** One step of area work around where it was ordered; FAILED while there is nothing to do. */

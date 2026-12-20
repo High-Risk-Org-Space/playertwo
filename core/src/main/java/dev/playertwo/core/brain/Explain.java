@@ -53,6 +53,12 @@ public final class Explain {
         if (g instanceof Goal.Job j) return "I'm working as asked: " + j.job().toString().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
         if (g instanceof Goal.Duty) return "I'm on duty, taking work orders";
         if (g instanceof Goal.Scan) return "I'm trying to see what's in the containers";
+        if (g instanceof Goal.Enchant e) return "I'm trying to enchant " + (e.item().isEmpty() ? "my gear" : name(e.item()))
+                + (e.enchantment().isEmpty() ? "" : " with " + e.enchantment().replace('_', ' '));
+        if (g instanceof Goal.Anvil a) return "I'm trying to " + (a.combine() ? "combine " : "repair ")
+                + (a.item().isEmpty() ? "my gear" : name(a.item())) + " on an anvil";
+        if (g instanceof Goal.Grindstone gr) return "I'm trying to grind the enchantments off "
+                + (gr.item().isEmpty() ? "my gear" : name(gr.item()));
         return "I'm trying to flatten the ground";
     }
 
