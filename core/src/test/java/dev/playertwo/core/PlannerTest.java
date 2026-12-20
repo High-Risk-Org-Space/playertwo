@@ -431,6 +431,10 @@ class PlannerTest {
         seen.replace(Map.of("minecraft:other", 2));
         assertEquals(1.5, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:other", 1, 1)), 1e-9);
         assertEquals(10.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:none", 1, 1)), 1e-9);
+        // Abundance beats mere presence, so bulk gathering picks the species filling the view.
+        seen.replace(Map.of("minecraft:oak_log", 40, "minecraft:birch_log", 3));
+        assertTrue(seen.factor(new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1))
+                < seen.factor(new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1)));
     }
 
     @Test

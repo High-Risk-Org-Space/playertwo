@@ -2554,6 +2554,11 @@ final class EntityBody implements Body {
             return Status.FAILED;
         }
         if (restocking && restock()) return Status.RUNNING; // approach asked for blocks to place
+        // Gathering can take the companion far from the site; walk back to the anchor as one
+        // stable travel target first. Rotating between cells every 60 ticks kept resetting
+        // travel's progress/teleport fallback and stopped its navigation, so the return leg
+        // wedged 40 blocks out (segment run 50605753480, stuck at 0,65,49 for the whole bound).
+        if (me.blockPosition().distSqr(buildAnchor) > 24 * 24) { travel(buildAnchor); return Status.RUNNING; }
         List<BlockPos> cells = new ArrayList<>();
         for (Goal.Placement pl : left) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());

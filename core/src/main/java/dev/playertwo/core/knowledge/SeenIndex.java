@@ -32,7 +32,14 @@ public final class SeenIndex implements Availability {
         if (grown.contains(s.id())) return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
-        if (n >= 8 || prior != null && n >= 2) return 1.0; // a prior is only the not-seen estimate; seeing some beats it
+        // Abundance matters, not just presence: a shelter at spawn chose oak over the birch
+        // forest around it because both species saturated at 1.0, then wandered 100+ blocks
+        // failing to find 13 oak logs through every oak form before falling through to birch
+        // (segment run 50605753480). The kind filling the view is cheaper to gather in bulk.
+        if (n >= 32) return 0.7;
+        if (n >= 16) return 0.85;
+        if (n >= 8) return 1.0;
+        if (prior != null && n >= 2) return Math.min(prior, 1.15); // a prior is only the not-seen estimate; seeing some beats it
         // Seeing a few is never worse than seeing none: the unseen estimate is a ceiling.
         if (n > 0) return Math.min(1.5, unseen);
         return unseen;
