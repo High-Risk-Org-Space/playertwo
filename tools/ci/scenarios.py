@@ -276,7 +276,9 @@ def portal_trip(ox):
     """A pre-built, unlit nether portal frame on a platform: light it with flint and steel, go through to a place
     marked in the nether, then come back through the same portal to the place marked at home. The diamond and the
     flint and steel must still be carried on return, under the same roster number. No player is present, so the
-    nether side only ticks if the companion's destination chunks are kept loaded."""
+    nether side only ticks if the companion's destination chunks are kept loaded. The nether exit is pre-built
+    on a platform: where vanilla would create one in unseeded nether terrain varies run to run (including in a
+    lava lake, where there is nowhere to stand beside it), which is terrain luck, not portal travel."""
     nx = (ox + 7) // 8  # where the portal comes out in the nether, near enough
     # The nether chunks around the marked place are force-loaded only while marking it, and removed
     # before the trip: without that a companion teleported into an unloaded nether chunk unloads
@@ -285,10 +287,16 @@ def portal_trip(ox):
     cmds = [f"fill {ox} 63 0 {ox+12} 63 10 minecraft:stone",
             f"fill {ox+6} 64 5 {ox+9} 64 5 minecraft:obsidian", f"fill {ox+6} 68 5 {ox+9} 68 5 minecraft:obsidian",
             f"fill {ox+6} 65 5 {ox+6} 67 5 minecraft:obsidian", f"fill {ox+9} 65 5 {ox+9} 67 5 minecraft:obsidian",
-            f"execute in minecraft:the_nether run forceload add {nx-16} -16 {nx+15} 15"]
+            f"execute in minecraft:the_nether run forceload add {nx-16} -16 {nx+15} 15",
+            f"execute in minecraft:the_nether run fill {nx-2} 63 -2 {nx+5} 63 8 minecraft:stone",
+            f"execute in minecraft:the_nether run fill {nx} 64 5 {nx+3} 64 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run fill {nx} 68 5 {nx+3} 68 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run fill {nx} 65 5 {nx} 67 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run fill {nx+3} 65 5 {nx+3} 67 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run fill {nx+1} 65 5 {nx+2} 67 5 minecraft:nether_portal[axis=x]"]
     gear = ["companion give minecraft:flint_and_steel 1", "companion give minecraft:diamond 1",
             "companion tell mark home",
-            "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 15 255 true",
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 300 255 true",
             f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx} 64 0",
             "companion tell p2 mark netherbase",
             f"execute in minecraft:the_nether as @e[type=playertwo:companion] in minecraft:overworld run tp @s {ox+2} 64 5",
