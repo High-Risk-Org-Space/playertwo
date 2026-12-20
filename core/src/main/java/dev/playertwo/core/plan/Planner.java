@@ -332,13 +332,14 @@ public final class Planner {
             if (ticksNeeded <= 0) return s;
         }
         // Not enough fuel on hand: obtain one fuel type for the remaining ticks.
+        final int remainingTicks = ticksNeeded;
         List<String> byRank = new ArrayList<>(alts);
         byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0 && s.peerSpares.getOrDefault(a, 0) == 0);
         byRank.sort(Comparator.comparingInt(prefs::rank)
                 .thenComparingInt(a -> hasRecipeInput(a, s.have) ? 0 : 1)
                 .thenComparingDouble(a -> {
                     int unit = fuelTicks(a);
-                    int need = (ticksNeeded + unit - 1) / unit;
+                    int need = (remainingTicks + unit - 1) / unit;
                     double est = estimates.of(a);
                     return Double.isFinite(est) ? est * need : 0;
                 })
@@ -349,7 +350,7 @@ public final class Planner {
             if (goodEnough(best)) break;
             if (greedy && best != null && ++tried >= MAX_ALTERNATIVES) break;
             int unit = fuelTicks(a);
-            int need = (ticksNeeded + unit - 1) / unit;
+            int need = (remainingTicks + unit - 1) / unit;
             State t = obtain(a, s.have.getOrDefault(a, 0) + need, s, stack, depth);
             if (t == null) continue;
             t = t.copy();
