@@ -230,6 +230,7 @@ final class EntityBody implements Body {
             dbg("portal: heading for " + shortDim(targetDim) + " through a nearby portal");
         }
         if (me.tickCount - portalStartedAt > 20 * 180) return portalFailed("I couldn't get through a portal to " + shortDim(targetDim));
+        if (me.tickCount % 20 == 0) AreaKeeper.keepHere(me);
         // Keep the destination ticking before we arrive, so arrival is not into a frozen chunk.
         if (me.tickCount % 100 == 0)
             AreaKeeper.keepDestination(level().getServer(), targetDim, destinationGuess(portalEntry == null ? me.blockPosition() : portalEntry));

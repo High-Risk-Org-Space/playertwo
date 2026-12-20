@@ -50,6 +50,17 @@ final class AreaKeeper {
         }
     }
 
+    /**
+     * Keep the chunk a portal traveller is standing in ticking, renewed by the travel itself rather
+     * than the slower busy-work beat: waiting out a portal cooldown beside the exit portal, far from
+     * any player, is exactly when it must not freeze. Bounded by the trip, so no allowance check.
+     */
+    static void keepHere(CompanionEntity c) {
+        ServerLevel level = (ServerLevel) c.level();
+        ChunkPos at = c.chunkPosition();
+        level.getChunkSource().addRegionTicket(WAKE, at, 2, at);
+    }
+
     /** The companion was recreated in another dimension under a new entity id: its allowance follows it. */
     static void transfer(UUID owner, UUID oldId, UUID newId) {
         var mine = HELD.get(owner == null ? new UUID(0, 0) : owner);
