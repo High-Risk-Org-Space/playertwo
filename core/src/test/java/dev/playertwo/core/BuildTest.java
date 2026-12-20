@@ -7,6 +7,7 @@ import dev.playertwo.core.adapter.RecipeSupport;
 import dev.playertwo.core.brain.*;
 import dev.playertwo.core.blueprint.Blueprints;
 import dev.playertwo.core.knowledge.*;
+import dev.playertwo.core.plan.Plan;
 import dev.playertwo.core.plan.Planner;
 import java.io.*;
 import java.util.*;
@@ -35,6 +36,8 @@ class BuildTest {
         final Set<String> ungatherable = new HashSet<>();
         int gathers, began, buildFailuresLeft;
         final List<String> gatheredItems = new ArrayList<>();
+        int gathers, began;
+        boolean formed;
         String problem = "";
         public Map<String, Integer> inventory() { return inv; }
         public Status gather(String item, int n, Source s) {
@@ -52,6 +55,7 @@ class BuildTest {
         public String problem() { return problem; }
         public void beginBuild(Goal.Build b) { began++; }
         public Map<String, Integer> remainingBuild(Goal.Build b) {
+            if (formed) return Map.of();
             Map<String, Integer> out = new TreeMap<>();
             for (Goal.Placement p : b.placements())
                 if (!placed.contains(p.x() + "," + p.y() + "," + p.z())) out.merge(p.item(), 1, Integer::sum);
@@ -65,7 +69,11 @@ class BuildTest {
                 if (inv.getOrDefault(p.item(), 0) <= 0) { problem = "I need " + p.item(); return Status.FAILED; }
                 inv.merge(p.item(), -1, Integer::sum);
                 placed.add(cell);
-                return placed.size() >= b.placements().size() ? Status.SUCCESS : Status.RUNNING;
+                if (placed.size() < b.placements().size()) return Status.RUNNING;
+                if (b.finish() == null) return Status.SUCCESS;
+                if (inv.getOrDefault(b.finish().tool(), 0) == 0) { problem = "I need " + b.finish().tool(); return Status.FAILED; }
+                formed = true;
+                return Status.SUCCESS;
             }
             return Status.SUCCESS;
         }
@@ -236,5 +244,253 @@ class BuildTest {
         assertEquals(81, f.placed.size());
         assertEquals(0, f.gathers, "what was standing and carried was enough");
         assertEquals(List.of("Built the shelter."), f.said);
+    }
+
+    @Test
+    void smelteryIsTheSmallestWorkingOne() {
+        Goal.Build smeltery = Blueprints.smeltery();
+        assertEquals(9, smeltery.placements().size());
+        assertEquals(Map.of("tconstruct:seared_basin", 1, "tconstruct:seared_bricks", 1, "tconstruct:seared_drain", 2,
+                "tconstruct:seared_faucet", 2, "tconstruct:seared_fuel_tank", 1, "tconstruct:seared_table", 1,
+                "tconstruct:smeltery_controller", 1), Blueprints.materials(smeltery));
+        assertTrue(smeltery.placements().stream().allMatch(Goal.Placement::exact));
+        assertNull(smeltery.finish(), "a smeltery forms itself once complete");
+        var byCell = new HashMap<String, Goal.Placement>();
+        smeltery.placements().forEach(pl -> byCell.put(pl.x() + "," + pl.y() + "," + pl.z(), pl));
+        assertEquals(9, byCell.size(), "no cell twice");
+        assertFalse(byCell.containsKey("0,1,-4"), "the interior stays hollow");
+        assertEquals("north", byCell.get("0,1,-5").facing(), "controller faces out");
+        assertEquals("east", byCell.get("1,1,-4").facing(), "east drain faces out");
+        assertEquals("south", byCell.get("0,1,-3").facing(), "south drain faces the companion");
+        assertEquals("tconstruct:seared_table", byCell.get("2,0,-4").item(), "table under the east faucet");
+        assertEquals("tconstruct:seared_basin", byCell.get("0,0,-2").item(), "basin under the south faucet");
+    }
+
+    @Test
+    void ieCubesAre27BricksHammeredOnTheFrontCentre() {
+        for (var build : List.of(Blueprints.cokeOven(), Blueprints.blastFurnace())) {
+            assertEquals(27, build.placements().size(), build.name());
+            assertEquals(1, Blueprints.materials(build).size(), build.name());
+            assertEquals(27, Blueprints.materials(build).values().iterator().next(), build.name());
+            assertTrue(build.placements().stream().allMatch(Goal.Placement::exact), build.name());
+            var cells = new HashSet<String>();
+            build.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
+            assertEquals(27, cells.size(), build.name() + ": solid 3x3x3, no cell twice");
+            assertEquals("immersiveengineering:hammer", build.finish().tool(), build.name());
+            assertEquals("south", build.finish().face(), build.name());
+            assertTrue(cells.contains(build.finish().x() + "," + build.finish().y() + "," + build.finish().z()),
+                    build.name() + ": the hammered cell is part of the cube");
+        }
+        assertEquals(Map.of("immersiveengineering:cokebrick", 27), Blueprints.materials(Blueprints.cokeOven()));
+        assertEquals("immersiveengineering:coke_oven", Blueprints.cokeOven().finish().formed());
+        assertEquals(Map.of("immersiveengineering:blastbrick", 27), Blueprints.materials(Blueprints.blastFurnace()));
+        assertEquals("immersiveengineering:blast_furnace", Blueprints.blastFurnace().finish().formed());
+    }
+
+    @Test
+    void multiblockOrdersAreUnderstoodAndSurviveSaving() {
+        var parser = new CommandParser(List.of());
+        assertEquals(Blueprints.smeltery(), parser.parse("build a smeltery").orElseThrow());
+        assertEquals(Blueprints.cokeOven(), parser.parse("build a coke oven").orElseThrow());
+        assertEquals(Blueprints.blastFurnace(), parser.parse("put up a crude blast furnace here").orElseThrow());
+        for (var build : List.of(Blueprints.smeltery(), Blueprints.cokeOven(), Blueprints.blastFurnace()))
+            assertEquals(build, GoalCodec.fromJson(GoalCodec.toJson(build)).orElseThrow(), build.name());
+        assertEquals(Blueprints.smeltery(), Blueprints.named("smeltery").orElseThrow());
+        assertEquals(Blueprints.cokeOven(), Blueprints.named("coke oven").orElseThrow());
+    }
+
+    @Test
+    void buildsACokeOvenFromCarriedBricksGatheringTheHammer() {
+        k.addSource("immersiveengineering:hammer", new Source(Source.Kind.BLOCK, "immersiveengineering:hammer", 1, 1));
+        Fake f = new Fake();
+        f.inv.put("immersiveengineering:cokebrick", 27);
+        Companion c = companion(f);
+        c.setGoal(Blueprints.cokeOven());
+        run(c);
+        assertInstanceOf(Goal.Follow.class, c.goal());
+        assertEquals(27, f.placed.size());
+        assertTrue(f.formed, "hammered into a coke oven, not left as a cube of bricks");
+        assertEquals(1, f.inv.getOrDefault("immersiveengineering:hammer", 0), "the hammer is kept");
+        assertEquals(0, f.inv.getOrDefault("immersiveengineering:cokebrick", 0));
+        assertEquals(List.of("Built the coke oven."), f.said);
+    }
+
+    @Test
+    void plannerBuildsTheCokeOvenACoalCokeRouteNeeds() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/immersiveengineering.json"))) { ad.load(r); }
+        k.addSource("minecraft:coal", new Source(Source.Kind.BLOCK, "minecraft:coal_ore", 1, 1));
+        k.addRecipe(new Recipe("coke", "immersiveengineering:coke_oven",
+                List.of(Ingredient.of(1, "minecraft:coal")), "immersiveengineering:coal_coke", 1));
+        var planner = new Planner(k, ad);
+        // No oven standing and no bricks: the route is refused, not planned around a phantom.
+        assertFalse(planner.plan("immersiveengineering:coal_coke", 1, Map.of("minecraft:coal", 1)).feasible());
+        // Bricks and hammer carried: building the oven is a step of the plan, before the run.
+        Plan p = planner.plan("immersiveengineering:coal_coke", 1,
+                Map.of("minecraft:coal", 1, "immersiveengineering:cokebrick", 27, "immersiveengineering:hammer", 1));
+        assertTrue(p.feasible(), p.toString());
+        int buildAt = -1, craftAt = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Build b) {
+                buildAt = i;
+                assertEquals(Blueprints.cokeOven(), b.build());
+            }
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Craft) craftAt = i;
+        }
+        assertTrue(buildAt >= 0 && craftAt > buildAt, "oven built before coal goes in: " + p.steps());
+        // An oven already standing is used, not rebuilt.
+        Plan standing = planner.plan("immersiveengineering:coal_coke", 1, Map.of("minecraft:coal", 1),
+                Set.of("immersiveengineering:coke_oven"));
+        assertTrue(standing.feasible());
+        assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
+        assertTrue(standing.cost() < p.cost(), "building once is dearer than using what stands");
+    }
+
+    @Test
+    void moddedStructureLayoutsAreExact() {
+        // Terra plate: livingrock centre/corners and lapis edges one down, plate on top.
+        assertEquals(Map.of("botania:livingrock", 5, "minecraft:lapis_block", 4, "botania:terra_plate", 1),
+                Blueprints.materials(Blueprints.terraPlate()));
+        assertTrue(Blueprints.terraPlate().placements().stream().allMatch(Goal.Placement::exact));
+        // Alfheim: 8 livingwood + 3 glimmering frame, core, two pylons on pools.
+        assertEquals(Map.of("botania:livingwood_log", 8, "botania:glimmering_livingwood_log", 3,
+                        "botania:alfheim_portal", 1, "botania:natura_pylon", 2, "botania:mana_pool", 2),
+                Blueprints.materials(Blueprints.alfheimPortal()));
+        var alf = new HashSet<String>();
+        Blueprints.alfheimPortal().placements().forEach(pl -> alf.add(pl.x() + "," + pl.y() + "," + pl.z() + "=" + pl.item()));
+        assertTrue(alf.contains("0,4,0=botania:glimmering_livingwood_log"), alf.toString());
+        assertTrue(alf.contains("-2,2,0=botania:glimmering_livingwood_log") && alf.contains("2,1,0=botania:livingwood_log"));
+        assertTrue(alf.contains("-4,1,0=botania:natura_pylon") && alf.contains("4,0,0=botania:mana_pool"));
+        assertFalse(alf.stream().anyMatch(c -> c.startsWith("0,1,0") || c.startsWith("0,2,0") || c.startsWith("0,3,0")),
+                "portal interior stays open");
+        // Runic altar: pool east of spreader east of altar, burst line west into the altar.
+        assertEquals(Map.of("botania:mana_pool", 1, "botania:mana_spreader", 1, "botania:runic_altar", 1),
+                Blueprints.materials(Blueprints.runicAltar()));
+        // Ars: apparatus on its core with eight pedestals and a jar; chamber ringed by eight
+        // pedestals it can actually see (touching blocks only), jar two south.
+        assertEquals(Map.of("ars_nouveau:arcane_core", 1, "ars_nouveau:enchanting_apparatus", 1,
+                        "ars_nouveau:arcane_pedestal", 8, "ars_nouveau:source_jar", 1),
+                Blueprints.materials(Blueprints.enchantingApparatus()));
+        assertEquals(Map.of("ars_nouveau:imbuement_chamber", 1, "ars_nouveau:arcane_pedestal", 8,
+                        "ars_nouveau:source_jar", 1),
+                Blueprints.materials(Blueprints.imbuementChamber()));
+        for (Goal.Build b : List.of(Blueprints.enchantingApparatus(), Blueprints.imbuementChamber()))
+            for (Goal.Placement pl : b.placements())
+                if (pl.item().endsWith("arcane_pedestal"))
+                    assertTrue(Math.abs(pl.x()) <= 2 && Math.abs(pl.z()) <= 2, "pedestal within reach: " + pl);
+        // Blood altar tiers: bare, 8 runes below, then 28 runes and glowstone-capped pillars.
+        assertEquals(Map.of("bloodmagic:altar", 1), Blueprints.materials(Blueprints.bloodAltar(1)));
+        assertEquals(Map.of("bloodmagic:altar", 1, "bloodmagic:blankrune", 8),
+                Blueprints.materials(Blueprints.bloodAltar(2)));
+        assertEquals(Map.of("bloodmagic:altar", 1, "bloodmagic:blankrune", 28,
+                        "minecraft:stone_bricks", 8, "minecraft:glowstone", 4),
+                Blueprints.materials(Blueprints.bloodAltar(3)));
+        assertThrows(IllegalArgumentException.class, () -> Blueprints.bloodAltar(4));
+        // Mana setup: pool west of the spreader (its default west burst line, one block of
+        // air between), four endoflames on sunk dirt around the spreader, inside the six
+        // blocks a generating flower auto-binds over, none in the burst line.
+        assertEquals(Map.of("botania:mana_pool", 1, "botania:mana_spreader", 1,
+                        "botania:endoflame", 4, "minecraft:dirt", 4),
+                Blueprints.materials(Blueprints.manaSetup()));
+        var mana = new HashSet<String>();
+        Blueprints.manaSetup().placements().forEach(pl -> mana.add(pl.x() + "," + pl.y() + "," + pl.z() + "=" + pl.item()));
+        assertTrue(mana.contains("2,0,0=botania:mana_pool") && mana.contains("4,0,0=botania:mana_spreader"), mana.toString());
+        assertFalse(mana.stream().anyMatch(c -> c.startsWith("3,0,0=")), "burst line stays open");
+        for (Goal.Placement pl : Blueprints.manaSetup().placements())
+            if (pl.item().equals("botania:endoflame")) {
+                assertTrue(Math.abs(pl.x() - 4) <= 6 && Math.abs(pl.z()) <= 6, "flower auto-binds: " + pl);
+                assertTrue(mana.contains(pl.x() + ",-1," + pl.z() + "=minecraft:dirt"), "flower has soil: " + pl);
+            }
+        // Source setup: jar and volcanic sourcelink two apart, inside the five blocks a
+        // sourcelink pushes source into a jar.
+        assertEquals(Map.of("ars_nouveau:source_jar", 1, "ars_nouveau:volcanic_sourcelink", 1),
+                Blueprints.materials(Blueprints.sourceSetup()));
+        // No layout puts two blocks in one cell.
+        for (Goal.Build b : List.of(Blueprints.terraPlate(), Blueprints.alfheimPortal(), Blueprints.runicAltar(),
+                Blueprints.enchantingApparatus(), Blueprints.imbuementChamber(),
+                Blueprints.manaSetup(), Blueprints.sourceSetup(),
+                Blueprints.bloodAltar(1), Blueprints.bloodAltar(2), Blueprints.bloodAltar(3))) {
+            var cells = new HashSet<String>();
+            b.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
+            assertEquals(b.placements().size(), cells.size(), b.name());
+        }
+        // The planner's station map covers exactly the six buildable stations.
+        for (String station : List.of("botania:terra_plate", "botania:alfheim_portal", "botania:runic_altar",
+                "ars_nouveau:enchanting_apparatus", "ars_nouveau:imbuement_chamber", "bloodmagic:altar"))
+            assertTrue(Blueprints.forStation(station).isPresent(), station);
+        for (String station : List.of("botania:mana_pool", "bloodmagic:alchemytable", "create:millstone"))
+            assertTrue(Blueprints.forStation(station).isEmpty(), station);
+    }
+
+    @Test
+    void moddedBuildOrdersAreUnderstood() {
+        var parser = new CommandParser(List.of());
+        assertEquals(Blueprints.terraPlate(), parser.parse("build a terra plate").orElseThrow());
+        assertEquals(Blueprints.alfheimPortal(), parser.parse("build an alfheim portal").orElseThrow());
+        assertEquals(Blueprints.runicAltar(), parser.parse("put up a runic altar here").orElseThrow());
+        assertEquals(Blueprints.enchantingApparatus(), parser.parse("build an enchanting apparatus").orElseThrow());
+        assertEquals(Blueprints.imbuementChamber(), parser.parse("build an imbuement chamber").orElseThrow());
+        assertEquals(Blueprints.manaSetup(), parser.parse("build a mana setup").orElseThrow());
+        assertEquals(Blueprints.manaSetup(), parser.parse("build an endoflame setup here").orElseThrow());
+        assertEquals(Blueprints.sourceSetup(), parser.parse("build a source setup").orElseThrow());
+        assertEquals(Blueprints.sourceSetup(), parser.parse("put up a volcanic sourcelink setup").orElseThrow());
+        assertEquals(Blueprints.manaSetup(), Blueprints.named("mana_setup").orElseThrow());
+        assertEquals(Blueprints.sourceSetup(), Blueprints.named("source_setup").orElseThrow());
+        assertEquals(Blueprints.bloodAltar(2), parser.parse("build a blood altar").orElseThrow());
+        assertEquals(Blueprints.bloodAltar(3), parser.parse("build a tier 3 blood altar").orElseThrow());
+        assertTrue(parser.parse("build a tier 4 blood altar").isEmpty(), "no tier 4 layout, no silent lesser altar");
+        assertEquals(Blueprints.terraPlate(), GoalCodec.fromJson(GoalCodec.toJson(Blueprints.terraPlate())).orElseThrow());
+    }
+
+    @Test
+    void plannerBuildsAStationFromCarriedMaterialsThenUsesIt() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("terrasteel", "botania:terra_plate",
+                List.of(Ingredient.of(1, "botania:manasteel_ingot"), Ingredient.of(1, "botania:mana_diamond"),
+                        Ingredient.of(1, "botania:mana_pearl")), "botania:terrasteel_ingot", 1));
+        Map<String, Integer> inv = new HashMap<>(Map.of("botania:livingrock", 5, "minecraft:lapis_block", 4,
+                "botania:terra_plate", 1, "botania:manasteel_ingot", 1, "botania:mana_diamond", 1, "botania:mana_pearl", 1));
+        Planner planner = new Planner(k, ad);
+        Plan p = planner.plan("botania:terrasteel_ingot", 1, inv);
+        assertTrue(p.feasible(), "materials in hand: build the plate, then use it: " + p.steps());
+        int buildAt = -1, craftAt = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Build) buildAt = i;
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Craft) craftAt = i;
+        }
+        assertTrue(buildAt >= 0 && craftAt > buildAt, "structure before use: " + p.steps());
+        // Without the structure materials there is still no route, and the reason says so.
+        Map<String, Integer> bare = new HashMap<>(inv);
+        bare.remove("botania:livingrock");
+        assertFalse(planner.plan("botania:terrasteel_ingot", 1, bare).feasible());
+        assertTrue(planner.explain("botania:terrasteel_ingot", bare, Set.of()).contains("materials to build one"));
+        // Standing already: no build step, materials untouched.
+        Plan standing = planner.plan("botania:terrasteel_ingot", 1, inv, Set.of("botania:terra_plate"));
+        assertTrue(standing.feasible());
+        assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
+        // And the companion works the plan: places the structure, then crafts on it.
+        Fake f = new Fake();
+        f.inv.putAll(inv);
+        Companion c = companion(f);
+        c.setGoal(new Goal.Obtain("botania:terrasteel_ingot", 1));
+        for (int i = 0; i < 500 && c.goal() instanceof Goal.Obtain; i++) c.tick();
+        assertEquals(10, f.placed.size(), "the whole terra plate structure was placed");
+        assertEquals(1, f.inv.getOrDefault("botania:terrasteel_ingot", 0));
+    }
+
+    @Test
+    void buildingAnAltarDoesNotRecurseIntoItself() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/bloodmagic.json"))) { ad.load(r); }
+        // Blank slates are made on the altar; blank runes are crafted from blank slates. Building
+        // a tier 2 altar to make the first slate must not plan to make its runes on itself.
+        k.addRecipe(new Recipe("slate", "bloodmagic:altar", List.of(Ingredient.of(1, "minecraft:stone")),
+                "bloodmagic:blankslate", 1));
+        k.addRecipe(new Recipe("rune", "minecraft:crafting", List.of(Ingredient.of(1, "bloodmagic:blankslate")),
+                "bloodmagic:blankrune", 1));
+        Planner planner = new Planner(k, ad);
+        Map<String, Integer> carried = Map.of("bloodmagic:altar", 1, "bloodmagic:blankrune", 8, "minecraft:stone", 1);
+        assertTrue(planner.plan("bloodmagic:blankslate", 1, carried).feasible(), "runes in hand: build, then use");
+        Map<String, Integer> noRunes = Map.of("bloodmagic:altar", 1, "minecraft:stone", 9);
+        assertFalse(planner.plan("bloodmagic:blankslate", 1, noRunes).feasible(),
+                "runes cannot come from the altar being built");
     }
 }

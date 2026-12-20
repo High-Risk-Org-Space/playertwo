@@ -24,6 +24,7 @@ final class Logistics {
     private boolean scanning;
     private int seen;
     private final Set<BlockPos> full = new HashSet<>();
+    private int unloadWait; // ticks spent waiting for a just-built network to come up
 
     Logistics(CompanionEntity me, EntityBody body) { this.me = me; this.body = body; }
 
@@ -157,7 +158,13 @@ final class Logistics {
                 if (at != null) break;
             }
         }
-        if (at == null) { chosen = null; body.fail(full.isEmpty() ? "I don't see a container" : "every container is full"); full.clear(); return Status.FAILED; }
+        if (at == null) {
+            // A network built a moment ago (an ME interface) needs a few ticks to come up before
+            // it reads as a container; give it five seconds before calling the unload impossible.
+            if (full.isEmpty() && ++unloadWait <= 100) return Status.RUNNING;
+            unloadWait = 0; chosen = null; body.fail(full.isEmpty() ? "I don't see a container" : "every container is full"); full.clear(); return Status.FAILED;
+        }
+        unloadWait = 0;
         if (!body.walkTo(at)) return Status.RUNNING;
         me.swing(InteractionHand.MAIN_HAND);
         boolean moved = false, left = false;

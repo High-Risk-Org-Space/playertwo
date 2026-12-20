@@ -36,6 +36,19 @@ class ModRecipeTest {
         assertEquals(6, saw.outputCount());
         var ie = parse("immersiveengineering:alloy", "{\"input0\":{\"base_ingredient\":{\"tag\":\"forge:glass\"},\"count\":2},\"input1\":{\"tag\":\"forge:dusts/iron\"},\"result\":{\"count\":2,\"item\":\"immersiveengineering:insulating_glass\"}}").orElseThrow();
         assertEquals(2, ie.inputs().get(0).count());
+        var coke = parse("immersiveengineering:coke_oven",
+                "{\"input\":{\"item\":\"minecraft:coal\"},\"result\":{\"item\":\"immersiveengineering:coal_coke\"},\"time\":1800}").orElseThrow();
+        assertEquals("immersiveengineering:coal_coke", coke.output());
+        var blast = parse("immersiveengineering:blast_furnace",
+                "{\"input\":{\"item\":\"minecraft:iron_ingot\"},\"result\":{\"item\":\"immersiveengineering:ingot_steel\"},\"slag\":{\"item\":\"immersiveengineering:slag\"},\"time\":1200}").orElseThrow();
+        assertEquals(List.of(new RecipeJson.Slot(List.of("minecraft:iron_ingot"), 1)), blast.inputs());
+        assertEquals("immersiveengineering:ingot_steel", blast.output());
+        // The coke burnt per steel run is an extra input, slag a byproduct, and both IE
+        // machines run longer than the default minute before they are judged dead.
+        assertEquals(List.of("immersiveengineering:coal_coke"), packs().extraInputs("immersiveengineering:blast_furnace"));
+        assertEquals(List.of("immersiveengineering:slag"), packs().supportFor("immersiveengineering:blast_furnace").byproducts());
+        assertTrue(packs().supportFor("immersiveengineering:coke_oven").waitSeconds() > 90);
+        assertTrue(packs().supportFor("immersiveengineering:blast_furnace").waitSeconds() > 60);
         var ender = parse("enderio:sag_milling", "{\"input\":{\"tag\":\"forge:gems/quartz\"},\"outputs\":[{\"chance\":1.0,\"item\":{\"item\":\"enderio:powdered_quartz\"},\"optional\":false}]}").orElseThrow();
         assertEquals("enderio:powdered_quartz", ender.output());
         var ars = parse("ars_nouveau:imbuement", "{\"count\":2,\"input\":{\"tag\":\"forge:gems/source\"},\"output\":\"ars_nouveau:air_essence\",\"pedestalItems\":[{\"item\":{\"item\":\"minecraft:feather\"}},{\"item\":{\"tag\":\"minecraft:arrows\"}}]}").orElseThrow();
@@ -44,6 +57,10 @@ class ModRecipeTest {
         assertEquals(2, ars.outputCount());
         var slime = parse("industrialforegoing:dissolution_chamber", "{\"input\":[{\"tag\":\"forge:glass\"}],\"inputFluid\":\"{Amount:500,FluidName:\\\"industrialforegoing:latex\\\"}\",\"output\":{\"count\":1,\"item\":\"a:b\"}}").orElseThrow();
         assertEquals(new RecipeJson.Fluid("industrialforegoing:latex", 500), slime.fluid());
+        var diorite = parse("create:compacting", "{\"ingredients\":[{\"item\":\"minecraft:calcite\"},{\"item\":\"minecraft:flint\"},{\"amount\":100,\"fluid\":\"minecraft:lava\"}],\"results\":[{\"item\":\"minecraft:diorite\"}]}").orElseThrow();
+        assertEquals(List.of(new RecipeJson.Slot(List.of("minecraft:calcite"), 1), new RecipeJson.Slot(List.of("minecraft:flint"), 1)), diorite.inputs());
+        assertEquals(new RecipeJson.Fluid("minecraft:lava", 100), diorite.fluid());
+        assertEquals("minecraft:diorite", diorite.output());
         var cast = parse("tconstruct:casting_table", "{\"cast\":{\"tag\":\"tconstruct:casts/multi_use/ingot\"},\"fluid\":{\"amount\":90,\"tag\":\"forge:molten_iron\"},\"result\":\"minecraft:iron_ingot\"}").orElseThrow();
         assertEquals(new RecipeJson.Fluid("#forge:molten_iron", 90), cast.fluid());
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());

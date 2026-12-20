@@ -86,6 +86,37 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.shelter());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (nether )?portal( frame)?( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.portal());
+        var machine = machineBuild(t);
+        if (machine.isPresent()) return machine;
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (tinkers'? )?smeltery( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.smeltery());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? coke oven( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.cokeOven());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (crude )?blast furnace( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.blastFurnace());
+        // Modded structures: the layout is gathered and placed like a shelter; powering it
+        // (mana, source, LP) is not part of the build order. See docs/adapter-stations.md.
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (terra plate|terrestrial agglomeration plate)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.terraPlate());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (alfheim portal|elven gateway|portal to alfheim)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.alfheimPortal());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? runic altar( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.runicAltar());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? enchanting apparatus( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.enchantingApparatus());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? imbuement chamber( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.imbuementChamber());
+        // Power supplies: semi-permanent generation the refuel order then feeds.
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (mana setup|endoflame setup|mana generation setup)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.manaSetup());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (source setup|volcanic sourcelink setup|sourcelink setup|source generation setup)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.sourceSetup());
+        Matcher blood = Pattern.compile("^(?:build|make|put up)(?: me)?(?: a| an| the)?(?: tier (\\d))? blood altar(?: here)?$").matcher(t);
+        if (blood.matches()) {
+            int tier = blood.group(1) == null ? 2 : Integer.parseInt(blood.group(1));
+            if (tier >= 1 && tier <= 3) return Optional.of(dev.playertwo.core.blueprint.Blueprints.bloodAltar(tier));
+            return Optional.empty(); // tiers 4/5 have no layout; don't silently build a lesser altar
+        }
         Matcher e = ENCHANT.matcher(t);
         if (e.matches()) {
             String wanted = e.group(2) == null ? "" : e.group(2).trim().replace(' ', '_');
@@ -139,6 +170,36 @@ public final class CommandParser {
                     : Math.max(1, Math.min(dev.playertwo.core.work.Order.MAX_RADIUS, Integer.parseInt(j.group(2))))));
         }
         return Optional.empty();
+    }
+
+    /** "build a create press" / "build an me network" / "build a mekanism crusher": the machine setups in Blueprints. */
+    private static Optional<Goal> machineBuild(String t) {
+        var m = Pattern.compile("(?:build|make|put up)(?: me)?(?: a| an| the)? (.+?)(?: setup| here)?$").matcher(t);
+        if (!m.matches()) return Optional.empty();
+        String what = m.group(1).replace(' ', '_');
+        return switch (what) {
+            case "create_press", "mechanical_press" -> dev.playertwo.core.blueprint.Blueprints.named("create_press").map(Goal.class::cast);
+            case "create_saw", "mechanical_saw" -> dev.playertwo.core.blueprint.Blueprints.named("create_saw").map(Goal.class::cast);
+            case "create_mixer", "mechanical_mixer" -> dev.playertwo.core.blueprint.Blueprints.named("create_mixer").map(Goal.class::cast);
+            case "create_compactor", "create_compacting", "compactor" -> dev.playertwo.core.blueprint.Blueprints.named("create_compactor").map(Goal.class::cast);
+            case "create_crusher", "create_crushing_wheels", "crushing_wheels" -> dev.playertwo.core.blueprint.Blueprints.named("create_crusher").map(Goal.class::cast);
+            case "ae2_inscriber", "inscriber" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_inscriber").map(Goal.class::cast);
+            case "ae2_charger", "charger" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_charger").map(Goal.class::cast);
+            case "me_network", "ae2_network" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_network").map(Goal.class::cast);
+            case "thermal_generator", "thermal_power_plant", "stirling_dynamo", "power_plant", "generator" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("thermal_generator").map(Goal.class::cast);
+            case "ender_io_generator", "enderio_generator", "ender_io_power_plant" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("enderio_generator").map(Goal.class::cast);
+            case "powah_generator", "powah_power_plant", "furnator" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("powah_generator").map(Goal.class::cast);
+            case "techreborn_generator", "tech_reborn_generator", "solid_fuel_generator" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("techreborn_generator").map(Goal.class::cast);
+            case "industrial_foregoing_generator", "industrialforegoing_generator", "pitiful_generator" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("industrialforegoing_generator").map(Goal.class::cast);
+            default -> what.startsWith("mekanism_")
+                    ? dev.playertwo.core.blueprint.Blueprints.named(what).map(Goal.class::cast)
+                    : Optional.empty();
+        };
     }
 
     /** "iron ingot" / "iron ingots" / "minecraft:iron_ingot" -> id. Prefers minecraft, then shortest match. */

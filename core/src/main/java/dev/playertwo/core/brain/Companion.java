@@ -40,6 +40,9 @@ public final class Companion {
     /** Times the excluded-source list has been cleared and the plan retried for this goal. */
     private int planRetries;
     private int undergroundRetries;
+    /** Machine setups already built for the current explicit order chain, so a station that still
+     *  does not register as standing is not rebuilt forever. Cleared by the next explicit order. */
+    private final Set<String> autoBuilt = new HashSet<>();
     private int idleJobTicks;
     private Step lastStep;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
@@ -105,13 +108,14 @@ public final class Companion {
     public void setGoal(Goal g) {
         if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
         if (!(g instanceof Goal.Unload)) ended("cancelled", "");
-        queue.clear();
+        queue.clear(); autoBuilt.clear();
         if (g instanceof Goal.Unload) { start(g, false); return; }
         resume = new Goal.Follow(); start(g, false);
     }
 
     /** Do this after what's already been asked. Starts at once if there is nothing finite to wait for. */
     public boolean enqueue(Goal g) {
+        autoBuilt.clear();
         if (idleDriven || !goal.finite() && queue.isEmpty()) {
             if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
             start(g, false); return true;
@@ -401,6 +405,8 @@ public final class Companion {
     }
 
     private enum PlanResult { RUNNING, DONE, FAILED }
+    /** The Step.Build whose site the body has anchored, by identity, so it anchors once. */
+    private Step buildStep;
     /** Why {@link #executePlan} last gave up, in words for the owner. */
     private String planProblem = "";
 
@@ -427,6 +433,7 @@ public final class Companion {
                 return PlanResult.RUNNING;
             }
             if (!p.feasible()) {
+                if (tryAutoBuildStation(item)) return PlanResult.RUNNING;
                 String why = planner.explain(item, body.inventory(), body.nearbyStations());
                 planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);
                 return PlanResult.FAILED;
@@ -439,9 +446,14 @@ public final class Companion {
         Step s = steps.peek();
         if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
         if (s != lastStep) { lastStep = s; body.debug("step " + s); }
-        Status st = s instanceof Step.Gather g
-                ? body.gather(g.item(), g.count(), g.source())
-                : body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
+        Status st;
+        if (s instanceof Step.Gather g) st = body.gather(g.item(), g.count(), g.source());
+        else if (s instanceof Step.Build b) {
+            // The structure goes up where the companion stands now that its materials are in
+            // hand; the body anchors it there once, then places a cell a tick like a build order.
+            if (buildStep != s) { buildStep = s; body.beginBuild(b.build()); }
+            st = body.build(b.build());
+        } else st = body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
         if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
         if (st == Status.SUCCESS) {
             steps.poll(); failures = 0;
@@ -488,6 +500,54 @@ public final class Companion {
         return PlanResult.RUNNING;
     }
 
+    /**
+     * An explicit Obtain whose only blocker is a machine station that is not standing nearby:
+     * build the setup first (once per order chain), feed it if its source burns fuel (topping
+     * carried fuel up to a full refuel load of charcoal first — a heat generator fed only a few
+     * coal runs dry a third of the way through a run and the machine stalls part-way), then
+     * resume the Obtain against the standing station. Only when every material of
+     * the setup is carried or plannable here — otherwise the Obtain fails with its usual reason
+     * instead of wandering off after machine parts it cannot get.
+     */
+    private boolean tryAutoBuildStation(String item) {
+        if (idleDriven || !(goal instanceof Goal.Obtain obtain)) return false;
+        var build = planner.buildableStation(item, body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
+        if (build.isEmpty() || autoBuilt.contains(build.get().name())) return false;
+        // A carried creative motor needs no water channel, so its materials are not blockers.
+        boolean creativeMotor = body.inventory().getOrDefault("create:creative_motor", 0) > 0;
+        for (var e : dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet()) {
+            if (creativeMotor && (e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
+                    || e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
+            var tiers = dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey());
+            boolean gettable = tiers == null
+                    ? body.inventory().getOrDefault(e.getKey(), 0) >= e.getValue()
+                            || planner.plan(e.getKey(), e.getValue(), body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares()).feasible()
+                    : tiers.stream().flatMap(List::stream).anyMatch(c -> body.inventory().getOrDefault(c, 0) >= e.getValue()
+                            || planner.plan(c, e.getValue(), body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares()).feasible());
+            if (!gettable) return false;
+        }
+        autoBuilt.add(build.get().name());
+        body.debug("building the " + build.get().name() + " first: " + item + " needs its station standing");
+        queue.addFirst(obtain);
+        boolean fedSource = build.get().placements().stream().anyMatch(pl ->
+                pl.item().equals(dev.playertwo.core.blueprint.Blueprints.AE2_POWER)
+                        || pl.item().equals(dev.playertwo.core.blueprint.Blueprints.MEKANISM_POWER));
+        boolean creativePower = body.inventory().getOrDefault("powah:energy_cell_creative", 0) > 0
+                || body.inventory().getOrDefault("mekanism:creative_energy_cube", 0) > 0
+                || body.inventory().getOrDefault("ae2:creative_energy_cell", 0) > 0;
+        if (fedSource && !creativePower) {
+            int fuel = body.inventory().getOrDefault("minecraft:coal", 0)
+                    + body.inventory().getOrDefault("minecraft:charcoal", 0);
+            if (fuel < 16 && planner.plan("minecraft:charcoal", 16, body.inventory(),
+                    body.nearbyStations(), body.stored(), body.peerSpares()).feasible()) {
+                queue.addFirst(new Goal.Refuel());
+                queue.addFirst(new Goal.Obtain("minecraft:charcoal", 16));
+            } else if (fuel > 0) queue.addFirst(new Goal.Refuel());
+        }
+        start(build.get(), false);
+        return true;
+    }
+
     // ---- building -------------------------------------------------------------
 
     /** The build order being worked on (by identity: resuming the same order keeps its anchor and material). */
@@ -514,7 +574,11 @@ public final class Companion {
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
         Map<String, Integer> remaining = body.remainingBuild(buildResolved);
         if (remaining.isEmpty()) {
-            // Let the body finish up first (step out of a shelter it built around itself).
+            // Let the body finish up first (step out of a shelter it built around itself, or
+            // hammer a cube into a machine). A cube still waiting to be formed needs its tool:
+            // a missing one is gathered, not a failure.
+            if (b.finish() != null && body.inventory().getOrDefault(b.finish().tool(), 0) == 0
+                    && executePlan(b.finish().tool(), 1) != PlanResult.FAILED) return;
             buildStep(b);
             return;
         }
@@ -535,12 +599,12 @@ public final class Companion {
                         buildSkipBed = true;
                         body.debug("build shelter: no bed gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
-                                .filter(pl -> !pl.item().endsWith("_bed")).toList());
+                                .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish());
                     } else if (group == null && b.name().equals("shelter") && e.getKey().equals("minecraft:chest") && !buildSkipChest) {
                         buildSkipChest = true;
                         body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
-                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList());
+                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList(), b.finish());
                     } else if (group == null) { // an exact material (obsidian): no substitute to fall through to
                         recordProblem(planProblem);
                         ended("failed", lastProblem);
@@ -550,6 +614,21 @@ public final class Companion {
                         buildTried.add(e.getKey());
                         buildResolved = null; // re-resolve without it; the anchor stays where it was
                     }
+                }
+                case RUNNING -> {}
+            }
+            return;
+        }
+        // The forming tool (an engineer's hammer) is gathered like a material, before placing
+        // starts, so a finished cube is never left unformed for want of it. It is not consumed.
+        if (b.finish() != null && body.inventory().getOrDefault(b.finish().tool(), 0) == 0) {
+            switch (executePlan(b.finish().tool(), 1)) {
+                case DONE -> planned = false;
+                case FAILED -> {
+                    planned = false;
+                    recordProblem(planProblem);
+                    ended("failed", lastProblem);
+                    finish("I couldn't build the " + b.name() + ": " + planProblem + ".");
                 }
                 case RUNNING -> {}
             }
@@ -585,7 +664,18 @@ public final class Companion {
     private boolean resolveBuild(Goal.Build b) {
         Map<String, Integer> wanted = dev.playertwo.core.blueprint.Blueprints.materials(b);
         buildChoice.clear();
+        // The water channel only exists for a water wheel: resolve the rotation source first,
+        // and drop channel and water entirely when a carried creative motor wins, so a motor
+        // build never gathers cobblestone and a bucket it does not need.
+        boolean dropChannel = false;
+        if (wanted.containsKey(dev.playertwo.core.blueprint.Blueprints.ROTATION_SOURCE)) {
+            if (!resolveGroup(b, dev.playertwo.core.blueprint.Blueprints.ROTATION_SOURCE,
+                    wanted.get(dev.playertwo.core.blueprint.Blueprints.ROTATION_SOURCE))) return false;
+            dropChannel = buildChoice.get(dev.playertwo.core.blueprint.Blueprints.ROTATION_SOURCE)
+                    .equals("create:creative_motor");
+        }
         for (var e : wanted.entrySet()) {
+            if (buildChoice.containsKey(e.getKey())) continue;
             if (e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.BED) && !buildSkipBed) {
                 // A bed is only crafted from wool already in hand (or storage): hunting sheep
                 // for it wandered 280 blocks from the site through string sources (run
@@ -600,43 +690,54 @@ public final class Companion {
                     continue;
                 }
             }
-            List<List<String>> tiers = dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey());
-            if (tiers == null) continue;
-            String best = null; double bestCost = Double.MAX_VALUE;
-            for (List<String> tier : tiers) {
-                for (String candidate : tier) {
-                    if (buildTried.contains(candidate)) continue;
-                    Plan p = planner.plan(candidate, e.getValue(), body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
-                    if (p.feasible() && p.cost() < bestCost - 1e-9) { bestCost = p.cost(); best = candidate; }
-                }
-                if (best != null) break; // a dearer tier is only for when this one can't be got at all
-            }
-            if (best == null && e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.BED)) {
-                buildSkipBed = true; // no bed route at all here: optional, like the chest
-                body.debug("build " + b.name() + ": no bed gettable here, building without one");
-                continue;
-            }
-            if (best == null) {
-                recordProblem("I don't know how to get building material for the " + b.name() + " here");
-                ended("failed", lastProblem);
-                finish(lastProblem + ".");
-                return false;
-            }
-            buildChoice.put(e.getKey(), best);
-            body.debug("build " + b.name() + ": " + e.getKey() + " -> " + best);
+            if (dropChannel && (e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
+                    || e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
+            if (dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey()) == null) continue;
+            if (!resolveGroup(b, e.getKey(), e.getValue())) return false;
         }
         List<Goal.Placement> placed = new ArrayList<>();
         for (Goal.Placement p : b.placements()) {
             if (buildSkipChest && p.item().equals("minecraft:chest")) continue; // a material re-resolve must not resurrect it
             if (buildSkipBed && p.item().equals(dev.playertwo.core.blueprint.Blueprints.BED)) continue;
-            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact()));
+            if (dropChannel && (p.item().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
+                    || p.item().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
+            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.state()));
         }
-        buildResolved = new Goal.Build(b.name(), placed);
+        buildResolved = new Goal.Build(b.name(), placed, b.finish());
+        return true;
+    }
+
+    /** Resolve one placeholder group to the cheapest gettable candidate in its first workable tier. */
+    private boolean resolveGroup(Goal.Build b, String group, int count) {
+        String best = null; double bestCost = Double.MAX_VALUE;
+        for (List<String> tier : dev.playertwo.core.blueprint.Blueprints.GROUPS.get(group)) {
+            for (String candidate : tier) {
+                if (buildTried.contains(candidate)) continue;
+                Plan p = planner.plan(candidate, count, body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
+                if (p.feasible() && p.cost() < bestCost - 1e-9) { bestCost = p.cost(); best = candidate; }
+            }
+            if (best != null) break; // a dearer tier is only for when this one can't be got at all
+        }
+        if (best == null && group.equals(dev.playertwo.core.blueprint.Blueprints.BED)) {
+            buildSkipBed = true; // no bed route at all here: optional, like the chest
+            body.debug("build " + b.name() + ": no bed gettable here, building without one");
+            return true;
+        }
+        if (best == null) {
+            recordProblem("I don't know how to get building material for the " + b.name() + " here");
+            ended("failed", lastProblem);
+            finish(lastProblem + ".");
+            return false;
+        }
+        buildChoice.put(group, best);
+        body.debug("build " + b.name() + ": " + group + " -> " + best);
         return true;
     }
 
     public static String describe(Step s) {
-        return s instanceof Step.Gather g ? "getting " + g.item() + " from " + g.source().id() : "making " + ((Step.Craft) s).recipe().output();
+        if (s instanceof Step.Gather g) return "getting " + g.item() + " from " + g.source().id();
+        if (s instanceof Step.Build b) return "building the " + b.build().name();
+        return "making " + ((Step.Craft) s).recipe().output();
     }
 
     // ---- persistence --------------------------------------------------------

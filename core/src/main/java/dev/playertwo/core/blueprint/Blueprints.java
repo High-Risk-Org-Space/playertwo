@@ -6,8 +6,17 @@ import java.util.*;
 /**
  * Named layouts for {@link Goal.Build}: blocks at offsets from wherever the companion stands when
  * the order starts. The brain gathers the materials through the planner first, then the body
- * places them; a layout is data, so other structures (a smeltery, a farm plot) are new lists here,
+ * places them; a layout is data, so other structures (a farm plot) are new lists here,
  * not new goal types.
+ *
+ * <p>Machine layouts stand east of the companion (the station at x=2, its drive/power behind it to
+ * the east or north), every cell exact and oriented: a shaft, cogwheel or machine facing the wrong
+ * way is a decoration, not a setup. The source cell of each layout is a placeholder group: a
+ * creative source already carried wins, otherwise the survival source is gathered and the layout
+ * carries what it needs to actually run: a water wheel gets a contained channel of flowing water
+ * beside it (dropped when a creative motor is carried instead), a heat generator or vibration
+ * chamber is fed charcoal by the refuel order. These are static, semi-permanent setups: they stay
+ * standing where built, unlike the adapter-declared setups that are packed back up.
  */
 public final class Blueprints {
     private Blueprints() {}
@@ -16,6 +25,18 @@ public final class Blueprints {
     public static final String SHELTER_BLOCK = "playertwo:shelter_block";
     /** Placement item meaning "any bed": resolved to the cheapest colour the planner can get. */
     public static final String BED = "playertwo:bed";
+    /** A Create rotation source on a north shaft: carried creative motor, else a water wheel to put water to. */
+    public static final String ROTATION_SOURCE = "playertwo:rotation_source";
+    /** AE2 power beside the machine: carried creative cell, else a vibration chamber to feed. */
+    public static final String AE2_POWER = "playertwo:ae2_power";
+    /** Mekanism power behind the cable: a carried creative cell/cube, else a heat generator to feed. */
+    public static final String MEKANISM_POWER = "playertwo:mekanism_power";
+    /** A water source block, poured from a carried bucket (the empty bucket comes back). */
+    public static final String WATER = "playertwo:water";
+    /** Channel walling for the water beside a wheel: cobblestone, so it survives the flow. */
+    public static final String CHANNEL = "playertwo:channel";
+    /** Under a mixing basin: a carried blaze burner if there is one, else a cobblestone base. */
+    public static final String BLAZE_BURNER_OR_BASE = "playertwo:blaze_burner_or_base";
 
     /**
      * What a placeholder item may resolve to, in preference tiers. Within a tier the brain picks the
@@ -31,14 +52,291 @@ public final class Blueprints {
             BED, List.of(List.of("minecraft:white_bed", "minecraft:light_gray_bed", "minecraft:gray_bed", "minecraft:black_bed",
                     "minecraft:brown_bed", "minecraft:red_bed", "minecraft:orange_bed", "minecraft:yellow_bed",
                     "minecraft:lime_bed", "minecraft:green_bed", "minecraft:cyan_bed", "minecraft:light_blue_bed",
-                    "minecraft:blue_bed", "minecraft:purple_bed", "minecraft:magenta_bed", "minecraft:pink_bed")));
+                    "minecraft:blue_bed", "minecraft:purple_bed", "minecraft:magenta_bed", "minecraft:pink_bed"))),
+            ROTATION_SOURCE, List.of(List.of("create:creative_motor", "create:water_wheel")),
+            AE2_POWER, List.of(List.of("ae2:creative_energy_cell", "ae2:vibration_chamber")),
+            MEKANISM_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube", "mekanismgenerators:heat_generator")),
+            WATER, List.of(List.of("minecraft:water_bucket")),
+            CHANNEL, List.of(List.of("minecraft:cobblestone")),
+            BLAZE_BURNER_OR_BASE, List.of(List.of("create:blaze_burner", "minecraft:cobblestone")));
 
+    /** Every named layout, by the name chat and the LLM use. */
     public static Optional<Goal.Build> named(String name) {
         return switch (name) {
             case "shelter" -> Optional.of(shelter());
             case "portal" -> Optional.of(portal());
+            case "create_press" -> Optional.of(createPress());
+            case "create_saw" -> Optional.of(createSaw());
+            case "create_mixer" -> Optional.of(createMixer());
+            case "create_compactor" -> Optional.of(createCompactor());
+            case "create_crusher" -> Optional.of(createCrusher());
+            case "ae2_inscriber" -> Optional.of(ae2Inscriber());
+            case "ae2_charger" -> Optional.of(ae2Charger());
+            case "ae2_network" -> Optional.of(ae2Network());
+            case "smeltery" -> Optional.of(smeltery());
+            case "coke_oven", "coke oven" -> Optional.of(cokeOven());
+            case "blast_furnace", "blast furnace" -> Optional.of(blastFurnace());
+            case "terra plate", "terrestrial agglomeration plate" -> Optional.of(terraPlate());
+            case "alfheim portal", "elven gateway" -> Optional.of(alfheimPortal());
+            case "runic altar" -> Optional.of(runicAltar());
+            case "enchanting apparatus" -> Optional.of(enchantingApparatus());
+            case "imbuement chamber" -> Optional.of(imbuementChamber());
+            case "mana_setup", "mana setup", "endoflame setup" -> Optional.of(manaSetup());
+            case "source_setup", "source setup", "volcanic sourcelink setup" -> Optional.of(sourceSetup());
+            case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
+            case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
+            case "tier 3 blood altar" -> Optional.of(bloodAltar(3));
+            case "thermal_generator", "power_plant" -> Optional.of(thermalGenerator());
+            case "enderio_generator" -> Optional.of(enderioGenerator());
+            case "powah_generator" -> Optional.of(powahGenerator());
+            case "techreborn_generator" -> Optional.of(techrebornGenerator());
+            case "industrialforegoing_generator" -> Optional.of(pitifulGenerator());
+            default -> mekanismMachine(name.startsWith("mekanism_") ? name.substring("mekanism_".length()) : "");
+        };
+    }
+
+    /**
+     * The setup that makes a standing-only recipe type usable, if one is known: what the companion
+     * builds when an order needs a station that is not standing nearby (see Companion). Basin
+     * recipes split by type — mixing wants the mixer over it, compacting the press.
+     */
+    public static Optional<Goal.Build> forRecipe(String recipeType) {
+        return switch (recipeType) {
+            case "create:pressing" -> Optional.of(createPress());
+            case "create:cutting" -> Optional.of(createSaw());
+            case "create:mixing" -> Optional.of(createMixer());
+            case "create:compacting" -> Optional.of(createCompactor());
+            case "create:crushing" -> Optional.of(createCrusher());
+            case "ae2:inscriber" -> Optional.of(ae2Inscriber());
+            case "ae2:charger" -> Optional.of(ae2Charger());
+            default -> recipeType.startsWith("mekanism:")
+                    ? mekanismMachine(MEKANISM_STATIONS.getOrDefault(recipeType, ""))
+                    : Optional.empty();
+        };
+    }
+
+    /** Mekanism recipe type -> the machine block that runs it (mirrors adapters/mekanism.json). */
+    private static final Map<String, String> MEKANISM_STATIONS = Map.of(
+            "mekanism:enriching", "enrichment_chamber",
+            "mekanism:crushing", "crusher",
+            "mekanism:combining", "combiner",
+            "mekanism:sawing", "precision_sawmill",
+            "mekanism:metallurgic_infusing", "metallurgic_infuser",
+            "mekanism:compressing", "osmium_compressor");
+
+    /** The Mekanism machines with a layout, by block path. */
+    public static final List<String> MEKANISM_MACHINES = List.of(
+            "enrichment_chamber", "crusher", "combiner", "precision_sawmill", "metallurgic_infuser", "osmium_compressor");
+
+    /**
+     * The structure that makes a standing-only adapter station usable, for the stations whose
+     * structure is plain blocks in fixed cells. The planner builds one of these (gathering its
+     * materials first) instead of refusing the route outright; every other standing station
+     * still has to be built and powered by somebody else. Power is not part of any planner
+     * layout: mana and source supplies are their own explicit build orders (the mana and
+     * source setups above), and LP has none (see docs/adapter-stations.md).
+     */
+    public static Optional<Goal.Build> forStation(String station) {
+        if (station == null) return Optional.empty();
+        return switch (station) {
+            case "botania:terra_plate" -> Optional.of(terraPlate());
+            case "botania:alfheim_portal" -> Optional.of(alfheimPortal());
+            case "botania:runic_altar" -> Optional.of(runicAltar());
+            case "ars_nouveau:enchanting_apparatus" -> Optional.of(enchantingApparatus());
+            case "ars_nouveau:imbuement_chamber" -> Optional.of(imbuementChamber());
+            // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
+            // altar placed by the planner would silently fail every tier 2 recipe anyway.
+            case "bloodmagic:altar" -> Optional.of(bloodAltar(2));
+            // These three work once built, needing no power network; the IE cubes are
+            // hammered into form (Goal.Build.finish). A bare casting table is not a
+            // smeltery; the melt station behind a faucet is the one this builds.
+            case "immersiveengineering:coke_oven" -> Optional.of(cokeOven());
+            case "immersiveengineering:blast_furnace" -> Optional.of(blastFurnace());
+            case "melt|tconstruct:seared_table", "melt|tconstruct:seared_basin" -> Optional.of(smeltery());
             default -> Optional.empty();
         };
+    }
+    private static Goal.Placement exact(int x, int y, int z, String item) {
+        return new Goal.Placement(x, y, z, item, true);
+    }
+
+    private static Goal.Placement exact(int x, int y, int z, String item, String state) {
+        return new Goal.Placement(x, y, z, item, true, state);
+    }
+
+    /** Rotation source at the north end of a shaft line: motor facing south, or a wheel on the same axis. */
+    private static Goal.Placement rotationSource(int x, int y, int z) {
+        return exact(x, y, z, ROTATION_SOURCE, "facing=south,axis=z");
+    }
+
+    /**
+     * Botania's Terrestrial Agglomeration Plate on its 3x3 base, sunk one block into the ground
+     * the companion stands on: livingrock centre and corners, lapis blocks on the edges, plate
+     * on top last. No spark and no mana pool: a spark is an entity placed on the plate, not a
+     * block a layout can put down, so feeding the plate its half pool of mana stays outside.
+     */
+    public static Goal.Build terraPlate() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+            if (x == 0 && z == 0) continue; // centre of the base last, under our feet
+            out.add(exact(x, -1, z, x != 0 && z != 0 ? "botania:livingrock" : "minecraft:lapis_block"));
+        }
+        out.add(exact(0, -1, 0, "botania:livingrock"));
+        out.add(exact(0, 0, 0, "botania:terra_plate"));
+        return new Goal.Build("terra plate", out);
+    }
+
+    /**
+     * Botania's Portal to Alfheim, east-west plane through the companion: livingwood frame with
+     * glimmering livingwood at the sides' middle and the top centre, gateway core at the bottom
+     * centre, and a natura pylon on a mana pool four blocks out on each side (the mod wants at
+     * least two such pylons within five blocks of the core). The pools go down empty; opening
+     * the portal takes a wand click and 200,000 mana from them, which the elven-trade adapter
+     * does once the pools hold it.
+     */
+    public static Goal.Build alfheimPortal() {
+        List<Goal.Placement> out = new ArrayList<>();
+        out.add(exact(-4, 0, 0, "botania:mana_pool"));
+        out.add(exact(4, 0, 0, "botania:mana_pool"));
+        out.add(exact(-4, 1, 0, "botania:natura_pylon"));
+        out.add(exact(4, 1, 0, "botania:natura_pylon"));
+        out.add(exact(-1, 0, 0, "botania:livingwood_log"));
+        out.add(exact(1, 0, 0, "botania:livingwood_log"));
+        for (int y = 1; y <= 3; y++) for (int x : new int[]{-2, 2})
+            out.add(exact(x, y, 0, y == 2 ? "botania:glimmering_livingwood_log" : "botania:livingwood_log"));
+        out.add(exact(-1, 4, 0, "botania:livingwood_log"));
+        out.add(exact(1, 4, 0, "botania:livingwood_log"));
+        out.add(exact(0, 4, 0, "botania:glimmering_livingwood_log"));
+        out.add(exact(0, 0, 0, "botania:alfheim_portal"));
+        return new Goal.Build("alfheim portal", out);
+    }
+
+    /**
+     * Botania's runic altar with its mana line: altar where the companion stands, a mana
+     * spreader two blocks east of it and a mana pool east of the spreader, which the spreader
+     * draws from. A freshly placed spreader fires west (its default rotation, before any wand
+     * binding), so the altar sits in its line of fire with one block of air for the burst.
+     * The pool goes down empty; filling it is mana generation, not building.
+     */
+    public static Goal.Build runicAltar() {
+        return new Goal.Build("runic altar", List.of(
+                exact(3, 0, 0, "botania:mana_pool"),
+                exact(2, 0, 0, "botania:mana_spreader"),
+                exact(0, 0, 0, "botania:runic_altar")));
+    }
+
+    /**
+     * A semi-permanent mana supply east of the companion: a mana pool, a mana spreader two
+     * blocks east of it and four endoflames on dirt around the spreader. The flowers auto-bind
+     * to the spreader when placed (within six blocks, no wand work), and a freshly placed
+     * spreader fires west, so its bursts land in the pool across the one-block gap — the same
+     * default rotation the runic altar layout relies on, run in reverse. The dirt is the
+     * flowers' soil, sunk into the ground so the setup stands on a stone floor as well as on
+     * grass. Nothing here is picked back up: the refuel order drop-feeds each endoflame one
+     * coal or charcoal (about 1,200 mana a charcoal over 40 seconds, so one refuel round of
+     * four is roughly 4,800 mana in the pool), and the pool then pays for infusion, a runic
+     * altar spreader drawing on it, or a terra plate spark network as the player arranges.
+     */
+    public static Goal.Build manaSetup() {
+        List<Goal.Placement> out = new ArrayList<>();
+        out.add(exact(2, 0, 0, "botania:mana_pool"));
+        out.add(exact(4, 0, 0, "botania:mana_spreader"));
+        for (int x : new int[]{3, 5}) for (int z : new int[]{-2, 2})
+            out.add(exact(x, -1, z, "minecraft:dirt"));
+        for (int x : new int[]{3, 5}) for (int z : new int[]{-2, 2})
+            out.add(exact(x, 0, z, "botania:endoflame"));
+        return new Goal.Build("mana setup", out);
+    }
+
+    /**
+     * A semi-permanent source supply east of the companion: a source jar and a volcanic
+     * sourcelink two blocks east of it, inside the five blocks a sourcelink pushes source
+     * into a jar. The sourcelink burns fuel items dropped beside it — the refuel order
+     * drop-feeds it one coal or charcoal at a time, worth 133 source each (burn time / 12;
+     * a lava bucket would be 1,666 but is not drop-feedable fuel the companion carries, and
+     * the heat that eventually turns stone under it to lava takes ~150 fuel items, so
+     * charcoal is the practical feed). The jar holds 10,000 and goes down empty; machines
+     * draw on it by their own reach (an imbuement chamber wants it within two blocks, an
+     * enchanting apparatus within ten), so build this beside the machine it should feed.
+     * Nothing here is picked back up.
+     */
+    public static Goal.Build sourceSetup() {
+        return new Goal.Build("source setup", List.of(
+                exact(2, 0, 0, "ars_nouveau:source_jar"),
+                exact(4, 0, 0, "ars_nouveau:volcanic_sourcelink")));
+    }
+
+    /** Arcane pedestals in a ring two blocks out: inside the apparatus's three-block reach. */
+    private static List<Goal.Placement> pedestalRing() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -2; x <= 2; x += 2) for (int z = -2; z <= 2; z += 2) {
+            if (x == 0 && z == 0) continue;
+            out.add(exact(x, 0, z, "ars_nouveau:arcane_pedestal"));
+        }
+        return out;
+    }
+
+    /**
+     * Ars Nouveau's enchanting apparatus: arcane core sunk under it, eight arcane pedestals in
+     * a ring two blocks out (the most any recipe asks for), and a source jar three blocks south,
+     * inside the ten-block source reach. The jar goes down empty; filling it needs a sourcelink
+     * setup, which is source generation, not building.
+     */
+    public static Goal.Build enchantingApparatus() {
+        List<Goal.Placement> out = pedestalRing();
+        out.add(exact(0, 0, 3, "ars_nouveau:source_jar"));
+        out.add(exact(0, -1, 0, "ars_nouveau:arcane_core"));
+        out.add(exact(0, 0, 0, "ars_nouveau:enchanting_apparatus"));
+        return new Goal.Build("enchanting apparatus", out);
+    }
+
+    /**
+     * Ars Nouveau's imbuement chamber with eight arcane pedestals directly around it: unlike
+     * the apparatus, the chamber only sees pedestals in the blocks touching it, so the ring is
+     * one block out, not two. The source jar sits two blocks south, inside the two-block
+     * source reach. The jar goes down empty, as with the apparatus.
+     */
+    public static Goal.Build imbuementChamber() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+            if (x == 0 && z == 0) continue;
+            out.add(exact(x, 0, z, "ars_nouveau:arcane_pedestal"));
+        }
+        out.add(exact(0, 0, 2, "ars_nouveau:source_jar"));
+        out.add(exact(0, 0, 0, "ars_nouveau:imbuement_chamber"));
+        return new Goal.Build("imbuement chamber", out);
+    }
+
+    /**
+     * Blood Magic's blood altar at tier 1 (the bare altar), tier 2 (eight blank runes in a ring
+     * one block below it) or tier 3 (twenty more runes in a wider ring two blocks below, four
+     * corner pillars capped with glowstone). The rings sink into the ground the companion stands
+     * on, as players dig them; pillar bodies are stone bricks (the mod accepts any solid block).
+     * Tiers 4 and 5 are not laid out: their caps (large bloodstone brick, beacons) come from the
+     * demon realm loop, and no recipe the adapter can use needs them yet. LP is not building:
+     * filling the altar takes sacrifice into an owner's soul network, which stays outside.
+     */
+    public static Goal.Build bloodAltar(int tier) {
+        if (tier < 1 || tier > 3) throw new IllegalArgumentException("blood altar tier 1..3, not " + tier);
+        List<Goal.Placement> out = new ArrayList<>();
+        if (tier == 3) {
+            for (int i = -2; i <= 2; i++) {
+                out.add(exact(3, -2, i, "bloodmagic:blankrune"));
+                out.add(exact(-3, -2, i, "bloodmagic:blankrune"));
+                out.add(exact(i, -2, 3, "bloodmagic:blankrune"));
+                out.add(exact(i, -2, -3, "bloodmagic:blankrune"));
+            }
+            for (int x : new int[]{-3, 3}) for (int z : new int[]{-3, 3}) {
+                out.add(exact(x, -1, z, "minecraft:stone_bricks"));
+                out.add(exact(x, 0, z, "minecraft:stone_bricks"));
+                out.add(exact(x, 1, z, "minecraft:glowstone"));
+            }
+        }
+        if (tier >= 2)
+            for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
+                if (x != 0 || z != 0) out.add(exact(x, -1, z, "bloodmagic:blankrune"));
+        out.add(exact(0, 0, 0, "bloodmagic:altar"));
+        return new Goal.Build(tier == 1 ? "blood altar" : "tier " + tier + " blood altar", out);
     }
 
     /**
@@ -87,10 +385,305 @@ public final class Blueprints {
         return new Goal.Build("portal frame", out);
     }
 
-    /** Blocks needed per item, placeholder items included, in a stable order. */
+    /**
+     * Press drive geared up one cogwheel step from the source: a small cogwheel in the press's
+     * north socket, a large cogwheel diagonally beside it (cogwheels mesh in their own plane),
+     * then a shaft north to the source. A water wheel turns at 8 RPM; geared up the press runs
+     * at 16 RPM and draws 128 of the wheel's 256 SU, so one wheel is enough and no second
+     * source is needed. The water channel sits east of the wheel: a contained source one block
+     * above and beside it, flowing down the wheel's east face. Channel and water are dropped
+     * when the source resolves to a carried creative motor, which needs neither.
+     */
+    private static List<Goal.Placement> pressDrive(String under) {
+        return List.of(
+                exact(2, 0, 0, under),
+                exact(2, 2, 0, "create:mechanical_press"),
+                exact(2, 2, -1, "create:cogwheel", "axis=z"),
+                exact(3, 3, -1, "create:large_cogwheel", "axis=z"),
+                exact(3, 3, -2, "create:shaft", "axis=z"),
+                rotationSource(3, 3, -3),
+                exact(5, 4, -3, CHANNEL), exact(4, 4, -2, CHANNEL), exact(4, 4, -4, CHANNEL),
+                exact(3, 4, -3, CHANNEL),
+                exact(5, 3, -3, CHANNEL), exact(4, 3, -2, CHANNEL), exact(4, 3, -4, CHANNEL),
+                exact(4, 4, -3, WATER));
+    }
+
+    /** Depot with a mechanical press two above it, geared up from its rotation source. */
+    public static Goal.Build createPress() {
+        return new Goal.Build("create press", pressDrive("create:depot"));
+    }
+
+    /**
+     * Mechanical saw blade-up (the cutting orientation; sideways it chops blocks), geared up one
+     * cogwheel step from the source to its east: small cogwheel in the saw's east socket, large
+     * cogwheel diagonally beside it, shaft east to the source. A water wheel's 8 RPM becomes 16
+     * at the saw, well inside one wheel's 256 SU. The water channel sits south of the wheel: a
+     * contained source one block above and beside it, flowing down the wheel's south face.
+     * Channel and water are dropped for a carried creative motor, as on the press.
+     */
+    public static Goal.Build createSaw() {
+        // The saw goes down last: a blade-up saw damages whatever stands on it, and placing the
+        // drive cells east of a standing saw walks the companion straight over the blade.
+        return new Goal.Build("create saw", List.of(
+                exact(3, 0, 0, "create:cogwheel", "axis=x"),
+                exact(3, 1, 1, "create:large_cogwheel", "axis=x"),
+                exact(4, 1, 1, "create:shaft", "axis=x"),
+                exact(5, 1, 1, ROTATION_SOURCE, "facing=west,axis=x"),
+                exact(5, 2, 3, CHANNEL), exact(5, 2, 1, CHANNEL), exact(4, 2, 2, CHANNEL),
+                exact(6, 2, 2, CHANNEL),
+                exact(5, 1, 3, CHANNEL), exact(4, 1, 2, CHANNEL), exact(6, 1, 2, CHANNEL),
+                exact(5, 2, 2, WATER),
+                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=true,flipped=false")));
+    }
+
+    /**
+     * Basin on a blaze burner (or a cobblestone base when no burner is carried) with a mechanical
+     * mixer two above it. The mixer has no shaft socket: its head meshes like a cogwheel, so a
+     * cogwheel beside it drives it, and a large cogwheel diagonally beside that cogwheel (same
+     * height: cogwheels mesh in their own plane) gears it up past the mixer's minimum speed,
+     * itself driven from above through a gearbox that turns the north shaft line down. The basin
+     * stands one block up so the burner under it is exposed to be fed: charcoal heats it for
+     * heated recipes (80 s a piece, the furnace burn time), and only a blaze cake superheats it
+     * (160 s, then 250 s of normal heat) — no amount of charcoal reaches superheated. The
+     * mixer's source is a shaft line from the north with no water channel of its own yet, so a
+     * water wheel there still needs flowing water put to it by hand.
+     */
+    public static Goal.Build createMixer() {
+        return new Goal.Build("create mixer", List.of(
+                // blaze=smouldering is the filled burner a carried blaze_burner item places as;
+                // the block's default state is the empty burner, which no fuel will light.
+                // (The cobblestone base has no blaze property, so the state is ignored there.)
+                exact(2, 0, 0, BLAZE_BURNER_OR_BASE, "blaze=smouldering"),
+                exact(2, 1, 0, "create:basin"),
+                exact(2, 3, 0, "create:mechanical_mixer"),
+                exact(2, 3, -1, "create:cogwheel", "axis=y"),
+                exact(3, 3, -2, "create:large_cogwheel", "axis=y"),
+                exact(3, 4, -2, "create:shaft", "axis=y"),
+                exact(3, 5, -2, "create:gearbox", "axis=x"),
+                exact(3, 5, -3, "create:shaft", "axis=z"),
+                rotationSource(3, 5, -4)));
+    }
+
+    /** Basin with a mechanical press two above it: the compacting setup (the press layout's depot swapped for a basin). */
+    public static Goal.Build createCompactor() {
+        return new Goal.Build("create compactor", pressDrive("create:basin"));
+    }
+
+    /**
+     * Two crushing wheels with one block between them. A gearbox branch behind them, driven
+     * from above, feeds the right wheel through gearboxes and the left wheel through a pair of
+     * cogwheels: that one extra mesh reverses the left wheel against the right, so the pair
+     * counter-rotates and pulls items dropped into the gap down through it. (Feeding both
+     * wheels the same way — a cogwheel chain, or a symmetric gearbox branch — leaves them
+     * turning the same way and the controller between them invalid. Every gearbox here has a
+     * socket on the face it is fed through: a gearbox only connects on faces off its axis.)
+     */
+    public static Goal.Build createCrusher() {
+        return new Goal.Build("create crushing wheels", List.of(
+                exact(2, 0, 0, "create:crushing_wheel", "axis=z"),
+                exact(4, 0, 0, "create:crushing_wheel", "axis=z"),
+                exact(2, 0, -1, "create:shaft", "axis=z"),
+                exact(2, 0, -2, "create:cogwheel", "axis=z"),
+                exact(2, 1, -2, "create:cogwheel", "axis=z"),
+                exact(2, 1, -3, "create:shaft", "axis=z"),
+                exact(2, 1, -4, "create:gearbox", "axis=y"),
+                exact(3, 1, -4, "create:gearbox", "axis=z"),
+                exact(3, 2, -4, "create:shaft", "axis=y"),
+                exact(3, 3, -4, ROTATION_SOURCE, "facing=down,axis=y"),
+                exact(4, 1, -4, "create:gearbox", "axis=z"),
+                exact(4, 0, -4, "create:gearbox", "axis=x"),
+                exact(4, 0, -3, "create:shaft", "axis=z"),
+                exact(4, 0, -2, "create:shaft", "axis=z"),
+                exact(4, 0, -1, "create:shaft", "axis=z")));
+    }
+
+    /**
+     * Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before.
+     * A vibration chamber there is a real supply, not a trickle: it makes 5 AE per fuel burn
+     * tick (one charcoal is 1,600 burn ticks, so 8,000 AE) and ramps to 40 AE/t under load,
+     * against 1,000 AE for an inscriber run and 1,600 AE for a charger run. It only needs the
+     * refuel order to feed it charcoal.
+     */
+    public static Goal.Build ae2Inscriber() {
+        return new Goal.Build("ae2 inscriber", List.of(
+                exact(2, 0, 0, "ae2:inscriber"),
+                exact(3, 0, 0, AE2_POWER)));
+    }
+
+    /** Charger with power beside it. */
+    public static Goal.Build ae2Charger() {
+        return new Goal.Build("ae2 charger", List.of(
+                exact(2, 0, 0, "ae2:charger"),
+                exact(3, 0, 0, AE2_POWER)));
+    }
+
+    /**
+     * The smallest usable ME network: an interface (where the companion puts things in and takes
+     * them out), a drive beside it and power behind the interface. No controller — an ad-hoc
+     * network carries these two. A storage cell carried at build time is fitted into the drive;
+     * without one the network stands but stores nothing.
+     */
+    public static Goal.Build ae2Network() {
+        return new Goal.Build("me network", List.of(
+                exact(2, 0, 0, "ae2:interface"),
+                exact(3, 0, 0, "ae2:drive"),
+                exact(2, 0, -1, AE2_POWER)));
+    }
+
+    /**
+     * One Mekanism machine facing north, a basic universal cable behind it (Mekanism machines
+     * take power on the back face) and the power source behind the cable, facing north so a heat
+     * generator's output face (its only output) points into the cable.
+     *
+     * <p>One heat generator is enough for one machine, and neither a second generator nor an
+     * energy-cube buffer is needed: burning fuel it settles at about 112 J/t against a basic
+     * machine's 50 J/t draw, and its own 160 kJ buffer plus the machine's 20 kJ already buffer
+     * the gaps. What starved the earlier arena trial was total fuel, not rate: a charcoal
+     * becomes 80 mB of lava and yields only about 900 J, so one 10 kJ enrichment or infusing
+     * run needs about a dozen charcoal — the four coal the trial fed it ran out a third of the
+     * way through and the machine stalled part-way. Fed a full refuel load (16 charcoal) it
+     * finishes with room to spare.
+     */
+    public static Optional<Goal.Build> mekanismMachine(String machine) {
+        if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
+        return Optional.of(new Goal.Build("mekanism " + machine.replace('_', ' '), List.of(
+                exact(2, 0, 0, "mekanism:" + machine, "facing=north"),
+                exact(2, 0, 1, "mekanism:basic_universal_cable"),
+                exact(2, 0, 2, MEKANISM_POWER, "facing=north"))));
+    }
+
+    /**
+     * The smallest working Tinkers' Construct smeltery, four blocks north of where the order
+     * starts so its basin faces the companion: a 1x1 interior over a seared-brick floor, the
+     * controller on the north wall, a fuel tank west, and drains east (faucet over a casting
+     * table) and south (faucet over a casting basin). Corners are omitted, as the mod allows.
+     * Every cell is exact and the drains, faucets and controller face out of the interior.
+     * It still needs lava in the tank and a cast on the table before it makes anything; the
+     * melt/cast work already knows how to fetch both. 9 blocks.
+     */
+    public static Goal.Build smeltery() {
+        List<Goal.Placement> out = new ArrayList<>();
+        // Floor and the two casting stations first, then the walls, then the faucets on them.
+        out.add(new Goal.Placement(0, 0, -4, "tconstruct:seared_bricks", true));
+        out.add(new Goal.Placement(2, 0, -4, "tconstruct:seared_table", true));
+        out.add(new Goal.Placement(0, 0, -2, "tconstruct:seared_basin", true));
+        out.add(new Goal.Placement(0, 1, -5, "tconstruct:smeltery_controller", "north"));
+        out.add(new Goal.Placement(-1, 1, -4, "tconstruct:seared_fuel_tank", true));
+        out.add(new Goal.Placement(1, 1, -4, "tconstruct:seared_drain", "east"));
+        out.add(new Goal.Placement(0, 1, -3, "tconstruct:seared_drain", "south"));
+        out.add(new Goal.Placement(2, 1, -4, "tconstruct:seared_faucet", "east"));
+        out.add(new Goal.Placement(0, 1, -2, "tconstruct:seared_faucet", "south"));
+        return new Goal.Build("smeltery", out);
+    }
+
+    /** A solid 3x3x3 cube of one brick, front face two blocks north of the companion. */
+    private static List<Goal.Placement> cube(String brick) {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int y = 0; y <= 2; y++)
+            for (int z = -4; z <= -2; z++)
+                for (int x = -1; x <= 1; x++)
+                    out.add(new Goal.Placement(x, y, z, brick, true));
+        return out;
+    }
+
+    /**
+     * An Immersive Engineering coke oven: 27 coke bricks in a cube, hammered on the centre of
+     * the front (south) face to form it. Turns coal into coal coke and creosote.
+     */
+    public static Goal.Build cokeOven() {
+        return new Goal.Build("coke oven", cube("immersiveengineering:cokebrick"),
+                new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south", "immersiveengineering:coke_oven"));
+    }
+
+    /**
+     * An Immersive Engineering crude blast furnace: 27 blast bricks in a cube, hammered on the
+     * centre of the front (south) face to form it. Iron plus coal coke makes steel (and slag).
+     * The improved furnace (reinforced bricks, a hopper on top, preheaters) is not built.
+     */
+    public static Goal.Build blastFurnace() {
+        return new Goal.Build("blast furnace", cube("immersiveengineering:blastbrick"),
+                new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south", "immersiveengineering:blast_furnace"));
+    }
+
+    /**
+     * Standing FE power plants: a machine with its charcoal generator beside it, built to stay
+     * standing (unlike the adapter setups, which pack up after one recipe). The geometry copies
+     * each mod's proven adapter setup — generator east of the machine, facing it where the mod
+     * only outputs one way — so the machine runs on generated power, and the refuel order tops
+     * the generator up with charcoal the companion can make from logs. Building one also
+     * gathers and fits the extras in {@link #extras}: charcoal into the generator, and for
+     * Ender IO a capacitor into both machine and generator (neither runs without one).
+     */
+    public static Goal.Build thermalGenerator() {
+        return new Goal.Build("thermal generator", List.of(
+                exact(2, 0, 0, "thermal:machine_pulverizer"),
+                exact(3, 0, 0, "thermal:dynamo_stirling", "facing=west")));
+    }
+
+    /** SAG mill with a stirling generator facing it; a basic capacitor goes in each (see extras). */
+    public static Goal.Build enderioGenerator() {
+        return new Goal.Build("ender io generator", List.of(
+                exact(2, 0, 0, "enderio:sag_mill"),
+                exact(3, 0, 0, "enderio:stirling_generator", "facing=west")));
+    }
+
+    /** Energizing orb, its rod above a cable two east, and the furnator feeding the cable. */
+    public static Goal.Build powahGenerator() {
+        return new Goal.Build("powah generator", List.of(
+                exact(2, 0, 0, "powah:energizing_orb"),
+                exact(4, 0, 0, "powah:energy_cable_starter"),
+                exact(5, 0, 0, "powah:furnator_starter"),
+                exact(4, 1, 0, "powah:energizing_rod_starter")));
+    }
+
+    /** Grinder with a solid fuel generator beside it. */
+    public static Goal.Build techrebornGenerator() {
+        return new Goal.Build("techreborn generator", List.of(
+                exact(2, 0, 0, "techreborn:grinder"),
+                exact(3, 0, 0, "techreborn:solid_fuel_generator")));
+    }
+
+    /**
+     * Dissolution chamber with a pitiful generator beside it. Arena-proven to build, fuel and
+     * stay standing, but not to run the chamber: beside, on top of, facing it, and wired
+     * through a Powah cable, the chamber stored 60 FE in 60 s every time and produced
+     * nothing. The plant stands as a charcoal generator for other loads; powering this
+     * chamber is not claimed.
+     */
+    public static Goal.Build pitifulGenerator() {
+        return new Goal.Build("pitiful generator", List.of(
+                exact(2, 0, 0, "industrialforegoing:dissolution_chamber"),
+                exact(3, 0, 0, "industrialforegoing:pitiful_generator")));
+    }
+
+    /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
+    public static final Set<String> FUELLED_GENERATORS = Set.of(
+            "thermal:dynamo_stirling", "enderio:stirling_generator", "powah:furnator_starter",
+            "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator");
+    /** Charcoal fitted into each generator at build time; the refuel order tops it up after. */
+    public static final int GENERATOR_CHARCOAL = 4;
+    /** Ender IO blocks that will not run until a capacitor is fitted inside them. */
+    public static final Set<String> CAPACITOR_BLOCKS = Set.of("enderio:sag_mill", "enderio:stirling_generator");
+
+    /**
+     * Items a build gathers beyond its blocks and fits into them as it completes: charcoal for
+     * each generator, a basic capacitor for each Ender IO machine/generator. Empty for every
+     * other layout. The body skips an extra the standing block already holds.
+     */
+    public static Map<String, Integer> extras(Goal.Build build) {
+        Map<String, Integer> out = new TreeMap<>();
+        for (Goal.Placement p : build.placements()) {
+            if (FUELLED_GENERATORS.contains(p.item())) out.merge("minecraft:charcoal", GENERATOR_CHARCOAL, Integer::sum);
+            if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
+        }
+        return out;
+    }
+
+    /** Blocks needed per item, placeholder items and fitted extras included, in a stable order. */
     public static Map<String, Integer> materials(Goal.Build build) {
         Map<String, Integer> out = new TreeMap<>();
         for (Goal.Placement p : build.placements()) out.merge(p.item(), 1, Integer::sum);
+        extras(build).forEach((item, n) -> out.merge(item, n, Integer::sum));
         return out;
     }
 }

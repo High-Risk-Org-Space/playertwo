@@ -25,9 +25,17 @@ public final class GoalCodec {
                 JsonObject cell = new JsonObject();
                 cell.addProperty("x", pl.x()); cell.addProperty("y", pl.y()); cell.addProperty("z", pl.z());
                 cell.addProperty("item", pl.item()); cell.addProperty("exact", pl.exact());
+                if (!pl.state().isEmpty()) cell.addProperty("state", pl.state());
                 placed.add(cell);
             }
             o.add("placements", placed);
+            if (x.finish() != null) {
+                JsonObject f = new JsonObject();
+                f.addProperty("tool", x.finish().tool()); f.addProperty("x", x.finish().x());
+                f.addProperty("y", x.finish().y()); f.addProperty("z", x.finish().z());
+                f.addProperty("face", x.finish().face()); f.addProperty("formed", x.finish().formed());
+                o.add("finish", f);
+            }
         }
         else if (g instanceof Goal.Enchant x) { o.addProperty("item", x.item()); o.addProperty("enchantment", x.enchantment()); }
         else if (g instanceof Goal.Anvil x) { o.addProperty("item", x.item()); o.addProperty("combine", x.combine()); }
@@ -64,9 +72,18 @@ public final class GoalCodec {
                     for (var e : o.getAsJsonArray("placements")) {
                         JsonObject cell = e.getAsJsonObject();
                         placed.add(new Goal.Placement(cell.get("x").getAsInt(), cell.get("y").getAsInt(), cell.get("z").getAsInt(),
-                                cell.get("item").getAsString(), cell.has("exact") && cell.get("exact").getAsBoolean()));
+                                cell.get("item").getAsString(), cell.has("exact") && cell.get("exact").getAsBoolean(),
+                                cell.has("state") ? cell.get("state").getAsString()
+                                        : (cell.has("facing") && !cell.get("facing").getAsString().isEmpty()
+                                                ? "facing=" + cell.get("facing").getAsString() : "")));
                     }
-                    yield new Goal.Build(o.get("name").getAsString(), placed);
+                    Goal.Finish finish = null;
+                    if (o.has("finish")) {
+                        JsonObject f = o.getAsJsonObject("finish");
+                        finish = new Goal.Finish(f.get("tool").getAsString(), f.get("x").getAsInt(), f.get("y").getAsInt(),
+                                f.get("z").getAsInt(), f.get("face").getAsString(), f.get("formed").getAsString());
+                    }
+                    yield new Goal.Build(o.get("name").getAsString(), placed, finish);
                 }
                 case "Enchant" -> new Goal.Enchant(o.get("item").getAsString(), o.has("enchantment") ? o.get("enchantment").getAsString() : "");
                 case "Anvil" -> new Goal.Anvil(o.get("item").getAsString(), o.has("combine") && o.get("combine").getAsBoolean());

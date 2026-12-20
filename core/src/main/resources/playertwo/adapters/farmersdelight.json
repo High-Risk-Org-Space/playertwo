@@ -1,8 +1,48 @@
 {
   "mod": "farmersdelight",
   "recipe_types": {
-    "farmersdelight:cutting":  { "mode": "station_tool", "station": "farmersdelight:cutting_board", "cost": 2,
-                                 "requires": ["farmersdelight:flint_knife", "farmersdelight:iron_knife", "farmersdelight:golden_knife", "farmersdelight:diamond_knife", "farmersdelight:netherite_knife"] },
-    "farmersdelight:cooking":  { "mode": "station", "station": "farmersdelight:cooking_pot", "cost": 4 }
+    "farmersdelight:cutting": {
+      "mode": "station_tool",
+      "station": "farmersdelight:cutting_board",
+      "cost": 2,
+      "requires": [
+        "farmersdelight:flint_knife",
+        "farmersdelight:iron_knife",
+        "farmersdelight:golden_knife",
+        "farmersdelight:diamond_knife",
+        "farmersdelight:netherite_knife"
+      ]
+    },
+    "farmersdelight:cooking": {
+      "mode": "station",
+      "station": "farmersdelight:cooking_pot",
+      "cost": 4,
+      "shape": {
+        "inputs": [
+          "ingredients[]"
+        ],
+        "output": "result"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": [
+              "minecraft:campfire",
+              "minecraft:magma_block"
+            ],
+            "at": [
+              [
+                0,
+                -1,
+                0
+              ]
+            ]
+          }
+        ],
+        "install": [
+          "minecraft:bowl"
+        ]
+      }
+    }
   }
 }

@@ -105,6 +105,10 @@ public final class KnowledgeLoader {
                 EXAMPLES.computeIfAbsent(type, t -> h.id() + " [" + recipe.getClass().getSimpleName() + ", " + recipe.getIngredients().size() + " ingredient slots, result "
                         + id(Compat.result(recipe, server)) + "]");
                 ItemStack out = Compat.result(recipe, server);
+                // Some adapter types report no result through the vanilla interface because the
+                // output is a list in the data file (Botania's elven trade): read it from there,
+                // first output only, or those recipes never exist for the planner.
+                if (out.isEmpty() && ADAPTERS.supportFor(type).supported()) out = fileOutput(server, h.id().toString());
                 if (out.isEmpty()) continue;
                 // Identical slots collapse into one counted ingredient (a shaped recipe lists each cell).
                 Map<List<String>, Integer> merged = new LinkedHashMap<>();
@@ -163,6 +167,22 @@ public final class KnowledgeLoader {
         else dev.playertwo.core.adapter.RecipeJson.fuel(json).ifPresent(f -> {
             for (String id : fluids(f.fluid().name())) MELTING.fuel(id, f.temperature());
         });
+    }
+
+    /** The first item of a recipe file's "output" (object or array of objects), or empty. */
+    private static ItemStack fileOutput(MinecraftServer server, String recipeId) {
+        var json = recipeFile(server, recipeId);
+        if (json == null || !json.has("output")) return ItemStack.EMPTY;
+        var el = json.get("output");
+        if (el.isJsonArray()) {
+            if (el.getAsJsonArray().isEmpty()) return ItemStack.EMPTY;
+            el = el.getAsJsonArray().get(0);
+        }
+        if (!el.isJsonObject() || !el.getAsJsonObject().has("item")) return ItemStack.EMPTY;
+        var o = el.getAsJsonObject();
+        var item = BuiltInRegistries.ITEM.get(Compat.id(o.get("item").getAsString()));
+        int count = o.has("count") ? o.get("count").getAsInt() : 1;
+        return item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item, count);
     }
 
     private static com.google.gson.JsonObject recipeFile(MinecraftServer server, String recipeId) {
@@ -224,6 +244,8 @@ public final class KnowledgeLoader {
             if (alts.isEmpty()) return;
             add(inputs, new Ingredient(alts, slot.count()), pedestal);
         }
+        // Inputs the recipe file doesn't list (a blast furnace's coal coke, burnt per run).
+        for (String extra : ADAPTERS.extraInputs(type)) inputs.add(new Ingredient(List.of(extra), 1));
         List<String> out = expand(List.of(parsed.get().output()));
         if (out.isEmpty()) return;
         String output = out.stream().filter(i -> i.startsWith("minecraft:")).findFirst().orElse(out.get(0));

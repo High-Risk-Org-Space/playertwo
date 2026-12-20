@@ -228,6 +228,7 @@ final class CompanionCommand {
         for (Step s : plan.steps()) {
             String line = s instanceof Step.Gather g
                     ? "gather " + g.count() + " " + g.item() + " from " + g.source().id() + (g.source().tool() != null ? " [" + g.source().tool() + "]" : "")
+                    : s instanceof Step.Build b ? "build the " + b.build().name() + " (" + b.build().placements().size() + " blocks)"
                     : "craft " + ((Step.Craft) s).runs() + "x " + ((Step.Craft) s).recipe().id() + " (" + ((Step.Craft) s).support().mode().name().toLowerCase(Locale.ROOT) + ")";
             int idx = n++;
             src.sendSuccess(() -> Component.literal(" " + idx + ". " + line), false);

@@ -1,0 +1,322 @@
+package dev.playertwo.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.playertwo.core.adapter.AdapterRegistry;
+import dev.playertwo.core.blueprint.Blueprints;
+import dev.playertwo.core.brain.*;
+import dev.playertwo.core.knowledge.*;
+import dev.playertwo.core.plan.*;
+import java.io.*;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Machine setups the companion builds from materials instead of needing a working station
+ * already standing. Through the build goal: Create press/saw/mixer/compactor/crusher, AE2
+ * inscriber/charger/ME network, Mekanism machines (layouts exact and oriented, orders parse,
+ * an Obtain blocked only by a missing station builds the setup first, then uses it). Through
+ * adapter-declared setups: Thermal and Ender IO machines with a generator beside them (and a
+ * capacitor in the Ender IO ones), Powah energizing with a rod and furnator, a Farmer's Delight
+ * cooking pot over heat with a bowl, and Tech Reborn's single-block and casing multiblocks.
+ * Tech Reborn's fusion reactor deliberately has none. The in-game halves are
+ * tools/ci/machine_scenarios.py and tools/ci/machine_setup_scenarios.py.
+ */
+class MachineSetupTest {
+
+    private static Map<String, Goal.Placement> cells(Goal.Build b) {
+        Map<String, Goal.Placement> out = new HashMap<>();
+        for (Goal.Placement p : b.placements())
+            assertNull(out.put(p.x() + "," + p.y() + "," + p.z(), p), b.name() + ": no cell twice");
+        return out;
+    }
+
+    @Test
+    void createLayoutsAreOrientedAndDriven() {
+        var press = cells(Blueprints.createPress());
+        assertEquals("create:depot", press.get("2,0,0").item());
+        assertEquals("create:mechanical_press", press.get("2,2,0").item(), "press two above the depot, one block of air between");
+        assertEquals("create:cogwheel", press.get("2,2,-1").item(), "small cog in the press's north socket");
+        assertEquals("axis=z", press.get("2,2,-1").state());
+        assertEquals("create:large_cogwheel", press.get("3,3,-1").item(),
+                "large cog diagonally beside the small one gears a water wheel's 8 RPM up to 16 at the press");
+        assertEquals(Blueprints.ROTATION_SOURCE, press.get("3,3,-3").item());
+        assertEquals(Blueprints.WATER, press.get("4,4,-3").item(),
+                "contained water one block above and east of the wheel, flowing down its east face");
+        assertEquals(7, Blueprints.materials(Blueprints.createPress()).get(Blueprints.CHANNEL),
+                "channel walls contain the source so the flow goes down the wheel, not sideways");
+
+        var saw = cells(Blueprints.createSaw());
+        assertEquals("facing=up,axis_along_first=true,flipped=false", saw.get("2,0,0").state(), "blade up cuts; sideways it would chop blocks");
+        assertEquals("create:cogwheel", saw.get("3,0,0").item(), "small cog into the side the blade axis points at");
+        assertEquals("create:large_cogwheel", saw.get("3,1,1").item(), "large cog diagonally beside it gears the saw up");
+        assertEquals(Blueprints.ROTATION_SOURCE, saw.get("5,1,1").item());
+        assertEquals(Blueprints.WATER, saw.get("5,2,2").item(),
+                "contained water one block above and south of the wheel, flowing down its south face");
+        assertEquals(7, Blueprints.materials(Blueprints.createSaw()).get(Blueprints.CHANNEL));
+        assertEquals("create:mechanical_saw",
+                Blueprints.createSaw().placements().get(Blueprints.createSaw().placements().size() - 1).item(),
+                "the saw is placed last, so building its drive never walks over the blade");
+
+        var mixer = cells(Blueprints.createMixer());
+        assertEquals(Blueprints.BLAZE_BURNER_OR_BASE, mixer.get("2,0,0").item(),
+                "a carried blaze burner under the basin, else a cobblestone base");
+        assertEquals("blaze=smouldering", mixer.get("2,0,0").state(),
+                "the filled burner, not the empty default state no fuel will light");
+        assertEquals("create:basin", mixer.get("2,1,0").item(), "basin one up so the burner under it can be fed");
+        assertEquals("create:mechanical_mixer", mixer.get("2,3,0").item());
+        assertEquals("create:cogwheel", mixer.get("2,3,-1").item(), "the mixer meshes like a cogwheel; it has no shaft socket");
+        assertEquals("create:large_cogwheel", mixer.get("3,3,-2").item(), "large cog diagonally beside the drive cog gears the mixer up");
+        assertEquals("axis=y", mixer.get("3,3,-2").state());
+        assertEquals("create:gearbox", mixer.get("3,5,-2").item());
+        assertEquals("axis=x", mixer.get("3,5,-2").state(), "a gearbox outputs on faces off its axis: axis=x turns the north line down");
+
+        var compactor = cells(Blueprints.createCompactor());
+        assertEquals("create:basin", compactor.get("2,0,0").item());
+        assertEquals("create:mechanical_press", compactor.get("2,2,0").item());
+        assertEquals(Blueprints.WATER, compactor.get("4,4,-3").item(), "the compactor shares the press drive and its channel");
+
+        var crusher = cells(Blueprints.createCrusher());
+        assertEquals("create:crushing_wheel", crusher.get("2,0,0").item());
+        assertEquals("create:crushing_wheel", crusher.get("4,0,0").item(), "one empty block between the wheels");
+        assertNull(crusher.get("3,0,0"), "the gap items are dropped into stays empty");
+        assertEquals("axis=z", crusher.get("2,0,0").state());
+        assertEquals(4, Blueprints.materials(Blueprints.createCrusher()).get("create:gearbox"));
+        assertEquals(2, Blueprints.materials(Blueprints.createCrusher()).get("create:cogwheel"),
+                "one cogwheel mesh on the left reverses it against the right wheel");
+        assertEquals("axis=z", crusher.get("3,1,-4").state(), "middle gearbox fed from above");
+        assertEquals("axis=y", crusher.get("2,1,-4").state());
+        assertEquals("axis=z", crusher.get("4,1,-4").state());
+        assertEquals("axis=x", crusher.get("4,0,-4").state());
+
+        for (Goal.Build b : List.of(Blueprints.createPress(), Blueprints.createSaw(), Blueprints.createMixer(),
+                Blueprints.createCompactor(), Blueprints.createCrusher())) {
+            assertTrue(b.placements().stream().allMatch(Goal.Placement::exact), b.name());
+            assertEquals(1, Blueprints.materials(b).get(Blueprints.ROTATION_SOURCE), b.name());
+        }
+        assertEquals(List.of("create:creative_motor", "create:water_wheel"),
+                Blueprints.GROUPS.get(Blueprints.ROTATION_SOURCE).get(0),
+                "a carried creative motor wins; otherwise a water wheel is gathered");
+    }
+
+    @Test
+    void ae2AndMekanismLayoutsCarryTheirPower() {
+        var inscriber = cells(Blueprints.ae2Inscriber());
+        assertEquals("ae2:inscriber", inscriber.get("2,0,0").item());
+        assertEquals(Blueprints.AE2_POWER, inscriber.get("3,0,0").item());
+
+        var network = cells(Blueprints.ae2Network());
+        assertEquals("ae2:interface", network.get("2,0,0").item());
+        assertEquals("ae2:drive", network.get("3,0,0").item());
+        assertEquals(Blueprints.AE2_POWER, network.get("2,0,-1").item());
+
+        for (String machine : Blueprints.MEKANISM_MACHINES) {
+            Goal.Build b = Blueprints.mekanismMachine(machine).orElseThrow();
+            var c = cells(b);
+            assertEquals("mekanism:" + machine, c.get("2,0,0").item());
+            assertEquals("facing=north", c.get("2,0,0").state(), "front north, power face south");
+            assertEquals("mekanism:basic_universal_cable", c.get("2,0,1").item());
+            assertEquals(Blueprints.MEKANISM_POWER, c.get("2,0,2").item());
+            assertEquals("facing=north", c.get("2,0,2").state());
+        }
+        assertTrue(Blueprints.mekanismMachine("fusion_reactor").isEmpty());
+    }
+
+    @Test
+    void recipeTypesMapToTheirSetup() {
+        assertEquals("create press", Blueprints.forRecipe("create:pressing").orElseThrow().name());
+        assertEquals("create saw", Blueprints.forRecipe("create:cutting").orElseThrow().name());
+        assertEquals("create mixer", Blueprints.forRecipe("create:mixing").orElseThrow().name());
+        assertEquals("create compactor", Blueprints.forRecipe("create:compacting").orElseThrow().name(),
+                "basin recipes split: compacting wants the press over the basin, not the mixer");
+        assertEquals("create crushing wheels", Blueprints.forRecipe("create:crushing").orElseThrow().name());
+        assertEquals("ae2 inscriber", Blueprints.forRecipe("ae2:inscriber").orElseThrow().name());
+        assertEquals("mekanism enrichment chamber", Blueprints.forRecipe("mekanism:enriching").orElseThrow().name());
+        assertEquals("mekanism metallurgic infuser", Blueprints.forRecipe("mekanism:metallurgic_infusing").orElseThrow().name());
+        assertTrue(Blueprints.forRecipe("botania:mana_infusion").isEmpty(), "no layout, no auto-build");
+    }
+
+    @Test
+    void machineOrdersParseAndSurviveSaving() {
+        var parser = new CommandParser(List.of("minecraft:iron_ingot"));
+        assertEquals(Blueprints.createPress(), parser.parse("build a create press").orElseThrow());
+        assertEquals(Blueprints.createSaw(), parser.parse("build a mechanical saw").orElseThrow());
+        assertEquals(Blueprints.createMixer(), parser.parse("put up a create mixer setup").orElseThrow());
+        assertEquals(Blueprints.createCompactor(), parser.parse("build a create compactor").orElseThrow());
+        assertEquals(Blueprints.createCrusher(), parser.parse("build create crushing wheels").orElseThrow());
+        assertEquals(Blueprints.ae2Inscriber(), parser.parse("build an ae2 inscriber").orElseThrow());
+        assertEquals(Blueprints.ae2Network(), parser.parse("build an me network").orElseThrow());
+        assertEquals(Blueprints.mekanismMachine("enrichment_chamber").orElseThrow(),
+                parser.parse("build a mekanism enrichment chamber").orElseThrow());
+        assertEquals(Blueprints.mekanismMachine("precision_sawmill").orElseThrow(),
+                parser.parse("build a mekanism precision sawmill").orElseThrow());
+        assertTrue(parser.parse("build a mekanism fusion reactor").isEmpty());
+        // Orientation survives the codec; old saves without state still load.
+        assertEquals(Blueprints.createCrusher(), GoalCodec.fromJson(GoalCodec.toJson(Blueprints.createCrusher())).orElseThrow());
+        assertEquals(Blueprints.named("mekanism_crusher").orElseThrow(), Blueprints.mekanismMachine("crusher").orElseThrow());
+    }
+
+    /** A body whose standing stations are whatever build cells it has placed. */
+    static class Fake extends BuildTest.Fake {
+        @Override public Set<String> nearbyStations() {
+            return placed.contains("2,0,0") ? Set.of("create:depot") : Set.of();
+        }
+    }
+
+    private Companion companion(Fake f, Knowledge k, AdapterRegistry ad) {
+        var c = new Companion(f, new Planner(k, ad));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        return c;
+    }
+
+    @Test
+    void obtainBuildsTheMissingPressThenUsesIt() throws IOException {
+        AdapterRegistry ad = new AdapterRegistry();
+        for (String pack : List.of("minecraft", "create"))
+            try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/" + pack + ".json"))) { ad.load(r); }
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("create:pressing/iron_sheet", "create:pressing",
+                List.of(Ingredient.of(1, "minecraft:iron_ingot")), "create:iron_sheet", 1));
+        Fake f = new Fake();
+        f.inv.putAll(Map.of("create:depot", 1, "create:mechanical_press", 1, "create:cogwheel", 1,
+                "create:large_cogwheel", 1, "create:shaft", 1,
+                "create:creative_motor", 1, "minecraft:iron_ingot", 1));
+        Companion c = companion(f, k, ad);
+        c.setGoal(new Goal.Obtain("create:iron_sheet", 1));
+        for (int i = 0; i < 200 && !(c.goal() instanceof Goal.Follow); i++) c.tick();
+        assertEquals(1, f.inv.getOrDefault("create:iron_sheet", 0), f.said.toString());
+        assertEquals(List.of("Built the create press.", "Got 1 create:iron_sheet."), f.said);
+        assertEquals(6, f.placed.size(), "a carried creative motor builds no water channel");
+    }
+
+    @Test
+    void waterWheelPressBuildsItsChannelAndCreativeMotorDoesNot() {
+        // Survival source: the wheel, its channel walls and a bucket of water are all placed.
+        Fake f = new Fake();
+        f.inv.putAll(Map.of("create:depot", 1, "create:mechanical_press", 1, "create:cogwheel", 1,
+                "create:large_cogwheel", 1, "create:shaft", 1, "create:water_wheel", 1,
+                "minecraft:cobblestone", 7, "minecraft:water_bucket", 1));
+        Companion c = companion(f, new Knowledge(), new AdapterRegistry());
+        c.setGoal(Blueprints.createPress());
+        for (int i = 0; i < 200 && c.goal() instanceof Goal.Build; i++) c.tick();
+        assertEquals(List.of("Built the create press."), f.said);
+        assertEquals(14, f.placed.size(), "machine, geared drive, channel and water");
+        assertEquals(0, f.inv.getOrDefault("minecraft:water_bucket", 0), "the bucket was poured");
+
+        // Creative source: no channel materials are gathered or placed.
+        Fake g = new Fake();
+        g.inv.putAll(Map.of("create:depot", 1, "create:mechanical_press", 1, "create:cogwheel", 1,
+                "create:large_cogwheel", 1, "create:shaft", 1, "create:creative_motor", 1));
+        Companion d = companion(g, new Knowledge(), new AdapterRegistry());
+        d.setGoal(Blueprints.createPress());
+        for (int i = 0; i < 200 && d.goal() instanceof Goal.Build; i++) d.tick();
+        assertEquals(List.of("Built the create press."), g.said);
+        assertEquals(6, g.placed.size());
+    }
+
+    @Test
+    void noAutoBuildWhenStationStandsOrInputIsMissing() throws IOException {
+        AdapterRegistry ad = new AdapterRegistry();
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/create.json"))) { ad.load(r); }
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("create:pressing/iron_sheet", "create:pressing",
+                List.of(Ingredient.of(1, "minecraft:iron_ingot")), "create:iron_sheet", 1));
+        Planner planner = new Planner(k, ad);
+        Map<String, Integer> inv = Map.of("minecraft:iron_ingot", 1);
+        assertEquals("create press", planner.buildableStation("create:iron_sheet", inv, Set.of(), Map.of(), Map.of()).orElseThrow().name());
+        assertTrue(planner.buildableStation("create:iron_sheet", inv, Set.of("create:depot"), Map.of(), Map.of()).isEmpty(),
+                "standing already: nothing to build");
+        assertTrue(planner.buildableStation("create:iron_sheet", Map.of(), Set.of(), Map.of(), Map.of()).isEmpty(),
+                "the input is missing too, so the station is not the only blocker");
+    }
+
+    static final List<String> SETUP_TYPES = List.of(
+            "farmersdelight:cooking",
+            "thermal:pulverizer", "thermal:sawmill", "thermal:smelter", "thermal:furnace", "thermal:centrifuge",
+            "enderio:sag_milling", "enderio:alloy_smelting",
+            "powah:energizing",
+            "techreborn:grinder", "techreborn:compressor", "techreborn:extractor", "techreborn:assembling_machine",
+            "techreborn:blast_furnace", "techreborn:centrifuge", "techreborn:chemical_reactor",
+            "techreborn:distillation_tower", "techreborn:implosion_compressor", "techreborn:industrial_electrolyzer",
+            "techreborn:industrial_grinder", "techreborn:industrial_sawmill", "techreborn:rolling_machine",
+            "techreborn:solid_canning_machine", "techreborn:vacuum_freezer", "techreborn:wire_mill");
+
+    @Test
+    void exactlyTheseTypesAreBuildable() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        assertEquals(new TreeSet<>(SETUP_TYPES), new TreeSet<>(ad.setupTypes()));
+        assertNull(ad.setup("techreborn:fusion_reactor"), "fusion needs a coil ring and a start charge, not a minimal setup");
+        // Every setup is a real arrangement: blocks around the station, never on top of it.
+        for (String type : SETUP_TYPES) {
+            var setup = ad.setup(type);
+            assertFalse(setup.place().isEmpty(), type);
+            for (var place : setup.place()) {
+                assertFalse(place.blocks().isEmpty(), type);
+                assertFalse(place.at().isEmpty(), type);
+                for (var cell : place.at())
+                    assertFalse(cell.x() == 0 && cell.y() == 0 && cell.z() == 0, type + ": setup cell on the station");
+            }
+        }
+        // The multiblock casing counts, so a layout edit cannot silently shrink a structure.
+        assertEquals(34, cells(ad, "techreborn:blast_furnace", "techreborn:basic_machine_casing"));
+        assertEquals(18, cells(ad, "techreborn:vacuum_freezer", "techreborn:advanced_machine_casing"));
+        assertEquals(8, cells(ad, "techreborn:vacuum_freezer", "techreborn:industrial_machine_casing"));
+        assertEquals(26, cells(ad, "techreborn:implosion_compressor", "techreborn:advanced_machine_casing"));
+        assertEquals(26, cells(ad, "techreborn:industrial_grinder", "techreborn:basic_machine_casing"));
+        assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:basic_machine_casing"));
+        assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:industrial_machine_casing"));
+    }
+
+    private static int cells(AdapterRegistry ad, String type, String block) {
+        return ad.setup(type).place().stream().filter(p -> p.blocks().contains(block))
+                .mapToInt(p -> p.at().size()).sum();
+    }
+
+    @Test
+    void plannerBuildsFromMaterialsAndStillUsesAStandingStation() throws IOException {
+        for (String type : SETUP_TYPES) {
+            AdapterRegistry ad = ModRecipeTest.packs();
+            var sup = ad.supportFor(type);
+            var setup = ad.setup(type);
+            Knowledge k = new Knowledge();
+            Map<String, Integer> materials = new HashMap<>(Map.of("test:input", 4, "minecraft:coal", 64));
+            k.addSource("test:input", new Source(Source.Kind.BLOCK, "test:input", 1, 1));
+            k.addSource("minecraft:coal", new Source(Source.Kind.BLOCK, "minecraft:coal", 1, 1));
+            // The station and every setup piece are craftable from a stick, as they are in game.
+            List<String> pieces = new ArrayList<>(List.of(sup.station()));
+            for (var place : setup.place()) pieces.addAll(place.items());
+            for (var install : setup.install()) pieces.add(install.get(0));
+            pieces.addAll(setup.pour());
+            for (String piece : new TreeSet<>(pieces)) {
+                k.addSource("test:stick", new Source(Source.Kind.BLOCK, "test:stick", 1, 1));
+                k.addRecipe(new Recipe("test:make:" + piece, "minecraft:crafting",
+                        List.of(Ingredient.of(1, "test:stick")), piece, 1));
+                materials.put(piece, 64);
+            }
+            k.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
+            Planner planner = new Planner(k, ad);
+            assertTrue(planner.plan("test:output", 1, materials).feasible(),
+                    type + ": builds " + sup.station() + " and its setup from materials");
+            // Without the setup pieces (and no way to make them) it must not pretend the bare machine works.
+            Knowledge bare = new Knowledge();
+            bare.addSource("test:input", new Source(Source.Kind.BLOCK, "test:input", 1, 1));
+            bare.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
+            assertFalse(new Planner(bare, ad).plan("test:output", 1, Map.of("test:input", 4, sup.station(), 1)).feasible(),
+                    type + ": carrying the bare station is not a working setup");
+            assertTrue(new Planner(bare, ad).plan("test:output", 1, Map.of("test:input", 4), Set.of(sup.station())).feasible(),
+                    type + ": a standing station needs no setup gathered");
+        }
+    }
+
+    @Test
+    void cookingPotRecipesReadFromTheirDataFiles() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        var shape = ad.shape("farmersdelight:cooking").orElseThrow();
+        var soup = dev.playertwo.core.adapter.RecipeJson.parse(
+                com.google.gson.JsonParser.parseString("{\"type\":\"farmersdelight:cooking\",\"ingredients\":"
+                        + "[{\"tag\":\"forge:crops/carrot\"},{\"item\":\"minecraft:potato\"}],"
+                        + "\"result\":{\"item\":\"farmersdelight:vegetable_soup\"}}").getAsJsonObject(), shape).orElseThrow();
+        assertEquals("farmersdelight:vegetable_soup", soup.output());
+        assertEquals(2, soup.inputs().size());
+    }
+}
