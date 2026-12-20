@@ -654,7 +654,12 @@ SCENARIOS.append(("explore east beyond the loaded chunks", 180, explore_east))
 def fortress_sweep(ox):
     """Simulated fortress: nether brick placed east in a flat arena (the harness has no nether terrain to
     sweep). The east-west sweep must notice the brick in loaded chunks and walk to it."""
-    cmds = [f"fill {ox+70} -60 0 {ox+74} -56 10 minecraft:nether_bricks"]
+    cmds = [
+        f"forceload add {ox+70} 0 {ox+74} 10",
+        lambda: wait_generated((ox + 70, ox + 74), (0, 10)),
+        f"fill {ox+70} -60 0 {ox+74} -56 10 minecraft:nether_bricks",
+        f"forceload remove {ox+70} 0 {ox+74} 10",
+    ]
     return cmds, (ox + 5, -60, 5), [], "find a fortress", lambda y, inv, log: "Found a fortress." in log
 
 SCENARIOS.append(("find a fortress by sweeping east (simulated brick)", 180, fortress_sweep))
@@ -833,7 +838,9 @@ try:
         cmds, pos, gear, order, passed = build(ox)
         send("kill @e[type=playertwo:companion]", 2); send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
         wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
-        for c in cmds: send(c)
+        for c in cmds:
+            if callable(c): c()
+            else: send(c)
         mark = len(lines)
         here = "execute positioned %d %d %d run " % pos  # companion commands act on the one nearest this arena
         send(here + "companion spawn", 0.2)
