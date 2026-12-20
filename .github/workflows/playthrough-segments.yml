@@ -103,6 +103,10 @@ jobs:
 
   iron:
     needs: foundation
+    # Explicit: on workflow_dispatch the marker job is skipped, and the implicit
+    # success() then skips every downstream job despite foundation succeeding
+    # (run 50600823700). Gate on the direct predecessor instead.
+    if: "!cancelled() && needs.foundation.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env: { SEGMENT_NAME: iron, CHECKPOINT_IN_DIR: checkpoint-in, MERGE_IN_DIRS: "" }
@@ -151,6 +155,7 @@ jobs:
 
   diamond:
     needs: iron
+    if: "!cancelled() && needs.iron.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env: { SEGMENT_NAME: diamond, CHECKPOINT_IN_DIR: checkpoint-in, MERGE_IN_DIRS: "" }
@@ -199,6 +204,7 @@ jobs:
   # ender-pearl hunting in the overworld do not depend on each other.
   branches:
     needs: diamond
+    if: "!cancelled() && needs.diamond.result == 'success'"
     strategy:
       fail-fast: false
       matrix:
@@ -252,6 +258,7 @@ jobs:
 
   finale:
     needs: branches
+    if: "!cancelled() && needs.branches.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env: { SEGMENT_NAME: finale, CHECKPOINT_IN_DIR: checkpoint-enchant, MERGE_IN_DIRS: "checkpoint-nether,checkpoint-pearls" }
