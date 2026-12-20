@@ -917,8 +917,10 @@ try:
         send("kill @e[type=playertwo:companion]", 2)
         if dimension:
             send(f"execute in {dimension} run kill @e[type=playertwo:companion]", 1)
-            # the game's dragon fight only ticks while the arena chunks (8 either side of the origin) are loaded
-            send(f"execute in {dimension} run forceload add -128 -128 143 143", 1)
+            # the game's dragon fight only ticks while the arena chunks (8 either side of the origin) are
+            # loaded; one forceload command caps at 256 chunks, so the 17x17 square goes in two halves
+            send(f"execute in {dimension} run forceload add -128 -128 143 63", 1)
+            send(f"execute in {dimension} run forceload add -128 64 143 143", 1)
             wait_generated((-128, -16, 0, 16, 143), (-128, -16, 0, 16, 143), dimension)
         send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
         wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
