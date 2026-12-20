@@ -103,7 +103,7 @@ final class AreaKeeper {
     static void transfer(CompanionEntity old, UUID newId) {
         release(old); // the old dimension's area is let go; keep() takes the new one
         var mine = HELD.computeIfAbsent(old.ownerId() == null ? new UUID(0, 0) : old.ownerId(), u -> new HashMap<>());
-        mine.put(newId, old.level().getServer().getTickCount());
+        mine.put(newId, (long) old.level().getServer().getTickCount());
     }
 
     /**

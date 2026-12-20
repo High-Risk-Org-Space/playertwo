@@ -444,8 +444,8 @@ public final class Companion {
                 var m = java.util.regex.Pattern.compile("^([^:]+):(?:stripped_)?(.+?)_(?:log|wood)$").matcher(g.item());
                 if (m.matches()) for (String form : List.of("_log", "_wood"))
                     for (String pre : List.of("", "stripped_")) {
-                        String item = m.group(1) + ":" + pre + m.group(2) + form;
-                        newRoute |= failedSources.add(item + "|" + item);
+                        String formItem = m.group(1) + ":" + pre + m.group(2) + form;
+                        newRoute |= failedSources.add(formItem + "|" + formItem);
                     }
             }
             if (newRoute) body.debug("gather source failed, replanning without " + ((Step.Gather) s).source().id() + " for " + ((Step.Gather) s).item());
