@@ -151,6 +151,24 @@ final class EntityBody implements Body {
             me.spawnAtLocation(s.split(s.getCount() - keep));
             rest = me.inventory.stow(rest);
         }
+        // Still no slot: toss the smallest non-essential stacks (loot blocks, seeds,
+        // saplings) rather than spill a crafted tool -- a pack of trial-chamber loot
+        // blocked the spare stone pickaxe and the iron pickaxe wore out prospecting
+        // (run 50671533318). Tools, food and progression materials stay.
+        while (!rest.isEmpty()) {
+            int worst = -1;
+            for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+                ItemStack s = me.inventory.getItem(i);
+                if (s.isEmpty() || s.getCount() > 16) continue;
+                String id = idOf(s);
+                if (id.matches(".*(pickaxe|axe|shovel|sword|hoe|shield|helmet|chestplate|leggings|boots|bow|arrow|diamond|iron|gold|redstone|lapis|coal|charcoal|stick|log|planks|crafting_table|furnace|chest|bucket|bed|torch|obsidian|flint|string|feather|bone|wool|leather|paper|book|ender|blaze|ghast|nether|quartz|emerald|copper|bread|beef|pork|chicken|mutton|rabbit|fish|apple|carrot|potato|beetroot|melon|berries|stew|soup|milk|egg).*")) continue;
+                if (worst < 0 || s.getCount() < me.inventory.getItem(worst).getCount()) worst = i;
+            }
+            if (worst < 0) break;
+            dbg("tossing " + idOf(me.inventory.getItem(worst)) + " x" + me.inventory.getItem(worst).getCount() + " to make room for " + idOf(rest));
+            me.spawnAtLocation(me.inventory.getItem(worst).split(me.inventory.getItem(worst).getCount()));
+            rest = me.inventory.stow(rest);
+        }
         if (!rest.isEmpty()) {
             // The tossed spoil may have sat in a not-yet-grown slot while every grown
             // slot is full: swap a grown stack into the freed slot to open one up.
