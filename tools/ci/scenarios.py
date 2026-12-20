@@ -1139,6 +1139,8 @@ from build_scenarios import register_build_scenarios, register_modded_build_scen
 register_build_scenarios(SCENARIOS, probe)
 from machine_scenarios import register_machine_scenarios
 register_machine_scenarios(MOD_SCENARIOS, probe)
+from machine_setup_scenarios import register_machine_setup_scenarios
+register_machine_setup_scenarios(MOD_SCENARIOS)
 # Multiblock build arenas (smeltery / coke oven / blast furnace) live in their own file too.
 from multiblock_scenarios import register_multiblock_scenarios
 register_multiblock_scenarios(MOD_SCENARIOS)

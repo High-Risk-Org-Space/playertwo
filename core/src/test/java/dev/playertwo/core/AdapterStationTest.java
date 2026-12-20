@@ -14,13 +14,14 @@ import org.junit.jupiter.api.Test;
  * Building coverage for every bundled adapter pack, stated exactly so it cannot drift silently:
  * which recipe types use a station the companion crafts, carries, places and picks back up
  * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
- * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST). Nine stations are the exception:
- * terra plate, alfheim portal, runic altar, enchanting apparatus, imbuement chamber, blood
- * altar, smeltery, coke oven and crude blast furnace have block layouts (Blueprints.forStation)
- * the planner builds from gathered materials before use, power still unmodelled. Every other
- * multiblock must already be standing, complete. In this test's knowledge none of the nine
- * layouts' materials can be got, so even they stay unplanned here; BuildTest covers the
- * carried case.
+ * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST), unless the pack declares a setup
+ * for it (generator, casing, heat), which the companion builds from materials (see MachineSetupTest).
+ * Nine stations also have block layouts (Blueprints.forStation) the planner builds from gathered
+ * materials before use, power still unmodelled: terra plate, alfheim portal, runic altar,
+ * enchanting apparatus, imbuement chamber, blood altar, smeltery, coke oven and crude blast
+ * furnace. Every other multiblock must already be standing, complete. In this test's knowledge
+ * none of the nine layouts' materials can be got, so even they stay unplanned here; BuildTest
+ * covers the carried case.
  * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
  */
 class AdapterStationTest {
@@ -159,10 +160,19 @@ class AdapterStationTest {
             // build job on its own: the nine layout stations also need every other material.
             if (sup.station() != null)
                 k.addRecipe(new Recipe("test:station", "minecraft:crafting", List.of(Ingredient.of(1, "test:stick")), sup.station(), 1));
+            // A type with a declared setup is buildable, but only with its setup pieces to hand.
+            var setup = ad.setup(type);
+            if (setup != null) {
+                List<String> pieces = new ArrayList<>();
+                for (var place : setup.place()) pieces.addAll(place.items());
+                for (var install : setup.install()) pieces.add(install.get(0));
+                pieces.addAll(setup.pour());
+                for (String piece : pieces) inv.put(piece, 64);
+            }
             Planner planner = new Planner(k, ad);
             if (sup.station() == null) {
                 assertTrue(planner.plan("test:output", 1, inv).feasible(), type + ": no station needed");
-            } else if (sup.standingOnly()) {
+            } else if (sup.standingOnly() && setup == null) {
                 assertFalse(planner.plan("test:output", 1, inv).feasible(), type + ": must not plan to build " + sup.station());
                 Map<String, Integer> carrying = new HashMap<>(inv);
                 carrying.put(sup.station(), 1);

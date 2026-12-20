@@ -10,6 +10,40 @@
           "input"
         ],
         "output": "outputs"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "enderio:stirling_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4,
+            "install": [
+              [
+                "enderio:basic_capacitor",
+                "enderio:double_layer_capacitor",
+                "enderio:octadic_capacitor"
+              ]
+            ]
+          }
+        ],
+        "install": [
+          [
+            "enderio:basic_capacitor",
+            "enderio:double_layer_capacitor",
+            "enderio:octadic_capacitor"
+          ]
+        ]
       }
     },
     "enderio:alloy_smelting": {
@@ -21,6 +55,40 @@
           "inputs[]"
         ],
         "output": "result"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "enderio:stirling_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4,
+            "install": [
+              [
+                "enderio:basic_capacitor",
+                "enderio:double_layer_capacitor",
+                "enderio:octadic_capacitor"
+              ]
+            ]
+          }
+        ],
+        "install": [
+          [
+            "enderio:basic_capacitor",
+            "enderio:double_layer_capacitor",
+            "enderio:octadic_capacitor"
+          ]
+        ]
       }
     }
   },

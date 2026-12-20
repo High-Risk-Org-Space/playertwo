@@ -10,6 +10,45 @@
           "ingredients[]"
         ],
         "output": "result"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "powah:energy_cable_starter",
+            "at": [
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          },
+          {
+            "block": "powah:furnator_starter",
+            "at": [
+              [
+                3,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          },
+          {
+            "block": "powah:energizing_rod_starter",
+            "at": [
+              [
+                2,
+                1,
+                0
+              ]
+            ]
+          }
+        ]
       }
     }
   },
