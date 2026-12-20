@@ -61,7 +61,7 @@ def status():
     send("time query gametime", 0)
     gametime, found = None, None
     for dim in DIMS:
-        mark = len(lines); send(f"execute in {dim} run companion status", 1.2)
+        mark = len(lines); send(f"execute in {dim} run companion status", 0.4)
         for l in lines[mark:]:
             m = re.search(r"The time is (\d+)", l)
             if m: gametime = int(m[1])
@@ -163,7 +163,8 @@ MILESTONES = [
 # Only the companion's own say-lines count: a debug "problem: I couldn't find or reach enough
 # coal_ore" is a transient plan failure it replans around (run 50593189915 aborted on one at 17s
 # while it was still mining), whereas "<Player Two> I couldn't ..." is a goal that has ended.
-FAILURE = re.compile(r"<Player Two> (I couldn't|I didn't understand|I don't know how to get|"
+FAILURE = re.compile(r"<Player Two> \(out of range, last seen\)|"
+                     r"<Player Two> (I couldn't|I didn't understand|I don't know how to get|"
                      r"I fell at|.*no fortress found|.*the eye didn't fly|.*I've thrown \d+ eyes|"
                      r".*there's no (lit portal|end portal)|.*I don't know a place|"
                      r".*need eyes of ender|.*dug down to .*no end portal|"
@@ -188,17 +189,23 @@ try:
     send("tick rate 10000", 1)  # effectively unlimited: as fast as the CPU allows
     send("companion spawn", 2)
     run_start = time.time()
+    # No idle gap between milestones: at unlimited tick rate a few wall seconds of status
+    # polling is tens of thousands of game ticks, in which idle chores prospect far underground
+    # and the companion unloads with its chunks, so the next order is never delivered
+    # ("out of range, last seen", run 50594026544). Carry the last status over and order at once,
+    # the way a player standing there would.
+    g1, dim, goal, inv, pos = status()
     for name, order, cap_min, proof in MILESTONES:
         cap = int(CAP_OVERRIDE) * 60 if CAP_OVERRIDE else cap_min * 60
         cap = min(cap, max(60, TOTAL - int(time.time() - run_start)))
-        g0, dim, goal, inv, pos = status()
+        g0 = g1
         mark = len(lines)
         # Addressed by roster number: plain "companion tell" only reaches a companion in the
         # console's dimension, and most of this chain happens in the nether and the end.
         send("companion tell p2 " + order, 1)
         t0, ok, failed, g1 = time.time(), False, "", g0
         while time.time() - t0 < cap and proc.poll() is None and not ok and not failed:
-            time.sleep(5)
+            time.sleep(2)
             g1, dim, goal, inv, pos = status()
             log = "".join(lines[mark:])
             ok = proved(proof, dim, inv, log)
