@@ -1513,6 +1513,7 @@ final class EntityBody implements Body {
     private String prospectId = "";
     private boolean prospectActive;
     private int prospectY, prospectCyc, prospectK, prospectAdvances, prospectBlocked, lastProspectTick = -1000;
+    private int prospectAdvanceMark, prospectAdvanceTick;
     private net.minecraft.core.Direction pdir = net.minecraft.core.Direction.NORTH;
     private BlockPos prospectCursor;
 
@@ -1535,7 +1536,7 @@ final class EntityBody implements Body {
                 // Ground is where we stand: the heightmap would count a tree trunk beside us as surface and put the branch level in the open air.
                 prospectY = lvl.isPresent() ? lvl.getAsInt() : Math.min(surface, me.getBlockY() + 1) - 7;
                 prospectY = Math.max(prospectY, level().getMinBuildHeight() + 5);
-                prospectCyc = 0; prospectK = 0; prospectAdvances = 0; prospectBlocked = 0; prospectCursor = null;
+                prospectCyc = 0; prospectK = 0; prospectAdvances = 0; prospectBlocked = 0; prospectCursor = null; prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
                 dbg("prospecting " + blockId + ": branch level y=" + prospectY + " from y=" + me.getBlockY()
                         + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
             }
@@ -1544,6 +1545,19 @@ final class EntityBody implements Body {
         }
         prospectActive = true;
         lastProspectTick = me.tickCount;
+        // A dig step that never completes (a gravel column that keeps refilling the head cell,
+        // a cell that won't break, a walk back to the spine that never arrives) must not freeze
+        // prospecting for the whole milestone: no advance for a minute counts as blocked and
+        // turns the dig, and eight of those relocate prospecting altogether.
+        if (prospectAdvances != prospectAdvanceMark) { prospectAdvanceMark = prospectAdvances; prospectAdvanceTick = me.tickCount; }
+        else if (me.tickCount - prospectAdvanceTick > 1200) {
+            dbg("prospecting wedged at " + me.blockPosition().toShortString() + " heading " + pdir + ": turning");
+            pdir = pdir.getClockWise();
+            prospectBlocked++;
+            prospectCursor = null; prospectCyc = 0; prospectK = 0; mining = 0;
+            prospectAdvanceTick = me.tickCount;
+            if (prospectBlocked >= 8) return false;
+        }
         BlockPos p = me.blockPosition();
         if (p.getY() > prospectY + 1) return stairDown(p);
         // Already below the branch level (e.g. descended for iron, now coal at y=48):
