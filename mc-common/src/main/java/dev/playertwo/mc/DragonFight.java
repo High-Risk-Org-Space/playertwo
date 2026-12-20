@@ -160,7 +160,8 @@ final class DragonFight {
         lastScan = me.tickCount;
         var level = body.level();
         AABB box = me.getBoundingBox().inflate(110, 80, 110);
-        dragon = level.getEntities(EntityType.ENDER_DRAGON, box, e -> e.isAlive()).stream()
+        // By class, not by type: the dragon's parts share its entity type and are not dragons.
+        dragon = level.getEntitiesOfClass(EnderDragon.class, box, e -> e.isAlive()).stream()
                 .min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
         if (dragon != null) seenDragon = true;
         if (portal == null) portal = findPortal();
