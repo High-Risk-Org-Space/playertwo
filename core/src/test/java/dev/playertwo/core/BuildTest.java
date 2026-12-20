@@ -314,9 +314,29 @@ class BuildTest {
                         "minecraft:stone_bricks", 8, "minecraft:glowstone", 4),
                 Blueprints.materials(Blueprints.bloodAltar(3)));
         assertThrows(IllegalArgumentException.class, () -> Blueprints.bloodAltar(4));
+        // Mana setup: pool west of the spreader (its default west burst line, one block of
+        // air between), four endoflames on sunk dirt around the spreader, inside the six
+        // blocks a generating flower auto-binds over, none in the burst line.
+        assertEquals(Map.of("botania:mana_pool", 1, "botania:mana_spreader", 1,
+                        "botania:endoflame", 4, "minecraft:dirt", 4),
+                Blueprints.materials(Blueprints.manaSetup()));
+        var mana = new HashSet<String>();
+        Blueprints.manaSetup().placements().forEach(pl -> mana.add(pl.x() + "," + pl.y() + "," + pl.z() + "=" + pl.item()));
+        assertTrue(mana.contains("2,0,0=botania:mana_pool") && mana.contains("4,0,0=botania:mana_spreader"), mana.toString());
+        assertFalse(mana.stream().anyMatch(c -> c.startsWith("3,0,0=")), "burst line stays open");
+        for (Goal.Placement pl : Blueprints.manaSetup().placements())
+            if (pl.item().equals("botania:endoflame")) {
+                assertTrue(Math.abs(pl.x() - 4) <= 6 && Math.abs(pl.z()) <= 6, "flower auto-binds: " + pl);
+                assertTrue(mana.contains(pl.x() + ",-1," + pl.z() + "=minecraft:dirt"), "flower has soil: " + pl);
+            }
+        // Source setup: jar and volcanic sourcelink two apart, inside the five blocks a
+        // sourcelink pushes source into a jar.
+        assertEquals(Map.of("ars_nouveau:source_jar", 1, "ars_nouveau:volcanic_sourcelink", 1),
+                Blueprints.materials(Blueprints.sourceSetup()));
         // No layout puts two blocks in one cell.
         for (Goal.Build b : List.of(Blueprints.terraPlate(), Blueprints.alfheimPortal(), Blueprints.runicAltar(),
                 Blueprints.enchantingApparatus(), Blueprints.imbuementChamber(),
+                Blueprints.manaSetup(), Blueprints.sourceSetup(),
                 Blueprints.bloodAltar(1), Blueprints.bloodAltar(2), Blueprints.bloodAltar(3))) {
             var cells = new HashSet<String>();
             b.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
@@ -338,6 +358,12 @@ class BuildTest {
         assertEquals(Blueprints.runicAltar(), parser.parse("put up a runic altar here").orElseThrow());
         assertEquals(Blueprints.enchantingApparatus(), parser.parse("build an enchanting apparatus").orElseThrow());
         assertEquals(Blueprints.imbuementChamber(), parser.parse("build an imbuement chamber").orElseThrow());
+        assertEquals(Blueprints.manaSetup(), parser.parse("build a mana setup").orElseThrow());
+        assertEquals(Blueprints.manaSetup(), parser.parse("build an endoflame setup here").orElseThrow());
+        assertEquals(Blueprints.sourceSetup(), parser.parse("build a source setup").orElseThrow());
+        assertEquals(Blueprints.sourceSetup(), parser.parse("put up a volcanic sourcelink setup").orElseThrow());
+        assertEquals(Blueprints.manaSetup(), Blueprints.named("mana_setup").orElseThrow());
+        assertEquals(Blueprints.sourceSetup(), Blueprints.named("source_setup").orElseThrow());
         assertEquals(Blueprints.bloodAltar(2), parser.parse("build a blood altar").orElseThrow());
         assertEquals(Blueprints.bloodAltar(3), parser.parse("build a tier 3 blood altar").orElseThrow());
         assertTrue(parser.parse("build a tier 4 blood altar").isEmpty(), "no tier 4 layout, no silent lesser altar");
