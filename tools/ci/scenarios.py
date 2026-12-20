@@ -885,8 +885,9 @@ try:
         send("kill @e[type=playertwo:companion]", 2)
         if dimension:
             send(f"execute in {dimension} run kill @e[type=playertwo:companion]", 1)
-            send(f"execute in {dimension} run forceload add -80 -80 79 79", 1)
-            wait_generated((-80, -16, 0, 16, 79), (-80, -16, 0, 16, 79), dimension)
+            # the game's dragon fight only ticks while the arena chunks (8 either side of the origin) are loaded
+            send(f"execute in {dimension} run forceload add -128 -128 143 143", 1)
+            wait_generated((-128, -16, 0, 16, 143), (-128, -16, 0, 16, 143), dimension)
         send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
         wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
         for c in cmds: send(c)
@@ -901,7 +902,11 @@ try:
         while time.time() - t0 < limit and proc.poll() is None and not ok:
             time.sleep(3)
             y, inv = status(pos, dimension)
-            ok = passed(y, inv, "".join(lines[mark:]))
+            log = "".join(lines[mark:])
+            ok = passed(y, inv, log)
+            # a failed dragon order can never turn into a pass; don't burn the whole limit finding out
+            if SUFFIX == "dragon" and ("I couldn't finish the dragon fight" in log or "I couldn't respawn the dragon" in log):
+                break
         results.append((name, ok, int(time.time() - t0), limit, f"y={y} inv={inv}"))
         print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "s", flush=True)
     send("stop")
