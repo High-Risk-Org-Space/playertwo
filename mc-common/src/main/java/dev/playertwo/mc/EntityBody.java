@@ -3461,7 +3461,7 @@ final class EntityBody implements Body {
      * compile dependency). Returns LP credited, 0 if neither route exists.
      */
     private int altarCredit(BlockPos altar, int lp, boolean mob) {
-        int n = Platform.insertFluid(level(), altar, "bloodmagic:life_essence", lp);
+        int n = Platform.insertFluid(level(), altar, "bloodmagic:life_essence_fluid", lp);
         if (n > 0) return n;
         var be = level().getBlockEntity(altar);
         if (be == null) return 0;
