@@ -2155,6 +2155,14 @@ final class EntityBody implements Body {
             box.setItem(i, give.copy()); box.setChanged();
             return give.getCount();
         }
+        // Some stations refuse both routes for a legitimate input (Tech Reborn's iron alloy furnace
+        // takes neither its second alloy input through item storage nor canPlaceItem): as a last
+        // resort put it in the first empty slot, inputs coming first in these inventories.
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            if (!box.getItem(i).isEmpty()) continue;
+            box.setItem(i, give.copy()); box.setChanged();
+            return give.getCount();
+        }
         return 0;
     }
 

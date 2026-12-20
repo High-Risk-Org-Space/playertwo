@@ -394,7 +394,7 @@ MOD_SCENARIOS = {
                                    ["techreborn:iron_alloy_furnace 1", "minecraft:copper_ingot 3", "techreborn:tin_ingot 1", "minecraft:coal 4"],
                                    "techreborn:bronze_ingot")),
                    ("compress iron in a powered compressor", 180, make([(-60, "techreborn:compressor"), (-59, "techreborn:creative_solar_panel")], ["minecraft:iron_ingot 1"], "techreborn:iron_plate")),
-                   ("grind iron ore in a powered grinder", 180, make([(-60, "techreborn:grinder"), (-59, "techreborn:creative_solar_panel")], ["minecraft:iron_ore 1"], "techreborn:iron_dust"))],
+                   ("grind a bronze ingot in a powered grinder", 180, make([(-60, "techreborn:grinder"), (-59, "techreborn:creative_solar_panel")], ["techreborn:bronze_ingot 1"], "techreborn:bronze_dust"))],
 }
 # All the target mods together on a production Forge server (forge_pack.sh).
 def refuels(block, fuel="minecraft:coal"):
