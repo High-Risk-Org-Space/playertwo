@@ -92,8 +92,9 @@ public final class Companion {
     public void schedule(Schedule s) { schedule = s; }
     public Optional<Order> order() { return Optional.ofNullable(order); }
     /** Working at something finite, ordered or idle-driven: its chunks must stay loaded or it freezes mid-job
-     *  once it wanders beyond the loaded area (found by the real-world playthrough). */
-    public boolean busy() { return goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty; }
+     *  once it wanders beyond the loaded area (found by the real-world playthrough). Going to a marked
+     *  place counts too: through a portal it arrives where no player may be keeping chunks loaded. */
+    public boolean busy() { return goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty || goal instanceof Goal.GoTo; }
 
     /** Explicit command: replaces whatever the companion was doing, including idle chores and anything queued. */
     public void setGoal(Goal g) {

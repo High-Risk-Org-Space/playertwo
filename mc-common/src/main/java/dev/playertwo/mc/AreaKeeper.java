@@ -1,6 +1,7 @@
 package dev.playertwo.mc;
 
 import java.util.*;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
@@ -31,6 +32,27 @@ final class AreaKeeper {
         ChunkPos at = c.chunkPosition();
         level.getChunkSource().addRegionTicket(TICKET, at, 2, at);
         return true;
+    }
+
+    /**
+     * Keep a portal's destination chunks ticking before the companion arrives there. Renewed while it
+     * travels; once through, keep() takes over for as long as it has work in hand.
+     */
+    static void keepDestination(MinecraftServer server, String dimension, BlockPos at) {
+        for (ServerLevel level : server.getAllLevels()) {
+            if (!level.dimension().location().toString().equals(dimension)) continue;
+            ChunkPos chunk = new ChunkPos(at);
+            level.getChunkSource().addRegionTicket(WAKE, chunk, 2, chunk);
+            return;
+        }
+    }
+
+    /** The companion was recreated in another dimension under a new entity id: its allowance follows it. */
+    static void transfer(UUID owner, UUID oldId, UUID newId) {
+        var mine = HELD.get(owner == null ? new UUID(0, 0) : owner);
+        if (mine == null) return;
+        Long held = mine.remove(oldId);
+        if (held != null) mine.put(newId, held);
     }
 
     /** At server start: load whoever was working when it stopped. */

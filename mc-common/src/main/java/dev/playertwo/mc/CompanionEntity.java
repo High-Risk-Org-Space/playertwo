@@ -59,9 +59,36 @@ public class CompanionEntity extends CompanionBase {
 
     @Override
     public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
-        if (reason.shouldDestroy()) RosterStore.forget(this); // killed or discarded, not merely unloaded
+        if (reason == net.minecraft.world.entity.Entity.RemovalReason.CHANGED_DIMENSION) {
+            // The recreated entity on the other side already took over the roster entry (restoreFrom);
+            // tracking this one now would resurrect the old entry beside it.
+        } else if (reason.shouldDestroy()) RosterStore.forget(this); // killed or discarded, not merely unloaded
         else RosterStore.track(this);
         super.remove(reason);
+    }
+
+    private boolean rosterDirty;
+
+    /**
+     * Vanilla recreates the entity when it changes dimension and copies its saved data over (owner,
+     * inventory and brain state ride in that data). What does not ride along is keyed by entity id:
+     * the roster entry, the chunk-keeping allowance and the busy spot that reloads it after a restart.
+     */
+    @Override
+    public void restoreFrom(net.minecraft.world.entity.Entity old) {
+        super.restoreFrom(old);
+        if (!(old instanceof CompanionEntity oc)) return;
+        owner = oc.owner;
+        rosterDirty = true; // position is set after this; track again on the first tick in the new dimension
+        RosterStore.transfer(oc, this);
+        AreaKeeper.transfer(owner, oc.getUUID(), getUUID());
+        if (level() instanceof ServerLevel level) {
+            var data = WorldData.get(level.getServer());
+            if (data.busy.remove(oc.getUUID()) != null) {
+                data.busy.put(getUUID(), WorldData.spot(level, blockPosition()));
+                data.changed();
+            }
+        }
     }
 
     public static AttributeSupplier.Builder attributes() {
@@ -193,7 +220,7 @@ public class CompanionEntity extends CompanionBase {
             if (progress.bond() >= 5 && brain.goal() instanceof dev.playertwo.core.brain.Goal.Follow) o.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 60, 0, true, false));
         }
         var data = WorldData.get(server);
-        if (brain.busy() && AreaKeeper.keep(this)) {
+        if ((brain.busy() || body.portalTravelling()) && AreaKeeper.keep(this)) {
             var spot = WorldData.spot((net.minecraft.server.level.ServerLevel) level(), blockPosition());
             if (!spot.equals(data.busy.put(getUUID(), spot))) data.changed();
         } else if (data.busy.remove(getUUID()) != null) data.changed();
@@ -206,7 +233,13 @@ public class CompanionEntity extends CompanionBase {
         if (level().isClientSide) return;
         ensureBrain();
         body.tickServer();
-        if (tickCount % 100 == 1) RosterStore.track(this);
+        if (rosterDirty) {
+            rosterDirty = false;
+            RosterStore.track(this);
+            var data = WorldData.get(((ServerLevel) level()).getServer());
+            if (data.busy.containsKey(getUUID())) { data.busy.put(getUUID(), WorldData.spot((ServerLevel) level(), blockPosition())); data.changed(); }
+        }
+        else if (tickCount % 100 == 1) RosterStore.track(this);
         if (tickCount % 20 == 2) slowTick();
         pollQuickAction();
         if (tickCount < pointUntil && tickCount % 4 == 0) drawPointer();

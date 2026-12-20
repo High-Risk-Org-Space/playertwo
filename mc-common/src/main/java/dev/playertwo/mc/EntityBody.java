@@ -162,10 +162,244 @@ final class EntityBody implements Body {
     public Status goTo(String place) {
         var spot = WorldData.get(level().getServer()).orders(me.ownerId()).place(place);
         if (spot.isEmpty()) { fail("I don't know a place called " + place); return Status.FAILED; }
-        if (!WorldData.here(level(), spot.get())) { fail("it's in another dimension"); return Status.FAILED; }
+        if (!WorldData.here(level(), spot.get())) {
+            Status st = travelViaPortal(spot.get().dim());
+            return st == Status.SUCCESS ? Status.RUNNING : st;
+        }
         BlockPos to = WorldData.pos(spot.get());
         if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); return Status.SUCCESS; }
         travel(to);
+        return Status.RUNNING;
+    }
+
+    // ---- portals and dimension travel ---------------------------------------------------------
+    //
+    // Vanilla does the dimension change itself when a mob steps into a lit portal (instantly, with a
+    // 300-tick portal cooldown afterwards); what was missing is everything around that: finding a
+    // nearby portal, lighting an unlit obsidian frame with carried flint and steel, stepping out and
+    // waiting out the cooldown before a return trip, and keeping the destination chunks ticking so
+    // the companion does not freeze on arrival where no player is. The entity is recreated on the
+    // other side; CompanionEntity.restoreFrom carries owner, roster number and busy spot across.
+
+    private static final String OVERWORLD = "minecraft:overworld", NETHER = "minecraft:the_nether", END = "minecraft:the_end";
+    private static final int PORTAL_RADIUS = 40, PORTAL_HEIGHT = 20;
+
+    private String portalTargetDim;
+    private BlockPos portalEntry;    // lowest portal block of the chosen column, or the frame's interior bottom
+    private BlockPos portalApproach; // standable cell beside the portal, on the side we came from
+    private BlockPos portalIgnite;   // obsidian under the frame interior while it is still unlit, else null
+    private int portalStartedAt, portalScanAt, portalPhaseAt, portalAttempts, portalRetryAt;
+
+    String dimensionId() { return level().dimension().location().toString(); }
+
+    /** Mid-trip to another dimension: its chunks must stay loaded even though the goal is only following. */
+    boolean portalTravelling() { return portalTargetDim != null && !portalTargetDim.equals(dimensionId()); }
+
+    private void clearPortal() {
+        portalTargetDim = null; portalEntry = null; portalApproach = null; portalIgnite = null; portalAttempts = 0;
+    }
+
+    private Status portalFailed(String why) {
+        fail(why);
+        clearPortal();
+        portalRetryAt = me.tickCount + 200; // following retries later instead of rescanning (and re-failing) every tick
+        return Status.FAILED;
+    }
+
+    /**
+     * One tick of getting to {@code targetDim} through a nearby portal. SUCCESS only once already there
+     * (the tick after vanilla moves us, this body is a new one in the destination); FAILED when there is
+     * no usable portal nearby, no flint and steel for an unlit frame, or the trip takes far too long.
+     */
+    Status travelViaPortal(String targetDim) {
+        markWork();
+        patient(); // waiting out a portal cooldown is standing still on purpose, not being stuck
+        if (dimensionId().equals(targetDim)) { clearPortal(); return Status.SUCCESS; }
+        if (me.tickCount < portalRetryAt) return Status.RUNNING;
+        boolean netherRoute = (dimensionId().equals(OVERWORLD) && targetDim.equals(NETHER))
+                || (dimensionId().equals(NETHER) && targetDim.equals(OVERWORLD));
+        boolean endRoute = (dimensionId().equals(OVERWORLD) && targetDim.equals(END))
+                || (dimensionId().equals(END) && targetDim.equals(OVERWORLD));
+        if (!netherRoute && !endRoute)
+            return portalFailed("there's no portal route from " + shortDim(dimensionId()) + " to " + shortDim(targetDim));
+        if (!targetDim.equals(portalTargetDim)) {
+            clearPortal();
+            portalTargetDim = targetDim;
+            portalStartedAt = me.tickCount;
+            portalScanAt = 0;
+            dbg("portal: heading for " + shortDim(targetDim) + " through a nearby portal");
+        }
+        if (me.tickCount - portalStartedAt > 20 * 180) return portalFailed("I couldn't get through a portal to " + shortDim(targetDim));
+        // Keep the destination ticking before we arrive, so arrival is not into a frozen chunk.
+        if (me.tickCount % 100 == 0)
+            AreaKeeper.keepDestination(level().getServer(), targetDim, destinationGuess(portalEntry == null ? me.blockPosition() : portalEntry));
+
+        // A cached frame that has lit (by us or anyone) is now an ordinary lit portal; a cached portal
+        // that has gone out or been broken is forgotten and the search starts again.
+        if (portalEntry != null && portalIgnite != null && isPortalBlock(portalEntry)) { portalIgnite = null; portalAttempts = 0; }
+        if (portalEntry != null && portalIgnite == null && !isPortalBlock(portalEntry)) { portalEntry = null; portalApproach = null; }
+        if (portalEntry == null) {
+            if (me.tickCount < portalScanAt) return Status.RUNNING;
+            portalScanAt = me.tickCount + 60;
+            String problem = scanPortal(netherRoute);
+            if (portalEntry == null) return portalFailed(problem);
+            dbg("portal: " + (portalIgnite != null ? "unlit frame" : "lit portal") + " at " + portalEntry.toShortString()
+                    + ", approach " + portalApproach.toShortString());
+        }
+
+        // Just came through (or were pushed in): step out and wait the cooldown out beside the portal,
+        // or a return trip would bounce off it. Vanilla sets the cooldown; we only honour it.
+        if (me.isOnPortalCooldown()) {
+            moveToApproach();
+            return Status.RUNNING;
+        }
+
+        if (portalIgnite != null) return ignitePortal();
+        return enterPortal();
+    }
+
+    private static String shortDim(String dim) { return dim.substring(dim.indexOf(':') + 1).replace('_', ' '); }
+
+    private boolean isPortalBlock(BlockPos p) {
+        Block b = level().getBlockState(p).getBlock();
+        return b == net.minecraft.world.level.block.Blocks.NETHER_PORTAL || b == net.minecraft.world.level.block.Blocks.END_PORTAL;
+    }
+
+    /** Where this portal comes out, near enough to keep the right destination chunks loaded. */
+    private BlockPos destinationGuess(BlockPos from) {
+        if (dimensionId().equals(OVERWORLD) && NETHER.equals(portalTargetDim))
+            return new BlockPos(Math.floorDiv(from.getX(), 8), from.getY(), Math.floorDiv(from.getZ(), 8));
+        if (dimensionId().equals(NETHER) && OVERWORLD.equals(portalTargetDim))
+            return new BlockPos(from.getX() * 8, from.getY(), from.getZ() * 8);
+        if (END.equals(portalTargetDim)) return new BlockPos(100, 50, 0);
+        return from;
+    }
+
+    /**
+     * Find the nearest lit portal that leads the right way, or an unlit obsidian frame to light.
+     * Returns why not, when neither is within reach; on success portalEntry/portalApproach are set.
+     */
+    private String scanPortal(boolean netherRoute) {
+        BlockPos c = me.blockPosition();
+        List<BlockPos> lit = new ArrayList<>(), obsidian = new ArrayList<>();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -PORTAL_RADIUS; x <= PORTAL_RADIUS; x++)
+            for (int z = -PORTAL_RADIUS; z <= PORTAL_RADIUS; z++)
+                for (int y = -PORTAL_HEIGHT; y <= PORTAL_HEIGHT; y++) {
+                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+                    BlockState s = level().getBlockState(m);
+                    if (netherRoute && s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL)
+                            && !level().getBlockState(m.below()).is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))
+                        lit.add(m.immutable());
+                    else if (!netherRoute && s.is(net.minecraft.world.level.block.Blocks.END_PORTAL))
+                        lit.add(m.immutable());
+                    else if (netherRoute && s.is(net.minecraft.world.level.block.Blocks.OBSIDIAN))
+                        obsidian.add(m.immutable());
+                }
+        lit.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
+        for (BlockPos entry : lit.subList(0, Math.min(lit.size(), 16))) {
+            BlockPos approach = approachFor(entry, portalAxis(entry));
+            if (approach == null) continue;
+            portalEntry = entry; portalApproach = approach; portalIgnite = null;
+            return "";
+        }
+        if (!netherRoute) return "there's no end portal near me";
+        // An unlit frame: vanilla's own shape check, tried on the air above the nearest obsidian.
+        obsidian.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
+        boolean frameSeen = false;
+        int tried = 0;
+        for (BlockPos below : obsidian) {
+            if (tried >= 64) break;
+            BlockPos inside = below.above();
+            BlockState s = level().getBlockState(inside);
+            if (!s.isAir() && !s.is(net.minecraft.world.level.block.Blocks.FIRE)) continue;
+            tried++;
+            for (net.minecraft.core.Direction.Axis axis : List.of(net.minecraft.core.Direction.Axis.X, net.minecraft.core.Direction.Axis.Z)) {
+                if (net.minecraft.world.level.portal.PortalShape.findEmptyPortalShape(level(), inside, axis).isEmpty()) continue;
+                frameSeen = true;
+                BlockPos approach = approachFor(inside, axis);
+                if (approach == null) continue;
+                portalEntry = inside; portalApproach = approach; portalIgnite = below;
+                return "";
+            }
+        }
+        return frameSeen ? "there's a portal frame near me but nowhere to stand beside it"
+                : "there's no lit portal or portal frame near me";
+    }
+
+    private net.minecraft.core.Direction.Axis portalAxis(BlockPos entry) {
+        BlockState s = level().getBlockState(entry);
+        return s.hasProperty(net.minecraft.world.level.block.NetherPortalBlock.AXIS)
+                ? s.getValue(net.minecraft.world.level.block.NetherPortalBlock.AXIS) : null;
+    }
+
+    /** A standable cell beside the portal (perpendicular to its plane), nearest first; null if none. */
+    private BlockPos approachFor(BlockPos entry, net.minecraft.core.Direction.Axis axis) {
+        List<net.minecraft.core.Direction> sides = axis == net.minecraft.core.Direction.Axis.X
+                ? List.of(net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH)
+                : axis == net.minecraft.core.Direction.Axis.Z
+                ? List.of(net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST)
+                : List.of(net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
+                        net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST);
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (var side : sides) for (int dy : new int[] {0, -1, 1, -2, 2}) {
+            BlockPos p = entry.relative(side).offset(0, dy, 0);
+            if (!open(p) || !open(p.above()) || isPortalBlock(p)) continue;
+            if (level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty()) continue;
+            double d = p.distSqr(me.blockPosition()) + Math.abs(dy) * 4;
+            if (d < bestD) { bestD = d; best = p.immutable(); }
+        }
+        return best;
+    }
+
+    /** Walk to the approach cell; true once close enough to step in (or to reach the frame). */
+    private boolean moveToApproach() {
+        Vec3 at = Vec3.atBottomCenterOf(portalApproach);
+        me.getLookControl().setLookAt(Vec3.atCenterOf(portalEntry).x, Vec3.atCenterOf(portalEntry).y, Vec3.atCenterOf(portalEntry).z);
+        double dist = me.position().distanceToSqr(at);
+        if (dist <= 0.36) { me.getNavigation().stop(); return true; }
+        if (dist <= 2.25) { // close: walk straight there, including stepping out of the portal to wait
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(at.x, at.y, at.z, 1.0);
+            return false;
+        }
+        if (me.getNavigation().isDone()) {
+            if (!me.getNavigation().moveTo(at.x, at.y, at.z, 1.0))
+                me.getMoveControl().setWantedPosition(at.x, at.y, at.z, 1.0);
+        }
+        return false;
+    }
+
+    /** Light the frame with carried flint and steel, through the same generic use-on-a-block as everything else. */
+    private Status ignitePortal() {
+        if (count("minecraft:flint_and_steel") == 0)
+            return portalFailed("there's an unlit portal frame near me but I have no flint and steel");
+        if (!mayChange(portalEntry))
+            return portalFailed("I'm not allowed to light the portal frame near me");
+        if (!moveToApproach() && me.getEyePosition().distanceToSqr(Vec3.atCenterOf(portalIgnite)) > REACH_SQ)
+            return Status.RUNNING;
+        if (me.tickCount < portalPhaseAt) return Status.RUNNING;
+        if (portalAttempts >= 3) return portalFailed("the portal frame near me won't light");
+        portalAttempts++;
+        portalPhaseAt = me.tickCount + 20;
+        dbg("portal: lighting the frame at " + portalEntry.toShortString() + " (try " + portalAttempts + ")");
+        useOn(portalIgnite, "minecraft:flint_and_steel");
+        return Status.RUNNING;
+    }
+
+    /** Step through: to the approach cell, then straight through the portal plane until vanilla moves us. */
+    private Status enterPortal() {
+        Vec3 centre = Vec3.atBottomCenterOf(portalEntry);
+        double dist = me.position().distanceToSqr(centre);
+        if (dist > 9 && !moveToApproach()) return Status.RUNNING;
+        me.getNavigation().stop();
+        // Through, not just into: aim past the portal on the far side from where we approached.
+        Vec3 from = Vec3.atBottomCenterOf(portalApproach);
+        Vec3 through = centre.add(centre.subtract(from).multiply(1.5, 0, 1.5));
+        me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
+        me.getMoveControl().setWantedPosition(through.x, centre.y, through.z, 1.0);
+        if (me.horizontalCollision && me.onGround()) me.getJumpControl().jump(); // the frame's bottom row is a step up
         return Status.RUNNING;
     }
 
@@ -181,8 +415,9 @@ final class EntityBody implements Body {
     /** Off shift: wait (or sleep) at home if one is marked, else stay with the owner. */
     @Override
     public void offShift(boolean sleeping) {
-        var home = WorldData.get(level().getServer()).orders(me.ownerId()).place("home").filter(s -> WorldData.here(level(), s));
+        var home = WorldData.get(level().getServer()).orders(me.ownerId()).place("home");
         if (home.isEmpty()) { followOwner(4.0); return; }
+        if (!WorldData.here(level(), home.get())) { travelViaPortal(home.get().dim()); return; }
         BlockPos to = WorldData.pos(home.get());
         if (me.blockPosition().distSqr(to) > 16) travel(to);
         else { me.getNavigation().stop(); if (sleeping && me.tickCount % 200 == 0) me.heal(1); }
@@ -469,7 +704,14 @@ final class EntityBody implements Body {
     @Override
     public Status followOwner(double comfortable) {
         ServerPlayer owner = me.ownerPlayer();
-        if (owner == null || owner.level() != me.level()) return Status.RUNNING;
+        if (owner == null) return Status.RUNNING;
+        if (owner.level() != me.level()) {
+            // The owner went through a portal: follow through a nearby one (lighting it if need be)
+            // rather than teleporting across dimensions. No portal nearby: wait and retry, the owner
+            // may come back; problem() says why in the meantime.
+            travelViaPortal(owner.level().dimension().location().toString());
+            return Status.RUNNING;
+        }
         LivingEntity threat = threatTo(owner);
         if (threat != null) { fight(threat); return Status.RUNNING; }
         double d = me.distanceToSqr(owner);
