@@ -932,8 +932,12 @@ final class DragonFight {
             activity = "placing end crystals on the exit portal";
             BlockPos above = rimPos.above();
             var aboveState = body.level().getBlockState(above);
-            if (!aboveState.isAir() && aboveState.getDestroySpeed(body.level(), above) >= 0
-                    && me.getEyePosition().distanceToSqr(Vec3.atCenterOf(above)) <= 3.6 * 3.6) {
+            if (!aboveState.isAir() && aboveState.getDestroySpeed(body.level(), above) >= 0) {
+                // A torch or the egg where the crystal goes: step in and clear it first.
+                if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(above)) > 4.2 * 4.2) {
+                    moveToward(safePoint(portalCentre().add(dir.getStepX() * 5, 0, dir.getStepZ() * 5)), 1.25);
+                    return Status.RUNNING;
+                }
                 me.getNavigation().stop();
                 body.mineCell(above);
                 return Status.RUNNING;
