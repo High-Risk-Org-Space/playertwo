@@ -45,7 +45,7 @@ def _blast_furnace(ox):
 
 def register_multiblock_scenarios(mod_scenarios):
     mod_scenarios["pack"] += [
-        ("build a smeltery from its parts and melt iron in it", 300, _smeltery),
-        ("build a coke oven because the coal coke plan needs one", 420, _coke_oven_planned),
-        ("build a blast furnace from blast bricks and make steel in it", 420, _blast_furnace),
+        ("build a smeltery from its parts and melt iron in it", 180, _smeltery),
+        ("build a coke oven because the coal coke plan needs one", 240, _coke_oven_planned),
+        ("build a blast furnace from blast bricks and make steel in it", 240, _blast_furnace),
     ]
