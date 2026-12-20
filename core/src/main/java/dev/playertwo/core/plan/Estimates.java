@@ -50,8 +50,8 @@ final class Estimates {
         double total = Math.max(sup.cost(), 0.01);
         for (Ingredient ing : r.inputs()) {
             double cheapest = Double.POSITIVE_INFINITY;
-            for (String a : ing.alternatives()) cheapest = Math.min(cheapest, of(a));
-            total += cheapest * ing.count();
+            for (String a : ing.alternatives()) cheapest = Math.min(cheapest, of(a) * ing.countFor(a));
+            total += cheapest;
         }
         return total / Math.max(r.outputCount(), 1);
     }

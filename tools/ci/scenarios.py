@@ -1145,6 +1145,9 @@ register_machine_setup_scenarios(MOD_SCENARIOS)
 from multiblock_scenarios import register_multiblock_scenarios
 register_multiblock_scenarios(MOD_SCENARIOS)
 register_modded_build_scenarios(MOD_SCENARIOS, send)
+# Power-supply arenas (charcoal / blood altar LP / IE fuel / smeltery lava) in their own file too.
+from power_scenarios import register_power_scenarios
+register_power_scenarios(SCENARIOS, MOD_SCENARIOS, probe)
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]

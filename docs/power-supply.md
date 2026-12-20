@@ -1,0 +1,71 @@
+# Power supply: charcoal, LP and lava
+
+What it does: the companion makes its own common fuel and fills a blood altar, instead of
+every supply being the player's job. Example: told "get 8 charcoal" next to two trees with
+nothing but cobblestone in its pack, it fells logs, crafts a furnace, burns planks from the
+same trees to smelt the first charcoal, and hands back a stockpile; told "build a tier 1
+blood altar then sacrifice 1000 lp then get 1 blank slate" with a sacrificial dagger, a
+stone and some bread, it builds the altar, gives five hearts of its own health to fill it,
+eats to recover, and infuses the slate.
+
+## Charcoal, the common fuel
+
+- **Bootstrap**: a plain furnace burns planks (one and a half smelts each) as well as coal
+  and charcoal (eight each), and the planner now prices fuel by how long it burns
+  (`"minecraft:oak_planks@1.5"` in `adapters/minecraft.json`). So charcoal no longer needs
+  coal or charcoal to already exist: logs in, planks for the fire, charcoal out. The vanilla
+  blast furnace and smoker refuse wood, so they keep coal/charcoal fuel only.
+- **Stockpile**: "get 16 charcoal" is an ordinary order; "keep 16 charcoal stocked" is a
+  stock rule, topped up from trees when idle. Charcoal then feeds furnaces, generators the
+  refuel order knows, and the blast furnace below.
+- **Coke oven** (Immersive Engineering): logs through a standing (or planner-built) coke
+  oven also make charcoal, with creosote left in the oven. The planner picks whichever
+  route is cheaper here; a furnace is usually quicker, an oven already standing wins when
+  no furnace route is to hand.
+- **Blast furnace** (IE): steel burns one coal coke **or four charcoal** per 60-second run
+  (a charcoal covers 15 seconds). The adapter declares that as an uneven extra input
+  (`immersiveengineering:coal_coke|minecraft:charcoal@4`); the planner gathers one kind at
+  its own count. The alloy kiln's fuel is still not modelled.
+
+## Blood altar LP
+
+- **Order**: "sacrifice" (1,000 LP), "sacrifice 5000 lp", "fill the blood altar"
+  (10,000 LP, a tier 1–3 altar's base capacity), chained like any order:
+  "build a tier 1 blood altar then sacrifice then get 1 blank slate".
+- **Mob first**: with a dagger of sacrifice carried and an adult mob standing by the altar,
+  the mob is sacrificed (about 250 LP for an animal, 500 for a monster, 2,000 for a
+  villager, more with runes of sacrifice). The companion does not herd mobs to the altar;
+  the mob has to already be there, as in a pen built against it.
+- **Then its own health**: with a sacrificial dagger carried, one heart per 200 LP, at most
+  one heart a second, standing within two blocks of the altar. It stops at three hearts to
+  eat, and stops altogether — saying how much went in — when it is too hurt and has nothing
+  to eat. There is no passive regeneration to lean on: LP costs food and time. Ask for what
+  the next recipe needs; filling past the altar's capacity wastes hearts.
+- The daggers must be carried (or got first: a sacrificial dagger is an ordinary craft; a
+  dagger of sacrifice is itself an altar infusion, so it comes after a first fill).
+  Counting is by the altar's life-essence fluid where the altar will report it, else by the
+  dagger's known rate, so runes of self-sacrifice only make it stop early, never late.
+- **Hard limit**: this fills the altar, not a soul network. The companion has no network of
+  its own to bind a blood orb to, so blood orbs, the alchemy table and everything paid from
+  a network stay the owner's. Altar tiers 4–5 still have no layout (demon-realm caps).
+
+## Smeltery lava
+
+- `refuel` (and melting that finds the tank cold) now buckets lava out of a nearby lava
+  source into the fuel tank when an empty bucket is carried and no tank or carried
+  container holds fuel. It stands beside the lava, never in it, and the source block is
+  spent as a bucket spends it. A lava bucket is also a planner source now
+  ("get a lava bucket" fills one at a lava source), like a water bucket.
+- Blazing blood (the hotter fuel) is not supplied: it comes from a blaze melted in the
+  smeltery, which is not work the companion does.
+
+## Tests
+
+- Core: `PowerSupplyTest` — charcoal planned from logs alone burning planks, blast-furnace
+  fuel counts (four charcoal pass, three fail, one coal coke passes), coke-oven charcoal
+  standing and planner-built, lava bucket from a lava source, sacrifice parsing/codec.
+- Arena: `tools/ci/power_scenarios.py` — charcoal stockpile from gathered logs (base and
+  pack sets); pack: self-sacrifice and mob-sacrifice slate infusions with no harness LP,
+  charcoal in a built coke oven, steel in a blast furnace burning charcoal, lava bucketed
+  from a pool into the smeltery. Targeted shard:
+  `[set:pack][scenario:charcoal|blood altar|blast furnace burning|bucket lava]`.

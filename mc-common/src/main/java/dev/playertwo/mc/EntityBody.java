@@ -2285,7 +2285,21 @@ final class EntityBody implements Body {
             if (target == null) { wander(); return Status.RUNNING; }
         }
         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
-            if (me.getNavigation().isDone()) me.getNavigation().moveTo(target.getX() + 0.5, target.getY(), target.getZ() + 0.5, 1.0);
+            // Lava is bucketed from beside it, never by walking into it.
+            BlockPos stand = target;
+            if (level().getBlockState(target).getFluidState().is(net.minecraft.world.level.material.Fluids.LAVA)) {
+                stand = null;
+                for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                    BlockPos p = target.relative(d);
+                    if (level().getBlockState(p).isAir() && level().getBlockState(p.above()).isAir()
+                            && !level().getBlockState(p.below()).isAir()
+                            && level().getBlockState(p.below()).getFluidState().isEmpty()
+                            && (stand == null || p.distSqr(me.blockPosition()) < stand.distSqr(me.blockPosition())))
+                        stand = p.immutable();
+                }
+                if (stand == null) { skipUntil.put(target, me.tickCount + 600); target = null; return Status.RUNNING; }
+            }
+            if (me.getNavigation().isDone()) me.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 1.0);
             return Status.RUNNING;
         }
         me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
@@ -2678,8 +2692,22 @@ final class EntityBody implements Body {
     private Map<String, Integer> chooseInputs(Recipe r, int runs) {
         Map<String, Integer> inv = inventory(), use = new HashMap<>();
         for (Ingredient ing : r.inputs()) {
-            int need = ing.count() * runs;
             List<String> alts = new ArrayList<>(ing.alternatives());
+            if (ing.uneven()) {
+                // One kind alone, at its own count (one coal coke or four charcoal): the
+                // kind held in the greatest surplus over what a run takes.
+                String pick = null;
+                for (String a : alts) {
+                    int need = ing.countFor(a) * runs;
+                    if (inv.getOrDefault(a, 0) >= need && (pick == null
+                            || inv.getOrDefault(a, 0) - need > inv.getOrDefault(pick, 0) - ing.countFor(pick) * runs)) pick = a;
+                }
+                if (pick == null) return null;
+                int need = ing.countFor(pick) * runs;
+                inv.merge(pick, -need, Integer::sum); use.merge(pick, need, Integer::sum);
+                continue;
+            }
+            int need = ing.count() * runs;
             alts.sort(Comparator.comparingInt((String a) -> -inv.getOrDefault(a, 0)));
             for (String a : alts) {
                 int take = Math.min(need, inv.getOrDefault(a, 0));
@@ -3190,7 +3218,7 @@ final class EntityBody implements Body {
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }
             for (String fuel : sup.fuel()) {
-                int n = Math.min(count(fuel), (int) Math.ceil(runs / 8.0));
+                int n = Math.min(count(fuel), Math.max(1, (int) Math.ceil(runs / sup.fuelPer(fuel))));
                 if (n <= 0) continue;
                 int slot = KnowledgeLoader.ADAPTERS.fuelSlot(r.type());
                 if (slot >= 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box && slot < box.getContainerSize()) {
@@ -3405,6 +3433,136 @@ final class EntityBody implements Body {
         }
         dbg("refuel " + at.toShortString() + " with " + fuel + ": " + before + " -> " + count(fuel) + ", holds " + Platform.contents(level(), at));
         if (count(fuel) < before) fed++;
+        return Status.RUNNING;
+    }
+
+    // ---- blood altar LP ---------------------------------------------------------------------
+    // The altar itself is a buildable layout; this is its supply. A sacrificial dagger trades
+    // one heart for 200 LP in a nearby altar, a dagger of sacrifice takes a mob standing by
+    // the altar instead. Both go through the stand-in player, as every other player-only
+    // interaction does — but the heart is the companion's: its health is charged for every
+    // use that fills the altar, and it eats to recover, so LP costs food and time, not
+    // nothing. (The stand-in is not ticked and would neither bleed nor heal on its own.)
+
+    private boolean sacrificing;
+    private BlockPos sacrificeAltar;
+    private int sacrificeGained, sacrificeAt, sacrificeFails;
+
+    /** LP in the altar if it will say (its life-essence fluid), else -1. */
+    private int altarLp(BlockPos altar) {
+        var tanks = Platform.tankContents(level(), altar);
+        for (var e : tanks.entrySet()) if (e.getKey().contains("life_essence")) return e.getValue();
+        return -1;
+    }
+
+    @Override
+    public Status sacrifice(int lp) {
+        markWork();
+        if (!sacrificing) { sacrificing = true; sacrificeGained = 0; sacrificeAltar = null; sacrificeAt = 0; sacrificeFails = 0; }
+        if (sacrificeGained >= lp) {
+            sacrificing = false;
+            say("Put about " + sacrificeGained + " LP into the blood altar.");
+            return Status.SUCCESS;
+        }
+        if (!BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
+            sacrificing = false; fail("there's no blood magic here"); return Status.FAILED;
+        }
+        BlockPos altar = findBlock(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
+        if (altar == null) { sacrificing = false; fail("I can't see a blood altar"); return Status.FAILED; }
+        if (!altar.equals(sacrificeAltar)) { sacrificeAltar = altar; sacrificeGained = 0; }
+        Vec3 c = Vec3.atCenterOf(altar);
+        me.getLookControl().setLookAt(c.x, c.y, c.z);
+        // The dagger only reaches an altar within about two blocks.
+        if (me.position().distanceToSqr(c) > 2.6 * 2.6) {
+            if (me.getNavigation().isDone()) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
+            return Status.RUNNING;
+        }
+        me.getNavigation().stop();
+        if (me.tickCount - sacrificeAt < 20) return Status.RUNNING; // a heart a second, as a player would
+        // A mob by the altar costs no health: take it first when the dagger for it is carried.
+        if (count("bloodmagic:daggerofsacrifice") > 0) {
+            LivingEntity victim = null;
+            for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class,
+                    new net.minecraft.world.phys.AABB(altar).inflate(2.5),
+                    e -> e.isAlive() && e != me && !(e instanceof CompanionEntity)
+                            && !(e instanceof net.minecraft.world.entity.player.Player)
+                            && !(e instanceof net.minecraft.world.entity.AgeableMob a && a.isBaby()))) {
+                if (me.distanceToSqr(e) <= 16 && (victim == null || me.distanceToSqr(e) < me.distanceToSqr(victim))) victim = e;
+            }
+            if (victim != null) {
+                sacrificeAt = me.tickCount;
+                int before = altarLp(altar);
+                int slot = me.inventory.find(s -> idOf(s).equals("bloodmagic:daggerofsacrifice"));
+                ServerPlayer fake = fakePlayer();
+                fake.setPos(me.getX(), me.getY(), me.getZ());
+                fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot()); fake.setYHeadRot(me.getYHeadRot());
+                fake.setItemInHand(InteractionHand.MAIN_HAND, me.inventory.getItem(slot));
+                me.swing(InteractionHand.MAIN_HAND);
+                fake.attack(victim);
+                fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                cleanEmpty();
+                if (!victim.isAlive()) {
+                    int after = altarLp(altar);
+                    int got = before >= 0 && after > before ? after - before
+                            : victim instanceof net.minecraft.world.entity.npc.Villager ? 2000
+                            : victim instanceof net.minecraft.world.entity.monster.Enemy ? 500 : 250;
+                    sacrificeGained += got;
+                    dbg("sacrifice mob " + victim.getType() + " at altar " + altar.toShortString()
+                            + ": lp " + before + " -> " + after + ", gained about " + sacrificeGained + "/" + lp);
+                    return Status.RUNNING;
+                }
+                dbg("sacrifice mob " + victim.getType() + " survived the dagger at altar " + altar.toShortString());
+                // It lived: fall through to giving our own health rather than poking it again.
+            }
+        }
+        if (count("bloodmagic:sacrificialdagger") == 0) {
+            sacrificing = false;
+            fail(sacrificeGained > 0 ? "I put about " + sacrificeGained + " LP in, but I've no sacrificial dagger to give more"
+                    : "I need a sacrificial dagger");
+            return Status.FAILED;
+        }
+        if (me.getHealth() <= 6) { // three hearts: eat first, and stop if there's nothing to eat
+            if (survivor.hasFood()) { survivor.eatIfHurt(); return Status.RUNNING; }
+            sacrificing = false;
+            fail("I'm too hurt to give more blood and I've nothing to eat"
+                    + (sacrificeGained > 0 ? " (about " + sacrificeGained + " LP went in)" : ""));
+            return Status.FAILED;
+        }
+        sacrificeAt = me.tickCount;
+        int before = altarLp(altar);
+        float healthBefore = me.getHealth();
+        int slot = me.inventory.find(s -> idOf(s).equals("bloodmagic:sacrificialdagger"));
+        ServerPlayer fake = fakePlayer();
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot());
+        fake.setHealth(Math.min(20, healthBefore));
+        ItemStack dagger = me.inventory.getItem(slot);
+        fake.setItemInHand(InteractionHand.MAIN_HAND, dagger);
+        me.swing(InteractionHand.MAIN_HAND);
+        dagger.use(level(), fake, InteractionHand.MAIN_HAND);
+        float fakeHealth = fake.getHealth();
+        fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        fake.setHealth(20); // the stand-in is shared; the companion below pays the heart
+        int after = altarLp(altar);
+        int got = before >= 0 && after > before ? after - before : 0;
+        if (got == 0 && fakeHealth < Math.min(20, healthBefore)) got = 200; // it bled; the altar took it
+        if (got == 0) {
+            dbg("sacrifice dagger did nothing at altar " + altar.toShortString() + ": lp " + before + " -> " + after
+                    + ", stand-in health " + Math.min(20, healthBefore) + " -> " + fakeHealth);
+            if (++sacrificeFails >= 3) {
+                sacrificing = false;
+                fail("the sacrificial dagger isn't filling the altar");
+                return Status.FAILED;
+            }
+            return Status.RUNNING;
+        }
+        sacrificeFails = 0;
+        sacrificeGained += got;
+        me.setHealth(healthBefore - 2); // one heart, armour or not, as the dagger takes it
+        me.playSound(net.minecraft.sounds.SoundEvents.PLAYER_HURT, 1f, 1f);
+        dbg("sacrifice self at altar " + altar.toShortString() + ": lp " + before + " -> " + after
+                + ", health " + healthBefore + " -> " + me.getHealth() + ", gained about " + sacrificeGained + "/" + lp);
+        if (me.getHealth() < me.getMaxHealth() * 0.75) survivor.eatIfHurt();
         return Status.RUNNING;
     }
 

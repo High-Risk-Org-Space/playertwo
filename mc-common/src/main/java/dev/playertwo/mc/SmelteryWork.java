@@ -246,8 +246,7 @@ final class SmelteryWork {
             if (body.level().getBlockEntity(p) == null || keepOut.contains(id(p))) return false;
             return contents(p).keySet().stream().findFirst().map(f -> fuel(f, needed) && (already == null || already.equals(f))).orElse(false);
         });
-        if (source == null) return done();
-        for (int slot = 0; slot < inv.getContainerSize(); slot++) {
+        if (source != null) for (int slot = 0; slot < inv.getContainerSize(); slot++) {
             ItemStack stack = inv.getItem(slot);
             if (stack.isEmpty() || Platform.heldFluid(stack) != null) continue;
             if (Platform.fill(body.level(), source, stack.copyWithCount(1), true) == null) continue;
@@ -258,7 +257,52 @@ final class SmelteryWork {
             trips++;
             return Status.RUNNING;
         }
+        // No tank to draw from: a lava source nearby and an empty bucket will do, the way a
+        // player tops a smeltery up from a pool. The bucket is filled from beside the lava,
+        // never standing in it, and the source block is spent as a bucket spends it.
+        if (fuel("minecraft:lava", needed) && (already == null || already.equals("minecraft:lava"))
+                && body.count("minecraft:bucket") > 0) {
+            Status filled = fillBucketFromLava();
+            if (filled != null) return filled;
+        }
         return done();
+    }
+
+    /** One step of filling a carried empty bucket at a nearby lava source; null if there is none to use. */
+    private Status fillBucketFromLava() {
+        BlockPos lava = nearest(me.blockPosition(), 16, 6, p -> id(p).equals("minecraft:lava")
+                && body.level().getBlockState(p).getFluidState().isSource() && body.visible(p) && standBeside(p) != null);
+        if (lava == null) return null;
+        var centre = net.minecraft.world.phys.Vec3.atCenterOf(lava);
+        if (me.getEyePosition().distanceToSqr(centre) > 3.6 * 3.6 || !me.level().getBlockState(me.blockPosition()).getFluidState().isEmpty()) {
+            BlockPos stand = standBeside(lava);
+            if (body.walkTo(stand) && me.getEyePosition().distanceToSqr(centre) > 3.6 * 3.6
+                    && me.getNavigation().isDone())
+                me.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 1.0);
+            return Status.RUNNING;
+        }
+        me.getNavigation().stop();
+        me.swing(net.minecraft.world.InteractionHand.MAIN_HAND);
+        body.level().setBlock(lava, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+        body.removeItems("minecraft:bucket", 1);
+        body.keepOrDrop(new ItemStack(EntityBody.item("minecraft:lava_bucket")));
+        trips++;
+        body.dbg("smeltery fuel: filled a bucket from lava at " + lava.toShortString());
+        return Status.RUNNING;
+    }
+
+    /** A dry cell beside {@code lava} to stand in while bucketing it, nearest the companion first. */
+    private BlockPos standBeside(BlockPos lava) {
+        BlockPos best = null;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos p = lava.relative(d);
+            var feet = body.level().getBlockState(p);
+            var below = body.level().getBlockState(p.below());
+            if (!feet.isAir() || !body.level().getBlockState(p.above()).isAir()) continue;
+            if (below.isAir() || !below.getFluidState().isEmpty()) continue;
+            if (best == null || p.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition())) best = p.immutable();
+        }
+        return best;
     }
 
     /** One item of the slot's stack became something else. */

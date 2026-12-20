@@ -26,13 +26,30 @@ import java.util.List;
  *                    oven's 90-second run is not a broken machine); the adapter pack's "wait"
  * @param byproducts  items a run leaves in the station beside the result, taken out with it
  *                    so they cannot fill the station and stop it (blast-furnace slag)
+ * @param fuelPer     runs one item of each {@code fuel} alternative covers, parallel to
+ *                    {@code fuel}; empty means eight for every one (a coal in a furnace).
+ *                    A pack writes a shorter-lived fuel as {@code "minecraft:oak_planks@1.5"}.
  */
 public record RecipeSupport(Mode mode, String station, double cost, List<String> fuel, List<String> requires,
-                            int waitSeconds, List<String> byproducts) {
+                            int waitSeconds, List<String> byproducts, List<Double> fuelPer) {
+    public RecipeSupport {
+        fuelPer = fuelPer == null ? List.of() : List.copyOf(fuelPer);
+        if (!fuelPer.isEmpty() && fuelPer.size() != fuel.size())
+            throw new IllegalArgumentException("fuelPer must run parallel to fuel");
+    }
     public enum Mode { HAND, STATION, STATION_TOOL, MACHINE, DROP, TRANSFORM, APPLY, POLISH, PEDESTAL, CAST, UNSUPPORTED }
     public static final RecipeSupport UNSUPPORTED = new RecipeSupport(Mode.UNSUPPORTED, null, Double.MAX_VALUE, List.of(), List.of());
+    public RecipeSupport(Mode mode, String station, double cost, List<String> fuel, List<String> requires,
+                         int waitSeconds, List<String> byproducts) {
+        this(mode, station, cost, fuel, requires, waitSeconds, byproducts, List.of());
+    }
     public RecipeSupport(Mode mode, String station, double cost, List<String> fuel, List<String> requires) {
         this(mode, station, cost, fuel, requires, 60, List.of());
+    }
+    /** Runs one item of this fuel alternative covers. */
+    public double fuelPer(String item) {
+        int i = fuel.indexOf(item);
+        return i >= 0 && !fuelPer.isEmpty() ? fuelPer.get(i) : 8.0;
     }
     public RecipeSupport(Mode mode, String station, double cost) { this(mode, station, cost, List.of(), List.of()); }
     public RecipeSupport(Mode mode, String station, double cost, List<String> fuel) { this(mode, station, cost, fuel, List.of()); }

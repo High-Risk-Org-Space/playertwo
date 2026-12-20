@@ -89,9 +89,10 @@ casting table is not a smeltery and is never "built" into one.
 - **Blood altar** (Blood Magic), tiers 1–3: bare altar; eight blank runes in a ring one block
   below; twenty more runes two below and wider, four stone-brick pillars capped with
   glowstone. "build a blood altar" means tier 2. Tiers 4–5 have no layout: their caps (large
-  bloodstone brick, beacons) come from the demon-realm loop. LP is not building: filling the
-  altar takes sacrifice into an owner's soul network, and the companion has no network of its
-  own to bind an orb to — an altar it builds still needs LP supplied the way a player's would.
+  bloodstone brick, beacons) come from the demon-realm loop. LP is not building: the altar
+  goes down empty and the `sacrifice` order fills it afterwards, from a mob by the altar or
+  the companion's own health (see `docs/power-supply.md`). A soul network to bind an orb to
+  stays the owner's.
 
 The planner uses the same layouts (`Blueprints.forStation`): a recipe whose station is one of
 these nine no longer needs the station standing — the plan gathers the structure materials,

@@ -47,6 +47,7 @@ public final class Explain {
         if (g instanceof Goal.Farm) return "I'm trying to look after the crops";
         if (g instanceof Goal.Unload) return "I'm trying to put away what I'm carrying";
         if (g instanceof Goal.Refuel) return "I'm trying to refuel things";
+        if (g instanceof Goal.Sacrifice s) return "I'm trying to put about " + s.lp() + " LP into the blood altar";
         if (g instanceof Goal.Smeltery s) return s.empty() ? "I'm trying to cast out the smeltery" : "I'm trying to check the smeltery";
         if (g instanceof Goal.Deliver d) return "I'm trying to bring " + name(d.item()) + " to " + (d.to().equals("owner") ? "you" : d.to());
         if (g instanceof Goal.GoTo t) return "I'm trying to get to " + t.place();

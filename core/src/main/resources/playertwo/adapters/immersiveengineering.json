@@ -19,7 +19,7 @@
       "cost": 12,
       "wait": 150,
       "extra": [
-        "immersiveengineering:coal_coke"
+        "immersiveengineering:coal_coke|minecraft:charcoal@4"
       ],
       "byproducts": [
         "immersiveengineering:slag"

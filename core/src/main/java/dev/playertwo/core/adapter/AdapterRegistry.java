@@ -27,7 +27,7 @@ public final class AdapterRegistry {
     private final Map<String, Integer> fuelSlots = new HashMap<>();
     private final Set<String> switched = new HashSet<>();
     private final Set<String> loadedMods = new TreeSet<>();
-    private final Map<String, List<String>> extraInputs = new HashMap<>();
+    private final Map<String, List<Ingredient>> extraInputs = new HashMap<>();
     private final List<dev.playertwo.core.knowledge.Recipe> declared = new ArrayList<>();
     private final List<Refuel> refuels = new ArrayList<>();
     private final Map<String, Setup> setups = new HashMap<>();
@@ -87,7 +87,7 @@ public final class AdapterRegistry {
     public dev.playertwo.core.knowledge.Recipe melted(String recipeId, String castingType, List<Ingredient> casts, String output, int count, Pour pour) {
         String type = castingType + "~melt";
         RecipeSupport base = types.get(castingType);
-        types.put(type, new RecipeSupport(base.mode(), smelteryStation(base.station()), base.cost() + 2, base.fuel(), base.requires(), base.waitSeconds(), base.byproducts()));
+        types.put(type, new RecipeSupport(base.mode(), smelteryStation(base.station()), base.cost() + 2, base.fuel(), base.requires(), base.waitSeconds(), base.byproducts(), base.fuelPer()));
         // an alloy is its own way to the same result, so it is named by what goes through the tank
         String id = recipeId + "/melt/" + (pour.fluids().size() > 1 ? String.join("+", new java.util.TreeSet<>(pour.fluids())) + "/" : "") + pour.fluid();
         pours.put(id, pour);
@@ -110,16 +110,31 @@ public final class AdapterRegistry {
                 var mode = RecipeSupport.Mode.valueOf(t.get("mode").getAsString().toUpperCase(Locale.ROOT));
                 String station = t.has("station") ? t.get("station").getAsString() : null;
                 double cost = t.has("cost") ? t.get("cost").getAsDouble() : 1.0;
+                // A fuel entry may say how many runs one item covers ("minecraft:oak_planks@1.5");
+                // without it, eight, as a coal in a furnace.
                 List<String> fuel = new ArrayList<>();
-                if (t.has("fuel")) t.getAsJsonArray("fuel").forEach(f -> fuel.add(f.getAsString()));
+                List<Double> fuelPer = new ArrayList<>();
+                if (t.has("fuel")) t.getAsJsonArray("fuel").forEach(f -> {
+                    String entry = f.getAsString();
+                    int at = entry.lastIndexOf('@');
+                    if (at > 0) { fuel.add(entry.substring(0, at)); fuelPer.add(Double.parseDouble(entry.substring(at + 1))); }
+                    else { fuel.add(entry); fuelPer.add(8.0); }
+                });
                 List<String> requires = new ArrayList<>();
                 if (t.has("requires")) t.getAsJsonArray("requires").forEach(f -> requires.add(f.getAsString()));
-                if (t.has("extra")) { List<String> x = new ArrayList<>(); t.getAsJsonArray("extra").forEach(f -> x.add(f.getAsString())); extraInputs.put(e.getKey(), x); }
+                if (t.has("extra")) {
+                    // Each entry is one slot the recipe file doesn't list; "|" separates
+                    // alternatives and "@n" says how many of that alternative a run takes
+                    // ("immersiveengineering:coal_coke|minecraft:charcoal@4").
+                    List<Ingredient> x = new ArrayList<>();
+                    t.getAsJsonArray("extra").forEach(f -> x.add(extraSlot(f.getAsString())));
+                    extraInputs.put(e.getKey(), x);
+                }
                 else extraInputs.remove(e.getKey());
                 int wait = t.has("wait") ? t.get("wait").getAsInt() : 60;
                 List<String> byproducts = new ArrayList<>();
                 if (t.has("byproducts")) t.getAsJsonArray("byproducts").forEach(f -> byproducts.add(f.getAsString()));
-                types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires), wait, List.copyOf(byproducts)));
+                types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires), wait, List.copyOf(byproducts), List.copyOf(fuelPer)));
                 if (t.has("fuel_slot")) fuelSlots.put(e.getKey(), t.get("fuel_slot").getAsInt()); else fuelSlots.remove(e.getKey());
                 if (t.has("switch")) switched.add(e.getKey()); else switched.remove(e.getKey());
                 if (t.has("chosen")) chosen.put(e.getKey(), t.get("chosen").getAsString()); else chosen.remove(e.getKey());
@@ -211,7 +226,18 @@ public final class AdapterRegistry {
     public Set<String> setupTypes() { return Collections.unmodifiableSet(setups.keySet()); }
 
     /** Inputs the process needs that the game's recipe object doesn't list (the seed dropped into an apothecary). */
-    public List<String> extraInputs(String recipeType) { return extraInputs.getOrDefault(recipeType, List.of()); }
+    public List<Ingredient> extraInputs(String recipeType) { return extraInputs.getOrDefault(recipeType, List.of()); }
+
+    private static Ingredient extraSlot(String entry) {
+        List<String> alts = new ArrayList<>();
+        List<Integer> counts = new ArrayList<>();
+        for (String alt : entry.split("\\|")) {
+            int at = alt.lastIndexOf('@');
+            if (at > 0) { alts.add(alt.substring(0, at)); counts.add(Integer.parseInt(alt.substring(at + 1))); }
+            else { alts.add(alt); counts.add(1); }
+        }
+        return new Ingredient(List.copyOf(alts), counts.get(0), List.copyOf(counts));
+    }
 
     private static RecipeJson.Shape shape(JsonObject s) {
         List<String> in = new ArrayList<>();
@@ -236,7 +262,7 @@ public final class AdapterRegistry {
     public String casting(String recipeType, String fluid) {
         String type = recipeType + "/" + fluid;
         RecipeSupport base = types.get(recipeType);
-        types.put(type, new RecipeSupport(base.mode(), castingStation(base.station(), fluid), base.cost(), base.fuel(), base.requires(), base.waitSeconds(), base.byproducts()));
+        types.put(type, new RecipeSupport(base.mode(), castingStation(base.station(), fluid), base.cost(), base.fuel(), base.requires(), base.waitSeconds(), base.byproducts(), base.fuelPer()));
         return type;
     }
 
