@@ -35,6 +35,7 @@ public final class Companion {
     private Deque<Step> steps = new ArrayDeque<>();
     private boolean planned;
     private int failures;
+    private int failureLimit = 20;
     /** Gather sources ("item|sourceId") that failed for the current goal; replans route around them. */
     private final Set<String> failedSources = new HashSet<>();
     /** Times the excluded-source list has been cleared and the plan retried for this goal. */
@@ -517,7 +518,7 @@ public final class Companion {
             // planning burned its 8 failures on excluded log species, coal prospecting
             // and a wither-skeleton route in seconds, then idled the milestone away
             // (foundation segment run 50663047779).
-            if (++failures < (idleDriven ? (newRoute ? 8 : 3) : 20)) return PlanResult.RUNNING; // ordered goal: replan/resupply, never refuse on a craft/station hiccup
+            if (++failures < (idleDriven ? (newRoute ? 8 : 3) : failureLimit)) return PlanResult.RUNNING; // ordered goal: replan/resupply, never refuse on a craft/station hiccup
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";
             planProblem = "I'm stuck on " + item + ": " + why;
@@ -614,7 +615,13 @@ public final class Companion {
             int have = inv.getOrDefault(e.getKey(), 0);
             if (have >= e.getValue()) continue;
             // Gather what's missing through the planner, exactly like an Obtain for it.
-            switch (executePlan(e.getKey(), e.getValue())) {
+            // A build material that isn't here (oak logs for shelter planks, run
+            // 50687676642) must fail over to the next material kind in a few tries,
+            // not burn the whole shelter cap retrying one species.
+            failureLimit = 3;
+            PlanResult materialResult = executePlan(e.getKey(), e.getValue());
+            failureLimit = 20;
+            switch (materialResult) {
                 case DONE -> planned = false;
                 case FAILED -> {
                     planned = false;
