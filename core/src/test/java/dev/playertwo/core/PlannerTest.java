@@ -470,6 +470,27 @@ class PlannerTest {
     }
 
     @Test
+    void idleChoreTakesStoredHigherTierToolInsteadOfCraftingFirstTier() {
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return Map.of(); }
+            public Map<String, Integer> stored() { return Map.of("minecraft:stone_pickaxe", 1); }
+            public Status gather(String item, int n, Source s) { return Status.RUNNING; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.RUNNING; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public Status guardOwner() { return Status.RUNNING; }
+            public int ownerIdleTicks() { return 100000; }
+            public void say(String m) {}
+        };
+        var prefs = new Preferences();
+        prefs.idleWants.add(new Preferences.IdleWant(
+                List.of("minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "minecraft:iron_pickaxe"), 1, true, false));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        for (int i = 0; i < 25; i++) c.tick(); // past the free-tool check cadence: the idle chore itself must choose it
+        assertEquals(new Goal.Obtain("minecraft:stone_pickaxe", 1), c.goal());
+    }
+
+    @Test
     void settingsRoundTrip() {
         var s = new Settings();
         s.autonomy = Settings.Autonomy.OWNER_ONLY; s.llmEndpoint = "http://localhost:11434/v1/chat/completions"; s.llmModel = "llama3";
