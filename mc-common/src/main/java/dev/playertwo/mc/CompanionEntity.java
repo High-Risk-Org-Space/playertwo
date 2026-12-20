@@ -98,7 +98,7 @@ public class CompanionEntity extends CompanionBase {
         owner = oc.owner;
         rosterDirty = true; // position is set after this; track again on the first tick in the new dimension
         RosterStore.transfer(oc, this);
-        AreaKeeper.transfer(owner, oc.getUUID(), getUUID());
+        AreaKeeper.transfer(oc, getUUID());
         if (level() instanceof ServerLevel level) {
             var data = WorldData.get(level.getServer());
             if (data.busy.remove(oc.getUUID()) != null) {
@@ -271,7 +271,7 @@ public class CompanionEntity extends CompanionBase {
         if ((brain.busy() || body.portalTravelling()) && AreaKeeper.keep(this)) {
             var spot = WorldData.spot((net.minecraft.server.level.ServerLevel) level(), blockPosition());
             if (!spot.equals(data.busy.put(getUUID(), spot))) data.changed();
-        } else if (data.busy.remove(getUUID()) != null) data.changed();
+        } else { AreaKeeper.release(this); if (data.busy.remove(getUUID()) != null) data.changed(); }
         WorldData.flush(server);
     }
 

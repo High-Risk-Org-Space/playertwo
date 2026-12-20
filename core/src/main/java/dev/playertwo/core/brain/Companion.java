@@ -436,6 +436,18 @@ public final class Companion {
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.
             boolean newRoute = s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
+            if (s instanceof Step.Gather g) {
+                // No oak here means no oak in any form: without this, charcoal for torches
+                // re-planned through oak_wood, stripped_oak_log and stripped_oak_wood, each a
+                // long wander, before trying the birch standing all around (foundation run
+                // 50608354141). The same species' other forms are ruled out together.
+                var m = java.util.regex.Pattern.compile("^([^:]+):(?:stripped_)?(.+?)_(?:log|wood)$").matcher(g.item());
+                if (m.matches()) for (String form : List.of("_log", "_wood"))
+                    for (String pre : List.of("", "stripped_")) {
+                        String item = m.group(1) + ":" + pre + m.group(2) + form;
+                        newRoute |= failedSources.add(item + "|" + item);
+                    }
+            }
             if (newRoute) body.debug("gather source failed, replanning without " + ((Step.Gather) s).source().id() + " for " + ((Step.Gather) s).item());
             if (++failures < (newRoute ? 8 : 3)) return PlanResult.RUNNING;
             String why = body.problem();
