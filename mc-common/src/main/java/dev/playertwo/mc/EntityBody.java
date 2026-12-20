@@ -1308,7 +1308,11 @@ final class EntityBody implements Body {
             tearingScaffold = false;
         }
         // Climb back down from a previous step's pillar before scanning or digging for something else.
-        if (!scaffold.isEmpty() && !Objects.equals(jobKey, scaffoldJob) && tree.isEmpty() && !escaping && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
+        // Prospecting bridge landings are infrastructure, not a pillar to reclaim: tearing
+        // one down between plan steps made stair-up place->mine->place the same step block
+        // forever at 21,6,3 (diamond run 50695057722, event ring bridge-landing/mining loop).
+        if (!scaffold.isEmpty() && !Objects.equals(jobKey, scaffoldJob) && tree.isEmpty() && !escaping
+                && !prospectActive && me.tickCount - lastProspectTick >= 400 && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
         if (detour != null && level().getBlockState(detour).isAir()) { detour = null; resetMining("mineStep", "detour already air"); }
         if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock()) && !target.equals(chopping)) { target = null; detour = null; resetMining("mineStep", "target no longer wanted block"); }
         if (target == null) {
