@@ -3467,7 +3467,7 @@ final class EntityBody implements Body {
         if (be == null) return 0;
         for (var m : be.getClass().getMethods()) {
             String name = m.getName().toLowerCase();
-            if (!name.contains("sacrif")) continue;
+            if (!name.contains("daggercall") && !name.contains("fillaltar")) continue;
             try {
                 Class<?>[] t = m.getParameterTypes();
                 Object r = t.length == 2 && t[0] == int.class && t[1] == boolean.class ? m.invoke(be, lp, mob)
