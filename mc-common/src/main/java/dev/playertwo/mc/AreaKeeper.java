@@ -9,6 +9,11 @@ import net.minecraft.world.level.ChunkPos;
 /**
  * Keeps the chunks around a working companion loaded, for at most a set number per owner. The tickets expire by
  * themselves unless renewed, so nothing is left loaded behind and nothing is written into the world.
+ * <p>
+ * The radius is in FULL chunks: a region ticket's level is {@code FULL - radius} at its centre and rises by one
+ * per chunk out, so radius 2 makes only the centre chunk entity-ticking and a companion walking east froze the
+ * moment it crossed into the next chunk, before its next renewal could move the ticket (found by the exploration
+ * scenarios, which walk beyond the forceloaded arena). Radius 3 keeps the neighbouring chunks entity-ticking too.
  */
 final class AreaKeeper {
     private AreaKeeper() {}
@@ -29,7 +34,7 @@ final class AreaKeeper {
         if (!mine.containsKey(c.getUUID()) && mine.size() >= SettingsStore.SETTINGS.keepLoaded) return false;
         mine.put(c.getUUID(), now);
         ChunkPos at = c.chunkPosition();
-        level.getChunkSource().addRegionTicket(TICKET, at, 2, at);
+        level.getChunkSource().addRegionTicket(TICKET, at, 3, at);
         return true;
     }
 
@@ -45,7 +50,7 @@ final class AreaKeeper {
         ServerLevel level = (ServerLevel) c.level();
         ChunkPos at = c.chunkPosition();
         ChunkPos ahead = new ChunkPos(at.x + (int) Math.round(dx) * 3, at.z + (int) Math.round(dz) * 3);
-        level.getChunkSource().addRegionTicket(TICKET, ahead, 1, ahead);
+        level.getChunkSource().addRegionTicket(TICKET, ahead, 3, ahead);
     }
 
     /** At server start: load whoever was working when it stopped. */
@@ -59,7 +64,7 @@ final class AreaKeeper {
             ServerLevel level = WorldData.level(server, e.getValue());
             if (level == null) continue;
             ChunkPos at = new ChunkPos(WorldData.pos(e.getValue()));
-            level.getChunkSource().addRegionTicket(WAKE, at, 2, at);
+            level.getChunkSource().addRegionTicket(WAKE, at, 3, at);
         }
     }
 }
