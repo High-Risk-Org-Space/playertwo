@@ -73,6 +73,7 @@ final class DragonFight {
     private int crystalId = -1, crystalShots, crystalShotAt = -1000, crystalAngle;
     private int cageStage; // 0 approach/pillar, 1 mine bars, 2 climb down, 3 shoot
     private BlockPos cageStand;
+    private int cageAwayX, cageAwayZ; // platform extends this way from the stand column, away from the pillar
     private int cageTries;
 
     // respawn work
@@ -667,12 +668,15 @@ final class DragonFight {
         if (me.onGround()) {
             if (me.getY() >= columnTop + 0.9) me.getJumpControl().jump();
         } else if (me.getY() > columnTop + 1.0
-                && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.4) {
-            // Only place when centred over the column: a block placed at the feet's edge shoves the
-            // companion off sideways and the column grows beside it instead of under it.
-            BlockPos next = new BlockPos(stand.getX(), columnTop + 1, stand.getZ());
-            if (body.level().getBlockState(next).canBeReplaced())
-                body.placeScaffold(next, body.scaffoldItem());
+                && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.6) {
+            // A 2x2 platform, not a single column: drift, knockback and breath make a one-block pillar
+            // a coin flip, and a block placed at the feet's edge shoves the companion off sideways.
+            int sideX = -cageAwayZ, sideZ = cageAwayX;
+            for (int[] off : new int[][]{{0, 0}, {cageAwayX, cageAwayZ}, {sideX, sideZ}, {cageAwayX + sideX, cageAwayZ + sideZ}}) {
+                BlockPos next = new BlockPos(stand.getX() + off[0], columnTop + 1, stand.getZ() + off[1]);
+                if (body.level().getBlockState(next).canBeReplaced())
+                    body.placeScaffold(next, body.scaffoldItem());
+            }
         }
     }
 
@@ -695,9 +699,11 @@ final class DragonFight {
             int ground = topSolidY(sx, sz, c.getBlockY() - 4);
             if (ground == Integer.MIN_VALUE) return done(Status.FAILED, "no ground beside the caged crystal's pillar");
             cageStand = new BlockPos(sx, ground, sz);
+            cageAwayX = (int) Math.round(inward.x);
+            cageAwayZ = (int) Math.round(inward.z);
             body.dbg("dragon: caged crystal stand at " + cageStand.toShortString() + " crystal=" + c.blockPosition().toShortString());
         }
-        int need = c.getBlockY() - cageStand.getY() + 10;
+        int need = (c.getBlockY() - cageStand.getY() + 4) * 4; // 2x2 platform levels
         if (cageStage == 0) {
             if (body.scaffoldCount() < need && !body.scaffoldStanding()) {
                 if (gatherScaffold(need)) return Status.RUNNING;
