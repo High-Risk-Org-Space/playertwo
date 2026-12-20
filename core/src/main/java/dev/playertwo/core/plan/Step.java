@@ -2,6 +2,7 @@ package dev.playertwo.core.plan;
 
 import dev.playertwo.core.adapter.RecipeSupport;
 import dev.playertwo.core.knowledge.Recipe;
+import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.knowledge.Source;
 
 /** One executable unit of a plan, in dependency order. */
@@ -10,4 +11,11 @@ public sealed interface Step {
     record Gather(String item, int count, Source source) implements Step {}
     /** Run {@code recipe} {@code runs} times using {@code support} (hand, station or station+tool). */
     record Craft(Recipe recipe, int runs, RecipeSupport support) implements Step {}
+    /**
+     * Build a modded structure (terra plate, alfheim portal, pedestal ring, blood altar) whose
+     * materials earlier steps gathered, so a standing-only station stands where the companion is.
+     * Only layouts in {@code Blueprints.forStation} are planned this way; powering the structure
+     * (mana, source, LP) is not modelled, exactly as for a station found standing.
+     */
+    record Build(Goal.Build build) implements Step {}
 }

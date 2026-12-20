@@ -52,14 +52,20 @@ public final class Planner {
         final Map<String, Integer> have;
         final List<Step> steps;
         final Set<String> stations;
+        /** Stations whose structure this branch is already gathering materials for: building one
+         *  must not recurse into needing itself (blank runes are made on the altar they upgrade). */
+        final Set<String> building;
         double cost;
         /** Remembered storage contents and peer spares not yet planned for. */
         final Map<String, Integer> stored;
         final Map<String, Integer> peerSpares;
         State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
-            this.have = have; this.steps = steps; this.stations = stations; this.cost = cost; this.stored = stored; this.peerSpares = peerSpares;
+            this(have, steps, stations, cost, stored, peerSpares, new HashSet<>());
         }
-        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored), new HashMap<>(peerSpares)); }
+        State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored, Map<String, Integer> peerSpares, Set<String> building) {
+            this.have = have; this.steps = steps; this.stations = stations; this.cost = cost; this.stored = stored; this.peerSpares = peerSpares; this.building = building;
+        }
+        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored), new HashMap<>(peerSpares), new HashSet<>(building)); }
     }
 
     public Plan plan(String item, int count, Map<String, Integer> inventory) { return plan(item, count, inventory, Set.of()); }
@@ -191,10 +197,29 @@ public final class Planner {
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
             if (sup.station() != null && !s.stations.contains(sup.station())) {
-                if (sup.standingOnly()) continue; // an unpowered machine we put down ourselves would do nothing
-                s = obtain(sup.station(), 1, s, stack, depth + 1);
-                if (s == null) continue;
-                s.stations.add(sup.station());
+                if (sup.standingOnly()) {
+                    // A station whose structure is plain blocks in fixed cells can be built where
+                    // the companion stands, materials gathered like any other ingredient. The
+                    // rest stay standing-only: an unpowered machine we put down would do nothing.
+                    var layout = dev.playertwo.core.blueprint.Blueprints.forStation(sup.station());
+                    if (layout.isEmpty() || s.building.contains(sup.station())) continue;
+                    s.building.add(sup.station());
+                    for (var material : dev.playertwo.core.blueprint.Blueprints.materials(layout.get()).entrySet()) {
+                        s = obtain(material.getKey(), material.getValue(), s, stack, depth + 1);
+                        if (s == null) break;
+                        s.have.merge(material.getKey(), -material.getValue(), Integer::sum); // placed, not carried
+                    }
+                    if (s == null) continue;
+                    s.steps.add(new Step.Build(layout.get()));
+                    // Building is a detour, not a shortcut: price it so a standing station or a
+                    // plainer route wins, and it is chosen when the materials are already in hand.
+                    s.cost += 40 + layout.get().placements().size();
+                    s.stations.add(sup.station());
+                } else {
+                    s = obtain(sup.station(), 1, s, stack, depth + 1);
+                    if (s == null) continue;
+                    s.stations.add(sup.station());
+                }
             }
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
@@ -235,7 +260,10 @@ public final class Planner {
         for (Recipe r : recipes) {
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
-            if (sup.standingOnly() && !standing.contains(sup.station())) return "it needs a working " + sup.station() + " nearby";
+            if (sup.standingOnly() && !standing.contains(sup.station()))
+                return dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isPresent()
+                        ? "it needs a working " + sup.station() + " nearby, or the materials to build one"
+                        : "it needs a working " + sup.station() + " nearby";
             for (Ingredient ing : r.inputs()) {
                 String first = ing.alternatives().isEmpty() ? null : ing.alternatives().get(0);
                 if (first == null || ing.alternatives().stream().anyMatch(a -> inv.getOrDefault(a, 0) >= ing.count() || explainBudget-- > 0 && plan(a, ing.count(), inv, standing).feasible())) continue;

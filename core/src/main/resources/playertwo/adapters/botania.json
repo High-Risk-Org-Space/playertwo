@@ -22,7 +22,10 @@
     "botania:elven_trade": {
       "mode": "drop",
       "station": "botania:alfheim_portal",
-      "cost": 6
+      "cost": 6,
+      "requires": [
+        "botania:twig_wand"
+      ]
     },
     "botania:runic_altar": {
       "mode": "drop",
