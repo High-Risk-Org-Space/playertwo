@@ -129,7 +129,7 @@ final class Logistics {
         int need = count - (body.count(id) - baseline);
         while (need > 0) {
             ItemStack out = Platform.extract(body.level(), at, item(id), Math.min(need, new ItemStack(item(id)).getMaxStackSize()));
-            if (out.isEmpty()) break;
+            if (out.isEmpty()) { body.debug("withdraw " + id + " from " + at.toShortString() + " extracted nothing; contents=" + Containers.counts(body.level(), at) + " pos=" + me.blockPosition().toShortString()); break; }
             need -= out.getCount();
             ItemStack rest = me.inventory.stow(out);
             if (!rest.isEmpty()) { me.spawnAtLocation(rest); body.fail("my backpack is full"); return Status.FAILED; }
