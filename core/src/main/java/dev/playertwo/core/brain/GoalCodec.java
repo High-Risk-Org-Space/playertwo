@@ -29,6 +29,7 @@ public final class GoalCodec {
             }
             o.add("placements", placed);
         }
+        else if (g instanceof Goal.Explore x) { o.addProperty("kind", x.kind()); o.addProperty("distance", x.distance()); }
         return o;
     }
 
@@ -58,6 +59,7 @@ public final class GoalCodec {
                     }
                     yield new Goal.Build(o.get("name").getAsString(), placed);
                 }
+                case "Explore" -> new Goal.Explore(o.get("kind").getAsString(), o.has("distance") ? o.get("distance").getAsInt() : 0);
                 default -> null;
             });
         } catch (RuntimeException e) { return Optional.empty(); }

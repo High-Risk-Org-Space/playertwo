@@ -163,6 +163,9 @@ public final class Companion {
             else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
+        else if (goal instanceof Goal.Explore e) once(body.explore(e),
+                e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress." : "Explored " + e.kind() + ".",
+                "I couldn't finish exploring", "");
         else if (goal instanceof Goal.Farm) {
             // Nothing ripe for a while -> go back to following instead of idling at the field.
             Status st = body.farm();

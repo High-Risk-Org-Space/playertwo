@@ -83,6 +83,11 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.shelter());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (nether )?portal( frame)?( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.portal());
+        if (t.matches("(find|locate|search for|look for)( a| the)? (stronghold|end portal)")) return Optional.of(new Goal.Explore("stronghold", 0));
+        if (t.matches("(find|locate|search for|look for)( a| the)? (nether )?fortress")) return Optional.of(new Goal.Explore("fortress", 0));
+        Matcher explore = Pattern.compile("^explore (north|south|east|west)(?: (\\d+))?$").matcher(t);
+        if (explore.matches()) return Optional.of(new Goal.Explore(explore.group(1),
+                explore.group(2) == null ? 0 : Math.max(1, Math.min(4096, Integer.parseInt(explore.group(2))))));
         Matcher m = GET.matcher(t);
         if (m.matches()) {
             int n = m.group(1) == null ? 1 : Integer.parseInt(m.group(1));

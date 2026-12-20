@@ -54,6 +54,9 @@ public final class Explain {
         if (g instanceof Goal.Duty) return "I'm on duty, taking work orders";
         if (g instanceof Goal.Scan) return "I'm trying to see what's in the containers";
         if (g instanceof Goal.Build b) return "I'm trying to build the " + b.name();
+        if (g instanceof Goal.Explore e) return e.kind().equals("stronghold") ? "I'm trying to find the stronghold by throwing eyes of ender"
+                : e.kind().equals("fortress") ? "I'm trying to find a nether fortress by sweeping east and west"
+                : "I'm exploring " + e.kind();
         return "I'm trying to flatten the ground";
     }
 
