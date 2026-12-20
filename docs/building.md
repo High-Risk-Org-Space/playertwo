@@ -140,7 +140,7 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   power plant` for the thermal one): a machine with its charcoal generator beside it in the
   adapter setup's proven geometry — pulverizer + stirling dynamo facing it, SAG mill + stirling
   generator facing it, energizing orb + rod over a cable + furnator, grinder + solid fuel
-  generator, dissolution chamber + pitiful generator on top of it (beside it, its power never arrived). Unlike the adapter setups, which pack
+  generator, dissolution chamber + pitiful generator north of it facing south into it (beside/on top, its power never arrived). Unlike the adapter setups, which pack
   up after one recipe, these stay standing as a semi-permanent plant. The build also gathers
   and fits the extras (`Blueprints.extras`): 4 charcoal into the generator, and for Ender IO a
   basic capacitor into both mill and generator (neither runs without one); extras a standing

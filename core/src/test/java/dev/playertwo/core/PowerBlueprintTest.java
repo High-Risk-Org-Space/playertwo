@@ -47,7 +47,8 @@ class PowerBlueprintTest {
 
         var pitiful = cells(Blueprints.pitifulGenerator());
         assertEquals("industrialforegoing:dissolution_chamber", pitiful.get("2,0,0").item());
-        assertEquals("industrialforegoing:pitiful_generator", pitiful.get("2,1,0").item(), "on top: beside the chamber its power never arrived");
+        assertEquals("industrialforegoing:pitiful_generator", pitiful.get("2,0,-1").item());
+        assertEquals("subfacing=south", pitiful.get("2,0,-1").state(), "front face into the chamber: beside/on top its power never arrived");
     }
 
     @Test

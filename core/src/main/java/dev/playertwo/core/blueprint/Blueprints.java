@@ -520,14 +520,14 @@ public final class Blueprints {
     }
 
     /**
-     * Dissolution chamber with a pitiful generator on top of it: beside the chamber the
-     * generator's power never arrived (arena-proven), above it feeds the chamber's top face,
-     * the way the standing-machine fixture's creative cell does.
+     * Dissolution chamber with a pitiful generator north of it, facing south into it: beside
+     * and on top of the chamber the generator's power never arrived in the arena (60 FE stored
+     * after 60 s), so it outputs through its front face only, like a dynamo.
      */
     public static Goal.Build pitifulGenerator() {
         return new Goal.Build("pitiful generator", List.of(
                 exact(2, 0, 0, "industrialforegoing:dissolution_chamber"),
-                exact(2, 1, 0, "industrialforegoing:pitiful_generator")));
+                exact(2, 0, -1, "industrialforegoing:pitiful_generator", "subfacing=south")));
     }
 
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
