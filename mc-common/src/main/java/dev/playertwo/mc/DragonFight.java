@@ -84,6 +84,8 @@ final class DragonFight {
     private ServerPlayer standIn; // the fake player standing in the level so the game's fight runs
 
     private int meleeAt = -1000, pearlAt = -1000, moveAt = -1000;
+    private ThrownEnderpearl rescuePearl;
+    private Vec3 rescuePearlPos;
     private int angryId = -1, angrySince, angryIgnoreUntil = -1000;
     private Vec3 moveTarget;
     private double moveBest = Double.MAX_VALUE;
@@ -217,6 +219,20 @@ final class DragonFight {
 
     /** True while this tick is spent not dying. */
     private boolean safety() {
+        // A thrown pearl only teleports a player in vanilla, and the companion is a mob: follow the
+        // rescue pearl and teleport the companion where it lands, pearl damage included.
+        if (rescuePearl != null) {
+            if (!rescuePearl.isRemoved()) {
+                rescuePearlPos = rescuePearl.position();
+            } else if (rescuePearlPos != null) {
+                me.teleportTo(rescuePearlPos.x, rescuePearlPos.y, rescuePearlPos.z);
+                me.fallDistance = 0;
+                me.hurt(body.level().damageSources().fall(), 5);
+                body.dbg("dragon: pearl rescue landed at " + me.blockPosition().toShortString());
+                rescuePearl = null;
+                rescuePearlPos = null;
+            }
+        }
         // Knocked off the island or a pillar, over nothing: pearl back, or clutch a block underneath.
         if (!me.onGround() && !me.isInWater() && me.getDeltaMovement().y < -0.25) {
             int ground = topSolidY(me.getBlockX(), me.getBlockZ(), me.getBlockY());
@@ -233,6 +249,8 @@ final class DragonFight {
                     Vec3 d = to.subtract(pearl.position());
                     pearl.shoot(d.x, d.y + d.horizontalDistance() * 0.35, d.z, 1.5f, 0f);
                     body.level().addFreshEntity(pearl);
+                    rescuePearl = pearl;
+                    rescuePearlPos = pearl.position();
                     body.removeItems("minecraft:ender_pearl", 1);
                     body.dbg("dragon: void rescue pearl from " + me.blockPosition().toShortString());
                 } else if (body.scaffoldItem() != null) {
