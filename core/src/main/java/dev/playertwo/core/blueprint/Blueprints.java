@@ -12,9 +12,11 @@ import java.util.*;
  * <p>Machine layouts stand east of the companion (the station at x=2, its drive/power behind it to
  * the east or north), every cell exact and oriented: a shaft, cogwheel or machine facing the wrong
  * way is a decoration, not a setup. The source cell of each layout is a placeholder group: a
- * creative source already carried wins, otherwise the survival source is gathered (a water wheel
- * still needs flowing water put to it, a heat generator or vibration chamber still needs fuel —
- * the refuel order feeds those; see docs/building.md).
+ * creative source already carried wins, otherwise the survival source is gathered and the layout
+ * carries what it needs to actually run: a water wheel gets a contained channel of flowing water
+ * beside it (dropped when a creative motor is carried instead), a heat generator or vibration
+ * chamber is fed charcoal by the refuel order. These are static, semi-permanent setups: they stay
+ * standing where built, unlike the adapter-declared setups that are packed back up.
  */
 public final class Blueprints {
     private Blueprints() {}
@@ -27,6 +29,12 @@ public final class Blueprints {
     public static final String AE2_POWER = "playertwo:ae2_power";
     /** Mekanism power behind the cable: a carried creative cell/cube, else a heat generator to feed. */
     public static final String MEKANISM_POWER = "playertwo:mekanism_power";
+    /** A water source block, poured from a carried bucket (the empty bucket comes back). */
+    public static final String WATER = "playertwo:water";
+    /** Channel walling for the water beside a wheel: cobblestone, so it survives the flow. */
+    public static final String CHANNEL = "playertwo:channel";
+    /** Under a mixing basin: a carried blaze burner if there is one, else a cobblestone base. */
+    public static final String BLAZE_BURNER_OR_BASE = "playertwo:blaze_burner_or_base";
 
     /**
      * What a placeholder item may resolve to, in preference tiers. Within a tier the brain picks the
@@ -41,7 +49,10 @@ public final class Blueprints {
                     List.of("minecraft:dirt")),
             ROTATION_SOURCE, List.of(List.of("create:creative_motor", "create:water_wheel")),
             AE2_POWER, List.of(List.of("ae2:creative_energy_cell", "ae2:vibration_chamber")),
-            MEKANISM_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube", "mekanismgenerators:heat_generator")));
+            MEKANISM_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube", "mekanismgenerators:heat_generator")),
+            WATER, List.of(List.of("minecraft:water_bucket")),
+            CHANNEL, List.of(List.of("minecraft:cobblestone")),
+            BLAZE_BURNER_OR_BASE, List.of(List.of("create:blaze_burner", "minecraft:cobblestone")));
 
     /** Every named layout, by the name chat and the LLM use. */
     public static Optional<Goal.Build> named(String name) {
@@ -67,6 +78,11 @@ public final class Blueprints {
             case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
             case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
             case "tier 3 blood altar" -> Optional.of(bloodAltar(3));
+            case "thermal_generator", "power_plant" -> Optional.of(thermalGenerator());
+            case "enderio_generator" -> Optional.of(enderioGenerator());
+            case "powah_generator" -> Optional.of(powahGenerator());
+            case "techreborn_generator" -> Optional.of(techrebornGenerator());
+            case "industrialforegoing_generator" -> Optional.of(pitifulGenerator());
             default -> mekanismMachine(name.startsWith("mekanism_") ? name.substring("mekanism_".length()) : "");
         };
     }
@@ -311,49 +327,88 @@ public final class Blueprints {
         return new Goal.Build("portal frame", out);
     }
 
-    /** Depot with a mechanical press two above it; rotation enters the press on a horizontal shaft from the north. */
-    public static Goal.Build createPress() {
-        return new Goal.Build("create press", List.of(
-                exact(2, 0, 0, "create:depot"),
+    /**
+     * Press drive geared up one cogwheel step from the source: a small cogwheel in the press's
+     * north socket, a large cogwheel diagonally beside it (cogwheels mesh in their own plane),
+     * then a shaft north to the source. A water wheel turns at 8 RPM; geared up the press runs
+     * at 16 RPM and draws 128 of the wheel's 256 SU, so one wheel is enough and no second
+     * source is needed. The water channel sits east of the wheel: a contained source one block
+     * above and beside it, flowing down the wheel's east face. Channel and water are dropped
+     * when the source resolves to a carried creative motor, which needs neither.
+     */
+    private static List<Goal.Placement> pressDrive(String under) {
+        return List.of(
+                exact(2, 0, 0, under),
                 exact(2, 2, 0, "create:mechanical_press"),
-                exact(2, 2, -1, "create:shaft", "axis=z"),
-                rotationSource(2, 2, -2)));
+                exact(2, 2, -1, "create:cogwheel", "axis=z"),
+                exact(3, 3, -1, "create:large_cogwheel", "axis=z"),
+                exact(3, 3, -2, "create:shaft", "axis=z"),
+                rotationSource(3, 3, -3),
+                exact(5, 4, -3, CHANNEL), exact(4, 4, -2, CHANNEL), exact(4, 4, -4, CHANNEL),
+                exact(3, 4, -3, CHANNEL),
+                exact(5, 3, -3, CHANNEL), exact(4, 3, -2, CHANNEL), exact(4, 3, -4, CHANNEL),
+                exact(4, 4, -3, WATER));
     }
 
-    /** Mechanical saw blade-up (the cutting orientation; sideways it chops blocks), shaft into its north side. */
-    public static Goal.Build createSaw() {
-        return new Goal.Build("create saw", List.of(
-                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=true,flipped=false"),
-                exact(3, 0, 0, "create:shaft", "axis=x"),
-                exact(4, 0, 0, ROTATION_SOURCE, "facing=west,axis=x")));
+    /** Depot with a mechanical press two above it, geared up from its rotation source. */
+    public static Goal.Build createPress() {
+        return new Goal.Build("create press", pressDrive("create:depot"));
     }
 
     /**
-     * Basin with a mechanical mixer two above it. The mixer has no shaft socket: its head meshes
-     * like a cogwheel, so a cogwheel beside it drives it, and a large cogwheel diagonally beside
-     * that cogwheel (same height: cogwheels mesh in their own plane) gears it up past the
-     * mixer's minimum speed, itself driven from above through a gearbox that turns the north
-     * shaft line down. Heated recipes still need a blaze burner under the basin.
+     * Mechanical saw blade-up (the cutting orientation; sideways it chops blocks), geared up one
+     * cogwheel step from the source to its east: small cogwheel in the saw's east socket, large
+     * cogwheel diagonally beside it, shaft east to the source. A water wheel's 8 RPM becomes 16
+     * at the saw, well inside one wheel's 256 SU. The water channel sits south of the wheel: a
+     * contained source one block above and beside it, flowing down the wheel's south face.
+     * Channel and water are dropped for a carried creative motor, as on the press.
+     */
+    public static Goal.Build createSaw() {
+        // The saw goes down last: a blade-up saw damages whatever stands on it, and placing the
+        // drive cells east of a standing saw walks the companion straight over the blade.
+        return new Goal.Build("create saw", List.of(
+                exact(3, 0, 0, "create:cogwheel", "axis=x"),
+                exact(3, 1, 1, "create:large_cogwheel", "axis=x"),
+                exact(4, 1, 1, "create:shaft", "axis=x"),
+                exact(5, 1, 1, ROTATION_SOURCE, "facing=west,axis=x"),
+                exact(5, 2, 3, CHANNEL), exact(5, 2, 1, CHANNEL), exact(4, 2, 2, CHANNEL),
+                exact(6, 2, 2, CHANNEL),
+                exact(5, 1, 3, CHANNEL), exact(4, 1, 2, CHANNEL), exact(6, 1, 2, CHANNEL),
+                exact(5, 2, 2, WATER),
+                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=true,flipped=false")));
+    }
+
+    /**
+     * Basin on a blaze burner (or a cobblestone base when no burner is carried) with a mechanical
+     * mixer two above it. The mixer has no shaft socket: its head meshes like a cogwheel, so a
+     * cogwheel beside it drives it, and a large cogwheel diagonally beside that cogwheel (same
+     * height: cogwheels mesh in their own plane) gears it up past the mixer's minimum speed,
+     * itself driven from above through a gearbox that turns the north shaft line down. The basin
+     * stands one block up so the burner under it is exposed to be fed: charcoal heats it for
+     * heated recipes (80 s a piece, the furnace burn time), and only a blaze cake superheats it
+     * (160 s, then 250 s of normal heat) — no amount of charcoal reaches superheated. The
+     * mixer's source is a shaft line from the north with no water channel of its own yet, so a
+     * water wheel there still needs flowing water put to it by hand.
      */
     public static Goal.Build createMixer() {
         return new Goal.Build("create mixer", List.of(
-                exact(2, 0, 0, "create:basin"),
-                exact(2, 2, 0, "create:mechanical_mixer"),
-                exact(2, 2, -1, "create:cogwheel", "axis=y"),
-                exact(3, 2, -2, "create:large_cogwheel", "axis=y"),
-                exact(3, 3, -2, "create:shaft", "axis=y"),
-                exact(3, 4, -2, "create:gearbox", "axis=x"),
-                exact(3, 4, -3, "create:shaft", "axis=z"),
-                rotationSource(3, 4, -4)));
+                // blaze=smouldering is the filled burner a carried blaze_burner item places as;
+                // the block's default state is the empty burner, which no fuel will light.
+                // (The cobblestone base has no blaze property, so the state is ignored there.)
+                exact(2, 0, 0, BLAZE_BURNER_OR_BASE, "blaze=smouldering"),
+                exact(2, 1, 0, "create:basin"),
+                exact(2, 3, 0, "create:mechanical_mixer"),
+                exact(2, 3, -1, "create:cogwheel", "axis=y"),
+                exact(3, 3, -2, "create:large_cogwheel", "axis=y"),
+                exact(3, 4, -2, "create:shaft", "axis=y"),
+                exact(3, 5, -2, "create:gearbox", "axis=x"),
+                exact(3, 5, -3, "create:shaft", "axis=z"),
+                rotationSource(3, 5, -4)));
     }
 
     /** Basin with a mechanical press two above it: the compacting setup (the press layout's depot swapped for a basin). */
     public static Goal.Build createCompactor() {
-        return new Goal.Build("create compactor", List.of(
-                exact(2, 0, 0, "create:basin"),
-                exact(2, 2, 0, "create:mechanical_press"),
-                exact(2, 2, -1, "create:shaft", "axis=z"),
-                rotationSource(2, 2, -2)));
+        return new Goal.Build("create compactor", pressDrive("create:basin"));
     }
 
     /**
@@ -384,7 +439,13 @@ public final class Blueprints {
                 exact(4, 0, -1, "create:shaft", "axis=z")));
     }
 
-    /** Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before. */
+    /**
+     * Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before.
+     * A vibration chamber there is a real supply, not a trickle: it makes 5 AE per fuel burn
+     * tick (one charcoal is 1,600 burn ticks, so 8,000 AE) and ramps to 40 AE/t under load,
+     * against 1,000 AE for an inscriber run and 1,600 AE for a charger run. It only needs the
+     * refuel order to feed it charcoal.
+     */
     public static Goal.Build ae2Inscriber() {
         return new Goal.Build("ae2 inscriber", List.of(
                 exact(2, 0, 0, "ae2:inscriber"),
@@ -413,7 +474,17 @@ public final class Blueprints {
 
     /**
      * One Mekanism machine facing north, a basic universal cable behind it (Mekanism machines
-     * take power on the back face) and the power source behind the cable.
+     * take power on the back face) and the power source behind the cable, facing north so a heat
+     * generator's output face (its only output) points into the cable.
+     *
+     * <p>One heat generator is enough for one machine, and neither a second generator nor an
+     * energy-cube buffer is needed: burning fuel it settles at about 112 J/t against a basic
+     * machine's 50 J/t draw, and its own 160 kJ buffer plus the machine's 20 kJ already buffer
+     * the gaps. What starved the earlier arena trial was total fuel, not rate: a charcoal
+     * becomes 80 mB of lava and yields only about 900 J, so one 10 kJ enrichment or infusing
+     * run needs about a dozen charcoal — the four coal the trial fed it ran out a third of the
+     * way through and the machine stalled part-way. Fed a full refuel load (16 charcoal) it
+     * finishes with room to spare.
      */
     public static Optional<Goal.Build> mekanismMachine(String machine) {
         if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
@@ -476,10 +547,85 @@ public final class Blueprints {
                 new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south", "immersiveengineering:blast_furnace"));
     }
 
-    /** Blocks needed per item, placeholder items included, in a stable order. */
+    /**
+     * Standing FE power plants: a machine with its charcoal generator beside it, built to stay
+     * standing (unlike the adapter setups, which pack up after one recipe). The geometry copies
+     * each mod's proven adapter setup — generator east of the machine, facing it where the mod
+     * only outputs one way — so the machine runs on generated power, and the refuel order tops
+     * the generator up with charcoal the companion can make from logs. Building one also
+     * gathers and fits the extras in {@link #extras}: charcoal into the generator, and for
+     * Ender IO a capacitor into both machine and generator (neither runs without one).
+     */
+    public static Goal.Build thermalGenerator() {
+        return new Goal.Build("thermal generator", List.of(
+                exact(2, 0, 0, "thermal:machine_pulverizer"),
+                exact(3, 0, 0, "thermal:dynamo_stirling", "facing=west")));
+    }
+
+    /** SAG mill with a stirling generator facing it; a basic capacitor goes in each (see extras). */
+    public static Goal.Build enderioGenerator() {
+        return new Goal.Build("ender io generator", List.of(
+                exact(2, 0, 0, "enderio:sag_mill"),
+                exact(3, 0, 0, "enderio:stirling_generator", "facing=west")));
+    }
+
+    /** Energizing orb, its rod above a cable two east, and the furnator feeding the cable. */
+    public static Goal.Build powahGenerator() {
+        return new Goal.Build("powah generator", List.of(
+                exact(2, 0, 0, "powah:energizing_orb"),
+                exact(4, 0, 0, "powah:energy_cable_starter"),
+                exact(5, 0, 0, "powah:furnator_starter"),
+                exact(4, 1, 0, "powah:energizing_rod_starter")));
+    }
+
+    /** Grinder with a solid fuel generator beside it. */
+    public static Goal.Build techrebornGenerator() {
+        return new Goal.Build("techreborn generator", List.of(
+                exact(2, 0, 0, "techreborn:grinder"),
+                exact(3, 0, 0, "techreborn:solid_fuel_generator")));
+    }
+
+    /**
+     * Dissolution chamber with a pitiful generator beside it. Arena-proven to build, fuel and
+     * stay standing, but not to run the chamber: beside, on top of, facing it, and wired
+     * through a Powah cable, the chamber stored 60 FE in 60 s every time and produced
+     * nothing. The plant stands as a charcoal generator for other loads; powering this
+     * chamber is not claimed.
+     */
+    public static Goal.Build pitifulGenerator() {
+        return new Goal.Build("pitiful generator", List.of(
+                exact(2, 0, 0, "industrialforegoing:dissolution_chamber"),
+                exact(3, 0, 0, "industrialforegoing:pitiful_generator")));
+    }
+
+    /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
+    public static final Set<String> FUELLED_GENERATORS = Set.of(
+            "thermal:dynamo_stirling", "enderio:stirling_generator", "powah:furnator_starter",
+            "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator");
+    /** Charcoal fitted into each generator at build time; the refuel order tops it up after. */
+    public static final int GENERATOR_CHARCOAL = 4;
+    /** Ender IO blocks that will not run until a capacitor is fitted inside them. */
+    public static final Set<String> CAPACITOR_BLOCKS = Set.of("enderio:sag_mill", "enderio:stirling_generator");
+
+    /**
+     * Items a build gathers beyond its blocks and fits into them as it completes: charcoal for
+     * each generator, a basic capacitor for each Ender IO machine/generator. Empty for every
+     * other layout. The body skips an extra the standing block already holds.
+     */
+    public static Map<String, Integer> extras(Goal.Build build) {
+        Map<String, Integer> out = new TreeMap<>();
+        for (Goal.Placement p : build.placements()) {
+            if (FUELLED_GENERATORS.contains(p.item())) out.merge("minecraft:charcoal", GENERATOR_CHARCOAL, Integer::sum);
+            if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
+        }
+        return out;
+    }
+
+    /** Blocks needed per item, placeholder items and fitted extras included, in a stable order. */
     public static Map<String, Integer> materials(Goal.Build build) {
         Map<String, Integer> out = new TreeMap<>();
         for (Goal.Placement p : build.placements()) out.merge(p.item(), 1, Integer::sum);
+        extras(build).forEach((item, n) -> out.merge(item, n, Integer::sum));
         return out;
     }
 }

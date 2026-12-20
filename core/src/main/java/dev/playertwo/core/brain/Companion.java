@@ -460,8 +460,10 @@ public final class Companion {
 
     /**
      * An explicit Obtain whose only blocker is a machine station that is not standing nearby:
-     * build the setup first (once per order chain), feed it if its source burns fuel and fuel is
-     * carried, then resume the Obtain against the standing station. Only when every material of
+     * build the setup first (once per order chain), feed it if its source burns fuel (topping
+     * carried fuel up to a full refuel load of charcoal first — a heat generator fed only a few
+     * coal runs dry a third of the way through a run and the machine stalls part-way), then
+     * resume the Obtain against the standing station. Only when every material of
      * the setup is carried or plannable here — otherwise the Obtain fails with its usual reason
      * instead of wandering off after machine parts it cannot get.
      */
@@ -469,7 +471,11 @@ public final class Companion {
         if (idleDriven || !(goal instanceof Goal.Obtain obtain)) return false;
         var build = planner.buildableStation(item, body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
         if (build.isEmpty() || autoBuilt.contains(build.get().name())) return false;
+        // A carried creative motor needs no water channel, so its materials are not blockers.
+        boolean creativeMotor = body.inventory().getOrDefault("create:creative_motor", 0) > 0;
         for (var e : dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet()) {
+            if (creativeMotor && (e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
+                    || e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
             var tiers = dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey());
             boolean gettable = tiers == null
                     ? body.inventory().getOrDefault(e.getKey(), 0) >= e.getValue()
@@ -484,9 +490,18 @@ public final class Companion {
         boolean fedSource = build.get().placements().stream().anyMatch(pl ->
                 pl.item().equals(dev.playertwo.core.blueprint.Blueprints.AE2_POWER)
                         || pl.item().equals(dev.playertwo.core.blueprint.Blueprints.MEKANISM_POWER));
-        if (fedSource && (body.inventory().getOrDefault("minecraft:coal", 0) > 0
-                || body.inventory().getOrDefault("minecraft:charcoal", 0) > 0))
-            queue.addFirst(new Goal.Refuel());
+        boolean creativePower = body.inventory().getOrDefault("powah:energy_cell_creative", 0) > 0
+                || body.inventory().getOrDefault("mekanism:creative_energy_cube", 0) > 0
+                || body.inventory().getOrDefault("ae2:creative_energy_cell", 0) > 0;
+        if (fedSource && !creativePower) {
+            int fuel = body.inventory().getOrDefault("minecraft:coal", 0)
+                    + body.inventory().getOrDefault("minecraft:charcoal", 0);
+            if (fuel < 16 && planner.plan("minecraft:charcoal", 16, body.inventory(),
+                    body.nearbyStations(), body.stored(), body.peerSpares()).feasible()) {
+                queue.addFirst(new Goal.Refuel());
+                queue.addFirst(new Goal.Obtain("minecraft:charcoal", 16));
+            } else if (fuel > 0) queue.addFirst(new Goal.Refuel());
+        }
         start(build.get(), false);
         return true;
     }
@@ -583,31 +598,52 @@ public final class Companion {
     private boolean resolveBuild(Goal.Build b) {
         Map<String, Integer> wanted = dev.playertwo.core.blueprint.Blueprints.materials(b);
         buildChoice.clear();
+        // The water channel only exists for a water wheel: resolve the rotation source first,
+        // and drop channel and water entirely when a carried creative motor wins, so a motor
+        // build never gathers cobblestone and a bucket it does not need.
+        boolean dropChannel = false;
+        if (wanted.containsKey(dev.playertwo.core.blueprint.Blueprints.ROTATION_SOURCE)) {
+            if (!resolveGroup(b, dev.playertwo.core.blueprint.Blueprints.ROTATION_SOURCE,
+                    wanted.get(dev.playertwo.core.blueprint.Blueprints.ROTATION_SOURCE))) return false;
+            dropChannel = buildChoice.get(dev.playertwo.core.blueprint.Blueprints.ROTATION_SOURCE)
+                    .equals("create:creative_motor");
+        }
         for (var e : wanted.entrySet()) {
-            List<List<String>> tiers = dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey());
-            if (tiers == null) continue;
-            String best = null; double bestCost = Double.MAX_VALUE;
-            for (List<String> tier : tiers) {
-                for (String candidate : tier) {
-                    if (buildTried.contains(candidate)) continue;
-                    Plan p = planner.plan(candidate, e.getValue(), body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
-                    if (p.feasible() && p.cost() < bestCost - 1e-9) { bestCost = p.cost(); best = candidate; }
-                }
-                if (best != null) break; // a dearer tier is only for when this one can't be got at all
-            }
-            if (best == null) {
-                recordProblem("I don't know how to get building material for the " + b.name() + " here");
-                ended("failed", lastProblem);
-                finish(lastProblem + ".");
-                return false;
-            }
-            buildChoice.put(e.getKey(), best);
-            body.debug("build " + b.name() + ": " + e.getKey() + " -> " + best);
+            if (buildChoice.containsKey(e.getKey())) continue;
+            if (dropChannel && (e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
+                    || e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
+            if (dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey()) == null) continue;
+            if (!resolveGroup(b, e.getKey(), e.getValue())) return false;
         }
         List<Goal.Placement> placed = new ArrayList<>();
-        for (Goal.Placement p : b.placements())
+        for (Goal.Placement p : b.placements()) {
+            if (dropChannel && (p.item().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
+                    || p.item().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
             placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.state()));
+        }
         buildResolved = new Goal.Build(b.name(), placed, b.finish());
+        return true;
+    }
+
+    /** Resolve one placeholder group to the cheapest gettable candidate in its first workable tier. */
+    private boolean resolveGroup(Goal.Build b, String group, int count) {
+        String best = null; double bestCost = Double.MAX_VALUE;
+        for (List<String> tier : dev.playertwo.core.blueprint.Blueprints.GROUPS.get(group)) {
+            for (String candidate : tier) {
+                if (buildTried.contains(candidate)) continue;
+                Plan p = planner.plan(candidate, count, body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
+                if (p.feasible() && p.cost() < bestCost - 1e-9) { bestCost = p.cost(); best = candidate; }
+            }
+            if (best != null) break; // a dearer tier is only for when this one can't be got at all
+        }
+        if (best == null) {
+            recordProblem("I don't know how to get building material for the " + b.name() + " here");
+            ended("failed", lastProblem);
+            finish(lastProblem + ".");
+            return false;
+        }
+        buildChoice.put(group, best);
+        body.debug("build " + b.name() + ": " + group + " -> " + best);
         return true;
     }
 
