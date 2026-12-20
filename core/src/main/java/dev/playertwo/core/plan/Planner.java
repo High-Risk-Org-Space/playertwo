@@ -145,8 +145,12 @@ public final class Planner {
         }
 
         if (prefs.mayGather(item)) {
-            for (Source src : knowledge.sourcesFor(item)) {
-                if (goodEnough(best)) break;
+            // Cheapest-looking source first, and even in greedy mode every direct route at this
+            // node is compared: first-found used to win, so sticks came from mining 32 leaves
+            // (or hunting a witch) while crafting them from the log in hand was cheaper.
+            List<Source> sources = new ArrayList<>(knowledge.sourcesFor(item));
+            sources.sort(Comparator.comparingDouble(src -> Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src)));
+            for (Source src : sources) {
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
                 if (excluded.contains(item + "|" + src.id())) continue; // already failed here; try the next route
                 if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
@@ -174,7 +178,6 @@ public final class Planner {
             recipes.sort(Comparator.comparingDouble((Recipe r) -> estimates.of(r) * prefs.recipeBias(r.id())));
         }
         for (Recipe r : recipes) {
-            if (goodEnough(best)) break;
             if (!prefs.recipeAllowed(r.id())) continue;
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) continue;
