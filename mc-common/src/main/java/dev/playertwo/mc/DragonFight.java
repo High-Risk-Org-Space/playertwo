@@ -665,6 +665,11 @@ final class DragonFight {
 
     private void pillarUp(BlockPos stand, int topY) {
         int columnTop = contiguousTop(stand);
+        if (me.tickCount % 100 == 0)
+            body.dbg("dragon: pillarUp pos=" + String.format("%.2f,%.2f,%.2f", me.getX(), me.getY(), me.getZ())
+                    + " ground=" + me.onGround() + " columnTop=" + columnTop
+                    + " centred=" + String.format("%.2f", Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)))
+                    + " item=" + body.scaffoldItem());
         if (me.onGround()) {
             if (me.getY() >= columnTop + 0.9) me.getJumpControl().jump();
         } else if (me.getY() > columnTop + 1.85
