@@ -488,8 +488,8 @@ def stair_pillar_over_cave(ox):
     because the landing bridge required a floor first. Here: pillar top y=-39, air in every
     direction down to the flat ground 21 below; bridging the landing is the only way down."""
     cmds = [f"setblock {ox+5} -40 5 minecraft:stone"]
-    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:stone_pickaxe 4",
-            "companion give minecraft:cobblestone 64", "companion give minecraft:stick 32",
+    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:stone_pickaxe 8",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
             "companion give minecraft:crafting_table 1"]
     return cmds, (ox + 5, -39, 5), gear, "get 1 diamond", \
         lambda y, inv, log: y is not None and y <= -45 and "STAIR BLOCKED ALL DIRECTIONS" not in log
