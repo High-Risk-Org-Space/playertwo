@@ -667,6 +667,13 @@ final class DragonFight {
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
             }
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
+            if (body.scaffoldSize() >= 3 && me.onGround() && me.getY() <= cageStand.getY() + 1.5) {
+                // Fell or was knocked off the pillar: the column beside us reads as a roof to the
+                // climber, so take it down and start the climb clean.
+                body.dbg("dragon: fell off the cage pillar, taking it down to re-climb");
+                if (tearDown()) return Status.RUNNING;
+                return Status.RUNNING;
+            }
             if (!body.scaffoldStanding() && !arrived(stand, 0.8)) {
                 if (!avoidEndermen()) moveToward(stand, 1.3);
                 return Status.RUNNING;

@@ -1320,6 +1320,8 @@ final class EntityBody implements Body {
 
     boolean scaffoldStanding() { return !scaffold.isEmpty(); }
 
+    int scaffoldSize() { return scaffold.size(); }
+
     boolean placeScaffold(BlockPos pos, String id) {
         if (id == null || !mayChange(pos)) return false;
         level().setBlock(pos, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
