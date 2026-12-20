@@ -3031,8 +3031,8 @@ final class EntityBody implements Body {
             if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
             // Byproducts (slag) come out too, or they fill the station and stop it.
             for (String by : sup.byproducts()) {
-                ItemStack out = extractStation(by, 64);
-                if (!out.isEmpty()) giveItem(by, out.getCount());
+                ItemStack byOut = extractStation(by, 64);
+                if (!byOut.isEmpty()) giveItem(by, byOut.getCount());
             }
             releaseStation(); return Status.SUCCESS;
         }
