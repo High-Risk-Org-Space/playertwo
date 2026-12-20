@@ -235,6 +235,7 @@ final class EntityBody implements Body {
             portalTargetDim = targetDim;
             portalStartedAt = me.tickCount;
             portalScanAt = 0;
+            portalCooldownSeen = me.getPortalCooldown(); // a cooldown carried in from arrival is not a failed touch
             dbg("portal: heading for " + shortDim(targetDim) + " through a nearby portal");
         }
         if (me.tickCount - portalStartedAt > 20 * 180) return portalFailed("I couldn't get through a portal to " + shortDim(targetDim));
@@ -319,11 +320,12 @@ final class EntityBody implements Body {
                 if (!other.dimension().location().toString().equals(targetDim)) continue;
                 BlockPos guess = destinationGuess(portalEntry);
                 var axis = portalAxis(portalEntry);
-                boolean exit = Compat.createExitPortal(other, guess,
+                BlockPos exit = Compat.createExitPortal(other, guess,
                         axis == null ? net.minecraft.core.Direction.Axis.X : axis);
-                dbg("portal: exit portal in " + shortDim(targetDim) + " " + (exit ? "ready" : "could not be created"));
+                dbg("portal: exit portal in " + shortDim(targetDim) + " "
+                        + (exit == null ? "could not be created" : "ready at " + exit.toShortString()));
                 me.setPortalCooldown(); // carried to the recreated entity, so arrival does not bounce back
-                boolean moved = Compat.changeDimension(me, other, guess);
+                boolean moved = Compat.changeDimension(me, other, exit == null ? guess : exit);
                 dbg("portal: explicit dimension change to " + shortDim(targetDim) + " " + (moved ? "worked" : "failed"));
                 return Status.RUNNING;
             }
