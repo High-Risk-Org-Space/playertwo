@@ -3500,8 +3500,7 @@ final class EntityBody implements Body {
                 ItemStack held = me.getMainHandItem();
                 me.setItemInHand(InteractionHand.MAIN_HAND, dagger);
                 me.swing(InteractionHand.MAIN_HAND);
-                dagger.hurtEnemy(victim, me);
-                if (victim.isAlive()) victim.hurt(level().damageSources().mobAttack(me), 1000);
+                victim.hurt(level().damageSources().mobAttack(me), 1000);
                 me.setItemInHand(InteractionHand.MAIN_HAND, held);
                 cleanEmpty();
                 if (!victim.isAlive()) {
