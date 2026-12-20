@@ -46,6 +46,7 @@ public sealed interface Goal {
                 throw new IllegalArgumentException("a build needs a name and 1..1024 placements");
             placements = List.copyOf(placements);
         }
+        @Override public String toString() { return "Build[" + name + ", " + placements.size() + " blocks]"; }
     }
     /**
      * Long-range exploration: {@code kind} is "stronghold" (eye-of-ender triangulation), "fortress" (an

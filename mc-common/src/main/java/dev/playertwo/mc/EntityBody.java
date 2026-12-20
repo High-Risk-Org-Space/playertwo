@@ -1582,7 +1582,7 @@ final class EntityBody implements Body {
 
     private BlockPos buildAnchor, buildTarget;
     private String buildAnchorKey;
-    private int buildIdleTicks;
+    private int buildIdleTicks, buildExitTicks;
     private double buildBestDist = Double.MAX_VALUE;
     /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
     private Map<String, Integer> buildRemainingCache = Map.of();
@@ -1598,7 +1598,7 @@ final class EntityBody implements Body {
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
         buildAnchorKey = buildKey(build);
-        buildTarget = null; buildIdleTicks = 0; buildBestDist = Double.MAX_VALUE;
+        buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildBestDist = Double.MAX_VALUE;
         buildRemainingCache = Map.of();
         dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
     }
@@ -1636,7 +1636,26 @@ final class EntityBody implements Body {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (!level().hasChunkAt(cell) || !buildCellDone(cell, pl)) left.add(pl);
         }
-        if (left.isEmpty()) { buildAnchor = null; buildAnchorKey = null; return Status.SUCCESS; }
+        if (left.isEmpty()) {
+            // Built around ourselves (a shelter): step out before reporting done, or the next
+            // job treats the roof as being underground and mines through it instead of using
+            // the doorway. South is where the shelter's doorway is; giving up after 10 s still
+            // counts as built.
+            int maxZ = build.placements().stream().mapToInt(Goal.Placement::z).max().orElse(0);
+            int maxX = build.placements().stream().mapToInt(pl -> Math.abs(pl.x())).max().orElse(0);
+            BlockPos feet = me.blockPosition();
+            boolean inside = Math.abs(feet.getX() - buildAnchor.getX()) <= maxX && Math.abs(feet.getZ() - buildAnchor.getZ()) <= maxZ
+                    && feet.getY() >= buildAnchor.getY() && feet.getY() <= buildAnchor.getY() + 1
+                    && !level().getBlockState(feet.above(2)).getCollisionShape(level(), feet.above(2)).isEmpty();
+            if (inside && ++buildExitTicks <= 200) {
+                BlockPos out = buildAnchor.offset(0, 0, maxZ + 2);
+                if (me.getNavigation().isDone() && !me.getNavigation().moveTo(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 1.0))
+                    me.getMoveControl().setWantedPosition(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 0.8);
+                return Status.RUNNING;
+            }
+            buildAnchor = null; buildAnchorKey = null;
+            return Status.SUCCESS;
+        }
         // Place (or clear, for an exact cell) the first unfinished cell within reach, in layout
         // order among those in reach: walls before roof, portal sides before its bottom row.
         for (Goal.Placement pl : left) {
