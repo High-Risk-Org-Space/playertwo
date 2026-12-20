@@ -259,10 +259,12 @@ final class EntityBody implements Body {
         wdProgressTick = t; stuckLevel++;
         dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
         me.getNavigation().stop();
-        giveUp(); wanderTo = null; pillarBase = null;
+        giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
         if (stuckLevel >= 2 && below(3) && !escaping) { escaping = true; dbg("stuck below ground: heading up"); }
-        if (stuckLevel >= 2) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
+        // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
+        // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
+        if (stuckLevel >= 2 && !escaping) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
         else if (me.onGround()) me.getJumpControl().jump();
     }
 
@@ -628,6 +630,7 @@ final class EntityBody implements Body {
 
     @Override
     public Status gather(String item, int count, Source source) {
+        if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
         if (stuckAbort()) { fail("I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
@@ -645,7 +648,6 @@ final class EntityBody implements Body {
             if (st != Status.RUNNING) jobKey = null;
             return st;
         }
-        if (escaping && ascend()) { markWork(); return Status.RUNNING; }
         String key = item + "|" + count + "|" + source.id();
         if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); }
         if (count(item) - jobBaseline >= count) {
@@ -1244,8 +1246,15 @@ final class EntityBody implements Body {
         if (pillarBase == null) {
             BlockPos roof = headroomBlocker();
             if (roof != null) { detour = roof; return true; }
+            // Off-centre in a one-wide shaft the box overlaps the wall column and the jump clips it,
+            // bouncing a block up and down without ever placing the next scaffold block: centre first.
+            BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
+            double ox = me.getX() - (feet.getX() + 0.5), oz = me.getZ() - (feet.getZ() + 0.5);
+            boolean clipped = Math.abs(ox) > 0.18 && (solid(feet.offset(ox > 0 ? 1 : -1, 0, 0)) || solid(feet.offset(ox > 0 ? 1 : -1, 1, 0)))
+                    || Math.abs(oz) > 0.18 && (solid(feet.offset(0, 0, oz > 0 ? 1 : -1)) || solid(feet.offset(0, 1, oz > 0 ? 1 : -1)));
+            if (clipped && me.onGround()) { me.getMoveControl().setWantedPosition(feet.getX() + 0.5, me.getY(), feet.getZ() + 0.5, 0.6); return true; }
             // containing(y + 0.5): on farmland or a path we stand just inside the block below
-            if (me.onGround()) { pillarBase = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ()); pillarSince = me.tickCount; me.getJumpControl().jump(); }
+            if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); }
         } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) { // grass and snow give way
             if (!placeScaffold(pillarBase, scaffoldItem())) { pillarBase = null; return false; }
             pillarBase = null; pillarFails = 0;
@@ -1356,6 +1365,7 @@ final class EntityBody implements Body {
     /** After the item count is met: finish the tree we were in, then take down any scaffolding. */
     @Override
     public Status tidyUp() {
+        if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // the pillar is the way out, not tidying
         boolean hadTreeOrVein = !tree.isEmpty() || veinAnchor != null;
         if (stuckAbort()) {
             if (hadTreeOrVein && !scaffold.isEmpty()) return Status.RUNNING;
@@ -1393,7 +1403,7 @@ final class EntityBody implements Body {
     private boolean treeModIdle;
 
     @Override
-    public boolean unfinished() { return !tree.isEmpty() || !scaffold.isEmpty(); }
+    public boolean unfinished() { return escaping || !tree.isEmpty() || !scaffold.isEmpty(); }
 
     /**
      * Every log of the grown tree this one belongs to. Empty for anything built: a tree has leaves of its own (not ones someone
