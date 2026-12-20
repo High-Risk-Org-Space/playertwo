@@ -171,7 +171,7 @@ public final class Compat {
     /** Ask the destination's portal forcer to find or create the exit portal near a guess. */
     static boolean createExitPortal(ServerLevel dest, net.minecraft.core.BlockPos guess, net.minecraft.core.Direction.Axis axis) {
         var forcer = dest.getPortalForcer();
-        if (forcer.findClosestPortalPosition(guess, dest.dimension() == net.minecraft.world.level.Level.NETHER,
+        if (forcer.findPortalAround(guess, dest.dimension() == net.minecraft.world.level.Level.NETHER,
                 dest.getWorldBorder()).isPresent()) return true;
         return forcer.createPortal(guess, axis).isPresent();
     }
