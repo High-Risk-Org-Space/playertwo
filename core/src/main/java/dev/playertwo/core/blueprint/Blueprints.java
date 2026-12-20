@@ -323,9 +323,9 @@ public final class Blueprints {
     /** Mechanical saw blade-up (the cutting orientation; sideways it chops blocks), shaft into its north side. */
     public static Goal.Build createSaw() {
         return new Goal.Build("create saw", List.of(
-                exact(2, 0, 0, "create:mechanical_saw", "facing=up"),
-                exact(2, 0, -1, "create:shaft", "axis=z"),
-                rotationSource(2, 0, -2)));
+                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=false"),
+                exact(3, 0, 0, "create:shaft", "axis=x"),
+                exact(4, 0, 0, ROTATION_SOURCE, "facing=west,axis=x")));
     }
 
     /**

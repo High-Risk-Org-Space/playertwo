@@ -19,12 +19,24 @@
     "create:mixing": {
       "mode": "machine",
       "station": "create:basin",
-      "cost": 5
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredients[]"
+        ],
+        "output": "results"
+      }
     },
     "create:compacting": {
       "mode": "machine",
       "station": "create:basin",
-      "cost": 5
+      "cost": 5,
+      "shape": {
+        "inputs": [
+          "ingredients[]"
+        ],
+        "output": "results"
+      }
     },
     "create:crushing": {
       "mode": "drop",

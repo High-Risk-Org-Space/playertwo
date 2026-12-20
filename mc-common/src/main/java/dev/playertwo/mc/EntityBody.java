@@ -3142,13 +3142,23 @@ final class EntityBody implements Body {
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
                 if (in == 0 && !sup.station().equals("create:depot") && !sup.station().equals("create:basin")) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
+                // A basin is loaded by throwing ingredients in, as a player does: offered through
+                // its item handler they can land in slots the machine above never reads, and a
+                // right-click with a block ingredient just places the block.
+                if (in == 0 && sup.station().equals("create:basin")) {
+                    for (int i = 0; i < e.getValue() && count(e.getKey()) > 0; i++) {
+                        removeItems(e.getKey(), 1);
+                        ItemEntity ie = new ItemEntity(level(), station.getX() + 0.5, station.getY() + 1.1, station.getZ() + 0.5, new ItemStack(itemOf(e.getKey())), 0, 0, 0);
+                        ie.setPickUpDelay(32000);
+                        level().addFreshEntity(ie);
+                        in++;
+                    }
+                }
                 // A campfire takes no inserted items at all, and a depot's press only works on what was
-                // set on it by hand: those go on one piece per click. A basin is loaded by hand too:
-                // offered through its item handler, ingredients can land in slots the machine above
-                // never reads.
+                // set on it by hand: those go on one piece per click.
                 if (in == 0 && (level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
                         || level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)
-                        || sup.station().equals("create:depot") || sup.station().equals("create:basin"))) {
+                        || sup.station().equals("create:depot"))) {
                     for (int i = 0; i < e.getValue(); i++) {
                         int before = count(e.getKey());
                         useOn(station, e.getKey()); // takes the piece out of our inventory itself
@@ -3255,6 +3265,7 @@ final class EntityBody implements Body {
             return count(r.output()) >= r.outputCount() * runs ? Status.SUCCESS : Status.RUNNING; // next run
         }
         if (++dropWait > 20 * 90) {
+            dbg("drop craft " + r.id() + " at " + dropAt.toShortString() + " timed out; thrown=" + thrown.stream().map(e -> e.isAlive() ? e.getItem() + "@" + e.blockPosition().toShortString() : "gone").toList());
             thrown.forEach(e -> { if (e.isAlive()) e.setPickUpDelay(0); });
             dropKey = null;
             return Status.FAILED;
@@ -3358,6 +3369,7 @@ final class EntityBody implements Body {
                 level().addFreshEntity(ie);
             }
         }
+        dbg("refuel " + at.toShortString() + " with " + fuel + ": " + before + " -> " + count(fuel) + ", holds " + Platform.contents(level(), at));
         if (count(fuel) < before) fed++;
         return Status.RUNNING;
     }
