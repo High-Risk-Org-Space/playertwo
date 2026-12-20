@@ -786,6 +786,10 @@ final class DragonFight {
                 return Status.RUNNING;
             }
             int columnTop = contiguousTop(cageStand);
+            if (me.tickCount % 100 == 0)
+                body.dbg("dragon: cage0 pos=" + me.blockPosition().toShortString() + " columnTop=" + columnTop
+                        + " ground=" + me.onGround() + " arrived=" + arrived(stand, 0.4)
+                        + " dist=" + String.format("%.1f", Math.sqrt(me.position().distanceToSqr(stand))));
             boolean headBlocked = !body.level().getBlockState(cageStand.above()).canBeReplaced()
                     || !body.level().getBlockState(cageStand.above(2)).canBeReplaced();
             if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && !arrived(stand, 0.4)
