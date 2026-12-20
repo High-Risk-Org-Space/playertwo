@@ -19,15 +19,15 @@
       "fuel": [
         "minecraft:coal",
         "minecraft:charcoal",
-        "minecraft:oak_planks",
-        "minecraft:spruce_planks",
-        "minecraft:birch_planks",
-        "minecraft:jungle_planks",
-        "minecraft:acacia_planks",
-        "minecraft:dark_oak_planks",
-        "minecraft:mangrove_planks",
-        "minecraft:cherry_planks",
-        "minecraft:bamboo_planks"
+        "minecraft:oak_planks@1.5",
+        "minecraft:spruce_planks@1.5",
+        "minecraft:birch_planks@1.5",
+        "minecraft:jungle_planks@1.5",
+        "minecraft:acacia_planks@1.5",
+        "minecraft:dark_oak_planks@1.5",
+        "minecraft:cherry_planks@1.5",
+        "minecraft:mangrove_planks@1.5",
+        "minecraft:bamboo_planks@1.5"
       ]
     },
     "minecraft:blasting": {
@@ -105,6 +105,14 @@
       "id": "minecraft:chicken",
       "yield": 0.5,
       "cost": 6
+    },
+    {
+      "item": "minecraft:lava_bucket",
+      "kind": "interact",
+      "id": "minecraft:lava",
+      "yield": 1,
+      "cost": 4,
+      "tool": "minecraft:bucket"
     }
   ]
 }

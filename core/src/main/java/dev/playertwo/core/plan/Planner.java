@@ -255,8 +255,20 @@ public final class Planner {
                 s = obtainAny(ing, runs, s, stack, depth + 1);
                 if (s == null) break;
             }
+<<<<<<< HEAD
             // Furnace-style stations burn fuel; burn time varies (coal/charcoal = 8 smelts, planks = 1.5).
             if (s != null && !sup.fuel().isEmpty()) s = obtainFuel(sup.fuel(), runs, s, stack, depth + 1);
+=======
+            // Furnace-style stations burn fuel; how much depends on the fuel (a coal smelts
+            // eight items, a plank one and a half), so each alternative is priced at its own
+            // count. That is what lets a first batch of charcoal burn planks from the same
+            // trees instead of demanding coal or charcoal that does not exist yet.
+            if (s != null && !sup.fuel().isEmpty()) {
+                List<Integer> counts = sup.fuel().stream()
+                        .map(f -> Math.max(1, (int) Math.ceil(runs / sup.fuelPer(f)))).toList();
+                s = obtainAny(new Ingredient(sup.fuel(), counts.get(0), counts), 1, s, stack, depth + 1);
+            }
+>>>>>>> origin/dev
             if (s == null) continue;
             s.steps.add(new Step.Craft(r, runs, sup));
             s.cost += runs * sup.cost() * prefs.recipeBias(r.id());
@@ -388,10 +400,39 @@ public final class Planner {
 
     /** Satisfy an ingredient slot with the cheapest of its alternatives, preferring plentiful held items, then preferred materials. */
     private State obtainAny(Ingredient ing, int runs, State in, Deque<String> stack, int depth) {
-        int need = ing.count() * runs;
         List<String> alts = new ArrayList<>();
         for (String a : ing.alternatives()) if (prefs.allowed(a)) alts.add(a);
         if (alts.isEmpty()) return null;
+        // Alternatives that cost different numbers of items (one coal coke or four charcoal,
+        // one coal or six planks) are satisfied by one kind alone, each at its own count;
+        // mixing kinds would leave execution unable to tell what was planned.
+        if (ing.uneven()) {
+            for (String a : alts) {
+                int need = ing.countFor(a) * runs;
+                if (in.have.getOrDefault(a, 0) >= need) {
+                    State s = in.copy();
+                    s.have.merge(a, -need, Integer::sum);
+                    return s;
+                }
+            }
+            List<String> byRank = new ArrayList<>(alts);
+            byRank.removeIf(a -> !reachable(a) && in.stored.getOrDefault(a, 0) == 0 && in.peerSpares.getOrDefault(a, 0) == 0);
+            byRank.sort(Comparator.comparingInt(prefs::rank)
+                    .thenComparingDouble(a -> estimates.of(a) * ing.countFor(a) * runs).thenComparing(a -> a));
+            State best = null;
+            for (String a : byRank) {
+                if (goodEnough(best)) break;
+                int need = ing.countFor(a) * runs;
+                if (best != null && estimates.of(a) * need >= best.cost - in.cost) continue;
+                State t = obtain(a, in.have.getOrDefault(a, 0) + need, in, stack, depth);
+                if (t == null) continue;
+                t = t.copy();
+                t.have.merge(a, -need, Integer::sum);
+                best = cheaper(best, t);
+            }
+            return best;
+        }
+        int need = ing.count() * runs;
         // Most plentiful first, then player preference, then name for determinism.
         alts.sort(Comparator.comparingInt((String a) -> -in.have.getOrDefault(a, 0))
                 .thenComparingInt(prefs::rank).thenComparing(a -> a));

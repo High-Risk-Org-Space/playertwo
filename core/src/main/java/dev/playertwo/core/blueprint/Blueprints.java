@@ -314,7 +314,7 @@ public final class Blueprints {
      * on, as players dig them; pillar bodies are stone bricks (the mod accepts any solid block).
      * Tiers 4 and 5 are not laid out: their caps (large bloodstone brick, beacons) come from the
      * demon realm loop, and no recipe the adapter can use needs them yet. LP is not building:
-     * filling the altar takes sacrifice into an owner's soul network, which stays outside.
+     * the altar goes down empty and the sacrifice order fills it afterwards (docs/power-supply.md).
      */
     public static Goal.Build bloodAltar(int tier) {
         if (tier < 1 || tier > 3) throw new IllegalArgumentException("blood altar tier 1..3, not " + tier);

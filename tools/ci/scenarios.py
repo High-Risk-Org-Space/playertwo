@@ -82,9 +82,9 @@ def failure_dump(name, limit, secs, pos, order, mark):
             seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
             out += [f"{label}:"] + (seg[-70:] or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
-            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track")
+            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel")
     recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
-    out += [f"recent debug lines for this scenario (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
+    out += [f"recent debug lines for this scenario (last {min(len(recent), 200)} of {len(recent)}):"] + recent[-200:]
     dragon_log = [l.rstrip()[:400] for l in lines[mark:] if any(k in l for k in ("dragon:", "The dragon", "I couldn't", "exit portal is open"))]
     if dragon_log:
         out += [f"dragon lines for this scenario (last {min(len(dragon_log), 40)} of {len(dragon_log)}):"] + dragon_log[-40:]
@@ -1149,8 +1149,10 @@ register_machine_setup_scenarios(MOD_SCENARIOS)
 from multiblock_scenarios import register_multiblock_scenarios
 register_multiblock_scenarios(MOD_SCENARIOS)
 register_modded_build_scenarios(MOD_SCENARIOS, send)
+# Power-supply arenas (charcoal / blood altar LP / IE fuel / smeltery lava / FE generator
+# plants) in their own file too.
 from power_scenarios import register_power_scenarios
-register_power_scenarios(MOD_SCENARIOS, probe)
+register_power_scenarios(SCENARIOS, MOD_SCENARIOS, probe)
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
