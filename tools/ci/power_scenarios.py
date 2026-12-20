@@ -79,7 +79,7 @@ def register_power_scenarios(mod_scenarios, probe):
              "industrialforegoing:latex_bucket 1"],
             "build a pitiful generator then refuel then get 1 industrialforegoing:laser_lens0",
             "industrialforegoing:laser_lens0", "industrialforegoing:dissolution_chamber",
-            "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator", generator_at=(2, 1)),
+            "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator", generator_at=(2, 1))),
         ("build a thermal generator plant gathering its charcoal", 480, _plant(
             "thermal generator",
             ["thermal:machine_pulverizer 1", "thermal:dynamo_stirling 1",
