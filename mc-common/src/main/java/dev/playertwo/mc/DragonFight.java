@@ -81,6 +81,7 @@ final class DragonFight {
     private ServerPlayer standIn; // the fake player standing in the level so the game's fight runs
 
     private int meleeAt = -1000, pearlAt = -1000, moveAt = -1000;
+    private int angryId = -1, angrySince, angryIgnoreUntil = -1000;
     private Vec3 moveTarget;
     private double moveBest = Double.MAX_VALUE;
     private int moveProgressAt;
@@ -380,7 +381,15 @@ final class DragonFight {
 
         EnderMan angry = angryEnderman();
         boolean perchWindow = dragon != null && (sitting() || phase().contains("LANDING"));
-        if (angry != null && me.distanceToSqr(angry) < 14 * 14 && (me.onGround() || me.distanceToSqr(angry) < 36)
+        if (angry != null && angry.getId() != angryId) { angryId = angry.getId(); angrySince = me.tickCount; }
+        if (angry != null && me.tickCount - angrySince > 20 * 15 && me.distanceToSqr(angry) > 16) {
+            // It keeps teleporting out of reach: stop chasing and get back to the crystals for a while.
+            body.dbg("dragon: enderman keeps teleporting away, ignoring it for now");
+            angryIgnoreUntil = me.tickCount + 20 * 30;
+            angrySince = me.tickCount;
+        }
+        if (angry != null && me.tickCount >= angryIgnoreUntil && me.distanceToSqr(angry) < 14 * 14
+                && (me.onGround() || me.distanceToSqr(angry) < 36)
                 && (!perchWindow || me.distanceToSqr(angry) < 49)) {
             activity = "fighting off an enderman";
             body.fight(angry);
