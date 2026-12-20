@@ -67,6 +67,8 @@ final class DragonFight {
     private List<EndCrystal> crystals = List.of();
     private BlockPos portal; // centre of the exit portal podium, at rim height
     private boolean seenDragon, saidPortal;
+    private int lastDragonAt = -1000;
+    private float lastDragonHealth;
     private int deadAt = -1, waitAt = -1;
 
     // crystal work
@@ -159,12 +161,13 @@ final class DragonFight {
         if (me.tickCount - lastScan < 10) return;
         lastScan = me.tickCount;
         var level = body.level();
-        AABB box = me.getBoundingBox().inflate(110, 80, 110);
+        if (portal == null) portal = findPortal();
+        // The whole arena, centred on the portal: the dragon circles far wider than a companion-sized box.
+        AABB box = portal != null ? new AABB(portal).inflate(170, 110, 170) : me.getBoundingBox().inflate(170, 110, 170);
         // By class, not by type: the dragon's parts share its entity type and are not dragons.
         dragon = level.getEntitiesOfClass(EnderDragon.class, box, e -> e.isAlive()).stream()
                 .min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
-        if (dragon != null) seenDragon = true;
-        if (portal == null) portal = findPortal();
+        if (dragon != null) { seenDragon = true; lastDragonAt = me.tickCount; lastDragonHealth = dragon.getHealth(); }
         crystals = level.getEntities(EntityType.END_CRYSTAL, box, e -> e.isAlive() && !isRespawnCrystal(e));
     }
 
@@ -396,6 +399,14 @@ final class DragonFight {
                 if (me.tickCount - waitAt > 20 * 60) return done(Status.FAILED, "no dragon appeared");
                 return Status.RUNNING;
             }
+            if (dragon == null && lastDragonHealth > 20 && me.tickCount - lastDragonAt < 20 * 15) {
+                // A healthy dragon vanishing from one scan is out of sight, not dead. Don't declare victory.
+                activity = "looking for the dragon";
+                Vec3 wait = safePoint(portalCentre().add(11, 0, 0));
+                if (body.scaffoldStanding() && tearDown()) return Status.RUNNING;
+                if (!arrived(wait, 2)) moveToward(wait, 1.2); else me.getNavigation().stop();
+                return Status.RUNNING;
+            }
             return exitPortal();
         }
         waitAt = -1;
@@ -551,7 +562,7 @@ final class DragonFight {
         }
         if (caged(target)) return cagedCrystal(target);
         if (body.scaffoldStanding() && tearDown()) return Status.RUNNING;
-        return shootCrystal(target);
+        return shootCrystal(target, 1);
     }
 
     private boolean caged(EndCrystal c) {
@@ -562,7 +573,7 @@ final class DragonFight {
     }
 
     /** Shooting point on the island, in toward the portal from the pillar, far enough from the blast. */
-    private Vec3 crystalShotPoint(EndCrystal c) {
+    private Vec3 crystalShotPoint(EndCrystal c, double scale) {
         Vec3 centre = portalCentre();
         Vec3 pillar = new Vec3(c.getX(), c.getY(), c.getZ());
         Vec3 inward = new Vec3(centre.x - pillar.x, 0, centre.z - pillar.z);
@@ -576,15 +587,15 @@ final class DragonFight {
         int ground = topSolidY((int) Math.floor(pillar.x + inward.x * 14), (int) Math.floor(pillar.z + inward.z * 14), c.getBlockY());
         double height = c.getY() - (ground == Integer.MIN_VALUE ? me.getY() : ground);
         // About as far out as the crystal is up: a steeper shot than that clips the pillar top on its way in.
-        double dist = Math.max(13, Math.min(36, height));
+        double dist = Math.max(13, Math.min(44, height * scale));
         return safePoint(new Vec3(pillar.x + inward.x * dist, me.getY(), pillar.z + inward.z * dist));
     }
 
-    private Status shootCrystal(EndCrystal c) {
+    private Status shootCrystal(EndCrystal c, double scale) {
         activity = "shooting the end crystals";
         Vec3 aim = c.getBoundingBox().getCenter().add(0, 0.4, 0);
         double blast = me.getEyePosition().distanceTo(aim);
-        Vec3 point = crystalShotPoint(c);
+        Vec3 point = crystalShotPoint(c, scale);
         if (arrived(point, 3.5) && !clearShot(aim) && me.tickCount - crystalShotAt > 100) {
             crystalShots = 0;
             crystalAngle++;
@@ -630,8 +641,8 @@ final class DragonFight {
                 BlockPos p = BlockPos.containing(c.getX() + inward.x * r, c.getY() - 2, c.getZ() + inward.z * r);
                 if (body.level().getBlockState(p).is(Blocks.OBSIDIAN)) { radius = r; break; }
             }
-            int sx = (int) Math.floor(c.getX() + inward.x * (radius + 1.5));
-            int sz = (int) Math.floor(c.getZ() + inward.z * (radius + 1.5));
+            int sx = (int) Math.floor(c.getX() + inward.x * (radius + 2.5));
+            int sz = (int) Math.floor(c.getZ() + inward.z * (radius + 2.5));
             int ground = topSolidY(sx, sz, c.getBlockY() - 4);
             if (ground == Integer.MIN_VALUE) return done(Status.FAILED, "no ground beside the caged crystal's pillar");
             cageStand = new BlockPos(sx, ground, sz);
@@ -683,15 +694,9 @@ final class DragonFight {
             cageStage = 3;
             return Status.RUNNING;
         }
-        // Down and clear: shoot it through the opening. If the bars still block the shot, go up again.
+        // Down and clear: shoot it through the opening from well back, so the line clears the pillar top.
         if (body.scaffoldStanding() && tearDown()) return Status.RUNNING;
-        Vec3 aim = c.getBoundingBox().getCenter().add(0, 0.3, 0);
-        if (!clearShot(aim) && ++cageTries <= 3 && me.getEyePosition().distanceTo(aim) < 20) {
-            cageStage = 0;
-            body.dbg("dragon: cage still blocks the shot, going up again (" + cageTries + ")");
-            return Status.RUNNING;
-        }
-        return shootCrystal(c);
+        return shootCrystal(c, 2.2);
     }
 
     /** Short of building blocks in the End: mine end stone, which is what the island is made of. */

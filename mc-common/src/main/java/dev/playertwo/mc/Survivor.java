@@ -369,14 +369,19 @@ final class Survivor {
                     Vec3 v = ahead.scale(Math.cos(rad) * speed).add(0, Math.sin(rad) * speed, 0);
                     Vec3 pos = start;
                     double miss = Double.MAX_VALUE;
-                    int t = 0;
+                    int t = 0, closestAt = 0;
                     for (; t < 160; t++) {
                         pos = pos.add(v);
-                        miss = Math.min(miss, pos.distanceToSqr(point));
-                        if (pos.y < point.y - 24 || pos.distanceToSqr(start) > (range + 48) * (range + 48)) break;
+                        double d = pos.distanceToSqr(point);
+                        if (d < miss) { miss = d; closestAt = t; }
+                        // Stop once it is falling well below both ends of the shot. (Not merely below the
+                        // target: a crystal 40 blocks up starts 40 above the bow, and that cut every
+                        // simulated flight off on its first tick.)
+                        if (v.y < 0 && pos.y < Math.min(start.y, point.y) - 24
+                                || pos.distanceToSqr(start) > (range + 48) * (range + 48)) break;
                         v = v.scale(0.99).add(0, -0.05, 0);
                     }
-                    if (miss < bestMiss) { bestMiss = miss; bestPitch = p; bestFlight = Math.max(1, t); }
+                    if (miss < bestMiss) { bestMiss = miss; bestPitch = p; bestFlight = Math.max(1, closestAt); }
                 }
                 centre = bestPitch;
             }
