@@ -2427,7 +2427,7 @@ final class EntityBody implements Body {
 
     private BlockPos buildAnchor, buildTarget;
     private String buildAnchorKey;
-    private int buildIdleTicks, buildExitTicks, buildNoPlaceTicks;
+    private int buildIdleTicks, buildExitTicks, buildNoPlaceTicks, buildTargetTicks;
     private double buildBestDist = Double.MAX_VALUE;
     /** Cells whose approach wedged recently; another cell is tried first, this one again later. */
     private final Map<BlockPos, Integer> buildSkipUntil = new HashMap<>();
@@ -2445,7 +2445,7 @@ final class EntityBody implements Body {
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
         buildAnchorKey = buildKey(build);
-        buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildNoPlaceTicks = 0; buildBestDist = Double.MAX_VALUE;
+        buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildBestDist = Double.MAX_VALUE;
         buildSkipUntil.clear(); clearApproach();
         buildRemainingCache = Map.of();
         dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
@@ -2535,7 +2535,7 @@ final class EntityBody implements Body {
             me.swing(InteractionHand.MAIN_HAND);
             level().setBlock(cell, block.defaultBlockState(), 3);
             removeItems(pl.item(), 1);
-            buildIdleTicks = 0; buildNoPlaceTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
+            buildIdleTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
             buildSkipUntil.clear();
             if (cell.equals(approachTarget)) clearApproach();
             return Status.RUNNING;
@@ -2550,6 +2550,7 @@ final class EntityBody implements Body {
         if (++buildNoPlaceTicks > 2400) {
             fail("I can't reach where the " + build.name() + " goes"
                     + (buildTarget == null ? "" : " at " + buildTarget.toShortString()));
+            buildNoPlaceTicks = 0; buildIdleTicks = 0; buildTargetTicks = 0; // a brain retry gets a fresh bound
             return Status.FAILED;
         }
         if (restocking && restock()) return Status.RUNNING; // approach asked for blocks to place
@@ -2562,9 +2563,13 @@ final class EntityBody implements Body {
         buildSkipUntil.values().removeIf(t -> t < me.tickCount);
         List<BlockPos> open = cells.stream()
                 .filter(cell -> !buildSkipUntil.containsKey(cell)
-                        && skipUntil.getOrDefault(cell, 0) < me.tickCount)
+                        && skipUntil.getOrDefault(cell, 0) < me.tickCount
+                        // A cell our own body occupies can't be placed from here; stepping aside
+                        // for it while other cells wait oscillated on a shelter roof for the whole
+                        // bound (segment run 50605431534). Only step aside when it's all that's left.
+                        && !new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox()))
                 .toList();
-        if (open.isEmpty()) { // every cell wedged once: forget the skips and go round again
+        if (open.isEmpty()) { // every cell wedged once (or under our feet): forget the skips and go round again
             buildSkipUntil.clear();
             cells.forEach(skipUntil::remove);
             open = cells;
@@ -2588,15 +2593,17 @@ final class EntityBody implements Body {
         Vec3 c = Vec3.atCenterOf(cell);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         double dist = me.getEyePosition().distanceToSqr(c);
-        if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; }
+        if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; buildTargetTicks = 0; }
         boolean approaching = cell.equals(approachTarget) && approachNodes != null;
-        if (dist < buildBestDist - 0.25) { buildBestDist = dist; buildIdleTicks = 0; }
-        else if (++buildIdleTicks > 60 && !approaching) {
+        // Same target too long without placing anything, however the distance wiggles: rotate.
+        if (++buildTargetTicks > 300 && !approaching) buildIdleTicks = 61;
+        if (dist < buildBestDist - 0.25) { buildBestDist = dist; if (buildTargetTicks <= 300) buildIdleTicks = 0; }
+        if (++buildIdleTicks > 60 && !approaching) {
             dbg("build " + build.name() + ": no progress toward " + cell.toShortString() + ", trying another cell");
             buildSkipUntil.put(cell.immutable(), me.tickCount + 600);
             if (cell.equals(approachTarget)) clearApproach();
             me.getNavigation().stop();
-            buildTarget = null; buildIdleTicks = 0;
+            buildTarget = null; buildIdleTicks = 0; buildTargetTicks = 0;
             return Status.RUNNING;
         }
         if (dist > 24 * 24) { travel(cell); return Status.RUNNING; }

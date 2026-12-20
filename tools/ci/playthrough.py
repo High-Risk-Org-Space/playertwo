@@ -242,7 +242,12 @@ try:
         mark = len(lines); send(ready, 3)
         if any("WORLD READY" in l for l in lines[mark:]): break
     send("companion debug on", 1)
-    send("tick rate 10000", 1)  # effectively unlimited: as fast as the CPU allows
+    # Normal tick rate until the first order is in: at unlimited rate the wall-clock pauses
+    # around spawn/checkpoint loading are tens of thousands of game ticks of idle chores, so
+    # the "first order immediately" below actually arrived after the companion had wandered
+    # off, tooled up and anchored the shelter on a tree canopy (segment runs 50601101492 et al).
+    # A player standing there orders promptly; the unlimited rate starts with the order.
+    send("tick rate 20", 1)
     if checkpoint:
         # The companion is an entity in the saved world; forceload where it was left so it loads.
         cx, cy, cz = checkpoint["pos"]
@@ -282,6 +287,8 @@ try:
         # Addressed by roster number: plain "companion tell" only reaches a companion in the
         # console's dimension, and most of this chain happens in the nether and the end.
         send("companion tell p2 " + order, 1)
+        if name == MILESTONES[0][0]:
+            send("tick rate 10000", 0)  # effectively unlimited from here: as fast as the CPU allows
         t0, ok, failed, g1 = time.time(), False, "", g0
         while time.time() - t0 < cap and proc.poll() is None and not ok and not failed:
             time.sleep(2)
