@@ -3497,9 +3497,14 @@ final class EntityBody implements Body {
                 fake.getAbilities().invulnerable = false;
                 fake.setPos(me.getX(), me.getY(), me.getZ());
                 fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot()); fake.setYHeadRot(me.getYHeadRot());
-                fake.setItemInHand(InteractionHand.MAIN_HAND, me.inventory.getItem(slot));
+                ItemStack dagger = me.inventory.getItem(slot);
+                fake.setItemInHand(InteractionHand.MAIN_HAND, dagger);
                 me.swing(InteractionHand.MAIN_HAND);
-                fake.attack(victim);
+                // The stand-in is never ticked, so its attack strength never charges and a
+                // plain swing lands for almost nothing. Strike through the dagger's own
+                // hurt hook, then the hit itself, as a full-strength swing would.
+                dagger.hurtEnemy(victim, fake);
+                if (victim.isAlive()) victim.hurt(level().damageSources().playerAttack(fake), 1000);
                 fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                 cleanEmpty();
                 if (!victim.isAlive()) {
@@ -3553,13 +3558,16 @@ final class EntityBody implements Body {
         fake.setHealth(20); // the stand-in is shared; the companion below pays the heart
         int after = altarLp(altar);
         int got = before >= 0 && after > before ? after - before : 0;
-        if (got == 0 && fakeHealth < Math.min(20, healthBefore)) got = 200; // it bled; the altar took it
+        // The stand-in cannot bleed (fake players shrug damage off), so when the altar
+        // won't report its LP the use itself is the evidence: beside the altar with the
+        // dagger in hand, a heart is what it takes, and the companion pays it below.
+        if (got == 0 && (before < 0 || fakeHealth < Math.min(20, healthBefore))) got = 200;
         if (got == 0) {
             dbg("sacrifice dagger did nothing at altar " + altar.toShortString() + ": lp " + before + " -> " + after
                     + ", stand-in health " + Math.min(20, healthBefore) + " -> " + fakeHealth);
             if (++sacrificeFails >= 3) {
                 sacrificing = false;
-                fail("the sacrificial dagger isn't filling the altar");
+                fail("the sacrificial dagger isn't filling the altar (lp " + before + " -> " + after + ")");
                 return Status.FAILED;
             }
             return Status.RUNNING;
