@@ -625,7 +625,9 @@ final class EntityBody implements Body {
     String debugSnapshot() {
         return "pos=" + me.blockPosition().toShortString() + " target=" + (target == null ? "none" : target.toShortString()) + " detour=" + (detour == null ? "none" : detour.toShortString())
                 + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " mining=" + mining
-                + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem() + " inv=" + inventory();
+                + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem()
+                + " hunt=" + huntKey + " prey=" + (huntPrey == null ? "none" : huntPrey.blockPosition().toShortString() + "/" + (int) huntPrey.getHealth() + "hp")
+                + " drop=" + (lastDropAt == null ? "none" : lastDropAt.toShortString()) + " inv=" + inventory();
     }
 
     // ---- the record kept while in danger ----------------------------------------------------
@@ -1467,7 +1469,10 @@ final class EntityBody implements Body {
 
     private int scaffoldCount() {
         int n = 0;
-        for (var e : inventory().entrySet()) if (SCAFFOLD_BLOCKS.contains(e.getKey()) && PrefsStore.PREFS.allowed(e.getKey())) n += e.getValue();
+        Map<String, Integer> reserved = reservedItems();
+        for (var e : inventory().entrySet())
+            if (SCAFFOLD_BLOCKS.contains(e.getKey()) && PrefsStore.PREFS.allowed(e.getKey()))
+                n += Math.max(0, e.getValue() - reserved.getOrDefault(e.getKey(), 0));
         return n;
     }
 
@@ -1666,6 +1671,7 @@ final class EntityBody implements Body {
     private boolean placeScaffold(BlockPos pos, String id) {
         if (id == null || !mayChange(pos)) return false;
         level().setBlock(pos, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
+        dbg("scaffold: placed " + id + " at " + pos.toShortString());
         removeItems(id, 1);
         scaffold.push(pos.immutable());
         scaffoldJob = jobKey;
@@ -2336,10 +2342,14 @@ final class EntityBody implements Body {
         return nearestDrop(item, radius) != null;
     }
 
+    private int dropWaitId = -1, dropWaitSince, dropIgnoreId = -1, dropIgnoreUntil;
+    private BlockPos lastDropAt;
+
     private ItemEntity nearestDrop(String item, double radius) {
         ItemEntity best = null; double bd = Double.MAX_VALUE;
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(radius, radius / 2, radius),
-                e -> e.isAlive() && idOf(e.getItem()).equals(item) && PrefsStore.PREFS.allowed(item))) {
+                e -> e.isAlive() && idOf(e.getItem()).equals(item) && PrefsStore.PREFS.allowed(item)
+                        && !(e.getId() == dropIgnoreId && me.tickCount < dropIgnoreUntil))) {
             BlockPos at = ie.blockPosition();
             // A tear over lava is gone; chasing it in is how the farm ends.
             if (level().getFluidState(at).is(net.minecraft.tags.FluidTags.LAVA)
@@ -2353,8 +2363,21 @@ final class EntityBody implements Body {
     /** Walk to the farmed drop and pick it up; true while there is one to recover. */
     boolean approachDrop(String item, double radius) {
         ItemEntity drop = nearestDrop(item, radius);
-        if (drop == null) return false;
-        if (me.distanceToSqr(drop) <= 4) { me.getNavigation().stop(); patient(); return true; } // pickup does the rest
+        if (drop == null) { lastDropAt = null; return false; }
+        lastDropAt = drop.blockPosition();
+        if (me.distanceToSqr(drop) <= 4) {
+            // Pickup does the rest — unless it can't (the drop is across a wall/ledge within
+            // arm's reach on paper). Waiting there forever reads as a frozen farm; give up on
+            // that drop after 5 s and go back to hunting.
+            if (drop.getId() != dropWaitId) { dropWaitId = drop.getId(); dropWaitSince = me.tickCount; }
+            else if (me.tickCount - dropWaitSince > 100) {
+                dbg("lost track of " + item + " drop at " + lastDropAt.toShortString() + ": close but not picked up, resuming the hunt");
+                dropIgnoreId = drop.getId(); dropIgnoreUntil = me.tickCount + 600; dropWaitId = -1;
+                return false;
+            }
+            me.getNavigation().stop(); patient(); return true;
+        }
+        dropWaitId = -1;
         if (me.getNavigation().isDone()) {
             var path = me.getNavigation().createPath(drop.blockPosition(), 1);
             if (path == null) return false;
@@ -2448,14 +2471,18 @@ final class EntityBody implements Body {
 
     /** The next one to farm: nearest, preferring the wounded and avoiding a blaze crowd. */
     private LivingEntity acquirePrey(Source src, MobTactics.Species species) {
+        double keep = species == MobTactics.Species.GHAST ? 128 : 64; // a ghast that rose overhead is still the prey
         if (huntPrey != null && huntPrey.isAlive() && CompanionEntity.typeId(huntPrey).equals(src.id())
-                && me.distanceToSqr(huntPrey) < 64 * 64) {
+                && me.distanceToSqr(huntPrey) < keep * keep) {
             if (huntPrey.getHealth() < huntPreyHealth) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
             if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
             huntPrey = null; // out of sight and not getting anywhere: re-acquire from the anchor
         }
         double radius = species == MobTactics.Species.GHAST ? 64 : species == MobTactics.Species.OTHER ? SCAN_RADIUS : 40;
-        List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(radius),
+        // Ghasts climb: a 64-block cube centred on the companion loses one that rose above the
+        // arena, and the farm then stands at the anchor with target=none until it times out.
+        List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class,
+                me.getBoundingBox().inflate(radius, species == MobTactics.Species.GHAST ? 128 : radius, radius),
                 e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
                         && !(e.getId() == huntIgnoreId && me.tickCount < huntIgnoreUntil)
                         && (me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
@@ -3212,17 +3239,19 @@ final class EntityBody implements Body {
     public void keep(Map<String, Integer> kept) { this.kept = kept; }
 
     String scaffoldItem() {
-        Map<String, Integer> inv = inventory();
-        String best = null, fallback = null; // fallback: only what's being held for the owner is left
+        // Never build with what's reserved: the item being obtained/delivered, plan inputs, or
+        // what's held for the owner. Spending the one cobblestone it was told to bring upstream
+        // is how the swim scenario turned into a wandering oak-log hunt.
+        Map<String, Integer> inv = inventory(), reserved = reservedItems();
+        String best = null;
         int most = 0;
         for (String id : SCAFFOLD_BLOCKS) {
             int have = inv.getOrDefault(id, 0);
             if (have <= 0 || !PrefsStore.PREFS.allowed(id)) continue;
-            fallback = id;
-            int spare = have - kept.getOrDefault(id, 0);
+            int spare = have - reserved.getOrDefault(id, 0);
             if (spare > most) { most = spare; best = id; }
         }
-        return best != null ? best : fallback;
+        return best;
     }
 
     private static boolean isWornOut(ItemStack s) {

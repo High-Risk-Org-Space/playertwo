@@ -23,15 +23,21 @@ def gh(*args, dry=False, read=False):
 
 
 def failures(logs):
-    """{check name: log tail} for every FAIL line; a shard with no summary at all is reported as its own failure."""
+    """{check name: evidence} for every FAIL line; a shard with no summary at all is reported as its own failure.
+    Scenario failure dumps (plan/why/debug/state, written by scenarios.py) outrank the raw log tail:
+    fixing from inventory alone is guessing, so the issue carries the companion's own trace."""
     found = {}
     for summary in pathlib.Path(logs).rglob("summary.txt"):
         for line in summary.read_text(errors="replace").splitlines():
             m = re.match(r"\|\s*([^|]+?)\s*\|\s*FAIL", line)
             if m:
                 name = re.sub(r"-run\d+$", "", m[1])
-                out = summary.parent / f"{m[1]}.out"
-                found[name] = tail(out)
+                dumps = sorted((summary.parent / m[1]).glob("failure-*.txt"))
+                if dumps:
+                    text = "\n".join(d.read_text(errors="replace") for d in dumps)
+                    found[name] = text[:9000] + ("\n… (full dump in the run artifacts)" if len(text) > 9000 else "")
+                else:
+                    found[name] = tail(summary.parent / f"{m[1]}.out")
     return found
 
 

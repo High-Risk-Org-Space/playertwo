@@ -38,6 +38,7 @@ public final class Planner {
     }
 
     private Estimates estimates; // as of the plan being made
+    private Set<String> excluded = Set.of(); // "item|sourceId" pairs ruled out for the plan being made
     private Set<String> unlocked = Set.of();
     private int searched, limit;
     private boolean greedy;
@@ -73,6 +74,16 @@ public final class Planner {
 
     /** {@code peerSpares}: spares held by nearby companions of the same owner. */
     public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
+        return plan(item, count, inventory, standing, stored, peerSpares, Set.of());
+    }
+
+    /**
+     * {@code excludedSources}: "item|sourceId" pairs that already failed in the world for this goal
+     * (a dead bush route to sticks where no dead bush is): plan around them instead of retrying the
+     * same cheapest-on-paper source until the goal is abandoned.
+     */
+    public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares, Set<String> excludedSources) {
+        excluded = excludedSources;
         Set<String> standingStations = adapters.standingStations();
         State s = new State(new HashMap<>(inventory), new ArrayList<>(), new HashSet<>(), 0, new HashMap<>(stored), new HashMap<>(peerSpares));
         // Stations the companion already carries count as available.
@@ -137,6 +148,7 @@ public final class Planner {
             for (Source src : knowledge.sourcesFor(item)) {
                 if (goodEnough(best)) break;
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
+                if (excluded.contains(item + "|" + src.id())) continue; // already failed here; try the next route
                 if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
                 State s = in.copy();
                 int actions = (int) Math.ceil(need / Math.max(src.yield(), 0.01));

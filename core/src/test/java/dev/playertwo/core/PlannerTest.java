@@ -241,6 +241,18 @@ class PlannerTest {
     }
 
     @Test
+    void excludedSourceFallsBackToNextRoute() {
+        // The diamond-outcome trap: sticks via dead bush is cheapest on paper, none is in sight,
+        // the gather fails, and the replan must route through oak instead of retrying dead bush.
+        k.addSource("minecraft:stick", new Source(Source.Kind.BLOCK, "minecraft:dead_bush", 1, 1));
+        var planner = new Planner(k, ad);
+        Plan p = planner.plan("minecraft:stick", 4, Map.of(), Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:stick|minecraft:dead_bush"));
+        assertTrue(p.feasible());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:dead_bush")));
+    }
+
+    @Test
     void interactionSourceConsumesItsTool() {
         k.addSource("minecraft:milk_bucket", new Source(Source.Kind.INTERACT, "minecraft:cow", 1, 4, "minecraft:bucket"));
         k.addSource("minecraft:bucket", new Source(Source.Kind.BLOCK, "minecraft:somewhere", 1, 1));
