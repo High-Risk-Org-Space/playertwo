@@ -151,7 +151,7 @@ def register_modded_build_scenarios(mod_scenarios, send):
                 "ars_nouveau:arcane_pedestal 8", "ars_nouveau:source_jar 1",
                 "ars_nouveau:source_gem 4", "minecraft:gold_ingot 2",
                 "ars_nouveau:air_essence 1", "ars_nouveau:manipulation_essence 1",
-                "ars_nouveau:archwood_log 1"]
+                "ars_nouveau:blue_archwood_log 1"]
         return _build_then_use("enchanting apparatus", gear,
                                "build an enchanting apparatus then get 1 ars_nouveau:wand",
                                "ars_nouveau:wand",
@@ -159,8 +159,8 @@ def register_modded_build_scenarios(mod_scenarios, send):
 
     def imbuement_chamber(ox):
         # Air essence: source gem in the chamber, feather / wilden wing / arrow on pedestals,
-        # 2,000 source from the jar in the ring.
-        gear = ["ars_nouveau:imbuement_chamber 1", "ars_nouveau:arcane_pedestal 7",
+        # 2,000 source from the jar two blocks south.
+        gear = ["ars_nouveau:imbuement_chamber 1", "ars_nouveau:arcane_pedestal 8",
                 "ars_nouveau:source_jar 1", "ars_nouveau:source_gem 1",
                 "minecraft:feather 1", "ars_nouveau:wilden_wing 1", "minecraft:arrow 1"]
         return _build_then_use("imbuement chamber", gear,

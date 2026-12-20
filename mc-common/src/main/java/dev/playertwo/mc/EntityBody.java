@@ -2058,6 +2058,7 @@ final class EntityBody implements Body {
                 return Status.RUNNING;
             }
             buildAnchor = null; buildAnchorKey = null;
+            nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
         }
         // Place (or clear, for an exact cell) the first unfinished cell within reach, in layout

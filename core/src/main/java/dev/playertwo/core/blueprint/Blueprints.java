@@ -123,13 +123,12 @@ public final class Blueprints {
                 exact(0, 0, 0, "botania:runic_altar")));
     }
 
-    /** Arcane pedestals in a ring two blocks out: inside the three-block reach of both Ars stations. */
-    private static List<Goal.Placement> pedestalRing(boolean southIsJar) {
+    /** Arcane pedestals in a ring two blocks out: inside the apparatus's three-block reach. */
+    private static List<Goal.Placement> pedestalRing() {
         List<Goal.Placement> out = new ArrayList<>();
         for (int x = -2; x <= 2; x += 2) for (int z = -2; z <= 2; z += 2) {
             if (x == 0 && z == 0) continue;
-            if (southIsJar && x == 0 && z == 2) out.add(exact(x, 0, z, "ars_nouveau:source_jar"));
-            else out.add(exact(x, 0, z, "ars_nouveau:arcane_pedestal"));
+            out.add(exact(x, 0, z, "ars_nouveau:arcane_pedestal"));
         }
         return out;
     }
@@ -141,7 +140,7 @@ public final class Blueprints {
      * setup, which is source generation, not building.
      */
     public static Goal.Build enchantingApparatus() {
-        List<Goal.Placement> out = pedestalRing(false);
+        List<Goal.Placement> out = pedestalRing();
         out.add(exact(0, 0, 3, "ars_nouveau:source_jar"));
         out.add(exact(0, -1, 0, "ars_nouveau:arcane_core"));
         out.add(exact(0, 0, 0, "ars_nouveau:enchanting_apparatus"));
@@ -149,13 +148,18 @@ public final class Blueprints {
     }
 
     /**
-     * Ars Nouveau's imbuement chamber with seven arcane pedestals in the same ring; the eighth
-     * ring cell, two blocks south, is the source jar instead, because the chamber only draws
-     * source from within two blocks. Essence recipes need three pedestals, so seven is plenty.
-     * The jar goes down empty, as with the apparatus.
+     * Ars Nouveau's imbuement chamber with eight arcane pedestals directly around it: unlike
+     * the apparatus, the chamber only sees pedestals in the blocks touching it, so the ring is
+     * one block out, not two. The source jar sits two blocks south, inside the two-block
+     * source reach. The jar goes down empty, as with the apparatus.
      */
     public static Goal.Build imbuementChamber() {
-        List<Goal.Placement> out = pedestalRing(true);
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+            if (x == 0 && z == 0) continue;
+            out.add(exact(x, 0, z, "ars_nouveau:arcane_pedestal"));
+        }
+        out.add(exact(0, 0, 2, "ars_nouveau:source_jar"));
         out.add(exact(0, 0, 0, "ars_nouveau:imbuement_chamber"));
         return new Goal.Build("imbuement chamber", out);
     }

@@ -189,11 +189,12 @@ class BuildTest {
         // Runic altar: pool east of spreader east of altar, burst line west into the altar.
         assertEquals(Map.of("botania:mana_pool", 1, "botania:mana_spreader", 1, "botania:runic_altar", 1),
                 Blueprints.materials(Blueprints.runicAltar()));
-        // Ars: apparatus on its core with eight pedestals and a jar; chamber with seven and the jar in the ring.
+        // Ars: apparatus on its core with eight pedestals and a jar; chamber ringed by eight
+        // pedestals it can actually see (touching blocks only), jar two south.
         assertEquals(Map.of("ars_nouveau:arcane_core", 1, "ars_nouveau:enchanting_apparatus", 1,
                         "ars_nouveau:arcane_pedestal", 8, "ars_nouveau:source_jar", 1),
                 Blueprints.materials(Blueprints.enchantingApparatus()));
-        assertEquals(Map.of("ars_nouveau:imbuement_chamber", 1, "ars_nouveau:arcane_pedestal", 7,
+        assertEquals(Map.of("ars_nouveau:imbuement_chamber", 1, "ars_nouveau:arcane_pedestal", 8,
                         "ars_nouveau:source_jar", 1),
                 Blueprints.materials(Blueprints.imbuementChamber()));
         for (Goal.Build b : List.of(Blueprints.enchantingApparatus(), Blueprints.imbuementChamber()))

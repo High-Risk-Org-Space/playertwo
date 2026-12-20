@@ -52,8 +52,9 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
   its line of fire; the pool goes down empty.
 - **Enchanting apparatus** (Ars Nouveau): arcane core sunk under the apparatus, eight arcane
   pedestals in a ring two blocks out, source jar three blocks south (source reach is ten).
-- **Imbuement chamber** (Ars Nouveau): seven pedestals in the same ring, source jar in the
-  eighth ring cell two blocks south, because the chamber only draws source from within two.
+- **Imbuement chamber** (Ars Nouveau): eight pedestals in the blocks touching the chamber
+  (it sees no further, unlike the apparatus), source jar two blocks south, because the
+  chamber only draws source from within two.
   Both Ars jars go down empty: filling one needs a sourcelink setup, which is source
   generation, not building.
 - **Blood altar** (Blood Magic), tiers 1–3: bare altar; eight blank runes in a ring one block
