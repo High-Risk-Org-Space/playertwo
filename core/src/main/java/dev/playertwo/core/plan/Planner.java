@@ -39,6 +39,7 @@ public final class Planner {
 
     private Estimates estimates; // as of the plan being made
     private Set<String> excluded = Set.of(); // "item|sourceId" pairs ruled out for the plan being made
+    private Set<String> standingNow = Set.of(); // stations already standing for the plan being made
     private Set<String> unlocked = Set.of();
     private int searched, limit;
     private boolean greedy;
@@ -52,6 +53,8 @@ public final class Planner {
         final Map<String, Integer> have;
         final List<Step> steps;
         final Set<String> stations;
+        /** Stations whose setup materials are already gathered for this plan (they come back on teardown). */
+        final Set<String> setups = new HashSet<>();
         double cost;
         /** Remembered storage contents and peer spares not yet planned for. */
         final Map<String, Integer> stored;
@@ -59,7 +62,7 @@ public final class Planner {
         State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
             this.have = have; this.steps = steps; this.stations = stations; this.cost = cost; this.stored = stored; this.peerSpares = peerSpares;
         }
-        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored), new HashMap<>(peerSpares)); }
+        State copy() { State c = new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored), new HashMap<>(peerSpares)); c.setups.addAll(setups); return c; }
     }
 
     public Plan plan(String item, int count, Map<String, Integer> inventory) { return plan(item, count, inventory, Set.of()); }
@@ -84,6 +87,7 @@ public final class Planner {
      */
     public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares, Set<String> excludedSources) {
         excluded = excludedSources;
+        standingNow = standing;
         Set<String> standingStations = adapters.standingStations();
         State s = new State(new HashMap<>(inventory), new ArrayList<>(), new HashSet<>(), 0, new HashMap<>(stored), new HashMap<>(peerSpares));
         // Stations the companion already carries count as available.
@@ -190,11 +194,38 @@ public final class Planner {
             if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
-            if (sup.station() != null && !s.stations.contains(sup.station())) {
-                if (sup.standingOnly()) continue; // an unpowered machine we put down ourselves would do nothing
-                s = obtain(sup.station(), 1, s, stack, depth + 1);
-                if (s == null) continue;
-                s.stations.add(sup.station());
+            if (sup.station() != null && !standingNow.contains(sup.station())) {
+                // A machine with no declared setup must already stand powered: one we put down
+                // ourselves would do nothing. With a setup (generator, casing, heat, capacitor)
+                // the companion builds the whole working arrangement from materials instead.
+                var setup = adapters.setup(r.type());
+                if (sup.standingOnly() && setup == null) continue;
+                if (!s.stations.contains(sup.station())) {
+                    s = obtain(sup.station(), 1, s, stack, depth + 1);
+                    if (s == null) continue;
+                    s.stations.add(sup.station());
+                }
+                if (setup != null && s.setups.add(sup.station())) {
+                    for (var place : setup.place()) {
+                        s = obtainAny(new Ingredient(place.items(), place.at().size()), 1, s, stack, depth + 1);
+                        if (s == null) break;
+                        if (!place.fuel().isEmpty() && place.fuelCount() > 0) {
+                            s = obtainAny(new Ingredient(place.fuel(), place.fuelCount()), 1, s, stack, depth + 1);
+                            if (s == null) break;
+                        }
+                        s.cost += place.at().size() * 0.2;
+                    }
+                    if (s != null) for (var install : setup.install()) {
+                        s = obtainAny(new Ingredient(install, 1), 1, s, stack, depth + 1);
+                        if (s == null) break;
+                    }
+                    if (s != null) for (String bucket : setup.pour()) {
+                        s = obtain(bucket, 1, s, stack, depth + 1);
+                        if (s == null) break;
+                    }
+                    if (s == null) continue;
+                    s.cost += 2;
+                }
             }
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
@@ -235,7 +266,8 @@ public final class Planner {
         for (Recipe r : recipes) {
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
-            if (sup.standingOnly() && !standing.contains(sup.station())) return "it needs a working " + sup.station() + " nearby";
+            if (sup.standingOnly() && adapters.setup(r.type()) == null && !standing.contains(sup.station()))
+                return "it needs a working " + sup.station() + " nearby";
             for (Ingredient ing : r.inputs()) {
                 String first = ing.alternatives().isEmpty() ? null : ing.alternatives().get(0);
                 if (first == null || ing.alternatives().stream().anyMatch(a -> inv.getOrDefault(a, 0) >= ing.count() || explainBudget-- > 0 && plan(a, ing.count(), inv, standing).feasible())) continue;

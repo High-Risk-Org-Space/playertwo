@@ -4,82 +4,1305 @@
     "techreborn:grinder": {
       "mode": "machine",
       "station": "techreborn:grinder",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:compressor": {
       "mode": "machine",
       "station": "techreborn:compressor",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:extractor": {
       "mode": "machine",
       "station": "techreborn:extractor",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:assembling_machine": {
       "mode": "machine",
       "station": "techreborn:assembly_machine",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:blast_furnace": {
       "mode": "machine",
       "station": "techreborn:industrial_blast_furnace",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:basic_machine_casing",
+            "at": [
+              [
+                -1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                1
+              ],
+              [
+                -1,
+                0,
+                2
+              ],
+              [
+                0,
+                0,
+                1
+              ],
+              [
+                0,
+                0,
+                2
+              ],
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                1,
+                0,
+                1
+              ],
+              [
+                1,
+                0,
+                2
+              ],
+              [
+                -1,
+                1,
+                0
+              ],
+              [
+                -1,
+                1,
+                1
+              ],
+              [
+                -1,
+                1,
+                2
+              ],
+              [
+                0,
+                1,
+                0
+              ],
+              [
+                0,
+                1,
+                2
+              ],
+              [
+                1,
+                1,
+                0
+              ],
+              [
+                1,
+                1,
+                1
+              ],
+              [
+                1,
+                1,
+                2
+              ],
+              [
+                -1,
+                2,
+                0
+              ],
+              [
+                -1,
+                2,
+                1
+              ],
+              [
+                -1,
+                2,
+                2
+              ],
+              [
+                0,
+                2,
+                0
+              ],
+              [
+                0,
+                2,
+                2
+              ],
+              [
+                1,
+                2,
+                0
+              ],
+              [
+                1,
+                2,
+                1
+              ],
+              [
+                1,
+                2,
+                2
+              ],
+              [
+                -1,
+                3,
+                0
+              ],
+              [
+                -1,
+                3,
+                1
+              ],
+              [
+                -1,
+                3,
+                2
+              ],
+              [
+                0,
+                3,
+                0
+              ],
+              [
+                0,
+                3,
+                1
+              ],
+              [
+                0,
+                3,
+                2
+              ],
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                1,
+                3,
+                1
+              ],
+              [
+                1,
+                3,
+                2
+              ]
+            ]
+          },
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 8
+          }
+        ]
+      }
     },
     "techreborn:centrifuge": {
       "mode": "machine",
       "station": "techreborn:industrial_centrifuge",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:chemical_reactor": {
       "mode": "machine",
       "station": "techreborn:chemical_reactor",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:distillation_tower": {
       "mode": "machine",
       "station": "techreborn:distillation_tower",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:basic_machine_casing",
+            "at": [
+              [
+                -1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                1
+              ],
+              [
+                -1,
+                0,
+                2
+              ],
+              [
+                0,
+                0,
+                1
+              ],
+              [
+                0,
+                0,
+                2
+              ],
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                1,
+                0,
+                1
+              ],
+              [
+                1,
+                0,
+                2
+              ],
+              [
+                -1,
+                2,
+                0
+              ],
+              [
+                -1,
+                2,
+                1
+              ],
+              [
+                -1,
+                2,
+                2
+              ],
+              [
+                0,
+                2,
+                0
+              ],
+              [
+                0,
+                2,
+                2
+              ],
+              [
+                1,
+                2,
+                0
+              ],
+              [
+                1,
+                2,
+                1
+              ],
+              [
+                1,
+                2,
+                2
+              ]
+            ]
+          },
+          {
+            "block": "techreborn:industrial_machine_casing",
+            "at": [
+              [
+                -1,
+                1,
+                0
+              ],
+              [
+                -1,
+                1,
+                1
+              ],
+              [
+                -1,
+                1,
+                2
+              ],
+              [
+                0,
+                1,
+                0
+              ],
+              [
+                0,
+                1,
+                2
+              ],
+              [
+                1,
+                1,
+                0
+              ],
+              [
+                1,
+                1,
+                1
+              ],
+              [
+                1,
+                1,
+                2
+              ],
+              [
+                -1,
+                3,
+                0
+              ],
+              [
+                -1,
+                3,
+                1
+              ],
+              [
+                -1,
+                3,
+                2
+              ],
+              [
+                0,
+                3,
+                0
+              ],
+              [
+                0,
+                3,
+                1
+              ],
+              [
+                0,
+                3,
+                2
+              ],
+              [
+                1,
+                3,
+                0
+              ],
+              [
+                1,
+                3,
+                1
+              ],
+              [
+                1,
+                3,
+                2
+              ]
+            ]
+          },
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 8
+          }
+        ]
+      }
     },
     "techreborn:implosion_compressor": {
       "mode": "machine",
       "station": "techreborn:implosion_compressor",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:advanced_machine_casing",
+            "at": [
+              [
+                -1,
+                -3,
+                0
+              ],
+              [
+                -1,
+                -3,
+                1
+              ],
+              [
+                -1,
+                -3,
+                2
+              ],
+              [
+                0,
+                -3,
+                0
+              ],
+              [
+                0,
+                -3,
+                1
+              ],
+              [
+                0,
+                -3,
+                2
+              ],
+              [
+                1,
+                -3,
+                0
+              ],
+              [
+                1,
+                -3,
+                1
+              ],
+              [
+                1,
+                -3,
+                2
+              ],
+              [
+                -1,
+                -2,
+                0
+              ],
+              [
+                -1,
+                -2,
+                1
+              ],
+              [
+                -1,
+                -2,
+                2
+              ],
+              [
+                0,
+                -2,
+                0
+              ],
+              [
+                0,
+                -2,
+                2
+              ],
+              [
+                1,
+                -2,
+                0
+              ],
+              [
+                1,
+                -2,
+                1
+              ],
+              [
+                1,
+                -2,
+                2
+              ],
+              [
+                -1,
+                -1,
+                0
+              ],
+              [
+                -1,
+                -1,
+                1
+              ],
+              [
+                -1,
+                -1,
+                2
+              ],
+              [
+                0,
+                -1,
+                0
+              ],
+              [
+                0,
+                -1,
+                1
+              ],
+              [
+                0,
+                -1,
+                2
+              ],
+              [
+                1,
+                -1,
+                0
+              ],
+              [
+                1,
+                -1,
+                1
+              ],
+              [
+                1,
+                -1,
+                2
+              ]
+            ]
+          },
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 8
+          }
+        ]
+      }
     },
     "techreborn:industrial_electrolyzer": {
       "mode": "machine",
       "station": "techreborn:industrial_electrolyzer",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:industrial_grinder": {
       "mode": "machine",
       "station": "techreborn:industrial_grinder",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:basic_machine_casing",
+            "at": [
+              [
+                -1,
+                -1,
+                0
+              ],
+              [
+                -1,
+                -1,
+                1
+              ],
+              [
+                -1,
+                -1,
+                2
+              ],
+              [
+                0,
+                -1,
+                0
+              ],
+              [
+                0,
+                -1,
+                1
+              ],
+              [
+                0,
+                -1,
+                2
+              ],
+              [
+                1,
+                -1,
+                0
+              ],
+              [
+                1,
+                -1,
+                1
+              ],
+              [
+                1,
+                -1,
+                2
+              ],
+              [
+                -1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                1
+              ],
+              [
+                -1,
+                0,
+                2
+              ],
+              [
+                0,
+                0,
+                2
+              ],
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                1,
+                0,
+                1
+              ],
+              [
+                1,
+                0,
+                2
+              ],
+              [
+                -1,
+                1,
+                0
+              ],
+              [
+                -1,
+                1,
+                1
+              ],
+              [
+                -1,
+                1,
+                2
+              ],
+              [
+                0,
+                1,
+                0
+              ],
+              [
+                0,
+                1,
+                1
+              ],
+              [
+                0,
+                1,
+                2
+              ],
+              [
+                1,
+                1,
+                0
+              ],
+              [
+                1,
+                1,
+                1
+              ],
+              [
+                1,
+                1,
+                2
+              ]
+            ]
+          },
+          {
+            "block": "minecraft:water",
+            "at": [
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "item": "minecraft:water_bucket"
+          },
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 8
+          }
+        ],
+        "pour": [
+          "minecraft:water_bucket"
+        ]
+      }
     },
     "techreborn:industrial_sawmill": {
       "mode": "machine",
       "station": "techreborn:industrial_sawmill",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:basic_machine_casing",
+            "at": [
+              [
+                -1,
+                -1,
+                0
+              ],
+              [
+                -1,
+                -1,
+                1
+              ],
+              [
+                -1,
+                -1,
+                2
+              ],
+              [
+                0,
+                -1,
+                0
+              ],
+              [
+                0,
+                -1,
+                1
+              ],
+              [
+                0,
+                -1,
+                2
+              ],
+              [
+                1,
+                -1,
+                0
+              ],
+              [
+                1,
+                -1,
+                1
+              ],
+              [
+                1,
+                -1,
+                2
+              ],
+              [
+                -1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                1
+              ],
+              [
+                -1,
+                0,
+                2
+              ],
+              [
+                0,
+                0,
+                2
+              ],
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                1,
+                0,
+                1
+              ],
+              [
+                1,
+                0,
+                2
+              ],
+              [
+                -1,
+                1,
+                0
+              ],
+              [
+                -1,
+                1,
+                1
+              ],
+              [
+                -1,
+                1,
+                2
+              ],
+              [
+                0,
+                1,
+                0
+              ],
+              [
+                0,
+                1,
+                1
+              ],
+              [
+                0,
+                1,
+                2
+              ],
+              [
+                1,
+                1,
+                0
+              ],
+              [
+                1,
+                1,
+                1
+              ],
+              [
+                1,
+                1,
+                2
+              ]
+            ]
+          },
+          {
+            "block": "minecraft:water",
+            "at": [
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "item": "minecraft:water_bucket"
+          },
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 8
+          }
+        ],
+        "pour": [
+          "minecraft:water_bucket"
+        ]
+      }
     },
     "techreborn:rolling_machine": {
       "mode": "machine",
       "station": "techreborn:rolling_machine",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:solid_canning_machine": {
       "mode": "machine",
       "station": "techreborn:solid_canning_machine",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:vacuum_freezer": {
       "mode": "machine",
       "station": "techreborn:vacuum_freezer",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:advanced_machine_casing",
+            "at": [
+              [
+                -1,
+                -3,
+                0
+              ],
+              [
+                -1,
+                -3,
+                1
+              ],
+              [
+                -1,
+                -3,
+                2
+              ],
+              [
+                0,
+                -3,
+                0
+              ],
+              [
+                0,
+                -3,
+                1
+              ],
+              [
+                0,
+                -3,
+                2
+              ],
+              [
+                1,
+                -3,
+                0
+              ],
+              [
+                1,
+                -3,
+                1
+              ],
+              [
+                1,
+                -3,
+                2
+              ],
+              [
+                -1,
+                -2,
+                0
+              ],
+              [
+                -1,
+                -2,
+                1
+              ],
+              [
+                -1,
+                -2,
+                2
+              ],
+              [
+                0,
+                -2,
+                0
+              ],
+              [
+                0,
+                -2,
+                2
+              ],
+              [
+                1,
+                -2,
+                0
+              ],
+              [
+                1,
+                -2,
+                1
+              ],
+              [
+                1,
+                -2,
+                2
+              ],
+              [
+                -1,
+                -1,
+                0
+              ],
+              [
+                -1,
+                -1,
+                1
+              ],
+              [
+                -1,
+                -1,
+                2
+              ],
+              [
+                0,
+                -1,
+                0
+              ],
+              [
+                0,
+                -1,
+                1
+              ],
+              [
+                0,
+                -1,
+                2
+              ],
+              [
+                1,
+                -1,
+                0
+              ],
+              [
+                1,
+                -1,
+                1
+              ],
+              [
+                1,
+                -1,
+                2
+              ]
+            ]
+          },
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 8
+          }
+        ]
+      }
     },
     "techreborn:wire_mill": {
       "mode": "machine",
       "station": "techreborn:wire_mill",
-      "cost": 5
+      "cost": 5,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:solid_fuel_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     },
     "techreborn:fusion_reactor": {
       "mode": "machine",

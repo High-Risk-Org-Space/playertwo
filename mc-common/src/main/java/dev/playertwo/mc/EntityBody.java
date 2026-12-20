@@ -2644,10 +2644,13 @@ final class EntityBody implements Body {
         if (station == null) {
             if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
             station = findBlock(stationBlock);
+            if (station != null) ensureSetup(r, sup, false);
             if (station == null) {
                 if (count(sup.station()) == 0) { fail("I need a " + sup.station()); return Status.FAILED; }
-                station = placeStation(stationBlock, sup.station());
-                if (station == null) return makeRoom() ? Status.RUNNING : Status.FAILED;
+                var setup = KnowledgeLoader.ADAPTERS.setup(r.type());
+                station = setup == null ? placeStation(stationBlock, sup.station())
+                        : placeStationWithSetup(stationBlock, sup.station(), r, sup, setup);
+                if (station == null) return setupFailed ? Status.FAILED : makeRoom() ? Status.RUNNING : Status.FAILED;
             }
             stationPhase = 0; stationWait = 0; produced = 0;
             KnowledgeLoader.LOG.debug("station {} for {} at {}", sup.station(), r.id(), station);
@@ -2910,19 +2913,6 @@ final class EntityBody implements Body {
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;
             stationOutputBefore = count(r.output());
-            // Ender IO machines will not run at all without a capacitor installed: if one is
-            // carried, offer it to the station first (its item handler routes it to that slot).
-            if (sup.station().startsWith("enderio:"))
-                for (String cap : java.util.List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor")) {
-                    if (count(cap) == 0) continue;
-                    int in = Platform.insert(level(), station, new ItemStack(itemOf(cap), 1));
-                    if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
-                        for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
-                            if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(cap)))) {
-                                box.setItem(i, new ItemStack(itemOf(cap))); box.setChanged(); in = 1;
-                            }
-                    removeItems(cap, in);
-                }
             for (var e : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
@@ -2964,7 +2954,9 @@ final class EntityBody implements Body {
             if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
             releaseStation(); return Status.SUCCESS;
         }
-        if (++stationWait > 20 * 60) { fail(sup.station() + " produced nothing for a minute: is it powered?"); releaseStation(); return Status.FAILED; }
+        // A minimal generator feeding a hungry machine is slow, not broken: give a built setup longer.
+        int patience = KnowledgeLoader.ADAPTERS.setup(r.type()) != null ? 20 * 240 : 20 * 60;
+        if (++stationWait > patience) { fail(sup.station() + " produced nothing: is it powered?"); releaseStation(); return Status.FAILED; }
         return Status.RUNNING;
     }
 
@@ -3493,20 +3485,166 @@ final class EntityBody implements Body {
      * our best tool, then make sure the item is in the inventory even when the block gives nothing without a pickaxe (furnaces).
      */
     void releaseStation() {
-        String itemId = station == null ? null : placedStations.remove(station);
-        if (itemId != null) {
-            int before = count(itemId);
-            BlockState state = level().getBlockState(station);
-            ServerPlayer fake = fakePlayer();
-            fake.setPos(me.getX(), me.getY(), me.getZ());
-            fake.setItemInHand(InteractionHand.MAIN_HAND, equipBestTool(state));
-            fake.gameMode.destroyBlock(station);
-            fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            absorbFresh(new net.minecraft.world.phys.AABB(station).inflate(3.0));
-            if (count(itemId) <= before) giveItem(itemId, 1);
-            nearbyUntil = 0; // it's gone: look again before planning around it
+        if (station != null) for (String installed : setupInstalls) {
+            ItemStack back = Platform.extract(level(), station, itemOf(installed), 1);
+            if (!back.isEmpty()) giveItem(installed, back.getCount());
         }
+        setupInstalls.clear();
+        for (int i = setupPlaced.size() - 1; i >= 0; i--) pickupPlaced(setupPlaced.get(i));
+        setupPlaced.clear();
+        if (station != null) pickupPlaced(station);
         station = null;
+    }
+
+    /** Take back one block we set down, making sure its item is in the inventory even if breaking it drops nothing. */
+    private void pickupPlaced(BlockPos at) {
+        String itemId = placedStations.remove(at);
+        if (itemId == null) return;
+        int before = count(itemId);
+        BlockState state = level().getBlockState(at);
+        ServerPlayer fake = fakePlayer();
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        fake.setItemInHand(InteractionHand.MAIN_HAND, equipBestTool(state));
+        fake.gameMode.destroyBlock(at);
+        fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        absorbFresh(new net.minecraft.world.phys.AABB(at).inflate(3.0));
+        if (count(itemId) <= before) giveItem(itemId, 1);
+        nearbyUntil = 0; // it's gone: look again before planning around it
+    }
+
+    /** Setup blocks we set down around the current station, and items we installed into it. */
+    private final List<BlockPos> setupPlaced = new ArrayList<>();
+    private final List<String> setupInstalls = new ArrayList<>();
+    private boolean setupFailed;
+
+    /**
+     * Put a station down where its whole setup fits, then build the setup around it: generator
+     * beside the machine, casing around the controller, heat under the pot. Null if nowhere fits.
+     */
+    private BlockPos placeStationWithSetup(Block block, String itemId, Recipe r, RecipeSupport sup,
+                                           dev.playertwo.core.adapter.AdapterRegistry.Setup setup) {
+        setupFailed = false;
+        BlockPos base = me.blockPosition();
+        List<BlockPos> candidates = new ArrayList<>();
+        for (int dy = 0; dy <= 4; dy++) for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
+            if (dx == 0 && dz == 0 && dy == 0) continue;
+            candidates.add(base.offset(dx, dy, dz));
+        }
+        candidates.sort(Comparator.comparingInt((BlockPos c) -> c.getY()).thenComparingDouble(c -> c.distSqr(base)));
+        for (BlockPos at : candidates) {
+            if (!level().getBlockState(at).isAir() || !mayChange(at)) continue;
+            boolean fits = true;
+            int lowest = at.getY();
+            for (var place : setup.place()) for (var cell : place.at()) {
+                BlockPos p = at.offset(cell.x(), cell.y(), cell.z());
+                lowest = Math.min(lowest, p.getY());
+                String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
+                if (!level().getBlockState(p).isAir() && !place.blocks().contains(there)) fits = false;
+                if (p.equals(base) || !mayChange(p)) fits = false;
+            }
+            // The arrangement stands on something: the ground under its lowest block.
+            if (!fits || !level().getBlockState(new BlockPos(at.getX(), lowest - 1, at.getZ())).isSolid()
+                    && setup.place().stream().flatMap(pl -> pl.at().stream()).noneMatch(c -> c.y() < 0)) continue;
+            level().setBlock(at, block.defaultBlockState(), 3);
+            removeItems(itemId, 1);
+            placedStations.put(at, itemId);
+            station = at;
+            if (!ensureSetup(r, sup, true)) { setupFailed = true; releaseStation(); return null; }
+            nearbyUntil = 0;
+            KnowledgeLoader.LOG.debug("built {} with setup at {}", sup.station(), at);
+            return at;
+        }
+        return null;
+    }
+
+    /**
+     * Complete a station's setup from what is carried: place missing blocks, fuel the generators,
+     * install what goes inside, pour what goes in its tank. Around a station somebody else built
+     * this only fills gaps it can; around one we just placed, anything missing is a failure.
+     */
+    private boolean ensureSetup(Recipe r, RecipeSupport sup, boolean builtHere) {
+        var setup = KnowledgeLoader.ADAPTERS.setup(r.type());
+        if (setup == null || station == null) return true;
+        for (var place : setup.place()) {
+            for (var cell : place.at()) {
+                BlockPos p = station.offset(cell.x(), cell.y(), cell.z());
+                String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
+                if (place.blocks().contains(there)) continue;
+                String item = place.items().stream().filter(i -> count(i) > 0).findFirst().orElse(null);
+                if (item == null || !level().getBlockState(p).isAir() || !mayChange(p)) {
+                    if (builtHere) { fail("I can't build the setup for the " + sup.station() + ": no room or no " + place.items().get(0)); return false; }
+                    continue;
+                }
+                String blockId = place.item() != null ? place.blocks().get(0) : item;
+                BlockState state = BuiltInRegistries.BLOCK.get(Compat.id(blockId)).defaultBlockState();
+                if (place.faceStation()) state = facingToward(state, p, station);
+                level().setBlock(p, state, 3);
+                removeItems(item, 1);
+                placedStations.put(p, item);
+                setupPlaced.add(p.immutable());
+            }
+            if (!place.fuel().isEmpty()) for (var cell : place.at()) {
+                BlockPos p = station.offset(cell.x(), cell.y(), cell.z());
+                String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
+                if (!place.blocks().contains(there)) continue;
+                String fuel = place.fuel().stream().filter(f -> count(f) > 0).findFirst().orElse(null);
+                if (fuel == null) continue;
+                int in = Platform.insert(level(), p, new ItemStack(itemOf(fuel), Math.min(place.fuelCount(), count(fuel))));
+                if (in == 0 && level().getBlockEntity(p) instanceof net.minecraft.world.Container box)
+                    for (int i = 0; i < box.getContainerSize() && in == 0; i++)
+                        if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(fuel)))) {
+                            box.setItem(i, new ItemStack(itemOf(fuel), Math.min(place.fuelCount(), count(fuel))));
+                            box.setChanged(); in = Math.min(place.fuelCount(), count(fuel));
+                        }
+                removeItems(fuel, in);
+                if (in == 0 && builtHere) { fail("the " + there + " took no fuel"); return false; }
+            }
+        }
+        for (var group : setup.install()) {
+            String item = group.stream().filter(i -> count(i) > 0).findFirst().orElse(null);
+            if (item == null) {
+                if (builtHere) { fail("I need a " + group.get(0) + " for the " + sup.station()); return false; }
+                continue;
+            }
+            int in = 0;
+            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
+                in = Platform.insertThrough(level(), station, new ItemStack(itemOf(item), 1), side);
+                if (in > 0) break;
+            }
+            if (in == 0) in = Platform.insert(level(), station, new ItemStack(itemOf(item), 1));
+            if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+                for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
+                    if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(item)))) {
+                        box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
+                    }
+            if (in == 0) {
+                if (builtHere) { fail("the " + sup.station() + " took no " + item); return false; }
+                continue;
+            }
+            removeItems(item, in);
+            setupInstalls.add(item);
+        }
+        for (String bucket : setup.pour()) {
+            if (count(bucket) == 0 || !pour(bucket, 1)) {
+                if (builtHere) { fail("I couldn't fill the " + sup.station() + " from a " + bucket); return false; }
+            }
+        }
+        return true;
+    }
+
+    /** Turn a placed block's facing toward the station, for dynamos and rods that only work pointed at it. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private BlockState facingToward(BlockState state, BlockPos from, BlockPos to) {
+        int dx = to.getX() - from.getX(), dy = to.getY() - from.getY(), dz = to.getZ() - from.getZ();
+        net.minecraft.core.Direction dir = Math.abs(dx) >= Math.abs(dy) && Math.abs(dx) >= Math.abs(dz)
+                ? dx > 0 ? net.minecraft.core.Direction.EAST : net.minecraft.core.Direction.WEST
+                : Math.abs(dy) >= Math.abs(dz)
+                ? dy > 0 ? net.minecraft.core.Direction.UP : net.minecraft.core.Direction.DOWN
+                : dz > 0 ? net.minecraft.core.Direction.SOUTH : net.minecraft.core.Direction.NORTH;
+        for (var prop : state.getProperties())
+            if (prop.getName().equals("facing") && prop.getPossibleValues().contains(dir))
+                return state.setValue((net.minecraft.world.level.block.state.properties.Property) prop, dir);
+        return state;
     }
 
     /** Nowhere to set a station down (a narrow tunnel): dig out a space beside us. */

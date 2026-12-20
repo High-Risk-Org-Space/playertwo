@@ -14,8 +14,9 @@ import org.junit.jupiter.api.Test;
  * Building coverage for every bundled adapter pack, stated exactly so it cannot drift silently:
  * which recipe types use a station the companion crafts, carries, places and picks back up
  * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
- * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST). No adapter builds a multiblock:
- * a smeltery, coke oven, terra plate and the like must already be standing, complete.
+ * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST), unless the pack declares a setup
+ * for it (generator, casing, heat), which the companion builds from materials; see
+ * MachineSetupTest. A smeltery, coke oven, terra plate and the like must already stand, complete.
  * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
  */
 class AdapterStationTest {
@@ -152,10 +153,19 @@ class AdapterStationTest {
             // Even a station that is trivial to craft must not turn a standing-only type into a build job.
             if (sup.station() != null)
                 k.addRecipe(new Recipe("test:station", "minecraft:crafting", List.of(Ingredient.of(1, "test:stick")), sup.station(), 1));
+            // A type with a declared setup is buildable, but only with its setup pieces to hand.
+            var setup = ad.setup(type);
+            if (setup != null) {
+                List<String> pieces = new ArrayList<>();
+                for (var place : setup.place()) pieces.addAll(place.items());
+                for (var install : setup.install()) pieces.add(install.get(0));
+                pieces.addAll(setup.pour());
+                for (String piece : pieces) inv.put(piece, 64);
+            }
             Planner planner = new Planner(k, ad);
             if (sup.station() == null) {
                 assertTrue(planner.plan("test:output", 1, inv).feasible(), type + ": no station needed");
-            } else if (sup.standingOnly()) {
+            } else if (sup.standingOnly() && setup == null) {
                 assertFalse(planner.plan("test:output", 1, inv).feasible(), type + ": must not plan to build " + sup.station());
                 Map<String, Integer> carrying = new HashMap<>(inv);
                 carrying.put(sup.station(), 1);

@@ -30,6 +30,27 @@ public final class AdapterRegistry {
     private final Map<String, List<String>> extraInputs = new HashMap<>();
     private final List<dev.playertwo.core.knowledge.Recipe> declared = new ArrayList<>();
     private final List<Refuel> refuels = new ArrayList<>();
+    private final Map<String, Setup> setups = new HashMap<>();
+
+    /** One cell of a setup, as an offset from the station block. */
+    public record Cell(int x, int y, int z) {}
+    /**
+     * A block the companion sets down around a station it builds itself (a generator beside a
+     * machine, casing around a multiblock controller, heat under a cooking pot): any one of
+     * {@code blocks} in each of {@code at}, optionally turned to face the station, and fed
+     * {@code fuelCount} of {@code fuel} once placed.
+     */
+    public record Place(List<String> blocks, List<Cell> at, List<String> fuel, int fuelCount, boolean faceStation, String item) {
+        /** The inventory item each placed block costs (a water block costs a bucket). */
+        public List<String> items() { return item != null ? List.of(item) : blocks; }
+    }
+    /**
+     * Everything besides the station itself that a recipe type needs standing before it runs:
+     * blocks placed around it, items installed into it (a capacitor, a serving bowl; each inner
+     * list is any-one-of), and buckets poured into it (a tank of water). A type with a setup is
+     * buildable from materials; without one a machine must already stand, powered.
+     */
+    public record Setup(List<Place> place, List<List<String>> install, List<String> pour) {}
 
     /** A block that burns fuel, and how it takes it: {@code insert} into its storage, {@code use} (right-click) or {@code drop} nearby. */
     public record Refuel(String block, String how, List<String> fuel) {}
@@ -98,6 +119,7 @@ public final class AdapterRegistry {
                 if (t.has("chosen")) chosen.put(e.getKey(), t.get("chosen").getAsString()); else chosen.remove(e.getKey());
                 if (t.has("pedestal")) pedestals.put(e.getKey(), t.get("pedestal").getAsString());
                 if (t.has("shape")) shapes.put(e.getKey(), shape(t.getAsJsonObject("shape"))); else shapes.remove(e.getKey());
+                if (t.has("setup")) setups.put(e.getKey(), setup(t.getAsJsonObject("setup"))); else setups.remove(e.getKey());
             }
         }
         if (o.has("recipes")) {
@@ -145,6 +167,38 @@ public final class AdapterRegistry {
             for (var e : o.getAsJsonObject("tool_hints").entrySet()) toolHints.put(e.getKey(), e.getValue().getAsString());
         }
     }
+
+    private static List<String> strings(JsonElement e) {
+        List<String> out = new ArrayList<>();
+        if (e.isJsonArray()) e.getAsJsonArray().forEach(x -> out.add(x.getAsString())); else out.add(e.getAsString());
+        return List.copyOf(out);
+    }
+
+    private static Setup setup(JsonObject o) {
+        List<Place> place = new ArrayList<>();
+        if (o.has("place")) for (JsonElement el : o.getAsJsonArray("place")) {
+            JsonObject x = el.getAsJsonObject();
+            List<Cell> at = new ArrayList<>();
+            for (JsonElement c : x.getAsJsonArray("at")) {
+                var a = c.getAsJsonArray();
+                at.add(new Cell(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt()));
+            }
+            place.add(new Place(strings(x.get("block")), List.copyOf(at),
+                    x.has("fuel") ? strings(x.get("fuel")) : List.of(),
+                    x.has("fuel_count") ? x.get("fuel_count").getAsInt() : 0,
+                    x.has("face") && x.get("face").getAsString().equals("station"),
+                    x.has("item") ? x.get("item").getAsString() : null));
+        }
+        List<List<String>> install = new ArrayList<>();
+        if (o.has("install")) for (JsonElement el : o.getAsJsonArray("install")) install.add(strings(el));
+        return new Setup(List.copyOf(place), List.copyOf(install), o.has("pour") ? strings(o.get("pour")) : List.of());
+    }
+
+    /** What must be built around (and put into) this type's station before it runs, or null if it must already stand working. */
+    public Setup setup(String recipeType) { return setups.get(recipeType); }
+
+    /** Every recipe type whose station the companion can build from materials, setup included. */
+    public Set<String> setupTypes() { return Collections.unmodifiableSet(setups.keySet()); }
 
     /** Inputs the process needs that the game's recipe object doesn't list (the seed dropped into an apothecary). */
     public List<String> extraInputs(String recipeType) { return extraInputs.getOrDefault(recipeType, List.of()); }

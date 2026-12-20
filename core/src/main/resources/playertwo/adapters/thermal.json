@@ -10,6 +10,26 @@
           "ingredient"
         ],
         "output": "result"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "thermal:dynamo_stirling",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
       }
     },
     "thermal:sawmill": {
@@ -21,6 +41,26 @@
           "ingredient"
         ],
         "output": "result"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "thermal:dynamo_stirling",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
       }
     },
     "thermal:smelter": {
@@ -33,6 +73,26 @@
           "ingredients[]"
         ],
         "output": "result"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "thermal:dynamo_stirling",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
       }
     },
     "thermal:furnace": {
@@ -44,6 +104,26 @@
           "ingredient"
         ],
         "output": "result"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "thermal:dynamo_stirling",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
       }
     },
     "thermal:centrifuge": {
@@ -55,6 +135,26 @@
           "ingredient"
         ],
         "output": "result"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "thermal:dynamo_stirling",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "face": "station",
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
       }
     }
   },
