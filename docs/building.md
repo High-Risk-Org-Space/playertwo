@@ -140,13 +140,13 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   power plant` for the thermal one): a machine with its charcoal generator beside it in the
   adapter setup's proven geometry — pulverizer + stirling dynamo facing it, SAG mill + stirling
   generator facing it, energizing orb + rod over a cable + furnator, grinder + solid fuel
-  generator, dissolution chamber wired through a Powah cable to a pitiful generator (directly adjacent, its power never arrived — it does not push). Unlike the adapter setups, which pack
+  generator, dissolution chamber + pitiful generator beside it (builds, fuels and stands, but arena-disproven as chamber power: 60 FE stored in 60 s beside, on top, facing, and cabled — no machine run is claimed for it). Unlike the adapter setups, which pack
   up after one recipe, these stay standing as a semi-permanent plant. The build also gathers
   and fits the extras (`Blueprints.extras`): 4 charcoal into the generator, and for Ender IO a
   basic capacitor into both mill and generator (neither runs without one); extras a standing
   block already holds are not gathered again. After that the `refuel` order (or a standing
   refuel work order) tops the generator up with carried charcoal, which the planner can make
-  from logs (the first batch needs a coal/charcoal seed for the furnace; the planner's fuel model knows no plank fuel) — so "build a thermal generator then get 4 charcoal then refuel then get 1
+  from logs (the first batch needs a coal/charcoal seed for the furnace; the planner's fuel model knows no plank fuel) — so "get 8 charcoal then build a thermal generator then refuel then get 1
   thermal:iron_dust" runs the pulverizer on generated power with nothing creative supplied.
 
 Planner integration: an explicit order whose only blocker is one of these stations not standing

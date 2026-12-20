@@ -13,7 +13,7 @@ import re
 
 def _plant(name, gear, order, want, station, machine, generator, cmds=(), generator_at=(3, 0, 0)):
     def passed(y, inv, log):
-        if f"Built the {name}." not in log or "Refuelled." not in log or inv.get(want, 0) < 1:
+        if f"Built the {name}." not in log or "Refuelled." not in log or (want and inv.get(want, 0) < 1):
             return False
         if station and f"station={station}" not in log:
             return False
@@ -72,14 +72,15 @@ def register_power_scenarios(mod_scenarios, probe):
             "build a powah generator then refuel then get 1 powah:steel_energized",
             "powah:steel_energized", "powah:energizing_orb",
             "powah:energizing_orb", "powah:furnator_starter", generator_at=(5, 0, 0))),
-        ("build and use a pitiful generator plant", 240, _plant(
+        # Pitiful only: build + refuel + standing. Running the chamber on it is arena-disproven
+        # (60 FE stored in 60 s beside, on top, facing, and cabled), so no product is claimed.
+        ("build a pitiful generator plant", 180, _plant(
             "pitiful generator",
-            ["industrialforegoing:dissolution_chamber 1", "powah:energy_cable_starter 1", "industrialforegoing:pitiful_generator 1",
-             "minecraft:charcoal 8", "minecraft:white_dye 1", "minecraft:glass_pane 4",
-             "industrialforegoing:latex_bucket 1"],
-            "build a pitiful generator then refuel then get 1 industrialforegoing:laser_lens0",
-            "industrialforegoing:laser_lens0", "industrialforegoing:dissolution_chamber",
-            "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator", generator_at=(4, 0, 0))),
+            ["industrialforegoing:dissolution_chamber 1", "industrialforegoing:pitiful_generator 1",
+             "minecraft:charcoal 8"],
+            "build a pitiful generator then refuel",
+            None, None,
+            "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator")),
         ("build a thermal generator plant gathering its charcoal", 480, _plant(
             "thermal generator",
             ["thermal:machine_pulverizer 1", "thermal:dynamo_stirling 1",
