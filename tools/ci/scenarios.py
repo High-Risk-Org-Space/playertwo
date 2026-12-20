@@ -272,6 +272,91 @@ def amethyst(ox):
 def lighting(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
 
+
+# Mob farming: seeded arenas, one mob at a time. Drops are a coin flip per kill (pearl/rod/tear are
+# 0-1), so a farm is proved by replacing each dead mob — as a spawner or the night would — until the
+# drop lands, within a spawn cap. The companion must stay alive and finish holding the drop.
+def farming(kind, item, want, cap, spawn, extra=lambda inv: True):
+    state = {"spawned": 1, "probe": 0, "pending": None}
+    def passed(y, inv, log):
+        if inv.get(item, 0) >= want and extra(inv): return True
+        if state["pending"] and state["pending"] in log:
+            state["pending"] = None
+            if state["spawned"] < cap:
+                state["spawned"] += 1
+                print(f"FARM {kind}: replacement {state['spawned']}/{cap}", flush=True)
+                send(spawn(state["spawned"]))
+            return False
+        state["probe"] += 1
+        state["pending"] = f"FARM GONE {kind} {state['probe']}"
+        send(f"execute unless entity @e[type={kind}] run say {state['pending']}", 0.2)
+        return False
+    return passed
+
+def enderman_farm(ox):
+    # Night, open flat: it teleports, so the proof is re-acquiring it and finishing it in melee
+    # under a canopy it cannot enter — with a bow carried and never used (arrows untouched).
+    spawn = lambda n: f"summon minecraft:enderman {ox+10} -60 5 {{PersistenceRequired:1b}}"
+    gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:cobblestone 48",
+            "companion give minecraft:cooked_beef 8", "companion give minecraft:bow 1",
+            "companion give minecraft:arrow 16", "companion give minecraft:carved_pumpkin 1"]
+    passed = farming("minecraft:enderman", "minecraft:ender_pearl", 1, 8, spawn,
+                     lambda inv: inv.get("minecraft:arrow", 0) >= 16)
+    return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 ender pearl", passed
+
+def blaze_arena(ox):
+    # A spawner room: cover pillars, a spawner to anchor on (it needs a player nearby to run, so
+    # replacements stand in for its output), walls so a flying blaze stays in the farm.
+    spawner = ('minecraft:spawner{SpawnData:{entity:{id:"minecraft:blaze"}}}' if "1.21" in MOD
+               else 'minecraft:spawner{SpawnData:{id:"minecraft:blaze"}}')
+    cmds = ["time set day",
+            f"fill {ox-2} -61 -2 {ox+18} -61 12 minecraft:netherrack",
+            f"fill {ox-2} -60 -2 {ox+18} -51 12 minecraft:glass",
+            f"fill {ox-1} -60 -1 {ox+17} -52 11 minecraft:air",
+            f"fill {ox+5} -60 3 {ox+5} -57 3 minecraft:nether_bricks",
+            f"fill {ox+11} -60 7 {ox+11} -57 7 minecraft:nether_bricks",
+            f"setblock {ox+8} -60 5 minecraft:nether_bricks",
+            f"setblock {ox+8} -59 5 {spawner}"]
+    return cmds
+
+def blaze_gear():
+    return ["companion give minecraft:bow 1", "companion give minecraft:arrow 32",
+            "companion give minecraft:snowball 32", "companion give minecraft:iron_sword 1",
+            "companion give minecraft:cooked_beef 8", "companion give minecraft:cobblestone 16"]
+
+def blaze_farm(ox):
+    # Two rods: several kills, drop recovery and waiting at the spawner between them.
+    spawn = lambda n: f"summon minecraft:blaze {ox+8} -57 5 {{PersistenceRequired:1b}}"
+    passed = farming("minecraft:blaze", "minecraft:blaze_rod", 2, 12, spawn)
+    return blaze_arena(ox) + [spawn(1)], (ox + 3, -60, 5), blaze_gear(), "get 2 blaze rod", passed
+
+def blaze_heal_farm(ox):
+    # Hurt mid-farm: it must break off, eat, and only then finish the farm.
+    spawn = lambda n: f"summon minecraft:blaze {ox+8} -57 5 {{PersistenceRequired:1b}}"
+    farm = farming("minecraft:blaze", "minecraft:blaze_rod", 1, 8, spawn,
+                   lambda inv: inv.get("minecraft:cooked_beef", 0) < 8)
+    hurt = []
+    def passed(y, inv, log):
+        if not hurt and inv.get("minecraft:snowball", 32) < 32:
+            hurt.append(True)
+            send("damage @e[type=playertwo:companion] 12 minecraft:generic", 0.2)
+        return farm(y, inv, log)
+    return blaze_arena(ox) + [spawn(1)], (ox + 3, -60, 5), blaze_gear(), "get 1 blaze rod", passed
+
+def ghast_farm(ox):
+    # A big glass box over a platform with a lava strip: shot from the side at bow range, and the
+    # tear recovered from wherever it falls (a tear in the lava is lost and the farm continues).
+    spawn = lambda n: f"summon minecraft:ghast {ox+20} -48 5 {{PersistenceRequired:1b}}"
+    cmds = ["time set day",
+            f"fill {ox-2} -61 -8 {ox+30} -61 18 minecraft:stone",
+            f"fill {ox-2} -60 -8 {ox+30} -43 18 minecraft:glass",
+            f"fill {ox-1} -60 -7 {ox+29} -44 17 minecraft:air",
+            f"fill {ox+18} -60 3 {ox+24} -60 7 minecraft:lava"]
+    gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 64",
+            "companion give minecraft:iron_sword 1", "companion give minecraft:cooked_beef 8"]
+    passed = farming("minecraft:ghast", "minecraft:ghast_tear", 1, 8, spawn)
+    return cmds + [spawn(1)], (ox + 4, -60, 5), gear, "get 1 ghast tear", passed
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -318,7 +403,11 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("shovel snow", 90, snow),
              ("clear tall grass", 90, weeding),
              ("collect amethyst", 90, amethyst),
-             ("light an area with torches", 90, lighting)]
+             ("light an area with torches", 90, lighting),
+             ("farm endermen in melee under a canopy for an ender pearl", 300, enderman_farm),
+             ("farm blazes at a spawner for two blaze rods", 360, blaze_farm),
+             ("shoot a ghast and recover its tear", 300, ghast_farm),
+             ("break off, heal and resume farming blazes", 300, blaze_heal_farm)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
