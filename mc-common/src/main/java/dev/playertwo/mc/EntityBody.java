@@ -2528,8 +2528,16 @@ final class EntityBody implements Body {
             // Ender IO machines will not run at all without a capacitor installed: if one is
             // carried, offer it to the station first (its item handler routes it to that slot).
             if (sup.station().startsWith("enderio:"))
-                for (String cap : java.util.List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor"))
-                    if (count(cap) > 0) removeItems(cap, Platform.insert(level(), station, new ItemStack(itemOf(cap), 1)));
+                for (String cap : java.util.List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor")) {
+                    if (count(cap) == 0) continue;
+                    int in = Platform.insert(level(), station, new ItemStack(itemOf(cap), 1));
+                    if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+                        for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
+                            if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(cap)))) {
+                                box.setItem(i, new ItemStack(itemOf(cap))); box.setChanged(); in = 1;
+                            }
+                    removeItems(cap, in);
+                }
             for (var e : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
@@ -2637,13 +2645,15 @@ final class EntityBody implements Body {
     }
 
     /** Right-click a block with one of the carried item; whatever the hand holds afterwards (an emptied bucket) comes back to us. */
-    void useOn(BlockPos at, String item) {
+    void useOn(BlockPos at, String item) { useOn(at, item, net.minecraft.core.Direction.UP); }
+
+    void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
         ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         ItemStack hand = new ItemStack(itemOf(item));
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,
-                new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(at).add(0, 0.5, 0), net.minecraft.core.Direction.UP, at, false));
+                new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(at).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5), face, at, false));
         me.swing(InteractionHand.MAIN_HAND);
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
@@ -2722,7 +2732,7 @@ final class EntityBody implements Body {
         int before = count(fuel);
         switch (f.how()) {
             case "insert" -> removeItems(fuel, Platform.insert(level(), at, new ItemStack(itemOf(fuel), Math.min(16, before))));
-            case "use" -> useOn(at, fuel);
+            case "use" -> useOn(at, fuel, net.minecraft.core.Direction.WEST); // fed from the side, as a player clicks it
             default -> { // drop one beside it
                 removeItems(fuel, 1);
                 ItemEntity ie = new ItemEntity(level(), at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5, new ItemStack(itemOf(fuel), 1), 0, 0, 0);

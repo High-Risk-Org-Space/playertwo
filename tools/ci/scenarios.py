@@ -489,7 +489,7 @@ MOD_SCENARIOS = {
 }
 # All the target mods together on a production Forge server (forge_pack.sh).
 def refuels(block, fuel="minecraft:coal"):
-    return lambda ox: ([f"setblock {ox+5} -60 5 {block}"], (ox + 2, -60, 5), [f"companion give {fuel} 4"], "refuel", lambda y, inv, log: "Refuelled." in log)
+    return lambda ox: ([f"setblock {ox+5} -60 5 {block}", f"data get block {ox+5} -60 5"], (ox + 2, -60, 5), [f"companion give {fuel} 4"], "refuel", lambda y, inv, log: "Refuelled." in log)
 
 def fluix(ox):
     cmds = [f"setblock {ox+5} -61 5 minecraft:water"]
@@ -578,7 +578,7 @@ def metal_infusing(ox):
 def powered(block, gear, want):
     """A standing machine with creative power cells on every side but the one the companion walks up to."""
     def build(ox):
-        cmds = [f"setblock {ox+5} -60 5 {block}"] + [f"setblock {p} powah:energy_cell_creative"
+        cmds = [f"setblock {ox+5} -60 5 {block}", f"data get block {ox+5} -60 5"] + [f"setblock {p} powah:energy_cell_creative"
                 for p in (f"{ox+6} -60 5", f"{ox+5} -59 5", f"{ox+5} -60 4", f"{ox+5} -60 6")]
         return cmds, (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}", lambda y, inv, log: inv.get(want, 0) >= 1
     return build
