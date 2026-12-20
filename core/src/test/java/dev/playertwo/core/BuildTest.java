@@ -36,7 +36,6 @@ class BuildTest {
         final Set<String> ungatherable = new HashSet<>();
         int gathers, began, buildFailuresLeft;
         final List<String> gatheredItems = new ArrayList<>();
-        int gathers, began;
         boolean formed;
         String problem = "";
         public Map<String, Integer> inventory() { return inv; }
