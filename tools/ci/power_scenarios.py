@@ -12,11 +12,11 @@ def _gear(*items):
 
 
 def _charcoal_stockpile(ox):
-    # Two trees and cobblestone for a furnace, nothing else: no coal, no charcoal to start
+    # Three trees and cobblestone for a furnace, nothing else: no coal, no charcoal to start
     # the fire with. Eight charcoal must come from gathered logs, burning planks from the
     # same trees — the bootstrap every later fuel stockpile depends on.
     cmds = []
-    for tx in (ox + 11, ox + 15):
+    for tx in (ox + 11, ox + 15, ox + 19):
         cmds += [f"fill {tx - 1} -54 4 {tx + 1} -52 6 minecraft:oak_leaves[persistent=true]",
                  f"fill {tx} -60 5 {tx} -53 5 minecraft:oak_log"]
     return cmds, (ox + 5, -60, 5), _gear("minecraft:cobblestone 8"), "get 8 charcoal", \
@@ -94,7 +94,7 @@ def _smeltery_lava_pool(probe):
 
 
 def register_power_scenarios(scenarios, mod_scenarios, probe):
-    charcoal = ("make a charcoal stockpile from gathered logs", 300, _charcoal_stockpile)
+    charcoal = ("make a charcoal stockpile from gathered logs", 360, _charcoal_stockpile)
     scenarios.append(charcoal)
     mod_scenarios["pack"] += [
         charcoal,

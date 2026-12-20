@@ -33,8 +33,8 @@ eats to recover, and infuses the slate.
   (10,000 LP, a tier 1–3 altar's base capacity), chained like any order:
   "build a tier 1 blood altar then sacrifice then get 1 blank slate".
 - **Mob first**: with a dagger of sacrifice carried and an adult mob standing by the altar,
-  the mob is sacrificed (about 250 LP for an animal, 500 for a monster, 2,000 for a
-  villager, more with runes of sacrifice). The companion does not herd mobs to the altar;
+  the mob is sacrificed (Blood Magic pays per health left: a cow is about 1,000 LP, a
+  villager about 2,000, most monsters far less per heart, more with runes of sacrifice). The companion does not herd mobs to the altar;
   the mob has to already be there, as in a pen built against it.
 - **Then its own health**: with a sacrificial dagger carried, one heart per 200 LP, at most
   one heart a second, standing within two blocks of the altar. It stops at three hearts to

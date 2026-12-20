@@ -2797,11 +2797,11 @@ final class EntityBody implements Body {
                 furnace.setItem(0, cur.isEmpty() ? new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(e.getKey())), e.getValue())
                         : Compat.copyWithCount(cur, cur.getCount() + e.getValue()));
             }
-            if (!loadFuel(furnace, runs)) { releaseStation(); fail("I've no fuel for the furnace"); return Status.FAILED; }
+            if (!loadFuel(furnace, runs, r.output())) { releaseStation(); fail("I've no fuel for the furnace"); return Status.FAILED; }
             stationPhase = 1;
         }
         // Keep the fire lit if a long batch outlasts the first load.
-        if (furnace.getItem(1).isEmpty() && !furnace.getItem(0).isEmpty()) loadFuel(furnace, 1);
+        if (furnace.getItem(1).isEmpty() && !furnace.getItem(0).isEmpty()) loadFuel(furnace, 1, r.output());
         ItemStack out = furnace.getItem(2);
         if (!out.isEmpty() && idOf(out).equals(r.output())) {
             int take = out.getCount();
@@ -3473,7 +3473,7 @@ final class EntityBody implements Body {
         Vec3 c = Vec3.atCenterOf(altar);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         // The dagger only reaches an altar within about two blocks.
-        if (me.position().distanceToSqr(c) > 2.6 * 2.6) {
+        if (me.position().distanceToSqr(c) > 1.6 * 1.6) {
             if (me.getNavigation().isDone()) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
             return Status.RUNNING;
         }
@@ -3494,6 +3494,7 @@ final class EntityBody implements Body {
                 int before = altarLp(altar);
                 int slot = me.inventory.find(s -> idOf(s).equals("bloodmagic:daggerofsacrifice"));
                 ServerPlayer fake = fakePlayer();
+                fake.getAbilities().invulnerable = false;
                 fake.setPos(me.getX(), me.getY(), me.getZ());
                 fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot()); fake.setYHeadRot(me.getYHeadRot());
                 fake.setItemInHand(InteractionHand.MAIN_HAND, me.inventory.getItem(slot));
@@ -3505,14 +3506,20 @@ final class EntityBody implements Body {
                     int after = altarLp(altar);
                     int got = before >= 0 && after > before ? after - before
                             : victim instanceof net.minecraft.world.entity.npc.Villager ? 2000
-                            : victim instanceof net.minecraft.world.entity.monster.Enemy ? 500 : 250;
+                            : victim instanceof net.minecraft.world.entity.monster.Enemy ? 500 : 1000; // BM3 pays per health left: a cow is about 1,000
                     sacrificeGained += got;
                     dbg("sacrifice mob " + victim.getType() + " at altar " + altar.toShortString()
                             + ": lp " + before + " -> " + after + ", gained about " + sacrificeGained + "/" + lp);
                     return Status.RUNNING;
                 }
-                dbg("sacrifice mob " + victim.getType() + " survived the dagger at altar " + altar.toShortString());
-                // It lived: fall through to giving our own health rather than poking it again.
+                dbg("sacrifice mob " + victim.getType() + " survived the dagger at altar " + altar.toShortString()
+                        + ", health now " + victim.getHealth());
+                if (++sacrificeFails >= 3) {
+                    sacrificing = false;
+                    fail("the dagger of sacrifice isn't taking the mob by the altar");
+                    return Status.FAILED;
+                }
+                return Status.RUNNING; // a second later, as a player would swing again
             }
         }
         if (count("bloodmagic:sacrificialdagger") == 0) {
@@ -3533,6 +3540,7 @@ final class EntityBody implements Body {
         float healthBefore = me.getHealth();
         int slot = me.inventory.find(s -> idOf(s).equals("bloodmagic:sacrificialdagger"));
         ServerPlayer fake = fakePlayer();
+        fake.getAbilities().invulnerable = false;
         fake.setPos(me.getX(), me.getY(), me.getZ());
         fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot());
         fake.setHealth(Math.min(20, healthBefore));
@@ -3657,16 +3665,18 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
-    private boolean loadFuel(AbstractFurnaceBlockEntity furnace, int runs) {
+    private boolean loadFuel(AbstractFurnaceBlockEntity furnace, int runs, String avoid) {
+        // Never burn what the batch is making while anything else will burn: charcoal
+        // smelted from logs and then fed back as the longest-burning fuel never stockpiles.
         int best = -1; int bestTime = 0;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || !PrefsStore.PREFS.allowed(idOf(s))) continue;
+            if (s.isEmpty() || idOf(s).equals(avoid) || !PrefsStore.PREFS.allowed(idOf(s))) continue;
             int t = AbstractFurnaceBlockEntity.getFuel().getOrDefault(s.getItem(), 0);
             if (t > bestTime) { bestTime = t; best = i; }
         }
         if (best < 0) {
-            best = me.inventory.find(s -> PrefsStore.PREFS.allowed(idOf(s)) && AbstractFurnaceBlockEntity.getFuel().containsKey(s.getItem()));
+            best = me.inventory.find(s -> PrefsStore.PREFS.allowed(idOf(s)) && AbstractFurnaceBlockEntity.getFuel().containsKey(s.getItem())); // the output itself, if that's all there is
             if (best < 0) return false;
             bestTime = AbstractFurnaceBlockEntity.getFuel().get(me.inventory.getItem(best).getItem());
         }

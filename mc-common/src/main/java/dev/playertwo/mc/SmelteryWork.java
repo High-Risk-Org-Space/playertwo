@@ -294,8 +294,8 @@ final class SmelteryWork {
     /** A dry cell beside {@code lava} to stand in while bucketing it, nearest the companion first. */
     private BlockPos standBeside(BlockPos lava) {
         BlockPos best = null;
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            BlockPos p = lava.relative(d);
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL)
+          for (BlockPos p : new BlockPos[]{lava.relative(d), lava.relative(d).above()}) { // beside it, or standing on its rim
             var feet = body.level().getBlockState(p);
             var below = body.level().getBlockState(p.below());
             if (!feet.isAir() || !body.level().getBlockState(p.above()).isAir()) continue;
