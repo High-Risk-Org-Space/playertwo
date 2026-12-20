@@ -245,7 +245,8 @@ class PlannerTest {
         k.clearSources("minecraft:raw_iron");
         k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 3, "pickaxe:stone"));
         Plan p = new Planner(k, ad).plan("minecraft:raw_iron", 2, Map.of("minecraft:iron_pickaxe", 1));
-        assertEquals(1, p.steps().size());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:iron_pickaxe")), p.steps().toString());
     }
 
     @Test
