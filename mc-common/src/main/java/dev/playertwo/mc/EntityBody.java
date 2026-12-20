@@ -3488,7 +3488,11 @@ final class EntityBody implements Body {
             default -> { // drop one beside it
                 removeItems(fuel, 1);
                 ItemEntity ie = new ItemEntity(level(), at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5, new ItemStack(itemOf(fuel), 1), 0, 0, 0);
-                ie.setPickUpDelay(200);
+                // A slow consumer (volcanic sourcelink, endoflame) takes one piece at a time
+                // over tens of seconds; a short delay lets us pick the rest straight back up
+                // while standing at the station, starving it (source-setup arena: 1 of 5
+                // charcoal burnt, 4 re-collected). Same guard as drop crafts above.
+                ie.setPickUpDelay(32000);
                 level().addFreshEntity(ie);
             }
         }
