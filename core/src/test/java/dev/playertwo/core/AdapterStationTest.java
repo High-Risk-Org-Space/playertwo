@@ -14,8 +14,12 @@ import org.junit.jupiter.api.Test;
  * Building coverage for every bundled adapter pack, stated exactly so it cannot drift silently:
  * which recipe types use a station the companion crafts, carries, places and picks back up
  * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
- * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST). No adapter builds a multiblock:
- * a smeltery, coke oven, terra plate and the like must already be standing, complete.
+ * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST). Six stations are the exception:
+ * terra plate, alfheim portal, runic altar, enchanting apparatus, imbuement chamber and blood
+ * altar have block layouts (Blueprints.forStation) the planner builds from gathered materials
+ * before use, power still unmodelled. Every other multiblock (a smeltery, coke oven and the
+ * like) must already be standing, complete. In this test's knowledge none of the six layouts'
+ * materials can be got, so even they stay unplanned here; BuildTest covers the carried case.
  * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
  */
 class AdapterStationTest {
@@ -149,7 +153,8 @@ class AdapterStationTest {
                 inv.put(sup.requires().get(0), 1);
             }
             k.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
-            // Even a station that is trivial to craft must not turn a standing-only type into a build job.
+            // Even a station that is trivial to craft must not turn a standing-only type into a
+            // build job on its own: the six layout stations also need every other material.
             if (sup.station() != null)
                 k.addRecipe(new Recipe("test:station", "minecraft:crafting", List.of(Ingredient.of(1, "test:stick")), sup.station(), 1));
             Planner planner = new Planner(k, ad);
