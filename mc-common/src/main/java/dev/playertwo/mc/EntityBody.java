@@ -1275,6 +1275,7 @@ final class EntityBody implements Body {
         if (source.kind() == Source.Kind.BLOCK && source.tool() != null && KnowledgeLoader.TOOLS.acceptable(source.tool()).stream().noneMatch(t -> count(t) > 0)) {
             endJob(); fail("I don't have the right tool for " + source.id()); return Status.FAILED;
         }
+        if (prospectActive || me.tickCount - lastProspectTick < 400) jobTicks = 0; // branch-mining is the search; its own wedge/advance caps bound it
         if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
