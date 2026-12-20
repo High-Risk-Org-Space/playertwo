@@ -616,7 +616,8 @@ final class EntityBody implements Body {
             if (st != Status.RUNNING) jobKey = null;
             return st;
         }
-        if (escaping && ascend()) { markWork(); return Status.RUNNING; }
+        if (source.kind() == Source.Kind.MOB) escaping = false;
+        else if (escaping && ascend()) { markWork(); return Status.RUNNING; }
         String key = item + "|" + count + "|" + source.id();
         if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); }
         if (count(item) - jobBaseline >= count) {
@@ -1798,7 +1799,8 @@ final class EntityBody implements Body {
     private String huntKey;
     private BlockPos huntAnchor;
     private LivingEntity huntPrey;
-    private int huntKills, huntWaitSince, huntRetreatSince;
+    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt;
+    private float huntPreyHealth = Float.MAX_VALUE;
     private boolean huntRetreating;
 
     void markFought(LivingEntity enemy) { lastFought = enemy; }
@@ -1918,7 +1920,11 @@ final class EntityBody implements Body {
     /** The next one to farm: nearest, preferring the wounded and avoiding a blaze crowd. */
     private LivingEntity acquirePrey(Source src, MobTactics.Species species) {
         if (huntPrey != null && huntPrey.isAlive() && CompanionEntity.typeId(huntPrey).equals(src.id())
-                && me.distanceToSqr(huntPrey) < 64 * 64) return huntPrey;
+                && me.distanceToSqr(huntPrey) < 64 * 64) {
+            if (huntPrey.getHealth() < huntPreyHealth) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
+            if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
+            huntPrey = null; // out of sight and not getting anywhere: re-acquire from the anchor
+        }
         double radius = species == MobTactics.Species.GHAST ? 64 : species == MobTactics.Species.OTHER ? SCAN_RADIUS : 40;
         List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(radius),
                 e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
@@ -1929,6 +1935,7 @@ final class EntityBody implements Body {
                 score += 6.0 * found.stream().filter(o -> o != e && o.distanceToSqr(e) < 64).count();
             return score;
         })).orElse(null);
+        if (huntPrey != null) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
         return huntPrey;
     }
 
@@ -1977,8 +1984,10 @@ final class EntityBody implements Body {
         fake.setItemInHand(InteractionHand.MAIN_HAND, weapon);
         double damage = Math.max(me.progress().damage(),
                 fake.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
-        if (enemy.hurt(level().damageSources().playerAttack(fake), (float) damage) && enemy.isAlive())
+        if (enemy.hurt(level().damageSources().playerAttack(fake), (float) damage) && enemy.isAlive()) {
             enemy.knockback(0.4, me.getX() - enemy.getX(), me.getZ() - enemy.getZ());
+            if (enemy instanceof Mob mob) mob.setTarget(me);
+        }
         if (!weapon.isEmpty() && weapon.isDamageableItem()) {
             weapon.setDamageValue(weapon.getDamageValue() + 1);
             if (weapon.getDamageValue() >= weapon.getMaxDamage()) weapon.shrink(1);

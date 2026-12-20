@@ -297,7 +297,7 @@ def enderman_farm(ox):
     # Night, open flat: it teleports, so the proof is re-acquiring it and finishing it in melee
     # under a canopy it cannot enter — with a bow carried and never used (arrows untouched).
     spawn = lambda n: f"summon minecraft:enderman {ox+10} -60 5 {{PersistenceRequired:1b}}"
-    gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:cobblestone 48",
+    gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:cobblestone 64",
             "companion give minecraft:cooked_beef 8", "companion give minecraft:bow 1",
             "companion give minecraft:arrow 16", "companion give minecraft:carved_pumpkin 1"]
     passed = farming("minecraft:enderman", "minecraft:ender_pearl", 1, 8, spawn,
@@ -306,13 +306,15 @@ def enderman_farm(ox):
 
 def blaze_arena(ox):
     # A spawner room: cover pillars, a spawner to anchor on (it needs a player nearby to run, so
-    # replacements stand in for its output), walls so a flying blaze stays in the farm.
+    # replacements stand in for its output), walls to fight around.
     spawner = ('minecraft:spawner{SpawnData:{entity:{id:"minecraft:blaze"}}}' if "1.21" in MOD
                else 'minecraft:spawner{SpawnData:{id:"minecraft:blaze"}}')
     cmds = ["time set day",
             f"fill {ox-2} -61 -2 {ox+18} -61 12 minecraft:netherrack",
-            f"fill {ox-2} -60 -2 {ox+18} -51 12 minecraft:glass",
-            f"fill {ox-1} -60 -1 {ox+17} -52 11 minecraft:air",
+            f"fill {ox-2} -60 -2 {ox+18} -56 -2 minecraft:nether_bricks",
+            f"fill {ox-2} -60 12 {ox+18} -56 12 minecraft:nether_bricks",
+            f"fill {ox-2} -60 -2 {ox-2} -56 12 minecraft:nether_bricks",
+            f"fill {ox+18} -60 -2 {ox+18} -56 12 minecraft:nether_bricks",
             f"fill {ox+5} -60 3 {ox+5} -57 3 minecraft:nether_bricks",
             f"fill {ox+11} -60 7 {ox+11} -57 7 minecraft:nether_bricks",
             f"setblock {ox+8} -60 5 minecraft:nether_bricks",
@@ -344,13 +346,15 @@ def blaze_heal_farm(ox):
     return blaze_arena(ox) + [spawn(1)], (ox + 3, -60, 5), blaze_gear(), "get 1 blaze rod", passed
 
 def ghast_farm(ox):
-    # A big glass box over a platform with a lava strip: shot from the side at bow range, and the
+    # Glass walls over a platform with a lava strip: shot from the side at bow range, and the
     # tear recovered from wherever it falls (a tear in the lava is lost and the farm continues).
     spawn = lambda n: f"summon minecraft:ghast {ox+20} -48 5 {{PersistenceRequired:1b}}"
     cmds = ["time set day",
             f"fill {ox-2} -61 -8 {ox+30} -61 18 minecraft:stone",
-            f"fill {ox-2} -60 -8 {ox+30} -43 18 minecraft:glass",
-            f"fill {ox-1} -60 -7 {ox+29} -44 17 minecraft:air",
+            f"fill {ox-2} -60 -8 {ox+30} -44 -8 minecraft:glass",
+            f"fill {ox-2} -60 18 {ox+30} -44 18 minecraft:glass",
+            f"fill {ox-2} -60 -8 {ox-2} -44 18 minecraft:glass",
+            f"fill {ox+30} -60 -8 {ox+30} -44 18 minecraft:glass",
             f"fill {ox+18} -60 3 {ox+24} -60 7 minecraft:lava"]
     gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 64",
             "companion give minecraft:iron_sword 1", "companion give minecraft:cooked_beef 8"]
