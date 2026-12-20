@@ -2293,7 +2293,14 @@ final class EntityBody implements Body {
         // under landing" in every direction, rotating each tick, mining frozen at one
         // increment (iron run 50646696166, event ring: nav/digCells blocked x2400).
         // Over a cave opening there is no step block: place one from carried scaffold.
-        if (!solid(a) && level().getBlockState(a).canBeReplaced() && scaffoldItem() != null && mayChange(a)) {
+        // Not when tunnelling sideways under a falling/fluid pocket: the side tunnel digs
+        // a itself, so placing a step there first loops place->mine->place at one cell for
+        // the whole cap (diamond run 50664459808: dirt placed at 88,44,-17 every ~14 ticks,
+        // mining cycling, position never changed).
+        BlockState overHead = level().getBlockState(p.above(3));
+        boolean pocketOverhead = solid(p.above(2)) && (overHead.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+                || !overHead.getFluidState().isEmpty());
+        if (!pocketOverhead && !solid(a) && level().getBlockState(a).canBeReplaced() && scaffoldItem() != null && mayChange(a)) {
             event("escape", "escapeStairStep", "place-step", a, "no step block heading " + pdir);
             placeScaffold(a, scaffoldItem());
         }
@@ -3271,7 +3278,9 @@ final class EntityBody implements Body {
         // Travelling back to the site after gathering far away is not "no progress": the
         // bound only counts near the anchor. Counting the return leg failed the shelter at
         // -22,62,5 in a lake west of spawn while it was still swimming home (run 50613353128).
-        if (me.blockPosition().distSqr(buildAnchor) <= 24 * 24 && ++buildNoPlaceTicks > 2400) {
+        // Swimming home through a lake below the site is travel, not wedging: counting it
+        // failed the shelter while still in the water under the cliff (run 50665843862).
+        if (!me.isInWater() && me.blockPosition().distSqr(buildAnchor) <= 24 * 24 && ++buildNoPlaceTicks > 2400) {
             event("build", "build", "give-up", buildTarget, "no cell placed for 2400 ticks near anchor " + buildAnchor.toShortString());
             fail("I can't reach where the " + build.name() + " goes"
                     + (buildTarget == null ? "" : " at " + buildTarget.toShortString()));
@@ -3332,7 +3341,7 @@ final class EntityBody implements Body {
             // Walking isn't closing (fell below the site, cliff foot): dig/bridge/pillar to
             // this cell before rotating to another -- rotating through the same four cells
             // until the no-place bound failed the shelter (foundation run 50650212777).
-            if (!cell.equals(approachTarget) && !me.isInWater() && me.onGround()) {
+            if (!cell.equals(approachTarget) && (me.onGround() || me.isInWater())) {
                 event("build", "build", "approach", cell, "no walking progress toward cell, anchor=" + buildAnchor.toShortString());
                 startApproach(cell, true);
                 if (cell.equals(approachTarget) && approachNodes != null) { buildIdleTicks = 0; return Status.RUNNING; }
@@ -3358,7 +3367,9 @@ final class EntityBody implements Body {
             } else if (!me.isInWater()) {
                 startApproach(cell, true); // dig/bridge/pillar the rest of the way, as gathering does
             } else {
-                me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0); // swim for it
+                // Swim at the surface toward the site, not at a cell up the cliff: wanting
+                // y=72 from y=62 in a lake just bobs against the bank (run 50665843862).
+                me.getMoveControl().setWantedPosition(c.x, Math.min(c.y, me.getY() + 0.5), c.z, 1.0);
             }
         } else if (buildIdleTicks > 80 && !me.isInWater()) {
             me.getNavigation().stop(); // walking, but the cell gets no closer: dig/build instead
