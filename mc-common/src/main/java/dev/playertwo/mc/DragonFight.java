@@ -548,8 +548,9 @@ final class DragonFight {
         me.getNavigation().stop();
         me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
         // The death animation runs ~200 ticks after health hits zero; only at its end does the game
-        // register the kill, open the exit portal and accept respawn crystals. Wait for the entity to go.
-        if (dragon != null && me.tickCount - deadAt < 400) return Status.RUNNING;
+        // register the kill, open the exit portal and accept respawn crystals. (The scan filters to
+        // living dragons, so the dying entity is already invisible here; wait the animation out.)
+        if (me.tickCount - deadAt < 300) return Status.RUNNING;
         if (!saidPortal) {
             saidPortal = true;
             boolean active = body.level().getBlockState(portal.offset(1, 0, 0)).is(Blocks.END_PORTAL)
