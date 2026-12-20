@@ -33,11 +33,18 @@ public sealed interface Goal {
     record Anvil(String item, boolean combine) implements Goal {}
     /** Strip the enchantments off {@code item} at a grindstone, taking the experience back. */
     record Grindstone(String item) implements Goal {}
+    /**
+     * Long-range exploration: {@code kind} is "stronghold" (eye-of-ender triangulation), "fortress" (an
+     * east-west sweep in the nether) or a cardinal direction to travel; {@code distance} caps a cardinal leg
+     * (0 = the default leg). Ends when the place is found / the leg is walked, or when the search budget runs out.
+     */
+    record Explore(String kind, int distance) implements Goal {}
 
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
         return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Smeltery || this instanceof Unload
                 || this instanceof Deliver || this instanceof Job || this instanceof Scan
-                || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone;
+                || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone
+                || this instanceof Explore;
     }
 }

@@ -672,6 +672,29 @@ def cooperation_chest_tool(ox):
 
 SCENARIOS.append(("cooperation: fresh companion takes spare tool from nearby chest", 60, cooperation_chest_tool))
 
+def explore_east(ox):
+    """A leg far beyond the forceloaded arena: the chunks ahead have to be held loaded by the companion itself."""
+    return [], (ox + 5, -60, 5), [], "explore east 80", lambda y, inv, log: "Explored east." in log
+
+SCENARIOS.append(("explore east beyond the loaded chunks", 180, explore_east))
+
+def fortress_sweep(ox):
+    """Simulated fortress: nether brick placed east in a flat arena (the harness has no nether terrain to
+    sweep). The east-west sweep must notice the brick in loaded chunks and walk to it."""
+    cmds = [f"fill {ox+70} -60 0 {ox+74} -56 10 minecraft:nether_bricks"]
+    return cmds, (ox + 5, -60, 5), [], "find a fortress", lambda y, inv, log: "Found a fortress." in log
+
+SCENARIOS.append(("find a fortress by sweeping east (simulated brick)", 180, fortress_sweep))
+
+def eye_no_stronghold(ox):
+    """Structures are off in the arena world, so an eye has nowhere to fly: it must refuse cleanly, keep the
+    eye, and end the order instead of wandering. (Real triangulation is unit-tested on synthetic bearings.)"""
+    gear = ["companion give minecraft:ender_eye 1"]
+    return [], (ox + 5, -60, 5), gear, "find the stronghold", \
+        lambda y, inv, log: "eye didn't fly" in log and inv.get("minecraft:ender_eye", 0) >= 1
+
+SCENARIOS.append(("eye of ender with no stronghold fails cleanly", 60, eye_no_stronghold))
+
 def branched_tree(axe, at_once):
     return felling_case(axe, at_once, at_once)
 

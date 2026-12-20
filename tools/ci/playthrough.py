@@ -62,8 +62,10 @@ def status():
 
 # (name, order, items that prove it, required to pass)
 MILESTONES = [
-    ("first base kit", "get 1 chest then get 1 furnace then get 8 torch then get 1 stone sword",
-     {"minecraft:chest": 1, "minecraft:furnace": 1, "minecraft:torch": 8, "minecraft:stone_sword": 1}, True),
+    # Torches last, and proven by the completed order in the log: at unlimited tick rate the torch
+    # instinct places them before the next status poll, so inventory never shows 8.
+    ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch",
+     {"minecraft:chest": 1, "minecraft:furnace": 1, "minecraft:stone_sword": 1}, True),
     ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket",
      {"minecraft:iron_pickaxe": 1, "minecraft:iron_sword": 1, "minecraft:shield": 1, "minecraft:bucket": 1}, True),
     ("diamond pickaxe", "get 1 diamond pickaxe", {"minecraft:diamond_pickaxe": 1}, False),
@@ -89,7 +91,7 @@ try:
         while time.time() - t0 < CAP and proc.poll() is None and not ok:
             time.sleep(5)
             g1, goal, inv = status()
-            ok = all(inv.get(i, 0) >= n for i, n in want.items())
+            ok = all(inv.get(i, 0) >= n for i, n in want.items()) and (name != "first base kit" or "Got 8 minecraft:torch" in "".join(lines))
         wall = int(time.time() - t0)
         game = (g1 - g0) if (g0 is not None and g1 is not None) else None
         results.append((name, ok, wall, game, goal, inv))

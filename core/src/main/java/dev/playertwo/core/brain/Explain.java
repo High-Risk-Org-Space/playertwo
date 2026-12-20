@@ -59,6 +59,9 @@ public final class Explain {
                 + (a.item().isEmpty() ? "my gear" : name(a.item())) + " on an anvil";
         if (g instanceof Goal.Grindstone gr) return "I'm trying to grind the enchantments off "
                 + (gr.item().isEmpty() ? "my gear" : name(gr.item()));
+        if (g instanceof Goal.Explore e) return e.kind().equals("stronghold") ? "I'm trying to find the stronghold by throwing eyes of ender"
+                : e.kind().equals("fortress") ? "I'm trying to find a nether fortress by sweeping east and west"
+                : "I'm exploring " + e.kind();
         return "I'm trying to flatten the ground";
     }
 
