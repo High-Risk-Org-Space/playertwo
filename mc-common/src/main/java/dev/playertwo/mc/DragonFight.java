@@ -774,7 +774,8 @@ final class DragonFight {
         }
         int need = (c.getBlockY() - cageStand.getY() + 2) * 9; // 3x3 platform levels
         if (cageStage == 0) {
-            if (body.scaffoldCount() < need && !body.scaffoldStanding()) {
+            if (body.scaffoldCount() < need && body.scaffoldCount() < (c.getBlockY() - cageStand.getY() + 2) * 4
+                    && !body.scaffoldStanding()) {
                 if (gatherScaffold(need)) return Status.RUNNING;
                 if (body.scaffoldCount() < c.getBlockY() - cageStand.getY())
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
