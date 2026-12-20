@@ -137,6 +137,10 @@ public final class Companion {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0;
+        // Wander bound anchors to the ordered goal, not each gather job or idle chore:
+        // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
+        // at a time into unloaded chunks (diamond segment run 50650680575).
+        if (!idle) body.anchorGoal();
         idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }

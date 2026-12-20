@@ -59,6 +59,8 @@ public interface Body {
     default boolean scanDue() { return false; }
     /** One step of area work around where it was ordered; FAILED while there is nothing to do. */
     default Status job(Goal.Job job) { return Status.FAILED; }
+    /** A new ordered goal is starting: anchor wandering for it where the companion stands now. */
+    default void anchorGoal() {}
     /** A build order is starting: anchor its placements where the companion stands now. */
     default void beginBuild(Goal.Build build) {}
     /**

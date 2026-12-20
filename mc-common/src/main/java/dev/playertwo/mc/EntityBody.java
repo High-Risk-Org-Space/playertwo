@@ -120,34 +120,42 @@ final class EntityBody implements Body {
             "minecraft:soul_soil", "minecraft:dripstone_block", "minecraft:pointed_dripstone",
             "minecraft:moss_block", "minecraft:snowball", "minecraft:flint");
 
+    /**
+     * Make room for {@code rest} by tossing digging spoil: one stack of the scaffold
+     * block stays, every other spoil kind goes. A full inventory of spoil must not spill
+     * the thing just made or mined -- smelted iron ingots landed on the ground behind
+     * 515 cobblestone and the iron-pickaxe craft then failed for missing ingredients,
+     * re-planning the whole gather (diamond segment run 50650680575). Returns whatever
+     * still does not fit.
+     */
+    private ItemStack tossSpoilFor(ItemStack rest) {
+        if (rest.isEmpty() || SPOIL.contains(idOf(rest))) return rest;
+        String scaffold = scaffoldItem();
+        int keptScaffold = 0;
+        for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || !SPOIL.contains(idOf(s))) continue;
+            int keep = 0;
+            if (idOf(s).equals(scaffold)) {
+                keep = Math.max(0, 64 - keptScaffold);
+                keptScaffold += Math.min(keep, s.getCount());
+            }
+            if (s.getCount() <= keep) continue;
+            me.spawnAtLocation(s.split(s.getCount() - keep));
+            rest = me.inventory.stow(rest);
+        }
+        return rest;
+    }
+
     /** Into the inventory, into any carried backpack, else on the ground. */
     void keepOrDrop(ItemStack stack) {
-        ItemStack rest = me.inventory.stow(stack);
-        if (!rest.isEmpty()) {
-            // A full inventory of digging spoil must not spill the thing just made:
-            // smelted iron ingots landed on the ground behind 515 cobblestone and the
-            // iron-pickaxe craft then failed for missing ingredients, re-planning the
-            // whole gather (diamond segment run 50650680575). Toss spoil past one stack
-            // per kind, as a player clearing room, and stow again.
-            Map<String, Integer> keptSpoil = new HashMap<>();
-            for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
-                ItemStack s = me.inventory.getItem(i);
-                if (s.isEmpty() || !SPOIL.contains(idOf(s)) || idOf(s).equals(idOf(rest))) continue;
-                int keep = Math.max(0, 64 - keptSpoil.getOrDefault(idOf(s), 0));
-                keptSpoil.merge(idOf(s), Math.min(keep, s.getCount()), Integer::sum);
-                if (s.getCount() <= keep) continue;
-                ItemStack toss = s.split(s.getCount() - keep);
-                me.spawnAtLocation(toss);
-                rest = me.inventory.stow(rest);
-            }
-        }
+        ItemStack rest = tossSpoilFor(me.inventory.stow(stack));
         if (!rest.isEmpty()) {
             dbg("no room for " + idOf(rest) + " x" + rest.getCount() + "; dropping it");
             event("inventory", "keepOrDrop", "drop-no-room", null, idOf(rest) + " x" + rest.getCount());
             me.spawnAtLocation(rest);
         }
     }
-
 
     int freeSlots() {
         int free = 0;
@@ -933,7 +941,7 @@ final class EntityBody implements Body {
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive() && e.tickCount <= 2)) {
             ItemStack stack = ie.getItem();
             if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
-            ItemStack rest = me.inventory.stow(stack.copy());
+            ItemStack rest = tossSpoilFor(me.inventory.stow(stack.copy()));
             absorbed += stack.getCount() - rest.getCount();
             if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
         }
@@ -964,7 +972,7 @@ final class EntityBody implements Body {
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(2.0, 1.0, 2.0), e -> !e.hasPickUpDelay() && e.isAlive())) {
             ItemStack stack = ie.getItem();
             if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
-            ItemStack rest = me.inventory.stow(stack.copy());
+            ItemStack rest = tossSpoilFor(me.inventory.stow(stack.copy()));
             if (rest.isEmpty()) ie.discard(); else if (rest.getCount() != stack.getCount()) ie.setItem(rest);
         }
     }
@@ -1167,6 +1175,9 @@ final class EntityBody implements Body {
     // ---- gathering ----------------------------------------------------------------
 
     @Override
+    public void anchorGoal() { jobAnchor = me.blockPosition(); wanderTo = null; }
+
+    @Override
     public Status gather(String item, int count, Source source) {
         if (source.kind() == Source.Kind.MOB) escaping = false;
         if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
@@ -1188,7 +1199,7 @@ final class EntityBody implements Body {
             return st;
         }
         String key = item + "|" + count + "|" + source.id();
-        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; jobAnchor = me.blockPosition(); wanderTo = null; target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
+        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; if (jobAnchor == null) jobAnchor = me.blockPosition(); target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
