@@ -57,7 +57,8 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
   (no bucket work yet), so a full creosote tank eventually stops it.
 - **Blast furnace** (Immersive Engineering, crude): 27 blast bricks in a cube, hammered the
   same way. Iron plus one coal coke per run makes steel (60 s); slag is taken out with the
-  steel. The improved furnace (reinforced bricks, hopper, preheaters) is not built.
+  steel. The crude furnace takes no automated input, so it is loaded through its own
+  inventory slots, as a player loads it through its screen. The improved furnace (reinforced bricks, hopper, preheaters) is not built.
 
 ## Planner integration
 
