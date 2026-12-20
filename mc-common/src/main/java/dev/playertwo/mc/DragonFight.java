@@ -714,6 +714,11 @@ final class DragonFight {
                 // or not it is still tracked as scaffold, and floating remnants block headroom, so mine
                 // the whole stand column clear before re-climbing.
                 activity = "clearing the old cage pillar";
+                if (me.position().distanceToSqr(stand) > 36) {
+                    // Knocked well away from the pillar: get back to it before trying to mine it.
+                    moveToward(safePoint(stand), 1.3);
+                    return Status.RUNNING;
+                }
                 for (int y = cageStand.getY(); y <= Math.max(columnTop, cageStand.getY() + 3); y++) {
                     BlockPos cell = new BlockPos(cageStand.getX(), y, cageStand.getZ());
                     var state = body.level().getBlockState(cell);
