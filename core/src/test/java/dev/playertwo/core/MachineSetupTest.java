@@ -34,7 +34,7 @@ class MachineSetupTest {
         assertEquals(Blueprints.ROTATION_SOURCE, press.get("2,2,-2").item());
 
         var saw = cells(Blueprints.createSaw());
-        assertEquals("facing=up,axis_along_first=false,flipped=false", saw.get("2,0,0").state(), "blade up cuts; sideways it would chop blocks");
+        assertEquals("facing=up,axis_along_first=true,flipped=false", saw.get("2,0,0").state(), "blade up cuts; sideways it would chop blocks");
         assertEquals("create:shaft", saw.get("3,0,0").item(), "shaft into the side the blade axis points at");
 
         var mixer = cells(Blueprints.createMixer());

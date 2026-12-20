@@ -10,7 +10,8 @@
           "input"
         ],
         "output": "output"
-      }
+      },
+      "wait": 240
     },
     "mekanism:crushing": {
       "mode": "machine",

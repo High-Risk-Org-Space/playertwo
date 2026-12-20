@@ -3195,7 +3195,9 @@ final class EntityBody implements Body {
         }
         if (++stationWait > 20 * sup.waitSeconds()) {
             dbg(sup.station() + " at " + station.toShortString() + " holds " + Platform.contents(level(), station)
-                    + " be=" + (level().getBlockEntity(station) == null ? "none" : level().getBlockEntity(station).saveWithoutMetadata()));
+                    + " be=" + (level().getBlockEntity(station) == null ? "none" : level().getBlockEntity(station).saveWithoutMetadata())
+                    + " above=" + level().getBlockState(station.above(2)) + " "
+                    + (level().getBlockEntity(station.above(2)) == null ? "none" : level().getBlockEntity(station.above(2)).saveWithoutMetadata()));
             fail(sup.station() + " produced nothing in " + sup.waitSeconds() + " seconds: is it powered?");
             releaseStation(); return Status.FAILED;
         }

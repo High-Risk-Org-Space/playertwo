@@ -323,7 +323,7 @@ public final class Blueprints {
     /** Mechanical saw blade-up (the cutting orientation; sideways it chops blocks), shaft into its north side. */
     public static Goal.Build createSaw() {
         return new Goal.Build("create saw", List.of(
-                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=false,flipped=false"),
+                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=true,flipped=false"),
                 exact(3, 0, 0, "create:shaft", "axis=x"),
                 exact(4, 0, 0, ROTATION_SOURCE, "facing=west,axis=x")));
     }
@@ -369,8 +369,8 @@ public final class Blueprints {
                 exact(3, 0, -2, "create:cogwheel", "axis=z"),
                 exact(4, 0, -2, "create:cogwheel", "axis=z"),
                 exact(3, 1, -2, "create:cogwheel", "axis=z"),
-                exact(3, 1, -3, "create:shaft", "axis=z"),
-                rotationSource(3, 1, -4)));
+                exact(3, 1, -1, "create:shaft", "axis=z"),
+                exact(3, 1, 0, ROTATION_SOURCE, "facing=north,axis=z")));
     }
 
     /** Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before. */

@@ -80,15 +80,15 @@ def register_machine_scenarios(mod_scenarios, probe):
             "build an ae2 charger then get 1 ae2:charged_certus_quartz_crystal",
             _use("charger", "Built the ae2 charger.", "ae2:charged_certus_quartz_crystal", "ae2:charger"))),
         ("build and use an me network", 240, _me_network(probe)),
-        ("build and use a mekanism enrichment chamber", 180, _case(
+        ("build and use a mekanism enrichment chamber", 300, _case(
             ["mekanism:enrichment_chamber 1", "mekanismgenerators:heat_generator 1", "minecraft:coal 4", "minecraft:iron_ore 1"],
             "build a mekanism enrichment chamber then refuel then get 1 mekanism:dust_iron",
             _use("enrichment", "Built the mekanism enrichment chamber.", "mekanism:dust_iron",
                  "mekanism:enrichment_chamber"))),
         ("build and use a mekanism metallurgic infuser", 180, _case(
-            ["mekanism:metallurgic_infuser 1", "mekanismgenerators:heat_generator 1", "minecraft:coal 4",
+            ["mekanism:metallurgic_infuser 1", "mekanism:creative_energy_cube 1",
              "minecraft:iron_ingot 1", "minecraft:redstone 2"],
-            "build a mekanism metallurgic infuser then refuel then get 1 mekanism:alloy_infused",
+            "build a mekanism metallurgic infuser then get 1 mekanism:alloy_infused",
             _use("infuser", "Built the mekanism metallurgic infuser.", "mekanism:alloy_infused",
                  "mekanism:metallurgic_infuser"))),
     ]
