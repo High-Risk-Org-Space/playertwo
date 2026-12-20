@@ -3150,7 +3150,7 @@ final class EntityBody implements Body {
         }
         // A minimal generator feeding a hungry machine is slow, not broken: give a built setup longer.
         if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null)
-            KnowledgeLoader.LOG.debug("waiting on {} state {}", sup.station(),
+            KnowledgeLoader.LOG.info("waiting on {} state {}", sup.station(),
                     Compat.savedTag(level().getBlockEntity(station)));
         int waitSeconds = KnowledgeLoader.ADAPTERS.setup(r.type()) != null ? Math.max(sup.waitSeconds(), 240) : sup.waitSeconds();
         if (++stationWait > 20 * waitSeconds) {
