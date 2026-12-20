@@ -503,6 +503,27 @@ class PlannerTest {
     }
 
     @Test
+    void charcoalAndTorchesUsePlanksAsFuelWhenNoCoalAvailable() {
+        var nk = new Knowledge();
+        nk.addRecipe(new Recipe("birch_planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:birch_log")), "minecraft:birch_planks", 4));
+        nk.addRecipe(new Recipe("charcoal", "minecraft:smelting", List.of(Ingredient.of(1, "minecraft:birch_log", "minecraft:oak_log")), "minecraft:charcoal", 1));
+        nk.addRecipe(new Recipe("torch", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:charcoal", "minecraft:coal"), Ingredient.of(1, "minecraft:stick")), "minecraft:torch", 4));
+        Plan p = new Planner(nk, ad).plan("minecraft:torch", 8, Map.of("minecraft:birch_log", 10, "minecraft:furnace", 1, "minecraft:stick", 2));
+        assertTrue(p.feasible(), p.missing().toString());
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("birch_planks")), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("charcoal") && c.runs() == 2), p.steps().toString());
+    }
+
+    @Test
+    void plankFuelScalesWithSmeltRuns() {
+        // 3 smelts need 600 ticks = 2 planks (300 ticks each); 1 plank in inventory is not enough.
+        Plan p = new Planner(k, ad).plan("minecraft:iron_ingot", 3,
+                Map.of("minecraft:furnace", 1, "minecraft:raw_iron", 3, "minecraft:oak_planks", 1, "minecraft:oak_log", 1));
+        assertTrue(p.feasible());
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("planks")), p.steps().toString());
+    }
+
+    @Test
     void settingsRoundTrip() {
         var s = new Settings();
         s.autonomy = Settings.Autonomy.OWNER_ONLY; s.llmEndpoint = "http://localhost:11434/v1/chat/completions"; s.llmModel = "llama3";

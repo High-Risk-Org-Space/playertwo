@@ -203,8 +203,8 @@ public final class Planner {
                 s = obtainAny(ing, runs, s, stack, depth + 1);
                 if (s == null) break;
             }
-            // Furnace-style stations burn fuel; roughly one coal smelts eight items.
-            if (s != null && !sup.fuel().isEmpty()) s = obtainAny(new Ingredient(sup.fuel(), (int) Math.ceil(runs / 8.0)), 1, s, stack, depth + 1);
+            // Furnace-style stations burn fuel; burn time varies (coal/charcoal = 8 smelts, planks = 1.5).
+            if (s != null && !sup.fuel().isEmpty()) s = obtainFuel(sup.fuel(), runs, s, stack, depth + 1);
             if (s == null) continue;
             s.steps.add(new Step.Craft(r, runs, sup));
             s.cost += runs * sup.cost() * prefs.recipeBias(r.id());
@@ -306,6 +306,74 @@ public final class Planner {
             best = cheaper(best, t);
         }
         return best;
+    }
+
+    /**
+     * Satisfy furnace-style fuel for {@code runs} smelting steps. Coal and charcoal smelt 8 items
+     * each (1600 ticks); planks and logs smelt 1.5 items each (300 ticks).
+     */
+    private State obtainFuel(List<String> fuels, int runs, State in, Deque<String> stack, int depth) {
+        int ticksNeeded = runs * 200;
+        List<String> alts = new ArrayList<>();
+        for (String a : fuels) if (prefs.allowed(a)) alts.add(a);
+        if (alts.isEmpty()) return null;
+        // Consume held fuel first (higher burn value first, then more plentiful).
+        alts.sort(Comparator.comparingInt((String a) -> -fuelTicks(a))
+                .thenComparingInt(a -> -in.have.getOrDefault(a, 0))
+                .thenComparingInt(prefs::rank).thenComparing(a -> a));
+        State s = in.copy();
+        for (String a : alts) {
+            int have = s.have.getOrDefault(a, 0);
+            if (have <= 0) continue;
+            int unit = fuelTicks(a);
+            int take = Math.min(have, (ticksNeeded + unit - 1) / unit);
+            s.have.merge(a, -take, Integer::sum);
+            ticksNeeded -= take * unit;
+            if (ticksNeeded <= 0) return s;
+        }
+        // Not enough fuel on hand: obtain one fuel type for the remaining ticks.
+        List<String> byRank = new ArrayList<>(alts);
+        byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0 && s.peerSpares.getOrDefault(a, 0) == 0);
+        byRank.sort(Comparator.comparingInt(prefs::rank)
+                .thenComparingInt(a -> hasRecipeInput(a, s.have) ? 0 : 1)
+                .thenComparingDouble(a -> {
+                    int unit = fuelTicks(a);
+                    int need = (ticksNeeded + unit - 1) / unit;
+                    double est = estimates.of(a);
+                    return Double.isFinite(est) ? est * need : 0;
+                })
+                .thenComparing(a -> a));
+        State best = null;
+        int tried = 0;
+        for (String a : byRank) {
+            if (goodEnough(best)) break;
+            if (greedy && best != null && ++tried >= MAX_ALTERNATIVES) break;
+            int unit = fuelTicks(a);
+            int need = (ticksNeeded + unit - 1) / unit;
+            State t = obtain(a, s.have.getOrDefault(a, 0) + need, s, stack, depth);
+            if (t == null) continue;
+            t = t.copy();
+            t.have.merge(a, -need, Integer::sum);
+            best = cheaper(best, t);
+        }
+        return best;
+    }
+
+    private static int fuelTicks(String item) {
+        if (item.endsWith("_planks") || item.endsWith("_log") || item.endsWith("_wood")) return 300;
+        if (item.equals("minecraft:stick")) return 100;
+        return 1600;
+    }
+
+    private boolean hasRecipeInput(String item, Map<String, Integer> have) {
+        for (Recipe r : knowledge.recipesFor(item)) {
+            boolean ok = true;
+            for (Ingredient ing : r.inputs()) {
+                if (ing.alternatives().stream().noneMatch(a -> have.getOrDefault(a, 0) >= ing.count())) { ok = false; break; }
+            }
+            if (ok) return true;
+        }
+        return false;
     }
 
     private static State cheaper(State a, State b) { return a == null || b.cost < a.cost - 1e-9 ? b : a; }

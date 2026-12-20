@@ -18,7 +18,16 @@
       "cost": 3,
       "fuel": [
         "minecraft:coal",
-        "minecraft:charcoal"
+        "minecraft:charcoal",
+        "minecraft:oak_planks",
+        "minecraft:spruce_planks",
+        "minecraft:birch_planks",
+        "minecraft:jungle_planks",
+        "minecraft:acacia_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:mangrove_planks",
+        "minecraft:cherry_planks",
+        "minecraft:bamboo_planks"
       ]
     },
     "minecraft:blasting": {
@@ -27,7 +36,16 @@
       "cost": 3,
       "fuel": [
         "minecraft:coal",
-        "minecraft:charcoal"
+        "minecraft:charcoal",
+        "minecraft:oak_planks",
+        "minecraft:spruce_planks",
+        "minecraft:birch_planks",
+        "minecraft:jungle_planks",
+        "minecraft:acacia_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:mangrove_planks",
+        "minecraft:cherry_planks",
+        "minecraft:bamboo_planks"
       ]
     },
     "minecraft:smoking": {
@@ -36,7 +54,16 @@
       "cost": 3,
       "fuel": [
         "minecraft:coal",
-        "minecraft:charcoal"
+        "minecraft:charcoal",
+        "minecraft:oak_planks",
+        "minecraft:spruce_planks",
+        "minecraft:birch_planks",
+        "minecraft:jungle_planks",
+        "minecraft:acacia_planks",
+        "minecraft:dark_oak_planks",
+        "minecraft:mangrove_planks",
+        "minecraft:cherry_planks",
+        "minecraft:bamboo_planks"
       ]
     },
     "minecraft:campfire_cooking": {
