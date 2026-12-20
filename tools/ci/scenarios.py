@@ -347,7 +347,7 @@ def make(blocks, gear, want):
 MOD_SCENARIOS = {
     "create": [("mill wheat in a driven millstone", 120, make([(-60, "create:creative_motor[facing=up]"), (-59, "create:millstone")], ["minecraft:wheat 4"], "create:wheat_flour")),
                ("press an iron sheet on a depot under a driven press", 180,
-                make([(-60, "create:depot"), (-58, "create:mechanical_press"), (-57, "create:creative_motor[facing=down]")], ["minecraft:iron_ingot 1"], "create:iron_sheet")),
+                make([(-56, "create:creative_motor[facing=down]"), (-57, "create:shaft[axis=y]"), (-58, "create:mechanical_press"), (-60, "create:depot")], ["minecraft:iron_ingot 1"], "create:iron_sheet")),
                ("polish rose quartz with sandpaper", 90, make([], ["create:sand_paper 1", "create:rose_quartz 1"], "create:polished_rose_quartz")),
                ("apply andesite alloy to a stripped log", 90, make([], ["minecraft:stripped_oak_log 1", "create:andesite_alloy 1"], "create:andesite_casing"))],
     "botania": [("turn stone into livingrock beside a pure daisy", 300, make([(-60, "botania:pure_daisy")], ["minecraft:stone 1"], "botania:livingrock")),
