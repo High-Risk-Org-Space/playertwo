@@ -3285,7 +3285,10 @@ final class EntityBody implements Body {
         }
         if (++dropWait > 20 * 90) {
             dbg("drop craft " + r.id() + " at " + dropAt.toShortString() + " gap=" + level().getBlockState(dropAt)
-                    + " be=" + Compat.saved(level().getBlockEntity(at)) + " timed out; thrown=" + thrown.stream().map(e -> e.isAlive() ? e.getItem() + "@" + e.blockPosition().toShortString() : "gone").toList());
+                    + " be=" + Compat.saved(level().getBlockEntity(at))
+                    + " west=" + Compat.saved(level().getBlockEntity(dropAt.west()))
+                    + " east=" + Compat.saved(level().getBlockEntity(dropAt.east()))
+                    + " timed out; thrown=" + thrown.stream().map(e -> e.isAlive() ? e.getItem() + "@" + e.blockPosition().toShortString() : "gone").toList());
             thrown.forEach(e -> { if (e.isAlive()) e.setPickUpDelay(0); });
             dropKey = null;
             return Status.FAILED;

@@ -360,7 +360,8 @@ public final class Blueprints {
      * Two crushing wheels with one block between them, axles north into gearboxes, up vertical
      * shafts to a gearbox branch: a middle gearbox driven from the north feeds the left top
      * gearbox from its east face and the right one from its west face, so the wheels
-     * counter-rotate and pull items dropped into the gap down through it. (A cogwheel chain
+     * counter-rotate and pull items dropped into the gap down through it; the source drives
+     * the middle gearbox from above. (A cogwheel chain
      * behind the wheels cannot do this: both wheel cogs end up the same number of meshes from
      * the source and turn the same way. Every gearbox here has a socket on the face it is fed
      * through — a gearbox only connects on faces off its axis.)
@@ -377,9 +378,9 @@ public final class Blueprints {
                 exact(4, 1, -2, "create:shaft", "axis=y"),
                 exact(2, 2, -2, "create:gearbox", "axis=z"),
                 exact(4, 2, -2, "create:gearbox", "axis=z"),
-                exact(3, 2, -2, "create:gearbox", "axis=y"),
-                exact(3, 2, -3, "create:shaft", "axis=z"),
-                rotationSource(3, 2, -4)));
+                exact(3, 2, -2, "create:gearbox", "axis=z"),
+                exact(3, 3, -2, "create:shaft", "axis=y"),
+                exact(3, 4, -2, ROTATION_SOURCE, "facing=down,axis=y")));
     }
 
     /** Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before. */

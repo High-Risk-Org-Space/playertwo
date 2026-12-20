@@ -57,7 +57,7 @@ class MachineSetupTest {
         assertEquals("axis=z", crusher.get("2,0,0").state());
         assertEquals(5, Blueprints.materials(Blueprints.createCrusher()).get("create:gearbox"),
                 "gearbox branch feeds the wheels from opposite faces, so they counter-rotate");
-        assertEquals("axis=y", crusher.get("3,2,-2").state());
+        assertEquals("axis=z", crusher.get("3,2,-2").state(), "middle gearbox fed from above");
         assertEquals("axis=z", crusher.get("2,2,-2").state());
         assertEquals("axis=z", crusher.get("4,2,-2").state());
         assertEquals("axis=x", crusher.get("2,0,-2").state());
