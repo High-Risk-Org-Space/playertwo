@@ -362,15 +362,6 @@ final class DragonFight {
         } else if (d < moveBest - 1) {
             moveBest = d; moveProgressAt = me.tickCount; stuckEscapes = 0;
         }
-        if (d < 36 && me.onGround()) {
-            // The last few blocks are walked directly: pathfinding to a point on a rim or a pillar foot
-            // can search the whole island and still fail.
-            me.getNavigation().stop();
-            me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
-            if (to.y - me.getY() > 0.6) me.getJumpControl().jump();
-            return;
-        }
-        boolean repath = me.getNavigation().isDone() || me.tickCount - moveAt > 100;
         if (me.tickCount - moveProgressAt > 100 && d > 4) {
             // Pathing is going nowhere (a pillar foot, a rim, a pit): walk directly and hop; if that
             // keeps failing, pillar up out of wherever we are stuck.
@@ -398,6 +389,15 @@ final class DragonFight {
             moveAt = me.tickCount;
             return;
         }
+        if (d < 36 && me.onGround()) {
+            // The last few blocks are walked directly: pathfinding to a point on a rim or a pillar foot
+            // can search the whole island and still fail.
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
+            if (to.y - me.getY() > 0.6) me.getJumpControl().jump();
+            return;
+        }
+        boolean repath = me.getNavigation().isDone() || me.tickCount - moveAt > 100;
         if (repath && me.onGround()) {
             moveAt = me.tickCount;
             if (!me.getNavigation().moveTo(to.x, to.y, to.z, speed))
