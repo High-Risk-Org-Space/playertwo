@@ -557,8 +557,10 @@ public final class Companion {
             body.debug("build " + b.name() + ": " + e.getKey() + " -> " + best);
         }
         List<Goal.Placement> placed = new ArrayList<>();
-        for (Goal.Placement p : b.placements())
+        for (Goal.Placement p : b.placements()) {
+            if (buildSkipChest && p.item().equals("minecraft:chest")) continue; // a material re-resolve must not resurrect it
             placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact()));
+        }
         buildResolved = new Goal.Build(b.name(), placed);
         return true;
     }
