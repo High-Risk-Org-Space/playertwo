@@ -38,7 +38,7 @@ class AdapterStationTest {
             "farmersdelight:cooking station farmersdelight:cooking_pot",
             "create:milling machine create:millstone",
             "create:pressing machine create:depot",
-            "create:cutting machine create:mechanical_saw",
+            "create:cutting drop create:mechanical_saw",
             "create:mixing machine create:basin",
             "create:compacting machine create:basin",
             "create:crushing drop create:crushing_wheel",

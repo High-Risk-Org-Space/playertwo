@@ -2167,6 +2167,7 @@ final class EntityBody implements Body {
             me.getNavigation().stop();
             me.swing(InteractionHand.MAIN_HAND);
             level().setBlock(cell, withState(block.defaultBlockState(), pl.state()), 3);
+            dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell));
             nearbyUntil = 0; // what we just built is a station the next plan must see, not a stale scan
             removeItems(pl.item(), 1);
             buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
@@ -3139,13 +3140,15 @@ final class EntityBody implements Body {
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
-                if (in == 0 && !sup.station().equals("create:depot")) in = insertStation(give);
+                if (in == 0 && !sup.station().equals("create:depot") && !sup.station().equals("create:basin")) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
                 // A campfire takes no inserted items at all, and a depot's press only works on what was
-                // set on it by hand: those go on one piece per click.
+                // set on it by hand: those go on one piece per click. A basin is loaded by hand too:
+                // offered through its item handler, ingredients can land in slots the machine above
+                // never reads.
                 if (in == 0 && (level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
                         || level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)
-                        || sup.station().equals("create:depot"))) {
+                        || sup.station().equals("create:depot") || sup.station().equals("create:basin"))) {
                     for (int i = 0; i < e.getValue(); i++) {
                         int before = count(e.getKey());
                         useOn(station, e.getKey()); // takes the piece out of our inventory itself
@@ -3181,6 +3184,7 @@ final class EntityBody implements Body {
             releaseStation(); return Status.SUCCESS;
         }
         if (++stationWait > 20 * sup.waitSeconds()) {
+            dbg(sup.station() + " at " + station.toShortString() + " holds " + Platform.contents(level(), station));
             fail(sup.station() + " produced nothing in " + sup.waitSeconds() + " seconds: is it powered?");
             releaseStation(); return Status.FAILED;
         }

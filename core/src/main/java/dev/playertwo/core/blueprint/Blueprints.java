@@ -408,8 +408,7 @@ public final class Blueprints {
         if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
         return Optional.of(new Goal.Build("mekanism " + machine.replace('_', ' '), List.of(
                 exact(2, 0, 0, "mekanism:" + machine, "facing=west"),
-                exact(3, 0, 0, "mekanism:basic_universal_cable"),
-                exact(4, 0, 0, MEKANISM_POWER, "facing=west"))));
+                exact(3, 0, 0, MEKANISM_POWER, "facing=west"))));
     }
 
     /**

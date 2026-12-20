@@ -40,9 +40,9 @@ CREATE = [
         _use("mixer", "Built the create mixer.", "create:andesite_alloy", "create:basin"))),
     ("build and use a create compactor", 150, _case(
         ["create:basin 1", "create:mechanical_press 1", "create:shaft 1", "create:creative_motor 1",
-         "minecraft:gravel 1", "minecraft:bone_meal 3"],
-        "build a create compactor then get 1 minecraft:calcite",
-        _use("compactor", "Built the create compactor.", "minecraft:calcite", "create:basin"))),
+         "minecraft:calcite 1", "minecraft:flint 2", "minecraft:lava_bucket 1"],
+        "build a create compactor then get 1 minecraft:diorite",
+        _use("compactor", "Built the create compactor.", "minecraft:diorite", "create:basin"))),
     ("build and use create crushing wheels", 150, _case(
         ["create:crushing_wheel 2", "create:shaft 3", "create:cogwheel 4", "create:creative_motor 1",
          "minecraft:raw_iron 1"],
@@ -81,14 +81,12 @@ def register_machine_scenarios(mod_scenarios, probe):
             _use("charger", "Built the ae2 charger.", "ae2:charged_certus_quartz_crystal", "ae2:charger"))),
         ("build and use an me network", 240, _me_network(probe)),
         ("build and use a mekanism enrichment chamber", 180, _case(
-            ["mekanism:enrichment_chamber 1", "mekanism:basic_universal_cable 1",
-             "mekanismgenerators:heat_generator 1", "minecraft:coal 4", "minecraft:iron_ore 1"],
+            ["mekanism:enrichment_chamber 1", "mekanismgenerators:heat_generator 1", "minecraft:coal 4", "minecraft:iron_ore 1"],
             "build a mekanism enrichment chamber then refuel then get 1 mekanism:dust_iron",
             _use("enrichment", "Built the mekanism enrichment chamber.", "mekanism:dust_iron",
                  "mekanism:enrichment_chamber"))),
         ("build and use a mekanism metallurgic infuser", 180, _case(
-            ["mekanism:metallurgic_infuser 1", "mekanism:basic_universal_cable 1",
-             "mekanismgenerators:heat_generator 1", "minecraft:coal 4",
+            ["mekanism:metallurgic_infuser 1", "mekanismgenerators:heat_generator 1", "minecraft:coal 4",
              "minecraft:iron_ingot 1", "minecraft:redstone 2"],
             "build a mekanism metallurgic infuser then refuel then get 1 mekanism:alloy_infused",
             _use("infuser", "Built the mekanism metallurgic infuser.", "mekanism:alloy_infused",

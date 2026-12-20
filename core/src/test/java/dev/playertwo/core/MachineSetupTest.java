@@ -83,9 +83,8 @@ class MachineSetupTest {
             var c = cells(b);
             assertEquals("mekanism:" + machine, c.get("2,0,0").item());
             assertEquals("facing=west", c.get("2,0,0").state(), "front to the companion, power face east");
-            assertEquals("mekanism:basic_universal_cable", c.get("3,0,0").item());
-            assertEquals(Blueprints.MEKANISM_POWER, c.get("4,0,0").item());
-            assertEquals("facing=west", c.get("4,0,0").state(), "output west, into the cable");
+            assertEquals(Blueprints.MEKANISM_POWER, c.get("3,0,0").item());
+            assertEquals("facing=west", c.get("3,0,0").state(), "output west, straight into the machine's back");
         }
         assertTrue(Blueprints.mekanismMachine("fusion_reactor").isEmpty());
     }
