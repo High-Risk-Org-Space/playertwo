@@ -78,7 +78,7 @@ final class DragonFight {
     private int cageTries;
 
     // respawn work
-    private int placedAt = -1, respawnWaitAt = -1;
+    private int placedAt = -1, respawnWaitAt = -1, craftFailSince = -1;
 
     private ServerPlayer standIn; // the fake player standing in the level so the game's fight runs
 
@@ -900,8 +900,15 @@ final class DragonFight {
             if (recipes.isEmpty()) return done(Status.FAILED, "I don't know how to make an end crystal");
             var recipe = recipes.get(0);
             Status st = body.craft(recipe, 1, KnowledgeLoader.ADAPTERS.supportFor(recipe.type()));
-            if (st == Status.FAILED)
-                return done(Status.FAILED, "I need end crystals, or glass, eyes of ender and ghast tears and a crafting table to make them");
+            if (st == Status.FAILED) {
+                // A watchdog abort from the fight can fail the first craft call outright; retry a while
+                // before concluding the ingredients or table are really missing.
+                if (craftFailSince < 0) craftFailSince = me.tickCount;
+                if (me.tickCount - craftFailSince > 20 * 60)
+                    return done(Status.FAILED, "I need end crystals, or glass, eyes of ender and ghast tears and a crafting table to make them");
+                return Status.RUNNING;
+            }
+            craftFailSince = -1;
             return Status.RUNNING;
         }
 
