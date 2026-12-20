@@ -2,6 +2,8 @@ package dev.playertwo.mc;
 
 import dev.playertwo.core.adapter.RecipeSupport;
 import dev.playertwo.core.brain.*;
+import dev.playertwo.core.nav.ApproachPath;
+import dev.playertwo.core.prospect.OreDepth;
 import dev.playertwo.core.knowledge.Ingredient;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.knowledge.Source;
@@ -581,6 +583,10 @@ final class EntityBody implements Body {
         if (gained || dug) jobTicks = 0; // real work buys more time; walking around looking doesn't, so the brain re-plans for what's actually here
         if (gained) stuckLevel = 0;
         wdInv = inv; wdMining = mining;
+        // An approach route being followed is bounded work, not being stuck: its step timeout
+        // replans, and after three replans the block is skipped for five minutes. Aborting the
+        // job here instead is what turned unreachable ore into a watchdog loop (issue #64).
+        if (approachNodes != null && !restocking && t - approachStepSince < 700) { wdProgressTick = t; return; }
         if (t - wdProgressTick < STUCK_TICKS) return;
         wdProgressTick = t; stuckLevel++;
         if (stuckLevel <= 2 || stuckLevel % 20 == 0) dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
@@ -1017,7 +1023,7 @@ final class EntityBody implements Body {
         }
     }
 
-    private void endJob() { jobKey = null; target = null; detour = null; mining = 0; restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; me.getNavigation().stop(); }
+    private void endJob() { jobKey = null; target = null; detour = null; mining = 0; restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach(); me.getNavigation().stop(); }
 
     private Status mineStep(Source src) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
@@ -1038,7 +1044,7 @@ final class EntityBody implements Body {
             Set<Block> any = new HashSet<>(wanted); any.add(block);
             target = findBlock(any);
             if (target == null && within != null) { endJob(); return Status.FAILED; }
-            bestDist = Double.MAX_VALUE; noProgress = 0; bridging = 0;
+            bestDist = Double.MAX_VALUE; noProgress = 0;
             if (target == null) {
                 if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
@@ -1054,28 +1060,41 @@ final class EntityBody implements Body {
         Vec3 center = Vec3.atCenterOf(work);
         me.getLookControl().setLookAt(center.x, center.y, center.z);
         double dist = me.getEyePosition().distanceToSqr(center);
-        // Out of arm's reach overhead (top of a trunk): pillar up. A path to it "succeeds" by stopping underneath, so don't wait for it to fail.
-        // A jump already under way is finished first, or the block would never be placed.
-        double flat = Math.hypot(center.x - me.getX(), center.z - me.getZ());
-        // ...or high above its own ground (a trunk with the bottom knocked out): walking closer will never bring it into reach.
-        boolean overhead = dist > REACH_SQ && center.y - me.getEyeY() > 2.8 && (flat <= 4.0 || flat <= 16.0 && work.getY() - groundUnder(work) >= 4);
-        if (!escaping && detour == null && (overhead || pillarBase != null) && climbToward(work)) { noProgress = 0; return Status.RUNNING; }
-        // Level with it, or nearly, but walking gets no closer: build out to it.
-        if (dist > REACH_SQ && !escaping && detour == null && noProgress > 20 && bridgeToward(work)) { noProgress = 21; if (++bridging < 200) return Status.RUNNING; }
-        if (dist <= REACH_SQ) bridging = 0;
         if (dist > REACH_SQ) {
-            // Give up on blocks we can't get closer to (walled off, across water...) for a while.
-            if (dist < bestDist - 0.25) { bestDist = dist; noProgress = 0; } else if (++noProgress > 60) { giveUp(); return Status.RUNNING; }
+            if (dist < bestDist - 0.25) { bestDist = dist; noProgress = 0; } else noProgress++;
+            // Nothing is unreachable in Minecraft: if walking won't bring it into reach, dig a
+            // staircase or tunnel to it, bridge across, or pillar up — planned as one route and
+            // followed step by step. The old climb/bridge/give-up cycle pillared toward ore it
+            // still couldn't reach, tore the pillar down, and re-targeted the same ore until
+            // the watchdog aborted the job (issue #64).
+            if (!escaping && detour == null && !me.isInWater() && approachTarget != null && approachTarget.equals(work)) {
+                followApproach(work);
+                return Status.RUNNING;
+            }
             if (me.getNavigation().isDone()) {
                 if (!me.onGround() && !me.isInWater()) return Status.RUNNING; // GroundPathNavigation.createPath always returns null mid-jump or falling
-                var path = pathTo(work);
-                if (path == null) {
-                    if (climbToward(work)) { noProgress = 0; return Status.RUNNING; } // too high to walk to: build up
-                    if (!scaffold.isEmpty() && !escaping) { tearingScaffold = true; noProgress = 0; return Status.RUNNING; } // stranded on a pillar: climb down first
-                    giveUp(); return Status.RUNNING;
+                var path = detour == null && !me.isInWater() ? pathTo(work) : me.getNavigation().createPath(work, 2);
+                // Walk when the path reaches, or at least ends much closer than we stand (the
+                // foot of the cliff): digging starts from there, not from across the valley.
+                boolean walk = path != null && (reachesBlock(path, work)
+                        || path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(work) < me.blockPosition().distSqr(work) - 4);
+                if (walk) {
+                    if ((!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone()) && !dropAhead(center))
+                        me.getMoveControl().setWantedPosition(center.x, center.y - me.getY() <= 1.5 ? center.y : me.getY(), center.z, 1.0); // path ended short of reach: walk the last bit
+                } else if (!escaping && detour == null && !me.isInWater()) {
+                    startApproach(work, true);
+                } else if (path != null) {
+                    me.getNavigation().moveTo(path, 1.0);
+                } else if (++noProgress > 60) {
+                    giveUp();
                 }
-                if ((!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone()) && !dropAhead(center))
-                    me.getMoveControl().setWantedPosition(center.x, center.y - me.getY() <= 1.5 ? center.y : me.getY(), center.z, 1.0); // path ended short of reach: walk the last bit
+            } else if (noProgress > 80 && !escaping && detour == null && !me.isInWater()) {
+                // Walking, but the block gets no closer (path ended under a cliff, circling a
+                // ravine): stop and dig/build the rest of the way.
+                me.getNavigation().stop();
+                startApproach(work, true);
+            } else if (noProgress > 200) {
+                giveUp(); // in water or clearing a detour and truly not closing: skip it a while
             }
             return Status.RUNNING;
         }
@@ -1129,7 +1148,7 @@ final class EntityBody implements Body {
             }
             if (detour == null && isBulk(state)) lastBulk = work;
             if (tool.isEmpty()) cleanEmpty();
-            if (detour != null) detour = null; else { target = null; scanCooldown = 0; }
+            if (detour != null) detour = null; else { if (work.equals(approachTarget)) clearApproach(); target = null; scanCooldown = 0; }
             mining = 0;
         }
         return Status.RUNNING;
@@ -1189,6 +1208,217 @@ final class EntityBody implements Body {
     private void giveUp() {
         if (target != null) { dbg("give up on " + target.toShortString() + " (skip 30s)"); skipUntil.put(target, me.tickCount + 600); }
         target = null; detour = null; mining = 0; scanCooldown = Math.min(scanCooldown, 5);
+        clearApproach();
+    }
+
+    // ---- approach: dig / bridge / pillar to a block walking can't reach ---------------------
+
+    private List<int[]> approachNodes;
+    private BlockPos approachTarget;
+    private int approachIndex, approachReplans, approachStepSince, approachPlacements;
+    private boolean approachRestockTried;
+
+    private void clearApproach() {
+        approachNodes = null; approachTarget = null; approachIndex = 0; approachReplans = 0; approachRestockTried = false;
+    }
+
+    /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
+    private void skipApproach(BlockPos work, String why) {
+        dbg(why + ": skipping " + work.toShortString() + " for 5m");
+        skipUntil.put(work, me.tickCount + 6000);
+        if (work.equals(target)) { target = null; detour = null; mining = 0; scanCooldown = Math.min(scanCooldown, 5); }
+        clearApproach();
+    }
+
+    /** Real progress on an approach step: the watchdog should not call this stuck. */
+    private void noteProgress() { wdProgressTick = me.tickCount; wdAnchor = me.blockPosition(); }
+
+    /**
+     * Plan a dig/bridge/pillar route to {@code work} and start following it. With placement
+     * allowed the route may bridge and pillar; without scaffold blocks (or when restocking
+     * failed) it staircases through the rock instead, which needs nothing carried. Only bedrock,
+     * lava and protected blocks make a route impossible, and then the block is skipped for five
+     * minutes so the scan picks another instead of looping back to the same unreachable ore.
+     */
+    private void startApproach(BlockPos work, boolean allowPlacement) {
+        if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
+        if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
+        BlockPos here = me.blockPosition();
+        var plan = ApproachPath.plan(voxelWorld(work), new int[]{here.getX(), here.getY(), here.getZ()},
+                new int[]{work.getX(), work.getY(), work.getZ()}, 3.3, 6, allowPlacement);
+        if (plan == null && allowPlacement) { startApproach(work, false); return; }
+        if (plan == null) {
+            skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
+            return;
+        }
+        approachNodes = plan.nodes();
+        approachTarget = work.immutable();
+        approachIndex = Math.min(1, plan.nodes().size() - 1);
+        approachPlacements = plan.placements();
+        approachStepSince = me.tickCount;
+        me.getNavigation().stop();
+        dbg("approach to " + work.toShortString() + ": " + plan.nodes().size() + " steps, "
+                + plan.placements() + " blocks to place" + (allowPlacement ? "" : " (digging only)"));
+    }
+
+    /** Follow the planned route one cell at a time: dig what's in the way, place what's missing, step. */
+    private void followApproach(BlockPos work) {
+        if (approachNodes == null) { startApproach(work, true); return; }
+        while (approachIndex < approachNodes.size() && arrived(approachNodes.get(approachIndex))) {
+            approachIndex++;
+            approachStepSince = me.tickCount;
+            noteProgress();
+        }
+        if (approachIndex >= approachNodes.size()) {
+            // Route walked: within reach now, or the world moved under us. Replanning is bounded,
+            // and a block that still can't be reached after that is skipped, never looped on.
+            boolean far = me.getEyePosition().distanceToSqr(Vec3.atCenterOf(work)) > REACH_SQ;
+            int replans = approachReplans;
+            clearApproach();
+            if (far && replans + 1 > 3) {
+                skipApproach(work, "approach keeps ending out of reach");
+            } else if (far) {
+                approachTarget = work.immutable(); // keep the replan count for this block
+                approachReplans = replans + 1;
+                startApproach(work, true);
+            }
+            return;
+        }
+        if (me.tickCount - approachStepSince > 600) {
+            if (++approachReplans > 3) {
+                skipApproach(work, "approach step wedged repeatedly");
+                return;
+            }
+            dbg("approach step wedged: replanning to " + work.toShortString());
+            BlockPos keep = approachTarget;
+            int replans = approachReplans;
+            clearApproach();
+            approachTarget = keep;
+            approachReplans = replans;
+            startApproach(work, true);
+            return;
+        }
+        int[] prev = approachNodes.get(Math.max(0, approachIndex - 1));
+        int[] next = approachNodes.get(approachIndex);
+        BlockPos nextPos = new BlockPos(next[0], next[1], next[2]);
+        Vec3 c = Vec3.atBottomCenterOf(nextPos);
+        me.getLookControl().setLookAt(c.x, c.y + 1, c.z);
+        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1) {
+            // Pillar step: clear headroom, jump, place a block underfoot.
+            BlockPos headroom = new BlockPos(prev[0], prev[1] + 2, prev[2]);
+            if (solid(headroom)) { if (mineCell(headroom)) noteProgress(); return; }
+            if (scaffoldItem() == null) { placementNeeded(work); return; }
+            BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
+            if (pillarBase == null) {
+                if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); }
+            } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
+                if (placeScaffold(pillarBase, scaffoldItem())) noteProgress();
+                pillarBase = null;
+            } else if (me.tickCount - pillarSince > 30) {
+                pillarBase = null; // the jump went nowhere; the step timeout replans if it keeps happening
+            }
+            return;
+        }
+        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] - 1) {
+            // Dig straight down through the floor, then drop in.
+            if (solid(nextPos)) { if (mineCell(nextPos)) noteProgress(); }
+            return;
+        }
+        // Horizontal step: dig the cells the body passes through, place a floor if the step
+        // crosses air, then walk (hopping up a step).
+        List<BlockPos> dig = new ArrayList<>();
+        dig.add(nextPos);
+        dig.add(nextPos.above());
+        if (next[1] == prev[1] + 1) dig.add(new BlockPos(prev[0], prev[1] + 2, prev[2]));
+        if (next[1] == prev[1] - 1) dig.add(new BlockPos(next[0], prev[1] + 1, next[2]));
+        for (BlockPos cell : dig) {
+            if (cell.equals(work)) continue; // the plan never digs the target itself
+            if (solid(cell)) { if (mineCell(cell)) noteProgress(); return; }
+        }
+        BlockPos floor = nextPos.below();
+        if (!solid(floor) && level().getBlockState(floor).canBeReplaced()) {
+            String id = scaffoldItem();
+            if (id == null) { placementNeeded(work); return; }
+            if (placeScaffold(floor, id)) noteProgress();
+            return;
+        }
+        me.getNavigation().stop();
+        if (next[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
+        me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
+    }
+
+    private boolean arrived(int[] node) {
+        // On the ground at the node: mid-jump the feet cell passes through the pillar node
+        // before the block is placed, and counting that would abandon the pillar half-built.
+        if (!me.onGround()) return false;
+        BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
+        if (feet.getX() == node[0] && feet.getY() == node[1] && feet.getZ() == node[2]) return true;
+        return Math.abs(me.getY() - node[1]) < 0.6
+                && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.45;
+    }
+
+    /** A planned placement with nothing to place: fetch blocks once, else replan digging-only. */
+    private void placementNeeded(BlockPos work) {
+        if (!approachRestockTried && me.tickCount >= restockBlockedUntil) {
+            approachRestockTried = true;
+            restocking = true;
+            restockWant = Math.min(64, Math.max(RESTOCK, approachPlacements + 4));
+            dbg("approach needs blocks to place: collecting " + restockWant);
+            return;
+        }
+        if (restocking) return; // still fetching; mineStep drives restock() above the approach
+        dbg("no blocks to place and none to collect: replanning to " + work.toShortString() + " digging only");
+        BlockPos keep = approachTarget;
+        int replans = approachReplans;
+        clearApproach();
+        approachTarget = keep;
+        approachReplans = replans;
+        approachRestockTried = true;
+        startApproach(work, false);
+    }
+
+    /** The world as the approach pathfinder sees it, with per-plan caching of cell costs. */
+    private ApproachPath.VoxelWorld voxelWorld(BlockPos work) {
+        Set<BlockPos> own = new HashSet<>(scaffold);
+        Map<Long, Double> clearCache = new HashMap<>(), supportCache = new HashMap<>();
+        return new ApproachPath.VoxelWorld() {
+            private long key(int x, int y, int z) { return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF); }
+
+            @Override public double clearCost(int x, int y, int z) {
+                return clearCache.computeIfAbsent(key(x, y, z), k -> {
+                    BlockPos p = new BlockPos(x, y, z);
+                    if (p.equals(work)) return INF; // never dig the target as a passage
+                    BlockState s = level().getBlockState(p);
+                    if (!s.getFluidState().isEmpty()) return INF;
+                    if (s.getCollisionShape(level(), p).isEmpty()) return 0.0;
+                    float hardness = s.getDestroySpeed(level(), p);
+                    if (hardness < 0 || s.hasBlockEntity()) return INF;
+                    if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) return INF;
+                    if (unsafe(p)) return INF; // lava in or beside the cell would flow into the dig
+                    double cost = 2 + hardness * 4;
+                    if (own.contains(p)) cost += 24; // don't dig our own bridge or pillar out from under the route
+                    if (s.is(BlockTags.SAND) || s.is(net.minecraft.world.level.block.Blocks.GRAVEL)) cost += 6; // falling blocks refill the hole
+                    return cost;
+                });
+            }
+
+            @Override public double supportCost(int x, int y, int z) {
+                return supportCache.computeIfAbsent(key(x, y, z), k -> {
+                    BlockPos floor = new BlockPos(x, y - 1, z);
+                    BlockState s = level().getBlockState(floor);
+                    if (!s.getCollisionShape(level(), floor).isEmpty()) return 0.0;
+                    if (!s.canBeReplaced() || s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
+                    for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
+                        if (level().getFluidState(floor.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return INF;
+                    return 4.0; // bridge/pillar block placed into air (or water) beside no lava
+                });
+            }
+
+            @Override public boolean needsPlacement(int x, int y, int z) {
+                double support = supportCost(x, y, z);
+                return support > 0 && !Double.isInfinite(support);
+            }
+        };
     }
 
     /** First solid block between the eyes and the target that isn't the target itself (leaves in front of a log), if we may break it. */
@@ -1289,18 +1519,24 @@ final class EntityBody implements Body {
 
     private boolean prospect(Block block, String blockId) {
         BlockState def = block.defaultBlockState();
-        var lvl = KnowledgeLoader.ADAPTERS.oreLevel(blockId);
         boolean stoneLike = def.is(BlockTags.BASE_STONE_OVERWORLD) || def.is(BlockTags.STONE_ORE_REPLACEABLES) || def.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES);
-        if (lvl.isEmpty() && !stoneLike) return false; // surface things (logs, crops) are found by walking, not digging
+        if (!stoneLike && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false; // surface things (logs, crops) are found by walking, not digging
         boolean movedAway = prospectCursor != null && prospectCursor.distSqr(me.blockPosition()) > 24 * 24;
         if (!prospecting(blockId) || movedAway) {
             if (!blockId.equals(prospectId) || me.tickCount - lastProspectTick >= 400 || movedAway) {
                 int surface = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX(), me.getBlockZ());
+                // The depth comes from the world's own generation data first: every placed
+                // feature that generates this block (modded ores included, whatever the
+                // datapacks say), sampled into a height distribution. The adapter table is
+                // only the fallback for when the registry has nothing to say.
+                var worldgen = worldgenOreLevel(block, blockId);
+                var lvl = worldgen.isPresent() ? worldgen : KnowledgeLoader.ADAPTERS.oreLevel(blockId);
                 // Ground is where we stand: the heightmap would count a tree trunk beside us as surface and put the branch level in the open air.
                 prospectY = lvl.isPresent() ? lvl.getAsInt() : Math.min(surface, me.getBlockY() + 1) - 7;
-                prospectY = Math.max(prospectY, level().getMinBuildHeight() + 2);
+                prospectY = Math.max(prospectY, level().getMinBuildHeight() + 5);
                 prospectCyc = 0; prospectK = 0; prospectAdvances = 0; prospectBlocked = 0; prospectCursor = null;
-                dbg("prospecting " + blockId + ": branch level y=" + prospectY + " from y=" + me.getBlockY());
+                dbg("prospecting " + blockId + ": branch level y=" + prospectY + " from y=" + me.getBlockY()
+                        + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
             }
             prospectId = blockId;
             if (prospectBlocked >= 8 || prospectAdvances >= 600) return false;
@@ -1314,6 +1550,132 @@ final class EntityBody implements Body {
         // hundreds of blocks. Stair back up to the level first.
         if (p.getY() < prospectY - 1) return stairUp(p);
         return branch(p);
+    }
+
+    // ---- ore depths from the worldgen registry ------------------------------------------------
+
+    /** Sampled height distributions, keyed by dimension + biome + block; the registry doesn't change mid-world. */
+    private final Map<String, Map<Integer, Double>> oreDensity = new HashMap<>();
+
+    /**
+     * Branch level for {@code block} from the actual placed/configured features in the worldgen
+     * registry: every feature whose ore configuration generates this block (or a wanted variant
+     * of it — deepslate coal counts for coal), weighted by veins per chunk and vein size, with
+     * its height provider sampled into a distribution. Modded ores and datapack-retuned vanilla
+     * ores come out right with no table anywhere. Features the current biome doesn't generate
+     * are set aside when the biome generates any of them (badlands gold, mountain emerald);
+     * empty when the registry has nothing to say, and the caller falls back to the adapter table.
+     */
+    private java.util.OptionalInt worldgenOreLevel(Block block, String blockId) {
+        try {
+            var biome = level().getBiome(me.blockPosition());
+            String biomeId = biome.unwrapKey().map(k -> k.location().toString()).orElse("?");
+            String key = level().dimension().location() + "|" + biomeId + "|" + blockId;
+            Map<Integer, Double> density = oreDensity.get(key);
+            if (density == null) {
+                density = sampleOreDensity(block, biome.value());
+                oreDensity.put(key, density);
+            }
+            if (density.isEmpty()) return java.util.OptionalInt.empty();
+            int floor = level().getMinBuildHeight() + 5; // above the bedrock bumps
+            // Branch in rock, not open air — and not a long climb above where we already are:
+            // a flat distribution (nether quartz) is as good near our level as at the roof.
+            int ceiling = Math.max(floor, Math.min(surfaceAround() - 6, me.getBlockY() + 24));
+            return OreDepth.bestLevel(density, floor, ceiling);
+        } catch (RuntimeException e) {
+            dbg("worldgen ore level for " + blockId + " unavailable: " + e);
+            return java.util.OptionalInt.empty();
+        }
+    }
+
+    private Map<Integer, Double> sampleOreDensity(Block block, net.minecraft.world.level.biome.Biome biome) {
+        Set<Block> blocks = new HashSet<>(wanted);
+        blocks.add(block);
+        // The plain/deepslate counterpart generates from the same features; count it too.
+        String id = BuiltInRegistries.BLOCK.getKey(block).toString();
+        String other = id.contains(":deepslate_") ? id.replace(":deepslate_", ":") : id.replace(":", ":deepslate_");
+        if (BuiltInRegistries.BLOCK.containsKey(Compat.id(other))) blocks.add(BuiltInRegistries.BLOCK.get(Compat.id(other)));
+
+        var registry = level().registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.PLACED_FEATURE);
+        Set<Object> inBiome = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (var step : biome.getGenerationSettings().features())
+            step.stream().forEach(h -> inBiome.add(h.value()));
+
+        Map<Integer, Double> all = OreDepth.histogram(), local = OreDepth.histogram();
+        var context = new net.minecraft.world.level.levelgen.WorldGenerationContext(level().getChunkSource().getGenerator(), level());
+        for (var placed : registry) {
+            if (!(placed.feature().value().config() instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)) continue;
+            boolean generates = false;
+            for (var target : ore.targetStates) if (blocks.contains(target.state.getBlock())) { generates = true; break; }
+            if (!generates) continue;
+            net.minecraft.world.level.levelgen.heightproviders.HeightProvider height = null;
+            double weight = Math.max(1, ore.size); // veins per chunk, times blocks per vein
+            boolean everyLayer = false;
+            for (var modifier : placed.placement()) {
+                if (modifier instanceof net.minecraft.world.level.levelgen.placement.HeightRangePlacement range)
+                    height = fieldOfType(range, net.minecraft.world.level.levelgen.heightproviders.HeightProvider.class);
+                else if (modifier instanceof net.minecraft.world.level.levelgen.placement.CountPlacement count)
+                    weight *= average(fieldOfType(count, net.minecraft.util.valueproviders.IntProvider.class));
+                else if (modifier instanceof net.minecraft.world.level.levelgen.placement.CountOnEveryLayerPlacement layers) {
+                    weight *= average(fieldOfType(layers, net.minecraft.util.valueproviders.IntProvider.class));
+                    everyLayer = true;
+                } else if (modifier instanceof net.minecraft.world.level.levelgen.placement.RarityFilter rarity) {
+                    int chance = intField(rarity);
+                    if (chance > 0) weight /= chance;
+                }
+            }
+            if (height == null || weight <= 0) continue; // surface-scattered features are found by looking, not branch mining
+            var random = net.minecraft.util.RandomSource.create(0xC0FFEEL);
+            List<Integer> samples = new ArrayList<>();
+            int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+            for (int i = 0; i < 8192; i++) {
+                int y = height.sample(random, context);
+                samples.add(y);
+                lo = Math.min(lo, y);
+                hi = Math.max(hi, y);
+            }
+            // A count on every layer means that many tries at each height, not spread over the
+            // range: undo the sampling spread so the density per level is the count itself.
+            double perSample = weight / samples.size() * (everyLayer ? hi - lo + 1 : 1);
+            OreDepth.addSamples(all, samples, perSample);
+            if (inBiome.contains(placed)) OreDepth.addSamples(local, samples, perSample);
+        }
+        return local.isEmpty() ? all : local;
+    }
+
+    private static double average(net.minecraft.util.valueproviders.IntProvider provider) {
+        return provider == null ? 1.0 : Math.max(0.0, (provider.getMinValue() + provider.getMaxValue()) / 2.0);
+    }
+
+    /**
+     * A placement modifier's one field of the given type. The fields are private with no
+     * accessors, and their names differ under Fabric's production mappings, so they are found
+     * by type — the same trick the furnace compat uses.
+     */
+    private static <T> T fieldOfType(Object owner, Class<T> type) {
+        for (var field : owner.getClass().getDeclaredFields()) {
+            if (!type.isAssignableFrom(field.getType())) continue;
+            try {
+                field.setAccessible(true);
+                return type.cast(field.get(owner));
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static int intField(Object owner) {
+        for (var field : owner.getClass().getDeclaredFields()) {
+            if (field.getType() != int.class) continue;
+            try {
+                field.setAccessible(true);
+                return field.getInt(owner);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return 0;
+            }
+        }
+        return 0;
     }
 
     private enum Dig { DONE, WORKING, BLOCKED }
@@ -1498,7 +1860,7 @@ final class EntityBody implements Body {
     private final Deque<BlockPos> scaffold = new ArrayDeque<>();
     private BlockPos detour, pillarBase, lastLog;
     private int pillarSince, tidyTicks;
-    private int pillarFails, bridging, veinModUntil;
+    private int pillarFails, veinModUntil;
     private BlockPos veinModAt;
 
     // ---- keeping blocks to build with ----------------------------------------------------
@@ -1664,35 +2026,6 @@ final class EntityBody implements Body {
         Vec3 d = new Vec3(to.x - me.getX(), 0, to.z - me.getZ()).normalize();
         BlockPos below = BlockPos.containing(me.getX() + d.x, me.getY() - 0.5, me.getZ() + d.z);
         return me.onGround() && open(below) && open(below.below()) && open(below.below(2));
-    }
-
-    /**
-     * Out of reach sideways with nothing to walk on (a gap, or a branch off the side of a pillar): lay blocks out toward
-     * it one at a time, level with our feet, and step along them.
-     */
-    private boolean bridgeToward(BlockPos t) {
-        double dx = t.getX() + 0.5 - me.getX(), dz = t.getZ() + 0.5 - me.getZ();
-        double rise = t.getY() - me.getY();
-        if (rise < -2 || rise > 4 || Math.hypot(dx, dz) > 12 || Math.hypot(dx, dz) < 1.5) return false;
-        BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
-        var dir = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? net.minecraft.core.Direction.EAST : net.minecraft.core.Direction.WEST)
-                : (dz > 0 ? net.minecraft.core.Direction.SOUTH : net.minecraft.core.Direction.NORTH);
-        BlockPos next = feet.relative(dir), floor = next.below();
-        if (!open(next) || !open(next.above())) return false;
-        if (level().getBlockState(floor).canBeReplaced()) {
-            if (level().getBlockState(floor.below()).isSolid()) return false; // only a step down: that's walking
-            if (!me.onGround()) return true;
-            String id = scaffoldItem();
-            if (id == null) {
-                if (me.tickCount < restockBlockedUntil || !scaffold.isEmpty()) return false;
-                restocking = true; restockWant = Math.max(RESTOCK, (int) Math.hypot(dx, dz) * 3 / 2);
-                return true;
-            }
-            if (!placeScaffold(floor, id)) return false;
-        }
-        me.getNavigation().stop();
-        me.getMoveControl().setWantedPosition(next.getX() + 0.5, feet.getY(), next.getZ() + 0.5, 0.6);
-        return true;
     }
 
     /** A solid block in the space a jump needs. The whole body counts: standing off-centre, a neighbouring ledge stops the jump. */
