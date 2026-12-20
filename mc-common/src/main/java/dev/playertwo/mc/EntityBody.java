@@ -1089,7 +1089,7 @@ final class EntityBody implements Body {
     public Status gather(String item, int count, Source source) {
         if (source.kind() == Source.Kind.MOB) escaping = false;
         if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
-        if (stuckAbort()) { fail("I can't get to " + source.id()); return Status.FAILED; }
+        if (stuckAbort()) { fail(below(3) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
             if (!key.equals(jobKey)) { jobKey = key; jobBaseline = count(item); }
