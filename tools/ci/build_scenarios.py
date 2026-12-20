@@ -71,8 +71,20 @@ def register_build_scenarios(scenarios, probe):
         return cmds, (ox + 5, -60, 5), gear, "build a nether portal", \
             _passed("portal frame", "Built the portal frame.", checks, probe)
 
+    def shelter_bed(ox):
+        # Planks, chest and a bed carried: the bed is placed in the corner and used,
+        # setting the respawn point (proof is the log line plus the bed block standing).
+        gear = ["companion give minecraft:oak_planks 64", "companion give minecraft:chest 1",
+                "companion give minecraft:white_bed 1"]
+        checks = _shelter_checks() + [(1, 0, -1, "minecraft:white_bed"), (1, 0, 0, "minecraft:white_bed"),
+                                      (-1, 0, -1, "minecraft:chest")]
+        return [], (ox + 5, -60, 5), gear, "build a shelter", \
+            lambda y, inv, log: "respawn point set" in log and \
+                _passed("shelter", "Built the shelter.", checks, probe)(y, inv, log)
+
     scenarios += [
         ("build a shelter from carried planks", 120, shelter_carried),
+        ("build a shelter with a bed and set respawn", 120, shelter_bed),
         ("build a shelter gathering its own timber", 300, shelter_gathered),
         ("build a nether portal frame from carried obsidian", 120, portal_carried),
         ("build a nether portal frame mining its obsidian", 360, portal_gathered),

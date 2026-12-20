@@ -142,6 +142,7 @@ public class CompanionEntity extends CompanionBase {
     protected void registerGoals() { goalSelector.addGoal(0, new FloatGoal(this)); }
 
     public void setOwner(ServerPlayer p) { owner = p == null ? null : p.getUUID(); }
+    void setOwnerId(UUID id) { owner = id; }
     public UUID ownerId() { return owner; }
 
     public ServerPlayer ownerPlayer() {
@@ -205,6 +206,16 @@ public class CompanionEntity extends CompanionBase {
     Role role() { return role; }
     void role(Role r) { role = r; }
     int number() { return numberIn(getName().getString()); }
+
+    /** Its bed respawn point, like a player's: dimension id + bed foot position; null = world spawn. */
+    private String respawnDim;
+    private net.minecraft.core.BlockPos respawnPos;
+    void setRespawnBed(ServerLevel level, net.minecraft.core.BlockPos bed) {
+        respawnDim = level.dimension().location().toString();
+        respawnPos = bed.immutable();
+    }
+    String respawnDim() { return respawnDim; }
+    net.minecraft.core.BlockPos respawnPos() { return respawnPos; }
 
     /** Experience from having done something in a job. */
     void gain(String job, double xp) {
@@ -432,11 +443,11 @@ public class CompanionEntity extends CompanionBase {
     public void die(net.minecraft.world.damagesource.DamageSource source) {
         if (!level().isClientSide) body().diag("died of " + source.getMsgId());
         if (!level().isClientSide && !isRemoved() && !dead) {
+            // Default is player-like: respawn at its bed or world spawn, dropping things
+            // per the server's death rules, then go back and retrieve them. The paid-revival
+            // grave is an opt-in setting (death_needs_revival).
             if (SettingsStore.SETTINGS.deathNeedsRevival) Graves.bury(this);
-            else {
-                for (int i = 0; i < inventory.getContainerSize(); i++) spawnAtLocation(inventory.removeItemNoUpdate(i));
-                for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) if (slot.getType() != net.minecraft.world.entity.EquipmentSlot.Type.HAND) spawnAtLocation(getItemBySlot(slot));
-            }
+            else Graves.playerRespawn(this, source);
         }
         super.die(source);
     }
@@ -448,6 +459,10 @@ public class CompanionEntity extends CompanionBase {
         o.add("xp", experience.toJson());
         o.addProperty("role", role.name());
         o.addProperty("skin", skin());
+        if (respawnDim != null && respawnPos != null) {
+            o.addProperty("respawn_dim", respawnDim);
+            o.addProperty("respawn_pos", respawnPos.getX() + "," + respawnPos.getY() + "," + respawnPos.getZ());
+        }
         return o;
     }
 
@@ -456,6 +471,12 @@ public class CompanionEntity extends CompanionBase {
         if (o.has("xp")) experience.load(o.getAsJsonObject("xp"));
         for (Role r : Role.values()) if (o.has("role") && r.name().equals(o.get("role").getAsString())) role = r;
         if (o.has("skin")) setSkin(o.get("skin").getAsInt());
+        if (o.has("respawn_dim") && o.has("respawn_pos")) {
+            respawnDim = o.get("respawn_dim").getAsString();
+            String[] xyz = o.get("respawn_pos").getAsString().split(",");
+            if (xyz.length == 3) respawnPos = new net.minecraft.core.BlockPos(
+                    Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]));
+        }
         applyProgress();
         if (brain != null) brain.load(o); else saved = o;
     }

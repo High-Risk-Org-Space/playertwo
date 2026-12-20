@@ -14,17 +14,24 @@ public final class Blueprints {
 
     /** Placement item meaning "any solid shelter block": the brain resolves it to a real item before gathering. */
     public static final String SHELTER_BLOCK = "playertwo:shelter_block";
+    /** Placement item meaning "any bed": resolved to the cheapest colour the planner can get. */
+    public static final String BED = "playertwo:bed";
 
     /**
      * What a placeholder item may resolve to, in preference tiers. Within a tier the brain picks the
      * cheapest plan (so the local tree species wins, and what's already carried wins over both);
      * if gathering that choice fails it falls through to the next tier rather than giving up.
      */
-    public static final Map<String, List<List<String>>> GROUPS = Map.of(SHELTER_BLOCK, List.of(
-            List.of("minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks",
-                    "minecraft:acacia_planks", "minecraft:dark_oak_planks", "minecraft:cherry_planks", "minecraft:mangrove_planks"),
-            List.of("minecraft:cobblestone"),
-            List.of("minecraft:dirt")));
+    public static final Map<String, List<List<String>>> GROUPS = Map.of(
+            SHELTER_BLOCK, List.of(
+                    List.of("minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks",
+                            "minecraft:acacia_planks", "minecraft:dark_oak_planks", "minecraft:cherry_planks", "minecraft:mangrove_planks"),
+                    List.of("minecraft:cobblestone"),
+                    List.of("minecraft:dirt")),
+            BED, List.of(List.of("minecraft:white_bed", "minecraft:light_gray_bed", "minecraft:gray_bed", "minecraft:black_bed",
+                    "minecraft:brown_bed", "minecraft:red_bed", "minecraft:orange_bed", "minecraft:yellow_bed",
+                    "minecraft:lime_bed", "minecraft:green_bed", "minecraft:cyan_bed", "minecraft:light_blue_bed",
+                    "minecraft:blue_bed", "minecraft:purple_bed", "minecraft:magenta_bed", "minecraft:pink_bed")));
 
     public static Optional<Goal.Build> named(String name) {
         return switch (name) {
@@ -37,10 +44,11 @@ public final class Blueprints {
     /**
      * A 5x5 hut centred on the site the body picks: a floor layer (ground already standing
      * counts, holes and dips are filled so the site is level), walls two high, a flat roof, a
-     * one-wide doorway in the south wall, and a chest in the north-west corner, crafted and
-     * placed as part of the build so the shelter is storage from the moment it stands. Any
-     * solid block already standing in a non-exact cell counts, so building against a cliff or
-     * digging the room underground just fills the gaps. 80 shelter blocks + 1 chest.
+     * one-wide doorway in the south wall, a chest in the north-west corner and a bed in the
+     * north-east corner (foot cell; the head extends south), both crafted and placed as part
+     * of the build so the shelter is storage and a respawn point from the moment it stands.
+     * Any solid block already standing in a non-exact cell counts, so building against a cliff
+     * or digging the room underground just fills the gaps. 80 shelter blocks + chest + bed.
      */
     public static Goal.Build shelter() {
         List<Goal.Placement> out = new ArrayList<>();
@@ -55,6 +63,7 @@ public final class Blueprints {
         for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
             out.add(new Goal.Placement(x, 2, z, SHELTER_BLOCK));
         out.add(new Goal.Placement(-1, 0, -1, "minecraft:chest", true));
+        out.add(new Goal.Placement(1, 0, -1, BED, true));
         return new Goal.Build("shelter", out);
     }
 

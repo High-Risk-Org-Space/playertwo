@@ -194,6 +194,11 @@ public final class Companion {
                 finish(why.isEmpty() ? "Nothing more to do for " + j.job() + "." : "Stopping " + j.job() + ": " + why + ".");
             }
         }
+        else if (goal instanceof Goal.Retrieve r) {
+            Status st = body.retrieve(r);
+            if (st == Status.SUCCESS) { clearProblem(); body.say("Got my things back."); start(r.then(), false); }
+            else if (st == Status.FAILED) { body.say("I couldn't get my things back; carrying on."); start(r.then(), false); }
+        }
         else if (goal instanceof Goal.Duty) duty();
         else if (goal instanceof Goal.Build b) tickBuild(b);
         else if (goal instanceof Goal.Obtain o) {
@@ -488,11 +493,13 @@ public final class Companion {
     private int buildFailures;
     /** The shelter chest could not be got here (no wood at all): build the hut without it rather than not at all. */
     private boolean buildSkipChest;
+    /** The shelter bed could not be got here (no wool): build without it; respawn stays world spawn. */
+    private boolean buildSkipBed;
 
     private void tickBuild(Goal.Build b) {
         if (buildSeen != b) {
             buildSeen = b; buildResolved = null; buildChoice.clear(); buildTried.clear();
-            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false;
+            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false; buildSkipBed = false;
             body.beginBuild(b);
         }
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
@@ -513,7 +520,14 @@ public final class Companion {
                     planned = false;
                     String group = buildChoice.entrySet().stream()
                             .filter(c -> c.getValue().equals(e.getKey())).map(Map.Entry::getKey).findFirst().orElse(null);
-                    if (group == null && b.name().equals("shelter") && e.getKey().equals("minecraft:chest") && !buildSkipChest) {
+                    if (dev.playertwo.core.blueprint.Blueprints.BED.equals(group) && !buildSkipBed) {
+                        // No wool gettable here: every bed colour fails the same way, so don't
+                        // try all sixteen. The hut still stands; respawn stays world spawn.
+                        buildSkipBed = true;
+                        body.debug("build shelter: no bed gettable here (" + planProblem + "), building without one");
+                        buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
+                                .filter(pl -> !pl.item().endsWith("_bed")).toList());
+                    } else if (group == null && b.name().equals("shelter") && e.getKey().equals("minecraft:chest") && !buildSkipChest) {
                         buildSkipChest = true;
                         body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
@@ -574,6 +588,11 @@ public final class Companion {
                 }
                 if (best != null) break; // a dearer tier is only for when this one can't be got at all
             }
+            if (best == null && e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.BED)) {
+                buildSkipBed = true; // no bed route at all here: optional, like the chest
+                body.debug("build " + b.name() + ": no bed gettable here, building without one");
+                continue;
+            }
             if (best == null) {
                 recordProblem("I don't know how to get building material for the " + b.name() + " here");
                 ended("failed", lastProblem);
@@ -586,6 +605,7 @@ public final class Companion {
         List<Goal.Placement> placed = new ArrayList<>();
         for (Goal.Placement p : b.placements()) {
             if (buildSkipChest && p.item().equals("minecraft:chest")) continue; // a material re-resolve must not resurrect it
+            if (buildSkipBed && p.item().equals(dev.playertwo.core.blueprint.Blueprints.BED)) continue;
             placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact()));
         }
         buildResolved = new Goal.Build(b.name(), placed);

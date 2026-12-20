@@ -152,6 +152,58 @@ final class EntityBody implements Body {
     Survivor survivor() { return survivor; }
     @Override public Status dragonFight() { markWork(); return dragon.fight(); }
     @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
+
+    private int retrieveTicks;
+    private String retrieveKey;
+    /**
+     * Go back to the death spot and take the things back: item entities on the ground, or
+     * the contents of a grave container there. Bounded; a spot that cannot be reached (lava,
+     * another dimension with no route) fails and the interrupted order resumes anyway.
+     */
+    @Override public Status retrieve(Goal.Retrieve r) {
+        markWork();
+        String key = r.dim() + r.x() + "," + r.y() + "," + r.z();
+        if (!key.equals(retrieveKey)) { retrieveKey = key; retrieveTicks = 0; }
+        if (!level().dimension().location().toString().equals(r.dim())) {
+            fail("my things are in " + r.dim());
+            return Status.FAILED;
+        }
+        BlockPos spot = new BlockPos(r.x(), r.y(), r.z());
+        if (++retrieveTicks > 12000) { fail("couldn't reach my things at " + spot.toShortString()); return Status.FAILED; }
+        double d2 = me.blockPosition().distSqr(spot);
+        if (d2 > 36) { travel(spot); return Status.RUNNING; }
+        // Grave container first (a grave mod's block), then anything dropped on the ground.
+        boolean took = false;
+        for (BlockPos p : BlockPos.betweenClosed(spot.offset(-2, -2, -2), spot.offset(2, 2, 2))) {
+            String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
+            if (!(id.contains("tombstone") || id.contains("grave"))) continue;
+            if (level().getBlockEntity(p) instanceof net.minecraft.world.Container box) {
+                for (int i = 0; i < box.getContainerSize(); i++) {
+                    ItemStack in = box.getItem(i);
+                    if (in.isEmpty()) continue;
+                    ItemStack rest = me.inventory.stow(in.copy());
+                    box.setItem(i, rest);
+                    took = true;
+                }
+            }
+        }
+        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(spot).inflate(6),
+                e -> e.isAlive() && !e.hasPickUpDelay())) {
+            ItemStack rest = me.inventory.stow(ie.getItem().copy());
+            if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
+            took = true;
+        }
+        boolean left = !level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(spot).inflate(6),
+                e -> e.isAlive()).isEmpty();
+        if (left && retrieveTicks < 600) {
+            // Walk over what is left; pickup delay / scatter settles in a few seconds.
+            var drops = level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(spot).inflate(6), e -> e.isAlive());
+            if (!drops.isEmpty()) travel(drops.get(0).blockPosition());
+            return Status.RUNNING;
+        }
+        dbg("retrieved things from " + spot.toShortString() + (took ? "" : " (nothing there)"));
+        return Status.SUCCESS;
+    }
     void noteFought(LivingEntity enemy) { lastFought = enemy; }
     boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
 
@@ -2808,8 +2860,29 @@ final class EntityBody implements Body {
             if (block == net.minecraft.world.level.block.Blocks.AIR) { fail(pl.item() + " isn't a block I can place"); return Status.FAILED; }
             me.getNavigation().stop();
             me.swing(InteractionHand.MAIN_HAND);
-            level().setBlock(cell, block.defaultBlockState(), 3);
-            removeItems(pl.item(), 1);
+            if (block instanceof net.minecraft.world.level.block.BedBlock) {
+                // A bed is two cells: foot here, head south into the shelter interior.
+                // Placing and using it sets the respawn point, like a player sleeping in it.
+                BlockPos head = cell.south();
+                if (!level().getBlockState(head).canBeReplaced()) {
+                    buildSkipUntil.put(cell.immutable(), me.tickCount + 200);
+                    return Status.RUNNING;
+                }
+                var facing = net.minecraft.core.Direction.SOUTH;
+                level().setBlock(cell, block.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.BedBlock.FACING, facing)
+                        .setValue(net.minecraft.world.level.block.BedBlock.PART, net.minecraft.world.level.block.state.properties.BedPart.FOOT), 3);
+                level().setBlock(head, block.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.BedBlock.FACING, facing)
+                        .setValue(net.minecraft.world.level.block.BedBlock.PART, net.minecraft.world.level.block.state.properties.BedPart.HEAD), 3);
+                removeItems(pl.item(), 1);
+                me.setRespawnBed((net.minecraft.server.level.ServerLevel) level(), cell);
+                dbg("shelter bed placed at " + cell.toShortString() + ": respawn point set");
+                say("Bed placed; I'll respawn here if I die.");
+            } else {
+                level().setBlock(cell, block.defaultBlockState(), 3);
+                removeItems(pl.item(), 1);
+            }
             if (pl.item().equals("minecraft:chest")) {
                 Containers.observe(level(), cell, me.ownerId());
                 dbg("shelter chest placed at " + cell.toShortString());
@@ -2826,7 +2899,10 @@ final class EntityBody implements Body {
         // progress is skipped for a while and another is tried; walking that cannot reach a
         // cell at all falls back to the dig/bridge/pillar approach gathering uses, instead of
         // walking into its own shelter until the watchdog gives up.
-        if (++buildNoPlaceTicks > 2400) {
+        // Travelling back to the site after gathering far away is not "no progress": the
+        // bound only counts near the anchor. Counting the return leg failed the shelter at
+        // -22,62,5 in a lake west of spawn while it was still swimming home (run 50613353128).
+        if (me.blockPosition().distSqr(buildAnchor) <= 24 * 24 && ++buildNoPlaceTicks > 2400) {
             fail("I can't reach where the " + build.name() + " goes"
                     + (buildTarget == null ? "" : " at " + buildTarget.toShortString()));
             buildNoPlaceTicks = 0; buildIdleTicks = 0; buildTargetTicks = 0; // a brain retry gets a fresh bound

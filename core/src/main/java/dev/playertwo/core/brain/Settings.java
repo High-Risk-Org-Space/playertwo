@@ -32,7 +32,7 @@ public final class Settings {
     public boolean survival = true;                 // protect itself, eat, feed the owner, put out fires
     public int keepLoaded = 3;                      // companions per owner whose surroundings stay loaded while they work (0 = none)
     public int maxCompanions = 8;                   // companions one player may have
-    public boolean deathNeedsRevival = true;        // a dead companion keeps its things until revived, at a price
+    public boolean deathNeedsRevival = false;       // false (default): respawn like a player, at its bed or world spawn, dropping things per server rules; true: legacy grave + paid revival
     public final java.util.Map<String, Integer> reviveCost = new java.util.LinkedHashMap<>(java.util.Map.of("minecraft:gold_ingot", 4, "minecraft:iron_ingot", 8));
 
     public boolean llmEnabled() { return !llmEndpoint.isBlank() && !llmModel.isBlank(); }

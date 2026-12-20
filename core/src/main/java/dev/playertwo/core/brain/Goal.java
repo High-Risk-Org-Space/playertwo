@@ -66,6 +66,12 @@ public sealed interface Goal {
      * (0 = the default leg). Ends when the place is found / the leg is walked, or when the search budget runs out.
      */
     record Explore(String kind, int distance) implements Goal {}
+    /**
+     * After a player-like death respawn: go back to where it fell, pick its dropped things
+     * (or empty its grave) back up, then resume {@code then}. Death interrupts work; it does
+     * not cancel the order.
+     */
+    record Retrieve(String dim, int x, int y, int z, Goal then) implements Goal {}
 
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
@@ -73,6 +79,6 @@ public sealed interface Goal {
                 || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof Build
                 || this instanceof DragonFight || this instanceof RespawnDragon
                 || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone
-                || this instanceof Explore;
+                || this instanceof Explore || this instanceof Retrieve;
     }
 }

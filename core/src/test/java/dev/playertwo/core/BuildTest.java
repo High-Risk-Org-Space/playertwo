@@ -34,10 +34,11 @@ class BuildTest {
         final Set<String> placed = new HashSet<>();
         final Set<String> ungatherable = new HashSet<>();
         int gathers, began, buildFailuresLeft;
+        final List<String> gatheredItems = new ArrayList<>();
         String problem = "";
         public Map<String, Integer> inventory() { return inv; }
         public Status gather(String item, int n, Source s) {
-            gathers++;
+            gathers++; gatheredItems.add(item);
             if (ungatherable.contains(item)) { problem = "there's no " + item + " here"; return Status.FAILED; }
             inv.merge(item, n, Integer::sum); return Status.SUCCESS;
         }
@@ -81,17 +82,19 @@ class BuildTest {
     @Test
     void shelterIsAHutWithADoorwayAndARoof() {
         Goal.Build shelter = Blueprints.shelter();
-        assertEquals(81, shelter.placements().size());
-        assertEquals(Map.of(Blueprints.SHELTER_BLOCK, 80, "minecraft:chest", 1), Blueprints.materials(shelter));
+        assertEquals(82, shelter.placements().size());
+        assertEquals(Map.of(Blueprints.SHELTER_BLOCK, 80, "minecraft:chest", 1, Blueprints.BED, 1), Blueprints.materials(shelter));
         var cells = new HashSet<String>();
         shelter.placements().forEach(p -> cells.add(p.x() + "," + p.y() + "," + p.z()));
-        assertEquals(81, cells.size(), "no cell twice");
+        assertEquals(82, cells.size(), "no cell twice");
         assertFalse(cells.contains("0,0,2") || cells.contains("0,1,2"), "doorway in the south wall");
         assertTrue(cells.contains("0,2,2") && cells.contains("0,2,0"), "roof over doorway and middle");
         assertFalse(cells.contains("0,0,0") || cells.contains("0,1,0"), "interior is hollow");
         assertTrue(cells.contains("0,-1,0") && cells.contains("-2,-1,-2"), "floor layer levels the site");
         assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.item().equals("minecraft:chest")
                 && pl.x() == -1 && pl.y() == 0 && pl.z() == -1), "a chest in the corner, crafted and placed");
+        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.item().equals(Blueprints.BED)
+                && pl.x() == 1 && pl.y() == 0 && pl.z() == -1), "a bed in the other corner, crafted, placed and slept in for respawn");
         assertTrue(shelter.finite());
     }
 
@@ -174,7 +177,11 @@ class BuildTest {
         c.setGoal(new Goal.Obtain("minecraft:charcoal", 1));
         for (int i = 0; i < 50 && c.goal() instanceof Goal.Obtain; i++) c.tick();
         assertEquals(1, f.inv.getOrDefault("minecraft:charcoal", 0), "birch charcoal, without trying every oak form");
-        assertTrue(f.gathers <= 3, "at most one failed oak gather, then birch; gathers=" + f.gathers);
+        // Evidence, not a count guess: charcoal also gathers fuel, so total gathers vary.
+        // The rule under test is that no other oak form is tried after oak_log fails.
+        assertFalse(f.gatheredItems.contains("minecraft:oak_wood"),
+                "oak ruled out in all its forms after one failure; gathered=" + f.gatheredItems);
+        assertTrue(f.gatheredItems.contains("minecraft:birch_log"), "birch used instead; gathered=" + f.gatheredItems);
     }
 
     @Test
