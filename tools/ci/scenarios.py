@@ -344,10 +344,16 @@ def make(blocks, gear, want):
         return cmds, (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}", lambda y, inv, log: inv.get(want, 0) >= 1
     return build
 
+def create_press(ox):
+    # The press takes rotation through a horizontal shaft in its top, not from above.
+    cmds = [f"setblock {ox+5} -60 5 create:depot", f"setblock {ox+5} -58 5 create:mechanical_press",
+            f"setblock {ox+5} -58 4 create:shaft[axis=z]", f"setblock {ox+5} -58 3 create:creative_motor[facing=south]"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_ingot 1"], "get 1 create:iron_sheet", \
+        lambda y, inv, log: inv.get("create:iron_sheet", 0) >= 1
+
 MOD_SCENARIOS = {
     "create": [("mill wheat in a driven millstone", 120, make([(-60, "create:creative_motor[facing=up]"), (-59, "create:millstone")], ["minecraft:wheat 4"], "create:wheat_flour")),
-               ("press an iron sheet on a depot under a driven press", 180,
-                make([(-56, "create:creative_motor[facing=down]"), (-57, "create:shaft[axis=y]"), (-58, "create:mechanical_press"), (-60, "create:depot")], ["minecraft:iron_ingot 1"], "create:iron_sheet")),
+               ("press an iron sheet on a depot under a driven press", 180, create_press),
                ("polish rose quartz with sandpaper", 90, make([], ["create:sand_paper 1", "create:rose_quartz 1"], "create:polished_rose_quartz")),
                ("apply andesite alloy to a stripped log", 90, make([], ["minecraft:stripped_oak_log 1", "create:andesite_alloy 1"], "create:andesite_casing"))],
     "botania": [("turn stone into livingrock beside a pure daisy", 300, make([(-60, "botania:pure_daisy")], ["minecraft:stone 1"], "botania:livingrock")),
