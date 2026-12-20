@@ -49,7 +49,9 @@ final class Survivor {
     private int feltAt = -100, ateAt = -100, shotAt = -100, armourAt = -100;
     private LivingEntity threat;
     private BlockPos fire;
-    private int strafeDir = 1, strafeUntil, deflectAt = -100, canopyAt, canopyReadyAt = -1000;
+    private int strafeDir = 1, strafeUntil, deflectAt = -100, canopyAt, canopyReadyAt = -1000, canopyReturnSince;
+
+    void clearCanopy() { canopy = null; }
     private float lastFightHealth = Float.MAX_VALUE;
     private BlockPos canopy, spawnerAt;
     private int spawnerCheckedAt = -100;
@@ -278,14 +280,14 @@ final class Survivor {
             case RECOVER_DROP -> { if (!body.approachDrop(species.drop(), 24)) body.patient(); }
             case SHELTER_MELEE -> shelterMelee(enemy);
             case SNOWBALL -> { throwSnowball(enemy); strafeStep(enemy, 11); }
-            case SHOOT -> { if (ranged >= 0) shoot(enemy, ranged); if (species != MobTactics.Species.OTHER) strafeStep(enemy, species == MobTactics.Species.GHAST ? 16 : 11); }
-            case KEEP_RANGE -> keepRange(enemy, species == MobTactics.Species.GHAST ? 16 : 11);
-            case HOLD -> { me.getNavigation().stop(); lookAt(enemy, species); body.patient(); }
+            case SHOOT -> { if (ranged >= 0) shoot(enemy, ranged); if (species != MobTactics.Species.OTHER) strafeStep(enemy, band(species, enemy)); }
+            case KEEP_RANGE -> keepRange(enemy, band(species, enemy));
+            case HOLD -> { me.getNavigation().stop(); lookAt(enemy, species); body.stillPatient(); }
             case SWING -> body.swingAt(enemy);
             default -> {
                 if (species == MobTactics.Species.ENDERMAN && canopy != null && lowCeiling()
                         && me.blockPosition().distSqr(canopy) <= 2 && flat < 28 && me.tickCount - canopyReadyAt < 300) {
-                    me.getNavigation().stop(); lookAt(enemy, species); body.patient();
+                    me.getNavigation().stop(); lookAt(enemy, species); body.stillPatient();
                 } else body.meleeHit(enemy);
             }
         }
@@ -294,6 +296,10 @@ final class Survivor {
             for (Mob m : body.level().getEntitiesOfClass(Mob.class, enemy.getBoundingBox().inflate(1.5), m -> m != enemy && m instanceof Enemy && me.distanceToSqr(m) < 9))
                 m.hurt(me.damageSources().playerAttack(body.fakePlayer()), (float) (me.progress().damage() * 0.5));
         return Status.RUNNING;
+    }
+
+    private double band(MobTactics.Species species, LivingEntity enemy) {
+        return species == MobTactics.Species.GHAST ? Math.max(16, Math.min(28, enemy.getY() - me.getY())) : 11;
     }
 
     private void lookAt(LivingEntity enemy, MobTactics.Species species) {
@@ -405,16 +411,22 @@ final class Survivor {
     private void shelterMelee(LivingEntity enemy) {
         BlockPos feet = me.blockPosition();
         if (canopy != null && canopy.distSqr(feet) > 4 && canopy.distSqr(enemy.blockPosition()) < 20 * 20) {
-            // Back under the canopy we already built rather than building another where we stand.
-            moveToward(new Vec3(canopy.getX() + 0.5, canopy.getY(), canopy.getZ() + 0.5), 1.3);
-            lookAt(enemy, MobTactics.Species.ENDERMAN);
-            if (me.distanceToSqr(enemy) <= 10.5) body.swingAt(enemy);
-            body.patient();
-            return;
+            // Back under the canopy we already built rather than building another where we stand —
+            // but only while getting there is actually working.
+            if (canopyReturnSince == 0) canopyReturnSince = me.tickCount;
+            if (me.tickCount - canopyReturnSince < 100) {
+                moveToward(new Vec3(canopy.getX() + 0.5, canopy.getY(), canopy.getZ() + 0.5), 1.3);
+                lookAt(enemy, MobTactics.Species.ENDERMAN);
+                if (me.distanceToSqr(enemy) <= 10.5) body.swingAt(enemy);
+                body.stillPatient();
+                return;
+            }
+            canopy = null;
         }
+        canopyReturnSince = 0;
         if (canopy == null || canopy.distSqr(feet) > 4) { canopy = feet; canopyAt = 0; canopyReadyAt = me.tickCount; }
         me.getNavigation().stop();
-        body.patient();
+        body.stillPatient();
         lookAt(enemy, MobTactics.Species.ENDERMAN);
         // Build the canopy over where we stand, one block every few ticks.
         if (me.tickCount - canopyAt >= 4) {
@@ -432,7 +444,7 @@ final class Survivor {
             double len = Math.hypot(to.x, to.z);
             if (len > 0.1) me.getMoveControl().setWantedPosition(
                     canopy.getX() + 0.5 + to.x / len, me.getY(), canopy.getZ() + 0.5 + to.z / len, 0.8);
-            body.patient();
+            body.stillPatient();
         }
     }
 

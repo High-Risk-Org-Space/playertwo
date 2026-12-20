@@ -227,6 +227,9 @@ final class EntityBody implements Body {
     /** Standing still on purpose (a line in the water, a brew, a watch): not a sign of being stuck. */
     void patient() { wdProgressTick = me.tickCount; jobTicks = 0; }
 
+    /** Standing still in a fight (under a canopy, holding range): watchdog-calm, but the job clock still runs. */
+    void stillPatient() { wdProgressTick = me.tickCount; }
+
     void markWork() { wdWorkTick = me.tickCount; if (stuckFlag) stuckFlag = false; }
 
     /** True once if the watchdog decided this job is hopeless; the brain gets FAILED and re-plans. */
@@ -1799,7 +1802,7 @@ final class EntityBody implements Body {
     private String huntKey;
     private BlockPos huntAnchor;
     private LivingEntity huntPrey;
-    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt;
+    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt, huntIgnoreId, huntIgnoreUntil;
     private float huntPreyHealth = Float.MAX_VALUE;
     private boolean huntRetreating;
 
@@ -1886,6 +1889,11 @@ final class EntityBody implements Body {
             }
         }
 
+        if (huntPrey != null && huntPrey.isAlive() && me.tickCount - huntProgressAt > 600) {
+            dbg("no progress on " + src.id() + " for 30 s; breaking off to re-acquire");
+            huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 600;
+            huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;
+        }
         LivingEntity prey = acquirePrey(src, species);
         if (prey == null) {
             survivor.eatIfHurt();
@@ -1907,9 +1915,9 @@ final class EntityBody implements Body {
         huntWaitSince = me.tickCount;
         // No way to reach it is a supply problem to report, not a chase to lose slowly.
         if (species == MobTactics.Species.GHAST && prey.getY() - me.getY() > 6
-                && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
-                        || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) < 0) {
-            fail("I need a bow to farm ghasts");
+                && (me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
+                        || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) < 0 || count("minecraft:arrow") == 0)) {
+            fail(count("minecraft:arrow") == 0 ? "I need arrows to farm ghasts" : "I need a bow to farm ghasts");
             huntKey = null; endJob();
             return Status.FAILED;
         }
@@ -1928,6 +1936,7 @@ final class EntityBody implements Body {
         double radius = species == MobTactics.Species.GHAST ? 64 : species == MobTactics.Species.OTHER ? SCAN_RADIUS : 40;
         List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(radius),
                 e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
+                        && !(e.getId() == huntIgnoreId && me.tickCount < huntIgnoreUntil)
                         && (me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
         huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
             double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
