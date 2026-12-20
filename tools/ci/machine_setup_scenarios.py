@@ -43,6 +43,6 @@ def register_machine_setup_scenarios(mod_scenarios):
         ("build setup: industrial blast furnace casing from materials, fire a pottery sherd", 360,
          _built(["techreborn:industrial_blast_furnace 1", "techreborn:basic_machine_casing 34",
                  "techreborn:solid_fuel_generator 1", "minecraft:coal 8",
-                 "minecraft:clay_ball 4", "minecraft:fishing_rod 1", "minecraft:lava_bucket 2"],
+                 "minecraft:clay_ball 4", "minecraft:fishing_rod 1", "minecraft:lava_bucket 2", "techreborn:copper_cable 1"],
                 "minecraft:angler_pottery_sherd", "techreborn:industrial_blast_furnace")),
     ]
