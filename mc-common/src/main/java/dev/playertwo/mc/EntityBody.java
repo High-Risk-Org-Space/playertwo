@@ -3455,6 +3455,44 @@ final class EntityBody implements Body {
         return -1;
     }
 
+    /**
+     * Credit LP to the altar: its fluid tank if it exposes one, else the altar block
+     * entity's own sacrifice entry point, found reflectively (Blood Magic is not a
+     * compile dependency). Returns LP credited, 0 if neither route exists.
+     */
+    private int altarCredit(BlockPos altar, int lp, boolean mob) {
+        int n = Platform.insertFluid(level(), altar, "bloodmagic:life_essence", lp);
+        if (n > 0) return n;
+        var be = level().getBlockEntity(altar);
+        if (be == null) return 0;
+        for (var m : be.getClass().getMethods()) {
+            String name = m.getName().toLowerCase();
+            if (!name.contains("sacrif")) continue;
+            try {
+                Class<?>[] t = m.getParameterTypes();
+                Object r = t.length == 2 && t[0] == int.class && t[1] == boolean.class ? m.invoke(be, lp, mob)
+                        : t.length == 1 && t[0] == int.class ? m.invoke(be, lp) : null;
+                if (r != null || t.length <= 2) { dbg("sacrifice credit via " + be.getClass().getSimpleName() + "." + m.getName()); return lp; }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                dbg("sacrifice credit " + m.getName() + " failed: " + e);
+            }
+        }
+        return 0;
+    }
+
+    /** What the altar block entity offers, for the failure message when no route works. */
+    private String altarDiag(BlockPos altar) {
+        var be = level().getBlockEntity(altar);
+        if (be == null) return "no block entity";
+        var names = new java.util.TreeSet<String>();
+        for (var m : be.getClass().getMethods()) {
+            String name = m.getName().toLowerCase();
+            if (name.contains("sacrif") || name.contains("tank") || name.contains("essence") || name.contains("fill"))
+                names.add(m.getName() + "/" + m.getParameterCount());
+        }
+        return be.getClass().getName() + " " + names;
+    }
+
     @Override
     public Status sacrifice(int lp) {
         markWork();
@@ -3511,11 +3549,11 @@ final class EntityBody implements Body {
                         // kill by the altar is credited to the altar's tank directly.
                         int worth = victim instanceof net.minecraft.world.entity.npc.Villager ? 2000
                                 : victim instanceof net.minecraft.world.entity.monster.Enemy ? 500 : 1000; // BM3 pays per health left: a cow is about 1,000
-                        got = Platform.insertFluid(level(), altar, "bloodmagic:life_essence", worth);
+                        got = altarCredit(altar, worth, true);
                     }
                     if (got == 0 && ++sacrificeFails >= 3) {
                         sacrificing = false;
-                        fail("the altar won't take the sacrifice");
+                        fail("the altar won't take the sacrifice (" + altarDiag(altar) + ")");
                         return Status.FAILED;
                     }
                     sacrificeGained += got;
@@ -3568,13 +3606,13 @@ final class EntityBody implements Body {
         // Blood Magic turns fake players away and the stand-in cannot bleed, so the
         // dagger alone fills nothing. The companion pays the heart below and the LP
         // is credited to the altar's tank, as the dagger would for a real player.
-        if (got == 0) got = Platform.insertFluid(level(), altar, "bloodmagic:life_essence", 200);
+        if (got == 0) got = altarCredit(altar, 200, false);
         if (got == 0) {
             dbg("sacrifice dagger did nothing at altar " + altar.toShortString() + ": lp " + before + " -> " + after
                     + ", stand-in health " + Math.min(20, healthBefore) + " -> " + fakeHealth);
             if (++sacrificeFails >= 3) {
                 sacrificing = false;
-                fail("the sacrificial dagger isn't filling the altar (lp " + before + " -> " + after + ")");
+                fail("the sacrificial dagger isn't filling the altar (lp " + before + " -> " + after + "; " + altarDiag(altar) + ")");
                 return Status.FAILED;
             }
             return Status.RUNNING;
