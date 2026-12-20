@@ -350,10 +350,10 @@ def ghast_farm(ox):
     spawn = lambda n: f"summon minecraft:ghast {ox+20} -48 5 {{PersistenceRequired:1b}}"
     cmds = ["time set day",
             f"fill {ox-2} -61 -8 {ox+30} -61 18 minecraft:stone",
-            f"fill {ox-2} -60 -8 {ox+30} -44 -8 minecraft:glass",
-            f"fill {ox-2} -60 18 {ox+30} -44 18 minecraft:glass",
-            f"fill {ox-2} -60 -8 {ox-2} -44 18 minecraft:glass",
-            f"fill {ox+30} -60 -8 {ox+30} -44 18 minecraft:glass",
+            f"fill {ox-2} -60 -8 {ox+30} -32 -8 minecraft:glass",
+            f"fill {ox-2} -60 18 {ox+30} -32 18 minecraft:glass",
+            f"fill {ox-2} -60 -8 {ox-2} -32 18 minecraft:glass",
+            f"fill {ox+30} -60 -8 {ox+30} -32 18 minecraft:glass",
             f"fill {ox+18} -60 3 {ox+24} -60 7 minecraft:lava"]
     gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 64",
             "companion give minecraft:iron_sword 1", "companion give minecraft:cooked_beef 8"]
