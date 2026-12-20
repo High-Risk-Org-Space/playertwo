@@ -87,7 +87,7 @@ final class DragonFight {
     private int angryId = -1, angrySince, angryIgnoreUntil = -1000;
     private Vec3 moveTarget;
     private double moveBest = Double.MAX_VALUE;
-    private int moveProgressAt;
+    private int moveProgressAt, stuckEscapes;
 
     boolean busy() { return mode != null && me.tickCount - lastCall <= 10; }
     String activity() { return activity; }
@@ -342,7 +342,7 @@ final class DragonFight {
         if (moveTarget == null || moveTarget.distanceToSqr(to) > 4) {
             moveTarget = to; moveBest = d; moveProgressAt = me.tickCount;
         } else if (d < moveBest - 1) {
-            moveBest = d; moveProgressAt = me.tickCount;
+            moveBest = d; moveProgressAt = me.tickCount; stuckEscapes = 0;
         }
         if (d < 36 && me.onGround()) {
             // The last few blocks are walked directly: pathfinding to a point on a rim or a pillar foot
@@ -354,8 +354,14 @@ final class DragonFight {
         }
         boolean repath = me.getNavigation().isDone() || me.tickCount - moveAt > 100;
         if (me.tickCount - moveProgressAt > 100 && d > 4) {
-            // Pathing is going nowhere (a pillar foot, a rim): walk the last of it directly and hop.
+            // Pathing is going nowhere (a pillar foot, a rim, a pit): walk directly and hop; if that
+            // keeps failing, pillar up out of wherever we are stuck.
             body.dbg("dragon: movement stuck heading to " + BlockPos.containing(to).toShortString() + " from " + me.blockPosition().toShortString());
+            if (++stuckEscapes >= 3 && body.scaffoldItem() != null) {
+                pillarUp(me.blockPosition(), (int) me.getY() + 4);
+                moveProgressAt = me.tickCount;
+                return;
+            }
             moveProgressAt = me.tickCount;
             me.getNavigation().stop();
             me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
