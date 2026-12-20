@@ -139,7 +139,7 @@ public final class KnowledgeLoader {
                 String route = type.equals("minecraft:crafting") && !recipe.canCraftInDimensions(2, 2) ? "playertwo:crafting_table" : type;
                 List<Ingredient> inputs = new ArrayList<>(merged.entrySet().stream().map(e -> new Ingredient(e.getKey(), e.getValue())).toList());
                 if (!type.startsWith("minecraft:") && ADAPTERS.supportFor(type).supported() && !applyRecipeFile(server, h.id(), inputs)) continue;
-                for (String extra : ADAPTERS.extraInputs(type)) inputs.add(new Ingredient(List.of(extra), 1));
+                inputs.addAll(ADAPTERS.extraInputs(type));
                 KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, id(out), out.getCount()));
             } catch (Exception ex) {
                 LOG.debug("Skipped recipe {}: {}", h.id(), ex.toString());
@@ -245,7 +245,7 @@ public final class KnowledgeLoader {
             add(inputs, new Ingredient(alts, slot.count()), pedestal);
         }
         // Inputs the recipe file doesn't list (a blast furnace's coal coke, burnt per run).
-        for (String extra : ADAPTERS.extraInputs(type)) inputs.add(new Ingredient(List.of(extra), 1));
+        inputs.addAll(ADAPTERS.extraInputs(type));
         List<String> out = expand(List.of(parsed.get().output()));
         if (out.isEmpty()) return;
         String output = out.stream().filter(i -> i.startsWith("minecraft:")).findFirst().orElse(out.get(0));

@@ -11,6 +11,13 @@ public sealed interface Goal {
     record Flatten() implements Goal {}
     /** Feed whatever fuel-burning blocks are nearby from what's carried. No reading of power or mana levels: just top them up. */
     record Refuel() implements Goal {}
+    /**
+     * Put about {@code lp} life essence into a nearby blood altar (Blood Magic): sacrifice a
+     * mob standing by the altar with a dagger of sacrifice if one is there, else give its own
+     * health with a sacrificial dagger, eating to recover. Stops short, with a reason, when
+     * it is too hurt and has nothing to eat.
+     */
+    record Sacrifice(int lp) implements Goal {}
     /** Report on the smeltery nearby, or empty it into blocks, ingots and nuggets. */
     record Smeltery(boolean empty) implements Goal {}
     /** Harvest ripe crops nearby and replant them, until told otherwise. */
@@ -95,7 +102,7 @@ public sealed interface Goal {
 
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
-        return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Smeltery || this instanceof Unload
+        return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Sacrifice || this instanceof Smeltery || this instanceof Unload
                 || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof Build
                 || this instanceof DragonFight || this instanceof RespawnDragon
                 || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone

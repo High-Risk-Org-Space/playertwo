@@ -43,9 +43,12 @@ class ModRecipeTest {
                 "{\"input\":{\"item\":\"minecraft:iron_ingot\"},\"result\":{\"item\":\"immersiveengineering:ingot_steel\"},\"slag\":{\"item\":\"immersiveengineering:slag\"},\"time\":1200}").orElseThrow();
         assertEquals(List.of(new RecipeJson.Slot(List.of("minecraft:iron_ingot"), 1)), blast.inputs());
         assertEquals("immersiveengineering:ingot_steel", blast.output());
-        // The coke burnt per steel run is an extra input, slag a byproduct, and both IE
-        // machines run longer than the default minute before they are judged dead.
-        assertEquals(List.of("immersiveengineering:coal_coke"), packs().extraInputs("immersiveengineering:blast_furnace"));
+        // The fuel burnt per steel run is an extra input (one coal coke or four charcoal),
+        // slag a byproduct, and both IE machines run longer than the default minute before
+        // they are judged dead.
+        var blastFuel = packs().extraInputs("immersiveengineering:blast_furnace");
+        assertEquals(List.of("immersiveengineering:coal_coke", "minecraft:charcoal"), blastFuel.get(0).alternatives());
+        assertEquals(4, blastFuel.get(0).countFor("minecraft:charcoal"));
         assertEquals(List.of("immersiveengineering:slag"), packs().supportFor("immersiveengineering:blast_furnace").byproducts());
         assertTrue(packs().supportFor("immersiveengineering:coke_oven").waitSeconds() > 90);
         assertTrue(packs().supportFor("immersiveengineering:blast_furnace").waitSeconds() > 60);
