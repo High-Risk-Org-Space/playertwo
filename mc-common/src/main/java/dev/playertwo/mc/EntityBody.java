@@ -2079,7 +2079,7 @@ final class EntityBody implements Body {
             survivor.eatIfHurt();
             // At a spawner (or a ghast/blaze anchor) the next one comes to us: wait there, healed,
             // instead of wandering off. Bounded, so an inactive spawner is reported, not waited on forever.
-            if (spawner != null || species == MobTactics.Species.BLAZE || species == MobTactics.Species.GHAST) {
+            if (spawner != null || species == MobTactics.Species.BLAZE) {
                 if (me.tickCount - huntWaitSince > 20 * 300) {
                     fail("no " + src.id() + " came to farm here");
                     huntKey = null; endJob();
@@ -2089,7 +2089,11 @@ final class EntityBody implements Body {
                 else { me.getNavigation().stop(); patient(); }
                 return Status.RUNNING;
             }
-            wander(); // endermen and the rest are searched for
+            if (species == MobTactics.Species.GHAST && me.tickCount - huntWaitSince <= 100) {
+                me.getNavigation().stop(); patient();
+                return Status.RUNNING;
+            }
+            wander(); // endermen, ghasts that drifted out of sight, and the rest are searched for
             return Status.RUNNING;
         }
         huntWaitSince = me.tickCount;
