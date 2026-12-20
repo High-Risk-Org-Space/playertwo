@@ -359,6 +359,7 @@ final class WorkRunner {
         stack.setDamageValue(stack.getDamageValue() + 1);
         if (stack.getDamageValue() >= stack.getMaxDamage()) { stack.shrink(1); body.cleanEmpty(); }
         me.gain("fish", 2);
+        me.gainXp(1 + me.getRandom().nextInt(6), "fishing");
         return Status.RUNNING;
     }
 
@@ -436,7 +437,7 @@ final class WorkRunner {
                 && !level().getEntitiesOfClass(Animal.class, area(o), y -> y != x && y.getType() == x.getType() && !y.isBaby() && y.getAge() == 0).isEmpty());
         if (a == null) return Status.FAILED;
         if (!reach(a)) return Status.RUNNING;
-        if (interact(a, foodFor(a))) me.gain("breed", 2);
+        if (interact(a, foodFor(a))) { me.gain("breed", 2); body.absorbXp(a.getBoundingBox().inflate(3.0), "breeding"); }
         skip.put(a.getUUID(), me.tickCount + 1200);
         return Status.RUNNING;
     }

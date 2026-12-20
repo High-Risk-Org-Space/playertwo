@@ -40,6 +40,7 @@ final class Graves {
         CompoundTag items = new CompoundTag();
         items.put("Items", Compat.saveInventory(all, c));
         c.progress().die();
+        c.experience().die();
         BlockPos at = c.blockPosition();
         var data = WorldData.get(level.getServer());
         data.graves.removeIf(g -> g.number() == c.number() && Objects.equals(g.owner(), c.ownerId()));
