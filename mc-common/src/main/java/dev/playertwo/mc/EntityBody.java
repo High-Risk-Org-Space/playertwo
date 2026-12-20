@@ -582,7 +582,7 @@ final class EntityBody implements Body {
         me.getNavigation().stop();
         giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
-        if (stuckLevel >= 2 && below(3) && !escaping) { escaping = true; dbg("stuck below ground: heading up"); }
+        if (stuckLevel >= 2 && below(3) && !escaping && !me.isInWater()) { escaping = true; dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (stuckLevel >= 2 && !escaping) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -1034,7 +1034,7 @@ final class EntityBody implements Body {
                 if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
-                if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
+                if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping && !me.isInWater()) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
                 dbg("no reachable " + src.id() + " in sight; wandering"); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
             }
             prospectActive = false;
@@ -1432,6 +1432,10 @@ final class EntityBody implements Body {
     /** Head for the open sky the way a player would: pillar up on blocks if we have any, otherwise dig a staircase up. True while still below ground. */
     private boolean ascend() {
         BlockPos p = me.blockPosition();
+        // In water the way out is swimming, not pillaring: a walled stream reads as "below
+        // ground" (the banks are the neighbouring columns), and escaping up pre-empts every
+        // goal — the swim scenario sat in the current digging a staircase instead of delivering.
+        if (me.isInWater()) { escaping = false; pillarBase = null; detour = null; dbg("in water: swimming out instead of escaping up"); return false; }
         int surface = surfaceAround();
         if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; return false; }
         if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; }
