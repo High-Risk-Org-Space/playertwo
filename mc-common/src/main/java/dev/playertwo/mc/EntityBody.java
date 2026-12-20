@@ -1865,7 +1865,7 @@ final class EntityBody implements Body {
 
         // Retreat/heal latch: break off early, resume only once healed (hysteresis in MobTactics).
         double health = me.getHealth() / me.getMaxHealth();
-        if (!huntRetreating && health < (species == MobTactics.Species.BLAZE && spawner != null ? 0.5 : 0.35) && survivor.hasFood()) {
+        if (!huntRetreating && health < MobTactics.retreatHealth(species, 1, spawner != null) && survivor.hasFood()) {
             huntRetreating = true; huntRetreatSince = me.tickCount;
             dbg("breaking off to heal at " + (int) (health * 100) + "% health");
         }

@@ -85,6 +85,9 @@ class MobTacticsTest {
         assertEquals(Move.RETREAT_HEAL,
                 MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.45).attackers(2).spawner(true).build()));
         assertEquals(Move.SHOOT, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.6).build()));
+        // Ranged species break off at half health even without a crowd: the next burst is the risk.
+        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.4).build()));
+        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(Species.GHAST, 16).bow(32).health(0.4).build()));
         // No food and not yet desperate: keep fighting rather than retreat to starve.
         assertEquals(Move.SHOOT, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.3).food(false).build()));
         assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.2).food(false).build()));

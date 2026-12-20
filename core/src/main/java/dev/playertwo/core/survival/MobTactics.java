@@ -115,9 +115,13 @@ public final class MobTactics {
         }
     }
 
-    /** Below this a farm breaks off to heal; a crowd or a spawner raises the bar. */
+    /** Below this a farm breaks off to heal; ranged species and crowds raise the bar. */
     public static double retreatHealth(Situation s) {
-        return s.attackers() >= 3 || s.spawner() && s.attackers() >= 2 ? 0.5 : 0.35;
+        return retreatHealth(s.species(), s.attackers(), s.spawner());
+    }
+
+    public static double retreatHealth(Species species, int attackers, boolean spawner) {
+        return species == Species.BLAZE || species == Species.GHAST || attackers >= 3 || spawner && attackers >= 2 ? 0.5 : 0.35;
     }
 
     /** Healed enough to go back in. Hysteresis, so it does not yo-yo on the threshold. */
