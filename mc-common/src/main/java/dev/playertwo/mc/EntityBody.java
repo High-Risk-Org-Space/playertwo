@@ -2406,8 +2406,10 @@ final class EntityBody implements Body {
 
     private BlockPos buildAnchor, buildTarget;
     private String buildAnchorKey;
-    private int buildIdleTicks, buildExitTicks;
+    private int buildIdleTicks, buildExitTicks, buildNoPlaceTicks;
     private double buildBestDist = Double.MAX_VALUE;
+    /** Cells whose approach wedged recently; another cell is tried first, this one again later. */
+    private final Map<BlockPos, Integer> buildSkipUntil = new HashMap<>();
     /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
     private Map<String, Integer> buildRemainingCache = Map.of();
 
@@ -2422,7 +2424,8 @@ final class EntityBody implements Body {
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
         buildAnchorKey = buildKey(build);
-        buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildBestDist = Double.MAX_VALUE;
+        buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildNoPlaceTicks = 0; buildBestDist = Double.MAX_VALUE;
+        buildSkipUntil.clear(); clearApproach();
         buildRemainingCache = Map.of();
         dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
     }
@@ -2455,6 +2458,12 @@ final class EntityBody implements Body {
         markWork();
         ensureBuildAnchor(build);
         if (stuckAbort()) { fail("I got stuck building the " + build.name()); return Status.FAILED; }
+        // Placement has its own bounds below (rotate cells at 60 idle ticks, give up after
+        // 2400 ticks with nothing placed, exit in 200): the generic watchdog aborting at 200
+        // ticks of no movement is what killed shelters whose last cells were on the far side
+        // of their own walls/roof (segment runs 50601101492, 50601452447, 50604109711,
+        // 50604314677: most cells placed, then "I got stuck building the shelter").
+        noteProgress();
         List<Goal.Placement> left = new ArrayList<>();
         for (Goal.Placement pl : build.placements()) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
@@ -2493,7 +2502,7 @@ final class EntityBody implements Body {
             if (pl.exact() && !st.isAir() && !st.canBeReplaced()) {
                 if (!removable(cell)) { fail("there's a " + blockName(cell) + " in the way at " + cell.toShortString()); return Status.FAILED; }
                 me.getNavigation().stop();
-                if (mineCell(cell)) absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
+                if (mineCell(cell)) { absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0)); buildNoPlaceTicks = 0; buildSkipUntil.clear(); }
                 buildIdleTicks = 0;
                 return Status.RUNNING;
             }
@@ -2505,14 +2514,44 @@ final class EntityBody implements Body {
             me.swing(InteractionHand.MAIN_HAND);
             level().setBlock(cell, block.defaultBlockState(), 3);
             removeItems(pl.item(), 1);
-            buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
+            buildIdleTicks = 0; buildNoPlaceTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
+            buildSkipUntil.clear();
+            if (cell.equals(approachTarget)) clearApproach();
             return Status.RUNNING;
         }
-        // Nothing placeable from here: get to the first unfinished cell (or out of it).
-        Goal.Placement first = left.get(0);
-        BlockPos cell = buildAnchor.offset(first.x(), first.y(), first.z());
+        // Nothing placeable from here: get within reach of an unfinished cell (or out of it).
+        // The nearest cell, not the first in layout order: after gathering, the companion is
+        // rarely at the anchor, and the layout-first corner can be on the far side of the
+        // walls/roof it just placed while another cell is a step away. A cell that makes no
+        // progress is skipped for a while and another is tried; walking that cannot reach a
+        // cell at all falls back to the dig/bridge/pillar approach gathering uses, instead of
+        // walking into its own shelter until the watchdog gives up.
+        if (++buildNoPlaceTicks > 2400) {
+            fail("I can't reach where the " + build.name() + " goes"
+                    + (buildTarget == null ? "" : " at " + buildTarget.toShortString()));
+            return Status.FAILED;
+        }
+        if (restocking && restock()) return Status.RUNNING; // approach asked for blocks to place
+        List<BlockPos> cells = new ArrayList<>();
+        for (Goal.Placement pl : left) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (level().hasChunkAt(cell)) cells.add(cell);
+        }
+        if (approachTarget != null && !cells.contains(approachTarget)) clearApproach();
+        buildSkipUntil.values().removeIf(t -> t < me.tickCount);
+        List<BlockPos> open = cells.stream()
+                .filter(cell -> !buildSkipUntil.containsKey(cell)
+                        && skipUntil.getOrDefault(cell, 0) < me.tickCount)
+                .toList();
+        if (open.isEmpty()) { // every cell wedged once: forget the skips and go round again
+            buildSkipUntil.clear();
+            cells.forEach(skipUntil::remove);
+            open = cells;
+        }
+        BlockPos cell = open.stream()
+                .min(Comparator.comparingDouble(p -> me.getEyePosition().distanceToSqr(Vec3.atCenterOf(p))))
+                .orElse(cells.isEmpty() ? buildAnchor : cells.get(0));
         if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) {
-            if (++buildIdleTicks > 200) { fail("I can't get out of the way to build the " + build.name()); return Status.FAILED; }
             for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                 BlockPos side = me.blockPosition().relative(dir);
                 if (open(side) && open(side.above()) && !level().getBlockState(side.below()).getCollisionShape(level(), side.below()).isEmpty()) {
@@ -2521,19 +2560,42 @@ final class EntityBody implements Body {
                     return Status.RUNNING;
                 }
             }
+            buildSkipUntil.put(cell.immutable(), me.tickCount + 200); // boxed in here: try another cell
+            buildTarget = null;
             return Status.RUNNING;
         }
         Vec3 c = Vec3.atCenterOf(cell);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         double dist = me.getEyePosition().distanceToSqr(c);
         if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; }
+        boolean approaching = cell.equals(approachTarget) && approachNodes != null;
         if (dist < buildBestDist - 0.25) { buildBestDist = dist; buildIdleTicks = 0; }
-        else if (++buildIdleTicks > 200) { fail("I can't reach where the " + build.name() + " goes at " + cell.toShortString()); return Status.FAILED; }
+        else if (++buildIdleTicks > 60 && !approaching) {
+            dbg("build " + build.name() + ": no progress toward " + cell.toShortString() + ", trying another cell");
+            buildSkipUntil.put(cell.immutable(), me.tickCount + 600);
+            if (cell.equals(approachTarget)) clearApproach();
+            me.getNavigation().stop();
+            buildTarget = null; buildIdleTicks = 0;
+            return Status.RUNNING;
+        }
         if (dist > 24 * 24) { travel(cell); return Status.RUNNING; }
-        if (me.getNavigation().isDone() && me.onGround()) {
-            var path = pathTo(cell);
-            if (path == null || !me.getNavigation().moveTo(path, 1.0))
-                me.getMoveControl().setWantedPosition(c.x, me.getY(), c.z, 1.0);
+        if (approaching) { followApproach(cell); return Status.RUNNING; }
+        if (me.getNavigation().isDone()) {
+            if (!me.onGround() && !me.isInWater()) return Status.RUNNING; // plan from where we land
+            var path = me.isInWater() ? me.getNavigation().createPath(cell, 2) : pathTo(cell);
+            boolean walk = path != null && (reachesBlock(path, cell)
+                    || path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(cell) < me.blockPosition().distSqr(cell) - 4);
+            if (walk) {
+                if ((!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone()) && !dropAhead(c))
+                    me.getMoveControl().setWantedPosition(c.x, c.y - me.getY() <= 1.5 ? c.y : me.getY(), c.z, 1.0);
+            } else if (!me.isInWater()) {
+                startApproach(cell, true); // dig/bridge/pillar the rest of the way, as gathering does
+            } else {
+                me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0); // swim for it
+            }
+        } else if (buildIdleTicks > 80 && !me.isInWater()) {
+            me.getNavigation().stop(); // walking, but the cell gets no closer: dig/build instead
+            startApproach(cell, true);
         }
         return Status.RUNNING;
     }
@@ -3929,8 +3991,29 @@ final class EntityBody implements Body {
         station = null;
     }
 
-    /** Nowhere to set a station down (a narrow tunnel): dig out a space beside us. */
+    /**
+     * Nowhere to set a station down. In water there is no cell to dig out: swim for dry ground
+     * first (segment run 50601127604: ordered the base kit while swimming in a flooded pocket,
+     * every station craft failed in 40 ticks with "no room to set anything down here" and the
+     * goal died before the swim-out recovery ever triggered). On land, dig out a space beside us.
+     * True while still working on it; bounded, so a truly boxed-in spot still fails.
+     */
     private boolean makeRoom() {
+        if (me.isInWater() || !level().getFluidState(me.blockPosition()).isEmpty()) {
+            BlockPos dry = nearestDrySpot();
+            if (dry != null) {
+                if (++roomTries > 1200) {
+                    roomTries = 0;
+                    fail("there's no room to set anything down here");
+                    return false;
+                }
+                noteProgress(); // bounded above; swimming to shore is the work, not being stuck
+                if (roomTries > 260 && escapePool(dry)) return true; // dig/place a step out of a steep bank
+                me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
+                if (me.horizontalCollision) me.getJumpControl().jump();
+                return true;
+            }
+        }
         BlockPos side = me.blockPosition().relative(pdir);
         BlockState s = level().getBlockState(side);
         if (s.isAir() || unsafe(side) || s.getDestroySpeed(level(), side) < 0 || !level().getBlockState(side.below()).isSolid()) {
@@ -3974,18 +4057,25 @@ final class EntityBody implements Body {
     }
 
     BlockPos placeStation(Block block, String itemId) {
-        BlockPos base = me.blockPosition();
-        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {
-            BlockPos p = base.offset(dx, 0, dz);
-            if (dx == 0 && dz == 0) continue;
-            if (level().getBlockState(p).isAir() && level().getBlockState(p.below()).isSolid() && mayChange(p)) {
-                level().setBlock(p, block.defaultBlockState(), 3);
-                removeItems(itemId, 1);
-                placedStations.put(p, itemId);
-                nearbyUntil = 0; // otherwise a plan made now would craft a second one
-                return p;
-            }
+        // Nearest dry cell with solid ground under it, a little up/down a slope as well as
+        // beside us: on a bank or in the shallows the same-height ring can be all water or
+        // all hillside while a usable cell stands a block higher (the caller walks to it).
+        BlockPos base = me.blockPosition(), best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int dx = -3; dx <= 3; dx++) for (int dy = -2; dy <= 2; dy++) for (int dz = -3; dz <= 3; dz++) {
+            BlockPos p = base.offset(dx, dy, dz);
+            if (dx == 0 && dz == 0 && dy == 0) continue;
+            if (!level().getBlockState(p).isAir() || !level().getBlockState(p.below()).isSolid() || !mayChange(p)) continue;
+            if (new net.minecraft.world.phys.AABB(p).intersects(me.getBoundingBox())) continue;
+            double d = p.distSqr(base);
+            if (d < bestD) { bestD = d; best = p.immutable(); }
         }
-        return null;
+        if (best == null) return null;
+        level().setBlock(best, block.defaultBlockState(), 3);
+        removeItems(itemId, 1);
+        placedStations.put(best, itemId);
+        nearbyUntil = 0; // otherwise a plan made now would craft a second one
+        roomTries = 0;
+        return best;
     }
 }

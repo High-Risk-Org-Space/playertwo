@@ -457,24 +457,20 @@ public final class Companion {
     private final Map<String, String> buildChoice = new HashMap<>();
     /** Materials already tried for this build and found ungettable here. */
     private final Set<String> buildTried = new HashSet<>();
+    /** Placement failures for this build order; a wedged attempt is retried, not terminal. */
+    private int buildFailures;
 
     private void tickBuild(Goal.Build b) {
         if (buildSeen != b) {
             buildSeen = b; buildResolved = null; buildChoice.clear(); buildTried.clear();
-            planned = false; failures = 0;
+            planned = false; failures = 0; buildFailures = 0;
             body.beginBuild(b);
         }
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
         Map<String, Integer> remaining = body.remainingBuild(buildResolved);
         if (remaining.isEmpty()) {
             // Let the body finish up first (step out of a shelter it built around itself).
-            Status st = body.build(buildResolved);
-            if (st == Status.SUCCESS) { clearProblem(); finish("Built the " + b.name() + "."); }
-            else if (st == Status.FAILED) {
-                trouble("I couldn't build the " + b.name(), "something is in the way");
-                ended("failed", lastProblem);
-                next();
-            }
+            buildStep(b);
             return;
         }
         Map<String, Integer> inv = body.inventory();
@@ -503,9 +499,21 @@ public final class Companion {
             return;
         }
         planned = false; // materials in hand; a later shortage re-plans from scratch
+        buildStep(b);
+    }
+
+    /**
+     * One placement tick. A single FAILED is not the end of the order: the watchdog can abort
+     * the first placement tick for a wedge that happened while gathering materials (the shelter
+     * runs that died 1-3 s after "Building the shelter", with most cells already placed), and
+     * the body rotates to another cell on retry. Only repeated failures give up, like a plan step.
+     */
+    private void buildStep(Goal.Build b) {
         Status st = body.build(buildResolved);
-        if (st == Status.SUCCESS) { clearProblem(); finish("Built the " + b.name() + "."); }
-        else if (st == Status.FAILED) {
+        if (st == Status.SUCCESS) { buildFailures = 0; clearProblem(); finish("Built the " + b.name() + "."); }
+        else if (st == Status.FAILED && ++buildFailures < 3) {
+            body.debug("build " + b.name() + " attempt failed (" + buildFailures + "), retrying: " + body.problem());
+        } else if (st == Status.FAILED) {
             trouble("I couldn't build the " + b.name(), "something is in the way");
             ended("failed", lastProblem);
             next();

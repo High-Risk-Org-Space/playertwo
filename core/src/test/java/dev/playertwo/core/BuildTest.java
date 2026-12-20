@@ -32,7 +32,7 @@ class BuildTest {
         final List<String> said = new ArrayList<>();
         final Set<String> placed = new HashSet<>();
         final Set<String> ungatherable = new HashSet<>();
-        int gathers, began;
+        int gathers, began, buildFailuresLeft;
         String problem = "";
         public Map<String, Integer> inventory() { return inv; }
         public Status gather(String item, int n, Source s) {
@@ -56,6 +56,7 @@ class BuildTest {
             return out;
         }
         public Status build(Goal.Build b) {
+            if (buildFailuresLeft > 0) { buildFailuresLeft--; problem = "I got stuck building the " + b.name(); return Status.FAILED; }
             for (Goal.Placement p : b.placements()) {
                 String cell = p.x() + "," + p.y() + "," + p.z();
                 if (placed.contains(cell)) continue;
@@ -152,6 +153,17 @@ class BuildTest {
         assertTrue(f.placed.isEmpty());
         assertTrue(f.said.get(0).contains("couldn't build the portal frame"), f.said.toString());
         assertTrue(c.problem().contains("obsidian"), c.problem());
+    }
+
+    @Test
+    void aWedgedPlacementAttemptIsRetriedNotTerminal() {
+        Fake f = new Fake();
+        f.buildFailuresLeft = 2; // watchdog abort carried over from gathering, then a wedged cell
+        Companion c = companion(f);
+        c.setGoal(Blueprints.shelter());
+        run(c);
+        assertEquals(55, f.placed.size());
+        assertEquals(List.of("Built the shelter."), f.said);
     }
 
     @Test
