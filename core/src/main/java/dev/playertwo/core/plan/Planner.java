@@ -39,6 +39,7 @@ public final class Planner {
 
     private Estimates estimates; // as of the plan being made
     private Set<String> excluded = Set.of(); // "item|sourceId" pairs ruled out for the plan being made
+    private Set<String> standingNow = Set.of(); // stations already standing for the plan being made
     private Set<String> unlocked = Set.of();
     private int searched, limit;
     private boolean greedy;
@@ -52,6 +53,8 @@ public final class Planner {
         final Map<String, Integer> have;
         final List<Step> steps;
         final Set<String> stations;
+        /** Stations whose setup materials are already gathered for this plan (they come back on teardown). */
+        final Set<String> setups;
         /** Stations whose structure this branch is already gathering materials for: building one
          *  must not recurse into needing itself (blank runes are made on the altar they upgrade). */
         final Set<String> building;
@@ -60,12 +63,12 @@ public final class Planner {
         final Map<String, Integer> stored;
         final Map<String, Integer> peerSpares;
         State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
-            this(have, steps, stations, cost, stored, peerSpares, new HashSet<>());
+            this(have, steps, stations, cost, stored, peerSpares, new HashSet<>(), new HashSet<>());
         }
-        State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored, Map<String, Integer> peerSpares, Set<String> building) {
-            this.have = have; this.steps = steps; this.stations = stations; this.cost = cost; this.stored = stored; this.peerSpares = peerSpares; this.building = building;
+        State(Map<String, Integer> have, List<Step> steps, Set<String> stations, double cost, Map<String, Integer> stored, Map<String, Integer> peerSpares, Set<String> setups, Set<String> building) {
+            this.have = have; this.steps = steps; this.stations = stations; this.cost = cost; this.stored = stored; this.peerSpares = peerSpares; this.setups = setups; this.building = building;
         }
-        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored), new HashMap<>(peerSpares), new HashSet<>(building)); }
+        State copy() { return new State(new HashMap<>(have), new ArrayList<>(steps), new HashSet<>(stations), cost, new HashMap<>(stored), new HashMap<>(peerSpares), new HashSet<>(setups), new HashSet<>(building)); }
     }
 
     public Plan plan(String item, int count, Map<String, Integer> inventory) { return plan(item, count, inventory, Set.of()); }
@@ -90,6 +93,7 @@ public final class Planner {
      */
     public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares, Set<String> excludedSources) {
         excluded = excludedSources;
+        standingNow = standing;
         Set<String> standingStations = adapters.standingStations();
         State s = new State(new HashMap<>(inventory), new ArrayList<>(), new HashSet<>(), 0, new HashMap<>(stored), new HashMap<>(peerSpares));
         // Stations the companion already carries count as available.
@@ -196,18 +200,52 @@ public final class Planner {
             if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
-            if (sup.station() != null && !s.stations.contains(sup.station())) {
-                if (sup.standingOnly()) {
-                    // A station whose structure is plain blocks in fixed cells can be built where
-                    // the companion stands, materials and any forming tool planned like any other
-                    // inputs. The rest stay standing-only: an unpowered machine we put down would
-                    // do nothing.
-                    s = buildStation(sup.station(), s, stack, depth + 1);
-                    if (s == null) continue;
+            if (sup.station() != null && !standingNow.contains(sup.station())) {
+                // A machine with no declared setup must already stand powered unless it has a
+                // buildable blueprint layout. With a setup (generator, casing, heat, capacitor)
+                // the companion builds the whole working arrangement from materials instead.
+                var setup = adapters.setup(r.type());
+                if (sup.standingOnly() && setup == null) {
+                    if (!s.stations.contains(sup.station())) {
+                        // A station whose structure is plain blocks in fixed cells can be built where
+                        // the companion stands, materials and any forming tool planned like any other
+                        // inputs. The rest stay standing-only: an unpowered machine we put down would
+                        // do nothing.
+                        s = buildStation(sup.station(), s, stack, depth + 1);
+                        if (s == null) continue;
+                    }
                 } else {
-                    s = obtain(sup.station(), 1, s, stack, depth + 1);
-                    if (s == null) continue;
-                    s.stations.add(sup.station());
+                    if (!s.stations.contains(sup.station())) {
+                        s = obtain(sup.station(), 1, s, stack, depth + 1);
+                        if (s == null) continue;
+                        s.stations.add(sup.station());
+                    }
+                    if (setup != null && s.setups.add(sup.station())) {
+                        for (var place : setup.place()) {
+                            s = obtainAny(new Ingredient(place.items(), place.at().size()), 1, s, stack, depth + 1);
+                            if (s == null) break;
+                            if (!place.fuel().isEmpty() && place.fuelCount() > 0) {
+                                s = obtainAny(new Ingredient(place.fuel(), place.fuelCount()), 1, s, stack, depth + 1);
+                                if (s == null) break;
+                            }
+                            for (var install : place.install()) {
+                                s = obtainAny(new Ingredient(install, place.at().size()), 1, s, stack, depth + 1);
+                                if (s == null) break;
+                            }
+                            if (s == null) break;
+                            s.cost += place.at().size() * 0.2;
+                        }
+                        if (s != null) for (var install : setup.install()) {
+                            s = obtainAny(new Ingredient(install, 1), 1, s, stack, depth + 1);
+                            if (s == null) break;
+                        }
+                        if (s != null) for (String bucket : setup.pour()) {
+                            s = obtain(bucket, 1, s, stack, depth + 1);
+                            if (s == null) break;
+                        }
+                        if (s == null) continue;
+                        s.cost += 2;
+                    }
                 }
             }
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
@@ -284,7 +322,7 @@ public final class Planner {
         for (Recipe r : recipes) {
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
-            if (sup.standingOnly() && !standing.contains(sup.station()))
+            if (sup.standingOnly() && adapters.setup(r.type()) == null && !standing.contains(sup.station()))
                 return dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isPresent()
                         ? "it needs a working " + sup.station() + " nearby, or the materials to build one"
                         : "it needs a working " + sup.station() + " nearby";
