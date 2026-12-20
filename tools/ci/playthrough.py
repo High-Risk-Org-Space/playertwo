@@ -194,7 +194,9 @@ try:
     # and the companion unloads with its chunks, so the next order is never delivered
     # ("out of range, last seen", run 50594026544). Carry the last status over and order at once,
     # the way a player standing there would.
-    g1, dim, goal, inv, pos = status()
+    # First order immediately after spawn, before idle chores move the anchor: shelter builds
+    # where the companion stands, and a slope anchor got it stuck on its own roof (run 50594830806).
+    g1, dim, goal, inv, pos = None, None, "", {}, None
     for name, order, cap_min, proof in MILESTONES:
         cap = int(CAP_OVERRIDE) * 60 if CAP_OVERRIDE else cap_min * 60
         cap = min(cap, max(60, TOTAL - int(time.time() - run_start)))
@@ -206,7 +208,9 @@ try:
         t0, ok, failed, g1 = time.time(), False, "", g0
         while time.time() - t0 < cap and proc.poll() is None and not ok and not failed:
             time.sleep(2)
-            g1, dim, goal, inv, pos = status()
+            # First order immediately after spawn, before idle chores move the anchor: shelter builds
+    # where the companion stands, and a slope anchor got it stuck on its own roof (run 50594830806).
+    g1, dim, goal, inv, pos = None, None, "", {}, None
             log = "".join(lines[mark:])
             ok = proved(proof, dim, inv, log)
             if not ok:
