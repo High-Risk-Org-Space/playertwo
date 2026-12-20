@@ -449,16 +449,18 @@ public final class Companion {
                 planned = false;
         }
         else if (st == Status.FAILED) {
+            // Wedged underground escaping is not the source's fault: excluding every source
+            // in turn made iron_pickaxe terminal in 9 s (iron run 50617951856), and
+            // re-planning from scratch every tick at unlimited tick rate blew the server
+            // watchdog (diamond run 50618870219, 60 s tick in executePlan). Keep the plan
+            // and step; retry as-is while the escape cooldown lets work proceed.
+            if (body.problem().contains("can't get out from underground")) return PlanResult.RUNNING;
             planned = false;
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.
             // A missing/broken tool is not the source's fault: re-planning crafts a replacement
             // and tries the same source again, so it is not excluded.
             boolean toolFailure = body.problem().contains("right tool");
-            // Wedged underground escaping is not the source's fault either: excluding every
-            // source in turn made iron_pickaxe terminal in 9 s (iron run 50617951856).
-            // Retry the same plan; the escape cooldown lets prospecting/work proceed meanwhile.
-            if (body.problem().contains("can't get out from underground")) return PlanResult.RUNNING;
             boolean newRoute = !toolFailure && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
             if (!toolFailure && s instanceof Step.Gather g) {
                 // No oak here means no oak in any form: without this, charcoal for torches
