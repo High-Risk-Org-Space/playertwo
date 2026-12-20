@@ -5,8 +5,10 @@ import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
@@ -41,6 +43,10 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>Everything that has to hurt the dragon goes through the fake player. The dragon only takes damage
  * from players and explosions, so a companion's own arrows and sword — a mob's — would do nothing at all.
+ * The game's fight also only runs while a player is in the arena: no player, no dragon, no exit portal,
+ * no respawn sequence. So while it works and no real player is in the End, the companion stands its fake
+ * player in the level at its own position, and the dragon fights that. The stand-in is taken back out
+ * when the job ends or a real player arrives.
  *
  * <p>Respawning crafts any missing end crystals (glass, eye and ghast tear, by the loaded recipe) and
  * places four on the bedrock rim of the exit portal, one a side, through the real item use so the game's
@@ -72,6 +78,8 @@ final class DragonFight {
     // respawn work
     private int placedAt = -1, respawnWaitAt = -1;
 
+    private ServerPlayer standIn; // the fake player standing in the level so the game's fight runs
+
     private int meleeAt = -1000, pearlAt = -1000, moveAt = -1000;
     private Vec3 moveTarget;
     private double moveBest = Double.MAX_VALUE;
@@ -99,8 +107,47 @@ final class DragonFight {
         body.dbg("dragon: " + mode + " " + st + " " + why + " after " + (me.tickCount - startedAt) / 20 + "s health=" + (int) me.getHealth());
         if (st == Status.FAILED) body.fail(why);
         mode = null;
+        removeStandIn();
         me.getNavigation().stop();
         return st;
+    }
+
+    /**
+     * The game's dragon fight only ticks while a player is in the arena, so with nobody else in the End
+     * the companion's fake player stands in the level where the companion stands. It cannot be hurt (the
+     * companion takes the real hits) and it leaves the moment a real player is here or the job ends.
+     */
+    private void standIn() {
+        ServerLevel level = body.level();
+        if (level.dimension() != Level.END || level.players().stream().anyMatch(p -> p != standIn)) {
+            removeStandIn();
+            return;
+        }
+        if (standIn == null || standIn.level() != level) standIn = body.fakePlayer();
+        standIn.setPos(me.getX(), me.getY(), me.getZ());
+        standIn.setYRot(me.getYRot());
+        standIn.setXRot(me.getXRot());
+        standIn.setHealth(standIn.getMaxHealth());
+        standIn.setInvulnerable(true);
+        if (!level.players().contains(standIn)) {
+            standIn.unsetRemoved();
+            level.addNewPlayer(standIn);
+            body.dbg("dragon: stand-in player in the level so the fight runs");
+        }
+    }
+
+    private void removeStandIn() {
+        if (standIn != null && standIn.level() instanceof ServerLevel level && level.players().contains(standIn)) {
+            level.removePlayerImmediately(standIn, Entity.RemovalReason.DISCARDED);
+            body.dbg("dragon: stand-in player taken back out");
+        }
+        standIn = null;
+    }
+
+    /** The order was replaced or dropped: no stand-in left standing in the End. */
+    void abandon() {
+        if (mode != null && me.tickCount - lastCall > 10) mode = null;
+        if (mode == null) removeStandIn();
     }
 
     // ---- scanning -----------------------------------------------------------------------------
@@ -319,6 +366,7 @@ final class DragonFight {
     Status fight() {
         begin(Mode.FIGHT);
         lastCall = me.tickCount;
+        standIn();
         scan();
         if (me.tickCount - startedAt > 20 * 60 * 30) return done(Status.FAILED, "the dragon fight went on too long");
         if (safety()) return Status.RUNNING;
@@ -655,13 +703,19 @@ final class DragonFight {
     Status respawn() {
         begin(Mode.RESPAWN);
         lastCall = me.tickCount;
+        standIn();
         scan();
         if (safety()) return Status.RUNNING;
         if (body.level().dimension() != Level.END)
             return done(Status.FAILED, "the dragon can only be respawned in the End");
         if (placedAt < 0 && dragon != null && dragon.getHealth() > 0)
             return done(Status.FAILED, "the dragon is still alive");
-        if (portal == null) return done(Status.FAILED, "I can't find the exit portal");
+        if (portal == null) {
+            // The podium only appears once the game's fight has ticked with a player present; give it a moment.
+            if (me.tickCount - startedAt > 20 * 15) return done(Status.FAILED, "I can't find the exit portal");
+            activity = "looking for the exit portal";
+            return Status.RUNNING;
+        }
         if (me.tickCount - startedAt > 20 * 60 * 6) return done(Status.FAILED, "respawning the dragon took too long");
 
         EnderMan angry = angryEnderman();

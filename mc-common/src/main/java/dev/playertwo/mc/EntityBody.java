@@ -389,6 +389,7 @@ final class EntityBody implements Body {
         }
         // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
+        dragon.abandon(); // a dropped dragon order must not leave its stand-in player in the End
         watchdog();
         diagnose();
         if (me.tickCount % 200 == 0 && DebugLog.on()) dbg("snapshot " + debugSnapshot());
