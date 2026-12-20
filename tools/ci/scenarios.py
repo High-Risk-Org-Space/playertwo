@@ -583,6 +583,14 @@ def powered(block, gear, want):
         return cmds, (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}", lambda y, inv, log: inv.get(want, 0) >= 1
     return build
 
+def sag_mill(ox):
+    # An Ender IO machine will not run without a capacitor installed; a standing one a player
+    # set up has one in its last slot, so the fixture merges it in.
+    cmds, spawn, gear, order, passed = powered("enderio:sag_mill", ["minecraft:quartz 1"], "enderio:powdered_quartz")(ox)
+    cmds.append(f'data merge block {ox+5} -60 5 {{Items:{{Size:7,Items:[{{Slot:6,id:"enderio:basic_capacitor",Count:1b}}]}}}}')
+    cmds.append(f"data get block {ox+5} -60 5")
+    return cmds, spawn, gear, order, passed
+
 def ae2_charger(ox):
     cmds = [f"setblock {ox+5} -60 5 ae2:charger", f"setblock {ox+6} -60 5 ae2:creative_energy_cell"]
     return cmds, (ox + 2, -60, 5), ["companion give ae2:certus_quartz_crystal 1"], "get 1 ae2:charged_certus_quartz_crystal", \
@@ -681,10 +689,10 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
                     ["farmersdelight:cutting_board 1", "farmersdelight:flint_knife 1", "minecraft:pumpkin 1"],
                     "farmersdelight:pumpkin_slice")),
     ("pulverize iron in a powered pulverizer", 180, powered("thermal:machine_pulverizer", ["minecraft:iron_ingot 1"], "thermal:iron_dust")),
-    ("sag mill quartz in a powered sag mill", 180, powered("enderio:sag_mill", ["minecraft:quartz 1", "enderio:basic_capacitor 1"], "enderio:powdered_quartz")),
+    ("sag mill quartz in a powered sag mill", 180, sag_mill),
     ("enrich iron ore in a powered enrichment chamber", 180, powered("mekanism:enrichment_chamber", ["minecraft:iron_ore 1"], "mekanism:dust_iron")),
     ("charge a certus crystal in a powered charger", 180, ae2_charger),
-    ("refuel a blaze burner", 90, refuels("create:blaze_burner", "create:blaze_cake")),
+    ("refuel a blaze burner", 90, refuels("create:blaze_burner[heat_level=smouldering]", "create:blaze_cake")),
     ("feed a volcanic sourcelink", 90, refuels("ars_nouveau:volcanic_sourcelink")),
     ("refuel a pitiful generator", 90, refuels("industrialforegoing:pitiful_generator")),
 ]
