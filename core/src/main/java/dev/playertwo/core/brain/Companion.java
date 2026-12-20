@@ -467,6 +467,15 @@ public final class Companion {
                 planned = false;
         }
         else if (st == Status.FAILED) {
+            // Spare digging pickaxes are best-effort stock, not the goal: a spare craft
+            // that cannot fit must not terminal-fail diamond gear while an iron/diamond
+            // pickaxe is in hand (runs 50670030712, 50674713198). Skip it, keep the plan.
+            if (s instanceof Step.Craft c && c.recipe().output().endsWith("_pickaxe")
+                    && body.inventory().keySet().stream().anyMatch(i -> i.endsWith("_pickaxe") && !i.equals(c.recipe().output()))) {
+                body.debug("spare " + c.recipe().output() + " craft failed (" + body.problem() + "); proceeding with held pickaxe");
+                steps.poll();
+                return PlanResult.RUNNING;
+            }
             // Wedged underground escaping is not the source's fault: excluding every source
             // in turn made iron_pickaxe terminal in 9 s (iron run 50617951856), and
             // re-planning from scratch every tick at unlimited tick rate blew the server

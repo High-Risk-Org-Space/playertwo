@@ -169,6 +169,14 @@ final class EntityBody implements Body {
             me.spawnAtLocation(me.inventory.getItem(worst).split(me.inventory.getItem(worst).getCount()));
             rest = me.inventory.stow(rest);
         }
+        // Still no slot: the kept scaffold stack itself goes -- a crafted tool in hand
+        // beats 64 cobblestone on the ground (spare pickaxe craft, run 50674713198).
+        for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || !isSpoil(idOf(s))) continue;
+            me.spawnAtLocation(s.split(s.getCount()));
+            rest = me.inventory.stow(rest);
+        }
         if (!rest.isEmpty()) {
             // The tossed spoil may have sat in a not-yet-grown slot while every grown
             // slot is full: swap a grown stack into the freed slot to open one up.
