@@ -105,6 +105,33 @@ def _build_then_use(name, gear, order, want, supply, cmds=()):
     return build
 
 
+def _stored(name, offset, key, score):
+    """Poll a block's stored power (pool mana / jar source) into a scoreboard fake player.
+
+    Returns (state, poll): poll(log) sends the read once the build anchor is logged and
+    folds every reply in the log into state["max"] / state["last"]. Replies land in the
+    log a poll later than the send, which the pass checks below allow for. The harness
+    supplies no power in these scenarios, so a rising number is generation, and a falling
+    one after the craft is the craft spending it.
+    """
+    state = {"max": 0, "last": None}
+    def poll(log):
+        if "anchor" not in state:
+            m = re.search(rf"build {re.escape(name)} anchored at (-?\d+), (-?\d+), (-?\d+)", log)
+            if not m or f"Built the {name}." not in log:
+                return
+            state["anchor"] = tuple(int(m[i]) for i in (1, 2, 3))
+        ax, ay, az = state["anchor"]
+        at = f"{ax + offset[0]} {ay + offset[1]} {az + offset[2]}"
+        _send(f"execute store result score {score} ptpower run data get block {at} {key}")
+        _send(f"scoreboard players get {score} ptpower")
+        seen = [int(v) for v in re.findall(rf"{score} has (\d+)", log)]
+        if seen:
+            state["max"] = max(state["max"], *seen)
+            state["last"] = seen[-1]
+    return state, poll
+
+
 def register_modded_build_scenarios(mod_scenarios, send):
     """Botania structures run in the botania set (and pack, which includes it); Ars Nouveau and
     Blood Magic only exist in the pack set."""
@@ -180,14 +207,58 @@ def register_modded_build_scenarios(mod_scenarios, send):
                                "bloodmagic:infusedslate",
                                lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"])(ox)
 
+    def mana_setup(ox):
+        # No harness mana: the pool starts empty, one refuel round drop-feeds a charcoal to
+        # each of the four endoflames (~1,200 mana each over 40 s), and manasteel infusion
+        # (3,000 mana) is paid out of what they generate. The pool's own mana number is
+        # polled as evidence: it must be seen well above zero, not just spent unseen.
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        gear = ["botania:mana_pool 1", "botania:mana_spreader 1", "botania:endoflame 4",
+                "minecraft:dirt 4", "minecraft:charcoal 4", "minecraft:iron_ingot 1"]
+        state, poll = _stored("mana setup", (2, 0, 0), "mana", "MANA")
+        def passed(y, inv, log):
+            poll(log)
+            ok = inv.get("botania:manasteel_ingot", 0) >= 1 and state["max"] >= 2000
+            if ok:
+                print(f"POWER EVIDENCE mana setup: pool mana peaked at {state['max']} "
+                      f"(last seen {state['last']}), manasteel infused from it")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "build a mana setup then refuel then get 1 botania:manasteel_ingot", passed
+
+    def source_setup(ox):
+        # No harness source: an imbuement chamber stands two blocks north of where the
+        # setup's jar will land (inside its two-block source reach). Five refuel orders
+        # drop-feed five charcoal to the volcanic sourcelink (133 source each, 665 total);
+        # a source gem costs 500 of it. Evidence: the jar is seen holding generated source,
+        # then seen drained after the gem — the chamber's own 10/s trickle would leave the
+        # jar untouched, so the drain is what proves the imbuement spent generated source.
+        cmds = [f"setblock {ox + 7} -60 3 ars_nouveau:imbuement_chamber",
+                "scoreboard objectives add ptpower dummy", "scoreboard players set JAR ptpower 0"]
+        gear = ["ars_nouveau:source_jar 1", "ars_nouveau:volcanic_sourcelink 1",
+                "minecraft:charcoal 5", "minecraft:amethyst_shard 1"]
+        state, poll = _stored("source setup", (2, 0, 0), "source", "JAR")
+        def passed(y, inv, log):
+            poll(log)
+            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and state["max"] >= 266 \
+                and state["last"] is not None and state["last"] <= 300
+            if ok:
+                print(f"POWER EVIDENCE source setup: jar source peaked at {state['max']}, "
+                      f"drained to {state['last']} by the source gem imbuement")
+            return ok
+        order = "build a source setup" + " then refuel" * 5 + " then get 1 ars_nouveau:source_gem"
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], order, passed
+
     botania = [
         ("build a terra plate and make terrasteel on it", 300, terra_plate),
         ("build an alfheim portal and trade through it", 300, alfheim_portal),
         ("build a runic altar and make a water rune on it", 300, runic_altar),
+        ("build a mana setup and infuse manasteel from generated mana", 300, mana_setup),
     ]
     mod_scenarios["botania"] += botania
     mod_scenarios["pack"] += botania + [
         ("build an enchanting apparatus and make a wand on it", 300, enchanting_apparatus),
         ("build an imbuement chamber and imbue air essence in it", 300, imbuement_chamber),
         ("build a tier 3 blood altar and infuse a slate on it", 420, blood_altar),
+        ("build a source setup and imbue a source gem from generated source", 240, source_setup),
     ]
