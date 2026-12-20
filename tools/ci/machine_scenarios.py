@@ -44,7 +44,7 @@ CREATE = [
         "build a create compactor then get 1 minecraft:diorite",
         _use("compactor", "Built the create compactor.", "minecraft:diorite", "create:basin"))),
     ("build and use create crushing wheels", 150, _case(
-        ["create:crushing_wheel 2", "create:shaft 5", "create:gearbox 5", "create:creative_motor 1",
+        ["create:crushing_wheel 2", "create:shaft 6", "create:gearbox 4", "create:cogwheel 2", "create:creative_motor 1",
          "minecraft:raw_iron 1"],
         "build create crushing wheels then get 1 create:crushed_raw_iron",
         _use("crusher", "Built the create crushing wheels.", "create:crushed_raw_iron"))),

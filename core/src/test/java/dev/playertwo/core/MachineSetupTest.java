@@ -55,13 +55,13 @@ class MachineSetupTest {
         assertEquals("create:crushing_wheel", crusher.get("4,0,0").item(), "one empty block between the wheels");
         assertNull(crusher.get("3,0,0"), "the gap items are dropped into stays empty");
         assertEquals("axis=z", crusher.get("2,0,0").state());
-        assertEquals(5, Blueprints.materials(Blueprints.createCrusher()).get("create:gearbox"),
-                "gearbox branch feeds the wheels from opposite faces, so they counter-rotate");
-        assertEquals("axis=z", crusher.get("3,2,-2").state(), "middle gearbox fed from above");
-        assertEquals("axis=z", crusher.get("2,2,-2").state());
-        assertEquals("axis=z", crusher.get("4,2,-2").state());
-        assertEquals("axis=x", crusher.get("2,0,-2").state());
-        assertEquals("axis=x", crusher.get("4,0,-2").state());
+        assertEquals(4, Blueprints.materials(Blueprints.createCrusher()).get("create:gearbox"));
+        assertEquals(2, Blueprints.materials(Blueprints.createCrusher()).get("create:cogwheel"),
+                "one cogwheel mesh on the left reverses it against the right wheel");
+        assertEquals("axis=z", crusher.get("3,1,-4").state(), "middle gearbox fed from above");
+        assertEquals("axis=y", crusher.get("2,1,-4").state());
+        assertEquals("axis=z", crusher.get("4,1,-4").state());
+        assertEquals("axis=x", crusher.get("4,0,-4").state());
 
         for (Goal.Build b : List.of(Blueprints.createPress(), Blueprints.createSaw(), Blueprints.createMixer(),
                 Blueprints.createCompactor(), Blueprints.createCrusher())) {

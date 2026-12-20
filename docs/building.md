@@ -120,8 +120,8 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   press, blade-up saw (its filter is set from a carried sample of the wanted output, since an
   input with several cutting recipes otherwise yields a random one), basin + mixer (driven by a
   cogwheel beside it, geared up by a large cogwheel — the mixer has no shaft socket), basin +
-  press for compacting, and a counter-rotating crushing-wheel pair fed from opposite faces of a
-  gearbox branch
+  press for compacting, and a counter-rotating crushing-wheel pair (one wheel fed through a
+  cogwheel pair, the extra mesh reversing it against the other)
   with the drop gap between them. Rotation is minimal: one source at the north end of a shaft/cog
   line. A carried creative motor is used if there is one; otherwise a water wheel is gathered and
   still needs flowing water put to it (and gearing up for the mixer's minimum speed). Heated mixing

@@ -357,30 +357,31 @@ public final class Blueprints {
     }
 
     /**
-     * Two crushing wheels with one block between them, axles north into gearboxes, up vertical
-     * shafts to a gearbox branch: a middle gearbox driven from the north feeds the left top
-     * gearbox from its east face and the right one from its west face, so the wheels
-     * counter-rotate and pull items dropped into the gap down through it; the source drives
-     * the middle gearbox from above. (A cogwheel chain
-     * behind the wheels cannot do this: both wheel cogs end up the same number of meshes from
-     * the source and turn the same way. Every gearbox here has a socket on the face it is fed
-     * through — a gearbox only connects on faces off its axis.)
+     * Two crushing wheels with one block between them. A gearbox branch behind them, driven
+     * from above, feeds the right wheel through gearboxes and the left wheel through a pair of
+     * cogwheels: that one extra mesh reverses the left wheel against the right, so the pair
+     * counter-rotates and pulls items dropped into the gap down through it. (Feeding both
+     * wheels the same way — a cogwheel chain, or a symmetric gearbox branch — leaves them
+     * turning the same way and the controller between them invalid. Every gearbox here has a
+     * socket on the face it is fed through: a gearbox only connects on faces off its axis.)
      */
     public static Goal.Build createCrusher() {
         return new Goal.Build("create crushing wheels", List.of(
                 exact(2, 0, 0, "create:crushing_wheel", "axis=z"),
                 exact(4, 0, 0, "create:crushing_wheel", "axis=z"),
                 exact(2, 0, -1, "create:shaft", "axis=z"),
-                exact(4, 0, -1, "create:shaft", "axis=z"),
-                exact(2, 0, -2, "create:gearbox", "axis=x"),
-                exact(4, 0, -2, "create:gearbox", "axis=x"),
-                exact(2, 1, -2, "create:shaft", "axis=y"),
-                exact(4, 1, -2, "create:shaft", "axis=y"),
-                exact(2, 2, -2, "create:gearbox", "axis=z"),
-                exact(4, 2, -2, "create:gearbox", "axis=z"),
-                exact(3, 2, -2, "create:gearbox", "axis=z"),
-                exact(3, 3, -2, "create:shaft", "axis=y"),
-                exact(3, 4, -2, ROTATION_SOURCE, "facing=down,axis=y")));
+                exact(2, 0, -2, "create:cogwheel", "axis=z"),
+                exact(2, 1, -2, "create:cogwheel", "axis=z"),
+                exact(2, 1, -3, "create:shaft", "axis=z"),
+                exact(2, 1, -4, "create:gearbox", "axis=y"),
+                exact(3, 1, -4, "create:gearbox", "axis=z"),
+                exact(3, 2, -4, "create:shaft", "axis=y"),
+                exact(3, 3, -4, ROTATION_SOURCE, "facing=down,axis=y"),
+                exact(4, 1, -4, "create:gearbox", "axis=z"),
+                exact(4, 0, -4, "create:gearbox", "axis=x"),
+                exact(4, 0, -3, "create:shaft", "axis=z"),
+                exact(4, 0, -2, "create:shaft", "axis=z"),
+                exact(4, 0, -1, "create:shaft", "axis=z")));
     }
 
     /** Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before. */
