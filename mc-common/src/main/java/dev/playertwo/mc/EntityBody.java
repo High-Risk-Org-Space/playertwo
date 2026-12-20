@@ -193,7 +193,7 @@ final class EntityBody implements Body {
     private BlockPos portalEntry;    // lowest portal block of the chosen column, or the frame's interior bottom
     private BlockPos portalApproach; // standable cell beside the portal, on the side we came from
     private BlockPos portalIgnite;   // obsidian under the frame interior while it is still unlit, else null
-    private int portalStartedAt, portalScanAt, portalPhaseAt, portalAttempts, portalRetryAt;
+    private int portalStartedAt, portalScanAt, portalPhaseAt, portalAttempts, portalRetryAt, portalCooldownSeen;
 
     String dimensionId() { return level().dimension().location().toString(); }
 
@@ -237,16 +237,21 @@ final class EntityBody implements Body {
         if (me.tickCount - portalStartedAt > 20 * 180) return portalFailed("I couldn't get through a portal to " + shortDim(targetDim));
         if (me.tickCount % 20 == 0) {
             AreaKeeper.keepHere(me);
-            // A stale copy of this companion (same UUID) left in the destination dimension -- chunk
-            // storage can resurrect one after a dimension change -- blocks arrival on 1.20.1, where
-            // the destination refuses a second entity with that UUID and the trip silently bounces
-            // off the portal cooldown for ever. The real companion is the one travelling: discard it.
+            // A stale copy of this companion left in another dimension -- chunk storage can resurrect
+            // one after a dimension change, under its old UUID but the same roster number -- must not
+            // be waiting at the destination: it ticks, tracks itself into the roster under a new
+            // number, and on 1.20.1 the trip bounces off the portal cooldown instead of arriving.
+            // The real companion is the one travelling; a different companion has a different number.
             for (ServerLevel other : level().getServer().getAllLevels()) {
                 if (other == level()) continue;
-                if (other.getEntity(me.getUUID()) instanceof CompanionEntity stale && stale != me) {
-                    dbg("portal: discarding a stale copy of me in " + shortDim(other.dimension().location().toString()));
-                    stale.superseded = true;
-                    stale.discard();
+                for (var e : other.getAllEntities()) {
+                    if (e instanceof CompanionEntity stale && stale != me
+                            && CompanionEntity.numberIn(stale.getName().getString()) == me.number()
+                            && java.util.Objects.equals(stale.ownerId(), me.ownerId())) {
+                        dbg("portal: discarding a stale copy of me in " + shortDim(other.dimension().location().toString()));
+                        stale.superseded = true;
+                        stale.discard();
+                    }
                 }
             }
         }
@@ -271,6 +276,25 @@ final class EntityBody implements Body {
             dbg("portal: at " + me.blockPosition().toShortString() + " in " + shortDim(dimensionId())
                     + ", entry " + portalEntry.toShortString() + ", cooldown " + me.getPortalCooldown()
                     + (portalIgnite != null ? ", unlit" : ""));
+        if (me.getPortalCooldown() > portalCooldownSeen && portalEntry != null && isPortalBlock(portalEntry)) {
+            // Cooldown started while still on this side: vanilla tried to move us and did not.
+            // Say what the destination looks like, so the next failure is diagnosable from the log.
+            BlockPos guess = destinationGuess(portalEntry);
+            String dest = "no destination level";
+            for (ServerLevel other : level().getServer().getAllLevels()) {
+                if (!other.dimension().location().toString().equals(targetDim)) continue;
+                int portals = 0; BlockPos nearest = null;
+                BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+                for (int x = -16; x <= 16; x++) for (int z = -16; z <= 16; z++) for (int y = -32; y <= 32; y++) {
+                    m.set(guess.getX() + x, guess.getY() + y, guess.getZ() + z);
+                    if (other.hasChunkAt(m) && isPortalBlockIn(other, m)) { portals++; if (nearest == null) nearest = m.immutable(); }
+                }
+                dest = "destination guess " + guess.toShortString() + ", chunk loaded " + other.hasChunkAt(guess)
+                        + ", portal blocks near " + portals + (nearest == null ? "" : " first " + nearest.toShortString());
+            }
+            dbg("portal: cooldown started but still in " + shortDim(dimensionId()) + "; " + dest);
+        }
+        portalCooldownSeen = me.getPortalCooldown();
         // Just came through (or were pushed in): step out and wait the cooldown out beside the portal,
         // or a return trip would bounce off it. Vanilla sets the cooldown; we only honour it.
         if (me.isOnPortalCooldown()) {
@@ -283,6 +307,11 @@ final class EntityBody implements Body {
     }
 
     private static String shortDim(String dim) { return dim.substring(dim.indexOf(':') + 1).replace('_', ' '); }
+
+    private boolean isPortalBlockIn(ServerLevel level, BlockPos p) {
+        Block b = level.getBlockState(p).getBlock();
+        return b == net.minecraft.world.level.block.Blocks.NETHER_PORTAL || b == net.minecraft.world.level.block.Blocks.END_PORTAL;
+    }
 
     private boolean isPortalBlock(BlockPos p) {
         Block b = level().getBlockState(p).getBlock();
@@ -415,15 +444,20 @@ final class EntityBody implements Body {
     /** Step through: to the approach cell, then straight through the portal plane until vanilla moves us. */
     private Status enterPortal() {
         Vec3 centre = Vec3.atBottomCenterOf(portalEntry);
-        double dist = me.position().distanceToSqr(centre);
-        if (dist > 9 && !moveToApproach()) return Status.RUNNING;
-        me.getNavigation().stop();
         Vec3 from = Vec3.atBottomCenterOf(portalApproach);
         Vec3 dir = new Vec3(centre.x - from.x, 0, centre.z - from.z).normalize();
-        me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
         // Already past the portal plane without being moved (it lit late, or we were pushed through
         // during the cooldown): go back through it instead of pushing on away from it for ever.
         double side = (me.getX() - centre.x) * dir.x + (me.getZ() - centre.z) * dir.z;
+        double offAxis = Math.abs((me.getX() - centre.x) * dir.z - (me.getZ() - centre.z) * dir.x);
+        // Not lined up with the approach cell (knocked aside while lighting, say): path back to it
+        // around the frame instead of pushing straight at the frame's side for ever.
+        if (me.position().distanceToSqr(from) > 1.44 && offAxis > 0.75 && !isPortalBlock(me.blockPosition())) {
+            moveToApproach();
+            return Status.RUNNING;
+        }
+        me.getNavigation().stop();
+        me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
         Vec3 wanted = side > 0.75 ? from : centre.add(dir.scale(1.5));
         me.getMoveControl().setWantedPosition(wanted.x, centre.y, wanted.z, 1.0);
         if (me.horizontalCollision && me.onGround()) me.getJumpControl().jump(); // the frame's bottom row is a step up
