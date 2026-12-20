@@ -76,7 +76,7 @@ final class DragonFight {
     private BlockPos cageStand;
     private int cageAwayX, cageAwayZ; // platform extends this way from the stand column, away from the pillar
     private int cageSideX, cageSideZ; // and sideways, toward whichever side we approached from
-    private int cageTries;
+    private int cageTries, cagePearlTries, cagePearlAt = -1000;
 
     // respawn work
     private int placedAt = -1, respawnWaitAt = -1, craftFailSince = -1;
@@ -613,7 +613,7 @@ final class DragonFight {
                     .orElseGet(() -> crystals.stream().min(Comparator.comparingDouble(c ->
                             Math.hypot(c.getX() - me.getX(), c.getZ() - me.getZ()))).orElse(null));
             if (target == null) return Status.RUNNING;
-            crystalId = target.getId(); crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null; cageTries = 0;
+            crystalId = target.getId(); crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null; cageTries = 0; cagePearlTries = 0;
             crystalShotAt = me.tickCount;
             body.dbg("dragon: crystal at " + target.blockPosition().toShortString() + " caged=" + caged(target)
                     + " (" + crystals.size() + " left)");
@@ -746,6 +746,38 @@ final class DragonFight {
         }
     }
 
+    /** Throw an ender pearl at a point, arced for pearl drop; the safety tick teleports us where it lands. */
+    private void pearlThrow(Vec3 target) {
+        Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
+        Vec3 flat = new Vec3(target.x - start.x, 0, target.z - start.z);
+        Vec3 ahead = flat.lengthSqr() < 0.01 ? new Vec3(1, 0, 0) : flat.normalize();
+        double bestMiss = Double.MAX_VALUE, bestPitch = 45;
+        for (double pitch = -10; pitch <= 85; pitch += 0.5) {
+            double rad = Math.toRadians(pitch);
+            Vec3 v = ahead.scale(Math.cos(rad) * 1.5).add(0, Math.sin(rad) * 1.5, 0);
+            Vec3 pos = start;
+            double miss = Double.MAX_VALUE;
+            for (int t = 0; t < 120; t++) {
+                pos = pos.add(v);
+                miss = Math.min(miss, pos.distanceToSqr(target));
+                v = v.scale(0.99).add(0, -0.03, 0);
+                if (pos.y < target.y - 30) break;
+            }
+            if (miss < bestMiss) { bestMiss = miss; bestPitch = pitch; }
+        }
+        double rad = Math.toRadians(bestPitch);
+        Vec3 dir = ahead.scale(Math.cos(rad)).add(0, Math.sin(rad), 0);
+        ThrownEnderpearl pearl = new ThrownEnderpearl(body.level(), me);
+        pearl.setItem(new ItemStack(Items.ENDER_PEARL));
+        pearl.setPos(start.x, start.y, start.z);
+        pearl.shoot(dir.x, dir.y, dir.z, 1.5f, 0f);
+        body.level().addFreshEntity(pearl);
+        rescuePearl = pearl;
+        rescuePearlPos = pearl.position();
+        body.removeItems("minecraft:ender_pearl", 1);
+        body.dbg("dragon: pearl throw pitch=" + (int) bestPitch + " to " + BlockPos.containing(target).toShortString());
+    }
+
     /**
      * A caged crystal: pillar up the inside face of its obsidian pillar, mine the bars open, climb back
      * down the scaffold, and shoot it from blast-safe distance through the opening.
@@ -784,6 +816,25 @@ final class DragonFight {
             if (me.getY() <= cageStand.getY() + 1 && me.position().distanceToSqr(stand) > 36) {
                 // Knocked well away from the pillar (or off the island edge): get back to it first.
                 if (!avoidEndermen()) moveToward(safePoint(stand), 1.3);
+                return Status.RUNNING;
+            }
+            // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
+            if (cagePearlTries < 2 && body.count("minecraft:ender_pearl") > 0 && contiguousTop(cageStand) < cageStand.getY()) {
+                if (me.getY() > c.getY() - 4) {
+                    cageStage = 1;
+                    body.dbg("dragon: pearled up to the cage y=" + (int) me.getY());
+                    return Status.RUNNING;
+                }
+                if (me.tickCount - cagePearlAt < 100) return Status.RUNNING; // pearl in flight
+                if (!arrived(stand, 1.6)) {
+                    if (!avoidEndermen()) moveToward(stand, 1.3);
+                    return Status.RUNNING;
+                }
+                Vec3 centre = portalCentre();
+                Vec3 inward = new Vec3(centre.x - c.getX(), 0, centre.z - c.getZ()).normalize();
+                pearlThrow(new Vec3(c.getX() + inward.x * 2.0, c.getY() - 0.5, c.getZ() + inward.z * 2.0));
+                cagePearlTries++;
+                cagePearlAt = me.tickCount;
                 return Status.RUNNING;
             }
             int columnTop = contiguousTop(cageStand);
@@ -859,6 +910,13 @@ final class DragonFight {
         }
         if (cageStage == 2) {
             if (body.scaffoldStanding() && me.getY() > c.getY() - 11 && tearDown()) return Status.RUNNING;
+            if (!body.scaffoldStanding() && me.getY() > c.getY() - 6 && body.count("minecraft:ender_pearl") > 0
+                    && me.tickCount - cagePearlAt > 100) {
+                pearlThrow(crystalShotPoint(c, 2.2).add(0, 1, 0));
+                cagePearlAt = me.tickCount;
+                return Status.RUNNING;
+            }
+            if (me.getY() > c.getY() - 6 && me.tickCount - cagePearlAt < 100) return Status.RUNNING;
             cageStage = 3;
             return Status.RUNNING;
         }
