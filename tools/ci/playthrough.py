@@ -67,7 +67,7 @@ if CHECKPOINT_IN:
 SEED = os.environ.get("WORLD_SEED", "777")  # run_tests.sh exports SEED for scenario repeats
 (RUN / "server.properties").write_text(
     f"level-seed={SEED}\nlevel-type=minecraft\\:normal\nonline-mode=false\nspawn-protection=0\n"
-    f"difficulty=normal\nserver-port={os.environ.get('MC_PORT', '25565')}\n")
+    f"difficulty=normal\nmax-tick-time=-1\nserver-port={os.environ.get('MC_PORT', '25565')}\n")
 print(f"playthrough segment {SEGMENT}: " + (f"checkpoint state, seed {SEED}" if checkpoint
       else f"fresh normal world, seed {SEED}, nothing seeded"), flush=True)
 
