@@ -2939,8 +2939,19 @@ final class EntityBody implements Body {
         Object be = level().getBlockEntity(part);
         if (be == null) return null;
         // The inventory may sit on the block entity itself or on a state object it holds
-        // (IE's multiblock logic/state split: getState().inventory).
+        // (IE's multiblock logic/state split: getHelper().getState().inventory).
         List<Object> holders = new ArrayList<>(List.of(be));
+        try {
+            var getHelper = be.getClass().getMethod("getHelper");
+            getHelper.setAccessible(true);
+            Object helper = getHelper.invoke(be);
+            if (helper != null) {
+                var getState = helper.getClass().getMethod("getState");
+                getState.setAccessible(true);
+                Object state = getState.invoke(helper);
+                if (state != null) holders.add(state);
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {}
         for (String getter : List.of("getState", "getLogic")) {
             try {
                 Object held = be.getClass().getMethod(getter).invoke(be);
@@ -2951,7 +2962,9 @@ final class EntityBody implements Body {
             for (Class<?> c = holder.getClass(); c != null; c = c.getSuperclass()) {
                 for (String method : List.of("getInventory", "getItemHandler")) {
                     try {
-                        Object inv = c.getDeclaredMethod(method).invoke(holder);
+                        var m = c.getDeclaredMethod(method);
+                        m.setAccessible(true);
+                        Object inv = m.invoke(holder);
                         if (inv != null && hasSlots(inv)) return inv;
                     } catch (ReflectiveOperationException | RuntimeException ignored) {}
                 }
