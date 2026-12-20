@@ -46,11 +46,12 @@ class MachineSetupTest {
             }
         }
         // The multiblock casing counts, so a layout edit cannot silently shrink a structure.
-        assertEquals(33, cells(ad, "techreborn:blast_furnace", "techreborn:basic_machine_casing"));
-        assertEquals(26, cells(ad, "techreborn:vacuum_freezer", "techreborn:advanced_machine_casing"));
+        assertEquals(34, cells(ad, "techreborn:blast_furnace", "techreborn:basic_machine_casing"));
+        assertEquals(18, cells(ad, "techreborn:vacuum_freezer", "techreborn:advanced_machine_casing"));
+        assertEquals(8, cells(ad, "techreborn:vacuum_freezer", "techreborn:industrial_machine_casing"));
         assertEquals(26, cells(ad, "techreborn:implosion_compressor", "techreborn:advanced_machine_casing"));
-        assertEquals(25, cells(ad, "techreborn:industrial_grinder", "techreborn:basic_machine_casing"));
-        assertEquals(16, cells(ad, "techreborn:distillation_tower", "techreborn:basic_machine_casing"));
+        assertEquals(26, cells(ad, "techreborn:industrial_grinder", "techreborn:basic_machine_casing"));
+        assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:basic_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:industrial_machine_casing"));
     }
 
