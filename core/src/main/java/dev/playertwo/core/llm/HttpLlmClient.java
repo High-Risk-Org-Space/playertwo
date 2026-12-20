@@ -95,7 +95,7 @@ public final class HttpLlmClient implements LlmClient {
             case "refuel" -> Optional.of(new Goal.Refuel());
             case "farm" -> Optional.of(new Goal.Farm());
             case "unload" -> Optional.of(new Goal.Unload());
-            case "build" -> dev.playertwo.core.blueprint.Blueprints.named(o.has("structure") ? o.get("structure").getAsString() : "");
+            case "build" -> dev.playertwo.core.blueprint.Blueprints.named(o.has("structure") ? o.get("structure").getAsString() : "").map(Goal.class::cast);
             case "obtain" -> resolver.resolve(o.get("item").getAsString())
                     .map(id -> new Goal.Obtain(id, o.has("count") ? Math.max(1, o.get("count").getAsInt()) : 1));
             default -> Optional.empty();
