@@ -573,7 +573,7 @@ final class DragonFight {
         Vec3 out = me.position().subtract(centre);
         out = new Vec3(out.x, 0, out.z);
         if (out.lengthSqr() < 1) out = new Vec3(1, 0, 0);
-        Vec3 rimPoint = safePoint(centre.add(out.normalize().scale(6)));
+        Vec3 rimPoint = safePoint(centre.add(out.normalize().scale(8))); // well clear of the portal blocks themselves
         if (!arrived(rimPoint, 1.8)) {
             if (!avoidEndermen()) moveToward(rimPoint, 1.25);
             // The death animation and the portal opening take a while; don't wait forever on a blocked path.
