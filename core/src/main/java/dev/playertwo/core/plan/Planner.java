@@ -145,15 +145,19 @@ public final class Planner {
         }
 
         if (prefs.mayGather(item)) {
-            // Cheapest-looking source first, and even in greedy mode every direct route at this
-            // node is compared: first-found used to win, so sticks came from mining 32 leaves
-            // (or hunting a witch) while crafting them from the log in hand was cheaper.
+            // Cheapest-looking source first, and even in greedy mode the direct routes at this
+            // node are compared (bounded, estimate-pruned): first-found used to win, so sticks
+            // came from mining 32 leaves (or hunting a witch) while crafting them was cheaper.
             List<Source> sources = new ArrayList<>(knowledge.sourcesFor(item));
             sources.sort(Comparator.comparingDouble(src -> Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src)));
+            int tried = 0;
             for (Source src : sources) {
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
                 if (excluded.contains(item + "|" + src.id())) continue; // already failed here; try the next route
                 if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
+                double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src);
+                if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse
+                if (greedy && ++tried > MAX_ALTERNATIVES) break;
                 State s = in.copy();
                 int actions = (int) Math.ceil(need / Math.max(src.yield(), 0.01));
                 if (src.kind() == Source.Kind.INTERACT) {
@@ -177,10 +181,13 @@ public final class Planner {
             recipes = new ArrayList<>(recipes);
             recipes.sort(Comparator.comparingDouble((Recipe r) -> estimates.of(r) * prefs.recipeBias(r.id())));
         }
+        int triedRecipes = 0;
         for (Recipe r : recipes) {
             if (!prefs.recipeAllowed(r.id())) continue;
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) continue;
+            if (greedy && best != null && estimates.of(r) * need >= best.cost - in.cost) continue; // optimistic estimate already loses
+            if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
             if (sup.station() != null && !s.stations.contains(sup.station())) {
