@@ -654,11 +654,22 @@ final class DragonFight {
      * general climber: beside an obsidian pillar that climber reads the pillar as a roof overhead and
      * sets a detour nothing services during a fight, so the climb stalls partway up.
      */
+    /** Top of the solid run starting at the stand spot; floating remnants above a gap don't count. */
+    private int contiguousTop(BlockPos stand) {
+        int y = stand.getY();
+        while (y < stand.getY() + 40
+                && !body.level().getBlockState(new BlockPos(stand.getX(), y, stand.getZ())).canBeReplaced()) y++;
+        return y - 1;
+    }
+
     private void pillarUp(BlockPos stand, int topY) {
-        int columnTop = topSolidY(stand.getX(), stand.getZ(), topY) - 1;
+        int columnTop = contiguousTop(stand);
         if (me.onGround()) {
             if (me.getY() >= columnTop + 0.9) me.getJumpControl().jump();
-        } else if (me.getY() > columnTop + 1.0) {
+        } else if (me.getY() > columnTop + 1.0
+                && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.4) {
+            // Only place when centred over the column: a block placed at the feet's edge shoves the
+            // companion off sideways and the column grows beside it instead of under it.
             BlockPos next = new BlockPos(stand.getX(), columnTop + 1, stand.getZ());
             if (body.level().getBlockState(next).canBeReplaced())
                 body.placeScaffold(next, body.scaffoldItem());
@@ -694,7 +705,7 @@ final class DragonFight {
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
             }
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
-            int columnTop = topSolidY(cageStand.getX(), cageStand.getZ(), c.getBlockY()) - 1;
+            int columnTop = contiguousTop(cageStand);
             if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && columnTop > cageStand.getY() + 2) {
                 // Fell or was knocked off the pillar. The physical column blocks the stand spot whether
                 // or not it is still tracked as scaffold, so mine it away from the bottom up and re-climb.
@@ -707,18 +718,17 @@ final class DragonFight {
                         body.mineCell(cell);
                         return Status.RUNNING;
                     }
-                    break;
                 }
                 return Status.RUNNING;
             }
-            if (!body.scaffoldStanding() && !arrived(stand, 0.55)) {
+            if (contiguousTop(cageStand) < cageStand.getY() && !arrived(stand, 0.4)) {
                 if (!avoidEndermen()) moveToward(stand, 1.3);
                 return Status.RUNNING;
             }
             me.getNavigation().stop();
             // Stay centred on the column: pillaring at a block edge drifts off it within a few blocks.
             if (Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.15)
-                me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 0.8);
+                me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 1.2);
             if (me.getY() < c.getY() - 3.2) {
                 pillarUp(cageStand, c.getBlockY());
                 return Status.RUNNING;
