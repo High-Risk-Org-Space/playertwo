@@ -640,6 +640,22 @@ final class DragonFight {
     }
 
     /**
+     * Jump and place a block under the stand column, repeatedly. Done directly rather than through the
+     * general climber: beside an obsidian pillar that climber reads the pillar as a roof overhead and
+     * sets a detour nothing services during a fight, so the climb stalls partway up.
+     */
+    private void pillarUp(BlockPos stand, int topY) {
+        int columnTop = topSolidY(stand.getX(), stand.getZ(), topY) - 1;
+        if (me.onGround()) {
+            if (me.getY() >= columnTop + 0.9) me.getJumpControl().jump();
+        } else if (me.getY() > columnTop + 1.0) {
+            BlockPos next = new BlockPos(stand.getX(), columnTop + 1, stand.getZ());
+            if (body.level().getBlockState(next).canBeReplaced())
+                body.placeScaffold(next, body.scaffoldItem());
+        }
+    }
+
+    /**
      * A caged crystal: pillar up the inside face of its obsidian pillar, mine the bars open, climb back
      * down the scaffold, and shoot it from blast-safe distance through the opening.
      */
@@ -684,7 +700,7 @@ final class DragonFight {
             if (Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.15)
                 me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 0.8);
             if (me.getY() < c.getY() - 3.2) {
-                body.climbToward(new BlockPos(cageStand.getX(), c.getBlockY(), cageStand.getZ()));
+                pillarUp(cageStand, c.getBlockY());
                 return Status.RUNNING;
             }
             cageStage = 1;
