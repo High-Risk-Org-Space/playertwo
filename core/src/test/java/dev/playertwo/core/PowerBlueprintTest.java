@@ -47,8 +47,8 @@ class PowerBlueprintTest {
 
         var pitiful = cells(Blueprints.pitifulGenerator());
         assertEquals("industrialforegoing:dissolution_chamber", pitiful.get("2,0,0").item());
-        assertEquals("industrialforegoing:pitiful_generator", pitiful.get("2,0,-1").item());
-        assertEquals("subfacing=south", pitiful.get("2,0,-1").state(), "front face into the chamber: beside/on top its power never arrived");
+        assertEquals("powah:energy_cable_starter", pitiful.get("3,0,0").item(), "cable pulls: the pitiful generator does not push");
+        assertEquals("industrialforegoing:pitiful_generator", pitiful.get("4,0,0").item());
     }
 
     @Test

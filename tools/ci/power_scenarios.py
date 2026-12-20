@@ -72,14 +72,14 @@ def register_power_scenarios(mod_scenarios, probe):
             "build a powah generator then refuel then get 1 powah:steel_energized",
             "powah:steel_energized", "powah:energizing_orb",
             "powah:energizing_orb", "powah:furnator_starter", generator_at=(5, 0, 0))),
-        ("build and use a pitiful generator plant", 300, _plant(
+        ("build and use a pitiful generator plant", 240, _plant(
             "pitiful generator",
-            ["industrialforegoing:dissolution_chamber 1", "industrialforegoing:pitiful_generator 1",
+            ["industrialforegoing:dissolution_chamber 1", "powah:energy_cable_starter 1", "industrialforegoing:pitiful_generator 1",
              "minecraft:charcoal 8", "minecraft:white_dye 1", "minecraft:glass_pane 4",
              "industrialforegoing:latex_bucket 1"],
             "build a pitiful generator then refuel then get 1 industrialforegoing:laser_lens0",
             "industrialforegoing:laser_lens0", "industrialforegoing:dissolution_chamber",
-            "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator", generator_at=(2, 0, -1))),
+            "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator", generator_at=(4, 0, 0))),
         ("build a thermal generator plant gathering its charcoal", 480, _plant(
             "thermal generator",
             ["thermal:machine_pulverizer 1", "thermal:dynamo_stirling 1",

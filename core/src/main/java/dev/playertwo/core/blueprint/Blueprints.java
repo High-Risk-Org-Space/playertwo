@@ -520,14 +520,15 @@ public final class Blueprints {
     }
 
     /**
-     * Dissolution chamber with a pitiful generator north of it, facing south into it: beside
-     * and on top of the chamber the generator's power never arrived in the arena (60 FE stored
-     * after 60 s), so it outputs through its front face only, like a dynamo.
+     * Dissolution chamber wired to a pitiful generator through a Powah cable: directly beside,
+     * on top of, and facing the chamber, the generator's power never arrived in the arena
+     * (60 FE stored after 60 s each time) — it does not push, so the cable pulls.
      */
     public static Goal.Build pitifulGenerator() {
         return new Goal.Build("pitiful generator", List.of(
                 exact(2, 0, 0, "industrialforegoing:dissolution_chamber"),
-                exact(2, 0, -1, "industrialforegoing:pitiful_generator", "subfacing=south")));
+                exact(3, 0, 0, "powah:energy_cable_starter"),
+                exact(4, 0, 0, "industrialforegoing:pitiful_generator")));
     }
 
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
