@@ -272,6 +272,31 @@ def amethyst(ox):
 def lighting(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
 
+def enchanting(ox):
+    """A table ringed with bookshelves (a gap to walk in), lapis and two diamond swords: enchant both
+    at the top offer its levels allow, then combine them on the anvil into one."""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table", f"setblock {ox+4} -60 4 minecraft:anvil"]
+    for dx in range(-2, 3):
+        for dz in range(-2, 3):
+            if max(abs(dx), abs(dz)) != 2 or (dx, dz) == (-2, 0):
+                continue  # the ring, less the doorway
+            cmds += [f"setblock {ox+5+dx} -60 {5+dz} minecraft:bookshelf",
+                     f"setblock {ox+5+dx} -59 {5+dz} minecraft:bookshelf"]
+    gear = ["companion xp 30", "companion give minecraft:lapis_lazuli 6", "companion give minecraft:diamond_sword 2"]
+    order = "enchant diamond sword then enchant diamond sword then combine diamond swords"
+    passed = lambda y, inv, log: (log.count("Enchanted diamond sword:") >= 2 and "Combined diamond sword" in log
+                                  and inv.get("minecraft:diamond_sword", 0) == 1 and inv.get("minecraft:lapis_lazuli", 0) < 6)
+    return cmds, (ox + 1, -60, 5), gear, order, passed
+
+def experience(ox):
+    """Experience of its own from the three ordinary sources: mining ore, emptying a furnace, a kill."""
+    cmds = [f"fill {ox+7} -60 4 {ox+8} -60 5 minecraft:diamond_ore", f"summon minecraft:husk {ox+10} -60 9"]
+    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:iron_sword 1",
+            "companion give minecraft:furnace 1", "companion give minecraft:raw_iron 4", "companion give minecraft:coal 1"]
+    order = "get 4 diamond then get 4 iron ingot then guard 8"
+    passed = lambda y, inv, log: all(f"from {src}" in log for src in ("mining", "furnace", "kill")) and "xp +" in log
+    return cmds, (ox + 2, -60, 5), gear, order, passed
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -318,7 +343,9 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("shovel snow", 90, snow),
              ("clear tall grass", 90, weeding),
              ("collect amethyst", 90, amethyst),
-             ("light an area with torches", 90, lighting)]
+             ("light an area with torches", 90, lighting),
+             ("enchant diamond swords at a bookshelf table and combine them on an anvil", 120, enchanting),
+             ("earn experience from mining, a furnace and a kill", 240, experience)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):

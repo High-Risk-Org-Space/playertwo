@@ -341,6 +341,8 @@ final class PageMenu extends ChestMenu {
         var p = companion.progress();
         int i = 0;
         view.setItem(i++, Compat.named(new ItemStack(Items.APPLE), Component.literal("Health " + (int) companion.getHealth() + " / " + (int) companion.getMaxHealth())));
+        view.setItem(i++, Compat.named(new ItemStack(Items.EXPERIENCE_BOTTLE, Math.max(1, Math.min(64, companion.experience().level()))),
+                Component.literal("Experience level " + companion.experience().level())));
         view.setItem(i++, Compat.named(new ItemStack(Items.COMPASS), Component.literal(CompanionChat.describe(brain.goal()))));
         for (var g : brain.queued()) if (i < 9) view.setItem(i++, Compat.named(new ItemStack(Items.MAP), Component.literal("Then: " + CompanionChat.describe(g))));
         String trouble = brain.problem().isEmpty() ? companion.body().problem() : brain.problem();
