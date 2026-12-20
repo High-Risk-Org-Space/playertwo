@@ -120,6 +120,13 @@ final class EntityBody implements Body {
             "minecraft:soul_soil", "minecraft:dripstone_block", "minecraft:pointed_dripstone",
             "minecraft:moss_block", "minecraft:snowball", "minecraft:flint");
 
+    /** Spoil plus decorative loot blocks (trial-chamber terracotta/bricks/waxed copper):
+     *  a pack full of those left no slot for a crafted stone pickaxe (run 50670030712). */
+    private static boolean isSpoil(String item) {
+        return SPOIL.contains(item) || item.contains("terracotta") || item.endsWith("_bricks")
+                || item.contains(":waxed_") || item.contains("polished_") || item.contains("chiseled_");
+    }
+
     /**
      * Make room for {@code rest} by tossing digging spoil: one stack of the scaffold
      * block stays, every other spoil kind goes. A full inventory of spoil must not spill
@@ -129,12 +136,12 @@ final class EntityBody implements Body {
      * still does not fit.
      */
     private ItemStack tossSpoilFor(ItemStack rest) {
-        if (rest.isEmpty() || SPOIL.contains(idOf(rest))) return rest;
+        if (rest.isEmpty() || isSpoil(idOf(rest))) return rest;
         String scaffold = scaffoldItem();
         int keptScaffold = 0;
         for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
             ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || !SPOIL.contains(idOf(s))) continue;
+            if (s.isEmpty() || !isSpoil(idOf(s))) continue;
             int keep = 0;
             if (idOf(s).equals(scaffold)) {
                 keep = Math.max(0, 64 - keptScaffold);
@@ -163,7 +170,7 @@ final class EntityBody implements Body {
 
     /** Spoil already held in quantity stays on the ground instead of filling the pack. */
     private boolean spoilCapped(String item) {
-        return SPOIL.contains(item) && count(item) >= 64;
+        return isSpoil(item) && count(item) >= 64;
     }
 
     /** Into the inventory, into any carried backpack, else on the ground. */
