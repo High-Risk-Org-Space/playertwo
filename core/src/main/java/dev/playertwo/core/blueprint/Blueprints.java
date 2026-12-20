@@ -75,6 +75,8 @@ public final class Blueprints {
             case "runic altar" -> Optional.of(runicAltar());
             case "enchanting apparatus" -> Optional.of(enchantingApparatus());
             case "imbuement chamber" -> Optional.of(imbuementChamber());
+            case "mana_setup", "mana setup", "endoflame setup" -> Optional.of(manaSetup());
+            case "source_setup", "source setup", "volcanic sourcelink setup" -> Optional.of(sourceSetup());
             case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
             case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
             case "tier 3 blood altar" -> Optional.of(bloodAltar(3));
@@ -124,8 +126,9 @@ public final class Blueprints {
      * The structure that makes a standing-only adapter station usable, for the stations whose
      * structure is plain blocks in fixed cells. The planner builds one of these (gathering its
      * materials first) instead of refusing the route outright; every other standing station
-     * still has to be built and powered by somebody else. Power is not part of any layout:
-     * mana, source and LP supplies are separate work (see docs/adapter-stations.md).
+     * still has to be built and powered by somebody else. Power is not part of any planner
+     * layout: mana and source supplies are their own explicit build orders (the mana and
+     * source setups above), and LP has none (see docs/adapter-stations.md).
      */
     public static Optional<Goal.Build> forStation(String station) {
         if (station == null) return Optional.empty();
@@ -214,6 +217,47 @@ public final class Blueprints {
                 exact(3, 0, 0, "botania:mana_pool"),
                 exact(2, 0, 0, "botania:mana_spreader"),
                 exact(0, 0, 0, "botania:runic_altar")));
+    }
+
+    /**
+     * A semi-permanent mana supply east of the companion: a mana pool, a mana spreader two
+     * blocks east of it and four endoflames on dirt around the spreader. The flowers auto-bind
+     * to the spreader when placed (within six blocks, no wand work), and a freshly placed
+     * spreader fires west, so its bursts land in the pool across the one-block gap — the same
+     * default rotation the runic altar layout relies on, run in reverse. The dirt is the
+     * flowers' soil, sunk into the ground so the setup stands on a stone floor as well as on
+     * grass. Nothing here is picked back up: the refuel order drop-feeds each endoflame one
+     * coal or charcoal (about 1,200 mana a charcoal over 40 seconds, so one refuel round of
+     * four is roughly 4,800 mana in the pool), and the pool then pays for infusion, a runic
+     * altar spreader drawing on it, or a terra plate spark network as the player arranges.
+     */
+    public static Goal.Build manaSetup() {
+        List<Goal.Placement> out = new ArrayList<>();
+        out.add(exact(2, 0, 0, "botania:mana_pool"));
+        out.add(exact(4, 0, 0, "botania:mana_spreader"));
+        for (int x : new int[]{3, 5}) for (int z : new int[]{-2, 2})
+            out.add(exact(x, -1, z, "minecraft:dirt"));
+        for (int x : new int[]{3, 5}) for (int z : new int[]{-2, 2})
+            out.add(exact(x, 0, z, "botania:endoflame"));
+        return new Goal.Build("mana setup", out);
+    }
+
+    /**
+     * A semi-permanent source supply east of the companion: a source jar and a volcanic
+     * sourcelink two blocks east of it, inside the five blocks a sourcelink pushes source
+     * into a jar. The sourcelink burns fuel items dropped beside it — the refuel order
+     * drop-feeds it one coal or charcoal at a time, worth 133 source each (burn time / 12;
+     * a lava bucket would be 1,666 but is not drop-feedable fuel the companion carries, and
+     * the heat that eventually turns stone under it to lava takes ~150 fuel items, so
+     * charcoal is the practical feed). The jar holds 10,000 and goes down empty; machines
+     * draw on it by their own reach (an imbuement chamber wants it within two blocks, an
+     * enchanting apparatus within ten), so build this beside the machine it should feed.
+     * Nothing here is picked back up.
+     */
+    public static Goal.Build sourceSetup() {
+        return new Goal.Build("source setup", List.of(
+                exact(2, 0, 0, "ars_nouveau:source_jar"),
+                exact(4, 0, 0, "ars_nouveau:volcanic_sourcelink")));
     }
 
     /** Arcane pedestals in a ring two blocks out: inside the apparatus's three-block reach. */

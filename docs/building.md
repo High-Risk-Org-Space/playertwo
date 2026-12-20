@@ -179,6 +179,34 @@ source burns fuel, then resumes the order against the standing station. The plan
 never treats a carried machine as a working station — the setup has to actually be built and
 powered first.
 
+## Power supplies
+
+Mana and source generation are explicit build orders of their own, semi-permanent: built once
+east of where the companion stands, left standing (never picked back up), and fed by the refuel
+order whenever fuel is carried. The planner does not build one on its own — a recipe needing a
+pool or a jar still wants the station standing, so build the supply beside the machine it should
+feed first, then order the craft.
+
+- **Mana setup** (`build a mana setup`, `build an endoflame setup`): mana pool, mana spreader
+  two blocks east of it, and four endoflames on dirt sunk into the ground around the spreader
+  (the dirt is their soil, so it stands on a stone floor too). The flowers auto-bind to the
+  spreader on placement — no wand work — and a freshly placed spreader fires west, so its
+  bursts land in the pool across the one-block gap. One refuel round drop-feeds each flower
+  one coal or charcoal: about 1,200 mana per charcoal over 40 seconds, roughly 4,800 mana a
+  round in the pool, which then pays for infusion directly or feeds whatever the player points
+  at it. It does not fill a terra plate on its own (half a pool per terrasteel is ~100 refuel
+  rounds; the spark network is still the player's to arrange).
+- **Source setup** (`build a source setup`, `build a volcanic sourcelink setup`): source jar
+  with a volcanic sourcelink two blocks east, inside the five blocks a sourcelink pushes
+  source into a jar. The sourcelink burns fuel dropped beside it; the refuel order drop-feeds
+  it one coal or charcoal at a time, 133 source each (burn time / 12), so filling the
+  10,000-source jar takes about 75 charcoal fed over repeated refuel orders (the refuel job
+  keeps feeding while fuel is carried). A lava bucket would be worth 1,666 source but is not
+  drop-feedable fuel the companion carries, and the sourcelink's heat turning stone under it
+  to magma and then lava takes ~150 fuel items, so charcoal is the practical feed. Machines
+  draw on the jar by their own reach — imbuement chamber within two blocks, enchanting
+  apparatus within ten — so where it is built decides what it feeds.
+
 ## Tests
 
 - Core: `BuildTest` — layouts, parsing, codec round-trip, gather-then-place, material
@@ -194,6 +222,12 @@ powered first.
   terra plate, alfheim portal and runic altar in the `botania` set (and `pack`), enchanting
   apparatus, imbuement chamber and tier 3 blood altar in `pack`. Materials are carried; the
   harness supplies only the power the layout leaves empty, once the build reports done.
+  The power supplies are the exception, in the same file: the mana setup (`botania` set and
+  `pack`) and source setup (`pack`) get no harness power at all — the pool/jar numbers are
+  polled into a scoreboard as evidence while a refuel round's charcoal generates the mana a
+  manasteel infusion spends, and five refuels generate the source a source-gem imbuement
+  drains back out of the jar. Targeted shard:
+  `[set:pack][scenario:generated (mana|source)]`.
 - Arena: `tools/ci/machine_scenarios.py` — build-then-use for the Create press, saw, mixer,
   compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger and ME network, and
   Mekanism enrichment chamber and metallurgic infuser on a creative cell (pack set).

@@ -112,6 +112,11 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.enchantingApparatus());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? imbuement chamber( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.imbuementChamber());
+        // Power supplies: semi-permanent generation the refuel order then feeds.
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (mana setup|endoflame setup|mana generation setup)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.manaSetup());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (source setup|volcanic sourcelink setup|sourcelink setup|source generation setup)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.sourceSetup());
         Matcher blood = Pattern.compile("^(?:build|make|put up)(?: me)?(?: a| an| the)?(?: tier (\\d))? blood altar(?: here)?$").matcher(t);
         if (blood.matches()) {
             int tier = blood.group(1) == null ? 2 : Integer.parseInt(blood.group(1));
