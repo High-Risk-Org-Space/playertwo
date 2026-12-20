@@ -1309,6 +1309,10 @@ final class EntityBody implements Body {
         lastProspectTick = me.tickCount;
         BlockPos p = me.blockPosition();
         if (p.getY() > prospectY + 1) return stairDown(p);
+        // Already below the branch level (e.g. descended for iron, now coal at y=48):
+        // branch-mining here searches rock where the ore does not generate and wanders
+        // hundreds of blocks. Stair back up to the level first.
+        if (p.getY() < prospectY - 1) return stairUp(p);
         return branch(p);
     }
 
@@ -1393,6 +1397,15 @@ final class EntityBody implements Body {
         Dig r = digCells(java.util.List.of(a.above(), a, a.below()), a.below());
         if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); }
         else if (r == Dig.BLOCKED) { dbg("stair blocked at " + a.toShortString() + " heading " + pdir); pdir = pdir.getClockWise(); prospectBlocked++; }
+        return true;
+    }
+
+    /** One step of a staircase up: clear headroom ahead, hop onto the block ahead. */
+    private boolean stairUp(BlockPos p) {
+        BlockPos a = p.relative(pdir);
+        Dig r = digCells(java.util.List.of(a.above(), a.above(2)), a.above());
+        if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); }
+        else if (r == Dig.BLOCKED) { dbg("stair up blocked at " + a.toShortString() + " heading " + pdir); pdir = pdir.getClockWise(); prospectBlocked++; }
         return true;
     }
 
