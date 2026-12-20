@@ -124,6 +124,20 @@ final class Platform {
         return out;
     }
 
+    /** Put millibuckets of a fluid into the tank at pos; how many went in. */
+    static int insertFluid(ServerLevel level, BlockPos pos, String fluid, int mb) {
+        var f = net.minecraft.core.registries.BuiltInRegistries.FLUID.get(Compat.id(fluid));
+        if (f == null) return 0;
+        for (Direction side : SIDES) {
+            var h = level.getCapability(Capabilities.FluidHandler.BLOCK, pos, side);
+            if (h == null) continue;
+            int n = h.fill(new net.neoforged.neoforge.fluids.FluidStack(f, mb),
+                    net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE);
+            if (n > 0) return n;
+        }
+        return 0;
+    }
+
     /** Fill one empty container from the tank at pos: the filled item, or null. With {@code simulate} nothing is drawn. */
     static ItemStack fill(ServerLevel level, BlockPos pos, ItemStack one, boolean simulate) {
         for (Direction side : SIDES) {

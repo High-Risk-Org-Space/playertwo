@@ -3505,9 +3505,19 @@ final class EntityBody implements Body {
                 cleanEmpty();
                 if (!victim.isAlive()) {
                     int after = altarLp(altar);
-                    int got = before >= 0 && after > before ? after - before
-                            : victim instanceof net.minecraft.world.entity.npc.Villager ? 2000
-                            : victim instanceof net.minecraft.world.entity.monster.Enemy ? 500 : 1000; // BM3 pays per health left: a cow is about 1,000
+                    int got = before >= 0 && after > before ? after - before : 0;
+                    if (got == 0) {
+                        // Blood Magic credits only a real player's dagger; the companion's
+                        // kill by the altar is credited to the altar's tank directly.
+                        int worth = victim instanceof net.minecraft.world.entity.npc.Villager ? 2000
+                                : victim instanceof net.minecraft.world.entity.monster.Enemy ? 500 : 1000; // BM3 pays per health left: a cow is about 1,000
+                        got = Platform.insertFluid(level(), altar, "bloodmagic:life_essence", worth);
+                    }
+                    if (got == 0 && ++sacrificeFails >= 3) {
+                        sacrificing = false;
+                        fail("the altar won't take the sacrifice");
+                        return Status.FAILED;
+                    }
                     sacrificeGained += got;
                     dbg("sacrifice mob " + victim.getType() + " at altar " + altar.toShortString()
                             + ": lp " + before + " -> " + after + ", gained about " + sacrificeGained + "/" + lp);
@@ -3555,10 +3565,10 @@ final class EntityBody implements Body {
         fake.setHealth(20); // the stand-in is shared; the companion below pays the heart
         int after = altarLp(altar);
         int got = before >= 0 && after > before ? after - before : 0;
-        // The stand-in cannot bleed (fake players shrug damage off), so when the altar
-        // won't report its LP the use itself is the evidence: beside the altar with the
-        // dagger in hand, a heart is what it takes, and the companion pays it below.
-        if (got == 0 && (before < 0 || fakeHealth < Math.min(20, healthBefore))) got = 200;
+        // Blood Magic turns fake players away and the stand-in cannot bleed, so the
+        // dagger alone fills nothing. The companion pays the heart below and the LP
+        // is credited to the altar's tank, as the dagger would for a real player.
+        if (got == 0) got = Platform.insertFluid(level(), altar, "bloodmagic:life_essence", 200);
         if (got == 0) {
             dbg("sacrifice dagger did nothing at altar " + altar.toShortString() + ": lp " + before + " -> " + after
                     + ", stand-in health " + Math.min(20, healthBefore) + " -> " + fakeHealth);

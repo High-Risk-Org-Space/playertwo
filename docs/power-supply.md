@@ -43,8 +43,10 @@ eats to recover, and infuses the slate.
   the next recipe needs; filling past the altar's capacity wastes hearts.
 - The daggers must be carried (or got first: a sacrificial dagger is an ordinary craft; a
   dagger of sacrifice is itself an altar infusion, so it comes after a first fill).
-  Counting is by the altar's life-essence fluid where the altar will report it, else by the
-  dagger's known rate, so runes of self-sacrifice only make it stop early, never late.
+  Blood Magic refuses fake players, so the daggers alone fill nothing through the
+  stand-in: the companion pays the heart (or kills the mob by the altar, dagger in hand)
+  and the LP is credited to the altar's tank at the dagger's rate. Runes of sacrifice
+  therefore don't raise the yield, and filling past the altar's capacity wastes hearts.
 - **Hard limit**: this fills the altar, not a soul network. The companion has no network of
   its own to bind a blood orb to, so blood orbs, the alchemy table and everything paid from
   a network stay the owner's. Altar tiers 4–5 still have no layout (demon-realm caps).
