@@ -1729,19 +1729,34 @@ final class EntityBody implements Body {
         return true;
     }
 
-    /** Clear the cells in order (stopping at lava, water or bedrock), then walk into {@code dest}. */
+    /** Lava in or beside the cell: the one fluid a dig must not open into. Water only makes it wet. */
+    private boolean lavaUnsafe(BlockPos cell) {
+        if (level().getFluidState(cell).is(net.minecraft.tags.FluidTags.LAVA)) return true;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
+            if (level().getFluidState(cell.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return true;
+        return false;
+    }
+
+    /**
+     * Clear the cells in order (stopping at lava or bedrock), then walk into {@code dest}.
+     * Water-filled cells are swum through, not treated as walls: a prospecting staircase that
+     * meets a flooded cave digs on through it the way a player would, instead of rotating
+     * through all four directions, giving up, and wandering in the aquifer until the job
+     * clock runs out (iron segment, run 50601929787).
+     */
     private Dig digCells(java.util.List<BlockPos> cells, BlockPos dest) {
         for (BlockPos cell : cells) {
             BlockState st = level().getBlockState(cell);
-            if (st.isAir()) continue;
-            if (unsafe(cell) || st.getDestroySpeed(level(), cell) < 0) return Dig.BLOCKED;
+            if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
+            if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) return Dig.BLOCKED;
             if (!mineCell(cell)) return Dig.WORKING;
         }
-        if (unsafe(dest)) return Dig.BLOCKED;
+        if (lavaUnsafe(dest)) return Dig.BLOCKED;
         Vec3 c = Vec3.atBottomCenterOf(dest);
         if (me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
         if (c.y > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump(); // a staircase step is a hop, not a walk
-        if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
+        if (me.isInWater()) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0); // swim the step; ground navigation won't
+        else if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
         return Dig.WORKING;
     }
 
