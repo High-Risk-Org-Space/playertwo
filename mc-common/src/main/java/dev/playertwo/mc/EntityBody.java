@@ -3636,6 +3636,7 @@ final class EntityBody implements Body {
                     if (box.getItem(i).isEmpty()) {
                         box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
                     }
+            if (in == 0 && Compat.installSaved(level().getBlockEntity(station), item)) in = 1;
             if (in == 0) {
                 if (builtHere) { fail("the " + sup.station() + " took no " + item); return false; }
                 continue;

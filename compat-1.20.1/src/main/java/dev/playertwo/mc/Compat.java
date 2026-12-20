@@ -61,6 +61,23 @@ public final class Compat {
     public static ListTag saveInventory(SimpleContainer c, Entity e) { return c.createTag(); }
     /** One string from what a block entity would save. */
     public static String savedString(net.minecraft.world.level.block.entity.BlockEntity be, String key) { return be == null ? "" : be.saveWithoutMetadata().getString(key); }
+    /** Put one item into the last slot of a block entity's saved item handler, for install
+        slots no handler exposes (an Ender IO capacitor). False if the shape is not that. */
+    public static boolean installSaved(net.minecraft.world.level.block.entity.BlockEntity be, String itemId) {
+        if (be == null) return false;
+        var tag = be.saveWithoutMetadata();
+        var items = tag.getCompound("Items");
+        if (!items.contains("Size") || !items.contains("Items")) return false;
+        int slot = items.getInt("Size") - 1;
+        var list = items.getList("Items", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size(); i++) if (list.getCompound(i).getByte("Slot") == slot) return false;
+        var entry = new net.minecraft.nbt.CompoundTag();
+        entry.putByte("Slot", (byte) slot); entry.putString("id", itemId); entry.putByte("Count", (byte) 1);
+        list.add(entry); items.put("Items", list); tag.put("Items", items);
+        be.load(tag); be.setChanged();
+        return true;
+    }
+
 
     public static void loadInventory(SimpleContainer c, ListTag tag, Entity e) { c.fromTag(tag); }
 
