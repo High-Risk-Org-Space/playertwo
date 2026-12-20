@@ -852,11 +852,20 @@ final class DragonFight {
         if (me.tickCount - startedAt > 20 * 60 * 6) return done(Status.FAILED, "respawning the dragon took too long");
 
         EnderMan angry = angryEnderman();
-        if (angry != null && me.distanceToSqr(angry) < 256) {
+        if (angry != null && angry.getId() != angryId) { angryId = angry.getId(); angrySince = me.tickCount; }
+        if (angry != null && me.tickCount - angrySince > 20 * 15 && me.distanceToSqr(angry) > 16) {
+            body.dbg("dragon: enderman keeps teleporting away, ignoring it for now");
+            angryIgnoreUntil = me.tickCount + 20 * 30;
+            angrySince = me.tickCount;
+        }
+        if (angry != null && me.tickCount >= angryIgnoreUntil && me.distanceToSqr(angry) < 256) {
             activity = "fighting off an enderman";
             body.fight(angry);
             return Status.RUNNING;
         }
+        if (me.tickCount % 200 == 0)
+            body.dbg("dragon: respawn at=" + me.blockPosition().toShortString() + " doing=" + activity
+                    + " carried=" + body.count("minecraft:end_crystal") + " placed=" + portalCrystals());
 
         if (placedAt >= 0) {
             activity = "waiting for the dragon to return";
