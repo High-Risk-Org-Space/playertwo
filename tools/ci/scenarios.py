@@ -292,11 +292,14 @@ def portal_trip(ox):
             f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx+24} 64 0",
             "companion tell p2 mark netherbase",
             f"execute in minecraft:the_nether as @e[type=playertwo:companion] in minecraft:overworld run tp @s {ox+2} 64 5",
+            # a cross-dimension tp recreates the entity; anything still in the nether now is a leftover
+            # of that setup, not the companion about to make the trip, and would trip the probe below
+            "execute in minecraft:the_nether run kill @e[type=playertwo:companion]",
             f"execute in minecraft:the_nether run forceload remove {nx+16} -16 {nx+47} 15"]
     phase = {"returning": False}
     def passed(y, inv, log):
         if not phase["returning"]:
-            send("execute in minecraft:the_nether if entity @e[type=playertwo:companion] run say PORTALTRIP IN NETHER", 0.5)
+            send(f"execute in minecraft:the_nether positioned {nx} 64 0 if entity @e[type=playertwo:companion,distance=..32] run say PORTALTRIP IN NETHER", 0.5)
             if "PORTALTRIP IN NETHER" in log:
                 phase["returning"] = True
                 send("companion tell p2 go home", 0.5)  # addressed by roster number: it is not in this dimension

@@ -36,13 +36,16 @@ final class AreaKeeper {
 
     /**
      * Keep a portal's destination chunks ticking before the companion arrives there. Renewed while it
-     * travels; once through, keep() takes over for as long as it has work in hand.
+     * travels; once through, keep() takes over for as long as it has work in hand. Radius 3, not 2:
+     * the destination is a guess (scaled portal coordinates) and vanilla may put the exit portal a
+     * chunk away from it, where a radius-2 ticket only block-ticks and the companion would freeze
+     * on arrival before it could renew anything itself.
      */
     static void keepDestination(MinecraftServer server, String dimension, BlockPos at) {
         for (ServerLevel level : server.getAllLevels()) {
             if (!level.dimension().location().toString().equals(dimension)) continue;
             ChunkPos chunk = new ChunkPos(at);
-            level.getChunkSource().addRegionTicket(WAKE, chunk, 2, chunk);
+            level.getChunkSource().addRegionTicket(WAKE, chunk, 3, chunk);
             return;
         }
     }

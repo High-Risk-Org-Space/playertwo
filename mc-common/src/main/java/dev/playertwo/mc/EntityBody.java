@@ -247,6 +247,10 @@ final class EntityBody implements Body {
                     + ", approach " + portalApproach.toShortString());
         }
 
+        if (me.tickCount % 100 == 0)
+            dbg("portal: at " + me.blockPosition().toShortString() + " in " + shortDim(dimensionId())
+                    + ", entry " + portalEntry.toShortString() + ", cooldown " + me.getPortalCooldown()
+                    + (portalIgnite != null ? ", unlit" : ""));
         // Just came through (or were pushed in): step out and wait the cooldown out beside the portal,
         // or a return trip would bounce off it. Vanilla sets the cooldown; we only honour it.
         if (me.isOnPortalCooldown()) {
@@ -394,11 +398,14 @@ final class EntityBody implements Body {
         double dist = me.position().distanceToSqr(centre);
         if (dist > 9 && !moveToApproach()) return Status.RUNNING;
         me.getNavigation().stop();
-        // Through, not just into: aim past the portal on the far side from where we approached.
         Vec3 from = Vec3.atBottomCenterOf(portalApproach);
-        Vec3 through = centre.add(centre.subtract(from).multiply(1.5, 0, 1.5));
+        Vec3 dir = new Vec3(centre.x - from.x, 0, centre.z - from.z).normalize();
         me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
-        me.getMoveControl().setWantedPosition(through.x, centre.y, through.z, 1.0);
+        // Already past the portal plane without being moved (it lit late, or we were pushed through
+        // during the cooldown): go back through it instead of pushing on away from it for ever.
+        double side = (me.getX() - centre.x) * dir.x + (me.getZ() - centre.z) * dir.z;
+        Vec3 wanted = side > 0.75 ? from : centre.add(dir.scale(1.5));
+        me.getMoveControl().setWantedPosition(wanted.x, centre.y, wanted.z, 1.0);
         if (me.horizontalCollision && me.onGround()) me.getJumpControl().jump(); // the frame's bottom row is a step up
         return Status.RUNNING;
     }
