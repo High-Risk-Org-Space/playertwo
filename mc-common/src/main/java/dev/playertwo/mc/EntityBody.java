@@ -2093,11 +2093,12 @@ final class EntityBody implements Body {
      * clock runs out (iron segment, run 50601929787).
      */
     private boolean digBlockedOverhead;
-    private String lastBlockedKey;
+    private String lastBlockedKey, lastBlockedReason = "";
     private int lastBlockedTick;
 
     /** Record a digCells blockage, at most once per 100 ticks per reason+position. */
     private void blockedEvent(BlockPos at, String reason) {
+        lastBlockedReason = reason;
         String key = reason + "@" + me.blockPosition().toShortString();
         if (key.equals(lastBlockedKey) && me.tickCount - lastBlockedTick < 100) return;
         lastBlockedKey = key; lastBlockedTick = me.tickCount;
@@ -2137,17 +2138,23 @@ final class EntityBody implements Body {
         // was already refused for lava, and water steps are swum, not fallen into.)
         if (!me.isInWater() && level().getFluidState(dest).isEmpty()) {
             if (!level().getFluidState(dest.below()).isEmpty()) { blockedEvent(dest, "fluid under landing"); return Dig.BLOCKED; }
-            boolean floor = false;
-            for (int dy = 1; dy <= 4; dy++) if (solid(dest.below(dy))) { floor = true; break; }
-            if (!floor) { blockedEvent(dest, "no floor within safe drop"); return Dig.BLOCKED; }
             if (!solid(dest.below())) {
                 // A cave opening under the landing: bridge it with a carried block, the way a
-                // player would, instead of blocking in every direction forever.
+                // player would, instead of blocking in every direction forever. The bridge
+                // IS the floor, so it must not first require a floor within a safe drop:
+                // on a one-block pillar over a cave every direction blocked on "no floor
+                // within safe drop" and prospecting relocated in place forever
+                // (diamond gear run 50688639553, pos -136,52,-166).
                 String id = scaffoldItem();
                 if (id != null && level().getBlockState(dest.below()).canBeReplaced() && mayChange(dest.below())) {
                     event("nav", "digCells", "bridge-landing", dest.below(), "cave drop under landing, placing " + id);
                     placeScaffold(dest.below(), id);
-                } else { blockedEvent(dest, "drop into cave under landing, no scaffold to bridge"); return Dig.BLOCKED; }
+                } else {
+                    boolean floor = false;
+                    for (int dy = 1; dy <= 4; dy++) if (solid(dest.below(dy))) { floor = true; break; }
+                    if (!floor) { blockedEvent(dest, "no floor within safe drop, no scaffold to bridge"); return Dig.BLOCKED; }
+                    blockedEvent(dest, "drop into cave under landing, no scaffold to bridge"); return Dig.BLOCKED;
+                }
             }
         }
         if (clearFalling(dest)) return Dig.WORKING;
@@ -2204,21 +2211,57 @@ final class EntityBody implements Body {
         }
     }
 
+    // Stair-blocked evidence: which directions blocked at this exact spot, and why.
+    private BlockPos stairBlockedAt;
+    private final Map<net.minecraft.core.Direction, String> stairBlockedDirs = new java.util.EnumMap<>(net.minecraft.core.Direction.class);
+    private boolean stairDumped;
+
+    private void noteStairBlocked(BlockPos p, net.minecraft.core.Direction dir, java.util.List<BlockPos> cells, BlockPos dest) {
+        if (!p.equals(stairBlockedAt)) { stairBlockedAt = p.immutable(); stairBlockedDirs.clear(); stairDumped = false; }
+        StringBuilder cellText = new StringBuilder();
+        for (BlockPos c : cells) cellText.append(c.toShortString()).append('=').append(blockName(c)).append(' ');
+        stairBlockedDirs.put(dir, "cells[" + cellText.toString().trim() + "] dest=" + dest.toShortString()
+                + "=" + blockName(dest) + " below=" + blockName(dest.below()) + " reason=" + lastBlockedReason);
+        if (stairBlockedDirs.size() == 4 && !stairDumped) { stairDumped = true; dumpStairBlocked(p); }
+    }
+
+    /** 3x3 chunk dump at a stair blocked in all four directions: pos, per-direction cells/reasons, block layers. */
+    private void dumpStairBlocked(BlockPos p) {
+        dbg("STAIR BLOCKED ALL DIRECTIONS pos=" + p.toShortString() + " prospect=" + prospectId + " prospectY=" + prospectY
+                + " health=" + me.getHealth() + " scaffold=" + scaffoldItem());
+        for (var e : stairBlockedDirs.entrySet()) dbg("STAIR BLOCKED " + e.getKey() + " " + e.getValue());
+        for (int dy = 2; dy >= -5; dy--) {
+            StringBuilder layer = new StringBuilder("STAIR DUMP y=" + (p.getY() + dy) + " (rows z-1..z+1, cols x-1..x+1):");
+            for (int dz = -1; dz <= 1; dz++) {
+                layer.append(" [");
+                for (int dx = -1; dx <= 1; dx++) {
+                    if (dx > -1) layer.append(", ");
+                    layer.append(blockName(p.offset(dx, dy, dz)));
+                }
+                layer.append(']');
+            }
+            dbg(layer.toString());
+        }
+        event("prospect", "stair", "blocked-all-directions", p, stairBlockedDirs.toString());
+    }
+
     /** One step of a diagonal staircase: clear the two blocks ahead and the one below that, then step down into it. */
     private boolean stairDown(BlockPos p) {
         BlockPos a = p.relative(pdir);
-        Dig r = digCells(java.util.List.of(a.above(), a, a.below()), a.below());
-        if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); }
-        else if (r == Dig.BLOCKED) { dbg("stair blocked at " + a.toShortString() + " heading " + pdir); pdir = pdir.getClockWise(); prospectBlocked++; }
+        var cells = java.util.List.of(a.above(), a, a.below());
+        Dig r = digCells(cells, a.below());
+        if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); stairBlockedDirs.clear(); stairDumped = false; }
+        else if (r == Dig.BLOCKED) { dbg("stair blocked at " + a.toShortString() + " heading " + pdir + ": " + lastBlockedReason); noteStairBlocked(p, pdir, cells, a.below()); pdir = pdir.getClockWise(); prospectBlocked++; }
         return true;
     }
 
     /** One step of a staircase up: clear headroom ahead, hop onto the block ahead. */
     private boolean stairUp(BlockPos p) {
         BlockPos a = p.relative(pdir);
-        Dig r = digCells(java.util.List.of(a.above(), a.above(2)), a.above());
-        if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); }
-        else if (r == Dig.BLOCKED) { dbg("stair up blocked at " + a.toShortString() + " heading " + pdir); pdir = pdir.getClockWise(); prospectBlocked++; }
+        var cells = java.util.List.of(a.above(), a.above(2));
+        Dig r = digCells(cells, a.above());
+        if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); stairBlockedDirs.clear(); stairDumped = false; }
+        else if (r == Dig.BLOCKED) { dbg("stair up blocked at " + a.toShortString() + " heading " + pdir + ": " + lastBlockedReason); noteStairBlocked(p, pdir, cells, a.above()); pdir = pdir.getClockWise(); prospectBlocked++; }
         return true;
     }
 

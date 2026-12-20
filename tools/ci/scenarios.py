@@ -482,6 +482,18 @@ def experience(ox):
     passed = lambda y, inv, log: all(f"from {src}" in log for src in ("mining", "furnace", "kill")) and "xp +" in log
     return cmds, (ox + 2, -60, 5), gear, order, passed
 
+def stair_pillar_over_cave(ox):
+    """Diamond gear run 50688639553 geometry: companion on a one-block pillar at y=52 over a
+    cave, prospecting down; every stair direction blocked on 'no floor within safe drop'
+    because the landing bridge required a floor first. Here: pillar top y=-39, air in every
+    direction down to the flat ground 21 below; bridging the landing is the only way down."""
+    cmds = [f"setblock {ox+5} -40 5 minecraft:stone"]
+    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:stone_pickaxe 4",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:stick 32",
+            "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 5, -39, 5), gear, "get 1 diamond", \
+        lambda y, inv, log: y is not None and y <= -45 and "STAIR BLOCKED ALL DIRECTIONS" not in log
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -547,7 +559,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("shoot a ghast and recover its tear", 300, ghast_farm),
              ("break off, heal and resume farming blazes", 300, blaze_heal_farm),
              ("enchant diamond swords at a bookshelf table and combine them on an anvil", 120, enchanting),
-             ("earn experience from mining, a furnace and a kill", 240, experience)]
+             ("earn experience from mining, a furnace and a kill", 240, experience),
+             ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
