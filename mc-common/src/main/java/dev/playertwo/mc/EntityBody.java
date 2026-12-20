@@ -745,6 +745,10 @@ final class EntityBody implements Body {
         // replans, and after three replans the block is skipped for five minutes. Aborting the
         // job here instead is what turned unreachable ore into a watchdog loop (issue #64).
         if (approachNodes != null && !restocking && t - approachStepSince < 700) { wdProgressTick = t; return; }
+        // Prospecting is intentional underground work bounded by the job clock and its own
+        // wedge guard; watchdog escape/abort here staircase-mined from y=-45 to the surface
+        // with the iron pickaxe instead of branch-mining diamonds (run 50668395617).
+        if (prospectActive && !escaping) { wdProgressTick = t; stuckLevel = 0; pendingAbort = false; return; }
         if (t - wdProgressTick < STUCK_TICKS) return;
         wdProgressTick = t; stuckLevel++;
         if (stuckLevel <= 2 || stuckLevel % 20 == 0) dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
