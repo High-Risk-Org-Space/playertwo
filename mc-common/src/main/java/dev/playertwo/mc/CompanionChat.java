@@ -161,6 +161,7 @@ public final class CompanionChat {
         if (g instanceof Goal.Job j) return "Working: " + j.job() + ".";
         if (g instanceof Goal.Duty) return "On duty.";
         if (g instanceof Goal.Scan) return "Checking the containers.";
+        if (g instanceof Goal.Build b) return "Building the " + b.name() + ".";
         if (g instanceof Goal.Enchant e) return "Enchanting " + (e.item().isEmpty() ? "my gear" : e.item())
                 + (e.enchantment().isEmpty() ? "." : " with " + e.enchantment().replace('_', ' ') + ".");
         if (g instanceof Goal.Anvil a) return (a.combine() ? "Combining " : "Repairing ")

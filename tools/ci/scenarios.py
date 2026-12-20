@@ -838,6 +838,10 @@ MOD_SCENARIOS["outcomes"] = [
     ("outcome: netherite ingot from ancient debris", 300, netherite_ingot),
 ]
 
+# Build-goal arenas live in their own file (build_scenarios.py) to keep this file's diff to one hook.
+from build_scenarios import register_build_scenarios
+register_build_scenarios(SCENARIOS, probe)
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)

@@ -1,0 +1,81 @@
+package dev.playertwo.core.blueprint;
+
+import dev.playertwo.core.brain.Goal;
+import java.util.*;
+
+/**
+ * Named layouts for {@link Goal.Build}: blocks at offsets from wherever the companion stands when
+ * the order starts. The brain gathers the materials through the planner first, then the body
+ * places them; a layout is data, so other structures (a smeltery, a farm plot) are new lists here,
+ * not new goal types.
+ */
+public final class Blueprints {
+    private Blueprints() {}
+
+    /** Placement item meaning "any solid shelter block": the brain resolves it to a real item before gathering. */
+    public static final String SHELTER_BLOCK = "playertwo:shelter_block";
+
+    /**
+     * What a placeholder item may resolve to, in preference tiers. Within a tier the brain picks the
+     * cheapest plan (so the local tree species wins, and what's already carried wins over both);
+     * if gathering that choice fails it falls through to the next tier rather than giving up.
+     */
+    public static final Map<String, List<List<String>>> GROUPS = Map.of(SHELTER_BLOCK, List.of(
+            List.of("minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks",
+                    "minecraft:acacia_planks", "minecraft:dark_oak_planks", "minecraft:cherry_planks", "minecraft:mangrove_planks"),
+            List.of("minecraft:cobblestone"),
+            List.of("minecraft:dirt")));
+
+    public static Optional<Goal.Build> named(String name) {
+        return switch (name) {
+            case "shelter" -> Optional.of(shelter());
+            case "portal" -> Optional.of(portal());
+            default -> Optional.empty();
+        };
+    }
+
+    /**
+     * A 5x5 hut centred on the companion: walls two high, a flat roof, and a one-wide doorway in
+     * the south wall. Any solid block already standing in a cell counts, so building against a
+     * cliff or an existing wall just fills the gaps. 55 blocks.
+     */
+    public static Goal.Build shelter() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int y = 0; y <= 1; y++)
+            for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+                if (Math.abs(x) != 2 && Math.abs(z) != 2) continue; // interior
+                if (x == 0 && z == 2) continue; // doorway
+                out.add(new Goal.Placement(x, y, z, SHELTER_BLOCK));
+            }
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
+            out.add(new Goal.Placement(x, 2, z, SHELTER_BLOCK));
+        return new Goal.Build("shelter", out);
+    }
+
+    /**
+     * A nether portal frame in the east-west plane through the companion: the minimal 10-block
+     * frame (corners omitted, as players build it to save obsidian), interior two wide and three
+     * tall, bottom row sunk into the ground it stands on. Every cell must be obsidian exactly.
+     * Lighting it and travelling through are separate work; this is the frame.
+     */
+    public static Goal.Build portal() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int y = 0; y <= 2; y++) {
+            out.add(new Goal.Placement(-1, y, 0, "minecraft:obsidian", true));
+            out.add(new Goal.Placement(2, y, 0, "minecraft:obsidian", true));
+        }
+        out.add(new Goal.Placement(0, 3, 0, "minecraft:obsidian", true));
+        out.add(new Goal.Placement(1, 3, 0, "minecraft:obsidian", true));
+        // Bottom row last: the companion starts standing on it and has to step off first.
+        out.add(new Goal.Placement(0, -1, 0, "minecraft:obsidian", true));
+        out.add(new Goal.Placement(1, -1, 0, "minecraft:obsidian", true));
+        return new Goal.Build("portal frame", out);
+    }
+
+    /** Blocks needed per item, placeholder items included, in a stable order. */
+    public static Map<String, Integer> materials(Goal.Build build) {
+        Map<String, Integer> out = new TreeMap<>();
+        for (Goal.Placement p : build.placements()) out.merge(p.item(), 1, Integer::sum);
+        return out;
+    }
+}
