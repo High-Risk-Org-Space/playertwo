@@ -596,6 +596,20 @@ final class DragonFight {
         Vec3 aim = c.getBoundingBox().getCenter().add(0, 0.4, 0);
         double blast = me.getEyePosition().distanceTo(aim);
         Vec3 point = crystalShotPoint(c, scale);
+        if (crystalAngle > 7) {
+            // Every side tried. A caged crystal gets another climb to mine a wider opening; an uncaged
+            // one is a plain failure rather than an endless walk around its pillar.
+            if (cageStage == 3 && cageTries < 3) {
+                cageTries++;
+                cageStage = 0;
+                crystalAngle = 0;
+                crystalShots = 0;
+                crystalShotAt = me.tickCount;
+                body.dbg("dragon: cage still blocks the shot, going up again (" + cageTries + ")");
+                return Status.RUNNING;
+            }
+            return done(Status.FAILED, "I can't get a clear shot at the crystal");
+        }
         if (arrived(point, 3.5) && !clearShot(aim) && me.tickCount - crystalShotAt > 100) {
             crystalShots = 0;
             crystalAngle++;
@@ -671,8 +685,8 @@ final class DragonFight {
         }
         if (cageStage == 1) {
             activity = "mining the cage bars open";
-            Vec3 aim = c.getBoundingBox().getCenter();
-            if (clearShot(aim)) { cageStage = 2; return Status.RUNNING; }
+            // Mine every bar in reach, not just until the line from up here is clear: that line slips
+            // under the cage, but the shot from the ground goes through the bars themselves.
             BlockPos bars = null;
             double best = Double.MAX_VALUE;
             for (BlockPos p : BlockPos.betweenClosed(c.blockPosition().offset(-2, -1, -2), c.blockPosition().offset(2, 2, 2))) {

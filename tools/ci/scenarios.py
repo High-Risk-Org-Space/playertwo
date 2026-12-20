@@ -866,7 +866,7 @@ def dragon_arena(ox):
         cmds.append(end + f"summon minecraft:enderman {x} 64 {z} {{PersistenceRequired:1b}}")
     gear = [f"companion give minecraft:{g}" for g in (
         "diamond_helmet 1", "diamond_chestplate 1", "diamond_leggings 1", "diamond_boots 1",
-        "diamond_sword 1", "bow 1", "arrow 384", "cobblestone 128", "cooked_beef 64", "ender_pearl 8",
+        "diamond_sword 1", "diamond_pickaxe 1", "bow 1", "arrow 384", "cobblestone 128", "cooked_beef 64", "ender_pearl 8",
         "water_bucket 1", "crafting_table 1", "end_crystal 2", "glass 14", "ender_eye 2", "ghast_tear 2")]
     # one enderman already angry at the companion, to be fought off rather than stared at
     gear += ["execute as @e[type=playertwo:companion,limit=1] run summon minecraft:enderman ~4 ~ ~ {PersistenceRequired:1b,AngerTime:1200}",
