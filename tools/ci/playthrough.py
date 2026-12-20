@@ -208,9 +208,7 @@ try:
         t0, ok, failed, g1 = time.time(), False, "", g0
         while time.time() - t0 < cap and proc.poll() is None and not ok and not failed:
             time.sleep(2)
-            # First order immediately after spawn, before idle chores move the anchor: shelter builds
-    # where the companion stands, and a slope anchor got it stuck on its own roof (run 50594830806).
-    g1, dim, goal, inv, pos = None, None, "", {}, None
+            g1, dim, goal, inv, pos = status()
             log = "".join(lines[mark:])
             ok = proved(proof, dim, inv, log)
             if not ok:
