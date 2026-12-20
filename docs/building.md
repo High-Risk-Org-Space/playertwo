@@ -136,6 +136,19 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   order feeds; that fallback is not arena-proven — in the arena it only trickled power and the
   machine stalled part-way, so a creative source is what the scenarios prove).
 
+- **FE generators** (`build a thermal|ender io|powah|techreborn|pitiful generator`, `build a
+  power plant` for the thermal one): a machine with its charcoal generator beside it in the
+  adapter setup's proven geometry — pulverizer + stirling dynamo facing it, SAG mill + stirling
+  generator facing it, energizing orb + rod over a cable + furnator, grinder + solid fuel
+  generator, dissolution chamber + pitiful generator. Unlike the adapter setups, which pack
+  up after one recipe, these stay standing as a semi-permanent plant. The build also gathers
+  and fits the extras (`Blueprints.extras`): 4 charcoal into the generator, and for Ender IO a
+  basic capacitor into both mill and generator (neither runs without one); extras a standing
+  block already holds are not gathered again. After that the `refuel` order (or a standing
+  refuel work order) tops the generator up with carried charcoal, which the planner can make
+  from logs — so "build a thermal generator then get 4 charcoal then refuel then get 1
+  thermal:iron_dust" runs the pulverizer on generated power with nothing creative supplied.
+
 Planner integration: an explicit order whose only blocker is one of these stations not standing
 nearby builds the setup first (once per order chain, only when every material is carried or
 plannable here), refuels it if the source burns fuel and fuel is carried, then resumes the order
@@ -161,6 +174,12 @@ station — the setup has to actually be built and powered first.
   compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger and ME network, and
   Mekanism enrichment chamber and metallurgic infuser on a creative cell (pack set).
   Targeted shard: `[set:pack][scenario:build and use]`.
+- Arena: `tools/ci/power_scenarios.py` — build-then-refuel-then-use for the thermal, Ender IO,
+  Powah and pitiful plants (pack set) and the TechReborn plant (techreborn set), each proving
+  the product, the station, and machine + generator still standing afterwards; plus a thermal
+  plant gathering its charcoal from arena trees. Targeted shard:
+  `[set:pack][scenario:generator plant]`, `[set:techreborn][scenario:generator plant]`.
+  Core: `PowerBlueprintTest` — layouts, extras, orders, codec.
 
 ## Playthrough milestone hook (not wired)
 
