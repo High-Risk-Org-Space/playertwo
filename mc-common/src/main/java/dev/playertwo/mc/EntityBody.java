@@ -292,7 +292,19 @@ final class EntityBody implements Body {
                 dest = "destination guess " + guess.toShortString() + ", chunk loaded " + other.hasChunkAt(guess)
                         + ", portal blocks near " + portals + (nearest == null ? "" : " first " + nearest.toShortString());
             }
-            dbg("portal: cooldown started but still in " + shortDim(dimensionId()) + "; " + dest);
+            dbg("portal: cooldown started but still in " + shortDim(dimensionId()) + "; " + dest
+                    + ", canChangeDimensions " + me.canChangeDimensions()
+                    + ", passenger " + me.isPassenger() + ", vehicle " + me.isVehicle());
+            // Vanilla's portal touch started the cooldown without moving us (seen on 1.20.1 when the
+            // destination has no exit portal yet): ask for the dimension change explicitly, once per
+            // cooldown cycle, instead of bouncing off the portal for ever.
+            for (ServerLevel other : level().getServer().getAllLevels()) {
+                if (!other.dimension().location().toString().equals(targetDim)) continue;
+                boolean moved = Compat.changeDimension(me, other, guess);
+                dbg("portal: explicit dimension change to " + shortDim(targetDim) + " " + (moved ? "worked" : "failed"));
+                portalCooldownSeen = me.getPortalCooldown();
+                return Status.RUNNING;
+            }
         }
         portalCooldownSeen = me.getPortalCooldown();
         // Just came through (or were pushed in): step out and wait the cooldown out beside the portal,

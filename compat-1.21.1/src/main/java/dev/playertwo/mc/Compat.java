@@ -165,4 +165,13 @@ public final class Compat {
     }
 
     static void openFolder(java.io.File folder) { net.minecraft.Util.getPlatform().openFile(folder); }
+
+    /** Explicit dimension change to a guessed destination spot; only a fallback when vanilla portal
+     *  travel has already failed, so landing at the scaled coordinates beats bouncing for ever. */
+    static boolean changeDimension(Entity e, ServerLevel dest, net.minecraft.core.BlockPos guess) {
+        var transition = new net.minecraft.world.level.portal.DimensionTransition(dest,
+                Vec3.atBottomCenterOf(guess), Vec3.ZERO, e.getYRot(), e.getXRot(),
+                net.minecraft.world.level.portal.DimensionTransition.DO_NOTHING);
+        return e.changeDimension(transition) != null;
+    }
 }
