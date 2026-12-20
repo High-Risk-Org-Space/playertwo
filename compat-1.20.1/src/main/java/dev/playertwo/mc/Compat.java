@@ -71,6 +71,74 @@ public final class Compat {
 
     public static ItemStack copyWithCount(ItemStack s, int n) { ItemStack c = s.copy(); c.setCount(n); return c; }
 
+/** The enchantment an enchanting-table offer shows as its clue, or null if it shows none. */
+    public static String enchantmentClue(ServerLevel level, int clue) {
+        var e = net.minecraft.core.registries.BuiltInRegistries.ENCHANTMENT.byId(clue);
+        return e == null ? null : String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENCHANTMENT.getKey(e));
+    }
+
+    /** Enchantments on a stack (a book's stored ones included), id to level. */
+    public static java.util.Map<String, Integer> enchantments(ItemStack s) {
+        java.util.Map<String, Integer> out = new java.util.TreeMap<>();
+        net.minecraft.world.item.enchantment.EnchantmentHelper.getEnchantments(s).forEach((e, lvl) ->
+                out.put(String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENCHANTMENT.getKey(e)), lvl));
+        if (out.isEmpty() && s.is(net.minecraft.world.item.Items.ENCHANTED_BOOK))
+            for (var t : net.minecraft.world.item.EnchantedBookItem.getEnchantments(s))
+                if (t instanceof net.minecraft.nbt.CompoundTag c)
+                    out.put(c.getString("id"), (int) c.getShort("lvl"));
+        return out;
+    }
+
+    /** What a kill is worth in experience points, as the mob itself reckons it. Found by signature, not
+     *  name: production jars have Minecraft's names remapped, so a name would only work in dev runs. */
+    public static int experienceReward(LivingEntity e, ServerLevel level, Entity killer) {
+        try {
+            java.lang.reflect.Method best = null;
+            for (Class<?> c = e.getClass(); c != null && c != Entity.class; c = c.getSuperclass())
+                for (var m : c.getDeclaredMethods()) {
+                    if (m.getReturnType() != int.class) continue;
+                    boolean shape = m.getParameterCount() == 2 && m.getParameterTypes()[0] == ServerLevel.class
+                            && Entity.class.isAssignableFrom(m.getParameterTypes()[1])
+                            || m.getParameterCount() == 0 && c != LivingEntity.class && c != Entity.class;
+                    if (!shape) continue;
+                    if (m.getName().toLowerCase(java.util.Locale.ROOT).contains("xperience")) { best = m; break; }
+                    if (best == null && m.getParameterCount() == 2) best = m;
+                }
+            if (best == null) return 0;
+            best.setAccessible(true);
+            Object v = best.getParameterCount() == 2 ? best.invoke(e, level, killer) : best.invoke(e);
+            return v instanceof Number n ? Math.max(0, n.intValue()) : 0;
+        } catch (ReflectiveOperationException ignored) {}
+        return 0;
+    }
+
+    /** Experience points a furnace's used recipes are worth, before the fractional roll. Clears the record.
+     *  The record is a private field, found by its type for the same remapping reason as above. */
+    public static float furnaceExperience(ServerLevel level, net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace) {
+        float xp = 0;
+        try {
+            Object used = null;
+            for (var f : net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.class.getDeclaredFields())
+                if (f.getType().getName().contains("Object2Int")) { f.setAccessible(true); used = f.get(furnace); }
+            if (used == null) return 0;
+            var entries = used.getClass().getMethod("object2IntEntrySet");
+            entries.setAccessible(true);
+            for (Object e : (Iterable<?>) entries.invoke(used)) {
+                var key = e.getClass().getMethod("getKey");
+                var value = e.getClass().getMethod("getIntValue");
+                key.setAccessible(true);
+                value.setAccessible(true);
+                var id = (ResourceLocation) key.invoke(e);
+                int count = (Integer) value.invoke(e);
+                var recipe = level.getRecipeManager().byKey(id).orElse(null);
+                if (recipe instanceof net.minecraft.world.item.crafting.AbstractCookingRecipe cooking)
+                    xp += cooking.getExperience() * count;
+            }
+            ((java.util.Map<?, ?>) used).clear();
+        } catch (ReflectiveOperationException ignored) {}
+        return xp;
+    }
+
     /** One spark of the signature colour, shown to this player only. */
     static void spark(net.minecraft.server.level.ServerPlayer to, double x, double y, double z) {
         var level = to.serverLevel();

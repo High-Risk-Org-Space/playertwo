@@ -272,7 +272,6 @@ def amethyst(ox):
 def lighting(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
 
-
 # Mob farming: seeded arenas, one mob at a time. Drops are a coin flip per kill (pearl/rod/tear are
 # 0-1), so a farm is proved by replacing each dead mob — as a spawner or the night would — until the
 # drop lands, within a spawn cap. The companion must stay alive and finish holding the drop.
@@ -361,6 +360,31 @@ def ghast_farm(ox):
     passed = farming("minecraft:ghast", "minecraft:ghast_tear", 1, 8, spawn)
     return cmds + [spawn(1)], (ox + 4, -60, 5), gear, "get 1 ghast tear", passed
 
+def enchanting(ox):
+    """A table ringed with bookshelves (a gap to walk in), lapis and two diamond swords: enchant both
+    at the top offer its levels allow, then combine them on the anvil into one."""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table", f"setblock {ox+4} -60 4 minecraft:anvil"]
+    for dx in range(-2, 3):
+        for dz in range(-2, 3):
+            if max(abs(dx), abs(dz)) != 2 or (dx, dz) == (-2, 0):
+                continue  # the ring, less the doorway
+            cmds += [f"setblock {ox+5+dx} -60 {5+dz} minecraft:bookshelf",
+                     f"setblock {ox+5+dx} -59 {5+dz} minecraft:bookshelf"]
+    gear = ["companion xp 30", "companion give minecraft:lapis_lazuli 6", "companion give minecraft:diamond_sword 2"]
+    order = "enchant diamond sword then enchant diamond sword then combine diamond swords"
+    passed = lambda y, inv, log: (log.count("Enchanted diamond sword:") >= 2 and "Combined diamond sword" in log
+                                  and inv.get("minecraft:diamond_sword", 0) == 1 and inv.get("minecraft:lapis_lazuli", 0) < 6)
+    return cmds, (ox + 1, -60, 5), gear, order, passed
+
+def experience(ox):
+    """Experience of its own from the three ordinary sources: mining ore, emptying a furnace, a kill."""
+    cmds = [f"fill {ox+7} -60 4 {ox+8} -60 5 minecraft:diamond_ore", f"summon minecraft:husk {ox+10} -60 9"]
+    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:iron_sword 1",
+            "companion give minecraft:furnace 1", "companion give minecraft:raw_iron 4", "companion give minecraft:coal 1"]
+    order = "get 4 diamond then get 4 iron ingot then guard 8"
+    passed = lambda y, inv, log: all(f"from {src}" in log for src in ("mining", "furnace", "kill")) and "xp +" in log
+    return cmds, (ox + 2, -60, 5), gear, order, passed
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -411,7 +435,9 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("farm endermen in melee under a canopy for an ender pearl", 300, enderman_farm),
              ("farm blazes at a spawner for two blaze rods", 360, blaze_farm),
              ("shoot a ghast and recover its tear", 300, ghast_farm),
-             ("break off, heal and resume farming blazes", 300, blaze_heal_farm)]
+             ("break off, heal and resume farming blazes", 300, blaze_heal_farm),
+             ("enchant diamond swords at a bookshelf table and combine them on an anvil", 120, enchanting),
+             ("earn experience from mining, a furnace and a kill", 240, experience)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
@@ -738,6 +764,34 @@ def cooperation_chest_tool(ox):
 
 SCENARIOS.append(("cooperation: fresh companion takes spare tool from nearby chest", 60, cooperation_chest_tool))
 
+def explore_east(ox):
+    """A leg far beyond the forceloaded arena: the chunks ahead have to be held loaded by the companion itself."""
+    return [], (ox + 5, -60, 5), [], "explore east 80", lambda y, inv, log: "Explored east." in log
+
+SCENARIOS.append(("explore east beyond the loaded chunks", 180, explore_east))
+
+def fortress_sweep(ox):
+    """Simulated fortress: nether brick placed east in a flat arena (the harness has no nether terrain to
+    sweep). The east-west sweep must notice the brick in loaded chunks and walk to it."""
+    cmds = [
+        f"forceload add {ox+70} 0 {ox+74} 10",
+        lambda: wait_generated((ox + 70, ox + 74), (0, 10)),
+        f"fill {ox+70} -60 0 {ox+74} -56 10 minecraft:nether_bricks",
+        f"forceload remove {ox+70} 0 {ox+74} 10",
+    ]
+    return cmds, (ox + 5, -60, 5), [], "find a fortress", lambda y, inv, log: "Found a fortress." in log
+
+SCENARIOS.append(("find a fortress by sweeping east (simulated brick)", 180, fortress_sweep))
+
+def eye_no_stronghold(ox):
+    """Structures are off in the arena world, so an eye has nowhere to fly: it must refuse cleanly, keep the
+    eye, and end the order instead of wandering. (Real triangulation is unit-tested on synthetic bearings.)"""
+    gear = ["companion give minecraft:ender_eye 1"]
+    return [], (ox + 5, -60, 5), gear, "find the stronghold", \
+        lambda y, inv, log: "eye didn't fly" in log and inv.get("minecraft:ender_eye", 0) >= 1
+
+SCENARIOS.append(("eye of ender with no stronghold fails cleanly", 60, eye_no_stronghold))
+
 def branched_tree(axe, at_once):
     return felling_case(axe, at_once, at_once)
 
@@ -903,7 +957,9 @@ try:
         cmds, pos, gear, order, passed = build(ox)
         send("kill @e[type=playertwo:companion]", 2); send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
         wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
-        for c in cmds: send(c)
+        for c in cmds:
+            if callable(c): c()
+            else: send(c)
         mark = len(lines)
         here = "execute positioned %d %d %d run " % pos  # companion commands act on the one nearest this arena
         send(here + "companion spawn", 0.2)

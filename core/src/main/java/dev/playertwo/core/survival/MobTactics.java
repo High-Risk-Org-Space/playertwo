@@ -172,7 +172,7 @@ public final class MobTactics {
         boolean overhead = s.heightAbove() > 6 && s.distance() < 6;
         if (s.bow() && s.arrows() > 0) {
             // Not underneath it: its fireball splashes there and the tear falls wherever it dies.
-            if (overhead || s.distance() < 8 || s.distance() > 28 || s.heightAbove() > 28) return Move.KEEP_RANGE;
+            if (overhead || s.distance() < 8 || s.distance() > 28) return Move.KEEP_RANGE;
             return s.lineOfSight() ? Move.SHOOT : Move.KEEP_RANGE;
         }
         // No bow: only a ghast that has come down low can be reached at all.

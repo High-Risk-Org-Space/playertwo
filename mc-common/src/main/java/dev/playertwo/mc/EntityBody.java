@@ -62,12 +62,15 @@ final class EntityBody implements Body {
     private final Logistics logistics;
     private final Survivor survivor;
     private final WorkRunner runner;
+    private EnchantWork enchantWork;
+    private final Explorer explorer;
 
     EntityBody(CompanionEntity me) {
         this.me = me;
         logistics = new Logistics(me, this);
         survivor = new Survivor(me, this);
         runner = new WorkRunner(me, this);
+        explorer = new Explorer(me, this);
         seenCooldown = me.getId() % 100; // companions don't all look around on the same tick
     }
 
@@ -142,6 +145,7 @@ final class EntityBody implements Body {
     @Override public dev.playertwo.core.survival.Vitals vitals() { return survivor.feel(); }
     @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { markWork(); return survivor.react(r); }
     void attack(LivingEntity enemy) { survivor.fight(enemy); }
+    void noteFought(LivingEntity enemy) { lastFought = enemy; }
     boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
 
     @Override public Status deliver(String item, int count, String to) { markWork(); return logistics.deliver(item, count, to); }
@@ -157,6 +161,7 @@ final class EntityBody implements Body {
     @Override public Map<String, Integer> stockRules() { return WorldData.get(level().getServer()).storage(me.ownerId()).stockRules(); }
     @Override public long dayTime() { return level().getDayTime(); }
     @Override public Status job(Goal.Job job) { return runner.job(job); }
+    @Override public Status explore(Goal.Explore explore) { return explorer.explore(explore); }
     @Override public Status work(dev.playertwo.core.work.Order order) { return runner.run(order); }
 
     @Override
@@ -258,16 +263,19 @@ final class EntityBody implements Body {
         wdProgressTick = t; stuckLevel++;
         dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
         me.getNavigation().stop();
-        giveUp(); wanderTo = null; pillarBase = null;
+        giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
         if (stuckLevel >= 2 && below(3) && !escaping) { escaping = true; dbg("stuck below ground: heading up"); }
-        if (stuckLevel >= 2) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
+        // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
+        // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
+        if (stuckLevel >= 2 && !escaping) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
         else if (me.onGround()) me.getJumpControl().jump();
     }
 
     /** What its hands and feet are busy with, in words. */
     String activity() {
-        String at = restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
+        String at = explorer.active() ? explorer.describe()
+                : restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
                 : escaping ? "heading up to the surface"
                 : pillarBase != null ? "pillaring up"
                 : detour != null ? "clearing the way" + digging(detour)
@@ -280,6 +288,7 @@ final class EntityBody implements Body {
 
     /** The same for a person to read: the end of "Right now I'm ...". */
     String doing() {
+        if (explorer.active()) return explorer.describe();
         if (restocking) return "collecting blocks to climb with (" + scaffoldCount() + " of " + restockWant + ")";
         if (escaping) return "making my way back up to the surface";
         if (pillarBase != null) return "building up to reach it";
@@ -371,7 +380,12 @@ final class EntityBody implements Body {
         } else {
             idleTicks = Integer.MAX_VALUE / 2; // no owner: free to work on its own
         }
-        if (lastFought != null && !lastFought.isAlive()) { absorbFresh(lastFought.getBoundingBox().inflate(4.0)); lastFought = null; }
+        if (lastFought != null && !lastFought.isAlive()) {
+            absorbFresh(lastFought.getBoundingBox().inflate(4.0));
+            if ((lastFought.deathTime > 0 || lastFought.getHealth() <= 0) && me.distanceToSqr(lastFought) < 1024)
+                me.gainXp(Compat.experienceReward(lastFought, level(), me), "kill");
+            lastFought = null;
+        }
         // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
         watchdog();
@@ -402,7 +416,26 @@ final class EntityBody implements Body {
 
     private int absorbed; // items deposited straight into the inventory (shown by /companion status)
 
+    /** Experience orbs its own work just spawned (an ore, a furnace, a grindstone): taken before they drift to anyone else. */
+    void absorbXp(net.minecraft.world.phys.AABB box, String source) {
+        int points = 0;
+        for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class, box,
+                e -> e.isAlive() && e.tickCount <= 2)) {
+            points += orb.getValue();
+            orb.discard();
+        }
+        if (points > 0) me.gainXp(points, source);
+    }
+
     private void pickUpItems() {
+        // Orbs it walks through are its, as they would be a player's (a thrown bottle feeds it too).
+        int points = 0;
+        for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class,
+                me.getBoundingBox().inflate(1.0, 0.5, 1.0), e -> e.isAlive())) {
+            points += orb.getValue();
+            orb.discard();
+        }
+        if (points > 0) me.gainXp(points, "orb");
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(2.0, 1.0, 2.0), e -> !e.hasPickUpDelay() && e.isAlive())) {
             ItemStack stack = ie.getItem();
             if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
@@ -602,6 +635,8 @@ final class EntityBody implements Body {
 
     @Override
     public Status gather(String item, int count, Source source) {
+        if (source.kind() == Source.Kind.MOB) escaping = false;
+        if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
         if (stuckAbort()) { fail("I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
@@ -619,8 +654,6 @@ final class EntityBody implements Body {
             if (st != Status.RUNNING) jobKey = null;
             return st;
         }
-        if (source.kind() == Source.Kind.MOB) escaping = false;
-        else if (escaping && ascend()) { markWork(); return Status.RUNNING; }
         String key = item + "|" + count + "|" + source.id();
         if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); }
         if (count(item) - jobBaseline >= count) {
@@ -746,6 +779,7 @@ final class EntityBody implements Body {
             chopping = null;
             if (felling) fell(fake, work, byMod);
             absorbFresh(box.inflate(4.0));
+            absorbXp(box.inflate(4.0), "mining");
             me.gain("break", 1);
             if (state.is(BlockTags.LOGS)) lastLog = work;
             if (isOre(state)) {
@@ -978,6 +1012,7 @@ final class EntityBody implements Body {
         level().destroyBlockProgress(me.getId(), cell, -1);
         fake.gameMode.destroyBlock(cell);
         absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
+        absorbXp(new net.minecraft.world.phys.AABB(cell).inflate(3.0), "mining");
         if (tool.isEmpty()) cleanEmpty();
         mining = 0;
         return true;
@@ -1217,8 +1252,15 @@ final class EntityBody implements Body {
         if (pillarBase == null) {
             BlockPos roof = headroomBlocker();
             if (roof != null) { detour = roof; return true; }
+            // Off-centre in a one-wide shaft the box overlaps the wall column and the jump clips it,
+            // bouncing a block up and down without ever placing the next scaffold block: centre first.
+            BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
+            double ox = me.getX() - (feet.getX() + 0.5), oz = me.getZ() - (feet.getZ() + 0.5);
+            boolean clipped = Math.abs(ox) > 0.18 && (solid(feet.offset(ox > 0 ? 1 : -1, 0, 0)) || solid(feet.offset(ox > 0 ? 1 : -1, 1, 0)))
+                    || Math.abs(oz) > 0.18 && (solid(feet.offset(0, 0, oz > 0 ? 1 : -1)) || solid(feet.offset(0, 1, oz > 0 ? 1 : -1)));
+            if (clipped && me.onGround()) { me.getMoveControl().setWantedPosition(feet.getX() + 0.5, me.getY(), feet.getZ() + 0.5, 0.6); return true; }
             // containing(y + 0.5): on farmland or a path we stand just inside the block below
-            if (me.onGround()) { pillarBase = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ()); pillarSince = me.tickCount; me.getJumpControl().jump(); }
+            if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); }
         } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) { // grass and snow give way
             if (!placeScaffold(pillarBase, scaffoldItem())) { pillarBase = null; return false; }
             pillarBase = null; pillarFails = 0;
@@ -1329,6 +1371,7 @@ final class EntityBody implements Body {
     /** After the item count is met: finish the tree we were in, then take down any scaffolding. */
     @Override
     public Status tidyUp() {
+        if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // the pillar is the way out, not tidying
         boolean hadTreeOrVein = !tree.isEmpty() || veinAnchor != null;
         if (stuckAbort()) {
             if (hadTreeOrVein && !scaffold.isEmpty()) return Status.RUNNING;
@@ -1366,7 +1409,7 @@ final class EntityBody implements Body {
     private boolean treeModIdle;
 
     @Override
-    public boolean unfinished() { return !tree.isEmpty() || !scaffold.isEmpty(); }
+    public boolean unfinished() { return escaping || !tree.isEmpty() || !scaffold.isEmpty(); }
 
     /**
      * Every log of the grown tree this one belongs to. Empty for anything built: a tree has leaves of its own (not ones someone
@@ -1477,13 +1520,13 @@ final class EntityBody implements Body {
         return best;
     }
 
-    private BlockPos findBlock(Block block) { return findBlock(Set.of(block)); }
+    BlockPos findBlock(Block block) { return findBlock(Set.of(block)); }
 
     /**
      * The best visible block of any of these. Ordinary things: nearest, low first. Trees: finish the one we're in. Ores: finish
      * the vein. Dirt, sand and stone: grow one tidy cut, two high from our feet, away from water.
      */
-    private BlockPos findBlock(Set<Block> blocks) {
+    BlockPos findBlock(Set<Block> blocks) {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -1806,8 +1849,6 @@ final class EntityBody implements Body {
     private float huntPreyHealth = Float.MAX_VALUE;
     private boolean huntRetreating;
 
-    void markFought(LivingEntity enemy) { lastFought = enemy; }
-
     /** Place one carried building block (the enderman canopy), tracked as scaffolding to tidy up after. */
     boolean placeBlock(BlockPos p) {
         String id = scaffoldItem();
@@ -2124,7 +2165,16 @@ final class EntityBody implements Body {
             giveItem(r.output(), take);
             runs -= take;
         }
-        if (count(r.output()) >= 0 && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty()) { releaseStation(); return Status.SUCCESS; }
+        if (count(r.output()) >= 0 && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty()) {
+            // The batch's experience, claimed once as a player taking the whole stack would get it:
+            // claimed item by item, a recipe worth a fraction of a point would mostly round away.
+            float worth = Compat.furnaceExperience(level(), furnace);
+            int points = (int) worth + (worth % 1 != 0 && me.getRandom().nextFloat() < worth % 1 ? 1 : 0);
+            dbg("furnace batch worth " + worth + " xp -> " + points);
+            if (points > 0) me.gainXp(points, "furnace");
+            releaseStation();
+            return Status.SUCCESS;
+        }
         if (++stationWait > 20 * 15 * Math.max(1, runs) + 400) { releaseStation(); return Status.FAILED; }
         return Status.RUNNING;
     }
@@ -2167,6 +2217,10 @@ final class EntityBody implements Body {
 
     @Override
     public Status smeltery(boolean empty) { return empty ? smeltery().empty() : smeltery().report(); }
+    private EnchantWork enchanting() { return enchantWork != null ? enchantWork : (enchantWork = new EnchantWork(this, me)); }
+    @Override public Status enchant(String item, String enchantment) { markWork(); return enchanting().enchant(item, enchantment); }
+    @Override public Status anvil(String item, boolean combine) { markWork(); return enchanting().anvil(item, combine); }
+    @Override public Status grindstone(String item) { markWork(); return enchanting().grindstone(item); }
 
     /** Waiting beside a station isn't being stuck. */
     void waitingAt(BlockPos p) { station = p; lastStationTick = me.tickCount; }
@@ -2841,7 +2895,7 @@ final class EntityBody implements Body {
      * Done with the current station. If we placed it, take it (and anything inside) back: break it with the fake player holding
      * our best tool, then make sure the item is in the inventory even when the block gives nothing without a pickaxe (furnaces).
      */
-    private void releaseStation() {
+    void releaseStation() {
         String itemId = station == null ? null : placedStations.remove(station);
         if (itemId != null) {
             int before = count(itemId);
@@ -2902,7 +2956,7 @@ final class EntityBody implements Body {
         return nearby = found;
     }
 
-    private BlockPos placeStation(Block block, String itemId) {
+    BlockPos placeStation(Block block, String itemId) {
         BlockPos base = me.blockPosition();
         for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {
             BlockPos p = base.offset(dx, 0, dz);

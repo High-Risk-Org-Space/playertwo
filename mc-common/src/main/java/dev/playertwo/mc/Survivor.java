@@ -249,7 +249,7 @@ final class Survivor {
      */
     Status fight(LivingEntity enemy) {
         if (enemy == null || !enemy.isAlive()) return Status.SUCCESS;
-        body.markFought(enemy);
+        body.noteFought(enemy);
         if (enemy.getHealth() < lastFightHealth) { lastFightHealth = enemy.getHealth(); body.patient(); }
         if (!enemy.isAlive()) lastFightHealth = Float.MAX_VALUE;
         MobTactics.Species species = MobTactics.Species.of(CompanionEntity.typeId(enemy));
@@ -288,7 +288,10 @@ final class Survivor {
                 if (species == MobTactics.Species.ENDERMAN && canopy != null && lowCeiling()
                         && me.blockPosition().distSqr(canopy) <= 2 && flat < 28 && me.tickCount - canopyReadyAt < 300) {
                     me.getNavigation().stop(); lookAt(enemy, species); body.stillPatient();
-                } else body.meleeHit(enemy);
+                } else {
+                    if (species == MobTactics.Species.ENDERMAN && canopy != null && me.tickCount - canopyReadyAt >= 300) canopy = null;
+                    body.meleeHit(enemy);
+                }
             }
         }
         // The combat ability: a swing that catches whatever else is crowding in.
@@ -506,8 +509,11 @@ final class Survivor {
         var level = body.level();
         AbstractArrow arrow = newArrow();
         Vec3 aim = lead(enemy, 1.6);
-        double dx = aim.x - me.getX(), dz = aim.z - me.getZ();
-        double dy = aim.y - arrow.getY() + Math.sqrt(dx * dx + dz * dz) * 0.2;
+        double dx = aim.x - me.getX(), rawDy = aim.y - arrow.getY(), dz = aim.z - me.getZ();
+        double t = Math.sqrt(dx * dx + rawDy * rawDy + dz * dz) / 1.6;
+        double dy1 = rawDy + 0.025 * t * t;
+        double t2 = Math.sqrt(dx * dx + dy1 * dy1 + dz * dz) / 1.6;
+        double dy = rawDy + 0.025 * t2 * t2;
         arrow.shoot(dx, dy, dz, 1.6f, 2);
         arrow.setBaseDamage(2 + me.progress().level(Progress.Stat.DAMAGE) * 0.2);
         level.addFreshEntity(arrow);
