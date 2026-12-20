@@ -191,10 +191,18 @@ public final class Planner {
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
             if (sup.station() != null && !s.stations.contains(sup.station())) {
-                if (sup.standingOnly()) continue; // an unpowered machine we put down ourselves would do nothing
-                s = obtain(sup.station(), 1, s, stack, depth + 1);
-                if (s == null) continue;
-                s.stations.add(sup.station());
+                if (sup.standingOnly()) {
+                    // Most standing-only machines need power/rotation/mana we cannot supply, so
+                    // putting one down would do nothing. The few that work once built (a coke
+                    // oven, a crude blast furnace, a smeltery) are built instead, materials
+                    // and forming tool planned like any other inputs.
+                    s = buildStation(sup.station(), s, stack, depth + 1);
+                    if (s == null) continue;
+                } else {
+                    s = obtain(sup.station(), 1, s, stack, depth + 1);
+                    if (s == null) continue;
+                    s.stations.add(sup.station());
+                }
             }
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
@@ -216,6 +224,39 @@ public final class Planner {
         return best;
     }
 
+    /**
+     * Plan raising a buildable station where the companion stands: gather its materials (and
+     * its forming tool, kept), then a Build step. The materials leave the inventory into the
+     * structure, so a second route needing the same station reuses the one now standing
+     * (it is in {@code stations}) rather than building another. Null if this station is not
+     * one the companion builds, or its materials cannot be got.
+     */
+    private State buildStation(String station, State in, Deque<String> stack, int depth) {
+        var build = dev.playertwo.core.blueprint.Blueprints.forStation(station);
+        if (build.isEmpty() || depth > MAX_DEPTH) return null;
+        State s = in;
+        // Hardest part first: a smeltery whose controller cannot be got (it is cast, not
+        // crafted) should fail before planning the bricks, drains and table around it.
+        var materials = new ArrayList<>(dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet());
+        materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
+        for (var e : materials) {
+            s = obtain(e.getKey(), s.have.getOrDefault(e.getKey(), 0) + e.getValue(), s, stack, depth);
+            if (s == null) return null;
+            s.have.merge(e.getKey(), -e.getValue(), Integer::sum);
+        }
+        if (build.get().finish() != null) {
+            s = ensureHeld(List.of(build.get().finish().tool()), s, stack, depth);
+            if (s == null) return null;
+        }
+        s = s.copy();
+        s.steps.add(new Step.Build(build.get()));
+        // Dear enough that a standing machine or a simpler route always wins, cheap enough
+        // that building once beats refusing the route outright.
+        s.cost += 25 + build.get().placements().size();
+        s.stations.add(station);
+        return s;
+    }
+
     /** In a few words, what stands in the way of an infeasible plan, or empty if unclear. */
     public String explain(String item, Map<String, Integer> inventory, Set<String> standing) {
         explainBudget = 12;
@@ -235,7 +276,9 @@ public final class Planner {
         for (Recipe r : recipes) {
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
-            if (sup.standingOnly() && !standing.contains(sup.station())) return "it needs a working " + sup.station() + " nearby";
+            if (sup.standingOnly() && !standing.contains(sup.station())
+                    && dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isEmpty())
+                return "it needs a working " + sup.station() + " nearby";
             for (Ingredient ing : r.inputs()) {
                 String first = ing.alternatives().isEmpty() ? null : ing.alternatives().get(0);
                 if (first == null || ing.alternatives().stream().anyMatch(a -> inv.getOrDefault(a, 0) >= ing.count() || explainBudget-- > 0 && plan(a, ing.count(), inv, standing).feasible())) continue;

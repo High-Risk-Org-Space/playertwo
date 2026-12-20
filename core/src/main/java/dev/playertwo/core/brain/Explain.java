@@ -80,6 +80,7 @@ public final class Explain {
                 default -> from.equals(item) ? "collecting " + item : "mining " + from + " for " + item;
             };
         }
+        if (s instanceof Step.Build b) return "building the " + b.build().name();
         var c = (Step.Craft) s;
         String station = c.support().station();
         // some stations are written as a recipe for one ("cast|basin|fluid"); the block is the second part
@@ -89,7 +90,8 @@ public final class Explain {
 
     /** What a step is for: the first later step that uses what it yields. */
     private static String use(Step now, List<Step> later) {
-        String made = now instanceof Step.Gather g ? g.item() : ((Step.Craft) now).recipe().output();
+        String made = now instanceof Step.Gather g ? g.item()
+                : now instanceof Step.Build ? "" : ((Step.Craft) now).recipe().output();
         for (Step s : later) {
             if (!(s instanceof Step.Craft c)) continue;
             String product = name(c.recipe().output());

@@ -14,8 +14,10 @@ import org.junit.jupiter.api.Test;
  * Building coverage for every bundled adapter pack, stated exactly so it cannot drift silently:
  * which recipe types use a station the companion crafts, carries, places and picks back up
  * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
- * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST). No adapter builds a multiblock:
- * a smeltery, coke oven, terra plate and the like must already be standing, complete.
+ * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST). Three structures are the
+ * exception, raised whole from a blueprint when a plan needs them and none is standing:
+ * a Tinkers' smeltery, an IE coke oven and an IE crude blast furnace (Blueprints.forStation).
+ * Every other multiblock (a terra plate and the like) must already be standing, complete.
  * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
  */
 class AdapterStationTest {
@@ -78,6 +80,7 @@ class AdapterStationTest {
             "ae2:charger machine ae2:charger",
             "ae2:transform drop minecraft:water",
             "immersiveengineering:coke_oven machine immersiveengineering:coke_oven",
+            "immersiveengineering:blast_furnace machine immersiveengineering:blast_furnace",
             "immersiveengineering:alloy machine immersiveengineering:alloy_smelter",
             "powah:energizing machine powah:energizing_orb",
             "enderio:sag_milling machine enderio:sag_mill",
@@ -174,6 +177,19 @@ class AdapterStationTest {
                         type + ": a carried station is not crafted again");
             }
         }
+    }
+
+    @Test
+    void onlyTheThreeBlueprintStructuresAreBuildableStations() {
+        assertEquals("coke oven", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:coke_oven").orElseThrow().name());
+        assertEquals("blast furnace", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:blast_furnace").orElseThrow().name());
+        assertEquals("smeltery", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:seared_table").orElseThrow().name());
+        assertEquals("smeltery", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:seared_basin").orElseThrow().name());
+        // A bare casting table, a powered machine and a pedestal ring are not built.
+        assertTrue(dev.playertwo.core.blueprint.Blueprints.forStation("tconstruct:seared_table").isEmpty());
+        assertTrue(dev.playertwo.core.blueprint.Blueprints.forStation("create:millstone").isEmpty());
+        assertTrue(dev.playertwo.core.blueprint.Blueprints.forStation("botania:terra_plate").isEmpty());
+        assertTrue(dev.playertwo.core.blueprint.Blueprints.forStation(null).isEmpty());
     }
 
     @Test

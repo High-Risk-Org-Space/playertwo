@@ -18,7 +18,7 @@ public final class HttpLlmClient implements LlmClient {
 
     private static final String SYSTEM = """
             You control a Minecraft companion. Reply with ONLY one JSON object:
-            {"goal":"obtain","item":"<namespace:item_id>","count":<int>} | {"goal":"follow"} | {"goal":"stay"} | {"goal":"flatten"} | {"goal":"refuel"} | {"goal":"farm"} | {"goal":"unload"} | {"goal":"build","structure":"shelter"|"portal"} | {"goal":"none"}
+            {"goal":"obtain","item":"<namespace:item_id>","count":<int>} | {"goal":"follow"} | {"goal":"stay"} | {"goal":"flatten"} | {"goal":"refuel"} | {"goal":"farm"} | {"goal":"unload"} | {"goal":"build","structure":"shelter"|"portal"|"smeltery"|"coke oven"|"blast furnace"} | {"goal":"none"}
             Use "none" if the message is not a request to the companion.""";
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();

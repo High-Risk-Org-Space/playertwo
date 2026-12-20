@@ -1,8 +1,8 @@
 # Adapter stations: what the companion builds, and what must already stand
 
 Audit of the 16 bundled adapter packs (`core/src/main/resources/playertwo/adapters/`):
-71 recipe types in total. `AdapterStationTest` pins every type's mode and station and
-checks the planner behaviour below for all 71; this file is the human-readable half.
+72 recipe types in total. `AdapterStationTest` pins every type's mode and station and
+checks the planner behaviour below for all 72; this file is the human-readable half.
 
 ## The building rule
 
@@ -11,16 +11,17 @@ checks the planner behaviour below for all 71; this file is the human-readable h
   back up (`placedStations` in `EntityBody`). Only vanilla (7), Farmer's Delight (2)
   and Tech Reborn's iron alloy furnace (1) work this way.
 - **No station (3 types)** — `hand`, `apply`, `polish`.
-- **Standing only (58 types)** — `machine` / `drop` / `transform` / `pedestal` / `cast`.
+- **Standing only (59 types)** — `machine` / `drop` / `transform` / `pedestal` / `cast`.
   The station must already be built, complete and powered/supplied by somebody else.
   The planner refuses these routes without a standing station, even if the companion
   carries the machine or could craft it: an unpowered machine put down by the companion
-  would do nothing. **No adapter builds a multiblock or any other structure** — no
-  smeltery, coke oven, terra plate, portal, pedestal ring, ME network, rotation or
-  power network. Scaffolding, flattening, torches and crop planting are not structure
-  building. (The separate build goal — shelter and nether portal frame, see
-  `docs/building.md` — places blueprint blocks, but no adapter uses it to raise a
-  machine structure.)
+  would do nothing. **Three structures are the exception**, raised whole from a blueprint
+  (`Blueprints.forStation`, see `docs/building.md`) when a plan needs one and none stands:
+  a Tinkers' smeltery (the melt station behind a faucet), an IE coke oven and an IE crude
+  blast furnace — each works once built, needing no power network. Everything else stays
+  standing-only: no terra plate, portal, pedestal ring, ME network, rotation or power
+  network building. Scaffolding, flattening, torches and crop planting are not structure
+  building.
 - The planner only knows a station block is standing nearby (scan radius 20). Power,
   rotation, mana, source, LP, heat and pedestals around it are not modelled: if they
   are missing, execution fails at the station with a message, it does not build them.
@@ -37,14 +38,14 @@ checks the planner behaviour below for all 71; this file is the human-readable h
 | Mekanism | machine: enrichment chamber, crusher, combiner, precision sawmill, metallurgic infuser, osmium compressor | No | Pack: metallurgic infuser, enrichment chamber, heat generator refuel | Crushing, combining, sawing, compressing untested (same machine path); gas/chemical supply beyond the infuser's item stand-ins, and power/cable building, are not modelled |
 | Thermal | machine: pulverizer, sawmill, smelter, furnace, centrifuge | No | Pack: pulverizer, stirling dynamo refuel | Sawmill, smelter, furnace, centrifuge untested (same machine path) |
 | AE2 | machine: inscriber, charger; drop: water (transform) | No | Pack: charger, fluix transform in water, vibration chamber refuel; ME network haul and autocraft (storage, not an adapter recipe) | Inscriber untested (presses in top/bottom slots are sided); no ME network building — drive, controller, cables and cells must already stand (the harness builds them) |
-| Immersive Engineering | machine: coke oven, alloy smelter | No | None in game; unit classification and alloy recipe-shape parsing only | Both are formed multiblocks in the mod: a single setblock is not a formed structure, and the companion neither builds nor forms it. Needs a formed-structure fixture before a scenario can prove use |
+| Immersive Engineering | machine: coke oven, blast furnace, alloy smelter | Yes: coke oven and crude blast furnace (27-brick cubes, hammer-formed, planner-built when a route needs one); alloy kiln no | Pack: coke oven built by the coal-coke plan and run, blast furnace built from blast bricks and steel made in it | Alloy kiln untested (same machine path, not built); improved blast furnace not built; creosote is left in the coke oven (no bucket work), so a full tank stops it; charcoal is not planned as blast fuel, only coal coke |
 | Powah | machine: energizing orb; refuel: 7 furnator tiers | No | Pack: starter furnator refuel | Energizing orb untested: it needs energizing rods around it, each powered — a structure the companion does not build. Other furnator tiers share the refuel code, list-only |
 | Ender IO | machine: sag mill, alloy smelter | No | Pack: sag mill (capacitor installed in the fixture, as a player would leave it), stirling generator refuel | Alloy smelter untested (same machine path). Both machines also need a capacitor installed before they run at all; the companion offers a carried one, but the pack machine refused it through item storage, so a capacitor-less standing machine is still a dead end |
 | Industrial Foregoing | machine: dissolution chamber | No | Pack: dissolution chamber (latex by bucket), pitiful generator refuel | The adapter covers only the dissolution chamber; other machines have no adapter, and there is no fluid/latex network building |
 | Mystical Agriculture | machine: seed reprocessor; pedestal: infusion altar + infusion pedestals | No | Pack: seed reprocessor, infusion on a pedestal ring | The 8-pedestal ring and lever must already stand (the harness builds them); the planner does not check pedestals, execution fails if they are missing |
 | Ars Nouveau | drop: scribe's table (glyph); pedestal: enchanting apparatus, imbuement chamber, both with arcane pedestals | No | Pack: glyph picked and unpicked on the scribe's table, imbuement chamber, volcanic sourcelink refuel | Enchanting apparatus untested (pedestals plus a source supply); no source network building |
 | Blood Magic | machine: altar, alchemy table | No | None in game; unit classification only | Both need LP in the owner's network (and the altar's tier structure around it for higher tiers). No LP fixture exists in the harness, and the companion does not build the altar structure |
-| Tinkers' Construct | cast: seared table, seared basin; melting via smeltery/foundry controller, drains, fuel tanks | No: uses a complete smeltery behind a faucet | Pack (Forge only): casting from a fed tank, melt raw iron and cast, smeltery report, cast out into block and ingots, alloying, carrying lava into the fuel tank | Building a smeltery from scratch, foundry/scorched variants, and Fabric/NeoForge smeltery work are manual-only (see TESTING.md); the harness builds the 1x1 smeltery in every scenario |
+| Tinkers' Construct | cast: seared table, seared basin; melting via smeltery/foundry controller, drains, fuel tanks | Yes: the smallest smeltery (1x1, table + basin), planner-built when a melt route needs one; a bare casting table is never built into one | Pack (Forge only): casting from a fed tank, melt raw iron and cast, smeltery report, cast out into block and ingots, alloying, carrying lava into the fuel tank, and building a smeltery from its parts then melting iron in it | Foundry/scorched variants and Fabric/NeoForge smeltery work are manual-only (see TESTING.md); the controller is cast, not crafted, so a from-nothing smeltery build can stall on getting one |
 
 Refuelling knows 17 blocks. Scenario-proven: Tech Reborn solid fuel generator, Botania
 gourmaryllis, Thermal stirling dynamo, Ender IO stirling generator, AE2 vibration

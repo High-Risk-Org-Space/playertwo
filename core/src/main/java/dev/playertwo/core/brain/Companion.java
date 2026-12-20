@@ -418,9 +418,13 @@ public final class Companion {
         }
         Step s = steps.peek();
         if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
-        if (s != lastStep) { lastStep = s; body.debug("step " + s); }
+        if (s != lastStep) {
+            lastStep = s; body.debug("step " + s);
+            if (s instanceof Step.Build b) body.beginBuild(b.build()); // anchor where it stands now
+        }
         Status st = s instanceof Step.Gather g
                 ? body.gather(g.item(), g.count(), g.source())
+                : s instanceof Step.Build b ? body.build(b.build())
                 : body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
         if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
         if (st == Status.SUCCESS) {
@@ -465,10 +469,14 @@ public final class Companion {
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
         Map<String, Integer> remaining = body.remainingBuild(buildResolved);
         if (remaining.isEmpty()) {
-            // Let the body finish up first (step out of a shelter it built around itself).
+            // Let the body finish up first (step out of a shelter it built around itself, or
+            // hammer a cube into a machine). A cube already formed needs no tool; one still
+            // waiting to be formed does, so a missing tool is gathered, not a failure.
             Status st = body.build(buildResolved);
             if (st == Status.SUCCESS) { clearProblem(); finish("Built the " + b.name() + "."); }
             else if (st == Status.FAILED) {
+                if (b.finish() != null && body.inventory().getOrDefault(b.finish().tool(), 0) == 0
+                        && executePlan(b.finish().tool(), 1) != PlanResult.FAILED) return;
                 trouble("I couldn't build the " + b.name(), "something is in the way");
                 ended("failed", lastProblem);
                 next();
@@ -495,6 +503,21 @@ public final class Companion {
                         buildTried.add(e.getKey());
                         buildResolved = null; // re-resolve without it; the anchor stays where it was
                     }
+                }
+                case RUNNING -> {}
+            }
+            return;
+        }
+        // The forming tool (an engineer's hammer) is gathered like a material, before placing
+        // starts, so a finished cube is never left unformed for want of it. It is not consumed.
+        if (b.finish() != null && body.inventory().getOrDefault(b.finish().tool(), 0) == 0) {
+            switch (executePlan(b.finish().tool(), 1)) {
+                case DONE -> planned = false;
+                case FAILED -> {
+                    planned = false;
+                    recordProblem(planProblem);
+                    ended("failed", lastProblem);
+                    finish("I couldn't build the " + b.name() + ": " + planProblem + ".");
                 }
                 case RUNNING -> {}
             }
@@ -541,13 +564,15 @@ public final class Companion {
         }
         List<Goal.Placement> placed = new ArrayList<>();
         for (Goal.Placement p : b.placements())
-            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact()));
-        buildResolved = new Goal.Build(b.name(), placed);
+            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.facing()));
+        buildResolved = new Goal.Build(b.name(), placed, b.finish());
         return true;
     }
 
     public static String describe(Step s) {
-        return s instanceof Step.Gather g ? "getting " + g.item() + " from " + g.source().id() : "making " + ((Step.Craft) s).recipe().output();
+        return s instanceof Step.Gather g ? "getting " + g.item() + " from " + g.source().id()
+                : s instanceof Step.Build b ? "building the " + b.build().name()
+                : "making " + ((Step.Craft) s).recipe().output();
     }
 
     // ---- persistence --------------------------------------------------------

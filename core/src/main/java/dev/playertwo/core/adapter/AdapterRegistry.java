@@ -64,7 +64,7 @@ public final class AdapterRegistry {
     public dev.playertwo.core.knowledge.Recipe melted(String recipeId, String castingType, List<Ingredient> casts, String output, int count, Pour pour) {
         String type = castingType + "~melt";
         RecipeSupport base = types.get(castingType);
-        types.put(type, new RecipeSupport(base.mode(), smelteryStation(base.station()), base.cost() + 2, base.fuel(), base.requires()));
+        types.put(type, new RecipeSupport(base.mode(), smelteryStation(base.station()), base.cost() + 2, base.fuel(), base.requires(), base.waitSeconds(), base.byproducts()));
         // an alloy is its own way to the same result, so it is named by what goes through the tank
         String id = recipeId + "/melt/" + (pour.fluids().size() > 1 ? String.join("+", new java.util.TreeSet<>(pour.fluids())) + "/" : "") + pour.fluid();
         pours.put(id, pour);
@@ -92,7 +92,11 @@ public final class AdapterRegistry {
                 List<String> requires = new ArrayList<>();
                 if (t.has("requires")) t.getAsJsonArray("requires").forEach(f -> requires.add(f.getAsString()));
                 if (t.has("extra")) { List<String> x = new ArrayList<>(); t.getAsJsonArray("extra").forEach(f -> x.add(f.getAsString())); extraInputs.put(e.getKey(), x); }
-                types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires)));
+                else extraInputs.remove(e.getKey());
+                int wait = t.has("wait") ? t.get("wait").getAsInt() : 60;
+                List<String> byproducts = new ArrayList<>();
+                if (t.has("byproducts")) t.getAsJsonArray("byproducts").forEach(f -> byproducts.add(f.getAsString()));
+                types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires), wait, List.copyOf(byproducts)));
                 if (t.has("fuel_slot")) fuelSlots.put(e.getKey(), t.get("fuel_slot").getAsInt()); else fuelSlots.remove(e.getKey());
                 if (t.has("switch")) switched.add(e.getKey()); else switched.remove(e.getKey());
                 if (t.has("chosen")) chosen.put(e.getKey(), t.get("chosen").getAsString()); else chosen.remove(e.getKey());
@@ -172,7 +176,7 @@ public final class AdapterRegistry {
     public String casting(String recipeType, String fluid) {
         String type = recipeType + "/" + fluid;
         RecipeSupport base = types.get(recipeType);
-        types.put(type, new RecipeSupport(base.mode(), castingStation(base.station(), fluid), base.cost(), base.fuel(), base.requires()));
+        types.put(type, new RecipeSupport(base.mode(), castingStation(base.station(), fluid), base.cost(), base.fuel(), base.requires(), base.waitSeconds(), base.byproducts()));
         return type;
     }
 
