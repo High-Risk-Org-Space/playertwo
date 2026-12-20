@@ -29,6 +29,14 @@ public sealed interface Goal {
     record DragonFight() implements Goal {}
     /** Bring the dragon back: craft any missing end crystals and place four on the exit portal's bedrock edges. */
     record RespawnDragon() implements Goal {}
+    /** Enchant {@code item} at an enchanting table; empty item means the best unenchanted gear carried,
+     *  and {@code enchantment} (a path like "sharpness", or empty) is the clue to insist on. */
+    record Enchant(String item, String enchantment) implements Goal {}
+    /** Anvil work on {@code item}: repair it (material or a spare copy) or combine two copies into one.
+     *  Empty item means whatever carried gear needs it most. */
+    record Anvil(String item, boolean combine) implements Goal {}
+    /** Strip the enchantments off {@code item} at a grindstone, taking the experience back. */
+    record Grindstone(String item) implements Goal {}
     /**
      * Long-range exploration: {@code kind} is "stronghold" (eye-of-ender triangulation), "fortress" (an
      * east-west sweep in the nether) or a cardinal direction to travel; {@code distance} caps a cardinal leg
@@ -39,6 +47,9 @@ public sealed interface Goal {
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
         return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Smeltery || this instanceof Unload
-                || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof DragonFight || this instanceof RespawnDragon || this instanceof Explore;
+                || this instanceof Deliver || this instanceof Job || this instanceof Scan
+                || this instanceof DragonFight || this instanceof RespawnDragon
+                || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone
+                || this instanceof Explore;
     }
 }
