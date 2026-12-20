@@ -675,8 +675,9 @@ final class DragonFight {
                     + " ground=" + me.onGround() + " columnTop=" + columnTop
                     + " centred=" + String.format("%.2f", Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)))
                     + " item=" + body.scaffoldItem());
+        double centred = Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5));
         if (me.onGround()) {
-            if (me.getY() >= columnTop + 0.9) me.getJumpControl().jump();
+            if (me.getY() >= columnTop + 0.9 && centred < 0.5) me.getJumpControl().jump();
             else {
                 // Beside the platform, one block below its top: hop up onto it.
                 me.getJumpControl().jump();
@@ -766,8 +767,8 @@ final class DragonFight {
             }
             me.getNavigation().stop();
             // Stay centred on the column: pillaring at a block edge drifts off it within a few blocks.
-            if (me.onGround() && Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.9)
-                me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 0.6);
+            if (me.onGround() && Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.15)
+                me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 0.3);
             else if (me.onGround())
                 me.getMoveControl().setWantedPosition(me.getX(), me.getY(), me.getZ(), 0); // settle before jumping
             if (me.getY() < c.getY() - 3.2) {
