@@ -2713,7 +2713,7 @@ final class EntityBody implements Body {
     private BlockPos buildPrepTarget;
     private int buildIdleTicks, buildExitTicks, buildNoPlaceTicks, buildTargetTicks, buildPrepIdleTicks, buildDepositTicks;
     private double buildPrepBestDist = Double.MAX_VALUE;
-    private int buildIdleTicks, buildExitTicks, buildFormAttempts;
+    private int buildFormAttempts;
     private double buildBestDist = Double.MAX_VALUE;
     /** Cells whose approach wedged recently; another cell is tried first, this one again later. */
     private final Map<BlockPos, Integer> buildSkipUntil = new HashMap<>();
