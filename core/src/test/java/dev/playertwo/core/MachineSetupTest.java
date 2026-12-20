@@ -34,7 +34,7 @@ class MachineSetupTest {
         assertEquals(Blueprints.ROTATION_SOURCE, press.get("2,2,-2").item());
 
         var saw = cells(Blueprints.createSaw());
-        assertEquals("facing=up,axis_along_first=false", saw.get("2,0,0").state(), "blade up cuts; sideways it would chop blocks");
+        assertEquals("facing=up,axis_along_first=false,flipped=false", saw.get("2,0,0").state(), "blade up cuts; sideways it would chop blocks");
         assertEquals("create:shaft", saw.get("3,0,0").item(), "shaft into the side the blade axis points at");
 
         var mixer = cells(Blueprints.createMixer());
@@ -82,9 +82,9 @@ class MachineSetupTest {
             Goal.Build b = Blueprints.mekanismMachine(machine).orElseThrow();
             var c = cells(b);
             assertEquals("mekanism:" + machine, c.get("2,0,0").item());
-            assertEquals("facing=west", c.get("2,0,0").state(), "front to the companion, power face east");
-            assertEquals(Blueprints.MEKANISM_POWER, c.get("3,0,0").item());
-            assertEquals("facing=west", c.get("3,0,0").state(), "output west, straight into the machine's back");
+            assertEquals("facing=north", c.get("2,0,0").state(), "front north, power face south");
+            assertEquals(Blueprints.MEKANISM_POWER, c.get("2,0,1").item());
+            assertEquals("facing=north", c.get("2,0,1").state(), "output north, straight into the machine's back");
         }
         assertTrue(Blueprints.mekanismMachine("fusion_reactor").isEmpty());
     }

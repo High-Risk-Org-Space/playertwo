@@ -128,8 +128,8 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   interface, a drive and power — no controller, an ad-hoc network carries those two — and a storage
   cell carried at build time is fitted into the drive. Without a cell it stands but stores nothing.
 - **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
-  metallurgic infuser|osmium compressor`): machine facing the companion and the source straight
-  against its back face, where power goes in (carried creative cube,
+  metallurgic infuser|osmium compressor`): machine facing north and the source straight
+  against its back (south) face, where power goes in (carried creative cube,
   else a heat generator the refuel order feeds).
 
 Planner integration: an explicit order whose only blocker is one of these stations not standing

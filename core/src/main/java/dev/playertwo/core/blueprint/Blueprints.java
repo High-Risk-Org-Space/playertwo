@@ -323,7 +323,7 @@ public final class Blueprints {
     /** Mechanical saw blade-up (the cutting orientation; sideways it chops blocks), shaft into its north side. */
     public static Goal.Build createSaw() {
         return new Goal.Build("create saw", List.of(
-                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=false"),
+                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=false,flipped=false"),
                 exact(3, 0, 0, "create:shaft", "axis=x"),
                 exact(4, 0, 0, ROTATION_SOURCE, "facing=west,axis=x")));
     }
@@ -407,8 +407,8 @@ public final class Blueprints {
     public static Optional<Goal.Build> mekanismMachine(String machine) {
         if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
         return Optional.of(new Goal.Build("mekanism " + machine.replace('_', ' '), List.of(
-                exact(2, 0, 0, "mekanism:" + machine, "facing=west"),
-                exact(3, 0, 0, MEKANISM_POWER, "facing=west"))));
+                exact(2, 0, 0, "mekanism:" + machine, "facing=north"),
+                exact(2, 0, 1, MEKANISM_POWER, "facing=north"))));
     }
 
     /**
