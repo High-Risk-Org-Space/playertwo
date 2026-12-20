@@ -6,6 +6,7 @@ import dev.playertwo.core.knowledge.Ingredient;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.plan.Step;
+import dev.playertwo.core.survival.MobTactics;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -230,6 +231,9 @@ final class EntityBody implements Body {
 
     /** Standing still on purpose (a line in the water, a brew, a watch): not a sign of being stuck. */
     void patient() { wdProgressTick = me.tickCount; jobTicks = 0; }
+
+    /** Standing still in a fight (under a canopy, holding range): watchdog-calm, but the job clock still runs. */
+    void stillPatient() { wdProgressTick = me.tickCount; }
 
     void markWork() { wdWorkTick = me.tickCount; if (stuckFlag) stuckFlag = false; }
 
@@ -521,8 +525,9 @@ final class EntityBody implements Body {
 
     /** Only what is actually attacking: a mob targeting the owner or us, or whatever last hit the owner. Neutral mobs are left alone. */
     private LivingEntity threatTo(ServerPlayer owner) {
-        return level().getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(10), m -> m.isAlive() && m instanceof Enemy
-                && (m.getTarget() == owner || m.getTarget() == me || owner.getLastHurtByMob() == m))
+        return level().getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(32), m -> m.isAlive() && m instanceof Enemy
+                && (m.getTarget() == owner || m.getTarget() == me || owner.getLastHurtByMob() == m)
+                && (me.distanceToSqr(m) <= 100 || MobTactics.Species.of(CompanionEntity.typeId(m)) != MobTactics.Species.OTHER))
                 .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
     }
 
@@ -632,6 +637,7 @@ final class EntityBody implements Body {
 
     @Override
     public Status gather(String item, int count, Source source) {
+        if (source.kind() == Source.Kind.MOB) escaping = false;
         if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
         if (stuckAbort()) { fail("I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
@@ -664,7 +670,7 @@ final class EntityBody implements Body {
         if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
-            case MOB: return huntStep(source);
+            case MOB: return huntStep(source, item, count);
             case INTERACT: return interactStep(source, item);
             default:
                 if (warned.put(source.kind().name(), true) == null) say("I can't do " + source.kind().name().toLowerCase(Locale.ROOT) + " sources yet.");
@@ -1970,16 +1976,182 @@ final class EntityBody implements Body {
         for (int i = 0; i < me.inventory.getContainerSize(); i++) if (me.inventory.getItem(i).isEmpty()) me.inventory.setItem(i, ItemStack.EMPTY);
     }
 
-    private Status huntStep(Source src) {
-        LivingEntity prey = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS),
-                e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id()) && (me.distanceToSqr(e) < 36 || me.hasLineOfSight(e)))
-                .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
-        if (prey == null) { wander(); return Status.RUNNING; }
-        fight(prey);
+    // ---- hunting / farming ---------------------------------------------------------------
+    // A farm is a loop, not one fight: kill, recover the drop, eat if hurt, wait at the anchor
+    // (a spawner, a shelter, the platform under a ghast) for the next one, and only wander off
+    // searching when there is no anchor worth waiting at. Species tactics live in Survivor.fight.
+
+    private String huntKey;
+    private BlockPos huntAnchor;
+    private LivingEntity huntPrey;
+    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt, huntIgnoreId, huntIgnoreUntil;
+    private float huntPreyHealth = Float.MAX_VALUE;
+    private boolean huntRetreating;
+
+    /** Place one carried building block (the enderman canopy), tracked as scaffolding to tidy up after. */
+    boolean placeBlock(BlockPos p) {
+        String id = scaffoldItem();
+        return id != null && level().getBlockState(p).canBeReplaced() && placeScaffold(p, id);
+    }
+
+    /** The farmed drop is lying somewhere we could walk to (not in lava). */
+    boolean dropNear(String item, double radius) {
+        return nearestDrop(item, radius) != null;
+    }
+
+    private ItemEntity nearestDrop(String item, double radius) {
+        ItemEntity best = null; double bd = Double.MAX_VALUE;
+        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(radius, radius / 2, radius),
+                e -> e.isAlive() && idOf(e.getItem()).equals(item) && PrefsStore.PREFS.allowed(item))) {
+            BlockPos at = ie.blockPosition();
+            // A tear over lava is gone; chasing it in is how the farm ends.
+            if (level().getFluidState(at).is(net.minecraft.tags.FluidTags.LAVA)
+                    || level().getFluidState(at.below()).is(net.minecraft.tags.FluidTags.LAVA)) continue;
+            double d = me.distanceToSqr(ie);
+            if (d < bd) { bd = d; best = ie; }
+        }
+        return best;
+    }
+
+    /** Walk to the farmed drop and pick it up; true while there is one to recover. */
+    boolean approachDrop(String item, double radius) {
+        ItemEntity drop = nearestDrop(item, radius);
+        if (drop == null) return false;
+        if (me.distanceToSqr(drop) <= 4) { me.getNavigation().stop(); patient(); return true; } // pickup does the rest
+        if (me.getNavigation().isDone()) {
+            var path = me.getNavigation().createPath(drop.blockPosition(), 1);
+            if (path == null) return false;
+            me.getNavigation().moveTo(path, 1.2);
+        }
+        return true;
+    }
+
+    private Status huntStep(Source src, String item, int want) {
+        MobTactics.Species species = MobTactics.Species.of(src.id());
+        String key = item + "|" + src.id();
+        if (!key.equals(huntKey)) {
+            huntKey = key; huntAnchor = me.blockPosition(); huntPrey = null;
+            huntKills = 0; huntRetreating = false; huntWaitSince = me.tickCount;
+            dbg("farming " + src.id() + " for " + item + " x" + want + " from " + huntAnchor.toShortString());
+        }
+        // A kill is progress even when the drop roll misses: the farm keeps going.
+        if (huntPrey != null && !huntPrey.isAlive()) {
+            huntPrey = null; huntKills++; jobTicks = 0; huntWaitSince = me.tickCount;
+            me.gain("guard", 3);
+            dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + count(item) + " " + item);
+        }
+        BlockPos spawner = survivor.spawnerNear();
+        if (spawner != null) huntAnchor = spawner;
+
+        // Recover the drop before looking for the next one (a ghast tear does not wait around).
+        if (approachDrop(item, species == MobTactics.Species.GHAST ? 32 : 20)) { jobTicks = 0; return Status.RUNNING; }
+
+        // Retreat/heal latch: break off early, resume only once healed (hysteresis in MobTactics).
+        double health = me.getHealth() / me.getMaxHealth();
+        if (!huntRetreating && health < MobTactics.retreatHealth(species, 1, spawner != null) && survivor.hasFood()) {
+            huntRetreating = true; huntRetreatSince = me.tickCount;
+            dbg("breaking off to heal at " + (int) (health * 100) + "% health");
+        }
+        if (huntRetreating) {
+            if (MobTactics.healed(health) || !survivor.hasFood() && me.tickCount - huntRetreatSince > 400) {
+                huntRetreating = false; huntWaitSince = me.tickCount;
+                dbg("healed, resuming the farm");
+            } else {
+                if (huntPrey != null && huntPrey.isAlive() && me.distanceToSqr(huntPrey) < 144) {
+                    Vec3 away = me.position().subtract(huntPrey.position());
+                    Vec3 to = me.position().add(new Vec3(away.x, 0, away.z).normalize().scale(12));
+                    if (me.getNavigation().isDone()) me.getNavigation().moveTo(to.x, me.getY(), to.z, 1.4);
+                } else if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 36) travel(huntAnchor);
+                else me.getNavigation().stop();
+                survivor.eatIfHurt();
+                patient();
+                return Status.RUNNING;
+            }
+        }
+
+        if (huntPrey != null && huntPrey.isAlive() && me.tickCount - huntProgressAt > 600) {
+            dbg("no progress on " + src.id() + " for 30 s; breaking off to re-acquire");
+            huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 600;
+            huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;
+        }
+        LivingEntity prey = acquirePrey(src, species);
+        if (prey == null) {
+            survivor.eatIfHurt();
+            // At a spawner (or a ghast/blaze anchor) the next one comes to us: wait there, healed,
+            // instead of wandering off. Bounded, so an inactive spawner is reported, not waited on forever.
+            if (spawner != null || species == MobTactics.Species.BLAZE || species == MobTactics.Species.GHAST) {
+                if (me.tickCount - huntWaitSince > 20 * 300) {
+                    fail("no " + src.id() + " came to farm here");
+                    huntKey = null; endJob();
+                    return Status.FAILED;
+                }
+                if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 64) travel(huntAnchor);
+                else { me.getNavigation().stop(); patient(); }
+                return Status.RUNNING;
+            }
+            wander(); // endermen and the rest are searched for
+            return Status.RUNNING;
+        }
+        huntWaitSince = me.tickCount;
+        // No way to reach it is a supply problem to report, not a chase to lose slowly.
+        if (species == MobTactics.Species.GHAST && prey.getY() - me.getY() > 6
+                && (me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
+                        || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) < 0 || count("minecraft:arrow") == 0)) {
+            fail(count("minecraft:arrow") == 0 ? "I need arrows to farm ghasts" : "I need a bow to farm ghasts");
+            huntKey = null; endJob();
+            return Status.FAILED;
+        }
+        survivor.fight(prey);
         return Status.RUNNING;
     }
 
-    void fight(LivingEntity enemy) {
+    /** The next one to farm: nearest, preferring the wounded and avoiding a blaze crowd. */
+    private LivingEntity acquirePrey(Source src, MobTactics.Species species) {
+        if (huntPrey != null && huntPrey.isAlive() && CompanionEntity.typeId(huntPrey).equals(src.id())
+                && me.distanceToSqr(huntPrey) < 64 * 64) {
+            if (huntPrey.getHealth() < huntPreyHealth) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
+            if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
+            huntPrey = null; // out of sight and not getting anywhere: re-acquire from the anchor
+        }
+        double radius = species == MobTactics.Species.GHAST ? 64 : species == MobTactics.Species.OTHER ? SCAN_RADIUS : 40;
+        List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(radius),
+                e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
+                        && !(e.getId() == huntIgnoreId && me.tickCount < huntIgnoreUntil)
+                        && (me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
+        huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
+            double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
+            if (species == MobTactics.Species.BLAZE && me.getHealth() < me.getMaxHealth() * 0.75)
+                score += 6.0 * found.stream().filter(o -> o != e && o.distanceToSqr(e) < 64).count();
+            return score;
+        })).orElse(null);
+        if (huntPrey != null) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
+        return huntPrey;
+    }
+
+    /** Fight with species tactics (Survivor); kept as the body's one combat entry point. */
+    void fight(LivingEntity enemy) { survivor.fight(enemy); }
+
+    /** Close in and swing: the generic melee the species tactics fall back to. */
+    void meleeHit(LivingEntity enemy) {
+        me.setSprinting(true); // a teleported enderman is re-acquired at a run, not a stroll
+        lookAtLegs(enemy);
+        lastFought = enemy;
+        if (me.distanceToSqr(enemy) > 6.0) { me.getNavigation().moveTo(enemy, 1.2); return; }
+        me.getNavigation().stop();
+        swingAt(enemy);
+    }
+
+    private void lookAtLegs(LivingEntity enemy) {
+        double h = enemy.getBbHeight() * MobTactics.aimHeight(MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+        me.getLookControl().setLookAt(enemy.getX(), enemy.getY() + h, enemy.getZ());
+    }
+
+    /**
+     * One swing with the best melee weapon carried. The hit lands as the stand-in player's, like its
+     * block breaking: a companion is another player, so player-only drops (blaze rods) drop for it,
+     * and the weapon's own damage counts instead of a flat mob bite.
+     */
+    void swingAt(LivingEntity enemy) {
         int best = -1; double bestDmg = 0;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
@@ -1988,12 +2160,28 @@ final class EntityBody implements Body {
             if (dmg > bestDmg) { bestDmg = dmg; best = i; }
         }
         if (best < 0) best = me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.SwordItem || s.getItem() instanceof net.minecraft.world.item.AxeItem);
-        me.setItemSlot(EquipmentSlot.MAINHAND, best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY);
-        me.getLookControl().setLookAt(enemy);
+        ItemStack weapon = best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY;
+        me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
+        lookAtLegs(enemy);
         lastFought = enemy;
-        if (me.distanceToSqr(enemy) > 6.0) { me.getNavigation().moveTo(enemy, 1.2); return; }
-        me.getNavigation().stop();
-        if (attackCooldown == 0) { attackCooldown = 12; me.swing(InteractionHand.MAIN_HAND); me.doHurtTarget(enemy); }
+        if (attackCooldown > 0) return;
+        attackCooldown = 12;
+        me.swing(InteractionHand.MAIN_HAND);
+        ServerPlayer fake = fakePlayer();
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot()); fake.setYHeadRot(me.getYHeadRot());
+        fake.setItemInHand(InteractionHand.MAIN_HAND, weapon);
+        double damage = Math.max(me.progress().damage(),
+                fake.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
+        if (enemy.hurt(level().damageSources().playerAttack(fake), (float) damage) && enemy.isAlive()) {
+            enemy.knockback(0.4, me.getX() - enemy.getX(), me.getZ() - enemy.getZ());
+            if (enemy instanceof Mob mob) mob.setTarget(me);
+        }
+        if (!weapon.isEmpty() && weapon.isDamageableItem()) {
+            weapon.setDamageValue(weapon.getDamageValue() + 1);
+            if (weapon.getDamageValue() >= weapon.getMaxDamage()) weapon.shrink(1);
+            cleanEmpty();
+        }
     }
 
     // ---- crafting -------------------------------------------------------------------
@@ -2614,7 +2802,7 @@ final class EntityBody implements Body {
     @Override
     public void keep(Map<String, Integer> kept) { this.kept = kept; }
 
-    private String scaffoldItem() {
+    String scaffoldItem() {
         Map<String, Integer> inv = inventory();
         String best = null, fallback = null; // fallback: only what's being held for the owner is left
         int most = 0;

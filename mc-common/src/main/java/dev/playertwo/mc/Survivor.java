@@ -4,6 +4,7 @@ import net.minecraft.core.Direction;
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.progress.Progress;
 import dev.playertwo.core.survival.Instinct;
+import dev.playertwo.core.survival.MobTactics;
 import dev.playertwo.core.survival.Vitals;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -17,8 +18,12 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.entity.projectile.LargeFireball;
+import net.minecraft.world.entity.projectile.SmallFireball;
+import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.AxeItem;
 import net.minecraft.world.item.BowItem;
@@ -44,6 +49,12 @@ final class Survivor {
     private int feltAt = -100, ateAt = -100, shotAt = -100, armourAt = -100;
     private LivingEntity threat;
     private BlockPos fire;
+    private int strafeDir = 1, strafeUntil, deflectAt = -100, canopyAt, canopyReadyAt = -1000, canopyReturnSince;
+
+    void clearCanopy() { canopy = null; }
+    private float lastFightHealth = Float.MAX_VALUE;
+    private BlockPos canopy, spawnerAt;
+    private int spawnerCheckedAt = -100;
 
     Survivor(CompanionEntity me, EntityBody body) { this.me = me; this.body = body; }
 
@@ -56,8 +67,9 @@ final class Survivor {
         ServerPlayer owner = me.ownerPlayer();
         if (owner != null && owner.level() != level) owner = null;
         ServerPlayer o = owner;
-        List<Mob> hostile = level.getEntitiesOfClass(Mob.class, me.getBoundingBox().inflate(12), m -> m.isAlive() && m instanceof Enemy
-                && (m.getTarget() == me || o != null && (m.getTarget() == o || o.getLastHurtByMob() == m) || me.getLastHurtByMob() == m));
+        List<Mob> hostile = level.getEntitiesOfClass(Mob.class, me.getBoundingBox().inflate(32), m -> m.isAlive() && m instanceof Enemy
+                && (m.getTarget() == me || o != null && (m.getTarget() == o || o.getLastHurtByMob() == m) || me.getLastHurtByMob() == m)
+                && (me.distanceToSqr(m) <= 144 || MobTactics.Species.of(CompanionEntity.typeId(m)) != MobTactics.Species.OTHER));
         threat = hostile.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
         if (me.tickCount % 20 < 5) fire = nearbyFire();
         BlockPos at = me.blockPosition();
@@ -151,8 +163,18 @@ final class Survivor {
     }
 
     private int weapon() {
-        return me.inventory.find(s -> s.getItem() instanceof SwordItem || s.getItem() instanceof AxeItem || s.getItem() instanceof TridentItem
+        int w = me.inventory.find(s -> s.getItem() instanceof SwordItem || s.getItem() instanceof AxeItem || s.getItem() instanceof TridentItem
                 || modded(s) || (s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) && body.count("minecraft:arrow") > 0);
+        return w >= 0 ? w : me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:snowball"));
+    }
+
+    boolean hasFood() { return food() >= 0; }
+
+    /** Eat if hurt and carrying food; true while a meal is still needed and available. */
+    boolean eatIfHurt() {
+        if (me.getHealth() >= me.getMaxHealth() * 0.75 || !hasFood()) return false;
+        eat();
+        return me.getHealth() < me.getMaxHealth() * 0.75 && hasFood();
     }
 
     private Status eat() {
@@ -204,6 +226,12 @@ final class Survivor {
 
     private Status flee() {
         if (threat == null) return Status.SUCCESS;
+        if (MobTactics.avertGaze(MobTactics.Species.of(CompanionEntity.typeId(threat)), false)) {
+            int pumpkin = me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:carved_pumpkin"));
+            if (pumpkin >= 0 && me.getItemBySlot(EquipmentSlot.HEAD).isEmpty())
+                me.setItemSlot(EquipmentSlot.HEAD, me.inventory.removeItem(pumpkin, 1));
+            me.getLookControl().setLookAt(me.getX(), me.getY() - 1, me.getZ()); // eyes down: no eye contact, no fresh aggro
+        }
         ServerPlayer owner = me.ownerPlayer();
         Vec3 away = me.position().subtract(threat.position()).normalize().scale(8).add(me.position());
         if (owner != null && owner.level() == me.level() && owner.distanceTo(threat) > me.distanceTo(threat)) away = owner.position();
@@ -213,26 +241,265 @@ final class Survivor {
         return Status.RUNNING;
     }
 
-    /** Fight with the best thing carried: shoot from a distance if there's something to shoot with, else close in. */
+    /**
+     * Fight the way a player would fight this species (see {@link MobTactics}): an enderman in melee
+     * under a two-block ceiling and never with a bow, a blaze at snowball/bow range strafing its
+     * fireballs, a ghast from the side at bow range; anything else with the best thing carried.
+     * Low health breaks the fight off to eat, and the caller resumes it once healed.
+     */
     Status fight(LivingEntity enemy) {
         if (enemy == null || !enemy.isAlive()) return Status.SUCCESS;
         body.noteFought(enemy);
+        if (enemy.getHealth() < lastFightHealth) { lastFightHealth = enemy.getHealth(); body.patient(); }
+        if (!enemy.isAlive()) lastFightHealth = Float.MAX_VALUE;
+        MobTactics.Species species = MobTactics.Species.of(CompanionEntity.typeId(enemy));
         int ranged = me.inventory.find(s -> s.getItem() instanceof TridentItem || modded(s)
                 || (s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) && body.count("minecraft:arrow") > 0);
-        double d = me.distanceToSqr(enemy);
-        if (ranged >= 0 && d > 25 && d < 256 && me.hasLineOfSight(enemy)) { shoot(enemy, ranged); return Status.RUNNING; }
-        body.fight(enemy);
+        Entity fireball = incomingFireball();
+        int attackers = attackers();
+        double flat = Math.hypot(enemy.getX() - me.getX(), enemy.getZ() - me.getZ());
+        var situation = MobTactics.Situation.of(species)
+                .health(me.getHealth() / me.getMaxHealth()).food(hasFood())
+                .distance(flat).heightAbove(enemy.getY() - me.getY())
+                .meleeWeapon(me.inventory.find(s -> s.getItem() instanceof SwordItem || s.getItem() instanceof AxeItem) >= 0)
+                .snowballs(body.count("minecraft:snowball")).blocks(body.scaffoldItem() != null)
+                .attackers(attackers)
+                .lowCeiling(lowCeiling()).spawner(spawnerNear() != null)
+                .dropNearby(attackers == 0 && !species.drop().isEmpty() && body.dropNear(species.drop(), 20))
+                .lineOfSight(me.hasLineOfSight(enemy));
+        if (ranged >= 0 && (me.inventory.getItem(ranged).getItem() instanceof BowItem
+                || me.inventory.getItem(ranged).getItem() instanceof CrossbowItem)) situation.bow(body.count("minecraft:arrow"));
+        else if (ranged >= 0) situation.bow(1); // a trident or a modded ranged weapon: shootable, ammo is its own business
+        if (fireball != null) situation.projectile(me.distanceToSqr(fireball) <= 25);
+        MobTactics.Move move = MobTactics.decide(situation.build());
+        switch (move) {
+            case STRAFE -> strafe(enemy, fireball);
+            case DEFLECT -> deflect(enemy, fireball);
+            case RETREAT_HEAL -> retreatHeal(enemy);
+            case BREAK_LINE_OF_SIGHT -> { moveAway(enemy, 10, 1.4); eatIfHurt(); }
+            case RECOVER_DROP -> { if (!body.approachDrop(species.drop(), 24)) body.patient(); }
+            case SHELTER_MELEE -> shelterMelee(enemy);
+            case SNOWBALL -> { throwSnowball(enemy); strafeStep(enemy, 11); }
+            case SHOOT -> { if (ranged >= 0) shoot(enemy, ranged); if (species != MobTactics.Species.OTHER) strafeStep(enemy, band(species, enemy)); }
+            case KEEP_RANGE -> keepRange(enemy, band(species, enemy));
+            case HOLD -> { me.getNavigation().stop(); lookAt(enemy, species); body.stillPatient(); }
+            case SWING -> body.swingAt(enemy);
+            default -> {
+                if (species == MobTactics.Species.ENDERMAN && canopy != null && lowCeiling()
+                        && me.blockPosition().distSqr(canopy) <= 2 && flat < 28 && me.tickCount - canopyReadyAt < 300) {
+                    me.getNavigation().stop(); lookAt(enemy, species); body.stillPatient();
+                } else {
+                    if (species == MobTactics.Species.ENDERMAN && canopy != null && me.tickCount - canopyReadyAt >= 300) canopy = null;
+                    body.meleeHit(enemy);
+                }
+            }
+        }
         // The combat ability: a swing that catches whatever else is crowding in.
         if (me.progress().knows("combat") && me.tickCount % 24 == 0)
             for (Mob m : body.level().getEntitiesOfClass(Mob.class, enemy.getBoundingBox().inflate(1.5), m -> m != enemy && m instanceof Enemy && me.distanceToSqr(m) < 9))
-                m.hurt(me.damageSources().mobAttack(me), (float) (me.progress().damage() * 0.5));
+                m.hurt(me.damageSources().playerAttack(body.fakePlayer()), (float) (me.progress().damage() * 0.5));
         return Status.RUNNING;
     }
 
-    private void shoot(LivingEntity enemy, int slot) {
-        me.getNavigation().stop();
+    private double band(MobTactics.Species species, LivingEntity enemy) {
+        return species == MobTactics.Species.GHAST ? Math.max(16, Math.min(28, enemy.getY() - me.getY())) : 11;
+    }
+
+    private void lookAt(LivingEntity enemy, MobTactics.Species species) {
+        me.getLookControl().setLookAt(enemy.getX(), enemy.getY() + enemy.getBbHeight() * MobTactics.aimHeight(species), enemy.getZ());
+    }
+
+    private int attackers() {
+        ServerPlayer owner = me.ownerPlayer();
+        return body.level().getEntitiesOfClass(Mob.class, me.getBoundingBox().inflate(20), m -> m.isAlive() && m instanceof Enemy
+                && (m.getTarget() == me || owner != null && m.getTarget() == owner || me.getLastHurtByMob() == m)).size();
+    }
+
+    /** An enemy fireball in flight toward us, or null. Blaze and ghast shots are slow enough to sidestep. */
+    private Entity incomingFireball() {
+        Entity best = null; double bd = Double.MAX_VALUE;
+        for (Entity e : body.level().getEntitiesOfClass(Entity.class, me.getBoundingBox().inflate(16),
+                e -> e instanceof SmallFireball || e instanceof LargeFireball)) {
+            Vec3 v = e.getDeltaMovement();
+            if (v.lengthSqr() < 0.001) continue;
+            Vec3 to = me.position().add(0, me.getBbHeight() / 2, 0).subtract(e.position());
+            if (to.lengthSqr() > 256 || v.normalize().dot(to.normalize()) < 0.7) continue; // not headed at us
+            if (to.lengthSqr() < bd) { bd = to.lengthSqr(); best = e; }
+        }
+        return best;
+    }
+
+    /** Hit a ghast's fireball back at it, the way a player swings at it. */
+    private void deflect(LivingEntity enemy, Entity fireball) {
+        lookAt(enemy, MobTactics.Species.GHAST);
+        if (fireball == null || me.tickCount - deflectAt < 10) { strafe(enemy, fireball); return; }
+        deflectAt = me.tickCount;
+        me.swing(InteractionHand.MAIN_HAND);
+        var fake = body.fakePlayer();
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        Vec3 to = enemy.position().subtract(me.position());
+        fake.setYRot((float) Math.toDegrees(Math.atan2(-to.x, to.z)));
+        fake.setXRot((float) -Math.toDegrees(Math.atan2(to.y, Math.hypot(to.x, to.z))));
+        fake.setYHeadRot(fake.getYRot());
+        fireball.hurt(me.damageSources().playerAttack(fake), 1);
+    }
+
+    /** Sidestep across the shot's line (or the enemy's), flipping sides so the next burst misses too. */
+    private void strafe(LivingEntity enemy, Entity fireball) {
+        Vec3 from = fireball != null ? fireball.position() : enemy.position();
+        Vec3 away = me.position().subtract(from); away = new Vec3(away.x, 0, away.z);
+        if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
+        away = away.normalize();
+        if (me.tickCount >= strafeUntil) { strafeUntil = me.tickCount + 24; strafeDir = -strafeDir; }
+        Vec3 side = new Vec3(-away.z * strafeDir, 0, away.x * strafeDir);
+        Vec3 to = me.position().add(side.scale(5)).add(away.scale(1.5));
+        moveToward(to, 1.4);
+        lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+    }
+
+    /** Keep moving sideways at fighting range between shots, so bursts are aimed at where we were. */
+    private void strafeStep(LivingEntity enemy, double band) {
+        double flat = Math.hypot(enemy.getX() - me.getX(), enemy.getZ() - me.getZ());
+        if (flat < band - 4 || flat > band + 6) { keepRange(enemy, band); return; }
+        if (me.tickCount % 12 != 0 && !me.getNavigation().isDone()) return;
+        strafe(enemy, null);
+    }
+
+    private void keepRange(LivingEntity enemy, double band) {
+        if (!me.hasLineOfSight(enemy)) { moveToward(enemy.position(), 1.3); lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy))); return; }
+        Vec3 away = me.position().subtract(enemy.position()); away = new Vec3(away.x, 0, away.z);
+        if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
+        Vec3 to = new Vec3(enemy.getX(), me.getY(), enemy.getZ()).add(away.normalize().scale(band));
+        moveToward(to, 1.3);
+        lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+    }
+
+    private void moveAway(LivingEntity enemy, double blocks, double speed) {
+        Vec3 away = me.position().subtract(enemy.position()); away = new Vec3(away.x, 0, away.z);
+        if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
+        away = away.normalize();
+        Vec3 side = new Vec3(-away.z * strafeDir, 0, away.x * strafeDir);
+        moveToward(me.position().add(away.scale(blocks)).add(side.scale(blocks / 2)), speed);
+    }
+
+    private void moveToward(Vec3 to, double speed) {
+        if (me.getNavigation().isDone() || me.tickCount % 10 == 0) {
+            if (!me.getNavigation().moveTo(to.x, to.y, to.z, speed))
+                me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
+        }
+    }
+
+    /** Break off, get clear of it, eat; the hunt loop only sends us back in once healed. */
+    private void retreatHeal(LivingEntity enemy) {
+        double d = me.distanceTo(enemy);
+        if (d < 9) moveAway(enemy, 12, 1.4);
+        else me.getNavigation().stop();
+        if (d > 6 || me.getHealth() < me.getMaxHealth() * 0.3) eatIfHurt();
         body.patient();
-        me.getLookControl().setLookAt(enemy);
+    }
+
+    /** Solid cover exactly two blocks up: we fit under it, an enderman (2.9 tall) does not. */
+    private boolean lowCeiling() {
+        BlockPos feet = me.blockPosition();
+        var level = body.level();
+        return !level.getBlockState(feet.above(2)).getCollisionShape(level, feet.above(2)).isEmpty()
+                && level.getBlockState(feet.above()).getCollisionShape(level, feet.above()).isEmpty();
+    }
+
+    /**
+     * The enderman fight: a 3x3 canopy two blocks up (built a block at a time, centre first), then
+     * swing at its legs from underneath. If it teleports off, {@code MELEE} re-acquires it and the
+     * next close encounter builds a fresh canopy there.
+     */
+    private void shelterMelee(LivingEntity enemy) {
+        BlockPos feet = me.blockPosition();
+        if (canopy != null && canopy.distSqr(feet) > 4 && canopy.distSqr(enemy.blockPosition()) < 20 * 20) {
+            // Back under the canopy we already built rather than building another where we stand —
+            // but only while getting there is actually working.
+            if (canopyReturnSince == 0) canopyReturnSince = me.tickCount;
+            if (me.tickCount - canopyReturnSince < 100) {
+                moveToward(new Vec3(canopy.getX() + 0.5, canopy.getY(), canopy.getZ() + 0.5), 1.3);
+                lookAt(enemy, MobTactics.Species.ENDERMAN);
+                if (me.distanceToSqr(enemy) <= 10.5) body.swingAt(enemy);
+                body.stillPatient();
+                return;
+            }
+            canopy = null;
+        }
+        canopyReturnSince = 0;
+        if (canopy == null || canopy.distSqr(feet) > 4) { canopy = feet; canopyAt = 0; canopyReadyAt = me.tickCount; }
+        me.getNavigation().stop();
+        body.stillPatient();
+        lookAt(enemy, MobTactics.Species.ENDERMAN);
+        // Build the canopy over where we stand, one block every few ticks.
+        if (me.tickCount - canopyAt >= 4) {
+            canopyAt = me.tickCount;
+            int[][] ring = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+            for (int[] o : ring) {
+                BlockPos p = canopy.offset(o[0], 2, o[1]);
+                if (body.level().getBlockState(p).canBeReplaced() && body.placeBlock(p)) break;
+            }
+        }
+        if (me.distanceToSqr(enemy) <= 10.5) body.swingAt(enemy);
+        else {
+            // Step to the canopy's edge nearest it, staying underneath.
+            Vec3 to = enemy.position().subtract(me.position());
+            double len = Math.hypot(to.x, to.z);
+            if (len > 0.1) me.getMoveControl().setWantedPosition(
+                    canopy.getX() + 0.5 + to.x / len, me.getY(), canopy.getZ() + 0.5 + to.z / len, 0.8);
+            body.stillPatient();
+        }
+    }
+
+    /** A spawner near the fight (the anchor a blaze farm returns to), or null. */
+    BlockPos spawnerNear() {
+        if (me.tickCount - spawnerCheckedAt < 20) return spawnerAt;
+        spawnerCheckedAt = me.tickCount;
+        spawnerAt = null;
+        BlockPos c = me.blockPosition();
+        var level = body.level();
+        double bd = Double.MAX_VALUE;
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -3, -10), c.offset(10, 5, 10))) {
+            if (!level.getBlockState(p).is(Blocks.SPAWNER)) continue;
+            double d = p.distSqr(c);
+            if (d < bd) { bd = d; spawnerAt = p.immutable(); }
+        }
+        return spawnerAt;
+    }
+
+    /** Snowballs hurt a blaze (and only a blaze) — no fire, no arrows spent. */
+    private void throwSnowball(LivingEntity enemy) {
+        lookAt(enemy, MobTactics.Species.BLAZE);
+        body.patient();
+        if (me.tickCount - shotAt < 12) return;
+        int slot = me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:snowball"));
+        if (slot < 0) return;
+        shotAt = me.tickCount;
+        me.inventory.removeItem(slot, 1);
+        body.cleanEmpty();
+        Snowball ball = new Snowball(body.level(), body.fakePlayer());
+        ball.setPos(me.getX(), me.getEyeY() - 0.1, me.getZ());
+        Vec3 lead = lead(enemy, 1.5);
+        double dx = lead.x - me.getX(), dz = lead.z - me.getZ();
+        double dy = lead.y - ball.getY() + Math.sqrt(dx * dx + dz * dz) * 0.12;
+        ball.shoot(dx, dy, dz, 1.5f, 1);
+        body.level().addFreshEntity(ball);
+        me.swing(InteractionHand.MAIN_HAND);
+        me.playSound(SoundEvents.SNOWBALL_THROW, 1f, 1f);
+    }
+
+    /** Where a moving target will be when the shot arrives. */
+    private Vec3 lead(LivingEntity enemy, double shotSpeed) {
+        double dist = me.distanceTo(enemy);
+        double ticks = Math.min(30, dist / Math.max(0.5, shotSpeed));
+        Vec3 v = enemy.getDeltaMovement();
+        return enemy.position().add(v.x * ticks, enemy.getBbHeight() * MobTactics.aimHeight(MobTactics.Species.of(CompanionEntity.typeId(enemy))) + v.y * ticks * 0.5, v.z * ticks);
+    }
+
+    private void shoot(LivingEntity enemy, int slot) {
+        if (MobTactics.Species.of(CompanionEntity.typeId(enemy)) == MobTactics.Species.OTHER) me.getNavigation().stop();
+        body.patient();
+        lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
         ItemStack weapon = me.inventory.getItem(slot);
         me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
         if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return;
@@ -241,8 +508,12 @@ final class Survivor {
         if (modded(weapon)) { useAsPlayer(enemy, weapon); return; }
         var level = body.level();
         AbstractArrow arrow = newArrow();
-        double dx = enemy.getX() - me.getX(), dz = enemy.getZ() - me.getZ();
-        double dy = enemy.getY(0.33) - arrow.getY() + Math.sqrt(dx * dx + dz * dz) * 0.2;
+        Vec3 aim = lead(enemy, 1.6);
+        double dx = aim.x - me.getX(), rawDy = aim.y - arrow.getY(), dz = aim.z - me.getZ();
+        double t = Math.sqrt(dx * dx + rawDy * rawDy + dz * dz) / 1.6;
+        double dy1 = rawDy + 0.025 * t * t;
+        double t2 = Math.sqrt(dx * dx + dy1 * dy1 + dz * dz) / 1.6;
+        double dy = rawDy + 0.025 * t2 * t2;
         arrow.shoot(dx, dy, dz, 1.6f, 2);
         arrow.setBaseDamage(2 + me.progress().level(Progress.Stat.DAMAGE) * 0.2);
         level.addFreshEntity(arrow);
@@ -316,7 +587,7 @@ final class Survivor {
 
     private AbstractArrow newArrow() {
         Arrow a = net.minecraft.world.entity.EntityType.ARROW.create(body.level());
-        a.setOwner(me);
+        a.setOwner(body.fakePlayer());
         a.setPos(me.getX(), me.getEyeY() - 0.1, me.getZ());
         a.pickup = AbstractArrow.Pickup.DISALLOWED;
         return a;
