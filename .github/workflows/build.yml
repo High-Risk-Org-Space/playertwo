@@ -114,7 +114,17 @@ jobs:
         run: |
           flags=; [ "$MODULE" = forge-1.20.1 ] && flags=-PwithForge
           echo "scenario regex: $REGEX on $MODULE ${SCENARIO_SET:+(set $SCENARIO_SET)}" | tee -a "$GITHUB_STEP_SUMMARY"
-          HEAD_MESSAGE="[scenario:$REGEX]" python3 tools/ci/scenarios.py "$MODULE" $flags
+          # Mod sets need their mods installed, the way the nightly installs them: the pack set is
+          # the production Forge server, the named sets are Fabric dev servers with that mod.
+          case "$SCENARIO_SET" in
+            pack)
+              sh ./gradlew --no-daemon --console=plain -PwithForge :forge-1.20.1:build
+              HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/forge_pack.sh pack ;;
+            create) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.20.1 create-fabric ;;
+            botania) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.20.1 botania ;;
+            techreborn) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.21.1 techreborn ;;
+            *) HEAD_MESSAGE="[scenario:$REGEX]" python3 tools/ci/scenarios.py "$MODULE" $flags ;;
+          esac
       - if: "!cancelled() && steps.marker.outputs.regex != ''"
         uses: actions/upload-artifact@v4
         with: { name: scenario-logs, retention-days: 7, path: ci-out/, if-no-files-found: ignore }

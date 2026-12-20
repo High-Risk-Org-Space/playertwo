@@ -357,7 +357,11 @@ public final class KnowledgeLoader {
                     // somebody's placed block, not a way to obtain the item: it made the planner wander off
                     // looking for hay bales instead of harvesting the ripe field in front of it.
                     String blockItem = BuiltInRegistries.ITEM.getKey(block.asItem()).toString();
-                    if (!ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(blockItem).isEmpty()) continue;
+                    // A block with no item form dropping a craftable item is a placed form too (a potted
+                    // pure daisy): gathering it is dismantling, and it outbid the petal apothecary.
+                    boolean placedForm = !KNOWLEDGE.recipesFor(blockItem).isEmpty()
+                            || blockItem.equals("minecraft:air") && !KNOWLEDGE.recipesFor(item).isEmpty();
+                    if (!ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && placedForm) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool));
                     if (grows(block)) SEEN.grows(blockId);
                 }
