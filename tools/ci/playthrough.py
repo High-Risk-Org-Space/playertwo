@@ -20,19 +20,46 @@ the table shows exactly how far start-to-finish progression got and where it sta
 Pass = every milestone. usage: playthrough.py <gradle-module> [gradle flags...]  Logs in ci-out/.
 Env: WORLD_SEED (default 777), MILESTONE_MINUTES (override every per-milestone cap),
 TOTAL_MINUTES (whole-run wall budget, default 80; later caps shrink to fit it).
+
+Segments (multi-VM): SEGMENT=<name> runs only that segment's milestones (see SEGMENTS);
+CHECKPOINT_IN=<dir> restores a previous segment's completed state (world save +
+config/playertwo + checkpoint.json) instead of a fresh world, and CHECKPOINT_OUT=<dir>
+saves that state again when the segment passes, so each segment starts from the previous
+milestone's completed state and proves its own milestones start-to-finish in the real
+world. Nothing is seeded beyond that earned state. Parallel branches from one checkpoint
+(enchant / nether / pearls after diamond) diverge, so the finale starts from the enchant
+checkpoint and MERGE_IN=<dir,dir> adds the other branches' earned inventory deltas
+(end minus start inventory in their checkpoint.json) via companion give, logged line by
+line; the world and gear come from the base checkpoint. The default SEGMENT=all is the
+single-run whole chain, kept as the final integration proof.
 """
-import os, re, subprocess, sys, threading, time, pathlib
+import json, os, re, shutil, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
 RUN = ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
+SEGMENT = os.environ.get("SEGMENT", "all")
+CHECKPOINT_IN = os.environ.get("CHECKPOINT_IN", "")
+CHECKPOINT_OUT = os.environ.get("CHECKPOINT_OUT", "")
+MERGE_IN = [d for d in os.environ.get("MERGE_IN", "").split(",") if d]
+checkpoint = None
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
+if CHECKPOINT_IN:
+    src = pathlib.Path(CHECKPOINT_IN)
+    checkpoint = json.loads((src / "checkpoint.json").read_text())
+    shutil.copytree(src / "world", RUN / "world")
+    if (src / "config" / "playertwo").exists():
+        shutil.copytree(src / "config" / "playertwo", RUN / "config" / "playertwo")
+    print(f"playthrough segment {SEGMENT}: restored checkpoint from segment "
+          f"{checkpoint.get('segment')} (milestones done: {checkpoint.get('milestones')}, "
+          f"at {checkpoint.get('pos')} in {checkpoint.get('dim')})", flush=True)
 (RUN / "eula.txt").write_text("eula=true\n")
 SEED = os.environ.get("WORLD_SEED", "777")  # run_tests.sh exports SEED for scenario repeats
 (RUN / "server.properties").write_text(
     f"level-seed={SEED}\nlevel-type=minecraft\\:normal\nonline-mode=false\nspawn-protection=0\n"
     f"difficulty=normal\nserver-port={os.environ.get('MC_PORT', '25565')}\n")
-print(f"playthrough: fresh normal world, seed {SEED}, nothing seeded", flush=True)
+print(f"playthrough segment {SEGMENT}: " + (f"checkpoint state, seed {SEED}" if checkpoint
+      else f"fresh normal world, seed {SEED}, nothing seeded"), flush=True)
 
 lines = []
 proc = subprocess.Popen(["sh", "./gradlew", "--no-daemon", "--console=plain", *FLAGS, f":{MOD}:runServer"],
@@ -158,6 +185,25 @@ MILESTONES = [
     ("dragon fight again", "fight the dragon", 12,
      {"dim": "minecraft:the_end", "log": [r"The dragon is down\."]}),
 ]
+# Segment dependency chain (see .github/workflows/playthrough-segments.yml):
+#   foundation -> iron -> diamond -> enchant --+
+#                                 -> nether ---+-> finale (base: enchant checkpoint,
+#                                 -> pearls ---+   merged deltas: nether + pearls)
+SEGMENTS = {
+    "foundation": ["shelter", "first base kit"],
+    "iron": ["iron age kit"],
+    "diamond": ["diamond pickaxe", "diamond gear"],
+    "enchant": ["bow, arrows, food and blocks", "lapis and enchanting"],
+    "nether": ["nether portal frame", "enter the nether", "find a fortress",
+               "blaze rods", "ghast tears", "return to the overworld"],
+    "pearls": ["ender pearls"],
+    "finale": ["eyes of ender and glass", "find the stronghold", "enter the end",
+               "dragon fight", "respawn the dragon", "dragon fight again"],
+}
+if SEGMENT != "all":
+    if SEGMENT not in SEGMENTS: sys.exit(f"unknown SEGMENT {SEGMENT!r}; known: {sorted(SEGMENTS)}")
+    MILESTONES = [m for m in MILESTONES if m[0] in SEGMENTS[SEGMENT]]
+
 # A failure the companion reports itself ends the milestone at once instead of burning its cap:
 # the queued remainder of a chained order cannot prove the milestone once one link has failed.
 # Only the companion's own say-lines count: a debug "problem: I couldn't find or reach enough
@@ -187,7 +233,26 @@ try:
         if any("WORLD READY" in l for l in lines[mark:]): break
     send("companion debug on", 1)
     send("tick rate 10000", 1)  # effectively unlimited: as fast as the CPU allows
-    send("companion spawn", 2)
+    if checkpoint:
+        # The companion is an entity in the saved world; forceload where it was left so it loads.
+        cx, cy, cz = checkpoint["pos"]
+        send(f"execute in {checkpoint['dim']} run forceload add {cx-32} {cz-32} {cx+32} {cz+32}", 2)
+        for _ in range(45):
+            g1, dim, goal, inv, pos = status()
+            if dim is not None: break
+            time.sleep(2)
+        if dim is None: sys.exit(f"checkpoint companion never loaded (expected at {checkpoint['pos']} in {checkpoint['dim']})")
+        print(f"checkpoint companion loaded at {pos} in {dim} goal={goal} inv={inv}", flush=True)
+        for merge_dir in MERGE_IN:
+            other = json.loads((pathlib.Path(merge_dir) / "checkpoint.json").read_text())
+            for item, n in sorted(other["inv"].items()):
+                delta = n - other.get("start_inv", {}).get(item, 0)
+                if delta > 0:
+                    print(f"merge: +{delta} {item} earned in segment {other.get('segment')}", flush=True)
+                    send(f"execute in {dim} run companion give {item} {delta}", 0.5)
+        if MERGE_IN: g1, dim, goal, inv, pos = status()
+    else:
+        send("companion spawn", 2)
     run_start = time.time()
     # No idle gap between milestones: at unlimited tick rate a few wall seconds of status
     # polling is tens of thousands of game ticks, in which idle chores prospect far underground
@@ -196,7 +261,8 @@ try:
     # the way a player standing there would.
     # First order immediately after spawn, before idle chores move the anchor: shelter builds
     # where the companion stands, and a slope anchor got it stuck on its own roof (run 50594830806).
-    g1, dim, goal, inv, pos = None, None, "", {}, None
+    if not checkpoint: g1, dim, goal, inv, pos = None, None, "", {}, None
+    start_inv = dict(inv)
     for name, order, cap_min, proof in MILESTONES:
         cap = int(CAP_OVERRIDE) * 60 if CAP_OVERRIDE else cap_min * 60
         cap = min(cap, max(60, TOTAL - int(time.time() - run_start)))
@@ -223,11 +289,33 @@ try:
             failure_dump(name, cap, wall, order, mark, dim, pos)
             break
     send("companion debug trace", 3)
-    send("stop")
-    proc.wait(timeout=120)
+    passed = len(results) == len(MILESTONES) and all(r[1] for r in results)
+    if passed and CHECKPOINT_OUT:
+        g1, dim, goal, inv, pos = status()
+        send("save-all flush", 3)
+        send("stop")
+        proc.wait(timeout=120)
+        out = pathlib.Path(CHECKPOINT_OUT)
+        if out.exists(): shutil.rmtree(out)
+        shutil.copytree(RUN / "world", out / "world")
+        if (RUN / "config" / "playertwo").exists():
+            shutil.copytree(RUN / "config" / "playertwo", out / "config" / "playertwo")
+        done = (checkpoint.get("milestones", []) if checkpoint else []) + [r[0] for r in results]
+        meta = {"segment": SEGMENT, "milestones": done, "dim": dim, "pos": pos, "inv": inv,
+                "start_inv": start_inv, "seed": SEED,
+                "wall_s": sum(r[2] for r in results),
+                "game_ticks": sum(r[3] or 0 for r in results)}
+        (out / "checkpoint.json").write_text(json.dumps(meta, indent=1))
+        size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
+        print(f"CHECKPOINT segment={SEGMENT} milestones={done} dim={dim} pos={pos} "
+              f"size_bytes={size} wall_s={meta['wall_s']} game_ticks={meta['game_ticks']}", flush=True)
+    else:
+        send("stop")
+        proc.wait(timeout=120)
 finally:
     if proc.poll() is None: proc.kill()
-    table = [f"### playthrough {MOD} (fresh world seed {SEED}, tick rate unlimited, nothing seeded)", "",
+    table = [f"### playthrough segment {SEGMENT} {MOD} (seed {SEED}, tick rate unlimited, "
+             + (f"from checkpoint {checkpoint.get('segment')}" if checkpoint else "fresh world, nothing seeded") + ")", "",
              "| milestone | result | wall s | game ticks | dimension | end goal | inventory |",
              "|---|---|---|---|---|---|---|"]
     for n, ok, w, g, dim, goal, inv, failed in results:

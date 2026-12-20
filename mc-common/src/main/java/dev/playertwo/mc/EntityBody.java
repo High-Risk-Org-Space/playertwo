@@ -1436,7 +1436,8 @@ final class EntityBody implements Body {
     /** At least this many blocks below the surrounding ground (an open shaft counts: the pathfinder can't climb out of it). */
     private boolean below(int depth) { return me.getBlockY() <= surfaceAround() - depth; }
 
-    private int escapeBestY = Integer.MIN_VALUE, escapeProgressTick, escapeStairUntil;
+    private int escapeBestY = Integer.MIN_VALUE, escapeProgressTick;
+    private boolean escapeStair; // pillaring gained no height: staircase out, and stay with it
 
     /** Head for the open sky the way a player would: pillar up on blocks if we have any, otherwise dig a staircase up. True while still below ground. */
     private boolean ascend() {
@@ -1444,22 +1445,33 @@ final class EntityBody implements Body {
         // In water the way out is swimming, not pillaring: a walled stream reads as "below
         // ground" (the banks are the neighbouring columns), and escaping up pre-empts every
         // goal — the swim scenario sat in the current digging a staircase instead of delivering.
-        if (me.isInWater()) { escaping = false; pillarBase = null; detour = null; dbg("in water: swimming out instead of escaping up"); return false; }
+        if (me.isInWater()) { escaping = false; escapeStair = false; pillarBase = null; detour = null; dbg("in water: swimming out instead of escaping up"); return false; }
         int surface = surfaceAround();
-        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; return false; }
+        if (p.getY() >= surface) { escaping = false; escapeStair = false; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; return false; }
         if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; }
-        else if (me.tickCount - escapeProgressTick > 300 && me.tickCount >= escapeStairUntil) {
+        else if (!escapeStair && me.tickCount - escapeProgressTick > 300) {
             // Pillaring in place (full nightly 50572617995: bouncing at one height until the server
-            // watchdog killed the tick): dig a staircase out instead, in a fresh direction each time.
+            // watchdog killed the tick): dig a staircase out instead. Stay with the staircase until
+            // the surface: alternating back to pillaring every 200 ticks switched the mining target
+            // between the pillar roof and the stair cells, resetting mining progress each switch, so
+            // neither ever finished and no height was ever gained (playthrough run 50595376330,
+            // iron sword, 480s at y=49). Rotating direction on every completed step spiralled the
+            // staircase back into its own shaft, so only a blocked step turns.
             dbg("escape gained no height at y=" + p.getY() + ": digging a staircase " + pdir);
-            escapeStairUntil = me.tickCount + 200; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
+            escapeStair = true; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
+        }
+        if (escapeStair) {
+            BlockPos a = p.relative(pdir);
+            Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
+            if (r == Dig.BLOCKED) pdir = pdir.getClockWise();
+            return true;
         }
         if (detour != null && !level().getBlockState(detour).isAir()) { if (mineCell(detour)) detour = null; return true; } // the roof the pillar is rising into
         detour = null;
-        if (me.tickCount >= escapeStairUntil && scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
+        if (scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
         BlockPos a = p.relative(pdir);
-        Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
-        if (r == Dig.BLOCKED || r == Dig.DONE) pdir = pdir.getClockWise();
+        Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above());
+        if (r == Dig.BLOCKED) pdir = pdir.getClockWise();
         return true;
     }
 
