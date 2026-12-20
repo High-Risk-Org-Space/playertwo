@@ -1960,13 +1960,18 @@ final class EntityBody implements Body {
             int take = out.getCount();
             furnace.setItem(2, ItemStack.EMPTY);
             giveItem(r.output(), take);
+            runs -= take;
+        }
+        if (count(r.output()) >= 0 && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty()) {
+            // The batch's experience, claimed once as a player taking the whole stack would get it:
+            // claimed item by item, a recipe worth a fraction of a point would mostly round away.
             ServerPlayer fake = fakePlayer();
             fake.setPos(me.getX(), me.getY(), me.getZ());
             furnace.awardUsedRecipes(fake, java.util.List.of());
             absorbXp(me.getBoundingBox().inflate(3.0), "furnace");
-            runs -= take;
+            releaseStation();
+            return Status.SUCCESS;
         }
-        if (count(r.output()) >= 0 && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty()) { releaseStation(); return Status.SUCCESS; }
         if (++stationWait > 20 * 15 * Math.max(1, runs) + 400) { releaseStation(); return Status.FAILED; }
         return Status.RUNNING;
     }

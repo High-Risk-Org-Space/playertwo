@@ -275,7 +275,7 @@ def lighting(ox):
 def enchanting(ox):
     """A table ringed with bookshelves (a gap to walk in), lapis and two diamond swords: enchant both
     at the top offer its levels allow, then combine them on the anvil into one."""
-    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table", f"setblock {ox+10} -60 5 minecraft:anvil"]
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table", f"setblock {ox+4} -60 4 minecraft:anvil"]
     for dx in range(-2, 3):
         for dz in range(-2, 3):
             if max(abs(dx), abs(dz)) != 2 or (dx, dz) == (-2, 0):
