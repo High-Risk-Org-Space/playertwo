@@ -103,7 +103,7 @@ final class Graves {
             } catch (Exception e) {
                 KnowledgeLoader.LOG.warn("Couldn't restore respawned companion", e);
             }
-            RosterStore.track(back);
+            RosterStore.adopt(back, number);
             back.body().dbg("respawned at " + spawn.toShortString() + " in " + at.dimension().location()
                     + (keep ? " with its things" : things.isEmpty() ? "" : "; retrieving things from " + deathAt.toShortString()));
             back.body().say("I died and respawned" + (respawnPos != null && at.dimension().location().toString().equals(respawnDim)
@@ -169,7 +169,10 @@ final class Graves {
                 return "grave " + graveId + " at " + spot.toShortString() + ", things dropped on it (not a container)";
             }
         }
-        things.forEach(s -> c.spawnAtLocation(s));
+        things.forEach(s -> {
+            var dropped = c.spawnAtLocation(s);
+            if (dropped != null) dropped.setUnlimitedLifetime(); // retrieval is coming; don't despawn first
+        });
         return "dropped " + things.size() + " stacks at the death spot (no grave mod detected)";
     }
 
@@ -270,7 +273,7 @@ final class Graves {
         } catch (Exception e) {
             KnowledgeLoader.LOG.warn("Couldn't restore a revived companion", e);
         }
-        RosterStore.track(c);
+        RosterStore.adopt(c, grave.number());
         data.graves.remove(grave);
         data.changed();
         WorldData.flush(level.getServer());
