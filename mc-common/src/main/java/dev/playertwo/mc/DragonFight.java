@@ -124,13 +124,16 @@ final class DragonFight {
             return;
         }
         if (standIn == null || standIn.level() != level) standIn = body.fakePlayer();
+        // A stand-in taken back out is marked removed and the level will not take it again, and the
+        // loader caches fake players by profile, so a later job stands in under a fresh profile.
+        if (standIn.isRemoved())
+            standIn = Platform.fakePlayer(level, new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "[PlayerTwo]"));
         standIn.setPos(me.getX(), me.getY(), me.getZ());
         standIn.setYRot(me.getYRot());
         standIn.setXRot(me.getXRot());
         standIn.setHealth(standIn.getMaxHealth());
         standIn.setInvulnerable(true);
         if (!level.players().contains(standIn)) {
-            standIn.unsetRemoved();
             level.addNewPlayer(standIn);
             body.dbg("dragon: stand-in player in the level so the fight runs");
         }
