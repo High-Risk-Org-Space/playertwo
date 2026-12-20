@@ -427,7 +427,7 @@ public final class Companion {
         }
         if (!planned) {
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
-            if (!p.feasible() && !failedSources.isEmpty() && ++planRetries <= 2) {
+            if (!p.feasible() && !failedSources.isEmpty() && ++planRetries <= (idleDriven ? 2 : Integer.MAX_VALUE)) {
                 // Every route was ruled out by a local wedge (a flooded cave, a cliff), not by
                 // the item being ungettable: clear the exclusions and try again from wherever
                 // the companion has got to, rather than declaring it unknowable (iron segment
