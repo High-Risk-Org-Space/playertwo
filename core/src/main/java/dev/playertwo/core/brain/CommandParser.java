@@ -22,6 +22,9 @@ public final class CommandParser {
     private static final Pattern REQUEST = Pattern.compile("^request\\s+(.+?)(?:\\s+(?:into|to|in)\\s+(?:the\\s+)?([a-z0-9_]+))?$");
     private static final Pattern GOTO = Pattern.compile("^(?:go|walk|head|return)\\s+(?:back\\s+)?(?:to\\s+)?(?:the\\s+)?([a-z0-9_]+)$");
     private static final Pattern RADIUS = Pattern.compile("^(.+?)(?:\\s+(?:radius\\s+|r)?(\\d+))?$");
+    private static final Pattern ENCHANT = Pattern.compile("^enchant(?:\\s+(?:my\\s+|the\\s+|your\\s+)?(.+?))?(?:\\s+with\\s+([a-z][a-z ]*?)(?:\\s+\\d+)?)?$");
+    private static final Pattern ANVIL = Pattern.compile("^(repair|combine|fix|mend)(?:\\s+(?:my\\s+|the\\s+|your\\s+)?(.+?))?$");
+    private static final Pattern GRIND = Pattern.compile("^(?:disenchant|grindstone|grind)(?:\\s+(?:my\\s+|the\\s+|your\\s+)?(.+?))?$");
     public static final int DEFAULT_RADIUS = 8;
 
     /** Empty unless every part of the line is understood. */
@@ -79,6 +82,34 @@ public final class CommandParser {
         if (t.matches("(refuel|fuel( up)?|feed)( (the |your )?(generators?|machines?|burners?|endoflames?))?")) return Optional.of(new Goal.Refuel());
         if (t.matches("(empty|drain|clear|cast out)( (the|your|my))? (smeltery|foundry)")) return Optional.of(new Goal.Smeltery(true));
         if (t.matches("((check|inspect)( on)?|what( is|'s|s)? in)( (the|your|my))? (smeltery|foundry)\\??") || t.matches("(smeltery|foundry)")) return Optional.of(new Goal.Smeltery(false));
+        Matcher e = ENCHANT.matcher(t);
+        if (e.matches()) {
+            String wanted = e.group(2) == null ? "" : e.group(2).trim().replace(' ', '_');
+            if (e.group(1) == null) return Optional.of(new Goal.Enchant("", wanted));
+            var id = resolve(e.group(1));
+            if (id.isPresent()) return Optional.of(new Goal.Enchant(id.get(), wanted));
+            return Optional.empty();
+        }
+        Matcher av = ANVIL.matcher(t);
+        if (av.matches()) {
+            boolean combine = av.group(1).equals("combine");
+            if (av.group(2) == null) return Optional.of(new Goal.Anvil("", combine));
+            var id = resolve(av.group(2));
+            if (id.isPresent()) return Optional.of(new Goal.Anvil(id.get(), combine));
+            return Optional.empty();
+        }
+        Matcher gr = GRIND.matcher(t);
+        if (gr.matches()) {
+            if (gr.group(1) == null) return Optional.of(new Goal.Grindstone(""));
+            var id = resolve(gr.group(1));
+            if (id.isPresent()) return Optional.of(new Goal.Grindstone(id.get()));
+            return Optional.empty();
+        }
+        if (t.matches("(find|locate|search for|look for)( a| the)? (stronghold|end portal)")) return Optional.of(new Goal.Explore("stronghold", 0));
+        if (t.matches("(find|locate|search for|look for)( a| the)? (nether )?fortress")) return Optional.of(new Goal.Explore("fortress", 0));
+        Matcher explore = Pattern.compile("^explore (north|south|east|west)(?: (\\d+))?$").matcher(t);
+        if (explore.matches()) return Optional.of(new Goal.Explore(explore.group(1),
+                explore.group(2) == null ? 0 : Math.max(1, Math.min(4096, Integer.parseInt(explore.group(2))))));
         Matcher m = GET.matcher(t);
         if (m.matches()) {
             int n = m.group(1) == null ? 1 : Integer.parseInt(m.group(1));
