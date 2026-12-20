@@ -107,10 +107,12 @@ jobs:
     timeout-minutes: 30
     env: { SEGMENT_NAME: iron, CHECKPOINT_IN_DIR: checkpoint-in, MERGE_IN_DIRS: "" }
     steps:
-      - uses: actions/download-artifact@v4
-        with: { name: checkpoint-foundation, path: checkpoint-in }
+      # Checkout first: it deletes the workspace contents, so a checkpoint downloaded
+      # before it is wiped (run 50599843214: iron died on missing checkpoint.json).
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: checkpoint-foundation, path: checkpoint-in }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -153,10 +155,10 @@ jobs:
     timeout-minutes: 40
     env: { SEGMENT_NAME: diamond, CHECKPOINT_IN_DIR: checkpoint-in, MERGE_IN_DIRS: "" }
     steps:
-      - uses: actions/download-artifact@v4
-        with: { name: checkpoint-iron, path: checkpoint-in }
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: checkpoint-iron, path: checkpoint-in }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -208,10 +210,10 @@ jobs:
       CHECKPOINT_IN_DIR: checkpoint-in
       MERGE_IN_DIRS: ""
     steps:
-      - uses: actions/download-artifact@v4
-        with: { name: checkpoint-diamond, path: checkpoint-in }
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: checkpoint-diamond, path: checkpoint-in }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -254,14 +256,14 @@ jobs:
     timeout-minutes: 60
     env: { SEGMENT_NAME: finale, CHECKPOINT_IN_DIR: checkpoint-enchant, MERGE_IN_DIRS: "checkpoint-nether,checkpoint-pearls" }
     steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: checkpoint-enchant, path: checkpoint-enchant }
       - uses: actions/download-artifact@v4
         with: { name: checkpoint-nether, path: checkpoint-nether }
       - uses: actions/download-artifact@v4
         with: { name: checkpoint-pearls, path: checkpoint-pearls }
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
