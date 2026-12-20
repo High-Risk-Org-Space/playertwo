@@ -766,7 +766,7 @@ final class DragonFight {
             }
             me.getNavigation().stop();
             // Stay centred on the column: pillaring at a block edge drifts off it within a few blocks.
-            if (me.onGround() && Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.15)
+            if (me.onGround() && Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.9)
                 me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 0.6);
             else if (me.onGround())
                 me.getMoveControl().setWantedPosition(me.getX(), me.getY(), me.getZ(), 0); // settle before jumping

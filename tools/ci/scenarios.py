@@ -868,7 +868,8 @@ def dragon_arena(ox):
     gear = [f"companion give minecraft:{g}" for g in (
         "diamond_helmet 1", "diamond_chestplate 1", "diamond_leggings 1", "diamond_boots 1",
         "diamond_sword 1", "diamond_pickaxe 1", "bow 1", "arrow 384", "cobblestone 128", "cooked_beef 64", "ender_pearl 8",
-        "water_bucket 1", "crafting_table 1", "end_crystal 2", "glass 14", "ender_eye 2", "ghast_tear 2")]
+        "water_bucket 1", "crafting_table 1", "end_crystal 2", "glass 14", "ender_eye 2", "ghast_tear 2",
+        "cobblestone 192")]
     # one enderman already angry at the companion, to be fought off rather than stared at
     gear += ["execute as @e[type=playertwo:companion,limit=1] run summon minecraft:enderman ~4 ~ ~ {PersistenceRequired:1b,AngerTime:1200}",
              "data modify entity @e[type=minecraft:enderman,limit=1,sort=nearest] AngryAt set from entity @e[type=playertwo:companion,limit=1] UUID"]
