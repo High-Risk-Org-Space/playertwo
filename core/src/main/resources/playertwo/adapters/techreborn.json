@@ -279,6 +279,22 @@
             ]
           },
           {
+            "block": "minecraft:lava",
+            "at": [
+              [
+                0,
+                1,
+                2
+              ],
+              [
+                0,
+                2,
+                2
+              ]
+            ],
+            "item": "minecraft:lava_bucket"
+          },
+          {
             "block": "techreborn:solid_fuel_generator",
             "at": [
               [
