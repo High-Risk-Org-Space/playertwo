@@ -421,7 +421,8 @@ final class DragonFight {
         waitAt = -1;
         if (me.tickCount % 200 == 0)
             body.dbg("dragon: health=" + (int) dragon.getHealth() + " crystals=" + crystals.size() + " phase=" + phase()
-                    + " at=" + me.blockPosition().toShortString() + " health=" + (int) me.getHealth());
+                    + " at=" + me.blockPosition().toShortString() + " health=" + (int) me.getHealth()
+                    + " doing=" + activity + " scaffold=" + body.scaffoldSize() + " cageStage=" + cageStage);
 
         if (!crystals.isEmpty()) {
             // A perch beside us is worth taking even with crystals up; otherwise crystals first, they heal it.
@@ -693,11 +694,21 @@ final class DragonFight {
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
             }
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
-            if (body.scaffoldSize() >= 3 && me.onGround() && me.getY() <= cageStand.getY() + 1.5) {
-                // Fell or was knocked off the pillar: the column beside us reads as a roof to the
-                // climber, so take it down and start the climb clean.
-                body.dbg("dragon: fell off the cage pillar, taking it down to re-climb");
-                if (tearDown()) return Status.RUNNING;
+            int columnTop = topSolidY(cageStand.getX(), cageStand.getZ(), c.getBlockY()) - 1;
+            if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && columnTop > cageStand.getY() + 2) {
+                // Fell or was knocked off the pillar. The physical column blocks the stand spot whether
+                // or not it is still tracked as scaffold, so mine it away from the bottom up and re-climb.
+                activity = "clearing the old cage pillar";
+                for (int y = cageStand.getY(); y <= columnTop; y++) {
+                    BlockPos cell = new BlockPos(cageStand.getX(), y, cageStand.getZ());
+                    var state = body.level().getBlockState(cell);
+                    if (state.isAir() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)) continue;
+                    if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) <= 4.5 * 4.5) {
+                        body.mineCell(cell);
+                        return Status.RUNNING;
+                    }
+                    break;
+                }
                 return Status.RUNNING;
             }
             if (!body.scaffoldStanding() && !arrived(stand, 0.55)) {
