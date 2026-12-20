@@ -848,11 +848,12 @@ def dragon_arena(ox):
     fill(-56, 58, 8, 56, 63, 56, "minecraft:end_stone")
     fill(-56, 58, -7, -8, 63, 7, "minecraft:end_stone")
     fill(8, 58, -7, 56, 63, 7, "minecraft:end_stone")
-    # flat ground around the podium (hills cleared, podium itself preserved)
-    fill(-20, 64, -20, 20, 75, -5, "minecraft:air")
-    fill(-20, 64, 5, 20, 75, 20, "minecraft:air")
-    fill(-20, 64, -4, -5, 75, 4, "minecraft:air")
-    fill(5, 64, -4, 20, 75, 4, "minecraft:air")
+    # flat ground across the whole island (natural hills cleared, podium itself preserved);
+    # clearing only the middle left a terrain wall at the edge of the cleared square
+    fill(-56, 64, -56, 56, 75, -5, "minecraft:air")
+    fill(-56, 64, 5, 56, 75, 56, "minecraft:air")
+    fill(-56, 64, -4, -5, 75, 4, "minecraft:air")
+    fill(5, 64, -4, 56, 75, 4, "minecraft:air")
     pillars = [(42, 0), (34, 25), (13, 40), (-13, 40), (-34, 25), (-42, 0), (-34, -25), (-13, -40), (13, -40), (34, -25)]
     for i, (x, z) in enumerate(pillars):
         top = 76 + 3 * i  # crystal heights 76..103, as the game's pillars run
