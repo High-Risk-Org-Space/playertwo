@@ -586,10 +586,11 @@ final class DragonFight {
         }
         int ground = topSolidY((int) Math.floor(pillar.x + inward.x * 14), (int) Math.floor(pillar.z + inward.z * 14), c.getBlockY());
         double height = c.getY() - (ground == Integer.MIN_VALUE ? me.getY() : ground);
-        // About as far out as the crystal is up: a steeper shot than that clips the pillar top on its way
-        // in. But never so far in that the point lands on the exit-portal podium itself.
+        // Well back from the pillar: from closer in, the arrow is still rising steeply at the pillar
+        // face and buries itself in the obsidian below the cap. But never so far in toward the portal
+        // that the point lands on the exit-portal podium itself.
         double pillarRadius = Math.hypot(pillar.x - centre.x, pillar.z - centre.z);
-        double dist = Math.max(13, Math.min(Math.max(13, pillarRadius - 10), height * scale));
+        double dist = Math.max(20, Math.min(Math.max(20, pillarRadius - 10), height * 1.7 * scale));
         return safePoint(new Vec3(pillar.x + inward.x * dist, me.getY(), pillar.z + inward.z * dist));
     }
 
