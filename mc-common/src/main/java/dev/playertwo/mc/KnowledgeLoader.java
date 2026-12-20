@@ -116,6 +116,21 @@ public final class KnowledgeLoader {
                     merged.merge(alts, 1, Integer::sum);
                 }
                 if (!ok) continue;
+                // Smithing recipes expose no ingredients through the vanilla interface (template/base/addition
+                // live in the data file): without this they look free, and the planner "crafts" a netherite
+                // pickaxe from nothing whenever it needs an iron-tier tool.
+                if (merged.isEmpty() && type.equals("minecraft:smithing")) {
+                    var json = recipeFile(server, h.id());
+                    if (json == null) continue;
+                    for (String slot : List.of("template", "base", "addition")) {
+                        if (!json.has(slot)) continue;
+                        List<String> alts = ingredientIds(json.get(slot));
+                        if (alts.isEmpty()) { ok = false; break; }
+                        merged.merge(alts, 1, Integer::sum);
+                    }
+                    if (!ok || merged.isEmpty()) continue;
+                }
+                if (merged.isEmpty()) continue; // a recipe with no inputs is not a way to obtain anything
                 // Anything bigger than the 2x2 inventory grid needs a crafting table, as it does for a player.
                 String route = type.equals("minecraft:crafting") && !recipe.canCraftInDimensions(2, 2) ? "playertwo:crafting_table" : type;
                 List<Ingredient> inputs = new ArrayList<>(merged.entrySet().stream().map(e -> new Ingredient(e.getKey(), e.getValue())).toList());
@@ -165,6 +180,18 @@ public final class KnowledgeLoader {
         var shape = ADAPTERS.shape(recipeType);
         return shape.isPresent() && shape.get().chemicals() != null
                 && shape.get().chemicals().values().stream().anyMatch(c -> expand(List.of(c.item())).contains(item));
+    }
+
+    /** Item ids from a recipe-file ingredient: {"item": ...}, {"tag": ...}, or a list of those. */
+    private static List<String> ingredientIds(com.google.gson.JsonElement el) {
+        List<String> names = new ArrayList<>();
+        if (el.isJsonArray()) el.getAsJsonArray().forEach(e -> names.addAll(ingredientIds(e)));
+        else if (el.isJsonObject()) {
+            var o = el.getAsJsonObject();
+            if (o.has("item")) names.add(o.get("item").getAsString());
+            if (o.has("tag")) names.add("#" + o.get("tag").getAsString());
+        }
+        return expand(names);
     }
 
     /** Items for a name, or for a tag written {@code #namespace:path}; only ones that exist. */
