@@ -3721,6 +3721,27 @@ final class EntityBody implements Body {
      * Put a station down where its whole setup fits, then build the setup around it: generator
      * beside the machine, casing around the controller, heat under the pot. Null if nowhere fits.
      */
+    /** Setup offsets are declared for a station facing north; rotate them to its actual facing,
+        so multiblock casing lands behind the controller however it was set down. */
+    private BlockPos setupCell(BlockPos stationPos, dev.playertwo.core.adapter.AdapterRegistry.Cell cell) {
+        return setupCellFor(stationPos, level().getBlockState(stationPos), cell);
+    }
+
+    private BlockPos setupCellFor(BlockPos stationPos, BlockState state, dev.playertwo.core.adapter.AdapterRegistry.Cell cell) {
+        int x = cell.x(), z = cell.z();
+        for (var prop : state.getProperties())
+            if (prop.getName().equals("facing")) {
+                String f = String.valueOf(state.getValue(prop));
+                switch (f) {
+                    case "south" -> { x = -x; z = -z; }
+                    case "east" -> { int t = x; x = -z; z = t; }
+                    case "west" -> { int t = x; x = z; z = -t; }
+                    default -> { }
+                }
+            }
+        return stationPos.offset(x, cell.y(), z);
+    }
+
     private BlockPos placeStationWithSetup(Block block, String itemId, Recipe r, RecipeSupport sup,
                                            dev.playertwo.core.adapter.AdapterRegistry.Setup setup) {
         setupFailed = false;
@@ -3736,11 +3757,13 @@ final class EntityBody implements Body {
             boolean fits = true;
             int lowest = at.getY();
             for (var place : setup.place()) for (var cell : place.at()) {
-                BlockPos p = at.offset(cell.x(), cell.y(), cell.z());
+                BlockPos p = setupCellFor(at, block.defaultBlockState(), cell);
                 lowest = Math.min(lowest, p.getY());
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
                 if (!level().getBlockState(p).isAir() && !place.blocks().contains(there)) fits = false;
-                if (p.equals(base) || !mayChange(p)) fits = false;
+                // Never build casing into the companion itself: a multiblock around its own
+                // feet suffocates it before it can step away.
+                if (new net.minecraft.world.phys.AABB(p).intersects(me.getBoundingBox().inflate(0.05)) || !mayChange(p)) fits = false;
             }
             // The arrangement stands on something: the ground under its lowest block.
             if (!fits || !level().getBlockState(new BlockPos(at.getX(), lowest - 1, at.getZ())).isSolid()
@@ -3767,7 +3790,7 @@ final class EntityBody implements Body {
         if (setup == null || station == null) return true;
         for (var place : setup.place()) {
             for (var cell : place.at()) {
-                BlockPos p = station.offset(cell.x(), cell.y(), cell.z());
+                BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
                 if (place.blocks().contains(there)) continue;
                 String item = place.items().stream().filter(i -> count(i) > 0).findFirst().orElse(null);
@@ -3784,7 +3807,7 @@ final class EntityBody implements Body {
                 setupPlaced.add(p.immutable());
             }
             if (!place.fuel().isEmpty()) for (var cell : place.at()) {
-                BlockPos p = station.offset(cell.x(), cell.y(), cell.z());
+                BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
                 if (!place.blocks().contains(there)) continue;
                 String fuel = place.fuel().stream().filter(f -> count(f) > 0).findFirst().orElse(null);
@@ -3802,7 +3825,7 @@ final class EntityBody implements Body {
                 if (in == 0 && builtHere) { fail("the " + there + " took no fuel"); return false; }
             }
             if (!place.install().isEmpty()) for (var cell : place.at()) {
-                BlockPos p = station.offset(cell.x(), cell.y(), cell.z());
+                BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
                 if (!place.blocks().contains(there)) continue;
                 if (!installInto(p, place.install(), there, builtHere, false)) return false;
