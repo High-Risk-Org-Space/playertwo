@@ -54,10 +54,15 @@ class MachineSetupTest {
         assertEquals(Blueprints.WATER, saw.get("5,2,2").item(),
                 "contained water one block above and south of the wheel, flowing down its south face");
         assertEquals(7, Blueprints.materials(Blueprints.createSaw()).get(Blueprints.CHANNEL));
+        assertEquals("create:mechanical_saw",
+                Blueprints.createSaw().placements().get(Blueprints.createSaw().placements().size() - 1).item(),
+                "the saw is placed last, so building its drive never walks over the blade");
 
         var mixer = cells(Blueprints.createMixer());
         assertEquals(Blueprints.BLAZE_BURNER_OR_BASE, mixer.get("2,0,0").item(),
                 "a carried blaze burner under the basin, else a cobblestone base");
+        assertEquals("blaze=smouldering", mixer.get("2,0,0").state(),
+                "the filled burner, not the empty default state no fuel will light");
         assertEquals("create:basin", mixer.get("2,1,0").item(), "basin one up so the burner under it can be fed");
         assertEquals("create:mechanical_mixer", mixer.get("2,3,0").item());
         assertEquals("create:cogwheel", mixer.get("2,3,-1").item(), "the mixer meshes like a cogwheel; it has no shaft socket");

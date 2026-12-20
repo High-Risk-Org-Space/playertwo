@@ -359,8 +359,9 @@ public final class Blueprints {
      * Channel and water are dropped for a carried creative motor, as on the press.
      */
     public static Goal.Build createSaw() {
+        // The saw goes down last: a blade-up saw damages whatever stands on it, and placing the
+        // drive cells east of a standing saw walks the companion straight over the blade.
         return new Goal.Build("create saw", List.of(
-                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=true,flipped=false"),
                 exact(3, 0, 0, "create:cogwheel", "axis=x"),
                 exact(3, 1, 1, "create:large_cogwheel", "axis=x"),
                 exact(4, 1, 1, "create:shaft", "axis=x"),
@@ -368,7 +369,8 @@ public final class Blueprints {
                 exact(5, 2, 3, CHANNEL), exact(5, 2, 1, CHANNEL), exact(4, 2, 2, CHANNEL),
                 exact(6, 2, 2, CHANNEL),
                 exact(5, 1, 3, CHANNEL), exact(4, 1, 2, CHANNEL), exact(6, 1, 2, CHANNEL),
-                exact(5, 2, 2, WATER)));
+                exact(5, 2, 2, WATER),
+                exact(2, 0, 0, "create:mechanical_saw", "facing=up,axis_along_first=true,flipped=false")));
     }
 
     /**
@@ -385,7 +387,10 @@ public final class Blueprints {
      */
     public static Goal.Build createMixer() {
         return new Goal.Build("create mixer", List.of(
-                exact(2, 0, 0, BLAZE_BURNER_OR_BASE),
+                // blaze=smouldering is the filled burner a carried blaze_burner item places as;
+                // the block's default state is the empty burner, which no fuel will light.
+                // (The cobblestone base has no blaze property, so the state is ignored there.)
+                exact(2, 0, 0, BLAZE_BURNER_OR_BASE, "blaze=smouldering"),
                 exact(2, 1, 0, "create:basin"),
                 exact(2, 3, 0, "create:mechanical_mixer"),
                 exact(2, 3, -1, "create:cogwheel", "axis=y"),
