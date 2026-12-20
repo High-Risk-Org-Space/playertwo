@@ -194,6 +194,7 @@ final class EntityBody implements Body {
     private BlockPos portalApproach; // standable cell beside the portal, on the side we came from
     private BlockPos portalIgnite;   // obsidian under the frame interior while it is still unlit, else null
     private int portalStartedAt, portalScanAt, portalPhaseAt, portalAttempts, portalRetryAt, portalCooldownSeen;
+    private boolean portalVanillaFailed;
 
     String dimensionId() { return level().dimension().location().toString(); }
 
@@ -202,6 +203,7 @@ final class EntityBody implements Body {
 
     private void clearPortal() {
         portalTargetDim = null; portalEntry = null; portalApproach = null; portalIgnite = null; portalAttempts = 0;
+        portalVanillaFailed = false;
     }
 
     private Status portalFailed(String why) {
@@ -297,15 +299,9 @@ final class EntityBody implements Body {
                     + ", canUsePortal " + Compat.canUsePortal(me) + ", sleeping " + me.isSleeping()
                     + ", deadOrDying " + me.isDeadOrDying() + ", health " + me.getHealth());
             // Vanilla's portal touch started the cooldown without moving us (seen on 1.20.1 when the
-            // destination has no exit portal yet): ask for the dimension change explicitly, once per
-            // cooldown cycle, instead of bouncing off the portal for ever.
-            for (ServerLevel other : level().getServer().getAllLevels()) {
-                if (!other.dimension().location().toString().equals(targetDim)) continue;
-                boolean moved = Compat.changeDimension(me, other, guess);
-                dbg("portal: explicit dimension change to " + shortDim(targetDim) + " " + (moved ? "worked" : "failed"));
-                portalCooldownSeen = me.getPortalCooldown();
-                return Status.RUNNING;
-            }
+            // destination has no exit portal yet). Once the cooldown is waited out beside the portal,
+            // ask for the dimension change explicitly instead of bouncing off the portal for ever.
+            portalVanillaFailed = true;
         }
         portalCooldownSeen = me.getPortalCooldown();
         // Just came through (or were pushed in): step out and wait the cooldown out beside the portal,
@@ -316,6 +312,16 @@ final class EntityBody implements Body {
         }
 
         if (portalIgnite != null) return ignitePortal();
+        if (portalVanillaFailed && moveToApproach()) {
+            portalVanillaFailed = false;
+            for (ServerLevel other : level().getServer().getAllLevels()) {
+                if (!other.dimension().location().toString().equals(targetDim)) continue;
+                me.setPortalCooldown(); // carried to the recreated entity, so arrival does not bounce back
+                boolean moved = Compat.changeDimension(me, other, destinationGuess(portalEntry));
+                dbg("portal: explicit dimension change to " + shortDim(targetDim) + " " + (moved ? "worked" : "failed"));
+                return Status.RUNNING;
+            }
+        }
         return enterPortal();
     }
 
