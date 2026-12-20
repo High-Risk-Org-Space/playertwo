@@ -79,6 +79,10 @@ public final class CommandParser {
         if (t.matches("(refuel|fuel( up)?|feed)( (the |your )?(generators?|machines?|burners?|endoflames?))?")) return Optional.of(new Goal.Refuel());
         if (t.matches("(empty|drain|clear|cast out)( (the|your|my))? (smeltery|foundry)")) return Optional.of(new Goal.Smeltery(true));
         if (t.matches("((check|inspect)( on)?|what( is|'s|s)? in)( (the|your|my))? (smeltery|foundry)\\??") || t.matches("(smeltery|foundry)")) return Optional.of(new Goal.Smeltery(false));
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (shelter|house|hut)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.shelter());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (nether )?portal( frame)?( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.portal());
         Matcher m = GET.matcher(t);
         if (m.matches()) {
             int n = m.group(1) == null ? 1 : Integer.parseInt(m.group(1));

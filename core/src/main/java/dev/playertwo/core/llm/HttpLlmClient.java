@@ -18,7 +18,7 @@ public final class HttpLlmClient implements LlmClient {
 
     private static final String SYSTEM = """
             You control a Minecraft companion. Reply with ONLY one JSON object:
-            {"goal":"obtain","item":"<namespace:item_id>","count":<int>} | {"goal":"follow"} | {"goal":"stay"} | {"goal":"flatten"} | {"goal":"refuel"} | {"goal":"farm"} | {"goal":"unload"} | {"goal":"none"}
+            {"goal":"obtain","item":"<namespace:item_id>","count":<int>} | {"goal":"follow"} | {"goal":"stay"} | {"goal":"flatten"} | {"goal":"refuel"} | {"goal":"farm"} | {"goal":"unload"} | {"goal":"build","structure":"shelter"|"portal"} | {"goal":"none"}
             Use "none" if the message is not a request to the companion.""";
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -95,6 +95,7 @@ public final class HttpLlmClient implements LlmClient {
             case "refuel" -> Optional.of(new Goal.Refuel());
             case "farm" -> Optional.of(new Goal.Farm());
             case "unload" -> Optional.of(new Goal.Unload());
+            case "build" -> dev.playertwo.core.blueprint.Blueprints.named(o.has("structure") ? o.get("structure").getAsString() : "");
             case "obtain" -> resolver.resolve(o.get("item").getAsString())
                     .map(id -> new Goal.Obtain(id, o.has("count") ? Math.max(1, o.get("count").getAsInt()) : 1));
             default -> Optional.empty();

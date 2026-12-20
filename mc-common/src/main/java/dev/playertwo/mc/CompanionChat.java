@@ -161,6 +161,7 @@ public final class CompanionChat {
         if (g instanceof Goal.Job j) return "Working: " + j.job() + ".";
         if (g instanceof Goal.Duty) return "On duty.";
         if (g instanceof Goal.Scan) return "Checking the containers.";
+        if (g instanceof Goal.Build b) return "Building the " + b.name() + ".";
         return "Flattening.";
     }
 }

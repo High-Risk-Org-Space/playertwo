@@ -1,5 +1,7 @@
 package dev.playertwo.core.brain;
 
+import java.util.List;
+
 /** What the companion has been asked to do. */
 public sealed interface Goal {
     record Obtain(String item, int count) implements Goal {}
@@ -25,10 +27,30 @@ public sealed interface Goal {
     record Duty() implements Goal {}
     /** Look into the containers nearby and remember what's in them. */
     record Scan() implements Goal {}
+    /**
+     * One block of a {@link Build}, at an offset from where the companion stood when the order
+     * started. {@code exact} cells must hold that block itself (a portal frame); the rest are
+     * satisfied by any solid block already standing there.
+     */
+    record Placement(int x, int y, int z, String item, boolean exact) {
+        public Placement(int x, int y, int z, String item) { this(x, y, z, item, false); }
+    }
+    /**
+     * Put blocks at given positions: gather the materials through the planner, then place them.
+     * Layouts live in {@code dev.playertwo.core.blueprint.Blueprints}; the item of a placement may be
+     * a placeholder group (see {@code Blueprints.GROUPS}) the brain resolves to a real item first.
+     */
+    record Build(String name, List<Placement> placements) implements Goal {
+        public Build {
+            if (name == null || name.isBlank() || placements == null || placements.isEmpty() || placements.size() > 1024)
+                throw new IllegalArgumentException("a build needs a name and 1..1024 placements");
+            placements = List.copyOf(placements);
+        }
+    }
 
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
         return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Smeltery || this instanceof Unload
-                || this instanceof Deliver || this instanceof Job || this instanceof Scan;
+                || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof Build;
     }
 }

@@ -263,7 +263,8 @@ final class EntityBody implements Body {
 
     /** What its hands and feet are busy with, in words. */
     String activity() {
-        String at = restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
+        String at = me.brain().goal() instanceof Goal.Build b ? "building the " + b.name() + (buildAnchor == null ? "" : " at " + buildAnchor.toShortString())
+                : restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
                 : escaping ? "heading up to the surface"
                 : pillarBase != null ? "pillaring up"
                 : detour != null ? "clearing the way" + digging(detour)
@@ -276,6 +277,7 @@ final class EntityBody implements Body {
 
     /** The same for a person to read: the end of "Right now I'm ...". */
     String doing() {
+        if (me.brain().goal() instanceof Goal.Build b) return "building the " + b.name();
         if (restocking) return "collecting blocks to climb with (" + scaffoldCount() + " of " + restockWant + ")";
         if (escaping) return "making my way back up to the surface";
         if (pillarBase != null) return "building up to reach it";
@@ -1570,6 +1572,124 @@ final class EntityBody implements Body {
         return null;
     }
 
+
+    // ---- building -----------------------------------------------------------------------
+
+    private BlockPos buildAnchor, buildTarget;
+    private String buildAnchorKey;
+    private int buildIdleTicks;
+    private double buildBestDist = Double.MAX_VALUE;
+    /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
+    private Map<String, Integer> buildRemainingCache = Map.of();
+
+    /** Identity of a build site: name and cell positions, not materials (a material swap keeps the site). */
+    private static String buildKey(Goal.Build b) {
+        StringBuilder k = new StringBuilder(b.name());
+        for (Goal.Placement pl : b.placements()) k.append('|').append(pl.x()).append(',').append(pl.y()).append(',').append(pl.z()).append(pl.exact() ? "!" : "");
+        return k.toString();
+    }
+
+    @Override
+    public void beginBuild(Goal.Build build) {
+        buildAnchor = me.blockPosition();
+        buildAnchorKey = buildKey(build);
+        buildTarget = null; buildIdleTicks = 0; buildBestDist = Double.MAX_VALUE;
+        buildRemainingCache = Map.of();
+        dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
+    }
+
+    private void ensureBuildAnchor(Goal.Build build) {
+        if (buildAnchor == null || !buildKey(build).equals(buildAnchorKey)) beginBuild(build);
+    }
+
+    /** A cell needs nothing: exact cells hold their block; other cells hold anything solid (or anything we'd have to destroy to replace). */
+    private boolean buildCellDone(BlockPos cell, Goal.Placement pl) {
+        BlockState st = level().getBlockState(cell);
+        if (pl.exact()) return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item());
+        return !st.isAir() && (!st.getCollisionShape(level(), cell).isEmpty() || !st.canBeReplaced());
+    }
+
+    @Override
+    public Map<String, Integer> remainingBuild(Goal.Build build) {
+        ensureBuildAnchor(build);
+        if (!level().hasChunkAt(buildAnchor)) return buildRemainingCache;
+        Map<String, Integer> out = new TreeMap<>();
+        for (Goal.Placement pl : build.placements()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (level().hasChunkAt(cell) && !buildCellDone(cell, pl)) out.merge(pl.item(), 1, Integer::sum);
+        }
+        return buildRemainingCache = out;
+    }
+
+    @Override
+    public Status build(Goal.Build build) {
+        markWork();
+        ensureBuildAnchor(build);
+        if (stuckAbort()) { fail("I got stuck building the " + build.name()); return Status.FAILED; }
+        List<Goal.Placement> left = new ArrayList<>();
+        for (Goal.Placement pl : build.placements()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (!level().hasChunkAt(cell) || !buildCellDone(cell, pl)) left.add(pl);
+        }
+        if (left.isEmpty()) { buildAnchor = null; buildAnchorKey = null; return Status.SUCCESS; }
+        // Place (or clear, for an exact cell) the first unfinished cell within reach, in layout
+        // order among those in reach: walls before roof, portal sides before its bottom row.
+        for (Goal.Placement pl : left) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (!level().hasChunkAt(cell)) continue;
+            Vec3 c = Vec3.atCenterOf(cell);
+            if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) continue;
+            if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue; // not into our own feet
+            me.getLookControl().setLookAt(c.x, c.y, c.z);
+            BlockState st = level().getBlockState(cell);
+            if (pl.exact() && !st.isAir() && !st.canBeReplaced()) {
+                if (!removable(cell)) { fail("there's a " + blockName(cell) + " in the way at " + cell.toShortString()); return Status.FAILED; }
+                me.getNavigation().stop();
+                if (mineCell(cell)) absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
+                buildIdleTicks = 0;
+                return Status.RUNNING;
+            }
+            if (count(pl.item()) == 0) { fail("I need " + pl.item() + " to build the " + build.name()); return Status.FAILED; }
+            if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
+            Block block = BuiltInRegistries.BLOCK.get(Compat.id(pl.item()));
+            if (block == net.minecraft.world.level.block.Blocks.AIR) { fail(pl.item() + " isn't a block I can place"); return Status.FAILED; }
+            me.getNavigation().stop();
+            me.swing(InteractionHand.MAIN_HAND);
+            level().setBlock(cell, block.defaultBlockState(), 3);
+            removeItems(pl.item(), 1);
+            buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
+            return Status.RUNNING;
+        }
+        // Nothing placeable from here: get to the first unfinished cell (or out of it).
+        Goal.Placement first = left.get(0);
+        BlockPos cell = buildAnchor.offset(first.x(), first.y(), first.z());
+        if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) {
+            if (++buildIdleTicks > 200) { fail("I can't get out of the way to build the " + build.name()); return Status.FAILED; }
+            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos side = me.blockPosition().relative(dir);
+                if (open(side) && open(side.above()) && !level().getBlockState(side.below()).getCollisionShape(level(), side.below()).isEmpty()) {
+                    me.getNavigation().stop();
+                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 0.8);
+                    return Status.RUNNING;
+                }
+            }
+            return Status.RUNNING;
+        }
+        Vec3 c = Vec3.atCenterOf(cell);
+        me.getLookControl().setLookAt(c.x, c.y, c.z);
+        double dist = me.getEyePosition().distanceToSqr(c);
+        if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; }
+        if (dist < buildBestDist - 0.25) { buildBestDist = dist; buildIdleTicks = 0; }
+        else if (++buildIdleTicks > 200) { fail("I can't reach where the " + build.name() + " goes at " + cell.toShortString()); return Status.FAILED; }
+        if (dist > 24 * 24) { travel(cell); return Status.RUNNING; }
+        if (me.getNavigation().isDone() && me.onGround()) {
+            var path = pathTo(cell);
+            if (path == null || !me.getNavigation().moveTo(path, 1.0))
+                me.getMoveControl().setWantedPosition(c.x, me.getY(), c.z, 1.0);
+        }
+        return Status.RUNNING;
+    }
+
     private BlockPos cropTarget;
 
     @Override
@@ -2457,6 +2577,9 @@ final class EntityBody implements Body {
         Goal g = brain.goal();
         if (g instanceof Goal.Obtain o) reserved.merge(o.item(), o.count(), Integer::max);
         else if (g instanceof Goal.Deliver d) reserved.merge(d.item(), d.count(), Integer::max);
+        else if (g instanceof Goal.Build b) dev.playertwo.core.blueprint.Blueprints.materials(b).forEach((item, n) -> {
+            if (!dev.playertwo.core.blueprint.Blueprints.GROUPS.containsKey(item)) reserved.merge(item, n, Integer::max);
+        });
         for (Step s : brain.plan()) {
             if (s instanceof Step.Craft c) {
                 if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);

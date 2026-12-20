@@ -1,6 +1,9 @@
 package dev.playertwo.core.brain;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /** Goals as JSON, so what a companion was doing survives a restart or a death. */
@@ -15,6 +18,17 @@ public final class GoalCodec {
         else if (g instanceof Goal.Smeltery x) o.addProperty("empty", x.empty());
         else if (g instanceof Goal.GoTo x) o.addProperty("to", x.place());
         else if (g instanceof Goal.Job x) { o.addProperty("job", x.job()); o.addProperty("radius", x.radius()); }
+        else if (g instanceof Goal.Build x) {
+            o.addProperty("name", x.name());
+            JsonArray placed = new JsonArray();
+            for (Goal.Placement pl : x.placements()) {
+                JsonObject cell = new JsonObject();
+                cell.addProperty("x", pl.x()); cell.addProperty("y", pl.y()); cell.addProperty("z", pl.z());
+                cell.addProperty("item", pl.item()); cell.addProperty("exact", pl.exact());
+                placed.add(cell);
+            }
+            o.add("placements", placed);
+        }
         return o;
     }
 
@@ -35,6 +49,15 @@ public final class GoalCodec {
                 case "Unload" -> new Goal.Unload();
                 case "Duty" -> new Goal.Duty();
                 case "Scan" -> new Goal.Scan();
+                case "Build" -> {
+                    List<Goal.Placement> placed = new ArrayList<>();
+                    for (var e : o.getAsJsonArray("placements")) {
+                        JsonObject cell = e.getAsJsonObject();
+                        placed.add(new Goal.Placement(cell.get("x").getAsInt(), cell.get("y").getAsInt(), cell.get("z").getAsInt(),
+                                cell.get("item").getAsString(), cell.has("exact") && cell.get("exact").getAsBoolean()));
+                    }
+                    yield new Goal.Build(o.get("name").getAsString(), placed);
+                }
                 default -> null;
             });
         } catch (RuntimeException e) { return Optional.empty(); }
