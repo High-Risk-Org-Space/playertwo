@@ -216,6 +216,28 @@ public final class Planner {
         return best;
     }
 
+    /**
+     * The machine setup whose building would make {@code item} plannable, if the only thing in the
+     * way is a standing-only station that is not standing nearby and a layout for it is known
+     * (Blueprints.forRecipe). Empty when the item is plannable already, when no layout covers the
+     * station, or when something else (a missing input) blocks the plan even with the station up.
+     * Whether the setup's own materials can be got is the caller's check.
+     */
+    public Optional<dev.playertwo.core.brain.Goal.Build> buildableStation(String item, Map<String, Integer> inventory,
+            Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
+        for (Recipe r : knowledge.recipesFor(item)) {
+            RecipeSupport sup = adapters.supportFor(r.type());
+            if (!sup.standingOnly() || standing.contains(sup.station())) continue;
+            var build = dev.playertwo.core.blueprint.Blueprints.forRecipe(r.type());
+            if (build.isEmpty()) continue;
+            Set<String> withStation = new HashSet<>(standing);
+            withStation.add(sup.station());
+            if (plan(item, inventory.getOrDefault(item, 0) + 1, inventory, withStation, stored, peerSpares).feasible())
+                return build;
+        }
+        return Optional.empty();
+    }
+
     /** In a few words, what stands in the way of an infeasible plan, or empty if unclear. */
     public String explain(String item, Map<String, Integer> inventory, Set<String> standing) {
         explainBudget = 12;

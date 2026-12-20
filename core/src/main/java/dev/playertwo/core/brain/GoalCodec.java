@@ -25,6 +25,7 @@ public final class GoalCodec {
                 JsonObject cell = new JsonObject();
                 cell.addProperty("x", pl.x()); cell.addProperty("y", pl.y()); cell.addProperty("z", pl.z());
                 cell.addProperty("item", pl.item()); cell.addProperty("exact", pl.exact());
+                if (!pl.state().isEmpty()) cell.addProperty("state", pl.state());
                 placed.add(cell);
             }
             o.add("placements", placed);
@@ -60,7 +61,8 @@ public final class GoalCodec {
                     for (var e : o.getAsJsonArray("placements")) {
                         JsonObject cell = e.getAsJsonObject();
                         placed.add(new Goal.Placement(cell.get("x").getAsInt(), cell.get("y").getAsInt(), cell.get("z").getAsInt(),
-                                cell.get("item").getAsString(), cell.has("exact") && cell.get("exact").getAsBoolean()));
+                                cell.get("item").getAsString(), cell.has("exact") && cell.get("exact").getAsBoolean(),
+                                cell.has("state") ? cell.get("state").getAsString() : ""));
                     }
                     yield new Goal.Build(o.get("name").getAsString(), placed);
                 }

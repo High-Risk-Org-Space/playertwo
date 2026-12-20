@@ -1,6 +1,6 @@
 # Building
 
-What it does: "build a shelter" / "build a nether portal" — the companion gathers the materials
+What it does: "build a shelter" / "build a nether portal" / "build a create press" — the companion gathers the materials
 through the planner (the same way it gets anything else), walks back to where the order was
 given, and places the blocks. Example: told to build a shelter empty-handed next to a birch
 forest, it fells birch, crafts birch planks, and puts up a 5×5 hut with a doorway; told to build
@@ -47,14 +47,49 @@ where the companion then stands and may rebuild there; cells already standing at
 still count. Telemetry does not record build tasks yet (the worker's task allowlist would need
 `"build"` added in the same change).
 
+## Machine setups
+
+The same goal builds working machine setups, east of where the companion stands, every cell exact
+and oriented (a placement may carry blockstate properties — `axis=z`, `facing=west` — because a
+shaft or saw facing the wrong way is a decoration). Materials are gathered through the planner like
+any build, so a setup can be ordered empty-handed wherever its parts are gettable.
+
+- **Create** (`build a create press|saw|mixer|compactor`, `build create crushing wheels`): depot +
+  press, blade-up saw, basin + mixer (driven by a cogwheel beside it through a gearbox — the mixer
+  has no shaft socket), basin + press for compacting, and a counter-rotating crushing-wheel pair
+  with the drop gap between them. Rotation is minimal: one source at the north end of a shaft/cog
+  line. A carried creative motor is used if there is one; otherwise a water wheel is gathered and
+  still needs flowing water put to it (and gearing up for the mixer's minimum speed). Heated mixing
+  still needs a blaze burner under the basin.
+- **AE2** (`build an ae2 inscriber|charger`, `build an me network`): machine + power beside it
+  (carried creative cell, else a vibration chamber the refuel order feeds); the ME network is an
+  interface, a drive and power — no controller, an ad-hoc network carries those two — and a storage
+  cell carried at build time is fitted into the drive. Without a cell it stands but stores nothing.
+- **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
+  metallurgic infuser|osmium compressor`): machine facing the companion, a basic universal cable
+  behind it (power goes in the back face), and the source behind the cable (carried creative cube,
+  else a heat generator the refuel order feeds).
+
+Planner integration: an explicit order whose only blocker is one of these stations not standing
+nearby builds the setup first (once per order chain, only when every material is carried or
+plannable here), refuels it if the source burns fuel and fuel is carried, then resumes the order
+against the standing station. The planner itself still never treats a carried machine as a working
+station — the setup has to actually be built and powered first.
+
 ## Tests
 
 - Core: `BuildTest` — layouts, parsing, codec round-trip, gather-then-place, material
   fall-through, exact material with no substitute, standing cells not gathered for.
+  `MachineSetupTest` — machine layouts/orientation, orders, recipe-to-setup mapping, and an Obtain
+  building the missing press then using it.
 - Arena: `tools/ci/build_scenarios.py` (registered into `scenarios.py` by one hook line) —
   shelter from carried planks, shelter gathering its own timber, portal frame from carried
   obsidian, portal frame mining its obsidian. Targeted shard:
   `[scenario:build a]`.
+- Arena: `tools/ci/machine_scenarios.py` — build-then-use for the Create press, saw, mixer,
+  compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger and ME network, and
+  Mekanism enrichment chamber and metallurgic infuser on a refuelled heat generator (pack set).
+  Targeted shard: `[set:pack][scenario:build and use]`.
 
 ## Playthrough milestone hook (not wired)
 

@@ -42,10 +42,16 @@ public sealed interface Goal {
     /**
      * One block of a {@link Build}, at an offset from where the companion stood when the order
      * started. {@code exact} cells must hold that block itself (a portal frame); the rest are
-     * satisfied by any solid block already standing there.
+     * satisfied by any solid block already standing there. {@code state} is comma-separated
+     * blockstate properties a machine needs to work ("axis=z", "facing=west"); properties the
+     * placed block does not have are ignored, so one cell can accept either of two source blocks.
      */
-    record Placement(int x, int y, int z, String item, boolean exact) {
-        public Placement(int x, int y, int z, String item) { this(x, y, z, item, false); }
+    record Placement(int x, int y, int z, String item, boolean exact, String state) {
+        public Placement {
+            if (state == null) state = "";
+        }
+        public Placement(int x, int y, int z, String item) { this(x, y, z, item, false, ""); }
+        public Placement(int x, int y, int z, String item, boolean exact) { this(x, y, z, item, exact, ""); }
     }
     /**
      * Put blocks at given positions: gather the materials through the planner, then place them.
