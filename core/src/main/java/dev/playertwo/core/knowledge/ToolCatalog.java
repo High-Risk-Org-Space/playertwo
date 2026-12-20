@@ -41,6 +41,13 @@ public final class ToolCatalog {
         return out;
     }
 
+    /** Items of exactly one tier of a kind (the cheap digging tools, not the ore tool). */
+    public List<String> atTier(String kind, int tier) {
+        var byTier = tools.get(kind);
+        if (byTier == null || tier < 0 || tier >= byTier.size()) return List.of();
+        return List.copyOf(byTier.get(tier));
+    }
+
     /** Tool category ({@code "pickaxe"}, {@code "axe"}, etc.) for a known tool, or {@code null}. */
     public String kindOf(String item) {
         for (var e : tools.entrySet()) {

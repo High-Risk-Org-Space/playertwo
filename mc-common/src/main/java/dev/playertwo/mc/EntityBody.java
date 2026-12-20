@@ -53,6 +53,8 @@ final class EntityBody implements Body {
     /** Progress for the gather step currently running. */
     private String jobKey;
     private int jobBaseline, jobTicks;
+    /** Where the current gather job started: wandering for it stays near here. */
+    private BlockPos jobAnchor;
     private BlockPos target;
     private float mining;
     /** Detailed recent actions for failure dumps: who touched mining/nav/escape state, and why it stopped. */
@@ -108,10 +110,39 @@ final class EntityBody implements Body {
     /** May the companion put down or remove a block here without going through an ordinary break? */
     boolean mayChange(BlockPos p) { return Platform.mayChange(level(), p, fakePlayer()); }
 
+    /** Digging spoil worth keeping at most a stack of; the rest is tossed for room. */
+    private static final java.util.Set<String> SPOIL = java.util.Set.of(
+            "minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:dirt", "minecraft:gravel",
+            "minecraft:granite", "minecraft:diorite", "minecraft:andesite", "minecraft:stone",
+            "minecraft:deepslate", "minecraft:netherrack", "minecraft:sand", "minecraft:red_sand",
+            "minecraft:tuff", "minecraft:calcite", "minecraft:basalt", "minecraft:blackstone");
+
     /** Into the inventory, into any carried backpack, else on the ground. */
     void keepOrDrop(ItemStack stack) {
         ItemStack rest = me.inventory.stow(stack);
-        if (!rest.isEmpty()) me.spawnAtLocation(rest);
+        if (!rest.isEmpty()) {
+            // A full inventory of digging spoil must not spill the thing just made:
+            // smelted iron ingots landed on the ground behind 515 cobblestone and the
+            // iron-pickaxe craft then failed for missing ingredients, re-planning the
+            // whole gather (diamond segment run 50650680575). Toss spoil past one stack
+            // per kind, as a player clearing room, and stow again.
+            Map<String, Integer> keptSpoil = new HashMap<>();
+            for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
+                ItemStack s = me.inventory.getItem(i);
+                if (s.isEmpty() || !SPOIL.contains(idOf(s)) || idOf(s).equals(idOf(rest))) continue;
+                int keep = Math.max(0, 64 - keptSpoil.getOrDefault(idOf(s), 0));
+                keptSpoil.merge(idOf(s), Math.min(keep, s.getCount()), Integer::sum);
+                if (s.getCount() <= keep) continue;
+                ItemStack toss = s.split(s.getCount() - keep);
+                me.spawnAtLocation(toss);
+                rest = me.inventory.stow(rest);
+            }
+        }
+        if (!rest.isEmpty()) {
+            dbg("no room for " + idOf(rest) + " x" + rest.getCount() + "; dropping it");
+            event("inventory", "keepOrDrop", "drop-no-room", null, idOf(rest) + " x" + rest.getCount());
+            me.spawnAtLocation(rest);
+        }
     }
 
 
@@ -1154,7 +1185,7 @@ final class EntityBody implements Body {
             return st;
         }
         String key = item + "|" + count + "|" + source.id();
-        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
+        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; jobAnchor = me.blockPosition(); wanderTo = null; target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
@@ -3486,14 +3517,36 @@ final class EntityBody implements Body {
         return best;
     }
 
+    /** Wandering for a gather job stays within this many blocks of where the job started. */
+    private static final int WANDER_BOUND = 96;
+
+    private boolean withinWanderBound(BlockPos p) {
+        if (jobAnchor == null) return true;
+        int dx = p.getX() - jobAnchor.getX(), dz = p.getZ() - jobAnchor.getZ();
+        return dx * dx + dz * dz <= WANDER_BOUND * WANDER_BOUND;
+    }
+
     private void wander(boolean forLogs) {
         if (wanderTo != null) {
             if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil || me.getNavigation().isDone()) wanderTo = null; else return;
         }
         if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return;
+        // Bounded: repeated 12-26 block wanders (and 96-block forest headings) walked the
+        // companion hundreds of blocks from its work and into unloaded chunks, where it
+        // stopped ticking altogether (diamond segment run 50650680575, last seen z=-464).
+        // Outside the bound, head back toward where the job started instead of further out.
+        if (!withinWanderBound(me.blockPosition()) && jobAnchor != null) {
+            BlockPos back = new BlockPos(jobAnchor.getX(),
+                    level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, jobAnchor.getX(), jobAnchor.getZ()),
+                    jobAnchor.getZ());
+            var path = me.getNavigation().createPath(back, 1);
+            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = back; wanderUntil = me.tickCount + 600; }
+            else wanderCooldown = me.tickCount + 40;
+            return;
+        }
         if (forLogs) {
             BlockPos h = forestHeading();
-            if (h != null) {
+            if (h != null && withinWanderBound(h)) {
                 var path = me.getNavigation().createPath(h, 1);
                 if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = h; wanderUntil = me.tickCount + 600; return; }
                 surveyed.add(net.minecraft.world.level.ChunkPos.asLong(h.getX() >> 4, h.getZ() >> 4)); // no way there (water, cliff): next best
@@ -3503,6 +3556,7 @@ final class EntityBody implements Body {
             double a = me.getRandom().nextDouble() * Math.PI * 2, r = 12 + me.getRandom().nextInt(14);
             int x = (int) Math.floor(me.getX() + Math.cos(a) * r), z = (int) Math.floor(me.getZ() + Math.sin(a) * r);
             BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+            if (!withinWanderBound(g)) continue;
             var path = me.getNavigation().createPath(g, 1);
             if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = g; wanderUntil = me.tickCount + 300; return; }
         }
@@ -3782,7 +3836,7 @@ final class EntityBody implements Body {
     public Status craft(Recipe recipe, int runs, RecipeSupport support) {
         if (stuckAbort()) return Status.FAILED;
         switch (support.mode()) {
-            case HAND: return handCraft(recipe, runs) ? Status.SUCCESS : Status.FAILED;
+            case HAND: if (handCraft(recipe, runs)) return Status.SUCCESS; fail("I'm missing ingredients for " + recipe.output()); return Status.FAILED;
             case STATION: case STATION_TOOL: case MACHINE: return stationCraft(recipe, runs, support);
             case DROP: return dropCraft(recipe, runs, support);
             case TRANSFORM: return transformCraft(recipe, runs, support);
@@ -3885,7 +3939,7 @@ final class EntityBody implements Body {
             if (!walkTo(station)) return Status.RUNNING;
             me.getLookControl().setLookAt(at.x, at.y, at.z);
             me.swing(InteractionHand.MAIN_HAND);
-            return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the station is packed up shortly after the last use
+            if (handCraft(r, runs)) return Status.SUCCESS; fail("I'm missing ingredients for " + r.output()); return Status.FAILED; // the station is packed up shortly after the last use
         }
         BlockEntity be = level().getBlockEntity(station);
         if (stationPhase == 0) PolymorphSupport.choose(be, r.id());

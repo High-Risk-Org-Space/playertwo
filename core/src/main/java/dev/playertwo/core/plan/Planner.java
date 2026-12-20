@@ -255,10 +255,6 @@ public final class Planner {
                 s = obtainAny(ing, runs, s, stack, depth + 1);
                 if (s == null) break;
             }
-<<<<<<< HEAD
-            // Furnace-style stations burn fuel; burn time varies (coal/charcoal = 8 smelts, planks = 1.5).
-            if (s != null && !sup.fuel().isEmpty()) s = obtainFuel(sup.fuel(), runs, s, stack, depth + 1);
-=======
             // Furnace-style stations burn fuel; how much depends on the fuel (a coal smelts
             // eight items, a plank one and a half), so each alternative is priced at its own
             // count. That is what lets a first batch of charcoal burn planks from the same
@@ -268,7 +264,6 @@ public final class Planner {
                         .map(f -> Math.max(1, (int) Math.ceil(runs / sup.fuelPer(f)))).toList();
                 s = obtainAny(new Ingredient(sup.fuel(), counts.get(0), counts), 1, s, stack, depth + 1);
             }
->>>>>>> origin/dev
             if (s == null) continue;
             s.steps.add(new Step.Craft(r, runs, sup));
             s.cost += runs * sup.cost() * prefs.recipeBias(r.id());
@@ -374,15 +369,36 @@ public final class Planner {
     private State ensureTool(String requirement, State in, Deque<String> stack, int depth) {
         List<String> ok = tools.acceptable(requirement);
         if (ok.isEmpty()) return in; // "any" or unknown kind: bare hands
-        for (String t : ok) if (in.have.getOrDefault(t, 0) > 0) return in;
-        State best = null;
-        for (String t : ok.stream().filter(this::reachable).limit(MAX_ALTERNATIVES).toList()) {
-            if (goodEnough(best)) break;
-            if (!prefs.allowed(t)) continue;
-            State s = obtain(t, 1, in, stack, depth);
-            if (s != null) best = cheaper(best, s);
+        State ready = null;
+        for (String t : ok) if (in.have.getOrDefault(t, 0) > 0) { ready = in; break; }
+        if (ready == null) {
+            for (String t : ok.stream().filter(this::reachable).limit(MAX_ALTERNATIVES).toList()) {
+                if (goodEnough(ready)) break;
+                if (!prefs.allowed(t)) continue;
+                State s = obtain(t, 1, in, stack, depth);
+                if (s != null) ready = cheaper(ready, s);
+            }
         }
-        return best;
+        if (ready == null) return null;
+        // Prospecting digs far more plain stone than ore: a staircase to diamond level wore
+        // the only iron pickaxe out before any diamond ore, and branch-mining iron broke
+        // stone pickaxe after stone pickaxe until the sticks ran out underground and the
+        // replacement plan wandered after potted bamboo (diamond segment run 50650680575).
+        // A player carries cheap digging pickaxes and saves the ore tool for ore, so stock
+        // two stone-tier pickaxes before a stone-or-better pickaxe gather. Best effort:
+        // if the spares cannot be made here, the gather still goes ahead with what is held.
+        String[] p = requirement.split(":");
+        int minTier = p.length > 1 ? ToolCatalog.TIERS.indexOf(p[1]) : 0;
+        if (!p[0].equals("pickaxe") || minTier < 1) return ready;
+        List<String> cheap = tools.atTier("pickaxe", 1);
+        int held = cheap.stream().mapToInt(t -> ready.have.getOrDefault(t, 0)).sum();
+        if (held >= 2) return ready;
+        for (String t : cheap) {
+            if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
+            State s = obtain(t, ready.have.getOrDefault(t, 0) + (2 - held), ready, stack, depth);
+            if (s != null) return s;
+        }
+        return ready;
     }
 
     /** Like a tool: one of {@code alts} must be in inventory afterwards, and stays there. */
@@ -459,75 +475,6 @@ public final class Planner {
             best = cheaper(best, t);
         }
         return best;
-    }
-
-    /**
-     * Satisfy furnace-style fuel for {@code runs} smelting steps. Coal and charcoal smelt 8 items
-     * each (1600 ticks); planks and logs smelt 1.5 items each (300 ticks).
-     */
-    private State obtainFuel(List<String> fuels, int runs, State in, Deque<String> stack, int depth) {
-        int ticksNeeded = runs * 200;
-        List<String> alts = new ArrayList<>();
-        for (String a : fuels) if (prefs.allowed(a)) alts.add(a);
-        if (alts.isEmpty()) return null;
-        // Consume held fuel first (higher burn value first, then more plentiful).
-        alts.sort(Comparator.comparingInt((String a) -> -fuelTicks(a))
-                .thenComparingInt(a -> -in.have.getOrDefault(a, 0))
-                .thenComparingInt(prefs::rank).thenComparing(a -> a));
-        State s = in.copy();
-        for (String a : alts) {
-            int have = s.have.getOrDefault(a, 0);
-            if (have <= 0) continue;
-            int unit = fuelTicks(a);
-            int take = Math.min(have, (ticksNeeded + unit - 1) / unit);
-            s.have.merge(a, -take, Integer::sum);
-            ticksNeeded -= take * unit;
-            if (ticksNeeded <= 0) return s;
-        }
-        // Not enough fuel on hand: obtain one fuel type for the remaining ticks.
-        final int remainingTicks = ticksNeeded;
-        List<String> byRank = new ArrayList<>(alts);
-        byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0 && s.peerSpares.getOrDefault(a, 0) == 0);
-        byRank.sort(Comparator.comparingInt(prefs::rank)
-                .thenComparingInt(a -> hasRecipeInput(a, s.have) ? 0 : 1)
-                .thenComparingDouble(a -> {
-                    int unit = fuelTicks(a);
-                    int need = (remainingTicks + unit - 1) / unit;
-                    double est = estimates.of(a);
-                    return Double.isFinite(est) ? est * need : 0;
-                })
-                .thenComparing(a -> a));
-        State best = null;
-        int tried = 0;
-        for (String a : byRank) {
-            if (goodEnough(best)) break;
-            if (greedy && best != null && ++tried >= MAX_ALTERNATIVES) break;
-            int unit = fuelTicks(a);
-            int need = (remainingTicks + unit - 1) / unit;
-            State t = obtain(a, s.have.getOrDefault(a, 0) + need, s, stack, depth);
-            if (t == null) continue;
-            t = t.copy();
-            t.have.merge(a, -need, Integer::sum);
-            best = cheaper(best, t);
-        }
-        return best;
-    }
-
-    private static int fuelTicks(String item) {
-        if (item.endsWith("_planks") || item.endsWith("_log") || item.endsWith("_wood")) return 300;
-        if (item.equals("minecraft:stick")) return 100;
-        return 1600;
-    }
-
-    private boolean hasRecipeInput(String item, Map<String, Integer> have) {
-        for (Recipe r : knowledge.recipesFor(item)) {
-            boolean ok = true;
-            for (Ingredient ing : r.inputs()) {
-                if (ing.alternatives().stream().noneMatch(a -> have.getOrDefault(a, 0) >= ing.count())) { ok = false; break; }
-            }
-            if (ok) return true;
-        }
-        return false;
     }
 
     private static State cheaper(State a, State b) { return a == null || b.cost < a.cost - 1e-9 ? b : a; }

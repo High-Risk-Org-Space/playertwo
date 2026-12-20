@@ -205,6 +205,26 @@ class PlannerTest {
     }
 
     @Test
+    void prospectingStocksCheapDiggingPickaxesBeforeTheOreToolWearsOut() {
+        // Diamond segment run 50650680575: the only iron pickaxe wore out digging the
+        // staircase down through plain stone, then stone pickaxes broke branch-mining
+        // iron until the sticks ran out underground.
+        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron"));
+        Plan p = new Planner(k, ad).plan("minecraft:diamond", 3,
+                Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 8));
+        assertTrue(p.feasible(), p.steps().toString());
+        int spares = 0, ore = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            var st = p.steps().get(i);
+            if (st instanceof Step.Craft c && c.recipe().id().equals("spick")) spares += c.runs();
+            if (st instanceof Step.Gather g && g.item().equals("minecraft:diamond")) ore = i;
+        }
+        assertEquals(2, spares, "two stone digging pickaxes stocked: " + p.steps());
+        assertTrue(ore == p.steps().size() - 1, "spares crafted before prospecting: " + p.steps());
+    }
+
+    @Test
     void ownedToolIsNotRecrafted() {
         k.clearSources("minecraft:raw_iron");
         k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 3, "pickaxe:stone"));

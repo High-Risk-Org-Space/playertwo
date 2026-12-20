@@ -382,7 +382,11 @@ public final class KnowledgeLoader {
                     // A block with no item form dropping a craftable item is a placed form too (a potted
                     // pure daisy): gathering it is dismantling, and it outbid the petal apothecary.
                     boolean placedForm = !KNOWLEDGE.recipesFor(blockItem).isEmpty()
-                            || blockItem.equals("minecraft:air") && !KNOWLEDGE.recipesFor(item).isEmpty();
+                            || blockItem.equals("minecraft:air") && !KNOWLEDGE.recipesFor(item).isEmpty()
+                            // A potted plant is placed decoration, whatever it drops: bamboo has no
+                            // recipe, so potted_bamboo slipped through and outbid crafting sticks
+                            // from logs once log sources were excluded (run 50650680575).
+                            || blockId.contains(":potted_");
                     if (!ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && placedForm) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool));
                     if (grows(block)) SEEN.grows(blockId);
