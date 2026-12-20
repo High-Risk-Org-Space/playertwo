@@ -340,7 +340,15 @@ final class DragonFight {
         } else if (d < moveBest - 1) {
             moveBest = d; moveProgressAt = me.tickCount;
         }
-        boolean repath = me.getNavigation().isDone() || me.tickCount - moveAt > 40;
+        if (d < 36 && me.onGround()) {
+            // The last few blocks are walked directly: pathfinding to a point on a rim or a pillar foot
+            // can search the whole island and still fail.
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
+            if (to.y - me.getY() > 0.6) me.getJumpControl().jump();
+            return;
+        }
+        boolean repath = me.getNavigation().isDone() || me.tickCount - moveAt > 100;
         if (me.tickCount - moveProgressAt > 100 && d > 4) {
             // Pathing is going nowhere (a pillar foot, a rim): walk the last of it directly and hop.
             body.dbg("dragon: movement stuck heading to " + BlockPos.containing(to).toShortString() + " from " + me.blockPosition().toShortString());
@@ -586,8 +594,10 @@ final class DragonFight {
         }
         int ground = topSolidY((int) Math.floor(pillar.x + inward.x * 14), (int) Math.floor(pillar.z + inward.z * 14), c.getBlockY());
         double height = c.getY() - (ground == Integer.MIN_VALUE ? me.getY() : ground);
-        // About as far out as the crystal is up: a steeper shot than that clips the pillar top on its way in.
-        double dist = Math.max(13, Math.min(44, height * scale));
+        // About as far out as the crystal is up: a steeper shot than that clips the pillar top on its way
+        // in. But never so far in that the point lands on the exit-portal podium itself.
+        double pillarRadius = Math.hypot(pillar.x - centre.x, pillar.z - centre.z);
+        double dist = Math.max(13, Math.min(Math.max(13, pillarRadius - 10), height * scale));
         return safePoint(new Vec3(pillar.x + inward.x * dist, me.getY(), pillar.z + inward.z * dist));
     }
 
