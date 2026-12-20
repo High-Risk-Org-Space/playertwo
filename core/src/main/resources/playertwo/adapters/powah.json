@@ -14,17 +14,6 @@
       "setup": {
         "place": [
           {
-            "block": "powah:energizing_rod_starter",
-            "at": [
-              [
-                1,
-                0,
-                0
-              ]
-            ],
-            "face": "station"
-          },
-          {
             "block": "powah:energy_cable_starter",
             "at": [
               [
@@ -48,6 +37,16 @@
               "minecraft:charcoal"
             ],
             "fuel_count": 4
+          },
+          {
+            "block": "powah:energizing_rod_starter",
+            "at": [
+              [
+                2,
+                1,
+                0
+              ]
+            ]
           }
         ]
       }
