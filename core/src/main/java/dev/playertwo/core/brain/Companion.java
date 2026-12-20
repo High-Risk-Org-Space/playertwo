@@ -517,7 +517,7 @@ public final class Companion {
             // planning burned its 8 failures on excluded log species, coal prospecting
             // and a wither-skeleton route in seconds, then idled the milestone away
             // (foundation segment run 50663047779).
-            if (++failures < (newRoute ? (idleDriven ? 8 : 20) : 3)) return PlanResult.RUNNING;
+            if (++failures < (idleDriven ? (newRoute ? 8 : 3) : 20)) return PlanResult.RUNNING; // ordered goal: replan/resupply, never refuse on a craft/station hiccup
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";
             planProblem = "I'm stuck on " + item + ": " + why;
