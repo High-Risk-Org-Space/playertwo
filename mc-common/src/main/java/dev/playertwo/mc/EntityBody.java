@@ -115,7 +115,10 @@ final class EntityBody implements Body {
             "minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:dirt", "minecraft:gravel",
             "minecraft:granite", "minecraft:diorite", "minecraft:andesite", "minecraft:stone",
             "minecraft:deepslate", "minecraft:netherrack", "minecraft:sand", "minecraft:red_sand",
-            "minecraft:tuff", "minecraft:calcite", "minecraft:basalt", "minecraft:blackstone");
+            "minecraft:tuff", "minecraft:calcite", "minecraft:basalt", "minecraft:blackstone",
+            "minecraft:clay_ball", "minecraft:rooted_dirt", "minecraft:mud", "minecraft:soul_sand",
+            "minecraft:soul_soil", "minecraft:dripstone_block", "minecraft:pointed_dripstone",
+            "minecraft:moss_block", "minecraft:snowball", "minecraft:flint");
 
     /** Into the inventory, into any carried backpack, else on the ground. */
     void keepOrDrop(ItemStack stack) {

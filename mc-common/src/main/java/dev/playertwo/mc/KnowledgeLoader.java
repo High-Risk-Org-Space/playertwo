@@ -388,6 +388,10 @@ public final class KnowledgeLoader {
                             // from logs once log sources were excluded (run 50650680575).
                             || blockId.contains(":potted_");
                     if (!ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && placedForm) continue;
+                    // Sticks come from planks, not from stripping leaves or dead bushes:
+                    // those sources outbid log gathering once log species were excluded
+                    // and sent the companion wandering after foliage (run 50658150394).
+                    if (item.equals("minecraft:stick")) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool));
                     if (grows(block)) SEEN.grows(blockId);
                 }
@@ -468,7 +472,9 @@ public final class KnowledgeLoader {
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
                 for (var e : totals.entrySet()) {
                     double yield = e.getValue() / (double) samples;
-                    if (yield >= MIN_YIELD) KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost));
+                    // Nor from hunting witches for their sticks.
+                    if (yield >= MIN_YIELD && !e.getKey().equals("minecraft:stick"))
+                        KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost));
                 }
                 mobs++;
             } catch (Exception ex) {

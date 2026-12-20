@@ -394,12 +394,22 @@ public final class Planner {
         final State stocked = ready;
         int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
         if (held >= 2) return ready;
-        for (String t : cheap) {
+        State withSpares = stocked;
+        if (held < 2) for (String t : cheap) {
             if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
             State s = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - held), stocked, stack, depth);
+            if (s != null) { withSpares = s; break; }
+        }
+        // Spares are no use once the sticks run out underground: branch-mining a full
+        // diamond set broke 28 stone pickaxes, and each replacement re-planned stick
+        // gathering through leaves, bamboo and dead bushes (run 50658150394). Stock
+        // sticks while wood is at hand or gatherable, best effort like the spares.
+        if (withSpares.have.getOrDefault("minecraft:stick", 0) < 16
+                && prefs.allowed("minecraft:stick") && reachable("minecraft:stick") && !stack.contains("minecraft:stick")) {
+            State s = obtain("minecraft:stick", 16, withSpares, stack, depth);
             if (s != null) return s;
         }
-        return ready;
+        return withSpares;
     }
 
     /** Like a tool: one of {@code alts} must be in inventory afterwards, and stays there. */
