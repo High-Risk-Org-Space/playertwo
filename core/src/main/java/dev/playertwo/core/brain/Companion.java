@@ -447,8 +447,11 @@ public final class Companion {
             planned = false;
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.
-            boolean newRoute = s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
-            if (s instanceof Step.Gather g) {
+            // A missing/broken tool is not the source's fault: re-planning crafts a replacement
+            // and tries the same source again, so it is not excluded.
+            boolean toolFailure = body.problem().contains("right tool");
+            boolean newRoute = !toolFailure && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
+            if (!toolFailure && s instanceof Step.Gather g) {
                 // No oak here means no oak in any form: without this, charcoal for torches
                 // re-planned through oak_wood, stripped_oak_log and stripped_oak_wood, each a
                 // long wander, before trying the birch standing all around (foundation run

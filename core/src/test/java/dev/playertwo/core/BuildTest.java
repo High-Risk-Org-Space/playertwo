@@ -167,6 +167,7 @@ class BuildTest {
                 List.of(Ingredient.of(1, "minecraft:oak_log", "minecraft:oak_wood", "minecraft:birch_log")),
                 "minecraft:charcoal", 1));
         Fake f = new Fake();
+        f.inv.put("minecraft:furnace", 1); // smelting station already in hand
         f.ungatherable.add("minecraft:oak_log");
         f.ungatherable.add("minecraft:oak_wood");
         Companion c = companion(f);
