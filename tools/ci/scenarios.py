@@ -272,6 +272,35 @@ def amethyst(ox):
 def lighting(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
 
+def portal_trip(ox):
+    """A pre-built, unlit nether portal frame on a platform: light it with flint and steel, go through to a place
+    marked in the nether, then come back through the same portal to the place marked at home. The diamond and the
+    flint and steel must still be carried on return, under the same roster number. No player is present, so the
+    nether side only ticks if the companion's destination chunks are kept loaded."""
+    nx = (ox + 7) // 8  # where the portal comes out in the nether, near enough
+    cmds = [f"fill {ox} 63 0 {ox+12} 63 10 minecraft:stone",
+            f"fill {ox+6} 64 5 {ox+9} 64 5 minecraft:obsidian", f"fill {ox+6} 68 5 {ox+9} 68 5 minecraft:obsidian",
+            f"fill {ox+6} 65 5 {ox+6} 67 5 minecraft:obsidian", f"fill {ox+9} 65 5 {ox+9} 67 5 minecraft:obsidian"]
+    gear = ["companion give minecraft:flint_and_steel 1", "companion give minecraft:diamond 1",
+            "companion tell mark home",
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 15 255 true",
+            f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx} 64 0",
+            "companion tell p2 mark netherbase",
+            f"execute in minecraft:the_nether as @e[type=playertwo:companion] in minecraft:overworld run tp @s {ox+2} 64 5"]
+    phase = {"returning": False}
+    def passed(y, inv, log):
+        if not phase["returning"]:
+            send("execute in minecraft:the_nether if entity @e[type=playertwo:companion] run say PORTALTRIP IN NETHER", 0.5)
+            if "PORTALTRIP IN NETHER" in log:
+                phase["returning"] = True
+                send("companion tell p2 go home", 0.5)  # addressed by roster number: it is not in this dimension
+            return False
+        send(f"execute if block {ox+7} 65 5 minecraft:nether_portal run say PORTALTRIP LIT", 0.5)
+        return ("PORTALTRIP LIT" in log and y is not None and abs(y - 64) <= 2
+                and inv.get("minecraft:diamond", 0) >= 1 and inv.get("minecraft:flint_and_steel", 0) >= 1
+                and "Player 3 @" not in log)
+    return cmds, (ox + 2, 64, 5), gear, "go netherbase", passed
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -318,7 +347,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("shovel snow", 90, snow),
              ("clear tall grass", 90, weeding),
              ("collect amethyst", 90, amethyst),
-             ("light an area with torches", 90, lighting)]
+             ("light an area with torches", 90, lighting),
+             ("portal: light a pre-built frame, go to the nether and return", 240, portal_trip)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
