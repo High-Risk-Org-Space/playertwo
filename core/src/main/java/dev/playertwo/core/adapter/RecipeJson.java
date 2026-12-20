@@ -92,7 +92,14 @@ public final class RecipeJson {
                 boolean each = path.endsWith("[]");
                 JsonElement e = at(recipe, each ? path.substring(0, path.length() - 2) : path);
                 if (e == null) continue;
-                if (each) e.getAsJsonArray().forEach(x -> in.add(slot(x)));
+                if (each) for (JsonElement x : e.getAsJsonArray()) {
+                    // Create lists a fluid among the item ingredients: it is poured from a bucket.
+                    if (x.isJsonObject() && (x.getAsJsonObject().has("fluid") || x.getAsJsonObject().has("fluidTag"))) {
+                        if (fluid == null) fluid = fluid(x);
+                        continue;
+                    }
+                    in.add(slot(x));
+                }
                 else in.add(slot(e));
             }
             if (shape.chemical() != null) {

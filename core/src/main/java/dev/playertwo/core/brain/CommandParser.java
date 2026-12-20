@@ -86,6 +86,8 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.shelter());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (nether )?portal( frame)?( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.portal());
+        var machine = machineBuild(t);
+        if (machine.isPresent()) return machine;
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (tinkers'? )?smeltery( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.smeltery());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? coke oven( here)?"))
@@ -157,6 +159,26 @@ public final class CommandParser {
                     : Math.max(1, Math.min(dev.playertwo.core.work.Order.MAX_RADIUS, Integer.parseInt(j.group(2))))));
         }
         return Optional.empty();
+    }
+
+    /** "build a create press" / "build an me network" / "build a mekanism crusher": the machine setups in Blueprints. */
+    private static Optional<Goal> machineBuild(String t) {
+        var m = Pattern.compile("(?:build|make|put up)(?: me)?(?: a| an| the)? (.+?)(?: setup| here)?$").matcher(t);
+        if (!m.matches()) return Optional.empty();
+        String what = m.group(1).replace(' ', '_');
+        return switch (what) {
+            case "create_press", "mechanical_press" -> dev.playertwo.core.blueprint.Blueprints.named("create_press").map(Goal.class::cast);
+            case "create_saw", "mechanical_saw" -> dev.playertwo.core.blueprint.Blueprints.named("create_saw").map(Goal.class::cast);
+            case "create_mixer", "mechanical_mixer" -> dev.playertwo.core.blueprint.Blueprints.named("create_mixer").map(Goal.class::cast);
+            case "create_compactor", "create_compacting", "compactor" -> dev.playertwo.core.blueprint.Blueprints.named("create_compactor").map(Goal.class::cast);
+            case "create_crusher", "create_crushing_wheels", "crushing_wheels" -> dev.playertwo.core.blueprint.Blueprints.named("create_crusher").map(Goal.class::cast);
+            case "ae2_inscriber", "inscriber" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_inscriber").map(Goal.class::cast);
+            case "ae2_charger", "charger" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_charger").map(Goal.class::cast);
+            case "me_network", "ae2_network" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_network").map(Goal.class::cast);
+            default -> what.startsWith("mekanism_")
+                    ? dev.playertwo.core.blueprint.Blueprints.named(what).map(Goal.class::cast)
+                    : Optional.empty();
+        };
     }
 
     /** "iron ingot" / "iron ingots" / "minecraft:iron_ingot" -> id. Prefers minecraft, then shortest match. */

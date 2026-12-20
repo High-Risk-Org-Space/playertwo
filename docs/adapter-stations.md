@@ -13,10 +13,15 @@ checks the planner behaviour below for all 72; this file is the human-readable h
 - **No station (3 types)** — `hand`, `apply`, `polish`.
 - **Standing only (59 types)** — `machine` / `drop` / `transform` / `pedestal` / `cast`.
   The station must already be built, complete and powered/supplied by somebody else, unless
-  the pack declares a **setup** for the type or `Blueprints.forStation` has a buildable
-  layout (below). Without one the planner refuses these routes without a standing station,
-  even if the companion carries the machine or could craft it: an unpowered machine put
-  down by the companion would do nothing.
+  the pack declares a **setup** for the type or `Blueprints.forStation`/`forRecipe` has a
+  buildable layout (below). Without one the planner refuses these routes without a standing
+  station, even if the companion carries the machine or could craft it: an unpowered machine
+  put down by the companion would do nothing.
+- **Machine setups (Create, AE2, Mekanism)** — the build goal (`docs/building.md`) raises
+  the setups for Create (press/saw/mixer/compactor/crushing wheels + a minimal rotation
+  line), AE2 (inscriber/charger + power, a minimal ME network) and Mekanism (machine +
+  cable + power), and an explicit order blocked only by one of those stations builds the
+  setup first, then uses it (`Blueprints.forRecipe`).
 - **Buildable with a setup (24 types)** — a recipe type may declare `setup` in its adapter
   pack: blocks placed around the station (a generator beside a machine, casing around a
   multiblock controller, heat under a cooking pot), items installed into it or its placed
@@ -32,23 +37,22 @@ checks the planner behaviour below for all 72; this file is the human-readable h
   altar (tier 1 and 3 are build orders, not planner layouts), Tinkers' smeltery (the melt
   station behind a faucet; a bare casting table is never built into one), and IE's coke oven
   and crude blast furnace (27-brick cubes, hammer-formed; both work once built, needing no
-  power network). Where the structure is plain
-  blocks in fixed cells, the planner gathers its materials and builds it where the companion
-  stands (`Step.Build`), priced as a detour so a standing station wins. Building never
-  recurses into itself: a station being built cannot supply its own materials (blank runes
-  are made on the altar they upgrade, so they must be carried or got another way).
-- **No other structure building** — no ME network, rotation or power
-  network, and no power supply for the structures above: a spark is an entity, not a layout block,
-  so the terra plate gets no spark or mana; alfheim pools and the runic altar's pool go down
-  empty (mana generation is not building); Ars source jars go down empty (a sourcelink setup
-  is source generation); a blood altar gets no LP (filling it takes sacrifice into an owner's
-  soul network, and the companion has none to bind an orb to; tiers 4–5 also need
-  demon-realm caps). Scaffolding, flattening, torches and crop planting are not structure
-  building.
+  power network). Where the structure is plain blocks in fixed cells, the planner gathers
+  its materials and builds it where the companion stands (`Step.Build`), priced as a detour so
+  a standing station wins. Building never recurses into itself: a station being built cannot
+  supply its own materials (blank runes are made on the altar they upgrade, so they must be
+  carried or got another way).
+- **No other structure building** — no power supply for the six modded structures above: a
+  spark is an entity, not a layout block, so the terra plate gets no spark or mana; alfheim
+  pools and the runic altar's pool go down empty (mana generation is not building); Ars
+  source jars go down empty (a sourcelink setup is source generation); a blood altar gets no
+  LP (filling it takes sacrifice into an owner's soul network, and the companion has none to
+  bind an orb to; tiers 4–5 also need demon-realm caps). Scaffolding, flattening, torches and
+  crop planting are not structure building.
 - The planner only knows a station block is standing nearby (scan radius 20), or that it
-  built one itself. Beyond a declared setup, power, rotation, mana, source, LP and heat
-  around it are not modelled: if they are missing, execution fails at the station with a
-  message.
+  built one itself. Beyond a declared setup or a machine-setup layout, power, rotation,
+  mana, source, LP and heat around it are not modelled: if they are missing, execution fails
+  at the station with a message.
 
 ## Per mod
 
@@ -56,12 +60,12 @@ checks the planner behaviour below for all 72; this file is the human-readable h
 |---|---|---|---|---|
 | Vanilla | hand crafting; station: crafting table, furnace, blast furnace, smoker, campfire, smithing table, stonecutter | Yes: crafts, places, picks back up | Base set (all 4 loaders, nightly): table standing and crafted, furnace crafted and placed (iron, outcomes), placed blast furnace / smoker / campfire / stonecutter / smithing table each picked back up | None for adapter types. Brewing, enchanting, anvil and grindstone work are separate goals, not adapter recipe types: their stations are used standing or placed from a carried one, the bookshelf ring around an enchanting table must already stand, and the base set covers enchanting at a ringed table plus anvil combining (grindstone and brewing-stand placement have no scenario) |
 | Farmer's Delight | station_tool: cutting board; station: cooking pot | Yes: pot placed over a campfire or magma block it sets down, bowl installed in the serving slot, all picked back up | Pack: cutting board placed, pumpkin sliced, board picked back up; cooking pot built over a campfire, vegetable soup cooked | Stuffed pumpkin needs a pumpkin as its serving container, not the bowl the setup installs, so that one recipe will not serve |
-| Create | machine: millstone, depot (pressing), mechanical saw, basin (mixing, compacting); drop: crushing wheel; apply; polish | No | Create set + pack: driven millstone, depot under driven press, sandpaper polish, item application; pack: blaze burner refuel | Cutting, mixing, compacting, crushing untested (saw, basin with mixer/press and heat, crushing-wheel pair layouts). No rotation network building |
+| Create | machine: millstone, depot (pressing), mechanical saw, basin (mixing, compacting); drop: crushing wheel; apply; polish | Yes: press, saw, mixer, compactor and crushing-wheel setups with a minimal rotation line (carried creative motor, else a water wheel to put water to); millstone standing only | Create set + pack: driven millstone, depot under driven press, sandpaper polish, item application; pack: blaze burner refuel; build-then-use press, saw, mixer, compactor, crushing wheels | Heated mixing needs a blaze burner under the basin (not in the layout); a water wheel still needs flowing water put to it |
 | Botania | drop: mana pool, petal apothecary, terra plate, alfheim portal, runic altar; transform: pure daisy | Terra plate, alfheim portal (frame + pylons on pools) and runic altar (spreader + pool) layouts built from materials; pool, apothecary and daisy standing only | Botania set + pack: pure daisy, filled mana pool, petal apothecary, build-then-use terra plate / alfheim portal / runic altar; pack: gourmaryllis refuel | Spark and mana for the plate, mana in the alfheim/runic pools are harness-supplied in scenarios and the player's in game; endoflame refuel is list-only in the unit test |
 | Tech Reborn | machine: grinder, compressor, extractor, assembly machine, industrial blast furnace, industrial centrifuge, chemical reactor, distillation tower, implosion compressor, industrial electrolyzer, industrial grinder, industrial sawmill, rolling machine, solid canning machine, vacuum freezer, wire mill, fusion control computer; station: iron alloy furnace | Yes except fusion: single-block machines get a solid fuel generator beside them; blast furnace/distillation tower get their 3x3x4 casing, implosion/vacuum their 3x3x3 casing under the controller, industrial grinder/sawmill their casing with water in the middle and a bucket in the tank | Fabric Tech Reborn set: solid fuel generator refuel, alloy furnace standing and placed, powered compressor/grinder standing; built from materials: wire mill, vacuum freezer casing, blast furnace casing | Fusion reactor has no setup (coil ring plus a start charge far beyond a minimal generator) and must stand complete. Blast furnace casing is basic tier, so high-heat recipes may not reach temperature; the other built types share the proven paths but have no scenario each |
-| Mekanism | machine: enrichment chamber, crusher, combiner, precision sawmill, metallurgic infuser, osmium compressor | No | Pack: metallurgic infuser, enrichment chamber, heat generator refuel | Crushing, combining, sawing, compressing untested (same machine path); gas/chemical supply beyond the infuser's item stand-ins, and power/cable building, are not modelled |
+| Mekanism | machine: enrichment chamber, crusher, combiner, precision sawmill, metallurgic infuser, osmium compressor | Yes: any of the six, facing the companion, basic universal cable behind it and power behind the cable (carried creative cell/cube, else a heat generator the refuel order feeds) | Pack: metallurgic infuser, enrichment chamber, heat generator refuel; build-then-use enrichment chamber and infuser on a creative cell | Crushing, combining, sawing, compressing layouts share the proven machine/power path but have no build-then-use scenario; the heat-generator fallback is not arena-proven (it only trickled power and the machine stalled part-way); gas/chemical supply beyond the infuser's item stand-ins is not modelled |
 | Thermal | machine: pulverizer, sawmill, smelter, furnace, centrifuge | Yes: stirling dynamo set down beside the machine facing it, fuelled with coal/charcoal, both picked back up | Pack: pulverizer standing powered, stirling dynamo refuel; pulverizer and dynamo built from materials | Sawmill, smelter, furnace, centrifuge share the setup and machine path but have no build scenario each |
-| AE2 | machine: inscriber, charger; drop: water (transform) | No | Pack: charger, fluix transform in water, vibration chamber refuel; ME network haul and autocraft (storage, not an adapter recipe) | Inscriber untested (presses in top/bottom slots are sided); no ME network building — drive, controller, cables and cells must already stand (the harness builds them) |
+| AE2 | machine: inscriber, charger; drop: water (transform) | Yes: inscriber/charger + power beside it (carried creative cell, else a vibration chamber to feed); minimal ME network (interface + drive + power, carried storage cell fitted into the drive) | Pack: charger, fluix transform in water, vibration chamber refuel; ME network haul and autocraft; build-then-use inscriber, charger and ME network (unload into the fitted cell) | No controller/cable/pattern-provider building — larger networks must already stand; an ME network built without a carried storage cell stores nothing |
 | Immersive Engineering | machine: coke oven, blast furnace, alloy smelter | Yes: coke oven and crude blast furnace (27-brick cubes, hammer-formed, planner-built when a route needs one); alloy kiln no | Pack: coke oven built by the coal-coke plan and run, blast furnace built from blast bricks and steel made in it | Alloy kiln untested (same machine path, not built); improved blast furnace not built; creosote is left in the coke oven (no bucket work), so a full tank stops it; charcoal is not planned as blast fuel, only coal coke |
 | Powah | machine: energizing orb; refuel: 7 furnator tiers | Yes: starter energizing rod on top of a starter cable with a starter furnator beside it feeding it coal, all picked back up | Pack: starter furnator refuel; orb, rod, cable and furnator built from materials, energized steel made | One starter rod/furnator is slow for high-energy recipes (blazing/niotic crystals); other furnator tiers share the refuel code, list-only |
 | Ender IO | machine: sag mill, alloy smelter | Yes: stirling generator beside the machine, a capacitor installed into both machine and generator, all picked back up | Pack: sag mill standing (capacitor in the fixture), stirling generator refuel; sag mill and alloy smelter each built from materials with generator and capacitors | None for the two adapter types |

@@ -1,6 +1,6 @@
 # Building
 
-What it does: "build a shelter" / "build a nether portal" / "build a terra plate" / "build a smeltery" / "build a coke oven" — the companion gathers the materials
+What it does: "build a shelter" / "build a nether portal" / "build a create press" / "build a terra plate" / "build a smeltery" / "build a coke oven" — the companion gathers the materials
 through the planner (the same way it gets anything else), walks back to where the order was
 given, and places the blocks. Example: told to build a shelter empty-handed next to a birch
 forest, it fells birch, crafts birch planks, and puts up a 5×5 hut with a doorway; told to build
@@ -109,11 +109,71 @@ where the companion then stands and may rebuild there; cells already standing at
 still count. Telemetry does not record build tasks yet (the worker's task allowlist would need
 `"build"` added in the same change).
 
+## Machine setups
+
+The same goal builds working machine setups, east of where the companion stands, every cell exact
+and oriented (a placement may carry blockstate properties — `axis=z`, `facing=west` — because a
+shaft or saw facing the wrong way is a decoration). Materials are gathered through the planner like
+any build, so a setup can be ordered empty-handed wherever its parts are gettable.
+
+- **Create** (`build a create press|saw|mixer|compactor`, `build create crushing wheels`): depot +
+  press, blade-up saw (its filter is set from a carried sample of the wanted output, since an
+  input with several cutting recipes otherwise yields a random one), basin + mixer (driven by a
+  cogwheel beside it, geared up by a large cogwheel — the mixer has no shaft socket), basin +
+  press for compacting, and a counter-rotating crushing-wheel pair (one wheel fed through a
+  cogwheel pair, the extra mesh reversing it against the other)
+  with the drop gap between them. Rotation is minimal: one source at the north end of a shaft/cog
+  line. A carried creative motor is used if there is one; otherwise a water wheel is gathered and
+  still needs flowing water put to it (and gearing up for the mixer's minimum speed). Heated mixing
+  still needs a blaze burner under the basin.
+- **AE2** (`build an ae2 inscriber|charger`, `build an me network`): machine + power beside it
+  (carried creative cell, else a vibration chamber the refuel order feeds); the ME network is an
+  interface, a drive and power — no controller, an ad-hoc network carries those two — and a storage
+  cell carried at build time is fitted into the drive. Without a cell it stands but stores nothing.
+- **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
+  metallurgic infuser|osmium compressor`): machine facing north, a universal cable behind it and
+  the source behind the cable (a carried creative cell/cube, else a heat generator the refuel
+  order feeds; that fallback is not arena-proven — in the arena it only trickled power and the
+  machine stalled part-way, so a creative source is what the scenarios prove).
+
+Planner integration: an explicit order whose only blocker is one of these stations not standing
+nearby builds the setup first (once per order chain, only when every material is carried or
+plannable here), refuels it if the source burns fuel and fuel is carried, then resumes the order
+against the standing station. The planner itself still never treats a carried machine as a working
+station — the setup has to actually be built and powered first.
+
 ## Tests
 
 - Core: `BuildTest` — layouts, parsing, codec round-trip, gather-then-place, material
   fall-through, exact material with no substitute, standing cells not gathered for, forming a
   coke oven (hammer gathered, kept), and the planner building the oven a coal-coke route needs
   (and not rebuilding a standing one).
+  `MachineSetupTest` — machine layouts/orientation, orders, recipe-to-setup mapping, and an Obtain
+  building the missing press then using it.
 - Arena: `tools/ci/build_scenarios.py` (registered into `scenarios.py` by one hook line) —
   shelter from carried planks, shelter gathering its own timber, portal frame from carried
+  obsidian, portal frame mining its obsidian. Targeted shard:
+  `[scenario:build a]`. The modded structures are build-then-use arenas in the same file:
+  terra plate, alfheim portal and runic altar in the `botania` set (and `pack`), enchanting
+  apparatus, imbuement chamber and tier 3 blood altar in `pack`. Materials are carried; the
+  harness supplies only the power the layout leaves empty, once the build reports done.
+- Arena: `tools/ci/machine_scenarios.py` — build-then-use for the Create press, saw, mixer,
+  compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger and ME network, and
+  Mekanism enrichment chamber and metallurgic infuser on a creative cell (pack set).
+  Targeted shard: `[set:pack][scenario:build and use]`.
+
+## Playthrough milestone hook (not wired)
+
+`tools/ci/playthrough.py` proves milestones by inventory, which a build can't satisfy (its
+blocks leave the inventory). Wiring a shelter milestone needs a log-proved milestone there, e.g.
+after "first base kit":
+
+```python
+("shelter", "build a shelter", {}, False),  # proved by "Built the shelter." in the log, not inventory
+```
+
+with the milestone loop also accepting `name == "shelter" and "Built the shelter." in log`.
+That file is owned by the playthrough lane, so the hook is documented here instead of edited in;
+the order, the completion line, and the anchor debug line (`build shelter anchored at x, y, z`)
+are already in place for it. A portal milestone belongs after diamond pickaxe and likewise
+proves by `Built the portal frame.`

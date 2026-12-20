@@ -1994,8 +1994,7 @@ final class EntityBody implements Body {
     /** Identity of a build site: name and cell positions, not materials (a material swap keeps the site). */
     private static String buildKey(Goal.Build b) {
         StringBuilder k = new StringBuilder(b.name());
-        for (Goal.Placement pl : b.placements()) k.append('|').append(pl.x()).append(',').append(pl.y()).append(',').append(pl.z())
-                .append(pl.exact() ? "!" : "").append(pl.facing());
+        for (Goal.Placement pl : b.placements()) k.append('|').append(pl.x()).append(',').append(pl.y()).append(',').append(pl.z()).append(pl.exact() ? "!" : "").append(pl.state());
         if (b.finish() != null) k.append("|form:").append(b.finish().formed());
         return k.toString();
     }
@@ -2013,22 +2012,41 @@ final class EntityBody implements Body {
         if (buildAnchor == null || !buildKey(build).equals(buildAnchorKey)) beginBuild(build);
     }
 
-    /** A cell needs nothing: exact cells hold their block (facing the way the layout says); other cells hold anything solid. */
+    /** A cell needs nothing: exact cells hold their block, oriented as the layout wants; other cells hold anything solid. */
     private boolean buildCellDone(BlockPos cell, Goal.Placement pl) {
         BlockState st = level().getBlockState(cell);
-        if (pl.exact()) {
-            if (!BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item())) return false;
-            return pl.facing().isEmpty() || pl.facing().equals(facingOf(st));
-        }
+        if (pl.exact()) return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item()) && stateMatches(st, pl.state());
         return !st.isAir() && (!st.getCollisionShape(level(), cell).isEmpty() || !st.canBeReplaced());
     }
 
-    /** The block's facing property as a direction name, or empty if it has none. */
-    private static String facingOf(BlockState st) {
-        for (var prop : st.getProperties())
-            if (prop.getName().equals("facing") && st.getValue(prop) instanceof net.minecraft.core.Direction d)
-                return d.getName();
-        return "";
+    /** Layout state ("axis=z,facing=west") against a standing block; properties it does not have are ignored. */
+    private static boolean stateMatches(BlockState st, String state) {
+        for (String part : state.split(",")) {
+            int eq = part.indexOf('=');
+            if (eq < 0) continue;
+            for (var prop : st.getProperties())
+                if (prop.getName().equals(part.substring(0, eq)) && !propName(st, prop).equals(part.substring(eq + 1))) return false;
+        }
+        return true;
+    }
+
+    private static <T extends Comparable<T>> String propName(BlockState st, net.minecraft.world.level.block.state.properties.Property<T> prop) {
+        return prop.getName(st.getValue(prop));
+    }
+
+    /** The block's default state with the layout's properties set; properties it does not have are ignored. */
+    private static BlockState withState(BlockState st, String state) {
+        for (String part : state.split(",")) {
+            int eq = part.indexOf('=');
+            if (eq < 0) continue;
+            for (var prop : st.getProperties())
+                if (prop.getName().equals(part.substring(0, eq))) st = setProp(st, prop, part.substring(eq + 1));
+        }
+        return st;
+    }
+
+    private static <T extends Comparable<T>> BlockState setProp(BlockState st, net.minecraft.world.level.block.state.properties.Property<T> prop, String value) {
+        return prop.getValue(value).map(v -> st.setValue(prop, v)).orElse(st);
     }
 
     /** The placed blocks have already been formed into the machine (a hammered coke oven). */
@@ -2039,18 +2057,25 @@ final class EntityBody implements Body {
                 && BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(build.finish().formed());
     }
 
-    /** A block's default state, turned to face the way a placement asks (drains, faucets, controllers). */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static BlockState facedState(Block block, String facing) {
-        BlockState st = block.defaultBlockState();
-        if (facing.isEmpty()) return st;
-        net.minecraft.core.Direction dir = net.minecraft.core.Direction.byName(facing);
-        for (var prop : st.getProperties())
-            if (prop.getName().equals("facing") && ((net.minecraft.world.level.block.state.properties.Property) prop).getPossibleValues().contains(dir))
-                return st.setValue((net.minecraft.world.level.block.state.properties.Property) prop, dir);
-        return st;
+    /**
+     * An ME drive stores nothing until a storage cell is in it: fit one carried cell when the
+     * network layout completes (or its drive was already standing). No cell carried, no fitting —
+     * the network stands and the owner can slot one in.
+     */
+    private void fitStorageCell(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("ae2:drive")) continue;
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            var contents = Platform.contents(level(), cell);
+            if (contents == null || contents.stream().anyMatch(st -> idOf(st).contains("storage_cell"))) continue;
+            for (String id : inventory().keySet()) {
+                if (!id.startsWith("ae2:") || !id.contains("storage_cell")) continue;
+                int in = Platform.insert(level(), cell, new ItemStack(itemOf(id), 1));
+                if (in > 0) { removeItems(id, in); dbg("fitted " + id + " into the me drive at " + cell.toShortString()); }
+                break;
+            }
+        }
     }
-
     @Override
     public Map<String, Integer> remainingBuild(Goal.Build build) {
         ensureBuildAnchor(build);
@@ -2059,7 +2084,9 @@ final class EntityBody implements Body {
         Map<String, Integer> out = new TreeMap<>();
         for (Goal.Placement pl : build.placements()) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
-            if (level().hasChunkAt(cell) && !buildCellDone(cell, pl)) out.merge(pl.item(), 1, Integer::sum);
+            // A right block facing the wrong way needs turning, not another copy gathered.
+            boolean reorientOnly = pl.exact() && BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(pl.item());
+            if (level().hasChunkAt(cell) && !buildCellDone(cell, pl) && !reorientOnly) out.merge(pl.item(), 1, Integer::sum);
         }
         return buildRemainingCache = out;
     }
@@ -2102,6 +2129,7 @@ final class EntityBody implements Body {
                     me.getMoveControl().setWantedPosition(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 0.8);
                 return Status.RUNNING;
             }
+            fitStorageCell(build);
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
@@ -2116,6 +2144,15 @@ final class EntityBody implements Body {
             if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue; // not into our own feet
             me.getLookControl().setLookAt(c.x, c.y, c.z);
             BlockState st = level().getBlockState(cell);
+            if (pl.exact() && BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item())) {
+                // The right block facing the wrong way (a saw sideways chops instead of cutting): turn it, keep its contents.
+                if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
+                me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
+                level().setBlock(cell, withState(st, pl.state()), 3);
+                nearbyUntil = 0; // a turned machine is a working station now: look again before planning
+                buildIdleTicks = 0;
+                return Status.RUNNING;
+            }
             if (pl.exact() && !st.isAir() && !st.canBeReplaced()) {
                 if (!removable(cell)) { fail("there's a " + blockName(cell) + " in the way at " + cell.toShortString()); return Status.FAILED; }
                 me.getNavigation().stop();
@@ -2129,7 +2166,9 @@ final class EntityBody implements Body {
             if (block == net.minecraft.world.level.block.Blocks.AIR) { fail(pl.item() + " isn't a block I can place"); return Status.FAILED; }
             me.getNavigation().stop();
             me.swing(InteractionHand.MAIN_HAND);
-            level().setBlock(cell, facedState(block, pl.facing()), 3);
+            level().setBlock(cell, withState(block.defaultBlockState(), pl.state()), 3);
+            dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell));
+            nearbyUntil = 0; // what we just built is a station the next plan must see, not a stale scan
             removeItems(pl.item(), 1);
             buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
             return Status.RUNNING;
@@ -3102,13 +3141,41 @@ final class EntityBody implements Body {
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;
             stationOutputBefore = count(r.output());
+            // A blade-up saw with several cutting recipes for one input picks one at random
+            // unless its filter names the wanted output; a carried sample sets that filter
+            // (the sample itself is not consumed, as when a player clicks the filter slot).
+            if (sup.station().equals("create:mechanical_saw") && stationOutputBefore > 0) {
+                try {
+                    var be = level().getBlockEntity(station);
+                    var field = be.getClass().getDeclaredField("filtering");
+                    field.setAccessible(true);
+                    Object filtering = field.get(be);
+                    Object set = filtering.getClass().getMethod("setFilter", ItemStack.class)
+                            .invoke(filtering, new ItemStack(itemOf(r.output())));
+                    dbg("saw filter set to " + r.output() + ": " + set);
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    dbg("saw filter not set: " + e);
+                }
+            }
             for (var e : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
-                if (in == 0 && !sup.station().equals("create:depot")) in = insertStation(give);
+                if (in == 0 && !sup.station().equals("create:depot") && !sup.station().equals("create:basin")) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
+                // A basin is loaded by throwing ingredients in, as a player does: offered through
+                // its item handler they can land in slots the machine above never reads, and a
+                // right-click with a block ingredient just places the block.
+                if (in == 0 && sup.station().equals("create:basin")) {
+                    for (int i = 0; i < e.getValue() && count(e.getKey()) > 0; i++) {
+                        removeItems(e.getKey(), 1);
+                        ItemEntity ie = new ItemEntity(level(), station.getX() + 0.5, station.getY() + 1.1, station.getZ() + 0.5, new ItemStack(itemOf(e.getKey())), 0, 0, 0);
+                        ie.setPickUpDelay(32000);
+                        level().addFreshEntity(ie);
+                        in++;
+                    }
+                }
                 // A campfire takes no inserted items at all, and a depot's press only works on what was
                 // set on it by hand: those go on one piece per click.
                 if (in == 0 && (level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
@@ -3154,6 +3221,10 @@ final class EntityBody implements Body {
                     Compat.savedTag(level().getBlockEntity(station)));
         int waitSeconds = KnowledgeLoader.ADAPTERS.setup(r.type()) != null ? Math.max(sup.waitSeconds(), 240) : sup.waitSeconds();
         if (++stationWait > 20 * waitSeconds) {
+            dbg(sup.station() + " at " + station.toShortString() + " holds " + Platform.contents(level(), station)
+                    + " be=" + Compat.saved(level().getBlockEntity(station))
+                    + " above=" + level().getBlockState(station.above(2)) + " "
+                    + Compat.saved(level().getBlockEntity(station.above(2))));
             fail(sup.station() + " produced nothing in " + waitSeconds + " seconds: is it powered?");
             releaseStation(); return Status.FAILED;
         }
@@ -3171,6 +3242,16 @@ final class EntityBody implements Body {
         BlockPos at = findBlock(block);
         if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
+        // Crushing wheels crush in the gap between the pair, not on top of either wheel:
+        // inputs are thrown into the empty cell between two wheels two apart.
+        BlockPos dropAt = at;
+        if (sup.station().equals("create:crushing_wheel")) {
+            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos other = at.relative(dir, 2);
+                if (level().getBlockState(other).is(block)) { dropAt = at.relative(dir); break; }
+            }
+            if (dropAt.equals(at)) { fail("the crushing wheel needs its pair, one block apart and counter-rotating"); return Status.FAILED; }
+        }
         String key = r.id() + "|" + at.toShortString();
         if (!key.equals(dropKey)) {
             String chosen = KnowledgeLoader.ADAPTERS.chosen(r.type());
@@ -3194,7 +3275,7 @@ final class EntityBody implements Body {
             String id = toThrow.poll();
             if (count(id) == 0) { dropKey = null; return Status.FAILED; }
             removeItems(id, 1);
-            ItemEntity ie = new ItemEntity(level(), at.getX() + 0.5, at.getY() + 1.1, at.getZ() + 0.5, new ItemStack(itemOf(id)), 0, 0, 0);
+            ItemEntity ie = new ItemEntity(level(), dropAt.getX() + 0.5, dropAt.getY() + 1.1, dropAt.getZ() + 0.5, new ItemStack(itemOf(id)), 0, 0, 0);
             ie.setPickUpDelay(32000); // ours must not pick them straight back up
             level().addFreshEntity(ie);
             thrown.add(ie);
@@ -3203,7 +3284,7 @@ final class EntityBody implements Body {
         }
         // We can't tell how much mana it holds, so just keep trying the wand now and then.
         if (finisher && me.tickCount % 40 == 0) sup.requires().stream().filter(w -> count(w) > 0).findFirst().ifPresent(w -> useOn(at, w));
-        var box = new net.minecraft.world.phys.AABB(at).inflate(3.0);
+        var box = new net.minecraft.world.phys.AABB(dropAt).inflate(3.0);
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive() && e.getItem().is(itemOf(r.output())) && !thrown.contains(e))) {
             produced += ie.getItem().getCount();
             giveItem(r.output(), ie.getItem().getCount());
@@ -3214,6 +3295,11 @@ final class EntityBody implements Body {
             return count(r.output()) >= r.outputCount() * runs ? Status.SUCCESS : Status.RUNNING; // next run
         }
         if (++dropWait > 20 * 90) {
+            dbg("drop craft " + r.id() + " at " + dropAt.toShortString() + " gap=" + level().getBlockState(dropAt)
+                    + " be=" + Compat.saved(level().getBlockEntity(at))
+                    + " west=" + Compat.saved(level().getBlockEntity(dropAt.west()))
+                    + " east=" + Compat.saved(level().getBlockEntity(dropAt.east()))
+                    + " timed out; thrown=" + thrown.stream().map(e -> e.isAlive() ? e.getItem() + "@" + e.blockPosition().toShortString() : "gone").toList());
             thrown.forEach(e -> { if (e.isAlive()) e.setPickUpDelay(0); });
             dropKey = null;
             return Status.FAILED;
@@ -3317,6 +3403,7 @@ final class EntityBody implements Body {
                 level().addFreshEntity(ie);
             }
         }
+        dbg("refuel " + at.toShortString() + " with " + fuel + ": " + before + " -> " + count(fuel) + ", holds " + Platform.contents(level(), at));
         if (count(fuel) < before) fed++;
         return Status.RUNNING;
     }

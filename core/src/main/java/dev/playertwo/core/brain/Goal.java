@@ -42,20 +42,27 @@ public sealed interface Goal {
     /**
      * One block of a {@link Build}, at an offset from where the companion stood when the order
      * started. {@code exact} cells must hold that block itself (a portal frame); the rest are
-     * satisfied by any solid block already standing there. {@code facing} is a horizontal
-     * direction name ("north"/"south"/"east"/"west") the block's facing property must hold,
-     * or empty for whatever the block defaults to (a smeltery drain's hole faces out).
+     * satisfied by any solid block already standing there. {@code state} is comma-separated
+     * blockstate properties a machine needs to work ("axis=z", "facing=west"); properties the
+     * placed block does not have are ignored, so one cell can accept either of two source blocks.
      */
-    record Placement(int x, int y, int z, String item, boolean exact, String facing) {
+    record Placement(int x, int y, int z, String item, boolean exact, String state) {
         public Placement {
-            if (facing == null) facing = "";
-            if (!facing.isEmpty() && !List.of("north", "south", "east", "west").contains(facing))
-                throw new IllegalArgumentException("facing must be a horizontal direction: " + facing);
+            if (state == null) state = "";
         }
         public Placement(int x, int y, int z, String item) { this(x, y, z, item, false, ""); }
         public Placement(int x, int y, int z, String item, boolean exact) { this(x, y, z, item, exact, ""); }
-        /** An exact cell facing a given way. */
-        public Placement(int x, int y, int z, String item, String facing) { this(x, y, z, item, true, facing); }
+        /** An exact cell facing a given horizontal direction (e.g. "north" -> "facing=north"). */
+        public Placement(int x, int y, int z, String item, String facing) {
+            this(x, y, z, item, true, facing == null || facing.isEmpty() ? "" : (facing.contains("=") ? facing : "facing=" + facing));
+        }
+        /** Horizontal direction name from {@code state} ("facing=north" -> "north"), or empty if unset. */
+        public String facing() {
+            for (String part : state.split(",")) {
+                if (part.startsWith("facing=")) return part.substring("facing=".length());
+            }
+            return "";
+        }
     }
     /**
      * The last step of a {@link Build} whose blocks only become a machine when worked with a

@@ -25,7 +25,7 @@ public final class GoalCodec {
                 JsonObject cell = new JsonObject();
                 cell.addProperty("x", pl.x()); cell.addProperty("y", pl.y()); cell.addProperty("z", pl.z());
                 cell.addProperty("item", pl.item()); cell.addProperty("exact", pl.exact());
-                if (!pl.facing().isEmpty()) cell.addProperty("facing", pl.facing());
+                if (!pl.state().isEmpty()) cell.addProperty("state", pl.state());
                 placed.add(cell);
             }
             o.add("placements", placed);
@@ -69,7 +69,9 @@ public final class GoalCodec {
                         JsonObject cell = e.getAsJsonObject();
                         placed.add(new Goal.Placement(cell.get("x").getAsInt(), cell.get("y").getAsInt(), cell.get("z").getAsInt(),
                                 cell.get("item").getAsString(), cell.has("exact") && cell.get("exact").getAsBoolean(),
-                                cell.has("facing") ? cell.get("facing").getAsString() : ""));
+                                cell.has("state") ? cell.get("state").getAsString()
+                                        : (cell.has("facing") && !cell.get("facing").getAsString().isEmpty()
+                                                ? "facing=" + cell.get("facing").getAsString() : "")));
                     }
                     Goal.Finish finish = null;
                     if (o.has("finish")) {

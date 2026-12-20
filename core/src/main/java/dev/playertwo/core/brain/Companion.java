@@ -37,6 +37,9 @@ public final class Companion {
     private int failures;
     /** Gather sources ("item|sourceId") that failed for the current goal; replans route around them. */
     private final Set<String> failedSources = new HashSet<>();
+    /** Machine setups already built for the current explicit order chain, so a station that still
+     *  does not register as standing is not rebuilt forever. Cleared by the next explicit order. */
+    private final Set<String> autoBuilt = new HashSet<>();
     private int idleJobTicks;
     private Step lastStep;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
@@ -102,13 +105,14 @@ public final class Companion {
     public void setGoal(Goal g) {
         if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
         if (!(g instanceof Goal.Unload)) ended("cancelled", "");
-        queue.clear();
+        queue.clear(); autoBuilt.clear();
         if (g instanceof Goal.Unload) { start(g, false); return; }
         resume = new Goal.Follow(); start(g, false);
     }
 
     /** Do this after what's already been asked. Starts at once if there is nothing finite to wait for. */
     public boolean enqueue(Goal g) {
+        autoBuilt.clear();
         if (idleDriven || !goal.finite() && queue.isEmpty()) {
             if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
             start(g, false); return true;
@@ -409,6 +413,7 @@ public final class Companion {
         if (!planned) {
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
             if (!p.feasible()) {
+                if (tryAutoBuildStation(item)) return PlanResult.RUNNING;
                 String why = planner.explain(item, body.inventory(), body.nearbyStations());
                 planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);
                 return PlanResult.FAILED;
@@ -450,6 +455,39 @@ public final class Companion {
             return PlanResult.FAILED;
         }
         return PlanResult.RUNNING;
+    }
+
+    /**
+     * An explicit Obtain whose only blocker is a machine station that is not standing nearby:
+     * build the setup first (once per order chain), feed it if its source burns fuel and fuel is
+     * carried, then resume the Obtain against the standing station. Only when every material of
+     * the setup is carried or plannable here — otherwise the Obtain fails with its usual reason
+     * instead of wandering off after machine parts it cannot get.
+     */
+    private boolean tryAutoBuildStation(String item) {
+        if (idleDriven || !(goal instanceof Goal.Obtain obtain)) return false;
+        var build = planner.buildableStation(item, body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
+        if (build.isEmpty() || autoBuilt.contains(build.get().name())) return false;
+        for (var e : dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet()) {
+            var tiers = dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey());
+            boolean gettable = tiers == null
+                    ? body.inventory().getOrDefault(e.getKey(), 0) >= e.getValue()
+                            || planner.plan(e.getKey(), e.getValue(), body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares()).feasible()
+                    : tiers.stream().flatMap(List::stream).anyMatch(c -> body.inventory().getOrDefault(c, 0) >= e.getValue()
+                            || planner.plan(c, e.getValue(), body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares()).feasible());
+            if (!gettable) return false;
+        }
+        autoBuilt.add(build.get().name());
+        body.debug("building the " + build.get().name() + " first: " + item + " needs its station standing");
+        queue.addFirst(obtain);
+        boolean fedSource = build.get().placements().stream().anyMatch(pl ->
+                pl.item().equals(dev.playertwo.core.blueprint.Blueprints.AE2_POWER)
+                        || pl.item().equals(dev.playertwo.core.blueprint.Blueprints.MEKANISM_POWER));
+        if (fedSource && (body.inventory().getOrDefault("minecraft:coal", 0) > 0
+                || body.inventory().getOrDefault("minecraft:charcoal", 0) > 0))
+            queue.addFirst(new Goal.Refuel());
+        start(build.get(), false);
+        return true;
     }
 
     // ---- building -------------------------------------------------------------
@@ -567,7 +605,7 @@ public final class Companion {
         }
         List<Goal.Placement> placed = new ArrayList<>();
         for (Goal.Placement p : b.placements())
-            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.facing()));
+            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.state()));
         buildResolved = new Goal.Build(b.name(), placed, b.finish());
         return true;
     }

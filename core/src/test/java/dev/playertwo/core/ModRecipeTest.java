@@ -57,6 +57,10 @@ class ModRecipeTest {
         assertEquals(2, ars.outputCount());
         var slime = parse("industrialforegoing:dissolution_chamber", "{\"input\":[{\"tag\":\"forge:glass\"}],\"inputFluid\":\"{Amount:500,FluidName:\\\"industrialforegoing:latex\\\"}\",\"output\":{\"count\":1,\"item\":\"a:b\"}}").orElseThrow();
         assertEquals(new RecipeJson.Fluid("industrialforegoing:latex", 500), slime.fluid());
+        var diorite = parse("create:compacting", "{\"ingredients\":[{\"item\":\"minecraft:calcite\"},{\"item\":\"minecraft:flint\"},{\"amount\":100,\"fluid\":\"minecraft:lava\"}],\"results\":[{\"item\":\"minecraft:diorite\"}]}").orElseThrow();
+        assertEquals(List.of(new RecipeJson.Slot(List.of("minecraft:calcite"), 1), new RecipeJson.Slot(List.of("minecraft:flint"), 1)), diorite.inputs());
+        assertEquals(new RecipeJson.Fluid("minecraft:lava", 100), diorite.fluid());
+        assertEquals("minecraft:diorite", diorite.output());
         var cast = parse("tconstruct:casting_table", "{\"cast\":{\"tag\":\"tconstruct:casts/multi_use/ingot\"},\"fluid\":{\"amount\":90,\"tag\":\"forge:molten_iron\"},\"result\":\"minecraft:iron_ingot\"}").orElseThrow();
         assertEquals(new RecipeJson.Fluid("#forge:molten_iron", 90), cast.fluid());
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());

@@ -1137,6 +1137,8 @@ MOD_SCENARIOS["outcomes"] = [
 # Build-goal arenas live in their own file (build_scenarios.py) to keep this file's diff to one hook.
 from build_scenarios import register_build_scenarios, register_modded_build_scenarios
 register_build_scenarios(SCENARIOS, probe)
+from machine_scenarios import register_machine_scenarios
+register_machine_scenarios(MOD_SCENARIOS, probe)
 from machine_setup_scenarios import register_machine_setup_scenarios
 register_machine_setup_scenarios(MOD_SCENARIOS)
 # Multiblock build arenas (smeltery / coke oven / blast furnace) live in their own file too.
