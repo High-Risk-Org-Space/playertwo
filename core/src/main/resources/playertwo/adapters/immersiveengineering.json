@@ -5,6 +5,25 @@
       "mode": "machine",
       "station": "immersiveengineering:coke_oven",
       "cost": 12,
+      "wait": 180,
+      "shape": {
+        "inputs": [
+          "input"
+        ],
+        "output": "result"
+      }
+    },
+    "immersiveengineering:blast_furnace": {
+      "mode": "machine",
+      "station": "immersiveengineering:blast_furnace",
+      "cost": 12,
+      "wait": 150,
+      "extra": [
+        "immersiveengineering:coal_coke"
+      ],
+      "byproducts": [
+        "immersiveengineering:slag"
+      ],
       "shape": {
         "inputs": [
           "input"

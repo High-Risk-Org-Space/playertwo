@@ -1986,7 +1986,7 @@ final class EntityBody implements Body {
 
     private BlockPos buildAnchor, buildTarget;
     private String buildAnchorKey;
-    private int buildIdleTicks, buildExitTicks;
+    private int buildIdleTicks, buildExitTicks, buildFormAttempts;
     private double buildBestDist = Double.MAX_VALUE;
     /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
     private Map<String, Integer> buildRemainingCache = Map.of();
@@ -1995,6 +1995,7 @@ final class EntityBody implements Body {
     private static String buildKey(Goal.Build b) {
         StringBuilder k = new StringBuilder(b.name());
         for (Goal.Placement pl : b.placements()) k.append('|').append(pl.x()).append(',').append(pl.y()).append(',').append(pl.z()).append(pl.exact() ? "!" : "").append(pl.state());
+        if (b.finish() != null) k.append("|form:").append(b.finish().formed());
         return k.toString();
     }
 
@@ -2002,7 +2003,7 @@ final class EntityBody implements Body {
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
         buildAnchorKey = buildKey(build);
-        buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildBestDist = Double.MAX_VALUE;
+        buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildFormAttempts = 0; buildBestDist = Double.MAX_VALUE;
         buildRemainingCache = Map.of();
         dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
     }
@@ -2048,6 +2049,14 @@ final class EntityBody implements Body {
         return prop.getValue(value).map(v -> st.setValue(prop, v)).orElse(st);
     }
 
+    /** The placed blocks have already been formed into the machine (a hammered coke oven). */
+    private boolean buildFormed(Goal.Build build) {
+        if (build.finish() == null || buildAnchor == null) return false;
+        BlockPos cell = buildAnchor.offset(build.finish().x(), build.finish().y(), build.finish().z());
+        return level().hasChunkAt(cell)
+                && BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(build.finish().formed());
+    }
+
     /**
      * An ME drive stores nothing until a storage cell is in it: fit one carried cell when the
      * network layout completes (or its drive was already standing). No cell carried, no fitting —
@@ -2067,11 +2076,11 @@ final class EntityBody implements Body {
             }
         }
     }
-
     @Override
     public Map<String, Integer> remainingBuild(Goal.Build build) {
         ensureBuildAnchor(build);
         if (!level().hasChunkAt(buildAnchor)) return buildRemainingCache;
+        if (buildFormed(build)) return buildRemainingCache = Map.of(); // its bricks are machine parts now, not missing
         Map<String, Integer> out = new TreeMap<>();
         for (Goal.Placement pl : build.placements()) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
@@ -2088,9 +2097,20 @@ final class EntityBody implements Body {
         ensureBuildAnchor(build);
         if (stuckAbort()) { fail("I got stuck building the " + build.name()); return Status.FAILED; }
         List<Goal.Placement> left = new ArrayList<>();
-        for (Goal.Placement pl : build.placements()) {
+        if (!buildFormed(build)) for (Goal.Placement pl : build.placements()) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (!level().hasChunkAt(cell) || !buildCellDone(cell, pl)) left.add(pl);
+        }
+        if (left.isEmpty() && build.finish() != null && !buildFormed(build)) {
+            // Every brick is up; now hammer the marked cell into the machine it forms.
+            Goal.Finish f = build.finish();
+            BlockPos cell = buildAnchor.offset(f.x(), f.y(), f.z());
+            if (count(f.tool()) == 0) { fail("I need " + f.tool() + " to form the " + build.name()); return Status.FAILED; }
+            if (!walkTo(cell)) return Status.RUNNING;
+            if (++buildFormAttempts > 20) { fail("hammering the " + build.name() + " didn't form it"); return Status.FAILED; }
+            dbg("build " + build.name() + ": forming with " + f.tool() + " at " + cell.toShortString());
+            useOn(cell, f.tool(), net.minecraft.core.Direction.byName(f.face()));
+            return Status.RUNNING;
         }
         if (left.isEmpty()) {
             // Built around ourselves (a shelter): step out before reporting done, or the next
@@ -2932,10 +2952,134 @@ final class EntityBody implements Body {
 
     private Item itemOf(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
 
+    /**
+     * The station and the same-block cells around it: a formed multiblock (a coke oven) is
+     * many blocks of one id, and only some of its parts take or give items, so the nearest
+     * part is not necessarily a way in. Nearest first, within a multiblock's reach.
+     */
+    private List<BlockPos> stationParts() {
+        List<BlockPos> out = new ArrayList<>();
+        Block block = level().getBlockState(station).getBlock();
+        for (int dx = -2; dx <= 2; dx++) for (int dy = -2; dy <= 2; dy++) for (int dz = -2; dz <= 2; dz++) {
+            BlockPos p = station.offset(dx, dy, dz);
+            if (level().getBlockState(p).getBlock() == block) out.add(p.immutable());
+        }
+        out.sort(java.util.Comparator.comparingDouble(p -> p.distSqr(station)));
+        return out;
+    }
+
+    /**
+     * A manual-only machine's own inventory (an IE crude blast furnace takes no automated
+     * input at all; a player loads it through its screen). Found reflectively — a
+     * getInventory()/inventory handler with slots — so no mod is linked against. Null if
+     * the part has none. Slot validity is the handler's own, as in its screen.
+     */
+    private Object stationInventory(BlockPos part) {
+        Object be = level().getBlockEntity(part);
+        if (be == null) return null;
+        // The inventory may sit on the block entity itself or on a state object it holds
+        // (IE's multiblock logic/state split: getHelper().getState().inventory).
+        List<Object> holders = new ArrayList<>(List.of(be));
+        try {
+            var getHelper = be.getClass().getMethod("getHelper");
+            getHelper.setAccessible(true);
+            Object helper = getHelper.invoke(be);
+            if (helper != null) {
+                var getState = helper.getClass().getMethod("getState");
+                getState.setAccessible(true);
+                Object state = getState.invoke(helper);
+                if (state != null) holders.add(state);
+            }
+        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        for (String getter : List.of("getState", "getLogic")) {
+            try {
+                Object held = be.getClass().getMethod(getter).invoke(be);
+                if (held != null) holders.add(held);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        }
+        for (Object holder : holders)
+            for (Class<?> c = holder.getClass(); c != null; c = c.getSuperclass()) {
+                for (String method : List.of("getInventory", "getItemHandler")) {
+                    try {
+                        var m = c.getDeclaredMethod(method);
+                        m.setAccessible(true);
+                        Object inv = m.invoke(holder);
+                        if (inv != null && hasSlots(inv)) return inv;
+                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                }
+                for (String field : List.of("inventory", "itemHandler", "items")) {
+                    try {
+                        var f = c.getDeclaredField(field);
+                        f.setAccessible(true);
+                        Object inv = f.get(holder);
+                        if (inv != null && hasSlots(inv)) return inv;
+                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                }
+            }
+        return null;
+    }
+
+    private static boolean hasSlots(Object inv) {
+        try { inv.getClass().getMethod("getSlots"); return true; }
+        catch (NoSuchMethodException e) { return false; }
+    }
+
+    private static int slotsOf(Object inv) {
+        try { return (int) inv.getClass().getMethod("getSlots").invoke(inv); }
+        catch (ReflectiveOperationException e) { return 0; }
+    }
+
+    /** Put a stack into a manual machine's inventory, into a slot that accepts it. */
+    private int insertManual(ItemStack give) {
+        String seen = "no inventory found";
+        for (BlockPos part : stationParts()) {
+            Object inv = stationInventory(part);
+            if (inv == null) continue;
+            seen = inv.getClass().getName() + " slots=" + slotsOf(inv);
+            for (int slot = 0; slot < slotsOf(inv); slot++) {
+                try {
+                    var valid = inv.getClass().getMethod("isItemValid", int.class, ItemStack.class);
+                    if (!(boolean) valid.invoke(inv, slot, give)) continue;
+                    ItemStack left = (ItemStack) inv.getClass()
+                            .getMethod("insertItem", int.class, ItemStack.class, boolean.class)
+                            .invoke(inv, slot, give.copy(), false);
+                    int in = give.getCount() - left.getCount();
+                    if (in > 0) return in;
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+        }
+        dbg("manual insert of " + idOf(give) + " refused: " + seen);
+        return 0;
+    }
+
+    /** Take a stack out of a manual machine's inventory, as its screen would. */
+    private ItemStack extractManual(String id, int max) {
+        for (BlockPos part : stationParts()) {
+            Object inv = stationInventory(part);
+            if (inv == null) continue;
+            for (int slot = 0; slot < slotsOf(inv); slot++) {
+                try {
+                    ItemStack inSlot = (ItemStack) inv.getClass().getMethod("getStackInSlot", int.class).invoke(inv, slot);
+                    if (inSlot.isEmpty() || !idOf(inSlot).equals(id)) continue;
+                    ItemStack out = (ItemStack) inv.getClass()
+                            .getMethod("extractItem", int.class, int.class, boolean.class)
+                            .invoke(inv, slot, max, false);
+                    if (!out.isEmpty()) return out;
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
     /** Insert through the loader's item storage, falling back to a plain container block entity (a campfire). */
     private int insertStation(ItemStack give) {
-        int in = Platform.insert(level(), station, give);
-        if (in > 0 || !(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return in;
+        for (BlockPos part : stationParts()) {
+            int in = Platform.insert(level(), part, give);
+            if (in > 0) return in;
+        }
+        int manual = insertManual(give);
+        if (manual > 0) return manual;
+        if (!(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return 0;
         for (int i = 0; i < box.getContainerSize(); i++) {
             if (!box.getItem(i).isEmpty() || !box.canPlaceItem(i, give)) continue;
             box.setItem(i, give.copy()); box.setChanged();
@@ -2953,15 +3097,18 @@ final class EntityBody implements Body {
     }
 
     private ItemStack extractStation(String id, int max) {
-        ItemStack out = Platform.extract(level(), station, itemOf(id), max);
-        if (!out.isEmpty() || !(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return out;
-        for (int i = 0; i < box.getContainerSize(); i++) {
-            ItemStack s = box.getItem(i);
-            if (s.isEmpty() || !idOf(s).equals(id)) continue;
-            ItemStack taken = box.removeItem(i, max); box.setChanged();
-            return taken;
+        for (BlockPos part : stationParts()) {
+            ItemStack out = Platform.extract(level(), part, itemOf(id), max);
+            if (!out.isEmpty()) return out;
+            if (level().getBlockEntity(part) instanceof net.minecraft.world.Container box)
+                for (int i = 0; i < box.getContainerSize(); i++) {
+                    ItemStack s = box.getItem(i);
+                    if (s.isEmpty() || !idOf(s).equals(id)) continue;
+                    ItemStack taken = box.removeItem(i, max); box.setChanged();
+                    return taken;
+                }
         }
-        return ItemStack.EMPTY;
+        return extractManual(id, max);
     }
 
     private int stationOutputBefore;
@@ -3026,9 +3173,17 @@ final class EntityBody implements Body {
         if (carried > produced) { produced = Math.min(carried, r.outputCount() * runs); stationWait = 0; }
         if (produced >= r.outputCount() * runs) {
             if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
+            // Byproducts (slag) come out too, or they fill the station and stop it.
+            for (String by : sup.byproducts()) {
+                ItemStack byOut = extractStation(by, 64);
+                if (!byOut.isEmpty()) giveItem(by, byOut.getCount());
+            }
             releaseStation(); return Status.SUCCESS;
         }
-        if (++stationWait > 20 * 60) { fail(sup.station() + " produced nothing for a minute: is it powered?"); releaseStation(); return Status.FAILED; }
+        if (++stationWait > 20 * sup.waitSeconds()) {
+            fail(sup.station() + " produced nothing in " + sup.waitSeconds() + " seconds: is it powered?");
+            releaseStation(); return Status.FAILED;
+        }
         return Status.RUNNING;
     }
 
@@ -3369,9 +3524,12 @@ final class EntityBody implements Body {
         Goal g = brain.goal();
         if (g instanceof Goal.Obtain o) reserved.merge(o.item(), o.count(), Integer::max);
         else if (g instanceof Goal.Deliver d) reserved.merge(d.item(), d.count(), Integer::max);
-        else if (g instanceof Goal.Build b) dev.playertwo.core.blueprint.Blueprints.materials(b).forEach((item, n) -> {
-            if (!dev.playertwo.core.blueprint.Blueprints.GROUPS.containsKey(item)) reserved.merge(item, n, Integer::max);
-        });
+        else if (g instanceof Goal.Build b) {
+            dev.playertwo.core.blueprint.Blueprints.materials(b).forEach((item, n) -> {
+                if (!dev.playertwo.core.blueprint.Blueprints.GROUPS.containsKey(item)) reserved.merge(item, n, Integer::max);
+            });
+            if (b.finish() != null) reserved.merge(b.finish().tool(), 1, Integer::max);
+        }
         for (Step s : brain.plan()) {
             if (s instanceof Step.Craft c) {
                 if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);
@@ -3383,6 +3541,7 @@ final class EntityBody implements Body {
             } else if (s instanceof Step.Build b) {
                 dev.playertwo.core.blueprint.Blueprints.materials(b.build())
                         .forEach((item, n) -> reserved.merge(item, n, Integer::max));
+                if (b.build().finish() != null) reserved.merge(b.build().finish().tool(), 1, Integer::max);
             } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
                 reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
             }

@@ -199,22 +199,11 @@ public final class Planner {
             if (sup.station() != null && !s.stations.contains(sup.station())) {
                 if (sup.standingOnly()) {
                     // A station whose structure is plain blocks in fixed cells can be built where
-                    // the companion stands, materials gathered like any other ingredient. The
-                    // rest stay standing-only: an unpowered machine we put down would do nothing.
-                    var layout = dev.playertwo.core.blueprint.Blueprints.forStation(sup.station());
-                    if (layout.isEmpty() || s.building.contains(sup.station())) continue;
-                    s.building.add(sup.station());
-                    for (var material : dev.playertwo.core.blueprint.Blueprints.materials(layout.get()).entrySet()) {
-                        s = obtain(material.getKey(), material.getValue(), s, stack, depth + 1);
-                        if (s == null) break;
-                        s.have.merge(material.getKey(), -material.getValue(), Integer::sum); // placed, not carried
-                    }
+                    // the companion stands, materials and any forming tool planned like any other
+                    // inputs. The rest stay standing-only: an unpowered machine we put down would
+                    // do nothing.
+                    s = buildStation(sup.station(), s, stack, depth + 1);
                     if (s == null) continue;
-                    s.steps.add(new Step.Build(layout.get()));
-                    // Building is a detour, not a shortcut: price it so a standing station or a
-                    // plainer route wins, and it is chosen when the materials are already in hand.
-                    s.cost += 40 + layout.get().placements().size();
-                    s.stations.add(sup.station());
                 } else {
                     s = obtain(sup.station(), 1, s, stack, depth + 1);
                     if (s == null) continue;
@@ -261,6 +250,41 @@ public final class Planner {
                 return build;
         }
         return Optional.empty();
+    }
+
+    /**
+     * Plan raising a buildable station where the companion stands: gather its materials (and
+     * its forming tool, kept), then a Build step. The materials leave the inventory into the
+     * structure, so a second route needing the same station reuses the one now standing
+     * (it is in {@code stations}) rather than building another. Null if this station is not
+     * one the companion builds, or its materials cannot be got.
+     */
+    private State buildStation(String station, State in, Deque<String> stack, int depth) {
+        var build = dev.playertwo.core.blueprint.Blueprints.forStation(station);
+        if (build.isEmpty() || depth > MAX_DEPTH || in.building.contains(station)) return null;
+        State s = in.copy();
+        // Building must not recurse into itself: blank runes are made on the altar they
+        // upgrade, so a station being built cannot supply its own materials.
+        s.building.add(station);
+        // Hardest part first: a smeltery whose controller cannot be got (it is cast, not
+        // crafted) should fail before planning the bricks, drains and table around it.
+        var materials = new ArrayList<>(dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet());
+        materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
+        for (var e : materials) {
+            s = obtain(e.getKey(), Math.max(s.have.getOrDefault(e.getKey(), 0), e.getValue()), s, stack, depth);
+            if (s == null) return null;
+            s.have.merge(e.getKey(), -e.getValue(), Integer::sum);
+        }
+        if (build.get().finish() != null) {
+            s = ensureHeld(List.of(build.get().finish().tool()), s, stack, depth);
+            if (s == null) return null;
+        }
+        s.steps.add(new Step.Build(build.get()));
+        // Dear enough that a standing machine or a simpler route always wins, cheap enough
+        // that building once beats refusing the route outright.
+        s.cost += 40 + build.get().placements().size();
+        s.stations.add(station);
+        return s;
     }
 
     /** In a few words, what stands in the way of an infeasible plan, or empty if unclear. */

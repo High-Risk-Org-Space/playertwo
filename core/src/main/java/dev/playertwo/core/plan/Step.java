@@ -12,10 +12,10 @@ public sealed interface Step {
     /** Run {@code recipe} {@code runs} times using {@code support} (hand, station or station+tool). */
     record Craft(Recipe recipe, int runs, RecipeSupport support) implements Step {}
     /**
-     * Build a modded structure (terra plate, alfheim portal, pedestal ring, blood altar) whose
-     * materials earlier steps gathered, so a standing-only station stands where the companion is.
-     * Only layouts in {@code Blueprints.forStation} are planned this way; powering the structure
-     * (mana, source, LP) is not modelled, exactly as for a station found standing.
+     * Build a modded structure (smeltery, coke oven, terra plate, blood altar) whose materials
+     * and any forming tool earlier steps gathered, so a standing-only station stands where the
+     * companion is. Only layouts in {@code Blueprints.forStation} are planned this way; powering
+     * the structure (mana, source, LP) is not modelled, exactly as for a station found standing.
      */
     record Build(Goal.Build build) implements Step {}
 }

@@ -88,6 +88,12 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.portal());
         var machine = machineBuild(t);
         if (machine.isPresent()) return machine;
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (tinkers'? )?smeltery( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.smeltery());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? coke oven( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.cokeOven());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (crude )?blast furnace( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.blastFurnace());
         // Modded structures: the layout is gathered and placed like a shelter; powering it
         // (mana, source, LP) is not part of the build order. See docs/adapter-stations.md.
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (terra plate|terrestrial agglomeration plate)( here)?"))

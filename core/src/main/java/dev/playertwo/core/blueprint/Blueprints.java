@@ -6,7 +6,7 @@ import java.util.*;
 /**
  * Named layouts for {@link Goal.Build}: blocks at offsets from wherever the companion stands when
  * the order starts. The brain gathers the materials through the planner first, then the body
- * places them; a layout is data, so other structures (a smeltery, a farm plot) are new lists here,
+ * places them; a layout is data, so other structures (a farm plot) are new lists here,
  * not new goal types.
  *
  * <p>Machine layouts stand east of the companion (the station at x=2, its drive/power behind it to
@@ -56,6 +56,9 @@ public final class Blueprints {
             case "ae2_inscriber" -> Optional.of(ae2Inscriber());
             case "ae2_charger" -> Optional.of(ae2Charger());
             case "ae2_network" -> Optional.of(ae2Network());
+            case "smeltery" -> Optional.of(smeltery());
+            case "coke_oven", "coke oven" -> Optional.of(cokeOven());
+            case "blast_furnace", "blast furnace" -> Optional.of(blastFurnace());
             case "terra plate", "terrestrial agglomeration plate" -> Optional.of(terraPlate());
             case "alfheim portal", "elven gateway" -> Optional.of(alfheimPortal());
             case "runic altar" -> Optional.of(runicAltar());
@@ -109,6 +112,7 @@ public final class Blueprints {
      * mana, source and LP supplies are separate work (see docs/adapter-stations.md).
      */
     public static Optional<Goal.Build> forStation(String station) {
+        if (station == null) return Optional.empty();
         return switch (station) {
             case "botania:terra_plate" -> Optional.of(terraPlate());
             case "botania:alfheim_portal" -> Optional.of(alfheimPortal());
@@ -118,6 +122,12 @@ public final class Blueprints {
             // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
             // altar placed by the planner would silently fail every tier 2 recipe anyway.
             case "bloodmagic:altar" -> Optional.of(bloodAltar(2));
+            // These three work once built, needing no power network; the IE cubes are
+            // hammered into form (Goal.Build.finish). A bare casting table is not a
+            // smeltery; the melt station behind a faucet is the one this builds.
+            case "immersiveengineering:coke_oven" -> Optional.of(cokeOven());
+            case "immersiveengineering:blast_furnace" -> Optional.of(blastFurnace());
+            case "melt|tconstruct:seared_table", "melt|tconstruct:seared_basin" -> Optional.of(smeltery());
             default -> Optional.empty();
         };
     }
@@ -400,6 +410,59 @@ public final class Blueprints {
                 exact(2, 0, 0, "mekanism:" + machine, "facing=west"),
                 exact(3, 0, 0, "mekanism:basic_universal_cable"),
                 exact(4, 0, 0, MEKANISM_POWER, "facing=west"))));
+    }
+
+    /**
+     * The smallest working Tinkers' Construct smeltery, four blocks north of where the order
+     * starts so its basin faces the companion: a 1x1 interior over a seared-brick floor, the
+     * controller on the north wall, a fuel tank west, and drains east (faucet over a casting
+     * table) and south (faucet over a casting basin). Corners are omitted, as the mod allows.
+     * Every cell is exact and the drains, faucets and controller face out of the interior.
+     * It still needs lava in the tank and a cast on the table before it makes anything; the
+     * melt/cast work already knows how to fetch both. 9 blocks.
+     */
+    public static Goal.Build smeltery() {
+        List<Goal.Placement> out = new ArrayList<>();
+        // Floor and the two casting stations first, then the walls, then the faucets on them.
+        out.add(new Goal.Placement(0, 0, -4, "tconstruct:seared_bricks", true));
+        out.add(new Goal.Placement(2, 0, -4, "tconstruct:seared_table", true));
+        out.add(new Goal.Placement(0, 0, -2, "tconstruct:seared_basin", true));
+        out.add(new Goal.Placement(0, 1, -5, "tconstruct:smeltery_controller", "north"));
+        out.add(new Goal.Placement(-1, 1, -4, "tconstruct:seared_fuel_tank", true));
+        out.add(new Goal.Placement(1, 1, -4, "tconstruct:seared_drain", "east"));
+        out.add(new Goal.Placement(0, 1, -3, "tconstruct:seared_drain", "south"));
+        out.add(new Goal.Placement(2, 1, -4, "tconstruct:seared_faucet", "east"));
+        out.add(new Goal.Placement(0, 1, -2, "tconstruct:seared_faucet", "south"));
+        return new Goal.Build("smeltery", out);
+    }
+
+    /** A solid 3x3x3 cube of one brick, front face two blocks north of the companion. */
+    private static List<Goal.Placement> cube(String brick) {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int y = 0; y <= 2; y++)
+            for (int z = -4; z <= -2; z++)
+                for (int x = -1; x <= 1; x++)
+                    out.add(new Goal.Placement(x, y, z, brick, true));
+        return out;
+    }
+
+    /**
+     * An Immersive Engineering coke oven: 27 coke bricks in a cube, hammered on the centre of
+     * the front (south) face to form it. Turns coal into coal coke and creosote.
+     */
+    public static Goal.Build cokeOven() {
+        return new Goal.Build("coke oven", cube("immersiveengineering:cokebrick"),
+                new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south", "immersiveengineering:coke_oven"));
+    }
+
+    /**
+     * An Immersive Engineering crude blast furnace: 27 blast bricks in a cube, hammered on the
+     * centre of the front (south) face to form it. Iron plus coal coke makes steel (and slag).
+     * The improved furnace (reinforced bricks, a hopper on top, preheaters) is not built.
+     */
+    public static Goal.Build blastFurnace() {
+        return new Goal.Build("blast furnace", cube("immersiveengineering:blastbrick"),
+                new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south", "immersiveengineering:blast_furnace"));
     }
 
     /** Blocks needed per item, placeholder items included, in a stable order. */
