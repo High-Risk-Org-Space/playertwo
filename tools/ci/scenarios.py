@@ -289,6 +289,7 @@ def portal_trip(ox):
             f"fill {ox+6} 65 5 {ox+6} 67 5 minecraft:obsidian", f"fill {ox+9} 65 5 {ox+9} 67 5 minecraft:obsidian",
             f"execute in minecraft:the_nether run forceload add {nx-16} -16 {nx+15} 15",
             f"execute in minecraft:the_nether run fill {nx-2} 63 -2 {nx+5} 63 8 minecraft:stone",
+            f"execute in minecraft:the_nether run fill {nx-2} 64 -2 {nx+5} 68 8 minecraft:air",
             f"execute in minecraft:the_nether run fill {nx} 64 5 {nx+3} 64 5 minecraft:obsidian",
             f"execute in minecraft:the_nether run fill {nx} 68 5 {nx+3} 68 5 minecraft:obsidian",
             f"execute in minecraft:the_nether run fill {nx} 65 5 {nx} 67 5 minecraft:obsidian",
