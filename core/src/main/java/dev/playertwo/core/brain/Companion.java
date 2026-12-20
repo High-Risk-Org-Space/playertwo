@@ -37,6 +37,8 @@ public final class Companion {
     private int failures;
     /** Gather sources ("item|sourceId") that failed for the current goal; replans route around them. */
     private final Set<String> failedSources = new HashSet<>();
+    /** Times the excluded-source list has been cleared and the plan retried for this goal. */
+    private int planRetries;
     private int idleJobTicks;
     private Step lastStep;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
@@ -129,7 +131,7 @@ public final class Companion {
     private void start(Goal g, boolean idle) {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear();
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0;
         idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
@@ -408,6 +410,16 @@ public final class Companion {
         }
         if (!planned) {
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
+            if (!p.feasible() && !failedSources.isEmpty() && ++planRetries <= 2) {
+                // Every route was ruled out by a local wedge (a flooded cave, a cliff), not by
+                // the item being ungettable: clear the exclusions and try again from wherever
+                // the companion has got to, rather than declaring it unknowable (iron segment
+                // run 50609471757: both iron ores excluded, "I don't know how to get
+                // minecraft:iron_pickaxe here" 19 s into the milestone).
+                body.debug("plan for " + item + " infeasible only through excluded sources; clearing and retrying");
+                failedSources.clear();
+                return PlanResult.RUNNING;
+            }
             if (!p.feasible()) {
                 String why = planner.explain(item, body.inventory(), body.nearbyStations());
                 planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);

@@ -162,7 +162,7 @@ class BuildTest {
     @Test
     void aMissingSpeciesIsRuledOutInAllItsForms() {
         k.addSource("minecraft:oak_wood", new Source(Source.Kind.BLOCK, "minecraft:oak_wood", 1, 1));
-        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1));
+        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 2)); // oak looks cheaper, so it is tried first
         k.addRecipe(new Recipe("charcoal", "minecraft:smelting",
                 List.of(Ingredient.of(1, "minecraft:oak_log", "minecraft:oak_wood", "minecraft:birch_log")),
                 "minecraft:charcoal", 1));
@@ -174,6 +174,19 @@ class BuildTest {
         for (int i = 0; i < 50 && c.goal() instanceof Goal.Obtain; i++) c.tick();
         assertEquals(1, f.inv.getOrDefault("minecraft:charcoal", 0), "birch charcoal, without trying every oak form");
         assertEquals(2, f.gathers, "one failed oak gather, one birch gather");
+    }
+
+    @Test
+    void excludedSourcesAreRetriedNotTerminal() {
+        Fake f = new Fake();
+        f.ungatherable.add("minecraft:oak_log");
+        Companion c = companion(f);
+        c.setGoal(new Goal.Obtain("minecraft:oak_log", 1));
+        c.tick(); // gather fails: the only source is excluded
+        c.tick(); // plan infeasible only through the exclusion: clear and retry, not terminal
+        f.ungatherable.clear(); // the companion has moved on; oak is reachable now
+        for (int i = 0; i < 10 && c.goal() instanceof Goal.Obtain; i++) c.tick();
+        assertEquals(1, f.inv.getOrDefault("minecraft:oak_log", 0));
     }
 
     @Test

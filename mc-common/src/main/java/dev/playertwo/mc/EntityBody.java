@@ -1514,7 +1514,7 @@ final class EntityBody implements Body {
      */
     private String prospectId = "";
     private boolean prospectActive;
-    private int prospectY, prospectCyc, prospectK, prospectAdvances, prospectBlocked, lastProspectTick = -1000;
+    private int prospectY, prospectCyc, prospectK, prospectAdvances, prospectBlocked, lastProspectTick = -1000, prospectDryTicks;
     private int prospectAdvanceMark, prospectAdvanceTick;
     private net.minecraft.core.Direction pdir = net.minecraft.core.Direction.NORTH;
     private BlockPos prospectCursor;
@@ -1565,6 +1565,21 @@ final class EntityBody implements Body {
             if (prospectBlocked >= 8) return false;
         }
         BlockPos p = me.blockPosition();
+        // Digging a staircase while swimming goes nowhere: mining is slow afloat, the current
+        // drifts the dig off its cells, and every direction wedges in turn until the watchdog
+        // aborts the gather (iron segment run 50609471757, flooded cave at 10,62,-152, both
+        // iron sources ruled out and the goal terminal). Get to dry ground first, as station
+        // placement does; bounded, so open ocean still digs eventually.
+        if (me.isInWater()) {
+            BlockPos dry = nearestDrySpot();
+            if (dry != null && ++prospectDryTicks <= 1200) {
+                noteProgress();
+                if (prospectDryTicks > 260 && escapePool(dry)) return true;
+                me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
+                if (me.horizontalCollision) me.getJumpControl().jump();
+                return true;
+            }
+        } else prospectDryTicks = 0;
         if (p.getY() > prospectY + 1) return stairDown(p);
         // Already below the branch level (e.g. descended for iron, now coal at y=48):
         // branch-mining here searches rock where the ore does not generate and wanders
