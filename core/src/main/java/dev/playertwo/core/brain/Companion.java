@@ -459,11 +459,13 @@ public final class Companion {
     private final Set<String> buildTried = new HashSet<>();
     /** Placement failures for this build order; a wedged attempt is retried, not terminal. */
     private int buildFailures;
+    /** The shelter chest could not be got here (no wood at all): build the hut without it rather than not at all. */
+    private boolean buildSkipChest;
 
     private void tickBuild(Goal.Build b) {
         if (buildSeen != b) {
             buildSeen = b; buildResolved = null; buildChoice.clear(); buildTried.clear();
-            planned = false; failures = 0; buildFailures = 0;
+            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false;
             body.beginBuild(b);
         }
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
@@ -484,7 +486,12 @@ public final class Companion {
                     planned = false;
                     String group = buildChoice.entrySet().stream()
                             .filter(c -> c.getValue().equals(e.getKey())).map(Map.Entry::getKey).findFirst().orElse(null);
-                    if (group == null) { // an exact material (obsidian): no substitute to fall through to
+                    if (group == null && b.name().equals("shelter") && e.getKey().equals("minecraft:chest") && !buildSkipChest) {
+                        buildSkipChest = true;
+                        body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");
+                        buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
+                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList());
+                    } else if (group == null) { // an exact material (obsidian): no substitute to fall through to
                         recordProblem(planProblem);
                         ended("failed", lastProblem);
                         finish("I couldn't build the " + b.name() + ": " + planProblem + ".");

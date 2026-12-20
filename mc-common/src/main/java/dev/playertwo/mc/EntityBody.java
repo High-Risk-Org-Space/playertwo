@@ -1527,7 +1527,11 @@ final class EntityBody implements Body {
         if (!stoneLike && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false; // surface things (logs, crops) are found by walking, not digging
         boolean movedAway = prospectCursor != null && prospectCursor.distSqr(me.blockPosition()) > 24 * 24;
         if (!prospecting(blockId) || movedAway) {
-            if (!blockId.equals(prospectId) || me.tickCount - lastProspectTick >= 400 || movedAway) {
+            // Same ore, same ground: resume the branch pattern where it left off, however long
+            // smelting and crafting took between gather steps. Resetting on the tick gap alone
+            // restarted the pattern at the spine and re-walked its own empty branches until
+            // the watchdog pillared it to the surface (iron segment run 50606150963, bucket).
+            if (!blockId.equals(prospectId) || movedAway) {
                 int surface = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX(), me.getBlockZ());
                 // The depth comes from the world's own generation data first: every placed
                 // feature that generates this block (modded ores included, whatever the
@@ -2427,7 +2431,10 @@ final class EntityBody implements Body {
 
     private BlockPos buildAnchor, buildTarget;
     private String buildAnchorKey;
-    private int buildIdleTicks, buildExitTicks, buildNoPlaceTicks, buildTargetTicks;
+    private boolean buildUnderground, buildDeposited;
+    private BlockPos buildPrepTarget;
+    private int buildIdleTicks, buildExitTicks, buildNoPlaceTicks, buildTargetTicks, buildPrepIdleTicks, buildDepositTicks;
+    private double buildPrepBestDist = Double.MAX_VALUE;
     private double buildBestDist = Double.MAX_VALUE;
     /** Cells whose approach wedged recently; another cell is tried first, this one again later. */
     private final Map<BlockPos, Integer> buildSkipUntil = new HashMap<>();
@@ -2444,11 +2451,153 @@ final class EntityBody implements Body {
     @Override
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
+        buildUnderground = false;
+        if (build.name().equals("shelter")) chooseShelterSite();
         buildAnchorKey = buildKey(build);
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildBestDist = Double.MAX_VALUE;
+        buildPrepTarget = null; buildPrepIdleTicks = 0; buildPrepBestDist = Double.MAX_VALUE;
+        buildDeposited = false; buildDepositTicks = 0;
         buildSkipUntil.clear(); clearApproach();
         buildRemainingCache = Map.of();
-        dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
+        dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString()
+                + (build.name().equals("shelter") ? buildUnderground ? " (underground site)" : " (dry ground site)" : "")
+                + " (" + build.placements().size() + " blocks)");
+    }
+
+    /**
+     * Pick where a shelter goes instead of building wherever the order happened to land:
+     * ground level, dry (no water or lava in the footprint), as flat and clear as nearby
+     * ground offers, within a short walk. Trees and dirt in the way are cleared later, so
+     * they cost score rather than ruling a site out; a slope, a canopy and a pond lose to
+     * flat dry ground. With no such site in reach -- deep underground, or water all round --
+     * the fallback is a dug-out room: the driest clearable spot at about this level, whose
+     * stone walls and roof mostly count as already standing.
+     */
+    private void chooseShelterSite() {
+        BlockPos here = me.blockPosition();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -16; dx <= 16; dx++) for (int dz = -16; dz <= 16; dz++) {
+            if (dx * dx + dz * dz > 16 * 16) continue;
+            int x = here.getX() + dx, z = here.getZ() + dz;
+            if (!level().hasChunkAt(new BlockPos(x, here.getY(), z))) continue;
+            int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            if (Math.abs(y - here.getY()) > 12) continue; // not ground level from here (a canopy, a cliff top, deep below)
+            BlockPos candidate = new BlockPos(x, y, z);
+            double score = shelterSiteScore(candidate, false);
+            if (score >= 0 && score < bestScore) { bestScore = score; best = candidate; }
+        }
+        if (best != null && bestScore < 260) { buildAnchor = best; buildUnderground = false; return; }
+        best = null; bestScore = Double.MAX_VALUE;
+        for (int dy : new int[] {0, -1, -2, -3, -4, 1, 2})
+            for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) {
+                BlockPos candidate = here.offset(dx, dy, dz);
+                if (!level().hasChunkAt(candidate)) continue;
+                double score = shelterSiteScore(candidate, true);
+                if (score >= 0 && score < bestScore) { bestScore = score; best = candidate; }
+            }
+        if (best != null) { buildAnchor = best; buildUnderground = true; }
+    }
+
+    /** Lower is better; -1 is not a site at all (fluid in the footprint, something unbreakable or a container in the room). */
+    private double shelterSiteScore(BlockPos anchor, boolean underground) {
+        double score = Math.sqrt(anchor.distSqr(me.blockPosition())) * (underground ? 2.0 : 1.5)
+                + Math.abs(anchor.getY() - me.getBlockY()) * 3.0;
+        BlockPos chest = anchor.offset(-1, 0, -1);
+        for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
+            boolean footprint = Math.abs(dx) <= 2 && Math.abs(dz) <= 2;
+            for (int dy = -1; dy <= 2; dy++) {
+                BlockPos cell = anchor.offset(dx, dy, dz);
+                if (!level().hasChunkAt(cell)) return -1;
+                BlockState st = level().getBlockState(cell);
+                if (!st.getFluidState().isEmpty()) {
+                    if (footprint) return -1; // a dry site: no water or lava where the hut goes
+                    if (dy <= 1) score += 40; // and preferably none lapping at the walls
+                    continue;
+                }
+                if (!footprint) continue;
+                boolean interior = Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && dy >= 0 && dy <= 1;
+                boolean doorway = dx == 0 && dz == 2 && dy >= 0 && dy <= 1;
+                if (level().getBlockEntity(cell) != null && !cell.equals(chest)) return -1;
+                if (dy == -1) { // the floor: solid ground is level already; a hole is filled, a trunk is chopped then filled
+                    if (st.isAir() || st.getCollisionShape(level(), cell).isEmpty()) score += underground ? 1000 : 8;
+                    else if (st.is(BlockTags.LOGS) || st.is(BlockTags.LEAVES)) score += 6;
+                    continue;
+                }
+                if (st.isAir()) continue;
+                if (st.getDestroySpeed(level(), cell) < 0) {
+                    if (interior || doorway) return -1; // bedrock in the room cannot be dug out
+                    continue; // in a wall or roof cell it simply counts as standing
+                }
+                if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString())) return -1;
+                if (st.is(BlockTags.LOGS) || st.is(BlockTags.LEAVES)) score += 3; // chop/clear as required
+                else if (interior || doorway) score += 2; // dig the room out / level the bump
+            }
+        }
+        return score;
+    }
+
+    /**
+     * Cells to clear before placing: trees and canopy anywhere in the footprint, and whatever
+     * solid fills the room or doorway (dirt dug out, a slope levelled, an underground room
+     * excavated). Wall/roof stone and dirt already standing count as shelter and stay.
+     */
+    private List<BlockPos> shelterPrepCells() {
+        List<BlockPos> out = new ArrayList<>();
+        BlockPos chest = buildAnchor.offset(-1, 0, -1);
+        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int dy = -1; dy <= 2; dy++) {
+            BlockPos cell = buildAnchor.offset(dx, dy, dz);
+            if (!level().hasChunkAt(cell) || cell.equals(chest) && level().getBlockEntity(cell) != null) continue;
+            BlockState st = level().getBlockState(cell);
+            if (st.isAir() || !st.getFluidState().isEmpty()) continue;
+            boolean interior = Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && dy >= 0 && dy <= 1;
+            boolean doorway = dx == 0 && dz == 2 && dy >= 0 && dy <= 1;
+            boolean tree = st.is(BlockTags.LOGS) || st.is(BlockTags.LEAVES);
+            if ((tree || (interior || doorway) && !st.getCollisionShape(level(), cell).isEmpty()) && removable(cell))
+                out.add(cell.immutable());
+        }
+        out.sort(Comparator.comparingDouble(p -> me.getEyePosition().distanceToSqr(Vec3.atCenterOf(p))));
+        return out;
+    }
+
+    /** One tick of clearing the shelter site; true while clearing is the work in hand. */
+    private boolean clearShelterSite() {
+        List<BlockPos> prep = shelterPrepCells();
+        if (prep.isEmpty()) { buildPrepTarget = null; return false; }
+        if (++buildNoPlaceTicks > 4800) return false; // placement bounds take over and report the wedge
+        for (BlockPos cell : prep) {
+            Vec3 c = Vec3.atCenterOf(cell);
+            if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) continue;
+            if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue;
+            me.getLookControl().setLookAt(c.x, c.y, c.z);
+            me.getNavigation().stop();
+            if (mineCell(cell)) {
+                absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
+                buildNoPlaceTicks = 0; buildPrepIdleTicks = 0; buildPrepTarget = null;
+            }
+            return true;
+        }
+        if (me.blockPosition().distSqr(buildAnchor) > 24 * 24) { travel(buildAnchor); return true; }
+        BlockPos cell = prep.get(0);
+        Vec3 c = Vec3.atCenterOf(cell);
+        me.getLookControl().setLookAt(c.x, c.y, c.z);
+        double dist = me.getEyePosition().distanceToSqr(c);
+        if (!cell.equals(buildPrepTarget)) { buildPrepTarget = cell; buildPrepBestDist = Double.MAX_VALUE; buildPrepIdleTicks = 0; }
+        if (dist < buildPrepBestDist - 0.25) { buildPrepBestDist = dist; buildPrepIdleTicks = 0; }
+        if (cell.equals(approachTarget) && approachNodes != null) { followApproach(cell); return true; }
+        if (++buildPrepIdleTicks > 160 && !me.isInWater()) {
+            me.getNavigation().stop();
+            startApproach(cell, true); // dig/bridge/pillar to the tree or dirt that has to go
+            buildPrepIdleTicks = 0;
+            return true;
+        }
+        if (me.getNavigation().isDone()) {
+            var path = me.isInWater() ? me.getNavigation().createPath(cell, 2) : pathTo(cell);
+            if (path != null && me.getNavigation().moveTo(path, 1.0)) return true;
+            if (!me.isInWater() && (me.onGround() || me.isInWater())) startApproach(cell, true);
+            else me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
+        }
+        return true;
     }
 
     private void ensureBuildAnchor(Goal.Build build) {
@@ -2485,12 +2634,29 @@ final class EntityBody implements Body {
         // of their own walls/roof (segment runs 50601101492, 50601452447, 50604109711,
         // 50604314677: most cells placed, then "I got stuck building the shelter").
         noteProgress();
+        if (build.name().equals("shelter") && clearShelterSite()) return Status.RUNNING;
         List<Goal.Placement> left = new ArrayList<>();
         for (Goal.Placement pl : build.placements()) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (!level().hasChunkAt(cell) || !buildCellDone(cell, pl)) left.add(pl);
         }
         if (left.isEmpty()) {
+            // The shelter chest is storage from the moment it stands: remember it, and put
+            // surplus away in it before reporting done, so later work fetches from it instead
+            // of gathering again. A full or unreachable chest never blocks the shelter itself.
+            if (build.name().equals("shelter") && !buildDeposited) {
+                BlockPos chest = buildAnchor.offset(-1, 0, -1);
+                if (Containers.isStorage(level(), chest)) {
+                    Containers.observe(level(), chest, me.ownerId());
+                    if (!surplus().isEmpty() && ++buildDepositTicks <= 600) {
+                        logistics.unloadAt(chest);
+                        if (logistics.unload() == Status.RUNNING) return Status.RUNNING;
+                        Containers.observe(level(), chest, me.ownerId());
+                    }
+                    dbg("shelter chest at " + chest.toShortString() + " is storage: " + Containers.counts(level(), chest));
+                }
+                buildDeposited = true;
+            }
             // Built around ourselves (a shelter): step out before reporting done, or the next
             // job treats the roof as being underground and mines through it instead of using
             // the doorway. South is where the shelter's doorway is; giving up after 10 s still
@@ -2535,6 +2701,10 @@ final class EntityBody implements Body {
             me.swing(InteractionHand.MAIN_HAND);
             level().setBlock(cell, block.defaultBlockState(), 3);
             removeItems(pl.item(), 1);
+            if (pl.item().equals("minecraft:chest")) {
+                Containers.observe(level(), cell, me.ownerId());
+                dbg("shelter chest placed at " + cell.toShortString());
+            }
             buildIdleTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
             buildSkipUntil.clear();
             if (cell.equals(approachTarget)) clearApproach();

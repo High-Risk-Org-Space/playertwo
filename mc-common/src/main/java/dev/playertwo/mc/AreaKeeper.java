@@ -16,6 +16,12 @@ import net.minecraft.world.level.ChunkPos;
  * moment it crossed into the next chunk, before its next renewal could move the ticket (found by the exploration
  * scenarios, which walk beyond the forceloaded arena). Radius 3 keeps the neighbouring chunks entity-ticking too.
  *
+ * <p>Renewal removes and re-adds the ticket: adding an equal ticket again is a no-op in the
+ * distance manager and does not refresh its timeout, so a companion working beyond every
+ * forceloaded area froze when the first ticket expired 100 ticks in and its chunk unloaded
+ * before the next renewal could land (iron segment run 50606150963, frozen at 12,54,-129
+ * for the rest of the milestone cap while the server spun 1.7M empty ticks).
+ *
  * <p>Every renewal also resets the level's idle timer: a dimension with no player in it stops ticking
  * entities entirely after 300 ticks, tickets or not, so a companion working (or waiting out a portal
  * cooldown) in the nether would freeze mid-task about fifteen seconds after the last player left.
@@ -39,7 +45,7 @@ final class AreaKeeper {
         if (!mine.containsKey(c.getUUID()) && mine.size() >= SettingsStore.SETTINGS.keepLoaded) return false;
         mine.put(c.getUUID(), now);
         ChunkPos at = c.chunkPosition();
-        level.getChunkSource().addRegionTicket(TICKET, at, 3, at);
+        refresh(level, TICKET, at);
         level.resetEmptyTime();
         return true;
     }
@@ -55,7 +61,7 @@ final class AreaKeeper {
         for (ServerLevel level : server.getAllLevels()) {
             if (!level.dimension().location().toString().equals(dimension)) continue;
             ChunkPos chunk = new ChunkPos(at);
-            level.getChunkSource().addRegionTicket(WAKE, chunk, 3, chunk);
+            refresh(level, WAKE, chunk);
             level.resetEmptyTime();
             return;
         }
@@ -69,8 +75,13 @@ final class AreaKeeper {
     static void keepHere(CompanionEntity c) {
         ServerLevel level = (ServerLevel) c.level();
         ChunkPos at = c.chunkPosition();
-        level.getChunkSource().addRegionTicket(WAKE, at, 3, at);
+        refresh(level, WAKE, at);
         level.resetEmptyTime();
+    }
+
+    private static void refresh(ServerLevel level, TicketType<ChunkPos> type, ChunkPos at) {
+        level.getChunkSource().removeRegionTicket(type, at, 3, at);
+        level.getChunkSource().addRegionTicket(type, at, 3, at);
     }
 
     /** The companion was recreated in another dimension under a new entity id: its allowance follows it. */
@@ -93,7 +104,7 @@ final class AreaKeeper {
         ServerLevel level = (ServerLevel) c.level();
         ChunkPos at = c.chunkPosition();
         ChunkPos ahead = new ChunkPos(at.x + (int) Math.round(dx) * 3, at.z + (int) Math.round(dz) * 3);
-        level.getChunkSource().addRegionTicket(TICKET, ahead, 3, ahead);
+        refresh(level, TICKET, ahead);
         level.resetEmptyTime();
     }
 

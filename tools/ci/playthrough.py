@@ -154,7 +154,7 @@ MILESTONES = [
     # ordering it after the base kit anchored it underground at y=18 (coal prospecting), where
     # gathering oak planks meant escaping to the surface and the escape staircase looped with
     # no height gain for the whole cap (run 50593428083).
-    ("shelter", "build a shelter", 4, {"log": [r"Built the shelter\."]}),
+    ("shelter", "build a shelter", 4, {"log": [r"Built the shelter\.", r"shelter chest .* is storage:"]}),
     ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch", 6,
      {"inv": {"minecraft:chest": 1, "minecraft:furnace": 1, "minecraft:stone_sword": 1},
       "log": [got("torch", 8)]}),

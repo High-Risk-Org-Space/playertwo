@@ -35,12 +35,17 @@ public final class Blueprints {
     }
 
     /**
-     * A 5x5 hut centred on the companion: walls two high, a flat roof, and a one-wide doorway in
-     * the south wall. Any solid block already standing in a cell counts, so building against a
-     * cliff or an existing wall just fills the gaps. 55 blocks.
+     * A 5x5 hut centred on the site the body picks: a floor layer (ground already standing
+     * counts, holes and dips are filled so the site is level), walls two high, a flat roof, a
+     * one-wide doorway in the south wall, and a chest in the north-west corner, crafted and
+     * placed as part of the build so the shelter is storage from the moment it stands. Any
+     * solid block already standing in a non-exact cell counts, so building against a cliff or
+     * digging the room underground just fills the gaps. 80 shelter blocks + 1 chest.
      */
     public static Goal.Build shelter() {
         List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
+            out.add(new Goal.Placement(x, -1, z, SHELTER_BLOCK));
         for (int y = 0; y <= 1; y++)
             for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
                 if (Math.abs(x) != 2 && Math.abs(z) != 2) continue; // interior
@@ -49,6 +54,7 @@ public final class Blueprints {
             }
         for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
             out.add(new Goal.Placement(x, 2, z, SHELTER_BLOCK));
+        out.add(new Goal.Placement(-1, 0, -1, "minecraft:chest", true));
         return new Goal.Build("shelter", out);
     }
 
