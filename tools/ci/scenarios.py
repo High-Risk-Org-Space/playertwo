@@ -84,6 +84,9 @@ def failure_dump(name, limit, secs, pos, order, mark):
             "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track")
     recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
     out += [f"recent debug lines for this scenario (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
+    dragon_log = [l.rstrip()[:400] for l in lines[mark:] if any(k in l for k in ("dragon:", "The dragon", "I couldn't", "exit portal is open"))]
+    if dragon_log:
+        out += [f"dragon lines for this scenario (last {min(len(dragon_log), 40)} of {len(dragon_log)}):"] + dragon_log[-40:]
     text = "\n".join(out) + "\n"
     dumps.append(text)
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80]
