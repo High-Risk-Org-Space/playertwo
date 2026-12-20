@@ -545,6 +545,7 @@ final class DragonFight {
                     Math.hypot(c.getX() - me.getX(), c.getZ() - me.getZ()))).orElse(null);
             if (target == null) return Status.RUNNING;
             crystalId = target.getId(); crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null; cageTries = 0;
+            crystalShotAt = me.tickCount;
             body.dbg("dragon: crystal at " + target.blockPosition().toShortString() + " caged=" + caged(target)
                     + " (" + crystals.size() + " left)");
         }
@@ -574,7 +575,8 @@ final class DragonFight {
         }
         int ground = topSolidY((int) Math.floor(pillar.x + inward.x * 14), (int) Math.floor(pillar.z + inward.z * 14), c.getBlockY());
         double height = c.getY() - (ground == Integer.MIN_VALUE ? me.getY() : ground);
-        double dist = Math.max(11, Math.min(21, height * 0.75));
+        // About as far out as the crystal is up: a steeper shot than that clips the pillar top on its way in.
+        double dist = Math.max(13, Math.min(36, height));
         return safePoint(new Vec3(pillar.x + inward.x * dist, me.getY(), pillar.z + inward.z * dist));
     }
 
@@ -583,22 +585,33 @@ final class DragonFight {
         Vec3 aim = c.getBoundingBox().getCenter().add(0, 0.4, 0);
         double blast = me.getEyePosition().distanceTo(aim);
         Vec3 point = crystalShotPoint(c);
-        boolean inPlace = arrived(point, 3.5) || blast >= 15 && blast <= 52 && clearShot(aim) && me.onGround();
+        if (arrived(point, 3.5) && !clearShot(aim) && me.tickCount - crystalShotAt > 100) {
+            crystalShots = 0;
+            crystalAngle++;
+            crystalShotAt = me.tickCount;
+            body.dbg("dragon: no clear shot at the crystal, trying angle " + crystalAngle);
+            return Status.RUNNING;
+        }
+        boolean inPlace = arrived(point, 3.5) && clearShot(aim) && me.onGround();
         if (!inPlace || blast < 13) {
             if (!avoidEndermen()) moveToward(point, 1.3);
             return Status.RUNNING;
         }
         me.getNavigation().stop();
         if (!body.survivor().hasBow()) return done(Status.FAILED, "I need a bow and arrows for the crystals");
+        if (crystalShots >= 4 && me.tickCount - crystalShotAt > 50) {
+            // Four shots and it's still there: the angle is wrong, take another side of the pillar
+            // rather than emptying the quiver into the obsidian.
+            crystalShots = 0;
+            crystalAngle++;
+            crystalShotAt = me.tickCount;
+            body.dbg("dragon: crystal still up, trying angle " + crystalAngle);
+            return Status.RUNNING;
+        }
         if (body.survivor().shootAt(aim, Vec3.ZERO, true)) {
             crystalShots++;
             crystalShotAt = me.tickCount;
             body.dbg("dragon: shot at crystal " + c.blockPosition().toShortString() + " range=" + (int) blast + " shot=" + crystalShots);
-        } else if (crystalShots > 0 && me.tickCount - crystalShotAt > 90) {
-            // Three shots and it's still there: the angle is wrong, take another side of the pillar.
-            crystalShots = 0;
-            crystalAngle++;
-            body.dbg("dragon: crystal still up, trying angle " + crystalAngle);
         }
         return Status.RUNNING;
     }
