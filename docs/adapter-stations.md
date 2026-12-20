@@ -18,7 +18,9 @@ checks the planner behaviour below for all 71; this file is the human-readable h
   would do nothing. **No adapter builds a multiblock or any other structure** — no
   smeltery, coke oven, terra plate, portal, pedestal ring, ME network, rotation or
   power network. Scaffolding, flattening, torches and crop planting are not structure
-  building, and there is no house/base building goal.
+  building. (The separate build goal — shelter and nether portal frame, see
+  `docs/building.md` — places blueprint blocks, but no adapter uses it to raise a
+  machine structure.)
 - The planner only knows a station block is standing nearby (scan radius 20). Power,
   rotation, mana, source, LP, heat and pedestals around it are not modelled: if they
   are missing, execution fails at the station with a message, it does not build them.

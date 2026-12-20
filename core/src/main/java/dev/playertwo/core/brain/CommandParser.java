@@ -82,6 +82,10 @@ public final class CommandParser {
         if (t.matches("(refuel|fuel( up)?|feed)( (the |your )?(generators?|machines?|burners?|endoflames?))?")) return Optional.of(new Goal.Refuel());
         if (t.matches("(empty|drain|clear|cast out)( (the|your|my))? (smeltery|foundry)")) return Optional.of(new Goal.Smeltery(true));
         if (t.matches("((check|inspect)( on)?|what( is|'s|s)? in)( (the|your|my))? (smeltery|foundry)\\??") || t.matches("(smeltery|foundry)")) return Optional.of(new Goal.Smeltery(false));
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (shelter|house|hut)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.shelter());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (nether )?portal( frame)?( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.portal());
         Matcher e = ENCHANT.matcher(t);
         if (e.matches()) {
             String wanted = e.group(2) == null ? "" : e.group(2).trim().replace(' ', '_');
