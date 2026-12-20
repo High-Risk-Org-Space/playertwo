@@ -91,7 +91,7 @@ class AdapterStationTest {
             "bloodmagic:altar machine bloodmagic:altar",
             "bloodmagic:alchemytable machine bloodmagic:alchemytable",
             "tconstruct:casting_table cast tconstruct:seared_table",
-            "tconstruct:casting_basin cast tconstruct:seared_basin",
+            "tconstruct:casting_basin cast tconstruct:seared_basin"
     );
 
     /** Every block the refuel order knows how to feed, and how. */
@@ -112,7 +112,7 @@ class AdapterStationTest {
             "powah:furnator_nitro insert",
             "enderio:stirling_generator insert",
             "industrialforegoing:pitiful_generator insert",
-            "ars_nouveau:volcanic_sourcelink drop",
+            "ars_nouveau:volcanic_sourcelink drop"
     );
 
     @Test

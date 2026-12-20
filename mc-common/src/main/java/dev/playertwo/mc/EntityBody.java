@@ -2124,6 +2124,8 @@ final class EntityBody implements Body {
         return ItemStack.EMPTY;
     }
 
+    private int stationOutputBefore;
+
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkTo(station)) return Status.RUNNING;
@@ -2131,6 +2133,7 @@ final class EntityBody implements Body {
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;
+            stationOutputBefore = count(r.output());
             for (var e : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
@@ -2138,6 +2141,15 @@ final class EntityBody implements Body {
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
                 if (in == 0) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
+                // A campfire takes no inserted items at all: food goes on it by hand, one piece per click.
+                if (in == 0 && (level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
+                        || level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE))) {
+                    for (int i = 0; i < e.getValue(); i++) {
+                        int before = count(e.getKey());
+                        useOn(station, e.getKey()); // takes the piece out of our inventory itself
+                        if (count(e.getKey()) < before) in++;
+                    }
+                }
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }
             for (String fuel : sup.fuel()) {
@@ -2154,6 +2166,9 @@ final class EntityBody implements Body {
         int want = r.outputCount() * runs - produced;
         ItemStack out = extractStation(r.output(), want);
         if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
+        // Some stations eject the result as a drop instead of holding it (a campfire): picked up counts too.
+        int carried = count(r.output()) - stationOutputBefore;
+        if (carried > produced) { produced = Math.min(carried, r.outputCount() * runs); stationWait = 0; }
         if (produced >= r.outputCount() * runs) {
             if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
             releaseStation(); return Status.SUCCESS;
