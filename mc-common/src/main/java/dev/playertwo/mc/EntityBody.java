@@ -5467,10 +5467,25 @@ final class EntityBody implements Body {
         BlockState s = level().getBlockState(side);
         if (s.isAir() || unsafe(side) || s.getDestroySpeed(level(), side) < 0 || !level().getBlockState(side.below()).isSolid()) {
             pdir = pdir.getClockWise();
-            if (++roomTries < 40) return true;
-            roomTries = 0; // the next attempt, maybe from somewhere else, starts afresh
-            fail("there's no room to set anything down here");
-            return false;
+            // No diggable side cell (a shaft/slope: air with air under it): failing the
+            // craft in 40 ticks killed shield+bucket in the iron segment (run 50666762375).
+            // Head for flat dry ground / up out first, bounded like the swim-out above.
+            if (++roomTries > 1200) {
+                roomTries = 0;
+                fail("there's no room to set anything down here");
+                return false;
+            }
+            if (roomTries > 8) {
+                noteProgress();
+                if (below(4) && ascend()) return true;
+                BlockPos dry = nearestDrySpot();
+                if (dry != null && dry.distSqr(me.blockPosition()) > 2) {
+                    if (me.getNavigation().isDone() && !me.getNavigation().moveTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0))
+                        me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
+                    if (me.horizontalCollision) me.getJumpControl().jump();
+                }
+            }
+            return true;
         }
         roomTries = 0;
         mineCell(side);
