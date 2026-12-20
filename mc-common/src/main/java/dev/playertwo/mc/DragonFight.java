@@ -792,7 +792,8 @@ final class DragonFight {
                         + " ground=" + me.onGround() + " arrived=" + arrived(stand, 0.4)
                         + " dist=" + String.format("%.1f", Math.sqrt(me.position().distanceToSqr(stand))));
             boolean headBlocked = !body.level().getBlockState(cageStand.above()).canBeReplaced()
-                    || !body.level().getBlockState(cageStand.above(2)).canBeReplaced();
+                    || !body.level().getBlockState(cageStand.above(2)).canBeReplaced()
+                    || body.scaffoldStanding() && me.getY() <= cageStand.getY() + 0.5 && !arrived(stand, 0.4);
             if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && !arrived(stand, 0.4)
                     && (columnTop > cageStand.getY() + 1 || headBlocked
                         || columnTop >= cageStand.getY() && me.getY() <= cageStand.getY() + 0.5)) {
@@ -805,15 +806,17 @@ final class DragonFight {
                     moveToward(safePoint(stand), 1.3);
                     return Status.RUNNING;
                 }
-                for (int y = cageStand.getY(); y <= Math.max(columnTop, cageStand.getY() + 3); y++) {
-                    BlockPos cell = new BlockPos(cageStand.getX(), y, cageStand.getZ());
-                    var state = body.level().getBlockState(cell);
-                    if (state.isAir() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)) continue;
-                    if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) <= 4.5 * 4.5) {
-                        body.mineCell(cell);
-                        return Status.RUNNING;
+                // The whole 3x3 platform footprint: side blocks left standing wall off the stand spot.
+                for (int y = cageStand.getY(); y <= Math.max(columnTop, cageStand.getY() + 3); y++)
+                    for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                        BlockPos cell = new BlockPos(cageStand.getX() + dx, y, cageStand.getZ() + dz);
+                        var state = body.level().getBlockState(cell);
+                        if (state.isAir() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)) continue;
+                        if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) <= 4.5 * 4.5) {
+                            body.mineCell(cell);
+                            return Status.RUNNING;
+                        }
                     }
-                }
                 return Status.RUNNING;
             }
             if (contiguousTop(cageStand) < cageStand.getY() && !arrived(stand, 0.4)) {
