@@ -30,11 +30,11 @@ CREATE = [
         "build a create press then get 1 create:iron_sheet",
         _use("press", "Built the create press.", "create:iron_sheet", "create:depot"))),
     ("build and use a create saw", 150, _case(
-        ["create:mechanical_saw 1", "create:shaft 1", "create:creative_motor 1", "create:andesite_alloy 1"],
-        "build a create saw then get 6 create:shaft",
-        _use("saw", "Built the create saw.", "create:shaft", "create:mechanical_saw"))),
+        ["create:mechanical_saw 1", "create:shaft 1", "create:creative_motor 1", "minecraft:oak_log 1"],
+        "build a create saw then get 1 minecraft:stripped_oak_log",
+        _use("saw", "Built the create saw.", "minecraft:stripped_oak_log", "create:mechanical_saw"))),
     ("build and use a create mixer", 150, _case(
-        ["create:basin 1", "create:mechanical_mixer 1", "create:large_cogwheel 1", "create:shaft 2",
+        ["create:basin 1", "create:mechanical_mixer 1", "create:cogwheel 1", "create:large_cogwheel 1", "create:shaft 2",
          "create:gearbox 1", "create:creative_motor 1", "minecraft:andesite 1", "minecraft:iron_nugget 1"],
         "build a create mixer then get 1 create:andesite_alloy",
         _use("mixer", "Built the create mixer.", "create:andesite_alloy", "create:basin"))),
@@ -44,7 +44,7 @@ CREATE = [
         "build a create compactor then get 1 minecraft:diorite",
         _use("compactor", "Built the create compactor.", "minecraft:diorite", "create:basin"))),
     ("build and use create crushing wheels", 150, _case(
-        ["create:crushing_wheel 2", "create:shaft 3", "create:cogwheel 4", "create:creative_motor 1",
+        ["create:crushing_wheel 2", "create:shaft 3", "create:gearbox 3", "create:creative_motor 1",
          "minecraft:raw_iron 1"],
         "build create crushing wheels then get 1 create:crushed_raw_iron",
         _use("crusher", "Built the create crushing wheels.", "create:crushed_raw_iron"))),

@@ -330,20 +330,21 @@ public final class Blueprints {
 
     /**
      * Basin with a mechanical mixer two above it. The mixer has no shaft socket: its head meshes
-     * like a small cogwheel, so a large cogwheel diagonally above it drives it at twice the
-     * source speed (a same-size cogwheel leaves it under its minimum), itself driven from above
-     * through a gearbox that turns the north shaft line down. Heated recipes still need a blaze
-     * burner under the basin.
+     * like a cogwheel, so a cogwheel beside it drives it, and a large cogwheel diagonally above
+     * that cogwheel gears it up past the mixer's minimum speed (a same-size drive leaves it
+     * turning too slowly to mix), itself driven from above through a gearbox that turns the
+     * north shaft line down. Heated recipes still need a blaze burner under the basin.
      */
     public static Goal.Build createMixer() {
         return new Goal.Build("create mixer", List.of(
                 exact(2, 0, 0, "create:basin"),
                 exact(2, 2, 0, "create:mechanical_mixer"),
-                exact(2, 3, -1, "create:large_cogwheel", "axis=y"),
-                exact(2, 4, -1, "create:shaft", "axis=y"),
-                exact(2, 5, -1, "create:gearbox", "axis=x"),
-                exact(2, 5, -2, "create:shaft", "axis=z"),
-                rotationSource(2, 5, -3)));
+                exact(2, 2, -1, "create:cogwheel", "axis=y"),
+                exact(2, 3, -2, "create:large_cogwheel", "axis=y"),
+                exact(2, 4, -2, "create:shaft", "axis=y"),
+                exact(2, 5, -2, "create:gearbox", "axis=x"),
+                exact(2, 5, -3, "create:shaft", "axis=z"),
+                rotationSource(2, 5, -4)));
     }
 
     /** Basin with a mechanical press two above it: the compacting setup (the press layout's depot swapped for a basin). */
@@ -356,10 +357,11 @@ public final class Blueprints {
     }
 
     /**
-     * Two crushing wheels with one block between them, axles north. Three cogwheels behind them
-     * and a fourth above the left one, driven by the source: the left wheel is one mesh from the
-     * source cog and the right three, so the wheels counter-rotate and pull items dropped into
-     * the gap down through it.
+     * Two crushing wheels with one block between them, axles north into gearboxes. A third
+     * gearbox between them, driven from the north, feeds the left gearbox from its east face
+     * and the right one from its west face, so the wheels counter-rotate and pull items dropped
+     * into the gap down through it. (A cogwheel chain behind the wheels cannot do this: both
+     * wheel cogs end up the same number of meshes from the source and turn the same way.)
      */
     public static Goal.Build createCrusher() {
         return new Goal.Build("create crushing wheels", List.of(
@@ -367,12 +369,11 @@ public final class Blueprints {
                 exact(4, 0, 0, "create:crushing_wheel", "axis=z"),
                 exact(2, 0, -1, "create:shaft", "axis=z"),
                 exact(4, 0, -1, "create:shaft", "axis=z"),
-                exact(2, 0, -2, "create:cogwheel", "axis=z"),
-                exact(3, 0, -2, "create:cogwheel", "axis=z"),
-                exact(4, 0, -2, "create:cogwheel", "axis=z"),
-                exact(2, 1, -2, "create:cogwheel", "axis=z"),
-                exact(2, 1, -3, "create:shaft", "axis=z"),
-                rotationSource(2, 1, -4)));
+                exact(2, 0, -2, "create:gearbox", "axis=x"),
+                exact(4, 0, -2, "create:gearbox", "axis=x"),
+                exact(3, 0, -2, "create:gearbox", "axis=y"),
+                exact(3, 0, -3, "create:shaft", "axis=z"),
+                rotationSource(3, 0, -4)));
     }
 
     /** Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before. */
@@ -403,15 +404,16 @@ public final class Blueprints {
     }
 
     /**
-     * One Mekanism machine facing the companion, a basic universal cable behind it (Mekanism
-     * machines take power on the back face) and the power source behind the cable, output west.
+     * One Mekanism machine facing north, a basic universal cable behind it (Mekanism machines
+     * take power on the back face) and the power source behind the cable facing south, so its
+     * output plate faces north into the cable.
      */
     public static Optional<Goal.Build> mekanismMachine(String machine) {
         if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
         return Optional.of(new Goal.Build("mekanism " + machine.replace('_', ' '), List.of(
                 exact(2, 0, 0, "mekanism:" + machine, "facing=north"),
                 exact(2, 0, 1, "mekanism:basic_universal_cable"),
-                exact(2, 0, 2, MEKANISM_POWER, "facing=north"))));
+                exact(2, 0, 2, MEKANISM_POWER, "facing=south"))));
     }
 
     /**

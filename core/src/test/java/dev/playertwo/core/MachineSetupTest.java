@@ -40,10 +40,11 @@ class MachineSetupTest {
         var mixer = cells(Blueprints.createMixer());
         assertEquals("create:basin", mixer.get("2,0,0").item());
         assertEquals("create:mechanical_mixer", mixer.get("2,2,0").item());
-        assertEquals("create:large_cogwheel", mixer.get("2,3,-1").item(), "the mixer meshes like a cogwheel; a large cog diagonally doubles its speed");
-        assertEquals("axis=y", mixer.get("2,3,-1").state());
-        assertEquals("create:gearbox", mixer.get("2,5,-1").item());
-        assertEquals("axis=x", mixer.get("2,5,-1").state(), "a gearbox outputs on faces off its axis: axis=x turns the north line down");
+        assertEquals("create:cogwheel", mixer.get("2,2,-1").item(), "the mixer meshes like a cogwheel; it has no shaft socket");
+        assertEquals("create:large_cogwheel", mixer.get("2,3,-2").item(), "large cog diagonally above the drive cog gears the mixer up");
+        assertEquals("axis=y", mixer.get("2,3,-2").state());
+        assertEquals("create:gearbox", mixer.get("2,5,-2").item());
+        assertEquals("axis=x", mixer.get("2,5,-2").state(), "a gearbox outputs on faces off its axis: axis=x turns the north line down");
 
         var compactor = cells(Blueprints.createCompactor());
         assertEquals("create:basin", compactor.get("2,0,0").item());
@@ -54,8 +55,11 @@ class MachineSetupTest {
         assertEquals("create:crushing_wheel", crusher.get("4,0,0").item(), "one empty block between the wheels");
         assertNull(crusher.get("3,0,0"), "the gap items are dropped into stays empty");
         assertEquals("axis=z", crusher.get("2,0,0").state());
-        assertEquals(4, Blueprints.materials(Blueprints.createCrusher()).get("create:cogwheel"),
-                "middle cog drives both wheel cogs, so the wheels counter-rotate");
+        assertEquals(3, Blueprints.materials(Blueprints.createCrusher()).get("create:gearbox"),
+                "gearbox branch feeds the wheels from opposite faces, so they counter-rotate");
+        assertEquals("axis=y", crusher.get("3,0,-2").state());
+        assertEquals("axis=x", crusher.get("2,0,-2").state());
+        assertEquals("axis=x", crusher.get("4,0,-2").state());
 
         for (Goal.Build b : List.of(Blueprints.createPress(), Blueprints.createSaw(), Blueprints.createMixer(),
                 Blueprints.createCompactor(), Blueprints.createCrusher())) {
@@ -85,7 +89,7 @@ class MachineSetupTest {
             assertEquals("facing=north", c.get("2,0,0").state(), "front north, power face south");
             assertEquals("mekanism:basic_universal_cable", c.get("2,0,1").item());
             assertEquals(Blueprints.MEKANISM_POWER, c.get("2,0,2").item());
-            assertEquals("facing=north", c.get("2,0,2").state(), "output north, into the cable behind the machine");
+            assertEquals("facing=south", c.get("2,0,2").state(), "output plate north, into the cable behind the machine");
         }
         assertTrue(Blueprints.mekanismMachine("fusion_reactor").isEmpty());
     }
