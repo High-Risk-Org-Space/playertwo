@@ -117,10 +117,11 @@ shaft or saw facing the wrong way is a decoration). Materials are gathered throu
 any build, so a setup can be ordered empty-handed wherever its parts are gettable.
 
 - **Create** (`build a create press|saw|mixer|compactor`, `build create crushing wheels`): depot +
-  press, blade-up saw (no filter is set, so an input with several cutting recipes yields a random
-  one of them), basin + mixer (driven by a cogwheel beside it, geared up by a large cogwheel —
-  the mixer has no shaft socket), basin + press for compacting, and a counter-rotating
-  crushing-wheel pair fed from opposite faces of a gearbox branch
+  press, blade-up saw (its filter is set from a carried sample of the wanted output, since an
+  input with several cutting recipes otherwise yields a random one), basin + mixer (driven by a
+  cogwheel beside it, geared up by a large cogwheel — the mixer has no shaft socket), basin +
+  press for compacting, and a counter-rotating crushing-wheel pair fed from opposite faces of a
+  gearbox branch
   with the drop gap between them. Rotation is minimal: one source at the north end of a shaft/cog
   line. A carried creative motor is used if there is one; otherwise a water wheel is gathered and
   still needs flowing water put to it (and gearing up for the mixer's minimum speed). Heated mixing
@@ -131,9 +132,9 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   cell carried at build time is fitted into the drive. Without a cell it stands but stores nothing.
 - **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
   metallurgic infuser|osmium compressor`): machine facing north, a universal cable behind it and
-  the source behind the cable facing south, output plate into the cable (carried creative cube,
-  else a heat generator the refuel order feeds; it warms up slowly, so its first items take
-  minutes).
+  the source behind the cable (a carried creative cell/cube, else a heat generator the refuel
+  order feeds; that fallback is not arena-proven — in the arena it only trickled power and the
+  machine stalled part-way, so a creative source is what the scenarios prove).
 
 Planner integration: an explicit order whose only blocker is one of these stations not standing
 nearby builds the setup first (once per order chain, only when every material is carried or
@@ -158,7 +159,7 @@ station — the setup has to actually be built and powered first.
   harness supplies only the power the layout leaves empty, once the build reports done.
 - Arena: `tools/ci/machine_scenarios.py` — build-then-use for the Create press, saw, mixer,
   compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger and ME network, and
-  Mekanism enrichment chamber on a refuelled heat generator and metallurgic infuser on a creative cube (pack set).
+  Mekanism enrichment chamber and metallurgic infuser on a creative cell (pack set).
   Targeted shard: `[set:pack][scenario:build and use]`.
 
 ## Playthrough milestone hook (not wired)

@@ -3122,6 +3122,22 @@ final class EntityBody implements Body {
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;
             stationOutputBefore = count(r.output());
+            // A blade-up saw with several cutting recipes for one input picks one at random
+            // unless its filter names the wanted output; a carried sample sets that filter
+            // (the sample itself is not consumed, as when a player clicks the filter slot).
+            if (sup.station().equals("create:mechanical_saw") && stationOutputBefore > 0) {
+                try {
+                    var be = level().getBlockEntity(station);
+                    var field = be.getClass().getDeclaredField("filtering");
+                    field.setAccessible(true);
+                    Object filtering = field.get(be);
+                    Object set = filtering.getClass().getMethod("setFilter", ItemStack.class)
+                            .invoke(filtering, new ItemStack(itemOf(r.output())));
+                    dbg("saw filter set to " + r.output() + ": " + set);
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    dbg("saw filter not set: " + e);
+                }
+            }
             // Ender IO machines will not run at all without a capacitor installed: if one is
             // carried, offer it to the station first (its item handler routes it to that slot).
             if (sup.station().startsWith("enderio:"))
