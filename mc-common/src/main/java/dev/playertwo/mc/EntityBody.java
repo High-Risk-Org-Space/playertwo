@@ -2139,11 +2139,13 @@ final class EntityBody implements Body {
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
-                if (in == 0) in = insertStation(give);
+                if (in == 0 && !sup.station().equals("create:depot")) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
-                // A campfire takes no inserted items at all: food goes on it by hand, one piece per click.
+                // A campfire takes no inserted items at all, and a depot's press only works on what was
+                // set on it by hand: those go on one piece per click.
                 if (in == 0 && (level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
-                        || level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE))) {
+                        || level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)
+                        || sup.station().equals("create:depot"))) {
                     for (int i = 0; i < e.getValue(); i++) {
                         int before = count(e.getKey());
                         useOn(station, e.getKey()); // takes the piece out of our inventory itself
