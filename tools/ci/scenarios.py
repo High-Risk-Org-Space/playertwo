@@ -272,6 +272,11 @@ def amethyst(ox):
 def lighting(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
 
+def placed_station(station, gear, want):
+    """No station standing: the companion places the one it carries, works it, and picks it back up."""
+    return lambda ox: ([], (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}",
+                       lambda y, inv, log: inv.get(want, 0) >= 1 and inv.get(station, 0) >= 1)
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -318,7 +323,19 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("shovel snow", 90, snow),
              ("clear tall grass", 90, weeding),
              ("collect amethyst", 90, amethyst),
-             ("light an area with torches", 90, lighting)]
+             ("light an area with torches", 90, lighting),
+             ("place a blast furnace, smelt in it and pick it back up", 120,
+              placed_station("minecraft:blast_furnace", ["minecraft:blast_furnace 1", "minecraft:raw_iron 1", "minecraft:coal 1"], "minecraft:iron_ingot")),
+             ("place a smoker, cook in it and pick it back up", 120,
+              placed_station("minecraft:smoker", ["minecraft:smoker 1", "minecraft:beef 1", "minecraft:coal 1"], "minecraft:cooked_beef")),
+             ("place a campfire, cook on it and pick it back up", 150,
+              placed_station("minecraft:campfire", ["minecraft:campfire 1", "minecraft:beef 1"], "minecraft:cooked_beef")),
+             ("place a stonecutter, cut with it and pick it back up", 90,
+              placed_station("minecraft:stonecutter", ["minecraft:stonecutter 1", "minecraft:stone 1"], "minecraft:stone_bricks")),
+             ("place a smithing table, upgrade with it and pick it back up", 90,
+              placed_station("minecraft:smithing_table",
+                             ["minecraft:smithing_table 1", "minecraft:netherite_upgrade_smithing_template 1",
+                              "minecraft:diamond_pickaxe 1", "minecraft:netherite_ingot 1"], "minecraft:netherite_pickaxe"))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
@@ -329,13 +346,22 @@ def make(blocks, gear, want):
 
 MOD_SCENARIOS = {
     "create": [("mill wheat in a driven millstone", 120, make([(-60, "create:creative_motor[facing=up]"), (-59, "create:millstone")], ["minecraft:wheat 4"], "create:wheat_flour")),
+               ("press an iron sheet on a depot under a driven press", 180,
+                make([(-60, "create:depot"), (-58, "create:mechanical_press"), (-57, "create:creative_motor[facing=down]")], ["minecraft:iron_ingot 1"], "create:iron_sheet")),
                ("polish rose quartz with sandpaper", 90, make([], ["create:sand_paper 1", "create:rose_quartz 1"], "create:polished_rose_quartz")),
                ("apply andesite alloy to a stripped log", 90, make([], ["minecraft:stripped_oak_log 1", "create:andesite_alloy 1"], "create:andesite_casing"))],
     "botania": [("turn stone into livingrock beside a pure daisy", 300, make([(-60, "botania:pure_daisy")], ["minecraft:stone 1"], "botania:livingrock")),
-               ("infuse iron in a filled mana pool", 120, make([(-60, "botania:mana_pool{mana:500000}")], ["minecraft:iron_ingot 1"], "botania:manasteel_ingot"))],
+               ("infuse iron in a filled mana pool", 120, make([(-60, "botania:mana_pool{mana:500000}")], ["minecraft:iron_ingot 1"], "botania:manasteel_ingot")),
+               ("grow a pure daisy in a petal apothecary", 180,
+                make([(-60, "botania:apothecary_default")], ["botania:white_petal 4", "minecraft:water_bucket 1", "minecraft:wheat_seeds 1"], "botania:pure_daisy"))],
     "techreborn": [("refuel a solid fuel generator", 90, lambda ox: ([f"setblock {ox+5} -60 5 techreborn:solid_fuel_generator"], (ox + 2, -60, 5), ["companion give minecraft:coal 4"], "refuel", lambda y, inv, log: "Refuelled." in log)),
                    ("alloy bronze in an iron alloy furnace", 180, make([(-60, "techreborn:iron_alloy_furnace")], ["minecraft:copper_ingot 3", "techreborn:tin_ingot 1", "minecraft:coal 4"], "techreborn:bronze_ingot")),
-                   ("compress iron in a powered compressor", 180, make([(-60, "techreborn:compressor"), (-59, "techreborn:creative_solar_panel")], ["minecraft:iron_ingot 1"], "techreborn:iron_plate"))],
+                   ("place an iron alloy furnace, alloy bronze in it and pick it back up", 180,
+                    placed_station("techreborn:iron_alloy_furnace",
+                                   ["techreborn:iron_alloy_furnace 1", "minecraft:copper_ingot 3", "techreborn:tin_ingot 1", "minecraft:coal 4"],
+                                   "techreborn:bronze_ingot")),
+                   ("compress iron in a powered compressor", 180, make([(-60, "techreborn:compressor"), (-59, "techreborn:creative_solar_panel")], ["minecraft:iron_ingot 1"], "techreborn:iron_plate")),
+                   ("grind iron ore in a powered grinder", 180, make([(-60, "techreborn:grinder"), (-59, "techreborn:creative_solar_panel")], ["minecraft:iron_ore 1"], "techreborn:iron_dust"))],
 }
 # All the target mods together on a production Forge server (forge_pack.sh).
 def refuels(block, fuel="minecraft:coal"):
@@ -425,6 +451,19 @@ def metal_infusing(ox):
     gear = ["companion give minecraft:iron_ingot 1", "companion give minecraft:redstone 2"]
     return cmds, (ox + 2, -60, 5), gear, "get 1 mekanism:alloy_infused", lambda y, inv, log: inv.get("mekanism:alloy_infused", 0) >= 1
 
+def powered(block, gear, want):
+    """A standing machine with creative power cells on every side but the one the companion walks up to."""
+    def build(ox):
+        cmds = [f"setblock {ox+5} -60 5 {block}"] + [f"setblock {p} powah:energy_cell_creative"
+                for p in (f"{ox+6} -60 5", f"{ox+5} -59 5", f"{ox+5} -60 4", f"{ox+5} -60 6")]
+        return cmds, (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}", lambda y, inv, log: inv.get(want, 0) >= 1
+    return build
+
+def ae2_charger(ox):
+    cmds = [f"setblock {ox+5} -60 5 ae2:charger", f"setblock {ox+6} -60 5 ae2:creative_energy_cell"]
+    return cmds, (ox + 2, -60, 5), ["companion give ae2:certus_quartz_crystal 1"], "get 1 ae2:charged_certus_quartz_crystal", \
+        lambda y, inv, log: inv.get("ae2:charged_certus_quartz_crystal", 0) >= 1
+
 def seed_infusing(ox):
     ring = [(3, 0), (-3, 0), (0, 3), (0, -3), (2, 2), (2, -2), (-2, 2), (-2, -2)]
     cmds = [f"setblock {ox+5+dx} -60 {5+dz} mysticalagriculture:infusion_pedestal" for dx, dz in ring]
@@ -513,6 +552,17 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("have Refined Storage autocraft what a network is short of", 180, refined_autocraft),
     ("imbue a source gem", 240, make([(-60, "ars_nouveau:imbuement_chamber")], ["minecraft:amethyst_shard 1"], "ars_nouveau:source_gem")),
     ("reprocess seeds", 120, make([(-60, "mysticalagriculture:seed_reprocessor")], ["mysticalagriculture:inferium_seeds 1", "minecraft:coal 4"], "mysticalagriculture:inferium_essence")),
+    ("place a cutting board, slice a pumpkin on it and pick it back up", 120,
+     placed_station("farmersdelight:cutting_board",
+                    ["farmersdelight:cutting_board 1", "farmersdelight:flint_knife 1", "minecraft:pumpkin 1"],
+                    "farmersdelight:pumpkin_slice")),
+    ("pulverize iron in a powered pulverizer", 180, powered("thermal:machine_pulverizer", ["minecraft:iron_ingot 1"], "thermal:iron_dust")),
+    ("sag mill quartz in a powered sag mill", 180, powered("enderio:sag_mill", ["minecraft:quartz 1"], "enderio:powdered_quartz")),
+    ("enrich iron ore in a powered enrichment chamber", 180, powered("mekanism:enrichment_chamber", ["minecraft:iron_ore 1"], "mekanism:dust_iron")),
+    ("charge a certus crystal in a powered charger", 180, ae2_charger),
+    ("refuel a blaze burner", 90, refuels("create:blaze_burner")),
+    ("feed a volcanic sourcelink", 90, refuels("ars_nouveau:volcanic_sourcelink")),
+    ("refuel a pitiful generator", 90, refuels("industrialforegoing:pitiful_generator")),
 ]
 
 # The performance budget: 1, 5 and 20 companions all working must leave the server close to its full 20 ticks a second.

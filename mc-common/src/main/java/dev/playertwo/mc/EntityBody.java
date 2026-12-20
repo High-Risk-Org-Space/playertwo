@@ -1897,13 +1897,17 @@ final class EntityBody implements Body {
             stationPhase = 0; stationWait = 0; produced = 0;
             KnowledgeLoader.LOG.debug("station {} for {} at {}", sup.station(), r.id(), station);
         }
-        if (stationBlock == net.minecraft.world.level.block.Blocks.CRAFTING_TABLE) {
+        // Menu-only stations (crafting table, stonecutter, smithing table) have no inventory to
+        // insert into: stand at the placed/found station and work the recipe by hand, as a player
+        // works its menu. A station with a block entity goes through the machine path below.
+        if (stationBlock == net.minecraft.world.level.block.Blocks.CRAFTING_TABLE
+                || sup.mode() == RecipeSupport.Mode.STATION && level().getBlockEntity(station) == null) {
             Vec3 at = Vec3.atCenterOf(station);
             if (me.getEyePosition().distanceToSqr(at) > REACH_SQ) { if (me.getNavigation().isDone()) me.getNavigation().moveTo(at.x, at.y, at.z, 1.0); return Status.RUNNING; }
             me.getNavigation().stop();
             me.getLookControl().setLookAt(at.x, at.y, at.z);
             me.swing(InteractionHand.MAIN_HAND);
-            return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the table is packed up shortly after the last use
+            return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the station is packed up shortly after the last use
         }
         BlockEntity be = level().getBlockEntity(station);
         if (stationPhase == 0) PolymorphSupport.choose(be, r.id());
@@ -2096,6 +2100,30 @@ final class EntityBody implements Body {
 
     private Item itemOf(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
 
+    /** Insert through the loader's item storage, falling back to a plain container block entity (a campfire). */
+    private int insertStation(ItemStack give) {
+        int in = Platform.insert(level(), station, give);
+        if (in > 0 || !(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return in;
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            if (!box.getItem(i).isEmpty() || !box.canPlaceItem(i, give)) continue;
+            box.setItem(i, give.copy()); box.setChanged();
+            return give.getCount();
+        }
+        return 0;
+    }
+
+    private ItemStack extractStation(String id, int max) {
+        ItemStack out = Platform.extract(level(), station, itemOf(id), max);
+        if (!out.isEmpty() || !(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return out;
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            ItemStack s = box.getItem(i);
+            if (s.isEmpty() || !idOf(s).equals(id)) continue;
+            ItemStack taken = box.removeItem(i, max); box.setChanged();
+            return taken;
+        }
+        return ItemStack.EMPTY;
+    }
+
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkTo(station)) return Status.RUNNING;
@@ -2108,7 +2136,7 @@ final class EntityBody implements Body {
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
-                if (in == 0) in = Platform.insert(level(), station, give);
+                if (in == 0) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }
@@ -2118,16 +2146,16 @@ final class EntityBody implements Body {
                 int slot = KnowledgeLoader.ADAPTERS.fuelSlot(r.type());
                 if (slot >= 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box && slot < box.getContainerSize()) {
                     if (box.getItem(slot).isEmpty()) { box.setItem(slot, new ItemStack(itemOf(fuel), n)); box.setChanged(); removeItems(fuel, n); }
-                } else removeItems(fuel, Platform.insert(level(), station, new ItemStack(itemOf(fuel), n)));
+                } else removeItems(fuel, insertStation(new ItemStack(itemOf(fuel), n)));
                 break;
             }
             stationPhase = 1;
         }
         int want = r.outputCount() * runs - produced;
-        ItemStack out = Platform.extract(level(), station, itemOf(r.output()), want);
+        ItemStack out = extractStation(r.output(), want);
         if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
         if (produced >= r.outputCount() * runs) {
-            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = Platform.extract(level(), station, itemOf(id), n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
+            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
             releaseStation(); return Status.SUCCESS;
         }
         if (++stationWait > 20 * 60) { fail(sup.station() + " produced nothing for a minute: is it powered?"); releaseStation(); return Status.FAILED; }

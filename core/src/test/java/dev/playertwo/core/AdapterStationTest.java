@@ -1,0 +1,190 @@
+package dev.playertwo.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.playertwo.core.adapter.AdapterRegistry;
+import dev.playertwo.core.adapter.RecipeSupport;
+import dev.playertwo.core.knowledge.*;
+import dev.playertwo.core.plan.*;
+import java.io.IOException;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Building coverage for every bundled adapter pack, stated exactly so it cannot drift silently:
+ * which recipe types use a station the companion crafts, carries, places and picks back up
+ * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
+ * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST). No adapter builds a multiblock:
+ * a smeltery, coke oven, terra plate and the like must already be standing, complete.
+ * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
+ */
+class AdapterStationTest {
+    /** Every bundled recipe type: type, mode, station ("-" = none). */
+    static final List<String> EXPECTED = List.of(
+            "minecraft:crafting hand -",
+            "playertwo:crafting_table station minecraft:crafting_table",
+            "minecraft:smelting station minecraft:furnace",
+            "minecraft:blasting station minecraft:blast_furnace",
+            "minecraft:smoking station minecraft:smoker",
+            "minecraft:campfire_cooking station minecraft:campfire",
+            "minecraft:smithing station minecraft:smithing_table",
+            "minecraft:stonecutting station minecraft:stonecutter",
+            "farmersdelight:cutting station_tool farmersdelight:cutting_board",
+            "farmersdelight:cooking station farmersdelight:cooking_pot",
+            "create:milling machine create:millstone",
+            "create:pressing machine create:depot",
+            "create:cutting machine create:mechanical_saw",
+            "create:mixing machine create:basin",
+            "create:compacting machine create:basin",
+            "create:crushing drop create:crushing_wheel",
+            "create:item_application apply -",
+            "create:sandpaper_polishing polish -",
+            "botania:mana_infusion drop botania:mana_pool",
+            "botania:petal_apothecary drop botania:apothecary_default",
+            "botania:terra_plate drop botania:terra_plate",
+            "botania:elven_trade drop botania:alfheim_portal",
+            "botania:runic_altar drop botania:runic_altar",
+            "botania:pure_daisy transform botania:pure_daisy",
+            "techreborn:grinder machine techreborn:grinder",
+            "techreborn:compressor machine techreborn:compressor",
+            "techreborn:extractor machine techreborn:extractor",
+            "techreborn:assembling_machine machine techreborn:assembly_machine",
+            "techreborn:blast_furnace machine techreborn:industrial_blast_furnace",
+            "techreborn:centrifuge machine techreborn:industrial_centrifuge",
+            "techreborn:chemical_reactor machine techreborn:chemical_reactor",
+            "techreborn:distillation_tower machine techreborn:distillation_tower",
+            "techreborn:implosion_compressor machine techreborn:implosion_compressor",
+            "techreborn:industrial_electrolyzer machine techreborn:industrial_electrolyzer",
+            "techreborn:industrial_grinder machine techreborn:industrial_grinder",
+            "techreborn:industrial_sawmill machine techreborn:industrial_sawmill",
+            "techreborn:rolling_machine machine techreborn:rolling_machine",
+            "techreborn:solid_canning_machine machine techreborn:solid_canning_machine",
+            "techreborn:vacuum_freezer machine techreborn:vacuum_freezer",
+            "techreborn:wire_mill machine techreborn:wire_mill",
+            "techreborn:fusion_reactor machine techreborn:fusion_control_computer",
+            "techreborn:alloy_smelter station techreborn:iron_alloy_furnace",
+            "mekanism:enriching machine mekanism:enrichment_chamber",
+            "mekanism:crushing machine mekanism:crusher",
+            "mekanism:combining machine mekanism:combiner",
+            "mekanism:sawing machine mekanism:precision_sawmill",
+            "mekanism:metallurgic_infusing machine mekanism:metallurgic_infuser",
+            "mekanism:compressing machine mekanism:osmium_compressor",
+            "thermal:pulverizer machine thermal:machine_pulverizer",
+            "thermal:sawmill machine thermal:machine_sawmill",
+            "thermal:smelter machine thermal:machine_smelter",
+            "thermal:furnace machine thermal:machine_furnace",
+            "thermal:centrifuge machine thermal:machine_centrifuge",
+            "ae2:inscriber machine ae2:inscriber",
+            "ae2:charger machine ae2:charger",
+            "ae2:transform drop minecraft:water",
+            "immersiveengineering:coke_oven machine immersiveengineering:coke_oven",
+            "immersiveengineering:alloy machine immersiveengineering:alloy_smelter",
+            "powah:energizing machine powah:energizing_orb",
+            "enderio:sag_milling machine enderio:sag_mill",
+            "enderio:alloy_smelting machine enderio:alloy_smelter",
+            "industrialforegoing:dissolution_chamber machine industrialforegoing:dissolution_chamber",
+            "mysticalagriculture:reprocessor machine mysticalagriculture:seed_reprocessor",
+            "mysticalagriculture:infusion pedestal mysticalagriculture:infusion_altar",
+            "ars_nouveau:glyph drop ars_nouveau:scribes_table",
+            "ars_nouveau:enchanting_apparatus pedestal ars_nouveau:enchanting_apparatus",
+            "ars_nouveau:imbuement pedestal ars_nouveau:imbuement_chamber",
+            "bloodmagic:altar machine bloodmagic:altar",
+            "bloodmagic:alchemytable machine bloodmagic:alchemytable",
+            "tconstruct:casting_table cast tconstruct:seared_table",
+            "tconstruct:casting_basin cast tconstruct:seared_basin",
+    );
+
+    /** Every block the refuel order knows how to feed, and how. */
+    static final List<String> EXPECTED_REFUEL = List.of(
+            "create:blaze_burner use",
+            "botania:gourmaryllis drop",
+            "botania:endoflame drop",
+            "techreborn:solid_fuel_generator insert",
+            "mekanismgenerators:heat_generator insert",
+            "thermal:dynamo_stirling insert",
+            "ae2:vibration_chamber insert",
+            "powah:furnator_starter insert",
+            "powah:furnator_basic insert",
+            "powah:furnator_hardened insert",
+            "powah:furnator_blazing insert",
+            "powah:furnator_niotic insert",
+            "powah:furnator_spirited insert",
+            "powah:furnator_nitro insert",
+            "enderio:stirling_generator insert",
+            "industrialforegoing:pitiful_generator insert",
+            "ars_nouveau:volcanic_sourcelink drop",
+    );
+
+    @Test
+    void everyBundledAdapterIsClassifiedExactly() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        assertEquals(new TreeSet<>(ModRecipeTest.PACKS), ad.mods());
+        List<String> actual = new ArrayList<>();
+        for (String row : EXPECTED) {
+            String type = row.split(" ")[0];
+            RecipeSupport sup = ad.supportFor(type);
+            assertTrue(sup.supported(), type);
+            actual.add(type + " " + sup.mode().name().toLowerCase(Locale.ROOT) + " " + (sup.station() == null ? "-" : sup.station()));
+        }
+        assertEquals(EXPECTED, actual);
+        assertEquals(EXPECTED_REFUEL, ad.refuels().stream().map(r -> r.block() + " " + r.how()).toList());
+        // Pedestal structures: the altar/chamber is not enough, its pedestals must stand too.
+        assertEquals("mysticalagriculture:infusion_pedestal", ad.pedestal("mysticalagriculture:infusion"));
+        assertEquals("ars_nouveau:arcane_pedestal", ad.pedestal("ars_nouveau:enchanting_apparatus"));
+        assertEquals("ars_nouveau:arcane_pedestal", ad.pedestal("ars_nouveau:imbuement"));
+    }
+
+    @Test
+    void placeableStationsArePlannedAndStandingOnesAreNeverBuilt() throws IOException {
+        for (String row : EXPECTED) {
+            String type = row.split(" ")[0];
+            AdapterRegistry ad = ModRecipeTest.packs();
+            RecipeSupport sup = ad.supportFor(type);
+            Knowledge k = new Knowledge();
+            for (String item : List.of("test:input", "test:stick", "minecraft:coal"))
+                k.addSource(item, new Source(Source.Kind.BLOCK, item, 1, 1));
+            Map<String, Integer> inv = new HashMap<>(Map.of("test:input", 4, "test:stick", 4, "minecraft:coal", 8));
+            if (!sup.requires().isEmpty()) {
+                k.addSource(sup.requires().get(0), new Source(Source.Kind.BLOCK, sup.requires().get(0), 1, 1));
+                inv.put(sup.requires().get(0), 1);
+            }
+            k.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
+            // Even a station that is trivial to craft must not turn a standing-only type into a build job.
+            if (sup.station() != null)
+                k.addRecipe(new Recipe("test:station", "minecraft:crafting", List.of(Ingredient.of(1, "test:stick")), sup.station(), 1));
+            Planner planner = new Planner(k, ad);
+            if (sup.station() == null) {
+                assertTrue(planner.plan("test:output", 1, inv).feasible(), type + ": no station needed");
+            } else if (sup.standingOnly()) {
+                assertFalse(planner.plan("test:output", 1, inv).feasible(), type + ": must not plan to build " + sup.station());
+                Map<String, Integer> carrying = new HashMap<>(inv);
+                carrying.put(sup.station(), 1);
+                assertFalse(planner.plan("test:output", 1, carrying).feasible(), type + ": carrying " + sup.station() + " does not power it");
+                assertTrue(planner.plan("test:output", 1, inv, Set.of(sup.station())).feasible(), type + ": usable where it stands");
+            } else {
+                Plan p = planner.plan("test:output", 1, inv);
+                assertTrue(p.feasible(), type + ": placeable station is planned");
+                assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("test:station")),
+                        type + ": the station itself is crafted before use");
+                Map<String, Integer> carrying = new HashMap<>(inv);
+                carrying.put(sup.station(), 1);
+                Plan carried = planner.plan("test:output", 1, carrying);
+                assertTrue(carried.feasible(), type + ": carried station is used");
+                assertTrue(carried.steps().stream().noneMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("test:station")),
+                        type + ": a carried station is not crafted again");
+            }
+        }
+    }
+
+    @Test
+    void castingNeedsTheFaucetStructureNotJustATable() throws IOException {
+        // In game the station name carries the fluid (cast|<table>|<fluid>) or the smeltery behind
+        // the faucet (melt|<table>): a bare seared table in the inventory or standing alone is neither.
+        AdapterRegistry ad = ModRecipeTest.packs();
+        String castType = ad.casting("tconstruct:casting_table", "tconstruct:molten_iron");
+        assertEquals("cast|tconstruct:seared_table|tconstruct:molten_iron", ad.supportFor(castType).station());
+        assertTrue(ad.supportFor(castType).standingOnly());
+        assertEquals("melt|tconstruct:seared_table", AdapterRegistry.smelteryStation("tconstruct:seared_table"));
+        assertEquals(Set.of("tconstruct:smeltery_controller", "tconstruct:foundry_controller"), ad.meltingControllers());
+    }
+}
