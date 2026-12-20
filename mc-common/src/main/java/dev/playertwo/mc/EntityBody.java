@@ -645,7 +645,7 @@ final class EntityBody implements Body {
         me.getNavigation().stop();
         giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
-        if (stuckLevel >= 2 && below(3) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; dbg("stuck below ground: heading up"); }
+        if (stuckLevel >= 2 && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (stuckLevel >= 2 && !escaping) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -1089,7 +1089,7 @@ final class EntityBody implements Body {
     public Status gather(String item, int count, Source source) {
         if (source.kind() == Source.Kind.MOB) escaping = false;
         if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
-        if (stuckAbort()) { fail(below(3) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
+        if (stuckAbort()) { fail(below(6) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
             if (!key.equals(jobKey)) { jobKey = key; jobBaseline = count(item); }
@@ -1161,7 +1161,7 @@ final class EntityBody implements Body {
                 if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
-                if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
+                if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
                 dbg("no reachable " + src.id() + " in sight; wandering"); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
             }
             prospectActive = false;
