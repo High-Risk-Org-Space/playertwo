@@ -57,7 +57,7 @@ public interface Body {
         return out;
     }
     /** One step of placing a build's blocks; SUCCESS when every cell is satisfied, FAILED with {@link #problem()} set. */
-    default Status build(Goal.Build build) { return Status.FAILED; }
+    default Status build(Goal.Build build) { return remainingBuild(build).isEmpty() ? Status.SUCCESS : Status.FAILED; }
     /** One step of a standing work order; FAILED while there is nothing to do. */
     default Status work(Order order) { return Status.FAILED; }
     /** The work order to take up next, leaving out those just found to have nothing to do. */

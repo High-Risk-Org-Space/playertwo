@@ -451,7 +451,17 @@ public final class Companion {
         }
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
         Map<String, Integer> remaining = body.remainingBuild(buildResolved);
-        if (remaining.isEmpty()) { clearProblem(); finish("Built the " + b.name() + "."); return; }
+        if (remaining.isEmpty()) {
+            // Let the body finish up first (step out of a shelter it built around itself).
+            Status st = body.build(buildResolved);
+            if (st == Status.SUCCESS) { clearProblem(); finish("Built the " + b.name() + "."); }
+            else if (st == Status.FAILED) {
+                trouble("I couldn't build the " + b.name(), "something is in the way");
+                ended("failed", lastProblem);
+                next();
+            }
+            return;
+        }
         Map<String, Integer> inv = body.inventory();
         for (var e : new TreeMap<>(remaining).entrySet()) {
             int have = inv.getOrDefault(e.getKey(), 0);
