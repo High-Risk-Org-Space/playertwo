@@ -116,6 +116,21 @@ public final class KnowledgeLoader {
                     merged.merge(alts, 1, Integer::sum);
                 }
                 if (!ok) continue;
+                // Smithing recipes expose no ingredients through the vanilla interface (template/base/addition
+                // live in the data file): without this they look free, and the planner "crafts" a netherite
+                // pickaxe from nothing whenever it needs an iron-tier tool.
+                if (merged.isEmpty() && type.equals("minecraft:smithing")) {
+                    var json = recipeFile(server, h.id());
+                    if (json == null) continue;
+                    for (String slot : List.of("template", "base", "addition")) {
+                        if (!json.has(slot)) continue;
+                        List<String> alts = ingredientIds(json.get(slot));
+                        if (alts.isEmpty()) { ok = false; break; }
+                        merged.merge(alts, 1, Integer::sum);
+                    }
+                    if (!ok || merged.isEmpty()) continue;
+                }
+                if (merged.isEmpty()) continue; // a recipe with no inputs is not a way to obtain anything
                 // Anything bigger than the 2x2 inventory grid needs a crafting table, as it does for a player.
                 String route = type.equals("minecraft:crafting") && !recipe.canCraftInDimensions(2, 2) ? "playertwo:crafting_table" : type;
                 List<Ingredient> inputs = new ArrayList<>(merged.entrySet().stream().map(e -> new Ingredient(e.getKey(), e.getValue())).toList());
@@ -165,6 +180,18 @@ public final class KnowledgeLoader {
         var shape = ADAPTERS.shape(recipeType);
         return shape.isPresent() && shape.get().chemicals() != null
                 && shape.get().chemicals().values().stream().anyMatch(c -> expand(List.of(c.item())).contains(item));
+    }
+
+    /** Item ids from a recipe-file ingredient: {"item": ...}, {"tag": ...}, or a list of those. */
+    private static List<String> ingredientIds(com.google.gson.JsonElement el) {
+        List<String> names = new ArrayList<>();
+        if (el.isJsonArray()) el.getAsJsonArray().forEach(e -> names.addAll(ingredientIds(e)));
+        else if (el.isJsonObject()) {
+            var o = el.getAsJsonObject();
+            if (o.has("item")) names.add(o.get("item").getAsString());
+            if (o.has("tag")) names.add("#" + o.get("tag").getAsString());
+        }
+        return expand(names);
     }
 
     /** Items for a name, or for a tag written {@code #namespace:path}; only ones that exist. */
@@ -326,6 +353,11 @@ public final class KnowledgeLoader {
                     boolean selfDrop = BuiltInRegistries.ITEM.getKey(block.asItem()).toString().equals(item);
                     // Worldgen materials are exempt however many recipes (mod conversions included) also produce them.
                     if (selfDrop && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
+                    // Breaking a crafted block back down (hay bale -> wheat, bookshelf -> book) is dismantling
+                    // somebody's placed block, not a way to obtain the item: it made the planner wander off
+                    // looking for hay bales instead of harvesting the ripe field in front of it.
+                    String blockItem = BuiltInRegistries.ITEM.getKey(block.asItem()).toString();
+                    if (!ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(blockItem).isEmpty()) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool));
                     if (grows(block)) SEEN.grows(blockId);
                 }
@@ -338,12 +370,20 @@ public final class KnowledgeLoader {
     private static final net.minecraft.tags.TagKey<Block> ORES = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, Compat.id("c:ores"));
 
     /** Things the world generates in bulk: breaking one is a real way to get the item even if a recipe also makes it. */
+    /** Crafted-looking blocks the world also generates in bulk, so breaking one is a real source. */
+    private static final Set<String> GENERATED_CRAFTED = Set.of("minecraft:gravel", "minecraft:clay", "minecraft:melon",
+            "minecraft:pumpkin", "minecraft:glowstone", "minecraft:bone_block", "minecraft:magma_block",
+            "minecraft:prismarine", "minecraft:dark_prismarine", "minecraft:prismarine_bricks", "minecraft:packed_ice",
+            "minecraft:blue_ice", "minecraft:snow_block", "minecraft:red_mushroom_block", "minecraft:brown_mushroom_block",
+            "minecraft:mushroom_stem", "minecraft:moss_block", "minecraft:moss_carpet", "minecraft:rooted_dirt", "minecraft:nether_wart_block", "minecraft:warped_wart_block", "minecraft:shroomlight");
+
     static boolean isWorldgenMaterial(BlockState s) {
         return s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.BASE_STONE_NETHER)
                 || s.is(BlockTags.DIRT) || s.is(BlockTags.SAND) || s.is(BlockTags.ICE) || s.is(BlockTags.SNOW) || s.is(BlockTags.TERRACOTTA)
                 || s.is(BlockTags.FLOWERS) || s.is(BlockTags.CROPS) || s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
                 || s.is(BlockTags.GOLD_ORES) || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES)
-                || s.is(BlockTags.EMERALD_ORES) || s.is(ORES);
+                || s.is(BlockTags.EMERALD_ORES) || s.is(ORES)
+                || GENERATED_CRAFTED.contains(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString());
     }
 
     /** Crops and the like: worth something only once grown. (Cane and cactus are takeable at any age.) */

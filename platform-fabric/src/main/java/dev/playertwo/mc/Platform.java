@@ -39,12 +39,18 @@ final class Platform {
     }
 
     static ItemStack extract(ServerLevel level, BlockPos pos, Item item, int max) {
+        if (max <= 0) return ItemStack.EMPTY;
         for (Direction side : SIDES) {
             var storage = ItemStorage.SIDED.find(level, pos, side);
-            if (storage == null || max <= 0) continue;
-            try (Transaction t = Transaction.openOuter()) {
-                long n = storage.extract(ItemVariant.of(item), max, t);
-                if (n > 0) { t.commit(); return new ItemStack(item, (int) n); }
+            if (storage == null) continue;
+            for (var v : storage) {
+                if (v.isResourceBlank() || v.getAmount() <= 0) continue;
+                ItemVariant kind = v.getResource();
+                if (!kind.toStack(1).is(item)) continue;
+                try (Transaction t = Transaction.openOuter()) {
+                    long n = v.extract(kind, max, t);
+                    if (n > 0) { t.commit(); return kind.toStack((int) n); }
+                }
             }
         }
         return ItemStack.EMPTY;

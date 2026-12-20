@@ -118,6 +118,10 @@ final class Logistics {
         if (body.count(id) - baseline >= count) return Status.SUCCESS;
         if (body.stuckAbort()) return Status.FAILED;
         List<Spot> from = storage().holding(id, here(), RANGE);
+        if (from.isEmpty()) { // memory may be stale or was never glanced at this spot: look again before giving up
+            glance();
+            from = storage().holding(id, here(), RANGE);
+        }
         if (from.isEmpty()) { body.fail("there's no " + id + " left in storage"); return Status.FAILED; }
         BlockPos at = WorldData.pos(from.get(0));
         if (!body.walkTo(at)) return Status.RUNNING;
@@ -125,7 +129,7 @@ final class Logistics {
         int need = count - (body.count(id) - baseline);
         while (need > 0) {
             ItemStack out = Platform.extract(body.level(), at, item(id), Math.min(need, new ItemStack(item(id)).getMaxStackSize()));
-            if (out.isEmpty()) break;
+            if (out.isEmpty()) { body.debug("withdraw " + id + " from " + at.toShortString() + " extracted nothing; contents=" + Containers.counts(body.level(), at) + " pos=" + me.blockPosition().toShortString()); break; }
             need -= out.getCount();
             ItemStack rest = me.inventory.stow(out);
             if (!rest.isEmpty()) { me.spawnAtLocation(rest); body.fail("my backpack is full"); return Status.FAILED; }

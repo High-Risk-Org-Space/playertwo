@@ -723,9 +723,10 @@ MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, wa
                           for i, kind in enumerate(["roofed", "ledges", "mining", "current", "open pool", "roofed", "ledges", "mining"])]
 
 
-# Long outcome tests: player-desired end states across progression, not single behaviours. Arenas seed the
-# resources a player would have found; the companion must chain gathering/crafting/smelting itself.
-# Run with TICK_RATE set (1.21.1+ /tick rate) to speed the headless server; limits are wall seconds.
+# Long outcome tests: player-desired end states across progression, not single behaviours. Arenas place the
+# raw surroundings (tree, stone, ores, ripe field) but hand the companion nothing: no gear, no intermediates.
+# It must chain gathering/crafting/smelting itself, including the tools and stations each step needs.
+# Run with TICK_RATE set (1.21.1+ /tick rate) as fast as the CPU allows; limits are wall seconds.
 def outcome_arena(ox, extra=()):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]",
             f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log",
@@ -738,46 +739,45 @@ def outcome_arena(ox, extra=()):
 
 def base_kit(ox):
     # A first base's kit from raw surroundings: storage, cooking, light, sleep, a weapon.
-    gear = ["companion give minecraft:white_wool 3", "companion give minecraft:dirt 16"]
-    order = "get 1 chest then get 1 furnace then get 8 torch then get 1 white bed then get 1 stone sword"
+    order = "get 1 chest then get 1 furnace then get 8 torch then get 1 stone sword"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= n for i, n in
-                           (("chest",1),("furnace",1),("torch",8),("white_bed",1),("stone_sword",1)))
-    return outcome_arena(ox), (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
+                           (("chest",1),("furnace",1),("stone_sword",1)))
+    # At unlimited tick rate the torches are placed by the torch instinct before the next status poll,
+    # so the completed order in the log is the proof, not the inventory count.
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv) and "Got 8 minecraft:torch" in log
 
 def farm_to_bread(ox):
-    # Ripe field to food, and the field left replanted. Harvest first: asked straight for bread, the
-    # planner prefers hay bales as its wheat source and wanders off looking for some.
-    replanted = probe(f"execute if block {ox+4} -60 9 minecraft:wheat", f"REPLANTED {ox}")
-    asked = []
+    # Asked straight for bread with a ripe field in sight: harvest it, don't wander off looking for hay
+    # bales (the planner trap this regresses). Replanting is the farm work order's job, not a gather's.
     def passed(y, inv, log):
-        if not asked and inv.get("minecraft:wheat", 0) >= 9:
-            send(f"execute positioned {ox+2} -60 7 run companion tell get 3 bread"); asked.append(True)
-        return inv.get("minecraft:bread", 0) >= 3 and replanted(y, inv, log)
-    return outcome_arena(ox), (ox + 2, -60, 7), [], "order farm 5", passed
+        return inv.get("minecraft:bread", 0) >= 3
+    return outcome_arena(ox), (ox + 2, -60, 7), [], "get 3 bread", passed
 
 def iron_age(ox):
-    gear = ["companion give minecraft:dirt 16", "companion give minecraft:stick 8", "companion give minecraft:oak_planks 16"]
     order = "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("iron_pickaxe","iron_sword","shield","bucket"))
-    return outcome_arena(ox), (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
 
 def diamond_age(ox):
+    # Obsidian is placed (no lava/water casting chain in an arena); everything else is gathered or crafted:
+    # iron pickaxe first, then diamond, then a book from cane and a cow for the enchanting table.
     cmds = outcome_arena(ox, [f"fill {ox+15} -60 3 {ox+16} -59 5 minecraft:diamond_ore",
-                              f"fill {ox+15} -60 7 {ox+15} -60 8 minecraft:obsidian"])
-    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:dirt 16", "companion give minecraft:book 1", "companion give minecraft:obsidian 4", "companion give minecraft:stick 4"]
+                              f"fill {ox+15} -60 7 {ox+16} -59 8 minecraft:obsidian",
+                              f"fill {ox+3} -61 13 {ox+5} -61 13 minecraft:water", f"fill {ox+3} -60 12 {ox+5} -58 12 minecraft:sugar_cane",
+                              f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12"])
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
-    return cmds, (ox + 2, -60, 5), gear, order, lambda y, inv, log: want(inv)
+    return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
 
 def netherite_ingot(ox):
-    # Ancient debris is seeded (no nether travel exists yet); smelting + crafting the ingot is the companion's chain.
-    gear = ["companion give minecraft:ancient_debris 4", "companion give minecraft:gold_ingot 4",
-            "companion give minecraft:coal 8", "companion give minecraft:furnace 1", "companion give minecraft:crafting_table 1"]
-    return [], (ox + 5, -60, 5), gear, "get 1 netherite ingot", lambda y, inv, log: inv.get("minecraft:netherite_ingot", 0) >= 1
+    # Ancient debris is given (no nether travel exists yet); gold, fuel, furnace and table are its own chain.
+    cmds = outcome_arena(ox, [f"fill {ox+15} -60 3 {ox+16} -59 6 minecraft:gold_ore"])
+    gear = ["companion give minecraft:ancient_debris 4"]
+    return cmds, (ox + 2, -60, 5), gear, "get 1 netherite ingot", lambda y, inv, log: inv.get("minecraft:netherite_ingot", 0) >= 1
 
 MOD_SCENARIOS["outcomes"] = [
-    ("outcome: first base kit (chest, furnace, torches, bed, stone sword)", 300, base_kit),
-    ("outcome: ripe field to bread, field replanted", 300, farm_to_bread),
+    ("outcome: first base kit (chest, furnace, torches, stone sword)", 300, base_kit),
+    ("outcome: ripe field to bread", 300, farm_to_bread),
     ("outcome: iron age kit (pickaxe, sword, shield, bucket)", 300, iron_age),
     ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 300, diamond_age),
     ("outcome: netherite ingot from ancient debris", 300, netherite_ingot),

@@ -312,7 +312,15 @@ public final class Companion {
                 boolean pick = inv.entrySet().stream().anyMatch(e -> e.getValue() > 0 && e.getKey().endsWith("_pickaxe"));
                 var list = allowed.toList();
                 target = list.isEmpty() ? null : list.get(pick ? 0 : list.size() - 1);
-            } else target = (w.ordered() ? allowed.findFirst() : allowed.min(Comparator.comparingInt(prefs::rank))).orElse(null);
+            } else if (w.ordered()) {
+                // A ready-made higher-tier tool in storage or on a peer beats crafting the first tier:
+                // otherwise an interrupted free-tool fetch turns into wandering off to make a wooden one.
+                var list = allowed.toList();
+                target = null;
+                for (int i = list.size() - 1; i >= 0 && target == null; i--)
+                    if (stored.getOrDefault(list.get(i), 0) > 0 || peerSpares.getOrDefault(list.get(i), 0) > 0) target = list.get(i);
+                if (target == null && !list.isEmpty()) target = list.get(0);
+            } else target = allowed.min(Comparator.comparingInt(prefs::rank)).orElse(null);
             if (target == null) continue;
             return Optional.of(new Goal.Obtain(target, body.inventory().getOrDefault(target, 0) + (w.stock() - have)));
         }
