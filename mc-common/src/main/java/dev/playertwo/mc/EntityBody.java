@@ -1306,6 +1306,8 @@ final class EntityBody implements Body {
         if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1) {
             // Pillar step: clear headroom, jump, place a block underfoot.
             BlockPos headroom = new BlockPos(prev[0], prev[1] + 2, prev[2]);
+            BlockPos falling = fallingAbove(headroom);
+            if (falling != null) { if (mineCell(falling)) noteProgress(); return; } // clear the column before jumping into it
             if (solid(headroom)) { if (mineCell(headroom)) noteProgress(); return; }
             if (scaffoldItem() == null) { placementNeeded(work); return; }
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
@@ -1802,6 +1804,23 @@ final class EntityBody implements Body {
                 && open(dest.above(2));
     }
 
+    /**
+     * The lowest falling block in the column over {@code from} that would drop into it once
+     * the cell under it is cleared, or null if a solid roof supports whatever is up there.
+     * Pillaring up a shaft into a gravel pocket otherwise jumps the head into the gravel as
+     * it falls and suffocates there (iron segment run 50604823642: escape pillar to y=44,
+     * died inWall with gravel overhead, health already 2 from an earlier pocket).
+     */
+    private BlockPos fallingAbove(BlockPos from) {
+        for (int dy = 0; dy <= 10; dy++) {
+            BlockPos cell = from.above(dy);
+            BlockState s = level().getBlockState(cell);
+            if (s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) return cell;
+            if (!s.getCollisionShape(level(), cell).isEmpty()) return null; // solid roof: dig it normally
+        }
+        return null;
+    }
+
     private void torchIfDark(BlockPos p) {
         if (prospectAdvances % 7 != 6 || count("minecraft:torch") == 0) return;
         if (level().getBlockState(p).isAir() && level().getBlockState(p.below()).isSolid() && mayChange(p)) {
@@ -2056,6 +2075,8 @@ final class EntityBody implements Body {
         }
         me.getNavigation().stop();
         if (pillarBase == null) {
+            BlockPos falling = fallingAbove(me.blockPosition().above(2));
+            if (falling != null) { detour = falling; return true; } // dig the gravel/sand column out before jumping into it
             BlockPos roof = headroomBlocker();
             if (roof != null) { detour = roof; return true; }
             // Off-centre in a one-wide shaft the box overlaps the wall column and the jump clips it,
@@ -3140,8 +3161,7 @@ final class EntityBody implements Body {
         if (stationBlock == net.minecraft.world.level.block.Blocks.CRAFTING_TABLE
                 || sup.mode() == RecipeSupport.Mode.STATION && level().getBlockEntity(station) == null) {
             Vec3 at = Vec3.atCenterOf(station);
-            if (me.getEyePosition().distanceToSqr(at) > REACH_SQ) { if (me.getNavigation().isDone()) me.getNavigation().moveTo(at.x, at.y, at.z, 1.0); return Status.RUNNING; }
-            me.getNavigation().stop();
+            if (!walkTo(station)) return Status.RUNNING;
             me.getLookControl().setLookAt(at.x, at.y, at.z);
             me.swing(InteractionHand.MAIN_HAND);
             return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the station is packed up shortly after the last use
@@ -3151,8 +3171,7 @@ final class EntityBody implements Body {
         if (sup.mode() == RecipeSupport.Mode.STATION_TOOL && !(be instanceof AbstractFurnaceBlockEntity)) return toolStationStep(r, runs, sup);
         if (!(be instanceof AbstractFurnaceBlockEntity furnace) || r.inputs().size() != 1) return machineStep(r, runs, sup);
         Vec3 c = Vec3.atCenterOf(station);
-        if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) { me.getNavigation().moveTo(c.x, c.y, c.z, 1.0); return Status.RUNNING; }
-        me.getNavigation().stop();
+        if (!walkTo(station)) return Status.RUNNING;
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         if (stationPhase == 0) {
             Map<String, Integer> use = chooseInputs(r, runs);
@@ -3344,7 +3363,15 @@ final class EntityBody implements Body {
         Vec3 c = Vec3.atCenterOf(p);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         if (me.getEyePosition().distanceToSqr(c) <= REACH_SQ) { me.getNavigation().stop(); return true; }
-        if (me.getNavigation().isDone()) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
+        if (me.getNavigation().isDone() && (me.onGround() || me.isInWater())) {
+            // Path to a standable cell within reach, not at the solid block itself: plain
+            // moveTo(centre) ends wherever the pathfinder gives up, which can leave a station
+            // just out of reach for ever (iron segment run 50604823642: crafting table placed
+            // on a slope cell, sword craft wedged, watchdog abort, 27 tables crafted in a loop).
+            var path = me.isInWater() ? null : pathTo(p);
+            if (path == null || !me.getNavigation().moveTo(path, 1.0))
+                me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
+        }
         return false;
     }
 
@@ -3668,8 +3695,7 @@ final class EntityBody implements Body {
      */
     private Status toolStationStep(Recipe r, int runs, RecipeSupport sup) {
         Vec3 c = Vec3.atCenterOf(station);
-        if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) { me.getNavigation().moveTo(c.x, c.y, c.z, 1.0); return Status.RUNNING; }
-        me.getNavigation().stop();
+        if (!walkTo(station)) return Status.RUNNING;
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         int done = stationPhase;
         if (done >= runs) { releaseStation(); return Status.SUCCESS; }
@@ -4067,7 +4093,10 @@ final class EntityBody implements Body {
             if (dx == 0 && dz == 0 && dy == 0) continue;
             if (!level().getBlockState(p).isAir() || !level().getBlockState(p.below()).isSolid() || !mayChange(p)) continue;
             if (new net.minecraft.world.phys.AABB(p).intersects(me.getBoundingBox())) continue;
-            double d = p.distSqr(base);
+            // Only where it can be used from here: a station set down out of reach on a slope
+            // cell can be impossible to walk back to (see walkTo).
+            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(p)) > REACH_SQ) continue;
+            double d = p.distSqr(base) + Math.abs(dy) * 2;
             if (d < bestD) { bestD = d; best = p.immutable(); }
         }
         if (best == null) return null;
