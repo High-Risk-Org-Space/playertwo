@@ -357,8 +357,19 @@ final class DragonFight {
             // Pathing is going nowhere (a pillar foot, a rim, a pit): walk directly and hop; if that
             // keeps failing, pillar up out of wherever we are stuck.
             body.dbg("dragon: movement stuck heading to " + BlockPos.containing(to).toShortString() + " from " + me.blockPosition().toShortString());
-            if (++stuckEscapes >= 3 && body.scaffoldItem() != null) {
-                pillarUp(me.blockPosition(), (int) me.getY() + 4);
+            if (++stuckEscapes >= 3) {
+                if (body.scaffoldItem() != null) {
+                    pillarUp(me.blockPosition(), (int) me.getY() + 4);
+                } else {
+                    // No blocks to pillar with: dig a step out of the pit toward the target.
+                    Vec3 dir = to.subtract(me.position());
+                    dir = new Vec3(dir.x, 0, dir.z).normalize();
+                    BlockPos ahead = BlockPos.containing(me.getX() + dir.x, me.getY(), me.getZ() + dir.z);
+                    BlockPos cell = body.level().getBlockState(ahead.above()).isAir() ? ahead : ahead.above();
+                    if (!body.level().getBlockState(cell).isAir()
+                            && body.level().getBlockState(cell).getDestroySpeed(body.level(), cell) >= 0)
+                        body.mineCell(cell);
+                }
                 moveProgressAt = me.tickCount;
                 return;
             }
