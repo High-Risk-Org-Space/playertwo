@@ -933,10 +933,10 @@ final class EntityBody implements Body {
     private void safetyReflex() {
         BlockPos head = me.blockPosition().above();
         BlockState hs = level().getBlockState(head);
-        BlockPos feet = me.blockPosition();
-        BlockState fs = level().getBlockState(feet);
-        if (me.isInWall() && !fs.getCollisionShape(level(), feet).isEmpty() && fs.getDestroySpeed(level(), feet) >= 0) {
-            mineCell(feet); // buried to the waist (escape staircase, run 50684716663): dig out, don't suffocate in place
+        BlockPos buried = me.blockPosition();
+        BlockState fs = level().getBlockState(buried);
+        if (me.isInWall() && !fs.getCollisionShape(level(), buried).isEmpty() && fs.getDestroySpeed(level(), buried) >= 0) {
+            mineCell(buried); // buried to the waist (escape staircase, run 50684716663): dig out, don't suffocate in place
             return;
         }
         if (!hs.getCollisionShape(level(), head).isEmpty() && (me.isInWall() || hs.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) {
