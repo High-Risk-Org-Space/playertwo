@@ -731,6 +731,11 @@ final class DragonFight {
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
             }
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
+            if (me.getY() <= cageStand.getY() + 1 && me.position().distanceToSqr(stand) > 36) {
+                // Knocked well away from the pillar (or off the island edge): get back to it first.
+                if (!avoidEndermen()) moveToward(safePoint(stand), 1.3);
+                return Status.RUNNING;
+            }
             int columnTop = contiguousTop(cageStand);
             boolean headBlocked = !body.level().getBlockState(cageStand.above()).canBeReplaced()
                     || !body.level().getBlockState(cageStand.above(2)).canBeReplaced();
