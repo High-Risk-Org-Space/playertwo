@@ -3204,6 +3204,7 @@ final class EntityBody implements Body {
         // bound only counts near the anchor. Counting the return leg failed the shelter at
         // -22,62,5 in a lake west of spawn while it was still swimming home (run 50613353128).
         if (me.blockPosition().distSqr(buildAnchor) <= 24 * 24 && ++buildNoPlaceTicks > 2400) {
+            event("build", "build", "give-up", buildTarget, "no cell placed for 2400 ticks near anchor " + buildAnchor.toShortString());
             fail("I can't reach where the " + build.name() + " goes"
                     + (buildTarget == null ? "" : " at " + buildTarget.toShortString()));
             buildNoPlaceTicks = 0; buildIdleTicks = 0; buildTargetTicks = 0; // a brain retry gets a fresh bound
@@ -3260,6 +3261,15 @@ final class EntityBody implements Body {
         if (++buildTargetTicks > 300 && !approaching) buildIdleTicks = 61;
         if (dist < buildBestDist - 0.25) { buildBestDist = dist; if (buildTargetTicks <= 300) buildIdleTicks = 0; }
         if (++buildIdleTicks > 60 && !approaching) {
+            // Walking isn't closing (fell below the site, cliff foot): dig/bridge/pillar to
+            // this cell before rotating to another -- rotating through the same four cells
+            // until the no-place bound failed the shelter (foundation run 50650212777).
+            if (!cell.equals(approachTarget) && !me.isInWater() && me.onGround()) {
+                event("build", "build", "approach", cell, "no walking progress toward cell, anchor=" + buildAnchor.toShortString());
+                startApproach(cell, true);
+                if (cell.equals(approachTarget) && approachNodes != null) { buildIdleTicks = 0; return Status.RUNNING; }
+            }
+            event("build", "build", "rotate-cell", cell, "no progress, trying another cell");
             dbg("build " + build.name() + ": no progress toward " + cell.toShortString() + ", trying another cell");
             buildSkipUntil.put(cell.immutable(), me.tickCount + 600);
             if (cell.equals(approachTarget)) clearApproach();
