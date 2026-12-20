@@ -240,7 +240,7 @@ public final class Planner {
         var materials = new ArrayList<>(dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet());
         materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
         for (var e : materials) {
-            s = obtain(e.getKey(), s.have.getOrDefault(e.getKey(), 0) + e.getValue(), s, stack, depth);
+            s = obtain(e.getKey(), Math.max(s.have.getOrDefault(e.getKey(), 0), e.getValue()), s, stack, depth);
             if (s == null) return null;
             s.have.merge(e.getKey(), -e.getValue(), Integer::sum);
         }
