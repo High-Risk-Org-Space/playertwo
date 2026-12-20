@@ -692,7 +692,7 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("sag mill quartz in a powered sag mill", 180, sag_mill),
     ("enrich iron ore in a powered enrichment chamber", 180, powered("mekanism:enrichment_chamber", ["minecraft:iron_ore 1"], "mekanism:dust_iron")),
     ("charge a certus crystal in a powered charger", 180, ae2_charger),
-    ("refuel a blaze burner", 90, refuels("create:blaze_burner[heat_level=smouldering]", "create:blaze_cake")),
+    ("refuel a blaze burner", 90, refuels("create:blaze_burner[blaze=smouldering]", "create:blaze_cake")),
     ("feed a volcanic sourcelink", 90, refuels("ars_nouveau:volcanic_sourcelink")),
     ("refuel a pitiful generator", 90, refuels("industrialforegoing:pitiful_generator")),
 ]
