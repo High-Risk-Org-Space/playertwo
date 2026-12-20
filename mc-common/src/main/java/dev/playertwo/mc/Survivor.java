@@ -339,6 +339,7 @@ final class Survivor {
         shotAt = me.tickCount;
         Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
         Vec3 dir = aim(start, target, velocity, 3.0);
+        body.dbg("dragon: aim pitch=" + (int) Math.toDegrees(Math.asin(dir.y)) + " range=" + (int) start.distanceTo(target));
         AbstractArrow arrow = newArrow();
         if (asPlayer) arrow.setOwner(body.fakePlayer());
         arrow.shoot(dir.x, dir.y, dir.z, 3.0f, 0.1f);

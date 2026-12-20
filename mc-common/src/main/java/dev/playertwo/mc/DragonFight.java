@@ -706,7 +706,7 @@ final class DragonFight {
             }
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
             int columnTop = contiguousTop(cageStand);
-            if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && columnTop > cageStand.getY() + 2) {
+            if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && columnTop > cageStand.getY() + 1) {
                 // Fell or was knocked off the pillar. The physical column blocks the stand spot whether
                 // or not it is still tracked as scaffold, so mine it away from the bottom up and re-climb.
                 activity = "clearing the old cage pillar";
