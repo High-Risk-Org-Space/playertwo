@@ -37,11 +37,11 @@ def _passed(name, done, checks, probe):
 
 def register_build_scenarios(scenarios, probe):
     def shelter_carried(ox):
-        # Materials in hand: pure placement. 64 planks in, 55 placed, 9 left.
+        # Materials in hand: pure placement. (No exact leftover count: once built, idle
+        # free-tool crafting spends spare planks before the next status poll can see them.)
         gear = ["companion give minecraft:oak_planks 64"]
         return [], (ox + 5, -60, 5), gear, "build a shelter", \
-            lambda y, inv, log: inv.get("minecraft:oak_planks", 0) == 9 and \
-                _passed("shelter", "Built the shelter.", _shelter_checks(), probe)(y, inv, log)
+            _passed("shelter", "Built the shelter.", _shelter_checks(), probe)
 
     def shelter_gathered(ox):
         # Nothing carried: two trees are the shelter. 55 planks = 14 logs; the trees hold 16.
