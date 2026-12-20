@@ -74,6 +74,7 @@ final class DragonFight {
     private int cageStage; // 0 approach/pillar, 1 mine bars, 2 climb down, 3 shoot
     private BlockPos cageStand;
     private int cageAwayX, cageAwayZ; // platform extends this way from the stand column, away from the pillar
+    private int cageSideX, cageSideZ; // and sideways, toward whichever side we approached from
     private int cageTries;
 
     // respawn work
@@ -672,13 +673,18 @@ final class DragonFight {
                     + " item=" + body.scaffoldItem());
         if (me.onGround()) {
             if (me.getY() >= columnTop + 0.9) me.getJumpControl().jump();
+            else {
+                // Beside the platform, one block below its top: hop up onto it.
+                me.getJumpControl().jump();
+                me.getMoveControl().setWantedPosition(stand.getX() + 0.5, me.getY() + 1, stand.getZ() + 0.5, 1.0);
+            }
         } else if (me.getY() > columnTop + 1.7
                 && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.9) {
             // Placed near jump apex, feet above the new block's top: placing earlier intersects the
             // companion's own bounding box and shoves it off sideways.
             // A 2x2 platform, not a single column: drift, knockback and breath make a one-block pillar
             // a coin flip, and a block placed at the feet's edge shoves the companion off sideways.
-            int sideX = -cageAwayZ, sideZ = cageAwayX;
+            int sideX = cageSideX, sideZ = cageSideZ;
             for (int[] off : new int[][]{{0, 0}, {cageAwayX, cageAwayZ}, {sideX, sideZ}, {cageAwayX + sideX, cageAwayZ + sideZ}}) {
                 BlockPos next = new BlockPos(stand.getX() + off[0], columnTop + 1, stand.getZ() + off[1]);
                 if (body.level().getBlockState(next).canBeReplaced())
@@ -708,6 +714,9 @@ final class DragonFight {
             cageStand = new BlockPos(sx, ground, sz);
             cageAwayX = (int) Math.round(inward.x);
             cageAwayZ = (int) Math.round(inward.z);
+            cageSideX = -cageAwayZ;
+            cageSideZ = cageAwayX;
+            if ((me.getX() - sx) * cageSideX + (me.getZ() - sz) * cageSideZ < 0) { cageSideX = -cageSideX; cageSideZ = -cageSideZ; }
             body.dbg("dragon: caged crystal stand at " + cageStand.toShortString() + " crystal=" + c.blockPosition().toShortString());
         }
         int need = (c.getBlockY() - cageStand.getY() + 4) * 4; // 2x2 platform levels
