@@ -2602,10 +2602,18 @@ final class EntityBody implements Body {
     /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
     private Map<String, Integer> buildRemainingCache = Map.of();
 
-    /** Identity of a build site: name and cell positions, not materials (a material swap keeps the site). */
+    /**
+     * Identity of a build site: name and cell positions, not materials (a material swap
+     * keeps the site). The shelter's optional exact cells (chest, bed) are excluded: when
+     * one is skipped as ungettable the placement list shrinks, and keying on it re-anchored
+     * the shelter wherever gathering had wandered to (280,64,-98 underground, run 50613754799).
+     */
     private static String buildKey(Goal.Build b) {
         StringBuilder k = new StringBuilder(b.name());
-        for (Goal.Placement pl : b.placements()) k.append('|').append(pl.x()).append(',').append(pl.y()).append(',').append(pl.z()).append(pl.exact() ? "!" : "");
+        for (Goal.Placement pl : b.placements()) {
+            if (b.name().equals("shelter") && pl.exact()) continue;
+            k.append('|').append(pl.x()).append(',').append(pl.y()).append(',').append(pl.z()).append(pl.exact() ? "!" : "");
+        }
         return k.toString();
     }
 

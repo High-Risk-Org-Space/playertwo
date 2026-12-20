@@ -577,6 +577,20 @@ public final class Companion {
         Map<String, Integer> wanted = dev.playertwo.core.blueprint.Blueprints.materials(b);
         buildChoice.clear();
         for (var e : wanted.entrySet()) {
+            if (e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.BED) && !buildSkipBed) {
+                // A bed is only crafted from wool already in hand (or storage): hunting sheep
+                // for it wandered 280 blocks from the site through string sources (run
+                // 50613754799). No wool carried, no bed; respawn stays world spawn.
+                Map<String, Integer> have = new HashMap<>(body.inventory());
+                body.stored().forEach((k, v) -> have.merge(k, v, Integer::sum));
+                boolean canBed = have.keySet().stream().anyMatch(k -> k.endsWith("_bed"))
+                        || have.entrySet().stream().anyMatch(en -> en.getKey().endsWith("_wool") && en.getValue() >= 3);
+                if (!canBed) {
+                    buildSkipBed = true;
+                    body.debug("build " + b.name() + ": no bed gettable here (no wool carried), building without one");
+                    continue;
+                }
+            }
             List<List<String>> tiers = dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey());
             if (tiers == null) continue;
             String best = null; double bestCost = Double.MAX_VALUE;

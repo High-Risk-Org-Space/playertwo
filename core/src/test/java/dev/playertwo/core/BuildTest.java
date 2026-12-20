@@ -171,6 +171,7 @@ class BuildTest {
                 "minecraft:charcoal", 1));
         Fake f = new Fake();
         f.inv.put("minecraft:furnace", 1); // smelting station already in hand
+        f.inv.put("minecraft:coal", 1); // and its fuel, so the plan is ingredient-only
         f.ungatherable.add("minecraft:oak_log");
         f.ungatherable.add("minecraft:oak_wood");
         Companion c = companion(f);
