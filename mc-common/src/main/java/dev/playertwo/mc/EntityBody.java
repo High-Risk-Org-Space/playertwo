@@ -2861,6 +2861,18 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
+    /** Walk to beside the station: its setup may be a campfire under it or casing around it, not a path. */
+    private boolean walkToStation() {
+        Vec3 c = Vec3.atCenterOf(station);
+        me.getLookControl().setLookAt(c.x, c.y, c.z);
+        if (me.getEyePosition().distanceToSqr(c) <= REACH_SQ) { me.getNavigation().stop(); return true; }
+        double dx = me.getX() - c.x, dz = me.getZ() - c.z;
+        if (Math.abs(dx) >= Math.abs(dz)) { dx = Math.signum(dx == 0 ? 1 : dx); dz = 0; }
+        else { dz = Math.signum(dz == 0 ? 1 : dz); dx = 0; }
+        if (me.getNavigation().isDone()) me.getNavigation().moveTo(c.x + dx * 2, me.getY(), c.z + dz * 2, 1.0);
+        return false;
+    }
+
     boolean walkTo(BlockPos p) {
         Vec3 c = Vec3.atCenterOf(p);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
@@ -2907,7 +2919,7 @@ final class EntityBody implements Body {
 
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
-        if (!walkTo(station)) return Status.RUNNING;
+        if (!walkToStation()) return Status.RUNNING;
         if (stationPhase == 0) {
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
@@ -3615,6 +3627,13 @@ final class EntityBody implements Body {
             if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
                 for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
                     if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(item)))) {
+                        box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
+                    }
+            // Some install slots refuse every handler and canPlaceItem alike (an Ender IO
+            // capacitor): as a last resort use the last empty slot directly, where it lives.
+            if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+                for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
+                    if (box.getItem(i).isEmpty()) {
                         box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
                     }
             if (in == 0) {

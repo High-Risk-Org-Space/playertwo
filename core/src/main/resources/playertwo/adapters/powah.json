@@ -25,10 +25,20 @@
             "face": "station"
           },
           {
-            "block": "powah:furnator_starter",
+            "block": "powah:energy_cable_starter",
             "at": [
               [
                 2,
+                0,
+                0
+              ]
+            ]
+          },
+          {
+            "block": "powah:furnator_starter",
+            "at": [
+              [
+                3,
                 0,
                 0
               ]
