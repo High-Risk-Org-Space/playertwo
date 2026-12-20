@@ -115,8 +115,11 @@ class ApproachPathTest {
         World w = new World().carve(-2, 16, -2, 2, 17, 2);
         int[] target = {6, 16, 0};
         w.target = target;
-        for (int x = 3; x <= 9; x++) for (int y = 10; y <= 22; y++) for (int z = -4; z <= 4; z++)
-            if (Math.abs(x - 6) + Math.abs(y - 16) + Math.abs(z) <= 4) w.bedrock.add(World.key(x, y, z));
+        // A solid bedrock cube around the ore: every cell within arm's reach of it is bedrock,
+        // so no dig/bridge/pillar route can stand anywhere useful. (A manhattan diamond would
+        // leave diagonal cells within reach through its corners.)
+        for (int x = 2; x <= 10; x++) for (int y = 12; y <= 20; y++) for (int z = -4; z <= 4; z++)
+            w.bedrock.add(World.key(x, y, z));
         assertNull(ApproachPath.plan(w, new int[]{0, 16, 0}, target, 3.3, 6, true));
     }
 
