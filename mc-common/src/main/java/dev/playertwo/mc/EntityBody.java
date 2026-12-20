@@ -1964,6 +1964,17 @@ final class EntityBody implements Body {
      * clock runs out (iron segment, run 50601929787).
      */
     private boolean digBlockedOverhead;
+    private String lastBlockedKey;
+    private int lastBlockedTick;
+
+    /** Record a digCells blockage, at most once per 100 ticks per reason+position. */
+    private void blockedEvent(BlockPos at, String reason) {
+        String key = reason + "@" + me.blockPosition().toShortString();
+        if (key.equals(lastBlockedKey) && me.tickCount - lastBlockedTick < 100) return;
+        lastBlockedKey = key; lastBlockedTick = me.tickCount;
+        event("nav", "digCells", "blocked", at,
+                reason + " escaping=" + escaping + " prospect=" + prospectActive + " activity=" + activity());
+    }
 
     private Dig digCells(java.util.List<BlockPos> cells, BlockPos dest) {
         digBlockedOverhead = false;
@@ -1977,30 +1988,38 @@ final class EntityBody implements Body {
         for (BlockPos cell : cells) {
             BlockState st = level().getBlockState(cell);
             if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
-            if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) { event("nav", "digCells", "blocked", cell, lavaUnsafe(cell) ? "lava beside cell" : "unbreakable"); return Dig.BLOCKED; }
+            if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) { blockedEvent(cell, lavaUnsafe(cell) ? "lava beside cell" : "unbreakable"); return Dig.BLOCKED; }
             // Never dig straight down through our own floor, and never mine the cell over
             // our own head when falling blocks or fluid sit on top of it: removing it
             // drops/pours them onto us (gravel suffocation, iron segment 50611815808).
             // Blocked turns the staircase instead of digging through.
-            if (cell.equals(feet.below())) { event("nav", "digCells", "blocked", cell, "own floor: never dig straight down"); return Dig.BLOCKED; }
+            if (cell.equals(feet.below())) { blockedEvent(cell, "own floor: never dig straight down"); return Dig.BLOCKED; }
             if (cell.getX() == feet.getX() && cell.getZ() == feet.getZ() && cell.getY() > feet.getY()) {
                 BlockState above = level().getBlockState(cell.above());
                 if (above.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                        || !above.getFluidState().isEmpty()) { digBlockedOverhead = true; event("nav", "digCells", "blocked", cell, "falling/fluid over head cell"); return Dig.BLOCKED; }
+                        || !above.getFluidState().isEmpty()) { digBlockedOverhead = true; blockedEvent(cell, "falling/fluid over head cell"); return Dig.BLOCKED; }
             }
             if (!mineCell(cell)) return Dig.WORKING;
         }
-        if (lavaUnsafe(dest)) { event("nav", "digCells", "blocked", dest, "lava beside destination"); return Dig.BLOCKED; }
+        if (lavaUnsafe(dest)) { blockedEvent(dest, "lava beside destination"); return Dig.BLOCKED; }
         // Check below before stepping in: a staircase/tunnel step whose landing floor is
         // fluid, or open air with no floor within a safe drop, is a cave/lava edge, not a
         // step. Turn instead of walking off it. (Swimming steps are exempt: dest fluid
         // was already refused for lava, and water steps are swum, not fallen into.)
         if (!me.isInWater() && level().getFluidState(dest).isEmpty()) {
-            if (!level().getFluidState(dest.below()).isEmpty()) { event("nav", "digCells", "blocked", dest, "fluid under landing"); return Dig.BLOCKED; }
+            if (!level().getFluidState(dest.below()).isEmpty()) { blockedEvent(dest, "fluid under landing"); return Dig.BLOCKED; }
             boolean floor = false;
             for (int dy = 1; dy <= 4; dy++) if (solid(dest.below(dy))) { floor = true; break; }
-            if (!floor) { event("nav", "digCells", "blocked", dest, "no floor within safe drop"); return Dig.BLOCKED; }
-            if (!solid(dest.below())) { event("nav", "digCells", "blocked", dest, "drop into cave under landing"); return Dig.BLOCKED; }
+            if (!floor) { blockedEvent(dest, "no floor within safe drop"); return Dig.BLOCKED; }
+            if (!solid(dest.below())) {
+                // A cave opening under the landing: bridge it with a carried block, the way a
+                // player would, instead of blocking in every direction forever.
+                String id = scaffoldItem();
+                if (id != null && level().getBlockState(dest.below()).canBeReplaced() && mayChange(dest.below())) {
+                    event("nav", "digCells", "bridge-landing", dest.below(), "cave drop under landing, placing " + id);
+                    placeScaffold(dest.below(), id);
+                } else { blockedEvent(dest, "drop into cave under landing, no scaffold to bridge"); return Dig.BLOCKED; }
+            }
         }
         if (clearFalling(dest)) return Dig.WORKING;
         Vec3 c = Vec3.atBottomCenterOf(dest);
@@ -2201,7 +2220,16 @@ final class EntityBody implements Body {
      */
     private void escapeStairStep(BlockPos p) {
         BlockPos a = p.relative(pdir);
-        Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
+        // The step is a itself: clear headroom over it (and over our own head to hop), never
+        // mine a. Mining a left the landing floor air, so digCells blocked on "drop into cave
+        // under landing" in every direction, rotating each tick, mining frozen at one
+        // increment (iron run 50646696166, event ring: nav/digCells blocked x2400).
+        // Over a cave opening there is no step block: place one from carried scaffold.
+        if (!solid(a) && level().getBlockState(a).canBeReplaced() && scaffoldItem() != null && mayChange(a)) {
+            event("escape", "escapeStairStep", "place-step", a, "no step block heading " + pdir);
+            placeScaffold(a, scaffoldItem());
+        }
+        Dig r = digCells(java.util.List.of(p.above(2), a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
         if (r != Dig.BLOCKED) return;
         if (digBlockedOverhead) {
             event("escape", "escapeStairStep", "tunnel-sideways", p.above(2), "falling/fluid over headroom heading " + pdir);
