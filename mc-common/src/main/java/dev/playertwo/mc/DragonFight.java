@@ -677,8 +677,9 @@ final class DragonFight {
                     + " item=" + body.scaffoldItem());
         double centred = Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5));
         if (me.onGround()) {
-            if (me.getY() >= columnTop + 0.9 && centred < 0.5) me.getJumpControl().jump();
-            else {
+            if (me.getY() >= columnTop + 0.9) {
+                if (centred < 0.5) me.getJumpControl().jump();
+            } else {
                 // Beside the platform, one block below its top: hop up onto it.
                 me.getJumpControl().jump();
                 me.getMoveControl().setWantedPosition(stand.getX() + 0.5, me.getY() + 1, stand.getZ() + 0.5, 1.0);
