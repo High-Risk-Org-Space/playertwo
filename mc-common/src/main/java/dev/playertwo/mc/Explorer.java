@@ -33,6 +33,14 @@ import net.minecraft.world.phys.Vec3;
  * <p>Travel is ordinary walking in hops, with the chunks ahead held by {@link AreaKeeper#keepAhead} so new
  * ground exists before it is walked into. No teleporting: a leg that cannot be walked is sidestepped a few
  * times, then reported, rather than skipped over.
+ *
+ * <p>Portal travel ("enter the nether" / "return to the overworld" / "enter the end") reuses the body's
+ * nearby-portal trip (lighting an unlit frame with carried flint and steel). A successful nether trip
+ * remembers roughly where the overworld portal is (a marked place, {@code nether_portal}), so a later
+ * return walks back toward its scaled nether coordinates before looking for the portal itself, the way a
+ * player navigates back. "Enter the end" additionally digs a staircase down from where it stands
+ * (where "find the stronghold" left it), scanning loaded chunks for end portal frames as it goes, fills
+ * empty frames with carried eyes of ender, and steps through. It never reads structure positions.
  */
 final class Explorer {
     private static final int DEFAULT_LEG = 512;
@@ -66,6 +74,15 @@ final class Explorer {
     private Vec3 throwAt, eyeLast;
     private int phaseUntil;
 
+    // portal travel / end entry
+    private boolean portalLegTried;
+    private int endStartedAt, endProgressTick, digTurns;
+    private double endBest;
+    private int digDir; // 0 east, 1 south, 2 west, 3 north
+    private int digY;
+    private java.util.List<BlockPos> cachedEmptyFrames = java.util.List.of();
+    private BlockPos cachedPortal;
+
     // the leg currently being walked
     private Point legTo;
     private Point detourTo;
@@ -81,6 +98,8 @@ final class Explorer {
         return switch (phase) {
             case "watch" -> "watching which way the eye flies";
             case "retrieve" -> "fetching the eye back";
+            case "portal" -> "getting through a portal";
+            case "end" -> "looking for the end portal room";
             case "leg" -> task != null && task.kind().equals("fortress") ? "sweeping for a fortress"
                     : task != null && task.kind().equals("stronghold") ? "walking to the next eye throw"
                     : "exploring " + (task == null ? "" : task.kind());
@@ -107,6 +126,15 @@ final class Explorer {
         detourTo = null;
         sidesteps = 0;
         headingToFound = false;
+        portalLegTried = false;
+        endStartedAt = me.tickCount;
+        endProgressTick = me.tickCount;
+        endBest = Double.MAX_VALUE;
+        digDir = 0;
+        digTurns = 0;
+        cachedEmptyFrames = java.util.List.of();
+        cachedPortal = null;
+        digY = me.getBlockY();
         body.dbg("explore " + goal.kind() + (goal.distance() > 0 ? " " + goal.distance() : "") + " from " + me.blockPosition().toShortString());
         double[] heading = Exploration.heading(goal.kind());
         if (heading != null) {
@@ -115,12 +143,19 @@ final class Explorer {
         } else if (goal.kind().equals("fortress")) {
             sweep = Exploration.fortressSweep(origin, DEFAULT_LEG, 384, 6);
             beginLeg(sweep.get(sweepAt++), "sweep");
+        } else if (goal.kind().equals("nether") || goal.kind().equals("overworld")) {
+            phase = "portal";
+        } else if (goal.kind().equals("end")) {
+            phase = "end";
         } else {
             phase = "throw";
         }
     }
 
     private Status step() {
+        if (task.kind().equals("nether") || task.kind().equals("overworld"))
+            return portalStep(task.kind().equals("nether") ? "minecraft:the_nether" : "minecraft:overworld");
+        if (task.kind().equals("end")) return endStep();
         // Structure blocks in already-loaded chunks end the search wherever in it we are.
         if (me.tickCount % 10 == 0 && Budget.heavy(body.level())) {
             if (task.kind().equals("fortress")) {
@@ -314,6 +349,7 @@ final class Explorer {
             case "found" -> Status.SUCCESS;
             case "throw" -> { phase = "throw"; yield Status.RUNNING; }
             case "sweep" -> nextSweepLeg();
+            case "portal" -> { phase = "portal"; yield Status.RUNNING; }
             default -> Status.SUCCESS;
         };
     }
@@ -321,6 +357,7 @@ final class Explorer {
     private Status legFailed() {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
+        if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
         if (afterLeg.equals("throw") && body.count("minecraft:ender_eye") > 0) {
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
@@ -345,6 +382,171 @@ final class Explorer {
         if (body.level().dimensionType().hasSkyLight() && body.level().hasChunk(x >> 4, z >> 4))
             y = body.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         return new BlockPos(x, y, z);
+    }
+
+    // ---- portal travel and entering the end ----------------------------------------------------
+
+    private Status portalStep(String targetDim) {
+        if (phase.equals("leg")) return walkLeg();
+        Status st = body.travelViaPortal(targetDim);
+        if (st == Status.SUCCESS) { rememberPortal(targetDim); return Status.SUCCESS; }
+        if (st == Status.FAILED && !portalLegTried) {
+            portalLegTried = true;
+            Point to = rememberedPortalLeg();
+            if (to != null && here().dist(to) > 24) {
+                body.dbg("portal: none nearby; walking back toward the remembered portal at "
+                        + (int) to.x() + ", " + (int) to.z());
+                body.say("No portal near me - heading back toward the one I remember.");
+                beginLeg(to, "portal");
+                return Status.RUNNING;
+            }
+        }
+        return st;
+    }
+
+    /** Remember roughly where the overworld end of the nether portal is, for the walk back. */
+    private void rememberPortal(String targetDim) {
+        if (targetDim.equals("minecraft:the_end")) return;
+        var spot = targetDim.equals("minecraft:the_nether")
+                ? new dev.playertwo.core.work.Spot("minecraft:overworld", me.getBlockX() * 8, me.getBlockY(), me.getBlockZ() * 8)
+                : WorldData.spot(body.level(), me.blockPosition());
+        WorldData data = WorldData.get(body.level().getServer());
+        data.orders(me.ownerId()).place("nether_portal", spot);
+        data.changed();
+        body.dbg("portal: remembered the overworld portal around " + spot.x() + ", " + spot.z());
+    }
+
+    /** Where to walk to find the portal again, in this dimension's coordinates; null if none is remembered. */
+    private Point rememberedPortalLeg() {
+        var spot = WorldData.get(body.level().getServer()).orders(me.ownerId()).place("nether_portal");
+        if (spot.isEmpty() || !spot.get().dim().equals("minecraft:overworld")) return null;
+        if (body.dimensionId().equals("minecraft:the_nether"))
+            return new Point(spot.get().x() / 8.0, spot.get().z() / 8.0);
+        if (body.dimensionId().equals("minecraft:overworld"))
+            return new Point(spot.get().x(), spot.get().z());
+        return null;
+    }
+
+    private Status endStep() {
+        if (body.dimensionId().equals("minecraft:the_end")) return Status.SUCCESS;
+        if (!body.dimensionId().equals("minecraft:overworld")) {
+            body.fail("the end portal is in the overworld, and I'm not");
+            return Status.FAILED;
+        }
+        if (me.tickCount - endStartedAt > 20 * 60 * 25) {
+            body.fail("I couldn't reach the end portal room from here");
+            return Status.FAILED;
+        }
+        // Frames and portal blocks in already-loaded chunks, sampled like the fortress scan.
+        java.util.List<BlockPos> emptyFrames = new ArrayList<>();
+        BlockPos portal = null, nearestFrame = null;
+        if (me.tickCount % 20 != 0) {
+            emptyFrames = cachedEmptyFrames;
+            portal = cachedPortal;
+            nearestFrame = emptyFrames.stream()
+                    .min(java.util.Comparator.comparingDouble(q -> q.distSqr(me.blockPosition()))).orElse(null);
+        } else {
+            BlockPos c = me.blockPosition();
+            BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+            for (int x = -40; x <= 40; x += 2) for (int z = -40; z <= 40; z += 2) {
+                if (!body.level().hasChunk((c.getX() + x) >> 4, (c.getZ() + z) >> 4)) continue;
+                for (int y = -28; y <= 28; y += 2) {
+                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+                    var state = body.level().getBlockState(m);
+                    if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL)) portal = m.immutable();
+                    else if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
+                            && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE))
+                        emptyFrames.add(m.immutable());
+                }
+            }
+            // A sampled frame's neighbours may be empty too; collect the whole ring around the first hit.
+            if (!emptyFrames.isEmpty()) {
+                BlockPos first = emptyFrames.get(0);
+                emptyFrames.clear();
+                for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) for (int y = -2; y <= 2; y++) {
+                    BlockPos p = first.offset(x, y, z);
+                    var state = body.level().getBlockState(p);
+                    if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
+                            && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE))
+                        emptyFrames.add(p);
+                }
+                nearestFrame = emptyFrames.stream()
+                        .min(java.util.Comparator.comparingDouble(p -> p.distSqr(me.blockPosition()))).orElse(null);
+                body.dbg("end: " + emptyFrames.size() + " empty frames near " + first.toShortString()
+                        + ", nearest " + (nearestFrame == null ? "none" : nearestFrame.toShortString()));
+            }
+            cachedEmptyFrames = emptyFrames;
+            cachedPortal = portal;
+        }
+        if (portal != null) {
+            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travel(portal); return Status.RUNNING; }
+            return body.travelViaPortal("minecraft:the_end");
+        }
+        if (nearestFrame != null) {
+            double d = me.blockPosition().distSqr(nearestFrame);
+            if (d < endBest - 4) { endBest = d; endProgressTick = me.tickCount; }
+            if (d <= 30) {
+                if (body.count("minecraft:ender_eye") <= 0) {
+                    body.fail("the end portal frames need eyes of ender and I have none left");
+                    return Status.FAILED;
+                }
+                if (me.tickCount % 10 == 0) {
+                    body.dbg("end: filling frame at " + nearestFrame.toShortString());
+                    body.useOn(nearestFrame, "minecraft:ender_eye");
+                }
+                return Status.RUNNING;
+            }
+            if (me.tickCount - endProgressTick > 600 && nearestFrame.getY() < me.getBlockY() - 2) {
+                // The room is below and walking isn't getting there: dig a staircase toward it.
+                digDir = Math.abs(nearestFrame.getX() - me.getBlockX()) >= Math.abs(nearestFrame.getZ() - me.getBlockZ())
+                        ? (nearestFrame.getX() >= me.getBlockX() ? 0 : 2)
+                        : (nearestFrame.getZ() >= me.getBlockZ() ? 1 : 3);
+                endProgressTick = me.tickCount;
+                return digStair();
+            }
+            body.travel(nearestFrame);
+            return Status.RUNNING;
+        }
+        // No frames in loaded chunks: dig down from here, scanning as we go.
+        if (me.getBlockY() <= -45) {
+            body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
+            return Status.FAILED;
+        }
+        return digStair();
+    }
+
+    /** One staircase step down in the current dig direction; turns aside from fluids and every 16 blocks down. */
+    private Status digStair() {
+        if (digY - me.getBlockY() >= 16) { digY = me.getBlockY(); digDir = (digDir + 1) % 4; digTurns = 0; }
+        int dx = digDir == 0 ? 1 : digDir == 2 ? -1 : 0;
+        int dz = digDir == 1 ? 1 : digDir == 3 ? -1 : 0;
+        BlockPos p = me.blockPosition();
+        BlockPos feet = p.offset(dx, -1, dz), head = feet.above(), above = head.above();
+        for (BlockPos cell : java.util.List.of(feet, head, above, feet.below())) {
+            if (!body.level().getFluidState(cell).isEmpty()) {
+                if (++digTurns > 4) {
+                    body.fail("lava or water blocks the way down to the stronghold");
+                    return Status.FAILED;
+                }
+                body.dbg("end: fluid in the staircase at " + cell.toShortString() + ", turning aside");
+                digDir = (digDir + 1) % 4;
+                digY = me.getBlockY();
+                return Status.RUNNING;
+            }
+        }
+        for (BlockPos cell : java.util.List.of(above, head, feet)) {
+            var state = body.level().getBlockState(cell);
+            if (state.isAir() || state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
+                    || state.is(net.minecraft.world.level.block.Blocks.BEDROCK)) continue;
+            if (!body.mayChange(cell)) {
+                body.fail("I'm not allowed to dig through " + cell.toShortString());
+                return Status.FAILED;
+            }
+            body.fakePlayer().gameMode.destroyBlock(cell);
+            return Status.RUNNING;
+        }
+        me.getNavigation().moveTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5, 1.0);
+        return Status.RUNNING;
     }
 
     /**

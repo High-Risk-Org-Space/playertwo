@@ -64,6 +64,9 @@ public final class Explain {
                 + (gr.item().isEmpty() ? "my gear" : name(gr.item()));
         if (g instanceof Goal.Explore e) return e.kind().equals("stronghold") ? "I'm trying to find the stronghold by throwing eyes of ender"
                 : e.kind().equals("fortress") ? "I'm trying to find a nether fortress by sweeping east and west"
+                : e.kind().equals("nether") ? "I'm trying to get through a portal into the nether"
+                : e.kind().equals("overworld") ? "I'm trying to get back through a portal to the overworld"
+                : e.kind().equals("end") ? "I'm trying to reach the end portal, fill its frames and go through"
                 : "I'm exploring " + e.kind();
         return "I'm trying to flatten the ground";
     }

@@ -75,6 +75,11 @@ class ExplorationTest {
         assertEquals(new Goal.Explore("fortress", 0), parser.parse("search for a nether fortress").orElseThrow());
         assertEquals(new Goal.Explore("east", 80), parser.parse("explore east 80").orElseThrow());
         assertEquals(new Goal.Explore("north", 0), parser.parse("explore north").orElseThrow());
+        assertEquals(new Goal.Explore("nether", 0), parser.parse("enter the nether").orElseThrow());
+        assertEquals(new Goal.Explore("overworld", 0), parser.parse("return to the overworld").orElseThrow());
+        assertEquals(new Goal.Explore("end", 0), parser.parse("enter the end").orElseThrow());
+        // "go home" is still a marked place, not portal travel
+        assertEquals(new Goal.GoTo("home"), parser.parse("go home").orElseThrow());
         Goal goal = new Goal.Explore("fortress", 0);
         assertEquals(goal, GoalCodec.fromJson(GoalCodec.toJson(goal)).orElseThrow());
         assertTrue(goal.finite());

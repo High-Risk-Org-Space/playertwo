@@ -172,7 +172,9 @@ public final class Companion {
         else if (goal instanceof Goal.Anvil a) once(body.anvil(a.item(), a.combine()), "", a.combine() ? "I couldn't combine those" : "I couldn't repair that", "");
         else if (goal instanceof Goal.Grindstone g) once(body.grindstone(g.item()), "", "I couldn't grind that down", "");
         else if (goal instanceof Goal.Explore e) once(body.explore(e),
-                e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress." : "Explored " + e.kind() + ".",
+                e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress."
+                        : e.kind().equals("nether") ? "I'm in the nether." : e.kind().equals("overworld") ? "I'm back in the overworld."
+                        : e.kind().equals("end") ? "I'm in the end." : "Explored " + e.kind() + ".",
                 "I couldn't finish exploring", "");
         else if (goal instanceof Goal.Farm) {
             // Nothing ripe for a while -> go back to following instead of idling at the field.

@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
-"""Real-world playthrough: a fresh generated world, nothing seeded, no gear given.
+"""Whole-chain real-world playthrough: a fresh generated world, nothing seeded, no gear given.
 
-One companion spawns at world spawn and is given player-style orders in progression order.
+One companion spawns at world spawn and is given player-style orders in progression order:
+base kit -> shelter -> iron -> diamond gear/supplies -> lapis + enchanting -> nether portal ->
+nether -> fortress -> blaze rods -> ghast tears -> back to the overworld -> ender pearls ->
+eyes of ender + glass -> stronghold -> enter the end -> dragon -> respawn -> dragon again.
 Tick rate is set effectively unlimited (1.21.1+ /tick rate): the server emulates as fast as
-the CPU allows. Each milestone is timed in wall seconds and game ticks; a milestone that
-times out is reported with the companion's last goal/problem and the run stops there, so the
-table shows exactly how far start-to-finish progression got and where it stalled.
+the CPU allows, so wall time is CPU time, not game time; both are reported per milestone.
 
-Pass = the first base kit start-to-finish. Iron age is currently a stretch goal: on seed 777 the
-companion sees iron ore it cannot reach and loops on its scaffold (run 50568493067), so iron,
-diamond and enchanting-table milestones are reported either way until that navigation stall is fixed.
+Each milestone is proved by the companion's own completion lines in the log since the order
+was given, its inventory, and/or the dimension it is standing in (status is read in every
+dimension, so a companion in the nether/end is not invisible). A milestone that fails in the
+log, or runs past its wall cap, stops the run there: the failure dump (status in every
+dimension, the companion's `why`, a debug snapshot, the debug trace tail, and the milestone's
+recent plan/step/problem lines) is printed, appended to the step summary and saved as
+ci-out/failure-playthrough-<milestone>.txt. Nothing is seeded or skipped to get further:
+the table shows exactly how far start-to-finish progression got and where it stalled.
 
-usage: playthrough.py <gradle-module> [gradle flags...]   Logs land in ci-out/.
-Env: WORLD_SEED (world seed, default 777), MILESTONE_MINUTES (per-milestone wall cap, default 6).
+Pass = every milestone. usage: playthrough.py <gradle-module> [gradle flags...]  Logs in ci-out/.
+Env: WORLD_SEED (default 777), MILESTONE_MINUTES (override every per-milestone cap),
+TOTAL_MINUTES (whole-run wall budget, default 80; later caps shrink to fit it).
 """
 import os, re, subprocess, sys, threading, time, pathlib
 
@@ -47,32 +54,119 @@ def wait_for(pattern, secs):
         time.sleep(1)
     return False
 
-def status():
-    """(gametime, goal, inventory) from the companion's own status line."""
-    send("time query gametime", 0)
-    mark = len(lines); send("companion status", 1.5)
-    gametime, goal, inv = None, "", {}
-    for l in lines[mark:]:
-        m = re.search(r"The time is (\d+)", l)
-        if m: gametime = int(m[1])
-        m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}", l)
-        if m:
-            goal = m[4]
-            inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
-    return gametime, goal, inv
+DIMS = ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")
 
-# (name, order, items that prove it, required to pass)
+def status():
+    """(gametime, dimension, goal, inventory, position) for the companion, whichever dimension it is in."""
+    send("time query gametime", 0)
+    gametime, found = None, None
+    for dim in DIMS:
+        mark = len(lines); send(f"execute in {dim} run companion status", 1.2)
+        for l in lines[mark:]:
+            m = re.search(r"The time is (\d+)", l)
+            if m: gametime = int(m[1])
+            m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}(?: xp=(\d+))?", l)
+            if m:
+                inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
+                found = (dim, m[4], inv, (int(m[1]), int(m[2]), int(m[3])))
+    if found is None: return gametime, None, "", {}, None
+    return gametime, *found
+
+def failure_dump(name, cap, secs, order, mark, dim, pos):
+    """Evidence for a stalled milestone, captured while the companion is still where it stalled:
+    status in every dimension, its `why`, a debug snapshot, the trace tail, and recent debug lines."""
+    out = [f"FAILURE DUMP: playthrough milestone {name!r} ({secs}s of {cap}s cap, order={order!r}, "
+           f"dimension={dim}, pos={pos}, server={'alive' if proc.poll() is None else 'EXITED'})"]
+    if proc.poll() is None:
+        for d in DIMS:
+            m0 = len(lines)
+            try: send(f"execute in {d} run companion status", 0.8)
+            except (BrokenPipeError, OSError): break
+            seg = [l.rstrip() for l in lines[m0:] if " goal=" in l or "No companions" in l]
+            out += [f"status[{d}]:"] + (seg[-6:] or ["  (no reply)"])
+        at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
+        for label, cmd in (("why (goal, plan step, next, trouble)", at + "companion tell p2 why"),
+                           ("debug snapshot", at + "companion debug snapshot"),
+                           ("debug trace (last 25)", "companion debug trace")):
+            m0 = len(lines)
+            try: send(cmd, 1.0)
+            except (BrokenPipeError, OSError): break
+            seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
+            out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
+    keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
+            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold",
+            "lost track", "explore", "end:", "build ")
+    recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
+    out += [f"recent debug lines for this milestone (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
+    said = [l.rstrip()[:400] for l in lines[mark:] if "<Player Two>" in l or "couldn't" in l or "I need" in l]
+    out += [f"companion lines for this milestone (last {min(len(said), 40)} of {len(said)}):"] + said[-40:]
+    text = "\n".join(out) + "\n"
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    (OUT / f"failure-playthrough-{slug}.txt").write_text(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f: f.write("\n```\n" + text + "```\n")
+    print(text, flush=True)
+    return text
+
+# (name, order, cap minutes, proof) -- proof keys: inv {item: n}, log [regex...] (all must appear
+# since the order), dim (dimension the companion must be standing in). Items that get placed,
+# worn, eaten or consumed are proved by their "Got ..." completion line, not by inventory.
+def got(item, n=1): return rf"Got {n} minecraft:{item}\."
 MILESTONES = [
-    # Torches last, and proven by the completed order in the log: at unlimited tick rate the torch
-    # instinct places them before the next status poll, so inventory never shows 8.
-    ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch",
-     {"minecraft:chest": 1, "minecraft:furnace": 1, "minecraft:stone_sword": 1}, True),
-    ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket",
-     {"minecraft:iron_pickaxe": 1, "minecraft:iron_sword": 1, "minecraft:shield": 1, "minecraft:bucket": 1}, False),
-    ("diamond pickaxe", "get 1 diamond pickaxe", {"minecraft:diamond_pickaxe": 1}, False),
-    ("enchanting table", "get 1 enchanting table", {"minecraft:enchanting_table": 1}, False),
+    ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch", 6,
+     {"inv": {"minecraft:chest": 1, "minecraft:furnace": 1, "minecraft:stone_sword": 1},
+      "log": [got("torch", 8)]}),
+    ("shelter", "build a shelter", 4, {"log": [r"Built the shelter\."]}),
+    ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket", 8,
+     {"log": [got("iron_pickaxe"), got("iron_sword"), got("shield"), got("bucket")]}),
+    ("diamond pickaxe", "get 1 diamond pickaxe", 6, {"log": [got("diamond_pickaxe")]}),
+    ("diamond gear",
+     "get 1 diamond sword then get 1 diamond helmet then get 1 diamond chestplate"
+     " then get 1 diamond leggings then get 1 diamond boots", 8,
+     {"log": [got("diamond_sword"), got("diamond_helmet"), got("diamond_chestplate"),
+              got("diamond_leggings"), got("diamond_boots")]}),
+    ("bow, arrows, food and blocks",
+     "get 1 bow then get 64 arrow then get 16 cooked beef then get 64 cobblestone", 8,
+     {"log": [got("bow"), got("arrow", 64), got("cooked_beef", 16), got("cobblestone", 64)]}),
+    ("lapis and enchanting",
+     "get 3 lapis lazuli then get 1 enchanting table then enchant diamond sword", 8,
+     {"log": [got("lapis_lazuli", 3), got("enchanting_table"), r"Enchanted diamond sword"]}),
+    ("nether portal frame", "get 1 flint and steel then build a nether portal", 6,
+     {"log": [got("flint_and_steel"), r"Built the portal frame\."]}),
+    ("enter the nether", "enter the nether", 4,
+     {"dim": "minecraft:the_nether", "log": [r"I'm in the nether\."]}),
+    ("find a fortress", "find a fortress", 10, {"dim": "minecraft:the_nether", "log": [r"Found a fortress\."]}),
+    ("blaze rods", "get 10 blaze rod", 8, {"dim": "minecraft:the_nether", "log": [got("blaze_rod", 10)]}),
+    ("ghast tears", "get 4 ghast tear", 8, {"dim": "minecraft:the_nether", "log": [got("ghast_tear", 4)]}),
+    ("return to the overworld", "return to the overworld", 8,
+     {"dim": "minecraft:overworld", "log": [r"I'm back in the overworld\."]}),
+    ("ender pearls", "get 20 ender pearl", 10, {"log": [got("ender_pearl", 20)]}),
+    ("eyes of ender and glass", "get 20 eye of ender then get 28 glass", 6,
+     {"log": [got("ender_eye", 20), got("glass", 28)]}),
+    ("find the stronghold", "find the stronghold", 10,
+     {"log": [r"Found where the stronghold should be\."]}),
+    ("enter the end", "enter the end", 10,
+     {"dim": "minecraft:the_end", "log": [r"I'm in the end\."]}),
+    ("dragon fight", "fight the dragon", 12,
+     {"dim": "minecraft:the_end", "log": [r"The dragon is down\."]}),
+    ("respawn the dragon", "respawn the dragon", 6,
+     {"dim": "minecraft:the_end", "log": [r"The dragon is back\."]}),
+    ("dragon fight again", "fight the dragon", 12,
+     {"dim": "minecraft:the_end", "log": [r"The dragon is down\."]}),
 ]
-CAP = int(os.environ.get("MILESTONE_MINUTES", "6")) * 60
+# A failure the companion reports itself ends the milestone at once instead of burning its cap:
+# the queued remainder of a chained order cannot prove the milestone once one link has failed.
+FAILURE = re.compile(r"I couldn't|I didn't understand|I need an eye of ender|no fortress found|"
+                     r"the eye didn't fly|I've thrown \d+ eyes|there's no (lit portal|end portal)|"
+                     r"I don't know a place|need eyes of ender|dug down to .*no end portal|"
+                     r"lava or water blocks the way down|not allowed to dig")
+CAP_OVERRIDE = os.environ.get("MILESTONE_MINUTES")
+TOTAL = int(os.environ.get("TOTAL_MINUTES", "80")) * 60
+
+def proved(proof, dim, inv, log):
+    if "dim" in proof and dim != proof["dim"]: return False
+    if any(inv.get(i, 0) < n for i, n in proof.get("inv", {}).items()): return False
+    return all(re.search(p, log) for p in proof.get("log", []))
 
 results = []
 try:
@@ -85,30 +179,48 @@ try:
     send("companion debug on", 1)
     send("tick rate 10000", 1)  # effectively unlimited: as fast as the CPU allows
     send("companion spawn", 2)
-    for name, order, want, required in MILESTONES:
-        g0, _, _ = status()
-        send("companion tell " + order, 1)
-        t0, ok, goal, inv, g1 = time.time(), False, "", {}, g0
-        while time.time() - t0 < CAP and proc.poll() is None and not ok:
+    run_start = time.time()
+    for name, order, cap_min, proof in MILESTONES:
+        cap = int(CAP_OVERRIDE) * 60 if CAP_OVERRIDE else cap_min * 60
+        cap = min(cap, max(60, TOTAL - int(time.time() - run_start)))
+        g0, dim, goal, inv, pos = status()
+        mark = len(lines)
+        # Addressed by roster number: plain "companion tell" only reaches a companion in the
+        # console's dimension, and most of this chain happens in the nether and the end.
+        send("companion tell p2 " + order, 1)
+        t0, ok, failed, g1 = time.time(), False, "", g0
+        while time.time() - t0 < cap and proc.poll() is None and not ok and not failed:
             time.sleep(5)
-            g1, goal, inv = status()
-            ok = all(inv.get(i, 0) >= n for i, n in want.items()) and (name != "first base kit" or "Got 8 minecraft:torch" in "".join(lines))
+            g1, dim, goal, inv, pos = status()
+            log = "".join(lines[mark:])
+            ok = proved(proof, dim, inv, log)
+            if not ok:
+                m = FAILURE.search(log)
+                if m: failed = next(l.strip()[:200] for l in lines[mark:] if FAILURE.search(l))
         wall = int(time.time() - t0)
         game = (g1 - g0) if (g0 is not None and g1 is not None) else None
-        results.append((name, ok, wall, game, goal, inv))
-        print(f"MILESTONE {name} {'PASS' if ok else 'STALL'} wall={wall}s game_ticks={game} goal={goal} inv={inv}", flush=True)
-        if not ok: break
+        results.append((name, ok, wall, game, dim, goal, inv, failed))
+        print(f"MILESTONE {name} {'PASS' if ok else 'STALL'} wall={wall}s cap={cap}s game_ticks={game} "
+              f"dim={dim} pos={pos} goal={goal} inv={inv}" + (f" failed={failed!r}" if failed else ""), flush=True)
+        if not ok:
+            failure_dump(name, cap, wall, order, mark, dim, pos)
+            break
     send("companion debug trace", 3)
     send("stop")
     proc.wait(timeout=120)
 finally:
     if proc.poll() is None: proc.kill()
     table = [f"### playthrough {MOD} (fresh world seed {SEED}, tick rate unlimited, nothing seeded)", "",
-             "| milestone | result | wall s | game ticks | end goal | inventory |", "|---|---|---|---|---|---|"]
-    table += [f"| {n} | {'pass' if ok else 'STALL'} | {w} | {g} | {goal} | {inv} |" for n, ok, w, g, goal, inv in results]
+             "| milestone | result | wall s | game ticks | dimension | end goal | inventory |",
+             "|---|---|---|---|---|---|---|"]
+    for n, ok, w, g, dim, goal, inv, failed in results:
+        table.append(f"| {n} | {'pass' if ok else 'STALL'} | {w} | {g} | {dim} | {goal} | {inv} |")
+    done = sum(1 for r in results if r[1])
+    table += ["", f"{done} of {len(MILESTONES)} milestones passed"
+              + (f"; stalled at {results[-1][0]!r}" + (f": {results[-1][7]}" if results[-1][7] else " (cap reached)")
+                 if results and not results[-1][1] else ".")]
     text = "\n".join(table) + "\n"
     (OUT / f"playthrough-{MOD}.md").write_text(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"): open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(text)
     print(text)
-required = [r for r in results if any(r[0] == m[0] and m[3] for m in MILESTONES)]
-sys.exit(0 if len(required) == sum(1 for m in MILESTONES if m[3]) and all(r[1] for r in required) else 1)
+sys.exit(0 if len(results) == len(MILESTONES) and all(r[1] for r in results) else 1)

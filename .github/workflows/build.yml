@@ -4,6 +4,7 @@ name: build
 #
 # Intention-based tests: "[scenario:<regex>]" (plus optional "[module:<name>]" / "[set:<name>]") in the commit message, or in the
 # title/body of the PR the commit belongs to (so squash merges keep it), runs only the matching scenarios on one module.
+# "[set:playthrough]" alone runs the whole-chain fresh-world playthrough (tools/ci/playthrough.py) instead.
 #
 # Only `dev` publishes. After the gate passes and all four jars exist, the publish job signs them (detached Ed25519, key only in
 # that job), writes SHA256SUMS, and creates one GitHub pre-release; the modrinth job then uploads the same jars as alpha versions.
@@ -72,7 +73,7 @@ jobs:
   scenario:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120 # the whole-chain playthrough alone may use 100 of these
     concurrency: { group: "scenario-${{ github.ref }}", cancel-in-progress: true }
     permissions: { contents: read, pull-requests: read }
     steps:
@@ -92,10 +93,10 @@ jobs:
               gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[] | .title, (.body // "")' || true
             fi
           } | python3 -I tools/ci/markers.py >> "$GITHUB_OUTPUT"
-      - if: steps.marker.outputs.regex != ''
+      - if: (steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough')
         uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
-      - if: steps.marker.outputs.regex != ''
+      - if: (steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough')
         uses: actions/cache@v4
         with:
           path: |
@@ -104,7 +105,7 @@ jobs:
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
       - name: Run the matching scenarios only
-        if: steps.marker.outputs.regex != ''
+        if: (steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough')
         env:
           REGEX: ${{ steps.marker.outputs.regex }}
           MODULE: ${{ steps.marker.outputs.module }}
@@ -117,6 +118,7 @@ jobs:
           # Mod sets need their mods installed, the way the nightly installs them: the pack set is
           # the production Forge server, the named sets are Fabric dev servers with that mod.
           case "$SCENARIO_SET" in
+            playthrough) TOTAL_MINUTES=100 python3 tools/ci/playthrough.py "$MODULE" $flags ;;
             pack)
               sh ./gradlew --no-daemon --console=plain -PwithForge :forge-1.20.1:build
               HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/forge_pack.sh pack ;;
@@ -125,7 +127,7 @@ jobs:
             techreborn) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.21.1 techreborn ;;
             *) HEAD_MESSAGE="[scenario:$REGEX]" python3 tools/ci/scenarios.py "$MODULE" $flags ;;
           esac
-      - if: "!cancelled() && steps.marker.outputs.regex != ''"
+      - if: "!cancelled() && (steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough')"
         uses: actions/upload-artifact@v4
         with: { name: scenario-logs, retention-days: 7, path: ci-out/, if-no-files-found: ignore }
 

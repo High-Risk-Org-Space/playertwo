@@ -109,6 +109,12 @@ public final class CommandParser {
             if (id.isPresent()) return Optional.of(new Goal.Grindstone(id.get()));
             return Optional.empty();
         }
+        // Explicit portal travel: through a nearby lit/unlit portal (lighting it if carrying flint and
+        // steel), walking back to the remembered portal first when it is not nearby. "enter the end"
+        // also digs down to the stronghold portal room and fills its frames with carried eyes.
+        if (t.matches("(enter|go to|go into|travel to|head to)( the)? nether( portal)?")) return Optional.of(new Goal.Explore("nether", 0));
+        if (t.matches("(enter|return to|go to|go back to|travel to|head to)( the)? overworld")) return Optional.of(new Goal.Explore("overworld", 0));
+        if (t.matches("(enter|go to|go into|travel to|head to)( the)? end( portal)?")) return Optional.of(new Goal.Explore("end", 0));
         if (t.matches("(find|locate|search for|look for)( a| the)? (stronghold|end portal)")) return Optional.of(new Goal.Explore("stronghold", 0));
         if (t.matches("(find|locate|search for|look for)( a| the)? (nether )?fortress")) return Optional.of(new Goal.Explore("fortress", 0));
         Matcher explore = Pattern.compile("^explore (north|south|east|west)(?: (\\d+))?$").matcher(t);
