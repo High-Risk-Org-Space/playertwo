@@ -162,7 +162,7 @@ class BuildTest {
     @Test
     void aMissingSpeciesIsRuledOutInAllItsForms() {
         k.addSource("minecraft:oak_wood", new Source(Source.Kind.BLOCK, "minecraft:oak_wood", 1, 1));
-        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 2)); // oak looks cheaper, so it is tried first
+        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 10)); // oak looks cheaper, so it is tried first
         k.addRecipe(new Recipe("charcoal", "minecraft:smelting",
                 List.of(Ingredient.of(1, "minecraft:oak_log", "minecraft:oak_wood", "minecraft:birch_log")),
                 "minecraft:charcoal", 1));

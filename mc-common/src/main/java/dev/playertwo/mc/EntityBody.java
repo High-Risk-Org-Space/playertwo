@@ -3014,19 +3014,31 @@ final class EntityBody implements Body {
         wanderCooldown = me.tickCount + 40; // nowhere reachable right now: stand still instead of turning on the spot
     }
 
+    /**
+     * The cheapest tool that does the job, worn ones first -- not the fastest. Digging a
+     * staircase to diamond level with the iron pickaxe wore it out on plain stone before any
+     * diamond ore was reached, and the goal died trying to replace it underground (diamond
+     * segment run 50609975200). A player digs the way down with stone and saves iron for the
+     * ore that needs it; correct-for-drops is the only requirement, tier breaks ties upward
+     * only when nothing cheaper is correct.
+     */
     ItemStack equipBestTool(BlockState state) {
-        int best = -1; float bestSpeed = 1f;
+        int best = -1;
+        long bestScore = Long.MAX_VALUE;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty()) continue;
-            float sp = s.getDestroySpeed(state);
-            if (sp > bestSpeed) { bestSpeed = sp; best = i; }
+            if (s.isEmpty() || s.getDestroySpeed(state) <= 1f) continue;
+            if (state.requiresCorrectToolForDrops() && !s.isCorrectToolForDrops(state)) continue;
+            int tier = KnowledgeLoader.TOOLS.tierOf(idOf(s));
+            long score = (tier < 0 ? 99L : tier) * 1_000_000L
+                    + (s.isDamageableItem() ? s.getMaxDamage() - s.getDamageValue() : 999_999L);
+            if (score < bestScore) { bestScore = score; best = i; }
         }
-        // The one that's needed may be in a backpack.
-        if (state.requiresCorrectToolForDrops() && (best < 0 || !me.inventory.getItem(best).isCorrectToolForDrops(state))) {
+        if (best < 0 && state.requiresCorrectToolForDrops()) {
+            // The one that's needed may be in a backpack.
             int packed = me.inventory.find(s -> s.isCorrectToolForDrops(state));
             if (packed >= 0) best = packed;
-        } else if (best < 0) best = me.inventory.find(s -> s.getDestroySpeed(state) > 1f);
+        }
         ItemStack tool = best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY;
         me.setItemSlot(EquipmentSlot.MAINHAND, tool);
         return tool;
