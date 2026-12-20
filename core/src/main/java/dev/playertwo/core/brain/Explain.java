@@ -90,8 +90,8 @@ public final class Explain {
 
     /** What a step is for: the first later step that uses what it yields. */
     private static String use(Step now, List<Step> later) {
-        String made = now instanceof Step.Gather g ? g.item()
-                : now instanceof Step.Build ? "" : ((Step.Craft) now).recipe().output();
+        if (now instanceof Step.Build) return "";
+        String made = now instanceof Step.Gather g ? g.item() : ((Step.Craft) now).recipe().output();
         for (Step s : later) {
             if (!(s instanceof Step.Craft c)) continue;
             String product = name(c.recipe().output());

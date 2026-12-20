@@ -725,6 +725,19 @@ final class DragonFight {
                     + " item=" + body.scaffoldItem());
         double centred = Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5));
         if (me.onGround()) {
+            // Clear any overhead blocks in the 3x3 headroom above columnTop so jumping isn't blocked by a ceiling.
+            for (int y = columnTop + 1; y <= columnTop + 3; y++) {
+                for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                    BlockPos cell = new BlockPos(stand.getX() + dx, y, stand.getZ() + dz);
+                    var state = body.level().getBlockState(cell);
+                    if (state.canBeReplaced() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)
+                            || state.getDestroySpeed(body.level(), cell) < 0) continue;
+                    if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) <= 4.5 * 4.5) {
+                        body.mineCell(cell);
+                        return;
+                    }
+                }
+            }
             if (me.getY() >= columnTop + 0.9) {
                 if (centred < 0.5) me.getJumpControl().jump();
             } else {
@@ -857,8 +870,8 @@ final class DragonFight {
                     moveToward(safePoint(stand), 1.3);
                     return Status.RUNNING;
                 }
-                // The whole 3x3 platform footprint: side blocks left standing wall off the stand spot.
-                for (int y = cageStand.getY(); y <= Math.max(columnTop, cageStand.getY() + 3); y++)
+                // The whole 3x3 platform footprint, top-down so removing the base doesn't drop columnTop and strand upper layers.
+                for (int y = Math.max(columnTop, cageStand.getY() + 4); y >= cageStand.getY(); y--)
                     for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
                         BlockPos cell = new BlockPos(cageStand.getX() + dx, y, cageStand.getZ() + dz);
                         var state = body.level().getBlockState(cell);

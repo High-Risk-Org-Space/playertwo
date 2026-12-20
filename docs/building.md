@@ -1,12 +1,12 @@
 # Building
 
-What it does: "build a shelter" / "build a nether portal" / "build a smeltery" / "build a coke
-oven" / "build a blast furnace" — the companion gathers the materials through the planner (the
-same way it gets anything else), walks back to where the order was given, and places the blocks.
-Example: told to build a shelter empty-handed next to a birch forest, it fells birch, crafts
-birch planks, and puts up a 5×5 hut with a doorway; told to get coal coke with coke bricks and
-an engineer's hammer in its pack and no oven standing, it builds and forms the coke oven first,
-because the planner puts the build in the plan.
+What it does: "build a shelter" / "build a nether portal" / "build a terra plate" / "build a smeltery" / "build a coke oven" — the companion gathers the materials
+through the planner (the same way it gets anything else), walks back to where the order was
+given, and places the blocks. Example: told to build a shelter empty-handed next to a birch
+forest, it fells birch, crafts birch planks, and puts up a 5×5 hut with a doorway; told to build
+a portal with no obsidian, it goes and mines obsidian first (diamond pickaxe permitting);
+told to get coal coke with coke bricks and an engineer's hammer in its pack and no oven
+standing, it builds and forms the coke oven first, because the planner puts the build in the plan.
 
 ## The goal
 
@@ -69,6 +69,39 @@ once is priced dearer than using a standing machine or a simpler route, so it on
 when the route needs it. Every other standing-only machine (anything needing power, rotation,
 mana, source or LP the companion cannot supply) is still refused without one standing. A bare
 casting table is not a smeltery and is never "built" into one.
+- **Terra plate** (Botania): 3×3 base sunk one block (livingrock centre/corners, lapis edges),
+  plate on top. No spark, no mana pool: a spark is an entity placed on the plate, not a block
+  a layout can put down, and half a pool of mana per terrasteel is generation, not building.
+- **Alfheim portal** (Botania): livingwood frame (8 logs, 3 glimmering) in the east–west plane,
+  gateway core at the bottom centre, a natura pylon on a mana pool four blocks out on each
+  side. Pools go down empty; opening takes a wand click (the elven-trade adapter now carries
+  that requirement) and 200,000 mana from the pools.
+- **Runic altar** (Botania): altar, mana spreader two blocks east, mana pool east of the
+  spreader. A freshly placed spreader fires west before any wand binding, so the altar is in
+  its line of fire; the pool goes down empty.
+- **Enchanting apparatus** (Ars Nouveau): arcane core sunk under the apparatus, eight arcane
+  pedestals in a ring two blocks out, source jar three blocks south (source reach is ten).
+- **Imbuement chamber** (Ars Nouveau): eight pedestals in the blocks touching the chamber
+  (it sees no further, unlike the apparatus), source jar two blocks south, because the
+  chamber only draws source from within two.
+  Both Ars jars go down empty: filling one needs a sourcelink setup, which is source
+  generation, not building.
+- **Blood altar** (Blood Magic), tiers 1–3: bare altar; eight blank runes in a ring one block
+  below; twenty more runes two below and wider, four stone-brick pillars capped with
+  glowstone. "build a blood altar" means tier 2. Tiers 4–5 have no layout: their caps (large
+  bloodstone brick, beacons) come from the demon-realm loop. LP is not building: filling the
+  altar takes sacrifice into an owner's soul network, and the companion has no network of its
+  own to bind an orb to — an altar it builds still needs LP supplied the way a player's would.
+
+The planner uses the same layouts (`Blueprints.forStation`): a recipe whose station is one of
+these nine no longer needs the station standing — the plan gathers the structure materials,
+adds a `Step.Build` (hammering the IE cubes into form), then crafts on the result, priced as a detour so a standing station or a
+plainer route wins. Building must not recurse into itself (blank runes are made on the altar
+they upgrade), so a station being built cannot supply its own materials. Power stays unmodelled,
+exactly as for a station found standing: a built terra plate with no spark or mana, an alfheim
+portal with empty pools, an apparatus with an empty jar and a blood altar with no LP will all
+fail at use time with the station's own message, not silently succeed.
+
 
 Build orders queue, persist across restarts (`GoalCodec`), and report done/failed like other
 finite goals. The anchor does not persist: a build resumed after a restart or revival re-anchors
@@ -84,24 +117,3 @@ still count. Telemetry does not record build tasks yet (the worker's task allowl
   (and not rebuilding a standing one).
 - Arena: `tools/ci/build_scenarios.py` (registered into `scenarios.py` by one hook line) —
   shelter from carried planks, shelter gathering its own timber, portal frame from carried
-  obsidian, portal frame mining its obsidian. Targeted shard: `[scenario:build a]`.
-- Arena (pack set, Forge with the mods): `tools/ci/multiblock_scenarios.py` — build a smeltery
-  from its parts and melt iron in it, build a coke oven because the coal-coke plan needs one
-  (no build order given), build a blast furnace from blast bricks and make steel in it.
-  Targeted shard: `[scenario:build a (smeltery|blast furnace)|coal coke] [set:pack]`.
-
-## Playthrough milestone hook (not wired)
-
-`tools/ci/playthrough.py` proves milestones by inventory, which a build can't satisfy (its
-blocks leave the inventory). Wiring a shelter milestone needs a log-proved milestone there, e.g.
-after "first base kit":
-
-```python
-("shelter", "build a shelter", {}, False),  # proved by "Built the shelter." in the log, not inventory
-```
-
-with the milestone loop also accepting `name == "shelter" and "Built the shelter." in log`.
-That file is owned by the playthrough lane, so the hook is documented here instead of edited in;
-the order, the completion line, and the anchor debug line (`build shelter anchored at x, y, z`)
-are already in place for it. A portal milestone belongs after diamond pickaxe and likewise
-proves by `Built the portal frame.`

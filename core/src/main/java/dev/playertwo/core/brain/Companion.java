@@ -391,6 +391,8 @@ public final class Companion {
     }
 
     private enum PlanResult { RUNNING, DONE, FAILED }
+    /** The Step.Build whose site the body has anchored, by identity, so it anchors once. */
+    private Step buildStep;
     /** Why {@link #executePlan} last gave up, in words for the owner. */
     private String planProblem = "";
 
@@ -418,14 +420,15 @@ public final class Companion {
         }
         Step s = steps.peek();
         if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
-        if (s != lastStep) {
-            lastStep = s; body.debug("step " + s);
-            if (s instanceof Step.Build b) body.beginBuild(b.build()); // anchor where it stands now
-        }
-        Status st = s instanceof Step.Gather g
-                ? body.gather(g.item(), g.count(), g.source())
-                : s instanceof Step.Build b ? body.build(b.build())
-                : body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
+        if (s != lastStep) { lastStep = s; body.debug("step " + s); }
+        Status st;
+        if (s instanceof Step.Gather g) st = body.gather(g.item(), g.count(), g.source());
+        else if (s instanceof Step.Build b) {
+            // The structure goes up where the companion stands now that its materials are in
+            // hand; the body anchors it there once, then places a cell a tick like a build order.
+            if (buildStep != s) { buildStep = s; body.beginBuild(b.build()); }
+            st = body.build(b.build());
+        } else st = body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
         if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
         if (st == Status.SUCCESS) {
             steps.poll(); failures = 0;
@@ -570,9 +573,9 @@ public final class Companion {
     }
 
     public static String describe(Step s) {
-        return s instanceof Step.Gather g ? "getting " + g.item() + " from " + g.source().id()
-                : s instanceof Step.Build b ? "building the " + b.build().name()
-                : "making " + ((Step.Craft) s).recipe().output();
+        if (s instanceof Step.Gather g) return "getting " + g.item() + " from " + g.source().id();
+        if (s instanceof Step.Build b) return "building the " + b.build().name();
+        return "making " + ((Step.Craft) s).recipe().output();
     }
 
     // ---- persistence --------------------------------------------------------

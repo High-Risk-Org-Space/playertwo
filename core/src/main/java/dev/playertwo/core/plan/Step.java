@@ -12,8 +12,10 @@ public sealed interface Step {
     /** Run {@code recipe} {@code runs} times using {@code support} (hand, station or station+tool). */
     record Craft(Recipe recipe, int runs, RecipeSupport support) implements Step {}
     /**
-     * Raise a structure the rest of the plan needs standing (a coke oven for coal coke): the
-     * materials and any forming tool are earlier steps, already in inventory when this runs.
+     * Build a modded structure (smeltery, coke oven, terra plate, blood altar) whose materials
+     * and any forming tool earlier steps gathered, so a standing-only station stands where the
+     * companion is. Only layouts in {@code Blueprints.forStation} are planned this way; powering
+     * the structure (mana, source, LP) is not modelled, exactly as for a station found standing.
      */
     record Build(Goal.Build build) implements Step {}
 }

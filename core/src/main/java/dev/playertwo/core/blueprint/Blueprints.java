@@ -33,26 +33,177 @@ public final class Blueprints {
             case "smeltery" -> Optional.of(smeltery());
             case "coke_oven", "coke oven" -> Optional.of(cokeOven());
             case "blast_furnace", "blast furnace" -> Optional.of(blastFurnace());
+            case "terra plate", "terrestrial agglomeration plate" -> Optional.of(terraPlate());
+            case "alfheim portal", "elven gateway" -> Optional.of(alfheimPortal());
+            case "runic altar" -> Optional.of(runicAltar());
+            case "enchanting apparatus" -> Optional.of(enchantingApparatus());
+            case "imbuement chamber" -> Optional.of(imbuementChamber());
+            case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
+            case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
+            case "tier 3 blood altar" -> Optional.of(bloodAltar(3));
             default -> Optional.empty();
         };
     }
 
     /**
-     * The build that raises the station a recipe needs, if this companion knows how to build
-     * that station at all: the planner puts one of these in the plan instead of refusing a
-     * route whose machine isn't standing yet. Only structures that work once built are here —
-     * a machine that also needs power, rotation or mana it cannot supply stays standing-only.
-     * A bare casting table is not a smeltery; the melt station (a faucet on a drain, fed by a
-     * complete smeltery) is the one this builds.
+     * The structure that makes a standing-only adapter station usable, for the stations whose
+     * structure is plain blocks in fixed cells. The planner builds one of these (gathering its
+     * materials first) instead of refusing the route outright; every other standing station
+     * still has to be built and powered by somebody else. Power is not part of any layout:
+     * mana, source and LP supplies are separate work (see docs/adapter-stations.md).
      */
     public static Optional<Goal.Build> forStation(String station) {
         if (station == null) return Optional.empty();
         return switch (station) {
+            case "botania:terra_plate" -> Optional.of(terraPlate());
+            case "botania:alfheim_portal" -> Optional.of(alfheimPortal());
+            case "botania:runic_altar" -> Optional.of(runicAltar());
+            case "ars_nouveau:enchanting_apparatus" -> Optional.of(enchantingApparatus());
+            case "ars_nouveau:imbuement_chamber" -> Optional.of(imbuementChamber());
+            // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
+            // altar placed by the planner would silently fail every tier 2 recipe anyway.
+            case "bloodmagic:altar" -> Optional.of(bloodAltar(2));
+            // These three work once built, needing no power network; the IE cubes are
+            // hammered into form (Goal.Build.finish). A bare casting table is not a
+            // smeltery; the melt station behind a faucet is the one this builds.
             case "immersiveengineering:coke_oven" -> Optional.of(cokeOven());
             case "immersiveengineering:blast_furnace" -> Optional.of(blastFurnace());
             case "melt|tconstruct:seared_table", "melt|tconstruct:seared_basin" -> Optional.of(smeltery());
             default -> Optional.empty();
         };
+    }
+
+    private static Goal.Placement exact(int x, int y, int z, String item) {
+        return new Goal.Placement(x, y, z, item, true);
+    }
+
+    /**
+     * Botania's Terrestrial Agglomeration Plate on its 3x3 base, sunk one block into the ground
+     * the companion stands on: livingrock centre and corners, lapis blocks on the edges, plate
+     * on top last. No spark and no mana pool: a spark is an entity placed on the plate, not a
+     * block a layout can put down, so feeding the plate its half pool of mana stays outside.
+     */
+    public static Goal.Build terraPlate() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+            if (x == 0 && z == 0) continue; // centre of the base last, under our feet
+            out.add(exact(x, -1, z, x != 0 && z != 0 ? "botania:livingrock" : "minecraft:lapis_block"));
+        }
+        out.add(exact(0, -1, 0, "botania:livingrock"));
+        out.add(exact(0, 0, 0, "botania:terra_plate"));
+        return new Goal.Build("terra plate", out);
+    }
+
+    /**
+     * Botania's Portal to Alfheim, east-west plane through the companion: livingwood frame with
+     * glimmering livingwood at the sides' middle and the top centre, gateway core at the bottom
+     * centre, and a natura pylon on a mana pool four blocks out on each side (the mod wants at
+     * least two such pylons within five blocks of the core). The pools go down empty; opening
+     * the portal takes a wand click and 200,000 mana from them, which the elven-trade adapter
+     * does once the pools hold it.
+     */
+    public static Goal.Build alfheimPortal() {
+        List<Goal.Placement> out = new ArrayList<>();
+        out.add(exact(-4, 0, 0, "botania:mana_pool"));
+        out.add(exact(4, 0, 0, "botania:mana_pool"));
+        out.add(exact(-4, 1, 0, "botania:natura_pylon"));
+        out.add(exact(4, 1, 0, "botania:natura_pylon"));
+        out.add(exact(-1, 0, 0, "botania:livingwood_log"));
+        out.add(exact(1, 0, 0, "botania:livingwood_log"));
+        for (int y = 1; y <= 3; y++) for (int x : new int[]{-2, 2})
+            out.add(exact(x, y, 0, y == 2 ? "botania:glimmering_livingwood_log" : "botania:livingwood_log"));
+        out.add(exact(-1, 4, 0, "botania:livingwood_log"));
+        out.add(exact(1, 4, 0, "botania:livingwood_log"));
+        out.add(exact(0, 4, 0, "botania:glimmering_livingwood_log"));
+        out.add(exact(0, 0, 0, "botania:alfheim_portal"));
+        return new Goal.Build("alfheim portal", out);
+    }
+
+    /**
+     * Botania's runic altar with its mana line: altar where the companion stands, a mana
+     * spreader two blocks east of it and a mana pool east of the spreader, which the spreader
+     * draws from. A freshly placed spreader fires west (its default rotation, before any wand
+     * binding), so the altar sits in its line of fire with one block of air for the burst.
+     * The pool goes down empty; filling it is mana generation, not building.
+     */
+    public static Goal.Build runicAltar() {
+        return new Goal.Build("runic altar", List.of(
+                exact(3, 0, 0, "botania:mana_pool"),
+                exact(2, 0, 0, "botania:mana_spreader"),
+                exact(0, 0, 0, "botania:runic_altar")));
+    }
+
+    /** Arcane pedestals in a ring two blocks out: inside the apparatus's three-block reach. */
+    private static List<Goal.Placement> pedestalRing() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -2; x <= 2; x += 2) for (int z = -2; z <= 2; z += 2) {
+            if (x == 0 && z == 0) continue;
+            out.add(exact(x, 0, z, "ars_nouveau:arcane_pedestal"));
+        }
+        return out;
+    }
+
+    /**
+     * Ars Nouveau's enchanting apparatus: arcane core sunk under it, eight arcane pedestals in
+     * a ring two blocks out (the most any recipe asks for), and a source jar three blocks south,
+     * inside the ten-block source reach. The jar goes down empty; filling it needs a sourcelink
+     * setup, which is source generation, not building.
+     */
+    public static Goal.Build enchantingApparatus() {
+        List<Goal.Placement> out = pedestalRing();
+        out.add(exact(0, 0, 3, "ars_nouveau:source_jar"));
+        out.add(exact(0, -1, 0, "ars_nouveau:arcane_core"));
+        out.add(exact(0, 0, 0, "ars_nouveau:enchanting_apparatus"));
+        return new Goal.Build("enchanting apparatus", out);
+    }
+
+    /**
+     * Ars Nouveau's imbuement chamber with eight arcane pedestals directly around it: unlike
+     * the apparatus, the chamber only sees pedestals in the blocks touching it, so the ring is
+     * one block out, not two. The source jar sits two blocks south, inside the two-block
+     * source reach. The jar goes down empty, as with the apparatus.
+     */
+    public static Goal.Build imbuementChamber() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+            if (x == 0 && z == 0) continue;
+            out.add(exact(x, 0, z, "ars_nouveau:arcane_pedestal"));
+        }
+        out.add(exact(0, 0, 2, "ars_nouveau:source_jar"));
+        out.add(exact(0, 0, 0, "ars_nouveau:imbuement_chamber"));
+        return new Goal.Build("imbuement chamber", out);
+    }
+
+    /**
+     * Blood Magic's blood altar at tier 1 (the bare altar), tier 2 (eight blank runes in a ring
+     * one block below it) or tier 3 (twenty more runes in a wider ring two blocks below, four
+     * corner pillars capped with glowstone). The rings sink into the ground the companion stands
+     * on, as players dig them; pillar bodies are stone bricks (the mod accepts any solid block).
+     * Tiers 4 and 5 are not laid out: their caps (large bloodstone brick, beacons) come from the
+     * demon realm loop, and no recipe the adapter can use needs them yet. LP is not building:
+     * filling the altar takes sacrifice into an owner's soul network, which stays outside.
+     */
+    public static Goal.Build bloodAltar(int tier) {
+        if (tier < 1 || tier > 3) throw new IllegalArgumentException("blood altar tier 1..3, not " + tier);
+        List<Goal.Placement> out = new ArrayList<>();
+        if (tier == 3) {
+            for (int i = -2; i <= 2; i++) {
+                out.add(exact(3, -2, i, "bloodmagic:blankrune"));
+                out.add(exact(-3, -2, i, "bloodmagic:blankrune"));
+                out.add(exact(i, -2, 3, "bloodmagic:blankrune"));
+                out.add(exact(i, -2, -3, "bloodmagic:blankrune"));
+            }
+            for (int x : new int[]{-3, 3}) for (int z : new int[]{-3, 3}) {
+                out.add(exact(x, -1, z, "minecraft:stone_bricks"));
+                out.add(exact(x, 0, z, "minecraft:stone_bricks"));
+                out.add(exact(x, 1, z, "minecraft:glowstone"));
+            }
+        }
+        if (tier >= 2)
+            for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
+                if (x != 0 || z != 0) out.add(exact(x, -1, z, "bloodmagic:blankrune"));
+        out.add(exact(0, 0, 0, "bloodmagic:altar"));
+        return new Goal.Build(tier == 1 ? "blood altar" : "tier " + tier + " blood altar", out);
     }
 
     /**

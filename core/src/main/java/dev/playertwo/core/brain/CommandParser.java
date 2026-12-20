@@ -92,6 +92,24 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.cokeOven());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (crude )?blast furnace( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.blastFurnace());
+        // Modded structures: the layout is gathered and placed like a shelter; powering it
+        // (mana, source, LP) is not part of the build order. See docs/adapter-stations.md.
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (terra plate|terrestrial agglomeration plate)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.terraPlate());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (alfheim portal|elven gateway|portal to alfheim)( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.alfheimPortal());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? runic altar( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.runicAltar());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? enchanting apparatus( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.enchantingApparatus());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? imbuement chamber( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.imbuementChamber());
+        Matcher blood = Pattern.compile("^(?:build|make|put up)(?: me)?(?: a| an| the)?(?: tier (\\d))? blood altar(?: here)?$").matcher(t);
+        if (blood.matches()) {
+            int tier = blood.group(1) == null ? 2 : Integer.parseInt(blood.group(1));
+            if (tier >= 1 && tier <= 3) return Optional.of(dev.playertwo.core.blueprint.Blueprints.bloodAltar(tier));
+            return Optional.empty(); // tiers 4/5 have no layout; don't silently build a lesser altar
+        }
         Matcher e = ENCHANT.matcher(t);
         if (e.matches()) {
             String wanted = e.group(2) == null ? "" : e.group(2).trim().replace(' ', '_');
