@@ -216,6 +216,7 @@ final class Survivor {
     /** Fight with the best thing carried: shoot from a distance if there's something to shoot with, else close in. */
     Status fight(LivingEntity enemy) {
         if (enemy == null || !enemy.isAlive()) return Status.SUCCESS;
+        body.noteFought(enemy);
         int ranged = me.inventory.find(s -> s.getItem() instanceof TridentItem || modded(s)
                 || (s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) && body.count("minecraft:arrow") > 0);
         double d = me.distanceToSqr(enemy);
