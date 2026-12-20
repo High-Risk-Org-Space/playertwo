@@ -102,6 +102,17 @@ public final class Compat {
         return 0;
     }
 
+/** Experience points a furnace's used recipes are worth, before the fractional roll. */
+    public static float furnaceExperience(ServerLevel level, net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace) {
+        float xp = 0;
+        for (var e : furnace.getRecipesUsed().object2IntEntrySet()) {
+            var recipe = level.getRecipeManager().byKey(e.getKey()).map(h -> h.value()).orElse(null);
+            if (recipe instanceof net.minecraft.world.item.crafting.AbstractCookingRecipe cooking)
+                xp += cooking.getExperience() * e.getIntValue();
+        }
+        return xp;
+    }
+
     /** One spark of the signature colour, shown to this player only. */
     static void spark(net.minecraft.server.level.ServerPlayer to, double x, double y, double z) {
         var level = to.serverLevel();

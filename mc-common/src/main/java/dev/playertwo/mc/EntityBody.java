@@ -1970,10 +1970,11 @@ final class EntityBody implements Body {
         if (count(r.output()) >= 0 && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty()) {
             // The batch's experience, claimed once as a player taking the whole stack would get it:
             // claimed item by item, a recipe worth a fraction of a point would mostly round away.
-            ServerPlayer fake = fakePlayer();
-            fake.setPos(me.getX(), me.getY(), me.getZ());
-            furnace.awardUsedRecipes(fake, java.util.List.of());
-            absorbXp(me.getBoundingBox().inflate(3.0), "furnace");
+            float worth = Compat.furnaceExperience(level(), furnace);
+            furnace.getRecipesUsed().clear();
+            int points = (int) worth + (worth % 1 != 0 && me.getRandom().nextFloat() < worth % 1 ? 1 : 0);
+            dbg("furnace batch worth " + worth + " xp -> " + points);
+            if (points > 0) me.gainXp(points, "furnace");
             releaseStation();
             return Status.SUCCESS;
         }
