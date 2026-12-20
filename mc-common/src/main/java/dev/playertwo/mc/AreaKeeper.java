@@ -10,6 +10,10 @@ import net.minecraft.world.level.ChunkPos;
 /**
  * Keeps the chunks around a working companion loaded, for at most a set number per owner. The tickets expire by
  * themselves unless renewed, so nothing is left loaded behind and nothing is written into the world.
+ *
+ * <p>Every renewal also resets the level's idle timer: a dimension with no player in it stops ticking
+ * entities entirely after 300 ticks, tickets or not, so a companion working (or waiting out a portal
+ * cooldown) in the nether would freeze mid-task about fifteen seconds after the last player left.
  */
 final class AreaKeeper {
     private AreaKeeper() {}
@@ -31,6 +35,7 @@ final class AreaKeeper {
         mine.put(c.getUUID(), now);
         ChunkPos at = c.chunkPosition();
         level.getChunkSource().addRegionTicket(TICKET, at, 2, at);
+        level.resetEmptyTime();
         return true;
     }
 
@@ -46,6 +51,7 @@ final class AreaKeeper {
             if (!level.dimension().location().toString().equals(dimension)) continue;
             ChunkPos chunk = new ChunkPos(at);
             level.getChunkSource().addRegionTicket(WAKE, chunk, 3, chunk);
+            level.resetEmptyTime();
             return;
         }
     }
@@ -59,6 +65,7 @@ final class AreaKeeper {
         ServerLevel level = (ServerLevel) c.level();
         ChunkPos at = c.chunkPosition();
         level.getChunkSource().addRegionTicket(WAKE, at, 2, at);
+        level.resetEmptyTime();
     }
 
     /** The companion was recreated in another dimension under a new entity id: its allowance follows it. */
@@ -81,6 +88,7 @@ final class AreaKeeper {
             if (level == null) continue;
             ChunkPos at = new ChunkPos(WorldData.pos(e.getValue()));
             level.getChunkSource().addRegionTicket(WAKE, at, 2, at);
+            level.resetEmptyTime();
         }
     }
 }
