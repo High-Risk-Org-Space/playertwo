@@ -152,6 +152,20 @@ final class CompanionCommand {
                             DebugLog.tail(25).forEach(l -> c.getSource().sendSuccess(() -> Component.literal(l), false));
                             return 1;
                         }))
+                        .then(Commands.literal("events").executes(c -> {
+                            var src = c.getSource();
+                            var companions = visibleCompanions(src);
+                            if (companions.isEmpty()) {
+                                src.sendSuccess(() -> Component.literal("No companions in this level."), false);
+                                return 0;
+                            }
+                            for (var e : companions) {
+                                src.sendSuccess(() -> Component.literal(e.getName().getString() + " recent events:"), false);
+                                e.body().recentEvents(60).forEach(l ->
+                                        src.sendSuccess(() -> Component.literal("event " + l), false));
+                            }
+                            return 1;
+                        }))
                         .then(Commands.literal("snapshot").executes(c -> {
                             var src = c.getSource();
                             var companions = visibleCompanions(src);

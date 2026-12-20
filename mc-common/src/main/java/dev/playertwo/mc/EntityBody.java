@@ -8,6 +8,7 @@ import dev.playertwo.core.knowledge.Ingredient;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.plan.Step;
+import dev.playertwo.core.report.EventRing;
 import dev.playertwo.core.survival.MobTactics;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -54,6 +55,12 @@ final class EntityBody implements Body {
     private int jobBaseline, jobTicks;
     private BlockPos target;
     private float mining;
+    /** Detailed recent actions for failure dumps: who touched mining/nav/escape state, and why it stopped. */
+    private final EventRing events = new EventRing(300);
+    /** Mining progress per cell, so alternating between two cells (escape staircase vs safety
+     *  reflex, detour vs target) resumes each where it left off instead of resetting both
+     *  forever -- the escape wedge frozen at one tick's increment (iron run 50623611546). */
+    private final Map<BlockPos, Float> cellProgress = new HashMap<>();
     private final Map<String, Boolean> warned = new HashMap<>();
     private BlockPos station;
     private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
@@ -124,6 +131,7 @@ final class EntityBody implements Body {
         if (SettingsStore.SETTINGS.teleport && me.tickCount - travelProgress > 300 && level().hasChunkAt(to)) {
             BlockPos spot = to;
             for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
+            event("nav", "travel", "teleport", spot, "no progress toward " + to.toShortString() + " for 300 ticks");
             me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
             scaffold.clear();
             travelProgress = me.tickCount;
@@ -597,6 +605,43 @@ final class EntityBody implements Body {
         DebugLog.log(me.getName().getString(), line);
     }
 
+    /** Record one detailed action for the failure dump: subsystem, caller, target, mining
+     *  before/after, navigation state, position, reason. Repeats collapse in the ring. */
+    void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason) {
+        events.add(new EventRing.Event(me.tickCount, subsystem, caller, action,
+                at == null ? "" : at.toShortString(), miningBefore, miningAfter,
+                me.getNavigation().isDone() ? "idle" : "moving",
+                me.blockPosition().toShortString(), reason == null ? "" : reason));
+    }
+
+    void event(String subsystem, String caller, String action, BlockPos at, String reason) {
+        event(subsystem, caller, action, at, mining, mining, reason);
+    }
+
+    /** The last detailed actions, oldest first, for /companion debug events and failure dumps. */
+    List<String> recentEvents(int n) { return events.tail(n); }
+
+    /** Zero the live mining progress, recording who did it and how much was lost. Per-cell
+     *  progress is kept, so returning to the cell resumes instead of starting over. */
+    private void resetMining(String caller, String reason) {
+        if (mining > 0) {
+            event("mining", caller, "reset", miningAt, mining, 0, reason);
+            if (miningAt != null) cellProgress.put(miningAt, mining); // resume this cell later
+        }
+        mining = 0;
+    }
+
+    /** Switch the cell being mined: save the old cell's progress, restore the new cell's. */
+    private void switchMiningCell(String caller, BlockPos cell) {
+        if (cell.equals(miningAt)) return;
+        if (miningAt != null && mining > 0) cellProgress.put(miningAt, mining);
+        float restored = cellProgress.getOrDefault(cell, 0f);
+        event("mining", caller, "target-switch", cell, mining, restored,
+                "from " + (miningAt == null ? "none" : miningAt.toShortString()));
+        mining = restored;
+        miningAt = cell.immutable();
+    }
+
     // ---- watchdog: notice it's going nowhere --------------------------------------------
 
     private static final int STUCK_TICKS = 100; // 5 s of work with no movement, loot or digging progress
@@ -642,10 +687,12 @@ final class EntityBody implements Body {
         if (t - wdProgressTick < STUCK_TICKS) return;
         wdProgressTick = t; stuckLevel++;
         if (stuckLevel <= 2 || stuckLevel % 20 == 0) dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
+        event("watchdog", "watchdog", "stuck", target, "level " + stuckLevel + " escaping=" + escaping
+                + " miningAt=" + miningAt + " activity=" + activity());
         me.getNavigation().stop();
-        giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
+        giveUp("watchdog stuck level " + stuckLevel); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
-        if (stuckLevel >= 2 && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; dbg("stuck below ground: heading up"); }
+        if (stuckLevel >= 2 && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; event("escape", "watchdog", "start", null, "stuck below ground"); dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (stuckLevel >= 2 && !escaping) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -1107,7 +1154,7 @@ final class EntityBody implements Body {
             return st;
         }
         String key = item + "|" + count + "|" + source.id();
-        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); }
+        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
@@ -1135,7 +1182,8 @@ final class EntityBody implements Body {
         }
     }
 
-    private void endJob() { jobKey = null; target = null; detour = null; mining = 0; restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach(); me.getNavigation().stop(); }
+    private void endJob() { if (jobKey != null) event("gather", "endJob", "end", target, jobKey);
+        jobKey = null; target = null; detour = null; resetMining("endJob", "job ended"); cellProgress.clear(); restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach(); me.getNavigation().stop(); }
 
     private Status mineStep(Source src) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
@@ -1146,8 +1194,8 @@ final class EntityBody implements Body {
         }
         // Climb back down from a previous step's pillar before scanning or digging for something else.
         if (!scaffold.isEmpty() && !Objects.equals(jobKey, scaffoldJob) && tree.isEmpty() && !escaping && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
-        if (detour != null && level().getBlockState(detour).isAir()) { detour = null; mining = 0; }
-        if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock()) && !target.equals(chopping)) { target = null; detour = null; mining = 0; }
+        if (detour != null && level().getBlockState(detour).isAir()) { detour = null; resetMining("mineStep", "detour already air"); }
+        if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock()) && !target.equals(chopping)) { target = null; detour = null; resetMining("mineStep", "target no longer wanted block"); }
         if (target == null) {
             if (--scanCooldown > 0) { if (prospectActive && prospecting(src.id())) prospect(block, src.id()); return Status.RUNNING; } // keep digging between looks around
             scanCooldown = 20;
@@ -1161,8 +1209,8 @@ final class EntityBody implements Body {
                 if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
-                if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
-                dbg("no reachable " + src.id() + " in sight; wandering"); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
+                if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
+                dbg("no reachable " + src.id() + " in sight; wandering"); event("gather", "mineStep", "wander", null, "no reachable " + src.id() + " escaping=" + escaping + " below=" + below(6)); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
             }
             prospectActive = false;
             aimAtTrunk();
@@ -1198,7 +1246,7 @@ final class EntityBody implements Body {
                 } else if (path != null) {
                     me.getNavigation().moveTo(path, 1.0);
                 } else if (++noProgress > 60) {
-                    giveUp();
+                    giveUp("no path and no approach, noProgress=" + noProgress);
                 }
             } else if (noProgress > 80 && !escaping && detour == null && !me.isInWater()) {
                 // Walking, but the block gets no closer (path ended under a cliff, circling a
@@ -1206,14 +1254,14 @@ final class EntityBody implements Body {
                 me.getNavigation().stop();
                 startApproach(work, true);
             } else if (noProgress > 200) {
-                giveUp(); // in water or clearing a detour and truly not closing: skip it a while
+                giveUp("not closing on target, noProgress=" + noProgress); // in water or clearing a detour: skip it a while
             }
             return Status.RUNNING;
         }
         me.getNavigation().stop();
         if (detour == null) {
             BlockPos blocker = obstruction(target);
-            if (blocker != null) { dbg("clearing " + BuiltInRegistries.BLOCK.getKey(level().getBlockState(blocker).getBlock()) + " at " + blocker.toShortString() + " in front of " + target.toShortString()); detour = blocker; mining = 0; work = blocker; } // cut through the leaves instead of reaching through them
+            if (blocker != null) { dbg("clearing " + BuiltInRegistries.BLOCK.getKey(level().getBlockState(blocker).getBlock()) + " at " + blocker.toShortString() + " in front of " + target.toShortString()); detour = blocker; resetMining("mineStep", "clearing obstruction"); work = blocker; } // cut through the leaves instead of reaching through them
         }
         BlockState state = level().getBlockState(work);
         ServerPlayer fake = fakePlayer();
@@ -1221,7 +1269,7 @@ final class EntityBody implements Body {
         fake.setPos(me.getX(), me.getY(), me.getZ());
         fake.setOnGround(true); // otherwise the fake player mines at a fifth of normal speed
         fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
-        if (detour != null && state.getDestroySpeed(level(), work) < 0) { giveUp(); return Status.RUNNING; }
+        if (detour != null && state.getDestroySpeed(level(), work) < 0) { giveUp("detour unbreakable"); return Status.RUNNING; }
         // Without the right tool a block that needs one yields nothing; fail fast so the planner re-plans with a tool.
         if (detour == null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) { endJob(); fail("I don't have the right tool for " + src.id()); return Status.FAILED; }
         // The whole tree is known either way; it only comes down at once through a tree mod or when that's switched on.
@@ -1232,7 +1280,11 @@ final class EntityBody implements Body {
         // (a vein mining mod may be set to want it too; with the default setting it makes no difference)
         crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree") || isOre(state) && Platform.modLoaded("veinminer"));
         // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
+        switchMiningCell("mineStep", work);
+        float miningBefore = mining;
         mining += destroyProgress(state, fake, work, tool) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
+        event("mining", "mineStep", "progress", work, miningBefore, mining,
+                blockName(work) + " tool=" + (tool.isEmpty() ? "hand" : idOf(tool)) + " detour=" + (detour != null));
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), work, Math.min(9, (int) (mining * 10)));
         tidyTicks = 0;
@@ -1243,7 +1295,7 @@ final class EntityBody implements Body {
             crouch(fake, false);
             // Some tree mods take several chops, leaving a part-chopped block behind until the tree goes.
             if (felling && Platform.modLoaded("treechop") && !level().getBlockState(work).isAir()) {
-                chopping = work; mining = 0;
+                chopping = work; resetMining("mineStep", "tree mod part-chopped");
                 absorbFresh(box.inflate(4.0));
                 return Status.RUNNING;
             }
@@ -1261,7 +1313,8 @@ final class EntityBody implements Body {
             if (detour == null && isBulk(state)) lastBulk = work;
             if (tool.isEmpty()) cleanEmpty();
             if (detour != null) detour = null; else { if (work.equals(approachTarget)) clearApproach(); target = null; scanCooldown = 0; }
-            mining = 0;
+            resetMining("mineStep", "block broken");
+            cellProgress.remove(work);
         }
         return Status.RUNNING;
     }
@@ -1317,9 +1370,11 @@ final class EntityBody implements Body {
         fake.setPose(down ? net.minecraft.world.entity.Pose.CROUCHING : net.minecraft.world.entity.Pose.STANDING);
     }
 
-    private void giveUp() {
-        if (target != null) { dbg("give up on " + target.toShortString() + " (skip 30s)"); skipUntil.put(target, me.tickCount + 600); }
-        target = null; detour = null; mining = 0; scanCooldown = Math.min(scanCooldown, 5);
+    private void giveUp(String reason) {
+        event("gather", "giveUp", "give-up", target, mining, 0,
+                reason + " escaping=" + escaping + " miningAt=" + miningAt);
+        if (target != null) { dbg("give up on " + target.toShortString() + " (skip 30s): " + reason); skipUntil.put(target, me.tickCount + 600); }
+        target = null; detour = null; resetMining("giveUp", reason); scanCooldown = Math.min(scanCooldown, 5);
         clearApproach();
     }
 
@@ -1338,7 +1393,7 @@ final class EntityBody implements Body {
     private void skipApproach(BlockPos work, String why) {
         dbg(why + ": skipping " + work.toShortString() + " for 5m");
         skipUntil.put(work, me.tickCount + 6000);
-        if (work.equals(target)) { target = null; detour = null; mining = 0; scanCooldown = Math.min(scanCooldown, 5); }
+        if (work.equals(target)) { target = null; detour = null; resetMining("skipApproach", why); scanCooldown = Math.min(scanCooldown, 5); }
         clearApproach();
     }
 
@@ -1682,7 +1737,7 @@ final class EntityBody implements Body {
             dbg("prospecting wedged at " + me.blockPosition().toShortString() + " heading " + pdir + ": turning");
             pdir = pdir.getClockWise();
             prospectBlocked++;
-            prospectCursor = null; prospectCyc = 0; prospectK = 0; mining = 0;
+            prospectCursor = null; prospectCyc = 0; prospectK = 0; resetMining("prospect", "prospect restart");
             prospectAdvanceTick = me.tickCount;
             if (prospectBlocked >= 8) return false;
         }
@@ -1873,8 +1928,11 @@ final class EntityBody implements Body {
         ItemStack tool = equipBestTool(st);
         fake.setPos(me.getX(), me.getY(), me.getZ()); fake.setOnGround(true);
         fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
-        if (!cell.equals(miningAt)) { mining = 0; miningAt = cell.immutable(); }
+        switchMiningCell("mineCell", cell);
+        float miningBefore = mining;
         mining += destroyProgress(st, fake, cell, tool) * me.progress().workSpeed("mining");
+        event("mining", "mineCell", "progress", cell, miningBefore, mining,
+                blockName(cell) + " tool=" + (tool.isEmpty() ? "hand" : idOf(tool)) + " escaping=" + escaping);
         me.swing(InteractionHand.MAIN_HAND);
         level().destroyBlockProgress(me.getId(), cell, Math.min(9, (int) (mining * 10)));
         if (mining < 1f) return false;
@@ -1884,7 +1942,9 @@ final class EntityBody implements Body {
         absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
         absorbXp(new net.minecraft.world.phys.AABB(cell).inflate(3.0), "mining");
         if (tool.isEmpty()) { if (!toolId.isEmpty()) dbg("tool broke: " + toolId + " mining " + cell.toShortString()); cleanEmpty(); }
-        mining = 0;
+        event("mining", "mineCell", "broken", cell, mining, 0, blockName(cell));
+        resetMining("mineCell", "block broken");
+        cellProgress.remove(cell);
         return true;
     }
 
@@ -1917,30 +1977,30 @@ final class EntityBody implements Body {
         for (BlockPos cell : cells) {
             BlockState st = level().getBlockState(cell);
             if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
-            if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) return Dig.BLOCKED;
+            if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) { event("nav", "digCells", "blocked", cell, lavaUnsafe(cell) ? "lava beside cell" : "unbreakable"); return Dig.BLOCKED; }
             // Never dig straight down through our own floor, and never mine the cell over
             // our own head when falling blocks or fluid sit on top of it: removing it
             // drops/pours them onto us (gravel suffocation, iron segment 50611815808).
             // Blocked turns the staircase instead of digging through.
-            if (cell.equals(feet.below())) return Dig.BLOCKED;
+            if (cell.equals(feet.below())) { event("nav", "digCells", "blocked", cell, "own floor: never dig straight down"); return Dig.BLOCKED; }
             if (cell.getX() == feet.getX() && cell.getZ() == feet.getZ() && cell.getY() > feet.getY()) {
                 BlockState above = level().getBlockState(cell.above());
                 if (above.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                        || !above.getFluidState().isEmpty()) { digBlockedOverhead = true; return Dig.BLOCKED; }
+                        || !above.getFluidState().isEmpty()) { digBlockedOverhead = true; event("nav", "digCells", "blocked", cell, "falling/fluid over head cell"); return Dig.BLOCKED; }
             }
             if (!mineCell(cell)) return Dig.WORKING;
         }
-        if (lavaUnsafe(dest)) return Dig.BLOCKED;
+        if (lavaUnsafe(dest)) { event("nav", "digCells", "blocked", dest, "lava beside destination"); return Dig.BLOCKED; }
         // Check below before stepping in: a staircase/tunnel step whose landing floor is
         // fluid, or open air with no floor within a safe drop, is a cave/lava edge, not a
         // step. Turn instead of walking off it. (Swimming steps are exempt: dest fluid
         // was already refused for lava, and water steps are swum, not fallen into.)
         if (!me.isInWater() && level().getFluidState(dest).isEmpty()) {
-            if (!level().getFluidState(dest.below()).isEmpty()) return Dig.BLOCKED;
+            if (!level().getFluidState(dest.below()).isEmpty()) { event("nav", "digCells", "blocked", dest, "fluid under landing"); return Dig.BLOCKED; }
             boolean floor = false;
             for (int dy = 1; dy <= 4; dy++) if (solid(dest.below(dy))) { floor = true; break; }
-            if (!floor) return Dig.BLOCKED;
-            if (!solid(dest.below())) return Dig.BLOCKED; // drop into a cave: not a step
+            if (!floor) { event("nav", "digCells", "blocked", dest, "no floor within safe drop"); return Dig.BLOCKED; }
+            if (!solid(dest.below())) { event("nav", "digCells", "blocked", dest, "drop into cave under landing"); return Dig.BLOCKED; }
         }
         if (clearFalling(dest)) return Dig.WORKING;
         Vec3 c = Vec3.atBottomCenterOf(dest);
@@ -2069,6 +2129,7 @@ final class EntityBody implements Body {
     private int escapeCooldownUntil;
     private BlockPos escapeCooldownAt;
     private boolean escapeStair; // pillaring gained no height: staircase out, and stay with it
+    private int escapeRotations; // staircase directions tried at this height before giving up escaping
     private BlockPos escapeApproachTarget; // staircase wedged too: planned diagonal route up
     private int escapeApproachRetryAt;
 
@@ -2078,10 +2139,23 @@ final class EntityBody implements Body {
         // In water the way out is swimming, not pillaring: a walled stream reads as "below
         // ground" (the banks are the neighbouring columns), and escaping up pre-empts every
         // goal — the swim scenario sat in the current digging a staircase instead of delivering.
-        if (me.isInWater()) { escaping = false; escapeStair = false; pillarBase = null; detour = null; dbg("in water: swimming out instead of escaping up"); return false; }
+        if (me.isInWater()) { escaping = false; escapeStair = false; pillarBase = null; detour = null; event("escape", "ascend", "stop", null, "in water: swimming out instead"); dbg("in water: swimming out instead of escaping up"); return false; }
         int surface = surfaceAround();
-        if (p.getY() >= surface) { escaping = false; escapeStair = false; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; return false; }
-        if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; }
+        if (p.getY() >= surface) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
+        if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; escapeRotations = 0; }
+        else if (me.tickCount - escapeProgressTick > 2400 && escapeRotations < 4) {
+            // One staircase direction wedged (blocked headroom, lava, a cave drop): turn and dig
+            // the next way up instead of giving up escaping and wandering underground, which
+            // re-entered the same wedge from a few blocks away for the whole milestone cap
+            // (iron run 50623611546: escape give-up -> log wander -> escape, mining frozen).
+            escapeRotations++;
+            pdir = pdir.getClockWise();
+            escapeStair = true; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
+            event("escape", "ascend", "rotate", null, "no height for 2400 ticks; staircase rotation "
+                    + escapeRotations + "/4 heading " + pdir + " miningAt=" + miningAt);
+            dbg("escape gained no height for 2400 ticks at " + p.toShortString() + ": rotating staircase " + pdir
+                    + " (" + escapeRotations + "/4)");
+        }
         else if (me.tickCount - escapeProgressTick > 2400) {
             // Escaping pre-empts every goal; an escape that gains no height for two minutes
             // must not freeze the order for its whole cap. Give up escaping and let the
@@ -2090,7 +2164,10 @@ final class EntityBody implements Body {
                     + " pillarBase=" + pillarBase + " miningAt=" + miningAt + " mining=" + mining
                     + " headroom=" + headroomBlocker() + " falling=" + fallingAbove(p.above(2))
                     + " scaffoldItem=" + scaffoldItem() + " station=" + station);
-            escaping = false; escapeStair = false; pillarBase = null; detour = null; escapeBestY = Integer.MIN_VALUE;
+            event("escape", "ascend", "give-up", null, mining, mining,
+                    "no height for 2400 ticks after " + escapeRotations + " rotations miningAt=" + miningAt
+                            + " headroom=" + headroomBlocker());
+            escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; escapeBestY = Integer.MIN_VALUE;
             escapeCooldownUntil = me.tickCount + 12000; escapeCooldownAt = p.immutable();
             return false;
         }
@@ -2102,6 +2179,7 @@ final class EntityBody implements Body {
             // neither ever finished and no height was ever gained (playthrough run 50595376330,
             // iron sword, 480s at y=49). Rotating direction on every completed step spiralled the
             // staircase back into its own shaft, so only a blocked step turns.
+            event("escape", "ascend", "staircase", null, "pillaring gained no height for 300 ticks heading " + pdir);
             dbg("escape gained no height at y=" + p.getY() + ": digging a staircase " + pdir);
             escapeStair = true; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
         }
@@ -2126,6 +2204,7 @@ final class EntityBody implements Body {
         Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
         if (r != Dig.BLOCKED) return;
         if (digBlockedOverhead) {
+            event("escape", "escapeStairStep", "tunnel-sideways", p.above(2), "falling/fluid over headroom heading " + pdir);
             dbg("escape: falling/fluid over headroom at " + p.above(2).toShortString() + ": tunnelling sideways " + pdir + " instead of digging straight up");
             Dig side = digCells(java.util.List.of(a, a.above()), a);
             if (side == Dig.BLOCKED) pdir = pdir.getClockWise();
@@ -2169,7 +2248,7 @@ final class EntityBody implements Body {
         }
         if (restockAt == null) {
             if (approachDrops()) return true;
-            restockAt = findScaffoldBlock(); mining = 0;
+            restockAt = findScaffoldBlock(); resetMining("restock", "new scaffold target");
             // no ground to dig here: planks out of the logs we're carrying come before cutting more, or giving up
             if (restockAt == null || level().getBlockState(restockAt).is(BlockTags.LOGS)) {
                 planksFromLogs();
@@ -2394,7 +2473,7 @@ final class EntityBody implements Body {
         if (veinAnchor != null) {
             BlockPos next = nextOfVein();
             if (next != null) {
-                if (!next.equals(target)) { target = next; detour = null; mining = 0; bestDist = Double.MAX_VALUE; noProgress = 0; }
+                if (!next.equals(target)) { target = next; detour = null; resetMining("vein", "next vein block"); bestDist = Double.MAX_VALUE; noProgress = 0; }
                 if (mineStep(new Source(Source.Kind.BLOCK, BuiltInRegistries.BLOCK.getKey(veinBlock).toString(), 1, 1, null)) == Status.FAILED) veinAnchor = null;
                 return Status.RUNNING;
             }
@@ -2509,7 +2588,7 @@ final class EntityBody implements Body {
             return Status.SUCCESS;
         }
         if (next.distSqr(me.blockPosition()) > 48 * 48) { tree.clear(); return Status.SUCCESS; } // led far away since
-        if (!next.equals(target)) { target = next; detour = null; mining = 0; bestDist = Double.MAX_VALUE; noProgress = 0; }
+        if (!next.equals(target)) { target = next; detour = null; resetMining("vein", "next vein block"); bestDist = Double.MAX_VALUE; noProgress = 0; }
         String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(next).getBlock()).toString();
         if (mineStep(new Source(Source.Kind.BLOCK, id, 1, 1, null)) == Status.FAILED) tree.clear();
         return Status.RUNNING;
@@ -2575,11 +2654,11 @@ final class EntityBody implements Body {
         }
         if (restocking && restock()) return Status.RUNNING;
         if (detour != null && level().getBlockState(detour).isAir()) detour = null;
-        if (flattenTarget != null && !removable(flattenTarget)) { flattenTarget = null; detour = null; mining = 0; }
+        if (flattenTarget != null && !removable(flattenTarget)) { flattenTarget = null; detour = null; resetMining("flatten", "target not removable"); }
         if (flattenTarget == null) {
             skipUntil.values().removeIf(t -> t < me.tickCount);
             flattenTarget = nextToFlatten();
-            mining = 0; bestDist = Double.MAX_VALUE; noProgress = 0;
+            resetMining("flatten", "new flatten target"); bestDist = Double.MAX_VALUE; noProgress = 0;
             if (flattenTarget == null) {
                 if (!scaffold.isEmpty()) return tearDownScaffold();
                 flattenAt = null;

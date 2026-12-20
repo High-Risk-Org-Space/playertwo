@@ -41,7 +41,8 @@ final class ReportCommand {
         for (ServerLevel level : server.getAllLevels()) {
             for (CompanionEntity c : level.getEntities(CompanionEntity.TYPE, x -> true)) {
                 about.append("\n== ").append(c.getName().getString()).append(" in ").append(level.dimension().location()).append(" at ").append(c.blockPosition().toShortString())
-                        .append("\n").append(Manager.status(c)).append("\n").append(Manager.why(c)).append("\n").append(c.body().debugSnapshot()).append('\n');
+                        .append("\n").append(Manager.status(c)).append("\n").append(Manager.why(c)).append("\n").append(c.body().debugSnapshot()).append('\n')
+                        .append("recent events:\n").append(String.join("\n", c.body().recentEvents(60))).append('\n');
                 c.body().diag("report");
             }
         }

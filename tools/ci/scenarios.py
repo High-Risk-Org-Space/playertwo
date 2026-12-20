@@ -74,12 +74,13 @@ def failure_dump(name, limit, secs, pos, order, mark):
         out.append(f"nearest companion: {'none in any dimension' if nearest is None else f'{x}, {y}, {z} in {dim} ({int(nearest[0] ** 0.5)} blocks from arena)'}")
         for label, cmd in (("why (goal, plan step, next, trouble)", f"execute in {dim} positioned {x} {y} {z} run companion tell why"),
                            ("debug snapshot", f"execute in {dim} positioned {x} {y} {z} run companion debug snapshot"),
-                           ("debug trace (last 25)", "companion debug trace")):
+                           ("debug trace (last 25)", "companion debug trace"),
+                           ("recent events (subsystem/caller/target/mining/nav/pos/reason)", "companion debug events")):
             m0 = len(lines)
             try: send(cmd, 1.0)
             except (BrokenPipeError, OSError): break
             seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
-            out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
+            out += [f"{label}:"] + (seg[-70:] or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
             "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track")
     recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]

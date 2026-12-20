@@ -124,12 +124,13 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
         at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
         for label, cmd in (("why (goal, plan step, next, trouble)", at + "companion tell p2 why"),
                            ("debug snapshot", at + "companion debug snapshot"),
-                           ("debug trace (last 25)", "companion debug trace")):
+                           ("debug trace (last 25)", "companion debug trace"),
+                           ("recent events (subsystem/caller/target/mining/nav/pos/reason)", "companion debug events")):
             m0 = len(lines)
             try: send(cmd, 1.0)
             except (BrokenPipeError, OSError): break
             seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
-            out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
+            out += [f"{label}:"] + (seg[-70:] or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag", "farming", "farmed",
             "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold",
             "lost track", "explore", "end:", "build ", "fall clutch", "health=", "died", "fell", "tool broke", "tools=", "respawned", "retrieved", "escape")
