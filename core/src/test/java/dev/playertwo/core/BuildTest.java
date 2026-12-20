@@ -7,6 +7,7 @@ import dev.playertwo.core.adapter.RecipeSupport;
 import dev.playertwo.core.brain.*;
 import dev.playertwo.core.blueprint.Blueprints;
 import dev.playertwo.core.knowledge.*;
+import dev.playertwo.core.plan.Plan;
 import dev.playertwo.core.plan.Planner;
 import java.io.*;
 import java.util.*;
