@@ -18,8 +18,12 @@ import java.util.PriorityQueue;
  * <p>Nodes are feet positions. A node is standable when the feet and head cells can be cleared
  * (already open, or diggable at a cost) and the cell below either supports standing or can have
  * a scaffold block placed into it. Moves are the four horizontal neighbours one down, level, or
- * one up (a step or hop), drops of two or three through already-open cells, a pillar step
- * straight up (jump and place underfoot), and digging straight down through the floor.
+ * one up (a step or hop), drops of two or three through already-open cells onto a real
+ * floor, and a pillar step straight up (jump and place underfoot) through already-open
+ * headroom only. Basic mining safety is structural, not a cost preference: there is no
+ * dig-straight-down move (descending is a diagonal staircase step, floor checked) and no
+ * dig-straight-up move (a pillar never mines the roof over the companion's head, where
+ * gravel or lava would fall/pour onto it; solid headroom routes as a diagonal staircase).
  */
 public final class ApproachPath {
     private ApproachPath() {}
@@ -86,21 +90,20 @@ public final class ApproachPath {
             }
             // Pillar straight up: jump and place a block underfoot. The new feet cell is the old
             // head cell; support is the block just placed, so it always costs a placement.
+            // Only through already-open headroom: mining the roof directly overhead is digging
+            // straight up (gravel/lava above it lands on the companion), so solid headroom
+            // must route as a diagonal staircase step instead.
             Node up = new Node(node.x(), node.y() + 1, node.z());
             if (allowPlacement && inside(up, minX, maxX, minY, maxY, minZ, maxZ)) {
                 double headroom = world.clearCost(node.x(), node.y() + 2, node.z());
                 double feet = world.clearCost(up.x(), up.y(), up.z());
-                if (!Double.isInfinite(headroom) && !Double.isInfinite(feet))
-                    relax(world, node, up, g + 1 + headroom + feet + PLACE_COST, target, reach, best, parent, placed, open, allowPlacement, true);
+                if (headroom == 0 && feet == 0)
+                    relax(world, node, up, g + 1 + PLACE_COST, target, reach, best, parent, placed, open, allowPlacement, true);
             }
-            // Dig straight down through the floor (or drop if it is already open).
-            Node down = new Node(node.x(), node.y() - 1, node.z());
-            if (inside(down, minX, maxX, minY, maxY, minZ, maxZ)) {
-                double floor = world.clearCost(down.x(), down.y(), down.z());
-                double support = support(world, down, allowPlacement);
-                if (!Double.isInfinite(floor) && !Double.isInfinite(support))
-                    relax(world, node, down, g + 1 + floor + support, target, reach, best, parent, placed, open, allowPlacement);
-            }
+            // No dig-straight-down move: the floor under the companion is never mined and
+            // dropped through (lava, cave, or a long fall may be under it). Descending is the
+            // horizontal dy=-1 staircase step above, which digs ahead-and-down diagonally
+            // with the landing floor checked as support.
         }
         return null;
     }
@@ -145,10 +148,13 @@ public final class ApproachPath {
         }
         if (dy <= -2) {
             // A drop: the way down must already be open (nothing can be dug mid-fall), feet and
-            // head at the landing included, and the fall is at most three blocks (no damage).
+            // head at the landing included, the fall is at most three blocks (no damage), and
+            // the landing must be a real floor -- never a placed block over a void, and never
+            // fluid (clearCost/supportCost already refuse lava; water is refused as a cell).
             if (feet > 0 || head > 0) return VoxelWorld.INF;
             for (int y = next.y() + 2; y <= from.y() + 1; y++)
                 if (world.clearCost(next.x(), y, next.z()) > 0) return VoxelWorld.INF;
+            if (world.supportCost(next.x(), next.y(), next.z()) != 0) return VoxelWorld.INF;
         }
         double support = support(world, next, allowPlacement);
         if (Double.isInfinite(support)) return VoxelWorld.INF;

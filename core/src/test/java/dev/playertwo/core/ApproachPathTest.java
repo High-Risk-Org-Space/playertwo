@@ -44,6 +44,18 @@ class ApproachPathTest {
         }
     }
 
+    /** Basic mining safety, structural: never dig straight down, never dig straight up. */
+    private static void assertNeverStraightDownOrDigUp(Plan plan, World w) {
+        for (int i = 1; i < plan.nodes().size(); i++) {
+            int[] a = plan.nodes().get(i - 1), b = plan.nodes().get(i);
+            assertFalse(b[0] == a[0] && b[2] == a[2] && b[1] == a[1] - 1,
+                    "no dig-straight-down step at " + java.util.Arrays.toString(b));
+            if (b[0] == a[0] && b[2] == a[2] && b[1] == a[1] + 1)
+                assertEquals(0, w.clearCost(a[0], a[1] + 2, a[2]),
+                        "pillar only through already-open headroom, never mining overhead");
+        }
+    }
+
     private static void assertReaches(Plan plan, int[] target) {
         assertNotNull(plan, "expected a route");
         int[] end = plan.nodes().get(plan.nodes().size() - 1);
@@ -60,6 +72,7 @@ class ApproachPathTest {
         w.target = target;
         Plan plan = ApproachPath.plan(w, new int[]{0, 16, 0}, target, 3.3, 6, true);
         assertReaches(plan, target);
+        assertNeverStraightDownOrDigUp(plan, w);
         assertEquals(0, plan.placements(), "tunnelling needs no scaffold blocks");
     }
 
@@ -75,6 +88,7 @@ class ApproachPathTest {
         w.target = target;
         Plan plan = ApproachPath.plan(w, new int[]{0, 60, 0}, target, 3.3, 6, true);
         assertReaches(plan, target);
+        assertNeverStraightDownOrDigUp(plan, w);
         assertTrue(plan.placements() > 0, "getting up there takes placed blocks");
     }
 
@@ -97,6 +111,9 @@ class ApproachPathTest {
         w.target = target;
         Plan plan = ApproachPath.plan(w, new int[]{0, 62, 0}, target, 3.3, 6, true);
         assertReaches(plan, target);
+        // Descending to ore below is a diagonal staircase, never a shaft dug straight down
+        // through the floor (whatever is under it -- lava, cave, long fall -- is unseen).
+        assertNeverStraightDownOrDigUp(plan, w);
     }
 
     @Test

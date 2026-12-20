@@ -638,6 +638,7 @@ final class EntityBody implements Body {
     String debugSnapshot() {
         return "pos=" + me.blockPosition().toShortString() + " target=" + (target == null ? "none" : target.toShortString()) + " detour=" + (detour == null ? "none" : detour.toShortString())
                 + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " mining=" + mining
+                + " health=" + me.getHealth() + " fall=" + me.fallDistance + " motionY=" + String.format(Locale.ROOT, "%.2f", me.getDeltaMovement().y)
                 + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem()
                 + " hunt=" + huntKey + " prey=" + (huntPrey == null ? "none" : huntPrey.blockPosition().toShortString() + "/" + (int) huntPrey.getHealth() + "hp")
                 + " drop=" + (lastDropAt == null ? "none" : lastDropAt.toShortString()) + " inv=" + inventory();
@@ -708,6 +709,45 @@ final class EntityBody implements Body {
         me.getNavigation().stop();
     }
 
+    /**
+     * Last-resort body safety, whatever the brain is doing: dig gravel/sand out of the head
+     * cell before it suffocates (iron segment run 50611815808 died inWall at 95,19,317
+     * heading up an escape staircase into a gravel column, hand-mining with no pickaxe left),
+     * and clutch a fall -- water bucket first, else a scaffold block under the feet -- rather
+     * than taking a cave/cliff drop at full damage.
+     */
+    private void safetyReflex() {
+        BlockPos head = me.blockPosition().above();
+        BlockState hs = level().getBlockState(head);
+        if (!hs.getCollisionShape(level(), head).isEmpty() && (me.isInWall() || hs.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) {
+            if (hs.getDestroySpeed(level(), head) >= 0) mineCell(head);
+            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos side = me.blockPosition().relative(dir);
+                if (open(side) && open(side.above())) {
+                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
+                    break;
+                }
+            }
+            return;
+        }
+        if (me.onGround() || me.isInWater() || me.getDeltaMovement().y > -0.4 || me.fallDistance < 3) return;
+        BlockPos feet = BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ());
+        int ground = feet.getY();
+        while (ground > level().getMinBuildHeight() && open(new BlockPos(feet.getX(), ground, feet.getZ()))) ground--;
+        int drop = feet.getY() - ground;
+        if (drop < 4) return; // a hop down, not a fall worth clutching
+        if (count("minecraft:water_bucket") > 0 && drop <= 8 && level().getBlockState(feet).canBeReplaced() && mayChange(feet)) {
+            level().setBlock(feet, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
+            removeItems("minecraft:water_bucket", 1);
+            keepOrDrop(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id("minecraft:bucket"))));
+            dbg("fall clutch: water bucket at " + feet.toShortString() + " (drop " + drop + ", health " + me.getHealth() + ")");
+            return;
+        }
+        String id = scaffoldItem();
+        if (id != null && level().getBlockState(feet).canBeReplaced() && placeScaffold(feet, id))
+            dbg("fall clutch: scaffold " + id + " at " + feet.toShortString() + " (drop " + drop + ", health " + me.getHealth() + ")");
+    }
+
     void tickServer() {
         ServerPlayer owner = me.ownerPlayer();
         if (owner != null) {
@@ -726,6 +766,7 @@ final class EntityBody implements Body {
         // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
         dragon.abandon(); // a dropped dragon order must not leave its stand-in player in the End
+        safetyReflex();
         watchdog();
         diagnose();
         if (me.tickCount % 200 == 0 && DebugLog.on()) dbg("snapshot " + debugSnapshot());
@@ -1312,9 +1353,14 @@ final class EntityBody implements Body {
         if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1) {
             // Pillar step: clear headroom, jump, place a block underfoot.
             BlockPos headroom = new BlockPos(prev[0], prev[1] + 2, prev[2]);
-            BlockPos falling = fallingAbove(headroom);
-            if (falling != null) { if (mineCell(falling)) noteProgress(); return; } // clear the column before jumping into it
-            if (solid(headroom)) { if (mineCell(headroom)) noteProgress(); return; }
+            // Never dig straight up: mining the roof over our own head drops whatever is
+            // above it (gravel, lava) onto us. The planner only pillars through open
+            // headroom, so a blocked column means the world changed under the plan --
+            // skip this target and let the scan pick another, or a diagonal staircase.
+            if (fallingAbove(headroom) != null || solid(headroom)) {
+                skipApproach(work, "pillar headroom blocked overhead at " + headroom.toShortString() + ": not digging straight up");
+                return;
+            }
             if (scaffoldItem() == null) { placementNeeded(work); return; }
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
             if (pillarBase == null) {
@@ -1328,8 +1374,9 @@ final class EntityBody implements Body {
             return;
         }
         if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] - 1) {
-            // Dig straight down through the floor, then drop in.
-            if (solid(nextPos)) { if (mineCell(nextPos)) noteProgress(); }
+            // Never dig straight down through our own floor (lava/cave/long fall unseen
+            // below). The planner has no such move; if one ever appears, refuse it.
+            skipApproach(work, "refusing dig-straight-down step to " + nextPos.toShortString());
             return;
         }
         // Horizontal step: dig the cells the body passes through, place a floor if the step
@@ -1344,6 +1391,10 @@ final class EntityBody implements Body {
             if (solid(cell)) { if (mineCell(cell)) noteProgress(); return; }
         }
         BlockPos floor = nextPos.below();
+        if (next[1] < prev[1] && !level().getFluidState(floor).isEmpty()) {
+            skipApproach(work, "step down into fluid at " + floor.toShortString() + ": not stepping in");
+            return;
+        }
         if (!solid(floor) && level().getBlockState(floor).canBeReplaced()) {
             String id = scaffoldItem();
             if (id == null) { placementNeeded(work); return; }
@@ -1786,20 +1837,45 @@ final class EntityBody implements Body {
      * through all four directions, giving up, and wandering in the aquifer until the job
      * clock runs out (iron segment, run 50601929787).
      */
+    private boolean digBlockedOverhead;
+
     private Dig digCells(java.util.List<BlockPos> cells, BlockPos dest) {
+        digBlockedOverhead = false;
         // Gravel or sand already on our head: dig it out before anything else, or it suffocates.
         BlockPos head = me.blockPosition().above();
         if (level().getBlockState(head).getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
             mineCell(head);
             return Dig.WORKING;
         }
+        BlockPos feet = me.blockPosition();
         for (BlockPos cell : cells) {
             BlockState st = level().getBlockState(cell);
             if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
             if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) return Dig.BLOCKED;
+            // Never dig straight down through our own floor, and never mine the cell over
+            // our own head when falling blocks or fluid sit on top of it: removing it
+            // drops/pours them onto us (gravel suffocation, iron segment 50611815808).
+            // Blocked turns the staircase instead of digging through.
+            if (cell.equals(feet.below())) return Dig.BLOCKED;
+            if (cell.getX() == feet.getX() && cell.getZ() == feet.getZ() && cell.getY() > feet.getY()) {
+                BlockState above = level().getBlockState(cell.above());
+                if (above.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+                        || !above.getFluidState().isEmpty()) { digBlockedOverhead = true; return Dig.BLOCKED; }
+            }
             if (!mineCell(cell)) return Dig.WORKING;
         }
         if (lavaUnsafe(dest)) return Dig.BLOCKED;
+        // Check below before stepping in: a staircase/tunnel step whose landing floor is
+        // fluid, or open air with no floor within a safe drop, is a cave/lava edge, not a
+        // step. Turn instead of walking off it. (Swimming steps are exempt: dest fluid
+        // was already refused for lava, and water steps are swum, not fallen into.)
+        if (!me.isInWater() && level().getFluidState(dest).isEmpty()) {
+            if (!level().getFluidState(dest.below()).isEmpty()) return Dig.BLOCKED;
+            boolean floor = false;
+            for (int dy = 1; dy <= 4; dy++) if (solid(dest.below(dy))) { floor = true; break; }
+            if (!floor) return Dig.BLOCKED;
+            if (!solid(dest.below())) return Dig.BLOCKED; // drop into a cave: not a step
+        }
         if (clearFalling(dest)) return Dig.WORKING;
         Vec3 c = Vec3.atBottomCenterOf(dest);
         if (me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
@@ -1941,19 +2017,31 @@ final class EntityBody implements Body {
             dbg("escape gained no height at y=" + p.getY() + ": digging a staircase " + pdir);
             escapeStair = true; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
         }
-        if (escapeStair) {
-            BlockPos a = p.relative(pdir);
-            Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
-            if (r == Dig.BLOCKED) pdir = pdir.getClockWise();
-            return true;
-        }
-        if (detour != null && !level().getBlockState(detour).isAir()) { if (mineCell(detour)) detour = null; return true; } // the roof the pillar is rising into
+        if (escapeStair) { escapeStairStep(p); return true; }
+        // No mining the roof the pillar is rising into: that is digging straight up, and
+        // whatever sits on the roof (gravel in 50611815808) falls on the companion.
+        // climbToward refuses a blocked column and the diagonal staircase below takes over.
         detour = null;
         if (scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
-        BlockPos a = p.relative(pdir);
-        Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above());
-        if (r == Dig.BLOCKED) pdir = pdir.getClockWise();
+        escapeStairStep(p);
         return true;
+    }
+
+    /**
+     * One diagonal staircase step up. If the headroom cell over our own head has falling
+     * blocks or fluid on top of it, digging it would drop them on us and turning does not
+     * help (the cell is the same in every direction): tunnel sideways one cell first, so
+     * the staircase resumes from beside the pocket, not under it.
+     */
+    private void escapeStairStep(BlockPos p) {
+        BlockPos a = p.relative(pdir);
+        Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
+        if (r != Dig.BLOCKED) return;
+        if (digBlockedOverhead) {
+            dbg("escape: falling/fluid over headroom at " + p.above(2).toShortString() + ": tunnelling sideways " + pdir + " instead of digging straight up");
+            Dig side = digCells(java.util.List.of(a, a.above()), a);
+            if (side == Dig.BLOCKED) pdir = pdir.getClockWise();
+        } else pdir = pdir.getClockWise();
     }
 
     // ---- climbing: build a pillar under ourselves --------------------------------------
@@ -2100,10 +2188,10 @@ final class EntityBody implements Body {
         }
         me.getNavigation().stop();
         if (pillarBase == null) {
-            BlockPos falling = fallingAbove(me.blockPosition().above(2));
-            if (falling != null) { detour = falling; return true; } // dig the gravel/sand column out before jumping into it
-            BlockPos roof = headroomBlocker();
-            if (roof != null) { detour = roof; return true; }
+            // Never dig straight up: a falling column or solid roof overhead is not mined
+            // from underneath. Refuse the pillar; callers staircase diagonally or approach
+            // from the side instead (gravel suffocation, iron segment 50611815808).
+            if (fallingAbove(me.blockPosition().above(2)) != null || headroomBlocker() != null) return false;
             // Off-centre in a one-wide shaft the box overlaps the wall column and the jump clips it,
             // bouncing a block up and down without ever placing the next scaffold block: centre first.
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
