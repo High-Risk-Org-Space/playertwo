@@ -24,13 +24,13 @@ def _charcoal_stockpile(ox):
 
 
 def _blood_self_sacrifice(ox):
-    # Build a tier 1 altar, fill it with the companion's own health (five hearts for the
-    # 1,000 LP a blank slate costs, bread to recover on), then infuse the slate. The altar
+    # Build a tier 1 altar, fill it with the companion's own health (ten hearts: a blank
+    # slate costs 1,000 LP and the altar keeps some back, bread to recover on), then infuse it. The altar
     # starts empty; no LP is supplied by the harness.
     gear = _gear("bloodmagic:altar 1", "bloodmagic:sacrificialdagger 1",
-                 "minecraft:stone 1", "minecraft:bread 4")
+                 "minecraft:stone 1", "minecraft:bread 8")
     return [], (ox + 5, -60, 5), gear, \
-        "build a tier 1 blood altar then sacrifice 1000 lp then get 1 bloodmagic:blankslate", \
+        "build a tier 1 blood altar then sacrifice 2000 lp then get 1 bloodmagic:blankslate", \
         lambda y, inv, log: inv.get("bloodmagic:blankslate", 0) >= 1 and "sacrifice self" in log
 
 
@@ -43,7 +43,7 @@ def _blood_mob_sacrifice(ox):
     cmds += [f"summon minecraft:cow {ox + 8}.5 -60 5.5"] * 4
     gear = _gear("bloodmagic:daggerofsacrifice 1", "minecraft:stone 1")
     return cmds, (ox + 5, -60, 5), gear, \
-        "sacrifice 1000 lp then get 1 bloodmagic:blankslate", \
+        "sacrifice 2000 lp then get 1 bloodmagic:blankslate", \
         lambda y, inv, log: inv.get("bloodmagic:blankslate", 0) >= 1 and "sacrifice mob" in log
 
 
