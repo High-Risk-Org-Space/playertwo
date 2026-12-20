@@ -340,7 +340,7 @@ def blaze_heal_farm(ox):
     def passed(y, inv, log):
         if not hurt and inv.get("minecraft:snowball", 32) < 32:
             hurt.append(True)
-            send("damage @e[type=playertwo:companion] 12 minecraft:generic", 0.2)
+            send(f"damage @e[type=playertwo:companion,x={ox+8},y=-60,z=5,sort=nearest,limit=1] 12 minecraft:generic", 0.2)
         return farm(y, inv, log)
     return blaze_arena(ox) + [spawn(1)], (ox + 3, -60, 5), blaze_gear(), "get 1 blaze rod", passed
 
@@ -350,10 +350,10 @@ def ghast_farm(ox):
     spawn = lambda n: f"summon minecraft:ghast {ox+20} -48 5 {{PersistenceRequired:1b}}"
     cmds = ["time set day",
             f"fill {ox-2} -61 -8 {ox+30} -61 18 minecraft:stone",
-            f"fill {ox-2} -60 -8 {ox+30} -44 -8 minecraft:glass",
-            f"fill {ox-2} -60 18 {ox+30} -44 18 minecraft:glass",
-            f"fill {ox-2} -60 -8 {ox-2} -44 18 minecraft:glass",
-            f"fill {ox+30} -60 -8 {ox+30} -44 18 minecraft:glass",
+            f"fill {ox-2} -60 -8 {ox+30} -32 -8 minecraft:glass",
+            f"fill {ox-2} -60 18 {ox+30} -32 18 minecraft:glass",
+            f"fill {ox-2} -60 -8 {ox-2} -32 18 minecraft:glass",
+            f"fill {ox+30} -60 -8 {ox+30} -32 18 minecraft:glass",
             f"fill {ox+18} -60 3 {ox+24} -60 7 minecraft:lava"]
     gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 64",
             "companion give minecraft:iron_sword 1", "companion give minecraft:cooked_beef 8"]

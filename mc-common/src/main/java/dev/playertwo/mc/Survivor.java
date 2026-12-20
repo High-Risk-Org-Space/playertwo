@@ -366,11 +366,17 @@ final class Survivor {
     }
 
     private void keepRange(LivingEntity enemy, double band) {
-        if (!me.hasLineOfSight(enemy)) { moveToward(enemy.position(), 1.3); lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy))); return; }
+        if (!me.hasLineOfSight(enemy)) {
+            if (me.horizontalCollision) strafe(enemy, null);
+            else moveToward(new Vec3(enemy.getX(), me.getY(), enemy.getZ()), 1.3);
+            lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+            return;
+        }
         Vec3 away = me.position().subtract(enemy.position()); away = new Vec3(away.x, 0, away.z);
         if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
         Vec3 to = new Vec3(enemy.getX(), me.getY(), enemy.getZ()).add(away.normalize().scale(band));
-        moveToward(to, 1.3);
+        if (me.horizontalCollision) strafe(enemy, null);
+        else moveToward(to, 1.3);
         lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
     }
 
@@ -508,13 +514,15 @@ final class Survivor {
         if (modded(weapon)) { useAsPlayer(enemy, weapon); return; }
         var level = body.level();
         AbstractArrow arrow = newArrow();
-        Vec3 aim = lead(enemy, 1.6);
+        float speed = weapon.getItem() instanceof BowItem || weapon.getItem() instanceof CrossbowItem ? 3.0f : 1.6f;
+        float spread = speed > 2f ? 1f : 2f;
+        Vec3 aim = lead(enemy, speed);
         double dx = aim.x - me.getX(), rawDy = aim.y - arrow.getY(), dz = aim.z - me.getZ();
-        double t = Math.sqrt(dx * dx + rawDy * rawDy + dz * dz) / 1.6;
+        double t = Math.sqrt(dx * dx + rawDy * rawDy + dz * dz) / speed;
         double dy1 = rawDy + 0.025 * t * t;
-        double t2 = Math.sqrt(dx * dx + dy1 * dy1 + dz * dz) / 1.6;
+        double t2 = Math.sqrt(dx * dx + dy1 * dy1 + dz * dz) / speed;
         double dy = rawDy + 0.025 * t2 * t2;
-        arrow.shoot(dx, dy, dz, 1.6f, 2);
+        arrow.shoot(dx, dy, dz, speed, spread);
         arrow.setBaseDamage(2 + me.progress().level(Progress.Stat.DAMAGE) * 0.2);
         level.addFreshEntity(arrow);
         me.playSound(SoundEvents.ARROW_SHOOT, 1f, 1f);
