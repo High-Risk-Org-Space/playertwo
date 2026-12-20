@@ -471,7 +471,8 @@ public final class Companion {
             // that cannot fit must not terminal-fail diamond gear while an iron/diamond
             // pickaxe is in hand (runs 50670030712, 50674713198). Skip it, keep the plan.
             if (s instanceof Step.Craft c && (c.recipe().output().equals("minecraft:stone_pickaxe") || c.recipe().output().equals("minecraft:wooden_pickaxe"))
-                    && body.inventory().keySet().stream().anyMatch(i -> i.endsWith("_pickaxe") && !i.equals(c.recipe().output()))) {
+                    && !item.equals(c.recipe().output())
+                    && body.inventory().keySet().stream().anyMatch(i -> i.endsWith("_pickaxe"))) {
                 body.debug("spare " + c.recipe().output() + " craft failed (" + body.problem() + "); proceeding with held pickaxe");
                 steps.poll();
                 return PlanResult.RUNNING;
