@@ -328,6 +328,10 @@ final class Survivor {
      * True if a shot was loosed this tick.
      */
     boolean shootAt(Vec3 target, Vec3 velocity, boolean asPlayer) {
+        return shootAt(target, velocity, asPlayer, false);
+    }
+
+    boolean shootAt(Vec3 target, Vec3 velocity, boolean asPlayer, boolean flatOnly) {
         int slot = me.inventory.find(s -> s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem);
         if (slot < 0 || body.count("minecraft:arrow") == 0) return false;
         ItemStack weapon = me.inventory.getItem(slot);
@@ -338,7 +342,7 @@ final class Survivor {
         if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return false;
         shotAt = me.tickCount;
         Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
-        Vec3 dir = aim(start, target, velocity, 3.0);
+        Vec3 dir = aim(start, target, velocity, 3.0, flatOnly);
         body.dbg("dragon: aim pitch=" + (int) Math.toDegrees(Math.asin(dir.y)) + " range=" + (int) start.distanceTo(target));
         AbstractArrow arrow = newArrow();
         if (asPlayer) arrow.setOwner(body.fakePlayer());
@@ -355,7 +359,7 @@ final class Survivor {
     }
 
     /** Launch direction for an arrow of the given speed to pass through a moving point, drop and drag included. */
-    private static Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed) {
+    private static Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed, boolean flatOnly) {
         Vec3 flat = new Vec3(target.x - start.x, 0, target.z - start.z);
         double range = Math.max(1.0, flat.length());
         Vec3 ahead = flat.normalize();
@@ -371,6 +375,7 @@ final class Survivor {
             coarse.sort(java.util.Comparator.comparingDouble(a -> a[1]));
             java.util.List<Double> centres = new java.util.ArrayList<>();
             for (double[] c : coarse) {
+                if (flatOnly && c[0] > 45) continue; // through a mined cage opening, never over the roof
                 if (centres.stream().allMatch(x -> Math.abs(x - c[0]) > 15)) centres.add(c[0]);
                 if (centres.size() == 2) break;
             }
