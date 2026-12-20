@@ -144,7 +144,26 @@ final class EntityBody implements Body {
             me.spawnAtLocation(s.split(s.getCount() - keep));
             rest = me.inventory.stow(rest);
         }
+        if (!rest.isEmpty()) {
+            // The tossed spoil may have sat in a not-yet-grown slot while every grown
+            // slot is full: swap a grown stack into the freed slot to open one up.
+            int lockedEmpty = -1;
+            for (int i = me.inventory.open(); i < me.inventory.getContainerSize(); i++)
+                if (me.inventory.getItem(i).isEmpty()) { lockedEmpty = i; break; }
+            if (lockedEmpty >= 0) for (int i = 0; i < me.inventory.open(); i++) {
+                if (me.inventory.getItem(i).isEmpty()) continue;
+                me.inventory.setItem(lockedEmpty, me.inventory.getItem(i));
+                me.inventory.setItem(i, ItemStack.EMPTY);
+                rest = me.inventory.stow(rest);
+                break;
+            }
+        }
         return rest;
+    }
+
+    /** Spoil already held in quantity stays on the ground instead of filling the pack. */
+    private boolean spoilCapped(String item) {
+        return SPOIL.contains(item) && count(item) >= 64;
     }
 
     /** Into the inventory, into any carried backpack, else on the ground. */
@@ -940,7 +959,7 @@ final class EntityBody implements Body {
         if (!SettingsStore.SETTINGS.autoLoot) return;
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive() && e.tickCount <= 2)) {
             ItemStack stack = ie.getItem();
-            if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
+            if (!PrefsStore.PREFS.allowed(idOf(stack)) || spoilCapped(idOf(stack))) continue;
             ItemStack rest = tossSpoilFor(me.inventory.stow(stack.copy()));
             absorbed += stack.getCount() - rest.getCount();
             if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
@@ -971,7 +990,7 @@ final class EntityBody implements Body {
         if (points > 0) me.gainXp(points, "orb");
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(2.0, 1.0, 2.0), e -> !e.hasPickUpDelay() && e.isAlive())) {
             ItemStack stack = ie.getItem();
-            if (!PrefsStore.PREFS.allowed(idOf(stack))) continue;
+            if (!PrefsStore.PREFS.allowed(idOf(stack)) || spoilCapped(idOf(stack))) continue;
             ItemStack rest = tossSpoilFor(me.inventory.stow(stack.copy()));
             if (rest.isEmpty()) ie.discard(); else if (rest.getCount() != stack.getCount()) ie.setItem(rest);
         }
