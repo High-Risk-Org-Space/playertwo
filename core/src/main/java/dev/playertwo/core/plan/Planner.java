@@ -404,7 +404,7 @@ public final class Planner {
         // diamond set broke 28 stone pickaxes, and each replacement re-planned stick
         // gathering through leaves, bamboo and dead bushes (run 50658150394). Stock
         // sticks while wood is at hand or gatherable, best effort like the spares.
-        if (withSpares.have.getOrDefault("minecraft:stick", 0) < 16
+        if (withSpares != stocked && withSpares.have.getOrDefault("minecraft:stick", 0) < 16
                 && prefs.allowed("minecraft:stick") && reachable("minecraft:stick") && !stack.contains("minecraft:stick")) {
             State s = obtain("minecraft:stick", 16, withSpares, stack, depth);
             if (s != null) return s;
