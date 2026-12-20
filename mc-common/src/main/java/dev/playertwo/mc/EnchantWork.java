@@ -107,7 +107,11 @@ final class EnchantWork {
         fake.experienceLevel = xp.level();
         fake.experienceProgress = xp.progress();
         fake.totalExperience = (int) Math.min(Integer.MAX_VALUE, xp.total());
-        fake.setEnchantmentSeed(xp.seed());
+        try { // Player keeps its enchanting seed in a protected field with only a getter
+            var seed = net.minecraft.world.entity.player.Player.class.getDeclaredField("enchantmentSeed");
+            seed.setAccessible(true);
+            seed.setInt(fake, xp.seed());
+        } catch (ReflectiveOperationException ignored) {}
         return fake;
     }
 
