@@ -681,10 +681,10 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
                     ["farmersdelight:cutting_board 1", "farmersdelight:flint_knife 1", "minecraft:pumpkin 1"],
                     "farmersdelight:pumpkin_slice")),
     ("pulverize iron in a powered pulverizer", 180, powered("thermal:machine_pulverizer", ["minecraft:iron_ingot 1"], "thermal:iron_dust")),
-    ("sag mill quartz in a powered sag mill", 180, powered("enderio:sag_mill", ["minecraft:quartz 1"], "enderio:powdered_quartz")),
+    ("sag mill quartz in a powered sag mill", 180, powered("enderio:sag_mill", ["minecraft:quartz 1", "enderio:basic_capacitor 1"], "enderio:powdered_quartz")),
     ("enrich iron ore in a powered enrichment chamber", 180, powered("mekanism:enrichment_chamber", ["minecraft:iron_ore 1"], "mekanism:dust_iron")),
     ("charge a certus crystal in a powered charger", 180, ae2_charger),
-    ("refuel a blaze burner", 90, refuels("create:blaze_burner")),
+    ("refuel a blaze burner", 90, refuels("create:blaze_burner", "create:blaze_cake")),
     ("feed a volcanic sourcelink", 90, refuels("ars_nouveau:volcanic_sourcelink")),
     ("refuel a pitiful generator", 90, refuels("industrialforegoing:pitiful_generator")),
 ]

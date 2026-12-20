@@ -2525,6 +2525,11 @@ final class EntityBody implements Body {
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;
             stationOutputBefore = count(r.output());
+            // Ender IO machines will not run at all without a capacitor installed: if one is
+            // carried, offer it to the station first (its item handler routes it to that slot).
+            if (sup.station().startsWith("enderio:"))
+                for (String cap : java.util.List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor"))
+                    if (count(cap) > 0) removeItems(cap, Platform.insert(level(), station, new ItemStack(itemOf(cap), 1)));
             for (var e : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
