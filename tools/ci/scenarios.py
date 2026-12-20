@@ -278,15 +278,21 @@ def portal_trip(ox):
     flint and steel must still be carried on return, under the same roster number. No player is present, so the
     nether side only ticks if the companion's destination chunks are kept loaded."""
     nx = (ox + 7) // 8  # where the portal comes out in the nether, near enough
+    # The marked nether place is a few chunks east of the exit, and only its chunks are force-loaded, only
+    # while marking it: the exit chunk itself is never force-loaded, so the trip still proves the
+    # companion keeps its destination loaded. (Without that, a companion teleported into an unloaded
+    # nether chunk unloads again before it can be marked or brought back.)
     cmds = [f"fill {ox} 63 0 {ox+12} 63 10 minecraft:stone",
             f"fill {ox+6} 64 5 {ox+9} 64 5 minecraft:obsidian", f"fill {ox+6} 68 5 {ox+9} 68 5 minecraft:obsidian",
-            f"fill {ox+6} 65 5 {ox+6} 67 5 minecraft:obsidian", f"fill {ox+9} 65 5 {ox+9} 67 5 minecraft:obsidian"]
+            f"fill {ox+6} 65 5 {ox+6} 67 5 minecraft:obsidian", f"fill {ox+9} 65 5 {ox+9} 67 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run forceload add {nx+16} -16 {nx+47} 15"]
     gear = ["companion give minecraft:flint_and_steel 1", "companion give minecraft:diamond 1",
             "companion tell mark home",
             "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 15 255 true",
-            f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx} 64 0",
+            f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx+24} 64 0",
             "companion tell p2 mark netherbase",
-            f"execute in minecraft:the_nether as @e[type=playertwo:companion] in minecraft:overworld run tp @s {ox+2} 64 5"]
+            f"execute in minecraft:the_nether as @e[type=playertwo:companion] in minecraft:overworld run tp @s {ox+2} 64 5",
+            f"execute in minecraft:the_nether run forceload remove {nx+16} -16 {nx+47} 15"]
     phase = {"returning": False}
     def passed(y, inv, log):
         if not phase["returning"]:
