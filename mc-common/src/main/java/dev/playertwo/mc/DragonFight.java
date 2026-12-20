@@ -706,11 +706,15 @@ final class DragonFight {
             }
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
             int columnTop = contiguousTop(cageStand);
-            if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && columnTop > cageStand.getY() + 1) {
+            boolean headBlocked = !body.level().getBlockState(cageStand.above()).canBeReplaced()
+                    || !body.level().getBlockState(cageStand.above(2)).canBeReplaced();
+            if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && !arrived(stand, 0.4)
+                    && (columnTop > cageStand.getY() + 1 || headBlocked)) {
                 // Fell or was knocked off the pillar. The physical column blocks the stand spot whether
-                // or not it is still tracked as scaffold, so mine it away from the bottom up and re-climb.
+                // or not it is still tracked as scaffold, and floating remnants block headroom, so mine
+                // the whole stand column clear before re-climbing.
                 activity = "clearing the old cage pillar";
-                for (int y = cageStand.getY(); y <= columnTop; y++) {
+                for (int y = cageStand.getY(); y <= Math.max(columnTop, cageStand.getY() + 3); y++) {
                     BlockPos cell = new BlockPos(cageStand.getX(), y, cageStand.getZ());
                     var state = body.level().getBlockState(cell);
                     if (state.isAir() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)) continue;
