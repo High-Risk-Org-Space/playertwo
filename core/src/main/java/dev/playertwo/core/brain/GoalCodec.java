@@ -15,6 +15,7 @@ public final class GoalCodec {
         else if (g instanceof Goal.Smeltery x) o.addProperty("empty", x.empty());
         else if (g instanceof Goal.GoTo x) o.addProperty("to", x.place());
         else if (g instanceof Goal.Job x) { o.addProperty("job", x.job()); o.addProperty("radius", x.radius()); }
+        else if (g instanceof Goal.Explore x) { o.addProperty("kind", x.kind()); o.addProperty("distance", x.distance()); }
         return o;
     }
 
@@ -35,6 +36,7 @@ public final class GoalCodec {
                 case "Unload" -> new Goal.Unload();
                 case "Duty" -> new Goal.Duty();
                 case "Scan" -> new Goal.Scan();
+                case "Explore" -> new Goal.Explore(o.get("kind").getAsString(), o.has("distance") ? o.get("distance").getAsInt() : 0);
                 default -> null;
             });
         } catch (RuntimeException e) { return Optional.empty(); }

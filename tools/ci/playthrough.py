@@ -12,7 +12,7 @@ companion sees iron ore it cannot reach and loops on its scaffold (run 505684930
 diamond and enchanting-table milestones are reported either way until that navigation stall is fixed.
 
 usage: playthrough.py <gradle-module> [gradle flags...]   Logs land in ci-out/.
-Env: SEED (world seed, default 777), MILESTONE_MINUTES (per-milestone wall cap, default 6).
+Env: WORLD_SEED (world seed, default 777), MILESTONE_MINUTES (per-milestone wall cap, default 6).
 """
 import os, re, subprocess, sys, threading, time, pathlib
 
@@ -21,7 +21,7 @@ ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
 RUN = ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
 (RUN / "eula.txt").write_text("eula=true\n")
-SEED = os.environ.get("SEED", "777")
+SEED = os.environ.get("WORLD_SEED", "777")  # run_tests.sh exports SEED for scenario repeats
 (RUN / "server.properties").write_text(
     f"level-seed={SEED}\nlevel-type=minecraft\\:normal\nonline-mode=false\nspawn-protection=0\n"
     f"difficulty=normal\nserver-port={os.environ.get('MC_PORT', '25565')}\n")
@@ -63,8 +63,10 @@ def status():
 
 # (name, order, items that prove it, required to pass)
 MILESTONES = [
-    ("first base kit", "get 1 chest then get 1 furnace then get 8 torch then get 1 stone sword",
-     {"minecraft:chest": 1, "minecraft:furnace": 1, "minecraft:torch": 8, "minecraft:stone_sword": 1}, True),
+    # Torches last, and proven by the completed order in the log: at unlimited tick rate the torch
+    # instinct places them before the next status poll, so inventory never shows 8.
+    ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch",
+     {"minecraft:chest": 1, "minecraft:furnace": 1, "minecraft:stone_sword": 1}, True),
     ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket",
      {"minecraft:iron_pickaxe": 1, "minecraft:iron_sword": 1, "minecraft:shield": 1, "minecraft:bucket": 1}, False),
     ("diamond pickaxe", "get 1 diamond pickaxe", {"minecraft:diamond_pickaxe": 1}, False),
@@ -90,7 +92,7 @@ try:
         while time.time() - t0 < CAP and proc.poll() is None and not ok:
             time.sleep(5)
             g1, goal, inv = status()
-            ok = all(inv.get(i, 0) >= n for i, n in want.items())
+            ok = all(inv.get(i, 0) >= n for i, n in want.items()) and (name != "first base kit" or "Got 8 minecraft:torch" in "".join(lines))
         wall = int(time.time() - t0)
         game = (g1 - g0) if (g0 is not None and g1 is not None) else None
         results.append((name, ok, wall, game, goal, inv))

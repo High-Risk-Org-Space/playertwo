@@ -91,8 +91,9 @@ public final class Companion {
     public Schedule schedule() { return schedule; }
     public void schedule(Schedule s) { schedule = s; }
     public Optional<Order> order() { return Optional.ofNullable(order); }
-    /** Doing something that is worth keeping the area loaded for. */
-    public boolean busy() { return !idleDriven && (goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty); }
+    /** Working at something finite, ordered or idle-driven: its chunks must stay loaded or it freezes mid-job
+     *  once it wanders beyond the loaded area (found by the real-world playthrough). */
+    public boolean busy() { return goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty; }
 
     /** Explicit command: replaces whatever the companion was doing, including idle chores and anything queued. */
     public void setGoal(Goal g) {
@@ -162,6 +163,9 @@ public final class Companion {
             else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
+        else if (goal instanceof Goal.Explore e) once(body.explore(e),
+                e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress." : "Explored " + e.kind() + ".",
+                "I couldn't finish exploring", "");
         else if (goal instanceof Goal.Farm) {
             // Nothing ripe for a while -> go back to following instead of idling at the field.
             Status st = body.farm();
