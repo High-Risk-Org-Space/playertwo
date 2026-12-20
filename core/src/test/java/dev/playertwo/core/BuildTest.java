@@ -272,6 +272,9 @@ class BuildTest {
         assertTrue(standing.feasible());
         assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
         assertTrue(standing.cost() < p.cost(), "building once is dearer than using what stands");
+    }
+
+    @Test
     void moddedStructureLayoutsAreExact() {
         // Terra plate: livingrock centre/corners and lapis edges one down, plate on top.
         assertEquals(Map.of("botania:livingrock", 5, "minecraft:lapis_block", 4, "botania:terra_plate", 1),
