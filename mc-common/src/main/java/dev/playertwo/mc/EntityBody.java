@@ -1342,6 +1342,7 @@ final class EntityBody implements Body {
             if (placeScaffold(floor, id)) noteProgress();
             return;
         }
+        if (clearFalling(nextPos)) return; // never step under a gravel/sand column
         me.getNavigation().stop();
         if (next[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
         me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
@@ -1745,6 +1746,12 @@ final class EntityBody implements Body {
      * clock runs out (iron segment, run 50601929787).
      */
     private Dig digCells(java.util.List<BlockPos> cells, BlockPos dest) {
+        // Gravel or sand already on our head: dig it out before anything else, or it suffocates.
+        BlockPos head = me.blockPosition().above();
+        if (level().getBlockState(head).getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+            mineCell(head);
+            return Dig.WORKING;
+        }
         for (BlockPos cell : cells) {
             BlockState st = level().getBlockState(cell);
             if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
@@ -1752,12 +1759,33 @@ final class EntityBody implements Body {
             if (!mineCell(cell)) return Dig.WORKING;
         }
         if (lavaUnsafe(dest)) return Dig.BLOCKED;
+        if (clearFalling(dest)) return Dig.WORKING;
         Vec3 c = Vec3.atBottomCenterOf(dest);
         if (me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
         if (c.y > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump(); // a staircase step is a hop, not a walk
         if (me.isInWater()) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0); // swim the step; ground navigation won't
         else if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
         return Dig.WORKING;
+    }
+
+    /**
+     * A falling-block column (gravel, sand) over the cell we are about to step into: let it
+     * fall and dig it out from beside the step, never step under it. Branch-mining under a
+     * gravel pocket otherwise fills the head cell and suffocates the companion while it keeps
+     * digging ahead (iron segment run 50602466762: raw_iron obtained, then died inWall).
+     * True while there is falling material to clear or still in transit.
+     */
+    private boolean clearFalling(BlockPos dest) {
+        for (int dy = 0; dy <= 2; dy++) {
+            BlockPos cell = dest.above(dy);
+            if (level().getBlockState(cell).getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+                mineCell(cell);
+                return true;
+            }
+        }
+        // More above, with air under it down to headroom: it is about to fall through; wait beside it.
+        return level().getBlockState(dest.above(3)).getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+                && open(dest.above(2));
     }
 
     private void torchIfDark(BlockPos p) {
