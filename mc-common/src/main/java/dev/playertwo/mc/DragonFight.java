@@ -9,7 +9,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.monster.EnderMan;
@@ -224,9 +223,9 @@ final class DragonFight {
         ServerPlayer owner = me.ownerPlayer();
         return body.level().getEntitiesOfClass(EnderMan.class, me.getBoundingBox().inflate(20), e -> e.isAlive()
                 && (e.getTarget() == me || owner != null && e.getTarget() == owner
-                    || e instanceof NeutralMob n && n.getRemainingPersistentAngerTime() > 0
-                        && (me.getUUID().equals(n.getPersistentAngerTarget())
-                            || owner != null && owner.getUUID().equals(n.getPersistentAngerTarget()))))
+                    || e.getRemainingPersistentAngerTime() > 0
+                        && (me.getUUID().equals(e.getPersistentAngerTarget())
+                            || owner != null && owner.getUUID().equals(e.getPersistentAngerTarget()))))
                 .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
     }
 
