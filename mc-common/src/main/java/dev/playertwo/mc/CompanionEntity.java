@@ -60,7 +60,7 @@ public class CompanionEntity extends CompanionBase {
     }
 
     /** Recreated in another dimension: this copy is superseded and must not touch the roster on its way out. */
-    private boolean superseded;
+    boolean superseded;
 
     @Override
     public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {

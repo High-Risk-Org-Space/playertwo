@@ -235,7 +235,21 @@ final class EntityBody implements Body {
             dbg("portal: heading for " + shortDim(targetDim) + " through a nearby portal");
         }
         if (me.tickCount - portalStartedAt > 20 * 180) return portalFailed("I couldn't get through a portal to " + shortDim(targetDim));
-        if (me.tickCount % 20 == 0) AreaKeeper.keepHere(me);
+        if (me.tickCount % 20 == 0) {
+            AreaKeeper.keepHere(me);
+            // A stale copy of this companion (same UUID) left in the destination dimension -- chunk
+            // storage can resurrect one after a dimension change -- blocks arrival on 1.20.1, where
+            // the destination refuses a second entity with that UUID and the trip silently bounces
+            // off the portal cooldown for ever. The real companion is the one travelling: discard it.
+            for (ServerLevel other : level().getServer().getAllLevels()) {
+                if (other == level()) continue;
+                if (other.getEntity(me.getUUID()) instanceof CompanionEntity stale && stale != me) {
+                    dbg("portal: discarding a stale copy of me in " + shortDim(other.dimension().location().toString()));
+                    stale.superseded = true;
+                    stale.discard();
+                }
+            }
+        }
         // Keep the destination ticking before we arrive, so arrival is not into a frozen chunk.
         if (me.tickCount % 100 == 0)
             AreaKeeper.keepDestination(level().getServer(), targetDim, destinationGuess(portalEntry == null ? me.blockPosition() : portalEntry));
