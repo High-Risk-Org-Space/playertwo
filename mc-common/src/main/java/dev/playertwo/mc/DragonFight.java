@@ -674,11 +674,14 @@ final class DragonFight {
                 if (tearDown()) return Status.RUNNING;
                 return Status.RUNNING;
             }
-            if (!body.scaffoldStanding() && !arrived(stand, 0.8)) {
+            if (!body.scaffoldStanding() && !arrived(stand, 0.55)) {
                 if (!avoidEndermen()) moveToward(stand, 1.3);
                 return Status.RUNNING;
             }
             me.getNavigation().stop();
+            // Stay centred on the column: pillaring at a block edge drifts off it within a few blocks.
+            if (Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.15)
+                me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 0.8);
             if (me.getY() < c.getY() - 3.2) {
                 body.climbToward(new BlockPos(cageStand.getX(), c.getBlockY(), cageStand.getZ()));
                 return Status.RUNNING;
