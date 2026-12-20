@@ -3461,8 +3461,8 @@ final class EntityBody implements Body {
      * compile dependency). Returns LP credited, 0 if neither route exists.
      */
     private int altarCredit(BlockPos altar, int lp, boolean mob) {
-        int n = Platform.insertFluid(level(), altar, "bloodmagic:life_essence_fluid", lp);
-        if (n > 0) return n;
+        // Not the fluid tank: that is a buffer the altar drains slowly, and filling it
+        // leaves the crafting LP untouched. The dagger-call entry point is the route.
         var be = level().getBlockEntity(altar);
         if (be == null) return 0;
         for (var m : be.getClass().getMethods()) {
