@@ -42,22 +42,41 @@ public sealed interface Goal {
     /**
      * One block of a {@link Build}, at an offset from where the companion stood when the order
      * started. {@code exact} cells must hold that block itself (a portal frame); the rest are
-     * satisfied by any solid block already standing there.
+     * satisfied by any solid block already standing there. {@code facing} is a horizontal
+     * direction name ("north"/"south"/"east"/"west") the block's facing property must hold,
+     * or empty for whatever the block defaults to (a smeltery drain's hole faces out).
      */
-    record Placement(int x, int y, int z, String item, boolean exact) {
-        public Placement(int x, int y, int z, String item) { this(x, y, z, item, false); }
+    record Placement(int x, int y, int z, String item, boolean exact, String facing) {
+        public Placement {
+            if (facing == null) facing = "";
+            if (!facing.isEmpty() && !List.of("north", "south", "east", "west").contains(facing))
+                throw new IllegalArgumentException("facing must be a horizontal direction: " + facing);
+        }
+        public Placement(int x, int y, int z, String item) { this(x, y, z, item, false, ""); }
+        public Placement(int x, int y, int z, String item, boolean exact) { this(x, y, z, item, exact, ""); }
+        /** An exact cell facing a given way. */
+        public Placement(int x, int y, int z, String item, String facing) { this(x, y, z, item, true, facing); }
     }
+    /**
+     * The last step of a {@link Build} whose blocks only become a machine when worked with a
+     * tool: use {@code tool} on the cell at the offset, from its {@code face} side, until that
+     * cell holds {@code formed} (an Immersive Engineering cube hammered into a coke oven).
+     * The tool is gathered through the planner like the materials, but is not consumed.
+     */
+    record Finish(String tool, int x, int y, int z, String face, String formed) {}
     /**
      * Put blocks at given positions: gather the materials through the planner, then place them.
      * Layouts live in {@code dev.playertwo.core.blueprint.Blueprints}; the item of a placement may be
      * a placeholder group (see {@code Blueprints.GROUPS}) the brain resolves to a real item first.
+     * {@code finish} is null unless the placed blocks still need forming into a machine.
      */
-    record Build(String name, List<Placement> placements) implements Goal {
+    record Build(String name, List<Placement> placements, Finish finish) implements Goal {
         public Build {
             if (name == null || name.isBlank() || placements == null || placements.isEmpty() || placements.size() > 1024)
                 throw new IllegalArgumentException("a build needs a name and 1..1024 placements");
             placements = List.copyOf(placements);
         }
+        public Build(String name, List<Placement> placements) { this(name, placements, null); }
         @Override public String toString() { return "Build[" + name + ", " + placements.size() + " blocks]"; }
     }
     /**

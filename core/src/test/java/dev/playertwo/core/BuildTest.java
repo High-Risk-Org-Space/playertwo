@@ -34,6 +34,7 @@ class BuildTest {
         final Set<String> placed = new HashSet<>();
         final Set<String> ungatherable = new HashSet<>();
         int gathers, began;
+        boolean formed;
         String problem = "";
         public Map<String, Integer> inventory() { return inv; }
         public Status gather(String item, int n, Source s) {
@@ -51,6 +52,7 @@ class BuildTest {
         public String problem() { return problem; }
         public void beginBuild(Goal.Build b) { began++; }
         public Map<String, Integer> remainingBuild(Goal.Build b) {
+            if (formed) return Map.of();
             Map<String, Integer> out = new TreeMap<>();
             for (Goal.Placement p : b.placements())
                 if (!placed.contains(p.x() + "," + p.y() + "," + p.z())) out.merge(p.item(), 1, Integer::sum);
@@ -63,7 +65,11 @@ class BuildTest {
                 if (inv.getOrDefault(p.item(), 0) <= 0) { problem = "I need " + p.item(); return Status.FAILED; }
                 inv.merge(p.item(), -1, Integer::sum);
                 placed.add(cell);
-                return placed.size() >= b.placements().size() ? Status.SUCCESS : Status.RUNNING;
+                if (placed.size() < b.placements().size()) return Status.RUNNING;
+                if (b.finish() == null) return Status.SUCCESS;
+                if (inv.getOrDefault(b.finish().tool(), 0) == 0) { problem = "I need " + b.finish().tool(); return Status.FAILED; }
+                formed = true;
+                return Status.SUCCESS;
             }
             return Status.SUCCESS;
         }
@@ -167,6 +173,105 @@ class BuildTest {
         assertEquals(55, f.placed.size());
         assertEquals(0, f.gathers, "what was standing and carried was enough");
         assertEquals(List.of("Built the shelter."), f.said);
+    }
+
+    @Test
+    void smelteryIsTheSmallestWorkingOne() {
+        Goal.Build smeltery = Blueprints.smeltery();
+        assertEquals(9, smeltery.placements().size());
+        assertEquals(Map.of("tconstruct:seared_basin", 1, "tconstruct:seared_bricks", 1, "tconstruct:seared_drain", 2,
+                "tconstruct:seared_faucet", 2, "tconstruct:seared_fuel_tank", 1, "tconstruct:seared_table", 1,
+                "tconstruct:smeltery_controller", 1), Blueprints.materials(smeltery));
+        assertTrue(smeltery.placements().stream().allMatch(Goal.Placement::exact));
+        assertNull(smeltery.finish(), "a smeltery forms itself once complete");
+        var byCell = new HashMap<String, Goal.Placement>();
+        smeltery.placements().forEach(pl -> byCell.put(pl.x() + "," + pl.y() + "," + pl.z(), pl));
+        assertEquals(9, byCell.size(), "no cell twice");
+        assertFalse(byCell.containsKey("0,1,-4"), "the interior stays hollow");
+        assertEquals("north", byCell.get("0,1,-5").facing(), "controller faces out");
+        assertEquals("east", byCell.get("1,1,-4").facing(), "east drain faces out");
+        assertEquals("south", byCell.get("0,1,-3").facing(), "south drain faces the companion");
+        assertEquals("tconstruct:seared_table", byCell.get("2,0,-4").item(), "table under the east faucet");
+        assertEquals("tconstruct:seared_basin", byCell.get("0,0,-2").item(), "basin under the south faucet");
+    }
+
+    @Test
+    void ieCubesAre27BricksHammeredOnTheFrontCentre() {
+        for (var build : List.of(Blueprints.cokeOven(), Blueprints.blastFurnace())) {
+            assertEquals(27, build.placements().size(), build.name());
+            assertEquals(1, Blueprints.materials(build).size(), build.name());
+            assertEquals(27, Blueprints.materials(build).values().iterator().next(), build.name());
+            assertTrue(build.placements().stream().allMatch(Goal.Placement::exact), build.name());
+            var cells = new HashSet<String>();
+            build.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
+            assertEquals(27, cells.size(), build.name() + ": solid 3x3x3, no cell twice");
+            assertEquals("immersiveengineering:hammer", build.finish().tool(), build.name());
+            assertEquals("south", build.finish().face(), build.name());
+            assertTrue(cells.contains(build.finish().x() + "," + build.finish().y() + "," + build.finish().z()),
+                    build.name() + ": the hammered cell is part of the cube");
+        }
+        assertEquals(Map.of("immersiveengineering:cokebrick", 27), Blueprints.materials(Blueprints.cokeOven()));
+        assertEquals("immersiveengineering:coke_oven", Blueprints.cokeOven().finish().formed());
+        assertEquals(Map.of("immersiveengineering:blastbrick", 27), Blueprints.materials(Blueprints.blastFurnace()));
+        assertEquals("immersiveengineering:blast_furnace", Blueprints.blastFurnace().finish().formed());
+    }
+
+    @Test
+    void multiblockOrdersAreUnderstoodAndSurviveSaving() {
+        var parser = new CommandParser(List.of());
+        assertEquals(Blueprints.smeltery(), parser.parse("build a smeltery").orElseThrow());
+        assertEquals(Blueprints.cokeOven(), parser.parse("build a coke oven").orElseThrow());
+        assertEquals(Blueprints.blastFurnace(), parser.parse("put up a crude blast furnace here").orElseThrow());
+        for (var build : List.of(Blueprints.smeltery(), Blueprints.cokeOven(), Blueprints.blastFurnace()))
+            assertEquals(build, GoalCodec.fromJson(GoalCodec.toJson(build)).orElseThrow(), build.name());
+        assertEquals(Blueprints.smeltery(), Blueprints.named("smeltery").orElseThrow());
+        assertEquals(Blueprints.cokeOven(), Blueprints.named("coke oven").orElseThrow());
+    }
+
+    @Test
+    void buildsACokeOvenFromCarriedBricksGatheringTheHammer() {
+        k.addSource("immersiveengineering:hammer", new Source(Source.Kind.BLOCK, "immersiveengineering:hammer", 1, 1));
+        Fake f = new Fake();
+        f.inv.put("immersiveengineering:cokebrick", 27);
+        Companion c = companion(f);
+        c.setGoal(Blueprints.cokeOven());
+        run(c);
+        assertInstanceOf(Goal.Follow.class, c.goal());
+        assertEquals(27, f.placed.size());
+        assertTrue(f.formed, "hammered into a coke oven, not left as a cube of bricks");
+        assertEquals(1, f.inv.getOrDefault("immersiveengineering:hammer", 0), "the hammer is kept");
+        assertEquals(0, f.inv.getOrDefault("immersiveengineering:cokebrick", 0));
+        assertEquals(List.of("Built the coke oven."), f.said);
+    }
+
+    @Test
+    void plannerBuildsTheCokeOvenACoalCokeRouteNeeds() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/immersiveengineering.json"))) { ad.load(r); }
+        k.addSource("minecraft:coal", new Source(Source.Kind.BLOCK, "minecraft:coal_ore", 1, 1));
+        k.addRecipe(new Recipe("coke", "immersiveengineering:coke_oven",
+                List.of(Ingredient.of(1, "minecraft:coal")), "immersiveengineering:coal_coke", 1));
+        var planner = new Planner(k, ad);
+        // No oven standing and no bricks: the route is refused, not planned around a phantom.
+        assertFalse(planner.plan("immersiveengineering:coal_coke", 1, Map.of("minecraft:coal", 1)).feasible());
+        // Bricks and hammer carried: building the oven is a step of the plan, before the run.
+        Plan p = planner.plan("immersiveengineering:coal_coke", 1,
+                Map.of("minecraft:coal", 1, "immersiveengineering:cokebrick", 27, "immersiveengineering:hammer", 1));
+        assertTrue(p.feasible(), p.toString());
+        int buildAt = -1, craftAt = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Build b) {
+                buildAt = i;
+                assertEquals(Blueprints.cokeOven(), b.build());
+            }
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Craft) craftAt = i;
+        }
+        assertTrue(buildAt >= 0 && craftAt > buildAt, "oven built before coal goes in: " + p.steps());
+        // An oven already standing is used, not rebuilt.
+        Plan standing = planner.plan("immersiveengineering:coal_coke", 1, Map.of("minecraft:coal", 1),
+                Set.of("immersiveengineering:coke_oven"));
+        assertTrue(standing.feasible());
+        assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
+        assertTrue(standing.cost() < p.cost(), "building once is dearer than using what stands");
     }
 
     @Test

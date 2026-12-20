@@ -13,7 +13,7 @@ Put these in the commit message **or** the PR title/body (a squash merge looks t
 - `[module:<name>]` optional; default `fabric-1.21.1`. Use `forge-1.20.1`, `neoforge-1.21.1` or `fabric-1.20.1` only for loader-specific behaviour.
 - `[set:<name>]` optional scenario set (e.g. `water`; `dragon` is the seeded End arena fight/respawn/fight, run at high tick rate like `outcomes`). The mod sets `pack`, `create`, `botania` and `techreborn` run with their mods installed, the way the nightly installs them (pack = production Forge server with all target mods; the named sets = Fabric dev servers).
 A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Other mod-specific sets (backpacks, trees, ...) are only covered nightly.
-Adapter station/building coverage per mod is in `docs/adapter-stations.md`; `AdapterStationTest` pins all 71 adapter recipe types in the basic gate.
+Adapter station/building coverage per mod is in `docs/adapter-stations.md`; `AdapterStationTest` pins all 72 adapter recipe types in the basic gate.
 
 ## Publishing (dev only)
 - Only `dev` publishes. Other branches build and test only. A newer push to a branch cancels its older gate/scenario run.
@@ -66,5 +66,5 @@ Checks that still need a real Minecraft client rather than headless scenarios.
 - Test FTB Ultimine and other vein-mining mods against ore veins and multi-block targets.
 
 ## Tinkers' Construct smeltery
-- Building a smeltery from scratch, making/fetching casts, and running smeltery tasks on Fabric and NeoForge builds.
+- Building a smeltery from scratch (the pack arena builds one on Forge), making/fetching casts, and running smeltery tasks on Fabric and NeoForge builds.
 - Temporary station pickup after smeltery and casting work finishes.
