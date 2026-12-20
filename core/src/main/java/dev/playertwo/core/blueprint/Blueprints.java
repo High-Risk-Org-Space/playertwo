@@ -52,7 +52,7 @@ public final class Blueprints {
             BED, List.of(List.of("minecraft:white_bed", "minecraft:light_gray_bed", "minecraft:gray_bed", "minecraft:black_bed",
                     "minecraft:brown_bed", "minecraft:red_bed", "minecraft:orange_bed", "minecraft:yellow_bed",
                     "minecraft:lime_bed", "minecraft:green_bed", "minecraft:cyan_bed", "minecraft:light_blue_bed",
-                    "minecraft:blue_bed", "minecraft:purple_bed", "minecraft:magenta_bed", "minecraft:pink_bed"))),
+                    "minecraft:blue_bed", "minecraft:purple_bed", "minecraft:magenta_bed", "minecraft:pink_bed")),
             ROTATION_SOURCE, List.of(List.of("create:creative_motor", "create:water_wheel")),
             AE2_POWER, List.of(List.of("ae2:creative_energy_cell", "ae2:vibration_chamber")),
             MEKANISM_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube", "mekanismgenerators:heat_generator")),
