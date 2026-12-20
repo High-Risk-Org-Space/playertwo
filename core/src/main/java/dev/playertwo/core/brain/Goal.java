@@ -29,10 +29,16 @@ public sealed interface Goal {
     record DragonFight() implements Goal {}
     /** Bring the dragon back: craft any missing end crystals and place four on the exit portal's bedrock edges. */
     record RespawnDragon() implements Goal {}
+    /**
+     * Long-range exploration: {@code kind} is "stronghold" (eye-of-ender triangulation), "fortress" (an
+     * east-west sweep in the nether) or a cardinal direction to travel; {@code distance} caps a cardinal leg
+     * (0 = the default leg). Ends when the place is found / the leg is walked, or when the search budget runs out.
+     */
+    record Explore(String kind, int distance) implements Goal {}
 
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
         return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Smeltery || this instanceof Unload
-                || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof DragonFight || this instanceof RespawnDragon;
+                || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof DragonFight || this instanceof RespawnDragon || this instanceof Explore;
     }
 }
