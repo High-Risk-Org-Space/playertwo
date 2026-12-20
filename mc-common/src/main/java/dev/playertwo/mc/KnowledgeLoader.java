@@ -244,6 +244,8 @@ public final class KnowledgeLoader {
             if (alts.isEmpty()) return;
             add(inputs, new Ingredient(alts, slot.count()), pedestal);
         }
+        // Inputs the recipe file doesn't list (a blast furnace's coal coke, burnt per run).
+        for (String extra : ADAPTERS.extraInputs(type)) inputs.add(new Ingredient(List.of(extra), 1));
         List<String> out = expand(List.of(parsed.get().output()));
         if (out.isEmpty()) return;
         String output = out.stream().filter(i -> i.startsWith("minecraft:")).findFirst().orElse(out.get(0));
