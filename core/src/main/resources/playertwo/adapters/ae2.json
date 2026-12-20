@@ -5,6 +5,7 @@
       "mode": "machine",
       "station": "ae2:inscriber",
       "cost": 5,
+      "wait": 180,
       "shape": {
         "inputs": [
           "ingredients.top",
@@ -18,6 +19,7 @@
       "mode": "machine",
       "station": "ae2:charger",
       "cost": 5,
+      "wait": 180,
       "shape": {
         "inputs": [
           "ingredient"

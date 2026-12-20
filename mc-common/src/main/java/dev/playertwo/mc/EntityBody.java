@@ -2015,6 +2015,11 @@ final class EntityBody implements Body {
     /** A cell needs nothing: exact cells hold their block, oriented as the layout wants; other cells hold anything solid. */
     private boolean buildCellDone(BlockPos cell, Goal.Placement pl) {
         BlockState st = level().getBlockState(cell);
+        // A water cell is poured from a bucket: it is done when a water source stands there,
+        // not when flowing water happens to pass through (that dries up with its own source).
+        if (pl.item().equals("minecraft:water_bucket"))
+            return level().getFluidState(cell).isSource()
+                    && BuiltInRegistries.FLUID.getKey(level().getFluidState(cell).getType()).toString().equals("minecraft:water");
         if (pl.exact()) return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item()) && stateMatches(st, pl.state());
         return !st.isAir() && (!st.getCollisionShape(level(), cell).isEmpty() || !st.canBeReplaced());
     }
@@ -2162,7 +2167,9 @@ final class EntityBody implements Body {
             }
             if (count(pl.item()) == 0) { fail("I need " + pl.item() + " to build the " + build.name()); return Status.FAILED; }
             if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
-            Block block = BuiltInRegistries.BLOCK.get(Compat.id(pl.item()));
+            boolean pourWater = pl.item().equals("minecraft:water_bucket");
+            Block block = pourWater ? net.minecraft.world.level.block.Blocks.WATER
+                    : BuiltInRegistries.BLOCK.get(Compat.id(pl.item()));
             if (block == net.minecraft.world.level.block.Blocks.AIR) { fail(pl.item() + " isn't a block I can place"); return Status.FAILED; }
             me.getNavigation().stop();
             me.swing(InteractionHand.MAIN_HAND);
@@ -2170,6 +2177,7 @@ final class EntityBody implements Body {
             dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell));
             nearbyUntil = 0; // what we just built is a station the next plan must see, not a stale scan
             removeItems(pl.item(), 1);
+            if (pourWater) giveItem("minecraft:bucket", 1); // the emptied bucket comes back
             buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
             return Status.RUNNING;
         }

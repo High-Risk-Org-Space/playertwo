@@ -36,25 +36,40 @@ class MachineSetupTest {
         var press = cells(Blueprints.createPress());
         assertEquals("create:depot", press.get("2,0,0").item());
         assertEquals("create:mechanical_press", press.get("2,2,0").item(), "press two above the depot, one block of air between");
+        assertEquals("create:cogwheel", press.get("2,2,-1").item(), "small cog in the press's north socket");
         assertEquals("axis=z", press.get("2,2,-1").state());
-        assertEquals(Blueprints.ROTATION_SOURCE, press.get("2,2,-2").item());
+        assertEquals("create:large_cogwheel", press.get("3,3,-1").item(),
+                "large cog diagonally beside the small one gears a water wheel's 8 RPM up to 16 at the press");
+        assertEquals(Blueprints.ROTATION_SOURCE, press.get("3,3,-3").item());
+        assertEquals(Blueprints.WATER, press.get("4,4,-3").item(),
+                "contained water one block above and east of the wheel, flowing down its east face");
+        assertEquals(7, Blueprints.materials(Blueprints.createPress()).get(Blueprints.CHANNEL),
+                "channel walls contain the source so the flow goes down the wheel, not sideways");
 
         var saw = cells(Blueprints.createSaw());
         assertEquals("facing=up,axis_along_first=true,flipped=false", saw.get("2,0,0").state(), "blade up cuts; sideways it would chop blocks");
-        assertEquals("create:shaft", saw.get("3,0,0").item(), "shaft into the side the blade axis points at");
+        assertEquals("create:cogwheel", saw.get("3,0,0").item(), "small cog into the side the blade axis points at");
+        assertEquals("create:large_cogwheel", saw.get("3,1,1").item(), "large cog diagonally beside it gears the saw up");
+        assertEquals(Blueprints.ROTATION_SOURCE, saw.get("5,1,1").item());
+        assertEquals(Blueprints.WATER, saw.get("5,2,2").item(),
+                "contained water one block above and south of the wheel, flowing down its south face");
+        assertEquals(7, Blueprints.materials(Blueprints.createSaw()).get(Blueprints.CHANNEL));
 
         var mixer = cells(Blueprints.createMixer());
-        assertEquals("create:basin", mixer.get("2,0,0").item());
-        assertEquals("create:mechanical_mixer", mixer.get("2,2,0").item());
-        assertEquals("create:cogwheel", mixer.get("2,2,-1").item(), "the mixer meshes like a cogwheel; it has no shaft socket");
-        assertEquals("create:large_cogwheel", mixer.get("3,2,-2").item(), "large cog diagonally beside the drive cog gears the mixer up");
-        assertEquals("axis=y", mixer.get("3,2,-2").state());
-        assertEquals("create:gearbox", mixer.get("3,4,-2").item());
-        assertEquals("axis=x", mixer.get("3,4,-2").state(), "a gearbox outputs on faces off its axis: axis=x turns the north line down");
+        assertEquals(Blueprints.BLAZE_BURNER_OR_BASE, mixer.get("2,0,0").item(),
+                "a carried blaze burner under the basin, else a cobblestone base");
+        assertEquals("create:basin", mixer.get("2,1,0").item(), "basin one up so the burner under it can be fed");
+        assertEquals("create:mechanical_mixer", mixer.get("2,3,0").item());
+        assertEquals("create:cogwheel", mixer.get("2,3,-1").item(), "the mixer meshes like a cogwheel; it has no shaft socket");
+        assertEquals("create:large_cogwheel", mixer.get("3,3,-2").item(), "large cog diagonally beside the drive cog gears the mixer up");
+        assertEquals("axis=y", mixer.get("3,3,-2").state());
+        assertEquals("create:gearbox", mixer.get("3,5,-2").item());
+        assertEquals("axis=x", mixer.get("3,5,-2").state(), "a gearbox outputs on faces off its axis: axis=x turns the north line down");
 
         var compactor = cells(Blueprints.createCompactor());
         assertEquals("create:basin", compactor.get("2,0,0").item());
         assertEquals("create:mechanical_press", compactor.get("2,2,0").item());
+        assertEquals(Blueprints.WATER, compactor.get("4,4,-3").item(), "the compactor shares the press drive and its channel");
 
         var crusher = cells(Blueprints.createCrusher());
         assertEquals("create:crushing_wheel", crusher.get("2,0,0").item());
@@ -158,14 +173,40 @@ class MachineSetupTest {
         k.addRecipe(new Recipe("create:pressing/iron_sheet", "create:pressing",
                 List.of(Ingredient.of(1, "minecraft:iron_ingot")), "create:iron_sheet", 1));
         Fake f = new Fake();
-        f.inv.putAll(Map.of("create:depot", 1, "create:mechanical_press", 1, "create:shaft", 1,
+        f.inv.putAll(Map.of("create:depot", 1, "create:mechanical_press", 1, "create:cogwheel", 1,
+                "create:large_cogwheel", 1, "create:shaft", 1,
                 "create:creative_motor", 1, "minecraft:iron_ingot", 1));
         Companion c = companion(f, k, ad);
         c.setGoal(new Goal.Obtain("create:iron_sheet", 1));
         for (int i = 0; i < 200 && !(c.goal() instanceof Goal.Follow); i++) c.tick();
         assertEquals(1, f.inv.getOrDefault("create:iron_sheet", 0), f.said.toString());
         assertEquals(List.of("Built the create press.", "Got 1 create:iron_sheet."), f.said);
-        assertEquals(4, f.placed.size());
+        assertEquals(6, f.placed.size(), "a carried creative motor builds no water channel");
+    }
+
+    @Test
+    void waterWheelPressBuildsItsChannelAndCreativeMotorDoesNot() {
+        // Survival source: the wheel, its channel walls and a bucket of water are all placed.
+        Fake f = new Fake();
+        f.inv.putAll(Map.of("create:depot", 1, "create:mechanical_press", 1, "create:cogwheel", 1,
+                "create:large_cogwheel", 1, "create:shaft", 1, "create:water_wheel", 1,
+                "minecraft:cobblestone", 7, "minecraft:water_bucket", 1));
+        Companion c = companion(f, new Knowledge(), new AdapterRegistry());
+        c.setGoal(Blueprints.createPress());
+        for (int i = 0; i < 200 && c.goal() instanceof Goal.Build; i++) c.tick();
+        assertEquals(List.of("Built the create press."), f.said);
+        assertEquals(14, f.placed.size(), "machine, geared drive, channel and water");
+        assertEquals(0, f.inv.getOrDefault("minecraft:water_bucket", 0), "the bucket was poured");
+
+        // Creative source: no channel materials are gathered or placed.
+        Fake g = new Fake();
+        g.inv.putAll(Map.of("create:depot", 1, "create:mechanical_press", 1, "create:cogwheel", 1,
+                "create:large_cogwheel", 1, "create:shaft", 1, "create:creative_motor", 1));
+        Companion d = companion(g, new Knowledge(), new AdapterRegistry());
+        d.setGoal(Blueprints.createPress());
+        for (int i = 0; i < 200 && d.goal() instanceof Goal.Build; i++) d.tick();
+        assertEquals(List.of("Built the create press."), g.said);
+        assertEquals(6, g.placed.size());
     }
 
     @Test
