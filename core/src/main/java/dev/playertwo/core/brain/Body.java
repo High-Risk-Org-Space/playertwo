@@ -41,6 +41,10 @@ public interface Body {
     default Status explore(Goal.Explore explore) { return Status.FAILED; }
     /** One step of looking through nearby containers. */
     default Status scanStorage() { return Status.FAILED; }
+    /** One tick of the ender dragon fight here; SUCCESS once the dragon is down and the exit portal is reached. */
+    default Status dragonFight() { return Status.FAILED; }
+    /** One tick of respawning the dragon at the exit portal; SUCCESS once a dragon is alive again. */
+    default Status respawnDragon() { return Status.FAILED; }
     /** One step of enchanting at a table, paid for with the companion's own levels and lapis. */
     default Status enchant(String item, String enchantment) { return Status.FAILED; }
     /** One step of anvil repair/combine, paid for with the companion's own levels. */

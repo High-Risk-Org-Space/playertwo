@@ -53,6 +53,8 @@ public final class GoalCodec {
                 case "Unload" -> new Goal.Unload();
                 case "Duty" -> new Goal.Duty();
                 case "Scan" -> new Goal.Scan();
+                case "DragonFight" -> new Goal.DragonFight();
+                case "RespawnDragon" -> new Goal.RespawnDragon();
                 case "Build" -> {
                     List<Goal.Placement> placed = new ArrayList<>();
                     for (var e : o.getAsJsonArray("placements")) {

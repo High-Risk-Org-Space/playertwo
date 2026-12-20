@@ -68,6 +68,7 @@ final class Survivor {
         if (owner != null && owner.level() != level) owner = null;
         ServerPlayer o = owner;
         List<Mob> hostile = level.getEntitiesOfClass(Mob.class, me.getBoundingBox().inflate(32), m -> m.isAlive() && m instanceof Enemy
+                && !(m instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)
                 && (m.getTarget() == me || o != null && (m.getTarget() == o || o.getLastHurtByMob() == m) || me.getLastHurtByMob() == m)
                 && (me.distanceToSqr(m) <= 144 || MobTactics.Species.of(CompanionEntity.typeId(m)) != MobTactics.Species.OTHER));
         threat = hostile.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
@@ -591,6 +592,115 @@ final class Survivor {
         }
         me.swing(InteractionHand.MAIN_HAND);
         body.cleanEmpty();
+    }
+
+    /** A bow or crossbow and something to shoot with it. */
+    boolean hasBow() {
+        return body.count("minecraft:arrow") > 0
+                && me.inventory.find(s -> s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) >= 0;
+    }
+
+    /**
+     * One full-draw shot at a point moving with {@code velocity} (per tick), arced for arrow drop and led for
+     * the flight time. {@code asPlayer} lends the arrow to the fake player: the ender dragon only takes
+     * player (or explosion) damage, so an arrow owned by a mob would bounce off it harmlessly.
+     * True if a shot was loosed this tick.
+     */
+    boolean shootAt(Vec3 target, Vec3 velocity, boolean asPlayer) {
+        return shootAt(target, velocity, asPlayer, false);
+    }
+
+    boolean shootAt(Vec3 target, Vec3 velocity, boolean asPlayer, boolean flatOnly) {
+        int slot = me.inventory.find(s -> s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem);
+        if (slot < 0 || body.count("minecraft:arrow") == 0) return false;
+        ItemStack weapon = me.inventory.getItem(slot);
+        me.getNavigation().stop();
+        body.patient();
+        me.getLookControl().setLookAt(target.x, target.y, target.z);
+        me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
+        if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return false;
+        shotAt = me.tickCount;
+        Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
+        Vec3 dir = aim(start, target, velocity, 3.0, flatOnly);
+        body.dbg("dragon: aim pitch=" + (int) Math.toDegrees(Math.asin(dir.y)) + " range=" + (int) start.distanceTo(target));
+        AbstractArrow arrow = newArrow();
+        if (asPlayer) arrow.setOwner(body.fakePlayer());
+        arrow.shoot(dir.x, dir.y, dir.z, 3.0f, 0.1f);
+        arrow.setBaseDamage(2 + me.progress().level(Progress.Stat.DAMAGE) * 0.2);
+        arrow.setCritArrow(true); // a full draw, as a player's would be
+        body.level().addFreshEntity(arrow);
+        me.playSound(SoundEvents.ARROW_SHOOT, 1f, 1f);
+        me.inventory.removeItemType(Items.ARROW, 1);
+        weapon.setDamageValue(weapon.getDamageValue() + 1);
+        if (weapon.getDamageValue() >= weapon.getMaxDamage()) weapon.shrink(1);
+        body.cleanEmpty();
+        return true;
+    }
+
+    /** Launch direction for an arrow of the given speed to pass through a moving point, drop and drag included. */
+    private static Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed, boolean flatOnly) {
+        Vec3 flat = new Vec3(target.x - start.x, 0, target.z - start.z);
+        double range = Math.max(1.0, flat.length());
+        Vec3 ahead = flat.normalize();
+        double flight = range / (speed * 0.85);
+        double pitch = 0;
+        for (int round = 0; round < 3; round++) {
+            Vec3 point = target.add(velocity.scale(flight));
+            // Two families of solution: a flat shot and a lob. Refining only around the coarse best
+            // traps the search in whichever family sampled better first; a tall crystal's flat shot
+            // buries itself in the pillar below the cap while the lob drops onto it.
+            java.util.List<double[]> coarse = new java.util.ArrayList<>();
+            for (double p = -90; p <= 90; p += 2) coarse.add(new double[]{p, missAt(start, point, ahead, speed, p)[0]});
+            coarse.sort(java.util.Comparator.comparingDouble(a -> a[1]));
+            java.util.List<Double> centres = new java.util.ArrayList<>();
+            for (double[] c : coarse) {
+                if (flatOnly && c[0] > 45) continue; // through a mined cage opening, never over the roof
+                if (centres.stream().allMatch(x -> Math.abs(x - c[0]) > 15)) centres.add(c[0]);
+                if (centres.size() == 2) break;
+            }
+            double bestMiss = Double.MAX_VALUE, bestPitch = 0, bestFlight = flight;
+            for (double centre0 : centres) {
+                double centre = centre0, localMiss = Double.MAX_VALUE, localPitch = centre0, localFlight = flight;
+                for (double step = 0.5, span = 4; step >= 0.05; step /= 4, span = step * 8) {
+                    for (double p = centre - span; p <= centre + span; p += step) {
+                        double[] r = missAt(start, point, ahead, speed, p);
+                        if (r[0] < localMiss) { localMiss = r[0]; localPitch = p; localFlight = Math.max(1, r[1]); }
+                    }
+                    centre = localPitch;
+                }
+                // Prefer the flatter shot unless the lob is clearly more accurate: a lob onto a caged
+                // crystal hits the cage roof, while the flat shot goes through the mined opening.
+                if (bestMiss == Double.MAX_VALUE || localMiss < bestMiss * (localPitch > bestPitch ? 0.49 : 1.0)) {
+                    bestMiss = localMiss; bestPitch = localPitch; bestFlight = localFlight;
+                }
+            }
+            pitch = bestPitch;
+            flight = bestFlight;
+        }
+        double rad = Math.toRadians(pitch);
+        return ahead.scale(Math.cos(rad)).add(0, Math.sin(rad), 0);
+    }
+
+    /** Squared miss distance and flight ticks of a simulated arrow at this pitch. */
+    private static double[] missAt(Vec3 start, Vec3 point, Vec3 ahead, double speed, double pitchDeg) {
+        double rad = Math.toRadians(pitchDeg);
+        Vec3 v = ahead.scale(Math.cos(rad) * speed).add(0, Math.sin(rad) * speed, 0);
+        Vec3 pos = start;
+        double miss = Double.MAX_VALUE;
+        int closestAt = 0;
+        double range = Math.hypot(point.x - start.x, point.z - start.z);
+        for (int t = 0; t < 160; t++) {
+            pos = pos.add(v);
+            double d = pos.distanceToSqr(point);
+            if (d < miss) { miss = d; closestAt = t; }
+            // Stop once it is falling well below both ends of the shot. (Not merely below the
+            // target: a crystal 40 blocks up starts 40 above the bow, and that cut every
+            // simulated flight off on its first tick.)
+            if (v.y < 0 && pos.y < Math.min(start.y, point.y) - 24
+                    || pos.distanceToSqr(start) > (range + 48) * (range + 48)) break;
+            v = v.scale(0.99).add(0, -0.05, 0);
+        }
+        return new double[]{miss, closestAt};
     }
 
     private AbstractArrow newArrow() {

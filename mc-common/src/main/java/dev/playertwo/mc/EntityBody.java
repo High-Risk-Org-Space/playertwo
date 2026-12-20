@@ -62,6 +62,7 @@ final class EntityBody implements Body {
     private final Logistics logistics;
     private final Survivor survivor;
     private final WorkRunner runner;
+    private final DragonFight dragon;
     private EnchantWork enchantWork;
     private final Explorer explorer;
 
@@ -70,6 +71,7 @@ final class EntityBody implements Body {
         logistics = new Logistics(me, this);
         survivor = new Survivor(me, this);
         runner = new WorkRunner(me, this);
+        dragon = new DragonFight(me, this);
         explorer = new Explorer(me, this);
         seenCooldown = me.getId() % 100; // companions don't all look around on the same tick
     }
@@ -145,6 +147,9 @@ final class EntityBody implements Body {
     @Override public dev.playertwo.core.survival.Vitals vitals() { return survivor.feel(); }
     @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { markWork(); return survivor.react(r); }
     void attack(LivingEntity enemy) { survivor.fight(enemy); }
+    Survivor survivor() { return survivor; }
+    @Override public Status dragonFight() { markWork(); return dragon.fight(); }
+    @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
     void noteFought(LivingEntity enemy) { lastFought = enemy; }
     boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
 
@@ -591,7 +596,8 @@ final class EntityBody implements Body {
 
     /** What its hands and feet are busy with, in words. */
     String activity() {
-        String at = me.brain().goal() instanceof Goal.Build b ? "building the " + b.name() + (buildAnchor == null ? "" : " at " + buildAnchor.toShortString())
+        String at = dragon.busy() ? dragon.activity()
+                : me.brain().goal() instanceof Goal.Build b ? "building the " + b.name() + (buildAnchor == null ? "" : " at " + buildAnchor.toShortString())
                 : explorer.active() ? explorer.describe()
                 : restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
                 : escaping ? "heading up to the surface"
@@ -606,6 +612,7 @@ final class EntityBody implements Body {
 
     /** The same for a person to read: the end of "Right now I'm ...". */
     String doing() {
+        if (dragon.busy()) return dragon.activity();
         if (me.brain().goal() instanceof Goal.Build b) return "building the " + b.name();
         if (explorer.active()) return explorer.describe();
         if (restocking) return "collecting blocks to climb with (" + scaffoldCount() + " of " + restockWant + ")";
@@ -712,6 +719,7 @@ final class EntityBody implements Body {
         }
         // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
+        dragon.abandon(); // a dropped dragon order must not leave its stand-in player in the End
         watchdog();
         diagnose();
         if (me.tickCount % 200 == 0 && DebugLog.on()) dbg("snapshot " + debugSnapshot());
@@ -855,6 +863,7 @@ final class EntityBody implements Body {
     /** Only what is actually attacking: a mob targeting the owner or us, or whatever last hit the owner. Neutral mobs are left alone. */
     private LivingEntity threatTo(ServerPlayer owner) {
         return level().getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(32), m -> m.isAlive() && m instanceof Enemy
+                && !(m instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)
                 && (m.getTarget() == owner || m.getTarget() == me || owner.getLastHurtByMob() == m)
                 && (me.distanceToSqr(m) <= 100 || MobTactics.Species.of(CompanionEntity.typeId(m)) != MobTactics.Species.OTHER))
                 .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
@@ -940,7 +949,7 @@ final class EntityBody implements Body {
         return false;
     }
 
-    private boolean solid(BlockPos p) { return !level().getBlockState(p).getCollisionShape(level(), p).isEmpty(); }
+    boolean solid(BlockPos p) { return !level().getBlockState(p).getCollisionShape(level(), p).isEmpty(); }
 
     private boolean canDigPoolBlock(BlockPos p) {
         BlockState st = level().getBlockState(p);
@@ -960,7 +969,7 @@ final class EntityBody implements Body {
         return best;
     }
 
-    private boolean open(BlockPos p) { return level().getBlockState(p).getCollisionShape(level(), p).isEmpty() && level().getFluidState(p).isEmpty(); }
+    boolean open(BlockPos p) { return level().getBlockState(p).getCollisionShape(level(), p).isEmpty() && level().getFluidState(p).isEmpty(); }
 
     // ---- gathering ----------------------------------------------------------------
 
@@ -1231,7 +1240,7 @@ final class EntityBody implements Body {
     }
 
     /** Y of the first standable space below {@code p} (leaves don't count as ground). */
-    private int groundUnder(BlockPos p) {
+    int groundUnder(BlockPos p) {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos().set(p);
         for (int i = 0; i < 40; i++) {
             m.move(0, -1, 0);
@@ -1250,7 +1259,7 @@ final class EntityBody implements Body {
     }
 
     /** An exposed face with a clear line (leaves count as see-through) from our eyes. */
-    private boolean visible(BlockPos p) {
+    boolean visible(BlockPos p) {
         if (!exposed(p)) return false;
         Vec3 eye = me.getEyePosition();
         if (eye.distanceToSqr(Vec3.atCenterOf(p)) < 2.0) return true;
@@ -1471,7 +1480,7 @@ final class EntityBody implements Body {
     private BlockPos restockAt;
     private int restockBlockedUntil;
 
-    private int scaffoldCount() {
+    int scaffoldCount() {
         int n = 0;
         Map<String, Integer> reserved = reservedItems();
         for (var e : inventory().entrySet())
@@ -1569,7 +1578,7 @@ final class EntityBody implements Body {
     }
 
     /** The target is above anything we can walk to: go to its foot, then jump-and-place blocks beneath us until it's in reach. */
-    private boolean climbToward(BlockPos t) {
+    boolean climbToward(BlockPos t) {
         if (t.getY() - me.getY() < 2.0) return false;
         // Eyeball it before starting up (up, plus any reach out sideways at the top) and fetch half as much again:
         // there's nothing to dig from the top of a pillar.
@@ -1672,7 +1681,11 @@ final class EntityBody implements Body {
     private String scaffoldJob;
     private boolean tearingScaffold;
 
-    private boolean placeScaffold(BlockPos pos, String id) {
+    boolean scaffoldStanding() { return !scaffold.isEmpty(); }
+
+    int scaffoldSize() { return scaffold.size(); }
+
+    boolean placeScaffold(BlockPos pos, String id) {
         if (id == null || !mayChange(pos)) return false;
         level().setBlock(pos, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
         dbg("scaffold: placed " + id + " at " + pos.toShortString());
@@ -1683,7 +1696,7 @@ final class EntityBody implements Body {
     }
 
     /** Take the pillar back down (top first, so we step down one block at a time) and recover the blocks. */
-    private Status tearDownScaffold() {
+    Status tearDownScaffold() {
         while (!scaffold.isEmpty()) {
             BlockPos top = scaffold.peek();
             if (!SCAFFOLD_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); continue; }
@@ -3234,7 +3247,7 @@ final class EntityBody implements Body {
     private static final java.util.List<String> SCAFFOLD_BLOCKS = java.util.List.of("minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:dirt",
             "minecraft:coarse_dirt", "minecraft:rooted_dirt", "minecraft:stone", "minecraft:netherrack", "minecraft:andesite", "minecraft:diorite", "minecraft:granite", "minecraft:tuff", "minecraft:blackstone",
             "minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks", "minecraft:acacia_planks", "minecraft:dark_oak_planks",
-            "minecraft:cherry_planks", "minecraft:mangrove_planks");
+            "minecraft:cherry_planks", "minecraft:mangrove_planks", "minecraft:end_stone");
 
     /** The block it builds with: whichever scaffolding material it carries the most of. */
     private Map<String, Integer> kept = Map.of();

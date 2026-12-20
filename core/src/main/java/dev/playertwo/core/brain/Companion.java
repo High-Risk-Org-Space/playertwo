@@ -166,6 +166,8 @@ public final class Companion {
             else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
+        else if (goal instanceof Goal.DragonFight) once(body.dragonFight(), "The dragon is down.", "I couldn't finish the dragon fight", "");
+        else if (goal instanceof Goal.RespawnDragon) once(body.respawnDragon(), "The dragon is back.", "I couldn't respawn the dragon", "");
         else if (goal instanceof Goal.Enchant e) once(body.enchant(e.item(), e.enchantment()), "", "I couldn't enchant that", "");
         else if (goal instanceof Goal.Anvil a) once(body.anvil(a.item(), a.combine()), "", a.combine() ? "I couldn't combine those" : "I couldn't repair that", "");
         else if (goal instanceof Goal.Grindstone g) once(body.grindstone(g.item()), "", "I couldn't grind that down", "");
