@@ -789,7 +789,8 @@ final class DragonFight {
             boolean headBlocked = !body.level().getBlockState(cageStand.above()).canBeReplaced()
                     || !body.level().getBlockState(cageStand.above(2)).canBeReplaced();
             if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && !arrived(stand, 0.4)
-                    && (columnTop > cageStand.getY() + 1 || headBlocked)) {
+                    && (columnTop > cageStand.getY() + 1 || headBlocked
+                        || columnTop >= cageStand.getY() && me.getY() <= cageStand.getY() + 0.5)) {
                 // Fell or was knocked off the pillar. The physical column blocks the stand spot whether
                 // or not it is still tracked as scaffold, and floating remnants block headroom, so mine
                 // the whole stand column clear before re-climbing.
