@@ -621,7 +621,7 @@ final class DragonFight {
         }
         me.getNavigation().stop();
         if (!body.survivor().hasBow()) return done(Status.FAILED, "I need a bow and arrows for the crystals");
-        if (crystalShots >= 4 && me.tickCount - crystalShotAt > 50) {
+        if (crystalShots >= 4 && me.tickCount - crystalShotAt > 160) {
             // Four shots and it's still there: the angle is wrong, take another side of the pillar
             // rather than emptying the quiver into the obsidian.
             crystalShots = 0;
@@ -631,8 +631,8 @@ final class DragonFight {
             return Status.RUNNING;
         }
         if (body.survivor().shootAt(aim, Vec3.ZERO, true)) {
+            if (crystalShots == 0) crystalShotAt = me.tickCount; // volley start; the lob takes ~110 ticks to land
             crystalShots++;
-            crystalShotAt = me.tickCount;
             body.dbg("dragon: shot at crystal " + c.blockPosition().toShortString() + " range=" + (int) blast + " shot=" + crystalShots);
         }
         return Status.RUNNING;

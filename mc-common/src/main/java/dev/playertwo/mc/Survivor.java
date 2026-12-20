@@ -341,7 +341,7 @@ final class Survivor {
         Vec3 dir = aim(start, target, velocity, 3.0);
         AbstractArrow arrow = newArrow();
         if (asPlayer) arrow.setOwner(body.fakePlayer());
-        arrow.shoot(dir.x, dir.y, dir.z, 3.0f, 0.5f);
+        arrow.shoot(dir.x, dir.y, dir.z, 3.0f, 0.1f);
         arrow.setBaseDamage(2 + me.progress().level(Progress.Stat.DAMAGE) * 0.2);
         arrow.setCritArrow(true); // a full draw, as a player's would be
         body.level().addFreshEntity(arrow);
