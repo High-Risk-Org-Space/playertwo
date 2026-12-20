@@ -3493,19 +3493,16 @@ final class EntityBody implements Body {
                 sacrificeAt = me.tickCount;
                 int before = altarLp(altar);
                 int slot = me.inventory.find(s -> idOf(s).equals("bloodmagic:daggerofsacrifice"));
-                ServerPlayer fake = fakePlayer();
-                fake.getAbilities().invulnerable = false;
-                fake.setPos(me.getX(), me.getY(), me.getZ());
-                fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot()); fake.setYHeadRot(me.getYHeadRot());
                 ItemStack dagger = me.inventory.getItem(slot);
-                fake.setItemInHand(InteractionHand.MAIN_HAND, dagger);
+                // The companion strikes itself, dagger in its own hand: the stand-in is
+                // never ticked (its attack strength never charges) and Blood Magic turns
+                // fake players away, but the companion is a real living attacker.
+                ItemStack held = me.getMainHandItem();
+                me.setItemInHand(InteractionHand.MAIN_HAND, dagger);
                 me.swing(InteractionHand.MAIN_HAND);
-                // The stand-in is never ticked, so its attack strength never charges and a
-                // plain swing lands for almost nothing. Strike through the dagger's own
-                // hurt hook, then the hit itself, as a full-strength swing would.
-                dagger.hurtEnemy(victim, fake);
-                if (victim.isAlive()) victim.hurt(level().damageSources().playerAttack(fake), 1000);
-                fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                dagger.hurtEnemy(victim, me);
+                if (victim.isAlive()) victim.hurt(level().damageSources().mobAttack(me), 1000);
+                me.setItemInHand(InteractionHand.MAIN_HAND, held);
                 cleanEmpty();
                 if (!victim.isAlive()) {
                     int after = altarLp(altar);
@@ -3553,6 +3550,7 @@ final class EntityBody implements Body {
         fake.setItemInHand(InteractionHand.MAIN_HAND, dagger);
         me.swing(InteractionHand.MAIN_HAND);
         dagger.use(level(), fake, InteractionHand.MAIN_HAND);
+        fake.releaseUsingItem(); // the dagger sacrifices on release, not on the first click
         float fakeHealth = fake.getHealth();
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         fake.setHealth(20); // the stand-in is shared; the companion below pays the heart
