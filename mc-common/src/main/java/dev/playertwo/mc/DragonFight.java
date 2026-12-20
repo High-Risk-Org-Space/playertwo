@@ -71,6 +71,7 @@ final class DragonFight {
 
     // crystal work
     private int crystalId = -1, crystalShots, crystalShotAt = -1000, crystalAngle;
+    private final java.util.Map<Integer, Integer> crystalSkipUntil = new java.util.HashMap<>();
     private int cageStage; // 0 approach/pillar, 1 mine bars, 2 climb down, 3 shoot
     private BlockPos cageStand;
     private int cageAwayX, cageAwayZ; // platform extends this way from the stand column, away from the pillar
@@ -380,7 +381,7 @@ final class DragonFight {
         lastCall = me.tickCount;
         standIn();
         scan();
-        if (me.tickCount - startedAt > 20 * 60 * 30) return done(Status.FAILED, "the dragon fight went on too long");
+        if (me.tickCount - startedAt > 20 * 60 * 45) return done(Status.FAILED, "the dragon fight went on too long");
         if (safety()) return Status.RUNNING;
 
         EnderMan angry = angryEnderman();
@@ -570,8 +571,11 @@ final class DragonFight {
         EndCrystal target = crystals.stream().filter(c -> c.getId() == crystalId).findFirst().orElse(null);
         if (target == null) {
             if (crystalId != -1) body.dbg("dragon: crystal down, " + crystals.size() + " left, dragon health=" + (int) dragon.getHealth());
-            target = crystals.stream().min(Comparator.comparingDouble(c ->
-                    Math.hypot(c.getX() - me.getX(), c.getZ() - me.getZ()))).orElse(null);
+            target = crystals.stream()
+                    .filter(c -> me.tickCount >= crystalSkipUntil.getOrDefault(c.getId(), 0))
+                    .min(Comparator.comparingDouble(c -> Math.hypot(c.getX() - me.getX(), c.getZ() - me.getZ())))
+                    .orElseGet(() -> crystals.stream().min(Comparator.comparingDouble(c ->
+                            Math.hypot(c.getX() - me.getX(), c.getZ() - me.getZ()))).orElse(null));
             if (target == null) return Status.RUNNING;
             crystalId = target.getId(); crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null; cageTries = 0;
             crystalShotAt = me.tickCount;
@@ -629,7 +633,13 @@ final class DragonFight {
                 body.dbg("dragon: cage still blocks the shot, going up again (" + cageTries + ")");
                 return Status.RUNNING;
             }
-            return done(Status.FAILED, "I can't get a clear shot at the crystal");
+            // One crystal that won't fall shouldn't block the rest: skip it for a minute and come back.
+            body.dbg("dragon: crystal at " + c.blockPosition().toShortString() + " won't fall, trying others first");
+            crystalSkipUntil.put(c.getId(), me.tickCount + 20 * 60);
+            crystalId = -1;
+            crystalAngle = 0;
+            crystalShots = 0;
+            return Status.RUNNING;
         }
         // No straight-line clearance check: the shot is lobbed, and the straight line to a crystal
         // clips its pillar cap from every side even when the arc sails over it. Misses rotate the angle.
