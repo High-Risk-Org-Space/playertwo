@@ -2058,6 +2058,7 @@ final class EntityBody implements Body {
                 return Status.RUNNING;
             }
             buildAnchor = null; buildAnchorKey = null;
+            nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
         }
         // Place (or clear, for an exact cell) the first unfinished cell within reach, in layout
@@ -3306,6 +3307,9 @@ final class EntityBody implements Body {
                     int need = ing.count() * c.runs();
                     for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
                 }
+            } else if (s instanceof Step.Build b) {
+                dev.playertwo.core.blueprint.Blueprints.materials(b.build())
+                        .forEach((item, n) -> reserved.merge(item, n, Integer::max));
             } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
                 reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
             }
