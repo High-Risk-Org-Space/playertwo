@@ -292,19 +292,17 @@ def portal_trip(ox):
             f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx+24} 64 0",
             "companion tell p2 mark netherbase",
             f"execute in minecraft:the_nether as @e[type=playertwo:companion] in minecraft:overworld run tp @s {ox+2} 64 5",
-            # a cross-dimension tp recreates the entity; anything still in the nether now is a leftover
-            # of that setup, not the companion about to make the trip, and would trip the probe below
-            "execute in minecraft:the_nether run kill @e[type=playertwo:companion]",
             f"execute in minecraft:the_nether run forceload remove {nx+16} -16 {nx+47} 15"]
     phase = {"returning": False}
     def passed(y, inv, log):
+        # In the nether is when the overworld status stops finding it and the frame is lit. (Probing the
+        # nether directly also finds whatever the marking teleport left behind there.)
+        send(f"execute if block {ox+7} 65 5 minecraft:nether_portal run say PORTALTRIP LIT", 0.5)
         if not phase["returning"]:
-            send(f"execute in minecraft:the_nether positioned {nx} 64 0 if entity @e[type=playertwo:companion,distance=..32] run say PORTALTRIP IN NETHER", 0.5)
-            if "PORTALTRIP IN NETHER" in log:
+            if y is None and "PORTALTRIP LIT" in log:
                 phase["returning"] = True
                 send("companion tell p2 go home", 0.5)  # addressed by roster number: it is not in this dimension
             return False
-        send(f"execute if block {ox+7} 65 5 minecraft:nether_portal run say PORTALTRIP LIT", 0.5)
         return ("PORTALTRIP LIT" in log and y is not None and abs(y - 64) <= 2
                 and inv.get("minecraft:diamond", 0) >= 1 and inv.get("minecraft:flint_and_steel", 0) >= 1
                 and "Player 3 @" not in log)
