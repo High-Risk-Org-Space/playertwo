@@ -2058,6 +2058,14 @@ final class EntityBody implements Body {
         int surface = surfaceAround();
         if (p.getY() >= surface) { escaping = false; escapeStair = false; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; return false; }
         if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; }
+        else if (me.tickCount - escapeProgressTick > 2400) {
+            // Escaping pre-empts every goal; an escape that gains no height for two minutes
+            // must not freeze the order for its whole cap. Give up escaping and let the
+            // work proceed from here (prospecting digs its own way out anyway).
+            dbg("escape gained no height for 2400 ticks at " + p.toShortString() + ": giving up escaping, resuming work");
+            escaping = false; escapeStair = false; pillarBase = null; detour = null; escapeBestY = Integer.MIN_VALUE;
+            return false;
+        }
         else if (!escapeStair && me.tickCount - escapeProgressTick > 300) {
             // Pillaring in place (full nightly 50572617995: bouncing at one height until the server
             // watchdog killed the tick): dig a staircase out instead. Stay with the staircase until
@@ -2240,17 +2248,19 @@ final class EntityBody implements Body {
         }
         me.getNavigation().stop();
         if (pillarBase == null) {
-            // Never dig straight up: a falling column or solid roof overhead is not mined
-            // from underneath. Refuse the pillar; callers staircase diagonally or approach
-            // from the side instead (gravel suffocation, iron segment 50611815808).
-            if (fallingAbove(me.blockPosition().above(2)) != null || headroomBlocker() != null) return false;
-            // Off-centre in a one-wide shaft the box overlaps the wall column and the jump clips it,
-            // bouncing a block up and down without ever placing the next scaffold block: centre first.
+            // Centre first: off-centre in a one-wide shaft the box overlaps the wall column,
+            // so headroomBlocker sees the wall at y+2 as a roof and refuses a pillar that
+            // would fit once centred (diamond segment 50614900442: frozen at -18,19,-14,
+            // mining progress constant, escaping pre-empting the whole milestone).
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
             double ox = me.getX() - (feet.getX() + 0.5), oz = me.getZ() - (feet.getZ() + 0.5);
             boolean clipped = Math.abs(ox) > 0.18 && (solid(feet.offset(ox > 0 ? 1 : -1, 0, 0)) || solid(feet.offset(ox > 0 ? 1 : -1, 1, 0)))
                     || Math.abs(oz) > 0.18 && (solid(feet.offset(0, 0, oz > 0 ? 1 : -1)) || solid(feet.offset(0, 1, oz > 0 ? 1 : -1)));
             if (clipped && me.onGround()) { me.getMoveControl().setWantedPosition(feet.getX() + 0.5, me.getY(), feet.getZ() + 0.5, 0.6); return true; }
+            // Never dig straight up: a falling column or solid roof overhead is not mined
+            // from underneath. Refuse the pillar; callers staircase diagonally or approach
+            // from the side instead (gravel suffocation, iron segment 50611815808).
+            if (fallingAbove(me.blockPosition().above(2)) != null || headroomBlocker() != null) return false;
             // containing(y + 0.5): on farmland or a path we stand just inside the block below
             if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); }
         } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) { // grass and snow give way
