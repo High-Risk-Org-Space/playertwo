@@ -472,8 +472,13 @@ public final class KnowledgeLoader {
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
                 for (var e : totals.entrySet()) {
                     double yield = e.getValue() / (double) samples;
-                    // Nor from hunting witches for their sticks.
-                    if (yield >= MIN_YIELD && !e.getKey().equals("minecraft:stick"))
+                    // Nor from hunting witches for their sticks, or wither skeletons for
+                    // coal: mining materials come from mining/crafting, not mob loot.
+                    if (yield >= MIN_YIELD && !e.getKey().equals("minecraft:stick")
+                            && !java.util.Set.of("minecraft:coal", "minecraft:iron_ingot", "minecraft:gold_ingot",
+                                    "minecraft:diamond", "minecraft:emerald", "minecraft:redstone",
+                                    "minecraft:lapis_lazuli", "minecraft:raw_iron", "minecraft:raw_gold",
+                                    "minecraft:raw_copper").contains(e.getKey()))
                         KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost));
                 }
                 mobs++;

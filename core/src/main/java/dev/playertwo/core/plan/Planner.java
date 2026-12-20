@@ -425,6 +425,17 @@ public final class Planner {
         return best;
     }
 
+    /** How available an item's best source looks here (seen nearby vs unseen): species in view win. */
+    private double altFactor(String item) {
+        double best = 1.0;
+        boolean any = false;
+        for (Source src : knowledge.sourcesFor(item)) {
+            double f = availability.factor(src);
+            if (Double.isFinite(f) && (!any || f < best)) { best = f; any = true; }
+        }
+        return any ? best : 1.0;
+    }
+
     /** Satisfy an ingredient slot with the cheapest of its alternatives, preferring plentiful held items, then preferred materials. */
     private State obtainAny(Ingredient ing, int runs, State in, Deque<String> stack, int depth) {
         List<String> alts = new ArrayList<>();
@@ -445,7 +456,7 @@ public final class Planner {
             List<String> byRank = new ArrayList<>(alts);
             byRank.removeIf(a -> !reachable(a) && in.stored.getOrDefault(a, 0) == 0 && in.peerSpares.getOrDefault(a, 0) == 0);
             byRank.sort(Comparator.comparingInt(prefs::rank)
-                    .thenComparingDouble(a -> estimates.of(a) * ing.countFor(a) * runs).thenComparing(a -> a));
+                    .thenComparingDouble(a -> estimates.of(a) * altFactor(a) * ing.countFor(a) * runs).thenComparing(a -> a));
             State best = null;
             for (String a : byRank) {
                 if (goodEnough(best)) break;
@@ -475,7 +486,7 @@ public final class Planner {
         // Try the best-ranked few; later alternatives only win if strictly cheaper.
         List<String> byRank = new ArrayList<>(alts);
         byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0 && s.peerSpares.getOrDefault(a, 0) == 0);
-        byRank.sort(Comparator.comparingInt(prefs::rank).thenComparingDouble(estimates::of).thenComparing(a -> a));
+        byRank.sort(Comparator.comparingInt(prefs::rank).thenComparingDouble(a -> estimates.of(a) * altFactor(a)).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {
             if (goodEnough(best)) break;

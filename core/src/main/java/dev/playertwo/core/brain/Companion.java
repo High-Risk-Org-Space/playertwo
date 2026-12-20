@@ -495,7 +495,11 @@ public final class Companion {
                     }
             }
             if (newRoute) body.debug("gather source failed, replanning without " + ((Step.Gather) s).source().id() + " for " + ((Step.Gather) s).item());
-            if (++failures < (newRoute ? 8 : 3)) return PlanResult.RUNNING;
+            // An ordered goal keeps trying new routes longer than an idle chore: torch
+            // planning burned its 8 failures on excluded log species, coal prospecting
+            // and a wither-skeleton route in seconds, then idled the milestone away
+            // (foundation segment run 50663047779).
+            if (++failures < (newRoute ? (idleDriven ? 8 : 20) : 3)) return PlanResult.RUNNING;
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";
             planProblem = "I'm stuck on " + item + ": " + why;
