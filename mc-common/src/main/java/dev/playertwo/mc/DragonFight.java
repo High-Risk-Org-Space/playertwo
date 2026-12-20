@@ -819,7 +819,7 @@ final class DragonFight {
                 return Status.RUNNING;
             }
             // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
-            if (cagePearlTries < 2 && body.count("minecraft:ender_pearl") > 0 && contiguousTop(cageStand) < cageStand.getY()) {
+            if (cagePearlTries < 3 && body.count("minecraft:ender_pearl") > 0 && contiguousTop(cageStand) < cageStand.getY()) {
                 if (me.getY() > c.getY() - 4) {
                     cageStage = 1;
                     body.dbg("dragon: pearled up to the cage y=" + (int) me.getY());
@@ -832,7 +832,7 @@ final class DragonFight {
                 }
                 Vec3 centre = portalCentre();
                 Vec3 inward = new Vec3(centre.x - c.getX(), 0, centre.z - c.getZ()).normalize();
-                pearlThrow(new Vec3(c.getX() + inward.x * 2.0, c.getY() - 0.5, c.getZ() + inward.z * 2.0));
+                pearlThrow(new Vec3(c.getX() + inward.x * 1.0, c.getY() + 2.5, c.getZ() + inward.z * 1.0)); // arc over the cap onto the cage
                 cagePearlTries++;
                 cagePearlAt = me.tickCount;
                 return Status.RUNNING;
