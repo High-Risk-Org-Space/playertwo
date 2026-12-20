@@ -113,10 +113,14 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
 # worn, eaten or consumed are proved by their "Got ..." completion line, not by inventory.
 def got(item, n=1): return rf"Got {n} minecraft:{item}\."
 MILESTONES = [
+    # Shelter first, at spawn on the surface: a build anchors where the companion stands, and
+    # ordering it after the base kit anchored it underground at y=18 (coal prospecting), where
+    # gathering oak planks meant escaping to the surface and the escape staircase looped with
+    # no height gain for the whole cap (run 50593428083).
+    ("shelter", "build a shelter", 4, {"log": [r"Built the shelter\."]}),
     ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch", 6,
      {"inv": {"minecraft:chest": 1, "minecraft:furnace": 1, "minecraft:stone_sword": 1},
       "log": [got("torch", 8)]}),
-    ("shelter", "build a shelter", 4, {"log": [r"Built the shelter\."]}),
     ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket", 8,
      {"log": [got("iron_pickaxe"), got("iron_sword"), got("shield"), got("bucket")]}),
     ("diamond pickaxe", "get 1 diamond pickaxe", 6, {"log": [got("diamond_pickaxe")]}),
