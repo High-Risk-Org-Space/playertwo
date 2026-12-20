@@ -781,7 +781,7 @@ final class EntityBody implements Body {
         // Prospecting is intentional underground work bounded by the job clock and its own
         // wedge guard; watchdog escape/abort here staircase-mined from y=-45 to the surface
         // with the iron pickaxe instead of branch-mining diamonds (run 50668395617).
-        if (prospectActive && !escaping) { wdProgressTick = t; stuckLevel = 0; pendingAbort = false; return; }
+        if ((prospectActive || t - lastProspectTick < 1200) && !escaping) { wdProgressTick = t; stuckLevel = 0; pendingAbort = false; return; }
         if (t - wdProgressTick < STUCK_TICKS) return;
         wdProgressTick = t; stuckLevel++;
         if (stuckLevel <= 2 || stuckLevel % 20 == 0) dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
@@ -1801,7 +1801,7 @@ final class EntityBody implements Body {
     private net.minecraft.core.Direction pdir = net.minecraft.core.Direction.NORTH;
     private BlockPos prospectCursor;
 
-    private boolean prospecting(String id) { return id.equals(prospectId) && me.tickCount - lastProspectTick < 400 && prospectBlocked < 8 && prospectAdvances < 600; }
+    private boolean prospecting(String id) { return id.equals(prospectId) && me.tickCount - lastProspectTick < 400 && prospectBlocked < 8 && prospectAdvances < 3000; }
 
     private boolean prospect(Block block, String blockId) {
         BlockState def = block.defaultBlockState();
@@ -1829,7 +1829,7 @@ final class EntityBody implements Body {
                         + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
             }
             prospectId = blockId;
-            if (prospectBlocked >= 8 || prospectAdvances >= 600) return false;
+            if (prospectBlocked >= 8 || prospectAdvances >= 3000) return false;
         }
         prospectActive = true;
         lastProspectTick = me.tickCount;
