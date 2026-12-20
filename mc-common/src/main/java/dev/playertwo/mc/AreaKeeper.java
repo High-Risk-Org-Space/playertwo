@@ -33,6 +33,21 @@ final class AreaKeeper {
         return true;
     }
 
+    /**
+     * Long-range travel: also hold the chunks just ahead of a companion that already holds its own area, so the
+     * ground it is walking into exists (and can be pathed over) before it arrives, the way a player's view
+     * distance loads the way ahead. Same expiring ticket, same per-owner allowance: no new chunks are held for a
+     * companion that was refused its own area, and nothing stays loaded once it stops renewing.
+     */
+    static void keepAhead(CompanionEntity c, double dx, double dz) {
+        var mine = HELD.get(c.ownerId() == null ? new UUID(0, 0) : c.ownerId());
+        if (mine == null || !mine.containsKey(c.getUUID())) return;
+        ServerLevel level = (ServerLevel) c.level();
+        ChunkPos at = c.chunkPosition();
+        ChunkPos ahead = new ChunkPos(at.x + (int) Math.round(dx) * 3, at.z + (int) Math.round(dz) * 3);
+        level.getChunkSource().addRegionTicket(TICKET, ahead, 1, ahead);
+    }
+
     /** At server start: load whoever was working when it stopped. */
     static void wake(MinecraftServer server) {
         HELD.clear();
