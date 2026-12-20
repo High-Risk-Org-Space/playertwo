@@ -61,12 +61,14 @@ final class EntityBody implements Body {
     private final Logistics logistics;
     private final Survivor survivor;
     private final WorkRunner runner;
+    private final Explorer explorer;
 
     EntityBody(CompanionEntity me) {
         this.me = me;
         logistics = new Logistics(me, this);
         survivor = new Survivor(me, this);
         runner = new WorkRunner(me, this);
+        explorer = new Explorer(me, this);
         seenCooldown = me.getId() % 100; // companions don't all look around on the same tick
     }
 
@@ -156,6 +158,7 @@ final class EntityBody implements Body {
     @Override public Map<String, Integer> stockRules() { return WorldData.get(level().getServer()).storage(me.ownerId()).stockRules(); }
     @Override public long dayTime() { return level().getDayTime(); }
     @Override public Status job(Goal.Job job) { return runner.job(job); }
+    @Override public Status explore(Goal.Explore explore) { return explorer.explore(explore); }
     @Override public Status work(dev.playertwo.core.work.Order order) { return runner.run(order); }
 
     @Override
@@ -263,7 +266,8 @@ final class EntityBody implements Body {
 
     /** What its hands and feet are busy with, in words. */
     String activity() {
-        String at = restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
+        String at = explorer.active() ? explorer.describe()
+                : restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
                 : escaping ? "heading up to the surface"
                 : pillarBase != null ? "pillaring up"
                 : detour != null ? "clearing the way" + digging(detour)
@@ -276,6 +280,7 @@ final class EntityBody implements Body {
 
     /** The same for a person to read: the end of "Right now I'm ...". */
     String doing() {
+        if (explorer.active()) return explorer.describe();
         if (restocking) return "collecting blocks to climb with (" + scaffoldCount() + " of " + restockWant + ")";
         if (escaping) return "making my way back up to the surface";
         if (pillarBase != null) return "building up to reach it";
