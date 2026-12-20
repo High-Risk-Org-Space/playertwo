@@ -118,7 +118,7 @@ public final class Planner {
         stack.push(item);
 
         int borrow = Math.min(need, in.peerSpares.getOrDefault(item, 0));
-        if (borrow > 0 && prefs.allowed(item)) {
+        if (borrow > 0 && prefs.allowed(item) && !excluded.contains(item + "|" + PEER)) { // a peer fetch that failed here is ruled out like any source
             State s = in.copy();
             s.peerSpares.merge(item, -borrow, Integer::sum);
             s.steps.add(new Step.Gather(item, borrow, new Source(Source.Kind.PEER, PEER, 1, PEER_COST)));
@@ -131,7 +131,7 @@ public final class Planner {
         }
 
         int fetch = Math.min(need, in.stored.getOrDefault(item, 0));
-        if (fetch > 0 && prefs.allowed(item)) {
+        if (fetch > 0 && prefs.allowed(item) && !excluded.contains(item + "|" + STORAGE)) { // storage unreachable from here (underground): gather instead of retrying the chest forever
             State s = in.copy();
             s.stored.merge(item, -fetch, Integer::sum);
             s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, FETCH_COST)));

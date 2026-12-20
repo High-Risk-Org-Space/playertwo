@@ -45,6 +45,18 @@ class PlannerTest {
     }
 
     @Test
+    void excludedStorageFetchFallsBackToGathering() {
+        // Foundation run 50617553095: underground, shelter chest unreachable, planner kept
+        // re-choosing the storage fetch because fetch/peer ignored excluded sources.
+        var planner = new Planner(k, ad);
+        Plan p = planner.plan("minecraft:oak_log", 1, Map.of(), Set.of(),
+                Map.of("minecraft:oak_log", 5), Map.of(), Set.of("minecraft:oak_log|" + Planner.STORAGE));
+        assertTrue(p.feasible());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.CHEST),
+                "no chest fetch once excluded: " + p.steps());
+    }
+
+    @Test
     void usesInventoryAndSkipsStationWeCarry() {
         Plan p = new Planner(k, ad).plan("minecraft:iron_ingot", 1, Map.of("minecraft:furnace", 1, "minecraft:raw_iron", 1, "minecraft:coal", 1));
         assertEquals(1, p.steps().size());
