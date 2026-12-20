@@ -393,20 +393,23 @@ public final class Planner {
         List<String> cheap = tools.atTier("pickaxe", 1);
         final State stocked = ready;
         int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
-        if (held >= 2) return ready;
+        // Diamond-depth prospecting broke four stone pickaxes plus the iron one in one
+        // gear milestone (run 50672874222): iron-tier gathers stock four spares.
+        int wantSpares = minTier >= 2 ? 4 : 2;
+        if (held >= wantSpares) return ready;
         State withSpares = stocked;
-        if (held < 2) for (String t : cheap) {
+        if (held < wantSpares) for (String t : cheap) {
             if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
-            State s = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - held), stocked, stack, depth);
+            State s = obtain(t, stocked.have.getOrDefault(t, 0) + (wantSpares - held), stocked, stack, depth);
             if (s != null) { withSpares = s; break; }
         }
         // Spares are no use once the sticks run out underground: branch-mining a full
         // diamond set broke 28 stone pickaxes, and each replacement re-planned stick
         // gathering through leaves, bamboo and dead bushes (run 50658150394). Stock
         // sticks while wood is at hand or gatherable, best effort like the spares.
-        if (withSpares != stocked && withSpares.have.getOrDefault("minecraft:stick", 0) < 16
+        if (withSpares != stocked && withSpares.have.getOrDefault("minecraft:stick", 0) < (minTier >= 2 ? 32 : 16)
                 && prefs.allowed("minecraft:stick") && reachable("minecraft:stick") && !stack.contains("minecraft:stick")) {
-            State s = obtain("minecraft:stick", 16, withSpares, stack, depth);
+            State s = obtain("minecraft:stick", minTier >= 2 ? 32 : 16, withSpares, stack, depth);
             if (s != null) return s;
         }
         return withSpares;
