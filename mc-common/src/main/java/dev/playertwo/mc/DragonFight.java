@@ -668,7 +668,7 @@ final class DragonFight {
         if (me.onGround()) {
             if (me.getY() >= columnTop + 0.9) me.getJumpControl().jump();
         } else if (me.getY() > columnTop + 1.85
-                && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.6) {
+                && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.9) {
             // Placed near jump apex, feet above the new block's top: placing earlier intersects the
             // companion's own bounding box and shoves it off sideways.
             // A 2x2 platform, not a single column: drift, knockback and breath make a one-block pillar
@@ -744,7 +744,7 @@ final class DragonFight {
             }
             me.getNavigation().stop();
             // Stay centred on the column: pillaring at a block edge drifts off it within a few blocks.
-            if (Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.15)
+            if (me.onGround() && Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.15)
                 me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 1.2);
             if (me.getY() < c.getY() - 3.2) {
                 pillarUp(cageStand, c.getBlockY());
