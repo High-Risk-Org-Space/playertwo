@@ -168,6 +168,14 @@ public final class Compat {
 
     static boolean canUsePortal(Entity e) { return e.canUsePortal(false); }
 
+    /** Ask the destination's portal forcer to find or create the exit portal near a guess. */
+    static boolean createExitPortal(ServerLevel dest, net.minecraft.core.BlockPos guess, net.minecraft.core.Direction.Axis axis) {
+        var forcer = dest.getPortalForcer();
+        if (forcer.findClosestPortalPosition(guess, dest.dimension() == net.minecraft.world.level.Level.NETHER,
+                dest.getWorldBorder()).isPresent()) return true;
+        return forcer.createPortal(guess, axis).isPresent();
+    }
+
     /** Explicit dimension change to a guessed destination spot; only a fallback when vanilla portal
      *  travel has already failed, so landing at the scaled coordinates beats bouncing for ever. */
     static boolean changeDimension(Entity e, ServerLevel dest, net.minecraft.core.BlockPos guess) {

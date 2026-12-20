@@ -316,8 +316,13 @@ final class EntityBody implements Body {
             portalVanillaFailed = false;
             for (ServerLevel other : level().getServer().getAllLevels()) {
                 if (!other.dimension().location().toString().equals(targetDim)) continue;
+                BlockPos guess = destinationGuess(portalEntry);
+                var axis = portalAxis(portalEntry);
+                boolean exit = Compat.createExitPortal(other, guess,
+                        axis == null ? net.minecraft.core.Direction.Axis.X : axis);
+                dbg("portal: exit portal in " + shortDim(targetDim) + " " + (exit ? "ready" : "could not be created"));
                 me.setPortalCooldown(); // carried to the recreated entity, so arrival does not bounce back
-                boolean moved = Compat.changeDimension(me, other, destinationGuess(portalEntry));
+                boolean moved = Compat.changeDimension(me, other, guess);
                 dbg("portal: explicit dimension change to " + shortDim(targetDim) + " " + (moved ? "worked" : "failed"));
                 return Status.RUNNING;
             }

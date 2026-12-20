@@ -168,6 +168,14 @@ public final class Compat {
 
     static boolean canUsePortal(Entity e) { return true; } // no such gate before 1.21
 
+    /** Ask the destination's portal forcer to find or create the exit portal near a guess. */
+    static boolean createExitPortal(ServerLevel dest, net.minecraft.core.BlockPos guess, net.minecraft.core.Direction.Axis axis) {
+        var forcer = dest.getPortalForcer();
+        if (forcer.findClosestPortalPosition(guess, dest.dimension() == net.minecraft.world.level.Level.NETHER,
+                dest.getWorldBorder()).isPresent()) return true;
+        return forcer.createPortal(guess, axis).isPresent();
+    }
+
     /** Explicit dimension change through the destination's portal forcer (finds or creates the exit portal). */
     static boolean changeDimension(Entity e, ServerLevel dest, net.minecraft.core.BlockPos guess) {
         return e.changeDimension(dest) != null;
