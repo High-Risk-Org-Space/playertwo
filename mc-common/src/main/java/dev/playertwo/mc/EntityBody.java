@@ -753,7 +753,11 @@ final class EntityBody implements Body {
         me.getNavigation().stop();
         giveUp("watchdog stuck level " + stuckLevel); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
-        if (stuckLevel >= 2 && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; event("escape", "watchdog", "start", null, "stuck below ground"); dbg("stuck below ground: heading up"); }
+        // Enclosed counts too: trapped inside its own shelter (roof overhead, doorway
+        // path failing) is only ~3 below the heightmap, so below(6) never fired and
+        // every gather failed "can't get to" in place (foundation run 50664070271).
+        boolean enclosed = !level().getBlockState(me.blockPosition().above(2)).getCollisionShape(level(), me.blockPosition().above(2)).isEmpty();
+        if (stuckLevel >= 2 && (below(6) || enclosed) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (stuckLevel >= 2 && !escaping) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -3551,7 +3555,7 @@ final class EntityBody implements Body {
     }
 
     /** Wandering for a gather job stays within this many blocks of where the job started. */
-    private static final int WANDER_BOUND = 96;
+    private static final int WANDER_BOUND = 160;
 
     private boolean withinWanderBound(BlockPos p) {
         if (jobAnchor == null) return true;
