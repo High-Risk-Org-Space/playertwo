@@ -102,14 +102,22 @@ public final class Compat {
         return 0;
     }
 
-/** Experience points a furnace's used recipes are worth, before the fractional roll. */
+    /** Experience points a furnace's used recipes are worth, before the fractional roll. Clears the record. */
     public static float furnaceExperience(ServerLevel level, net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace) {
         float xp = 0;
-        for (var e : furnace.getRecipesUsed().object2IntEntrySet()) {
-            var recipe = level.getRecipeManager().byKey(e.getKey()).orElse(null);
-            if (recipe instanceof net.minecraft.world.item.crafting.AbstractCookingRecipe cooking)
-                xp += cooking.getExperience() * e.getIntValue();
-        }
+        try {
+            var field = net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.class.getDeclaredField("recipesUsed");
+            field.setAccessible(true);
+            Object used = field.get(furnace);
+            for (Object e : (Iterable<?>) used.getClass().getMethod("object2IntEntrySet").invoke(used)) {
+                var id = (ResourceLocation) e.getClass().getMethod("getKey").invoke(e);
+                int count = (Integer) e.getClass().getMethod("getIntValue").invoke(e);
+                var recipe = level.getRecipeManager().byKey(id).orElse(null);
+                if (recipe instanceof net.minecraft.world.item.crafting.AbstractCookingRecipe cooking)
+                    xp += cooking.getExperience() * count;
+            }
+            ((java.util.Map<?, ?>) used).clear();
+        } catch (ReflectiveOperationException ignored) {}
         return xp;
     }
 

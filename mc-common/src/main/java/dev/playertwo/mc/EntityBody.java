@@ -1971,7 +1971,6 @@ final class EntityBody implements Body {
             // The batch's experience, claimed once as a player taking the whole stack would get it:
             // claimed item by item, a recipe worth a fraction of a point would mostly round away.
             float worth = Compat.furnaceExperience(level(), furnace);
-            furnace.getRecipesUsed().clear();
             int points = (int) worth + (worth % 1 != 0 && me.getRandom().nextFloat() < worth % 1 ? 1 : 0);
             dbg("furnace batch worth " + worth + " xp -> " + points);
             if (points > 0) me.gainXp(points, "furnace");
