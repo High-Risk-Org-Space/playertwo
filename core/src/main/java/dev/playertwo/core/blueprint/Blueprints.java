@@ -67,6 +67,11 @@ public final class Blueprints {
             case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
             case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
             case "tier 3 blood altar" -> Optional.of(bloodAltar(3));
+            case "thermal_generator", "power_plant" -> Optional.of(thermalGenerator());
+            case "enderio_generator" -> Optional.of(enderioGenerator());
+            case "powah_generator" -> Optional.of(powahGenerator());
+            case "techreborn_generator" -> Optional.of(techrebornGenerator());
+            case "industrialforegoing_generator" -> Optional.of(pitifulGenerator());
             default -> mekanismMachine(name.startsWith("mekanism_") ? name.substring("mekanism_".length()) : "");
         };
     }
@@ -476,10 +481,85 @@ public final class Blueprints {
                 new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south", "immersiveengineering:blast_furnace"));
     }
 
-    /** Blocks needed per item, placeholder items included, in a stable order. */
+    /**
+     * Standing FE power plants: a machine with its charcoal generator beside it, built to stay
+     * standing (unlike the adapter setups, which pack up after one recipe). The geometry copies
+     * each mod's proven adapter setup — generator east of the machine, facing it where the mod
+     * only outputs one way — so the machine runs on generated power, and the refuel order tops
+     * the generator up with charcoal the companion can make from logs. Building one also
+     * gathers and fits the extras in {@link #extras}: charcoal into the generator, and for
+     * Ender IO a capacitor into both machine and generator (neither runs without one).
+     */
+    public static Goal.Build thermalGenerator() {
+        return new Goal.Build("thermal generator", List.of(
+                exact(2, 0, 0, "thermal:machine_pulverizer"),
+                exact(3, 0, 0, "thermal:dynamo_stirling", "facing=west")));
+    }
+
+    /** SAG mill with a stirling generator facing it; a basic capacitor goes in each (see extras). */
+    public static Goal.Build enderioGenerator() {
+        return new Goal.Build("ender io generator", List.of(
+                exact(2, 0, 0, "enderio:sag_mill"),
+                exact(3, 0, 0, "enderio:stirling_generator", "facing=west")));
+    }
+
+    /** Energizing orb, its rod above a cable two east, and the furnator feeding the cable. */
+    public static Goal.Build powahGenerator() {
+        return new Goal.Build("powah generator", List.of(
+                exact(2, 0, 0, "powah:energizing_orb"),
+                exact(4, 0, 0, "powah:energy_cable_starter"),
+                exact(5, 0, 0, "powah:furnator_starter"),
+                exact(4, 1, 0, "powah:energizing_rod_starter")));
+    }
+
+    /** Grinder with a solid fuel generator beside it. */
+    public static Goal.Build techrebornGenerator() {
+        return new Goal.Build("techreborn generator", List.of(
+                exact(2, 0, 0, "techreborn:grinder"),
+                exact(3, 0, 0, "techreborn:solid_fuel_generator")));
+    }
+
+    /**
+     * Dissolution chamber with a pitiful generator beside it. Arena-proven to build, fuel and
+     * stay standing, but not to run the chamber: beside, on top of, facing it, and wired
+     * through a Powah cable, the chamber stored 60 FE in 60 s every time and produced
+     * nothing. The plant stands as a charcoal generator for other loads; powering this
+     * chamber is not claimed.
+     */
+    public static Goal.Build pitifulGenerator() {
+        return new Goal.Build("pitiful generator", List.of(
+                exact(2, 0, 0, "industrialforegoing:dissolution_chamber"),
+                exact(3, 0, 0, "industrialforegoing:pitiful_generator")));
+    }
+
+    /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
+    public static final Set<String> FUELLED_GENERATORS = Set.of(
+            "thermal:dynamo_stirling", "enderio:stirling_generator", "powah:furnator_starter",
+            "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator");
+    /** Charcoal fitted into each generator at build time; the refuel order tops it up after. */
+    public static final int GENERATOR_CHARCOAL = 4;
+    /** Ender IO blocks that will not run until a capacitor is fitted inside them. */
+    public static final Set<String> CAPACITOR_BLOCKS = Set.of("enderio:sag_mill", "enderio:stirling_generator");
+
+    /**
+     * Items a build gathers beyond its blocks and fits into them as it completes: charcoal for
+     * each generator, a basic capacitor for each Ender IO machine/generator. Empty for every
+     * other layout. The body skips an extra the standing block already holds.
+     */
+    public static Map<String, Integer> extras(Goal.Build build) {
+        Map<String, Integer> out = new TreeMap<>();
+        for (Goal.Placement p : build.placements()) {
+            if (FUELLED_GENERATORS.contains(p.item())) out.merge("minecraft:charcoal", GENERATOR_CHARCOAL, Integer::sum);
+            if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
+        }
+        return out;
+    }
+
+    /** Blocks needed per item, placeholder items and fitted extras included, in a stable order. */
     public static Map<String, Integer> materials(Goal.Build build) {
         Map<String, Integer> out = new TreeMap<>();
         for (Goal.Placement p : build.placements()) out.merge(p.item(), 1, Integer::sum);
+        extras(build).forEach((item, n) -> out.merge(item, n, Integer::sum));
         return out;
     }
 }

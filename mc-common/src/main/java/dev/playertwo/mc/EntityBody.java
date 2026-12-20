@@ -2076,6 +2076,50 @@ final class EntityBody implements Body {
             }
         }
     }
+    /** The cell already stands as {@code block} and holds one of {@code items} inside it. */
+    private boolean cellHolds(BlockPos cell, String block, String... items) {
+        if (!level().hasChunkAt(cell)
+                || !BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(block))
+            return false;
+        var contents = Platform.contents(level(), cell);
+        if (contents == null) return false;
+        for (ItemStack st : contents) for (String item : items) if (!st.isEmpty() && idOf(st).equals(item)) return true;
+        return false;
+    }
+
+    /**
+     * A generator blueprint finishes working, not just standing: charcoal into each generator
+     * and a capacitor into each Ender IO machine/generator, from what the build gathered.
+     * False (with the reason set) if a block refuses what it needs.
+     */
+    private boolean fitGeneratorExtras(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (dev.playertwo.core.blueprint.Blueprints.CAPACITOR_BLOCKS.contains(pl.item())
+                    && !cellHolds(cell, pl.item(), "enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor")
+                    && !installInto(cell, List.of(List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor",
+                            "enderio:octadic_capacitor")), pl.item(), true, false))
+                return false;
+            if (dev.playertwo.core.blueprint.Blueprints.FUELLED_GENERATORS.contains(pl.item())
+                    && !cellHolds(cell, pl.item(), "minecraft:coal", "minecraft:charcoal")) {
+                int want = Math.min(dev.playertwo.core.blueprint.Blueprints.GENERATOR_CHARCOAL, count("minecraft:charcoal"));
+                int in = want == 0 ? 0 : Platform.insert(level(), cell, new ItemStack(itemOf("minecraft:charcoal"), want));
+                if (in == 0 && want > 0 && level().getBlockEntity(cell) instanceof net.minecraft.world.Container box)
+                    for (int i = 0; i < box.getContainerSize() && in == 0; i++)
+                        if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf("minecraft:charcoal")))) {
+                            box.setItem(i, new ItemStack(itemOf("minecraft:charcoal"), want));
+                            box.setChanged(); in = want;
+                        }
+                if (in == 0 && want > 0 && Compat.putSaved(level().getBlockEntity(cell), "minecraft:charcoal", want, 0)) in = want;
+                removeItems("minecraft:charcoal", in);
+                dbg("build " + build.name() + ": fuelled " + pl.item() + " at " + cell.toShortString()
+                        + " with " + in + " charcoal, holds " + Platform.contents(level(), cell));
+                if (in == 0) { fail("the " + pl.item() + " took no charcoal"); return false; }
+            }
+        }
+        return true;
+    }
+
     @Override
     public Map<String, Integer> remainingBuild(Goal.Build build) {
         ensureBuildAnchor(build);
@@ -2087,6 +2131,14 @@ final class EntityBody implements Body {
             // A right block facing the wrong way needs turning, not another copy gathered.
             boolean reorientOnly = pl.exact() && BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(pl.item());
             if (level().hasChunkAt(cell) && !buildCellDone(cell, pl) && !reorientOnly) out.merge(pl.item(), 1, Integer::sum);
+            // Fitted extras (generator charcoal, Ender IO capacitors) are gathered with the
+            // blocks, unless the standing cell already holds them.
+            if (dev.playertwo.core.blueprint.Blueprints.FUELLED_GENERATORS.contains(pl.item())
+                    && !cellHolds(cell, pl.item(), "minecraft:coal", "minecraft:charcoal"))
+                out.merge("minecraft:charcoal", dev.playertwo.core.blueprint.Blueprints.GENERATOR_CHARCOAL, Integer::sum);
+            if (dev.playertwo.core.blueprint.Blueprints.CAPACITOR_BLOCKS.contains(pl.item())
+                    && !cellHolds(cell, pl.item(), "enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor"))
+                out.merge("enderio:basic_capacitor", 1, Integer::sum);
         }
         return buildRemainingCache = out;
     }
@@ -2130,6 +2182,7 @@ final class EntityBody implements Body {
                 return Status.RUNNING;
             }
             fitStorageCell(build);
+            if (!fitGeneratorExtras(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;

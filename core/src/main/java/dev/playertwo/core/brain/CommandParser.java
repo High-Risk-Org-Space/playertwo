@@ -175,6 +175,16 @@ public final class CommandParser {
             case "ae2_inscriber", "inscriber" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_inscriber").map(Goal.class::cast);
             case "ae2_charger", "charger" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_charger").map(Goal.class::cast);
             case "me_network", "ae2_network" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_network").map(Goal.class::cast);
+            case "thermal_generator", "thermal_power_plant", "stirling_dynamo", "power_plant", "generator" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("thermal_generator").map(Goal.class::cast);
+            case "ender_io_generator", "enderio_generator", "ender_io_power_plant" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("enderio_generator").map(Goal.class::cast);
+            case "powah_generator", "powah_power_plant", "furnator" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("powah_generator").map(Goal.class::cast);
+            case "techreborn_generator", "tech_reborn_generator", "solid_fuel_generator" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("techreborn_generator").map(Goal.class::cast);
+            case "industrial_foregoing_generator", "industrialforegoing_generator", "pitiful_generator" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("industrialforegoing_generator").map(Goal.class::cast);
             default -> what.startsWith("mekanism_")
                     ? dev.playertwo.core.blueprint.Blueprints.named(what).map(Goal.class::cast)
                     : Optional.empty();
