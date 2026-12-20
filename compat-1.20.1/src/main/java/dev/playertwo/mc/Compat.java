@@ -87,31 +87,47 @@ public final class Compat {
         return out;
     }
 
-    /** What a kill is worth in experience points, as the mob itself reckons it (0 for most animals' young, and so on). */
+    /** What a kill is worth in experience points, as the mob itself reckons it. Found by signature, not
+     *  name: production jars have Minecraft's names remapped, so a name would only work in dev runs. */
     public static int experienceReward(LivingEntity e, ServerLevel level, Entity killer) {
         try {
-            for (Class<?> c = e.getClass(); c != null; c = c.getSuperclass())
+            java.lang.reflect.Method best = null;
+            for (Class<?> c = e.getClass(); c != null && c != Entity.class; c = c.getSuperclass())
                 for (var m : c.getDeclaredMethods()) {
-                    if (!m.getName().equals("getExperienceReward")) continue;
-                    m.setAccessible(true);
-                    Object v = m.getParameterCount() == 2 ? m.invoke(e, level, killer)
-                            : m.getParameterCount() == 0 ? m.invoke(e) : null;
-                    if (v instanceof Number n) return Math.max(0, n.intValue());
+                    if (m.getReturnType() != int.class) continue;
+                    boolean shape = m.getParameterCount() == 2 && m.getParameterTypes()[0] == ServerLevel.class
+                            && Entity.class.isAssignableFrom(m.getParameterTypes()[1])
+                            || m.getParameterCount() == 0 && c != LivingEntity.class && c != Entity.class;
+                    if (!shape) continue;
+                    if (m.getName().toLowerCase(java.util.Locale.ROOT).contains("xperience")) { best = m; break; }
+                    if (best == null && m.getParameterCount() == 2) best = m;
                 }
+            if (best == null) return 0;
+            best.setAccessible(true);
+            Object v = best.getParameterCount() == 2 ? best.invoke(e, level, killer) : best.invoke(e);
+            return v instanceof Number n ? Math.max(0, n.intValue()) : 0;
         } catch (ReflectiveOperationException ignored) {}
         return 0;
     }
 
-    /** Experience points a furnace's used recipes are worth, before the fractional roll. Clears the record. */
+    /** Experience points a furnace's used recipes are worth, before the fractional roll. Clears the record.
+     *  The record is a private field, found by its type for the same remapping reason as above. */
     public static float furnaceExperience(ServerLevel level, net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace) {
         float xp = 0;
         try {
-            var field = net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.class.getDeclaredField("recipesUsed");
-            field.setAccessible(true);
-            Object used = field.get(furnace);
-            for (Object e : (Iterable<?>) used.getClass().getMethod("object2IntEntrySet").invoke(used)) {
-                var id = (ResourceLocation) e.getClass().getMethod("getKey").invoke(e);
-                int count = (Integer) e.getClass().getMethod("getIntValue").invoke(e);
+            Object used = null;
+            for (var f : net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.class.getDeclaredFields())
+                if (f.getType().getName().contains("Object2Int")) { f.setAccessible(true); used = f.get(furnace); }
+            if (used == null) return 0;
+            var entries = used.getClass().getMethod("object2IntEntrySet");
+            entries.setAccessible(true);
+            for (Object e : (Iterable<?>) entries.invoke(used)) {
+                var key = e.getClass().getMethod("getKey");
+                var value = e.getClass().getMethod("getIntValue");
+                key.setAccessible(true);
+                value.setAccessible(true);
+                var id = (ResourceLocation) key.invoke(e);
+                int count = (Integer) value.invoke(e);
                 var recipe = level.getRecipeManager().byKey(id).orElse(null);
                 if (recipe instanceof net.minecraft.world.item.crafting.AbstractCookingRecipe cooking)
                     xp += cooking.getExperience() * count;

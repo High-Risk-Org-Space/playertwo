@@ -14,13 +14,10 @@ public final class Experience {
     private int level;
     private float progress; // fraction of the way to the next level
     private long total;     // every point ever earned; spending levels does not take it back
-    private int seed = new java.util.Random().nextInt(); // the enchanting table's, rerolled after each enchant
 
     public int level() { return level; }
     public float progress() { return progress; }
     public long total() { return total; }
-    public int seed() { return seed; }
-    public void seed(int seed) { this.seed = seed; }
 
     /** Points from this level to the next, the vanilla curve. */
     public static int nextLevelCost(int level) {
@@ -82,7 +79,6 @@ public final class Experience {
         o.addProperty("level", level);
         o.addProperty("progress", progress);
         o.addProperty("total", total);
-        o.addProperty("seed", seed);
         return o;
     }
 
@@ -91,6 +87,5 @@ public final class Experience {
         level = o.has("level") ? Math.max(0, o.get("level").getAsInt()) : 0;
         progress = o.has("progress") ? Math.max(0f, Math.min(0.999f, o.get("progress").getAsFloat())) : 0f;
         total = o.has("total") ? Math.max(0, o.get("total").getAsLong()) : points();
-        if (o.has("seed")) seed = o.get("seed").getAsInt();
     }
 }
