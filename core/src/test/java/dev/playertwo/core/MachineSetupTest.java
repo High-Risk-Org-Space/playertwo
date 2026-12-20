@@ -43,6 +43,7 @@ class MachineSetupTest {
         assertEquals("create:cogwheel", mixer.get("2,2,-1").item(), "the mixer meshes like a cogwheel; it has no shaft socket");
         assertEquals("axis=y", mixer.get("2,2,-1").state());
         assertEquals("create:gearbox", mixer.get("2,4,-1").item());
+        assertEquals("axis=x", mixer.get("2,4,-1").state(), "a gearbox outputs on faces off its axis: axis=x turns the north line down");
 
         var compactor = cells(Blueprints.createCompactor());
         assertEquals("create:basin", compactor.get("2,0,0").item());
@@ -53,7 +54,7 @@ class MachineSetupTest {
         assertEquals("create:crushing_wheel", crusher.get("4,0,0").item(), "one empty block between the wheels");
         assertNull(crusher.get("3,0,0"), "the gap items are dropped into stays empty");
         assertEquals("axis=z", crusher.get("2,0,0").state());
-        assertEquals(3, Blueprints.materials(Blueprints.createCrusher()).get("create:cogwheel"),
+        assertEquals(4, Blueprints.materials(Blueprints.createCrusher()).get("create:cogwheel"),
                 "middle cog drives both wheel cogs, so the wheels counter-rotate");
 
         for (Goal.Build b : List.of(Blueprints.createPress(), Blueprints.createSaw(), Blueprints.createMixer(),

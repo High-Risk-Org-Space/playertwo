@@ -172,7 +172,7 @@ public final class Blueprints {
                 exact(2, 2, 0, "create:mechanical_mixer"),
                 exact(2, 2, -1, "create:cogwheel", "axis=y"),
                 exact(2, 3, -1, "create:shaft", "axis=y"),
-                exact(2, 4, -1, "create:gearbox", "axis=y"),
+                exact(2, 4, -1, "create:gearbox", "axis=x"),
                 exact(2, 4, -2, "create:shaft", "axis=z"),
                 rotationSource(2, 4, -3)));
     }
@@ -188,8 +188,9 @@ public final class Blueprints {
 
     /**
      * Two crushing wheels with one block between them, axles north. Three cogwheels behind them:
-     * the middle one drives both wheel cogs, so the wheels counter-rotate and pull items dropped
-     * into the gap down through it.
+     * the middle one drives both wheel cogs, so the wheels counter-rotate; a fourth cogwheel
+     * above the middle one, driven by the source, sets that counter-rotation pulling items
+     * dropped into the gap down through it instead of throwing them back out.
      */
     public static Goal.Build createCrusher() {
         return new Goal.Build("create crushing wheels", List.of(
@@ -200,8 +201,9 @@ public final class Blueprints {
                 exact(2, 0, -2, "create:cogwheel", "axis=z"),
                 exact(3, 0, -2, "create:cogwheel", "axis=z"),
                 exact(4, 0, -2, "create:cogwheel", "axis=z"),
-                exact(3, 0, -3, "create:shaft", "axis=z"),
-                rotationSource(3, 0, -4)));
+                exact(3, 1, -2, "create:cogwheel", "axis=z"),
+                exact(3, 1, -3, "create:shaft", "axis=z"),
+                rotationSource(3, 1, -4)));
     }
 
     /** Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before. */

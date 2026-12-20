@@ -2128,6 +2128,7 @@ final class EntityBody implements Body {
                 if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
                 me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
                 level().setBlock(cell, withState(st, pl.state()), 3);
+                nearbyUntil = 0; // a turned machine is a working station now: look again before planning
                 buildIdleTicks = 0;
                 return Status.RUNNING;
             }
@@ -2145,6 +2146,7 @@ final class EntityBody implements Body {
             me.getNavigation().stop();
             me.swing(InteractionHand.MAIN_HAND);
             level().setBlock(cell, withState(block.defaultBlockState(), pl.state()), 3);
+            nearbyUntil = 0; // what we just built is a station the next plan must see, not a stale scan
             removeItems(pl.item(), 1);
             buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
             return Status.RUNNING;
