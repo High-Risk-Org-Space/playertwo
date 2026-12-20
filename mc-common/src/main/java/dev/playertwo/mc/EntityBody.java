@@ -2938,18 +2938,32 @@ final class EntityBody implements Body {
     private Object stationInventory(BlockPos part) {
         Object be = level().getBlockEntity(part);
         if (be == null) return null;
-        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
+        // The inventory may sit on the block entity itself or on a state object it holds
+        // (IE's multiblock logic/state split: getState().inventory).
+        List<Object> holders = new ArrayList<>(List.of(be));
+        for (String getter : List.of("getState", "getLogic")) {
             try {
-                Object inv = c.getDeclaredMethod("getInventory").invoke(be);
-                if (inv != null && hasSlots(inv)) return inv;
-            } catch (ReflectiveOperationException | RuntimeException ignored) {}
-            try {
-                var f = c.getDeclaredField("inventory");
-                f.setAccessible(true);
-                Object inv = f.get(be);
-                if (inv != null && hasSlots(inv)) return inv;
+                Object held = be.getClass().getMethod(getter).invoke(be);
+                if (held != null) holders.add(held);
             } catch (ReflectiveOperationException | RuntimeException ignored) {}
         }
+        for (Object holder : holders)
+            for (Class<?> c = holder.getClass(); c != null; c = c.getSuperclass()) {
+                for (String method : List.of("getInventory", "getItemHandler")) {
+                    try {
+                        Object inv = c.getDeclaredMethod(method).invoke(holder);
+                        if (inv != null && hasSlots(inv)) return inv;
+                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                }
+                for (String field : List.of("inventory", "itemHandler", "items")) {
+                    try {
+                        var f = c.getDeclaredField(field);
+                        f.setAccessible(true);
+                        Object inv = f.get(holder);
+                        if (inv != null && hasSlots(inv)) return inv;
+                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                }
+            }
         return null;
     }
 
@@ -2965,9 +2979,11 @@ final class EntityBody implements Body {
 
     /** Put a stack into a manual machine's inventory, into a slot that accepts it. */
     private int insertManual(ItemStack give) {
+        String seen = "no inventory found";
         for (BlockPos part : stationParts()) {
             Object inv = stationInventory(part);
             if (inv == null) continue;
+            seen = inv.getClass().getName() + " slots=" + slotsOf(inv);
             for (int slot = 0; slot < slotsOf(inv); slot++) {
                 try {
                     var valid = inv.getClass().getMethod("isItemValid", int.class, ItemStack.class);
@@ -2980,6 +2996,7 @@ final class EntityBody implements Body {
                 } catch (ReflectiveOperationException | RuntimeException ignored) {}
             }
         }
+        dbg("manual insert of " + idOf(give) + " refused: " + seen);
         return 0;
     }
 
