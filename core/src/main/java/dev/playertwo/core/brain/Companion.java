@@ -35,6 +35,8 @@ public final class Companion {
     private Deque<Step> steps = new ArrayDeque<>();
     private boolean planned;
     private int failures;
+    /** Gather sources ("item|sourceId") that failed for the current goal; replans route around them. */
+    private final Set<String> failedSources = new HashSet<>();
     private int idleJobTicks;
     private Step lastStep;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
@@ -127,7 +129,7 @@ public final class Companion {
     private void start(Goal g, boolean idle) {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0;
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear();
         idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
@@ -401,7 +403,7 @@ public final class Companion {
             return PlanResult.DONE;
         }
         if (!planned) {
-            Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
+            Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
             if (!p.feasible()) {
                 String why = planner.explain(item, body.inventory(), body.nearbyStations());
                 planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);
@@ -425,14 +427,19 @@ public final class Companion {
             if (s instanceof Step.Gather g && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item())))
                 planned = false;
         }
-        else if (st == Status.FAILED && ++failures >= 3) {
+        else if (st == Status.FAILED) {
+            planned = false;
+            // A gather source that failed here (none in sight, unreachable) is ruled out and the
+            // next plan takes another route; only repeated failures with no new route give up.
+            boolean newRoute = s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
+            if (newRoute) body.debug("gather source failed, replanning without " + ((Step.Gather) s).source().id() + " for " + ((Step.Gather) s).item());
+            if (++failures < (newRoute ? 8 : 3)) return PlanResult.RUNNING;
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";
             planProblem = "I'm stuck on " + item + ": " + why;
-            planned = false; failures = 0;
+            failures = 0;
             return PlanResult.FAILED;
         }
-        else if (st == Status.FAILED) planned = false;
         return PlanResult.RUNNING;
     }
 

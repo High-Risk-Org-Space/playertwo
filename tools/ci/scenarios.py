@@ -50,6 +50,46 @@ def status(pos):
     _, y, inv = min(found, key=lambda f: f[0])
     return y, inv
 
+dumps = []
+def failure_dump(name, limit, secs, pos, order, mark):
+    """Evidence for a failed/timed-out scenario, captured before the next arena kills the companion:
+    position/goal/inventory (status, every dimension), the companion's own "why" (goal, current plan
+    step, what comes next, the trouble), a debug snapshot, the debug trace tail, and this scenario's
+    recent plan/step/problem debug lines. Printed, appended to the summary, and saved in ci-out/."""
+    out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else 'EXITED'})"]
+    nearest = None  # (dist2, dim, x, y, z)
+    if proc.poll() is None:
+        for dim in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"):
+            m0 = len(lines)
+            try: send(f"execute in {dim} run companion status", 0.8)
+            except (BrokenPipeError, OSError): break
+            seg = [l.rstrip() for l in lines[m0:] if " goal=" in l or "No companions" in l]
+            out += [f"status[{dim}]:"] + (seg[-6:] or ["  (no reply)"])
+            for l in seg:
+                mm = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=", l)
+                if mm:
+                    d = (int(mm[1]) - pos[0]) ** 2 + (int(mm[3]) - pos[2]) ** 2
+                    if nearest is None or d < nearest[0]: nearest = (d, dim, int(mm[1]), int(mm[2]), int(mm[3]))
+        dim, x, y, z = (nearest[1], nearest[2], nearest[3], nearest[4]) if nearest else ("minecraft:overworld", *pos)
+        out.append(f"nearest companion: {'none in any dimension' if nearest is None else f'{x}, {y}, {z} in {dim} ({int(nearest[0] ** 0.5)} blocks from arena)'}")
+        for label, cmd in (("why (goal, plan step, next, trouble)", f"execute in {dim} positioned {x} {y} {z} run companion tell why"),
+                           ("debug snapshot", f"execute in {dim} positioned {x} {y} {z} run companion debug snapshot"),
+                           ("debug trace (last 25)", "companion debug trace")):
+            m0 = len(lines)
+            try: send(cmd, 1.0)
+            except (BrokenPipeError, OSError): break
+            seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
+            out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
+    keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
+            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track")
+    recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
+    out += [f"recent debug lines for this scenario (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
+    text = "\n".join(out) + "\n"
+    dumps.append(text)
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80]
+    (OUT / f"failure-{slug}.txt").write_text(text)
+    print(text, flush=True)
+
 # Each arena starts at x=ox. Flat ground: the top block is y=-61, so a companion on it stands at y=-60.
 def shaft(ox, blocks):
     cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
@@ -389,7 +429,8 @@ def blaze_heal_farm(ox):
     def passed(y, inv, log):
         if not hurt and inv.get("minecraft:snowball", 32) < 32:
             hurt.append(True)
-            send(f"damage @e[type=playertwo:companion,x={ox+8},y=-60,z=5,sort=nearest,limit=1] 12 minecraft:generic", 0.2)
+            # /damage takes one entity; a bare @e selector is rejected on 1.21.1 even with limit=1.
+            send(f"execute as @e[type=playertwo:companion,x={ox+8},y=-60,z=5,sort=nearest,limit=1] run damage @s 12 minecraft:generic", 0.2)
         return farm(y, inv, log)
     return blaze_arena(ox) + [spawn(1)], (ox + 3, -60, 5), blaze_gear(), "get 1 blaze rod", passed
 
@@ -1086,13 +1127,14 @@ try:
             ok = passed(y, inv, "".join(lines[mark:]))
         results.append((name, ok, int(time.time() - t0), limit, f"y={y} inv={inv}"))
         print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "s", flush=True)
+        if not ok: failure_dump(name, limit, results[-1][2], pos, order, mark)
     send("stop")
     proc.wait(timeout=120)
 finally:
     if proc.poll() is None: proc.kill()
     table = [f"### {MOD}", "", "| scenario | result | seconds | limit | end state |", "|---|---|---|---|---|"]
     table += [f"| {n} | {'pass' if ok else 'FAIL'} | {s} | {l} | {'' if ok else st} |" for n, ok, s, l, st in results]
-    text = "\n".join(table) + "\n"
+    text = "\n".join(table) + "\n" + "".join(f"\n```\n{d}```\n" for d in dumps)
     (OUT / f"scenarios-{MOD}{SUFFIX}.md").write_text(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"): open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(text)
     print(text)
