@@ -34,12 +34,14 @@ public final class Compat {
     public static ItemStack result(Recipe<?> r, MinecraftServer server) { return r.getResultItem(server.registryAccess()); }
 
     /** One roll of a mob's death loot. */
-    public static List<ItemStack> mobLoot(MinecraftServer server, ServerLevel level, LivingEntity living, Vec3 origin) {
+    public static List<ItemStack> mobLoot(MinecraftServer server, ServerLevel level, LivingEntity living, Vec3 origin,
+                                          net.minecraft.world.entity.player.Player killer) {
         var table = server.reloadableRegistries().getLootTable(living.getLootTable());
         LootParams params = new LootParams.Builder(level)
                 .withParameter(LootContextParams.THIS_ENTITY, living)
                 .withParameter(LootContextParams.ORIGIN, origin)
-                .withParameter(LootContextParams.DAMAGE_SOURCE, level.damageSources().generic())
+                .withParameter(LootContextParams.DAMAGE_SOURCE, level.damageSources().playerAttack(killer))
+                .withParameter(LootContextParams.LAST_DAMAGE_PLAYER, killer)
                 .create(LootContextParamSets.ENTITY);
         return table.getRandomItems(params);
     }

@@ -429,8 +429,11 @@ public final class KnowledgeLoader {
                 if (!(entity instanceof LivingEntity living)) continue;
                 Map<String, Integer> totals = new HashMap<>();
                 int samples = 24;
+                // Sampled as a player kill: the companion fights as another player, and some drops
+                // (blaze rods) only exist for one — sampling without a killer hides those sources.
+                var killer = Platform.fakePlayer(level, null);
                 for (int i = 0; i < samples; i++)
-                    for (ItemStack drop : Compat.mobLoot(server, level, living, origin)) if (!drop.isEmpty()) totals.merge(id(drop), drop.getCount(), Integer::sum);
+                    for (ItemStack drop : Compat.mobLoot(server, level, living, origin, killer)) if (!drop.isEmpty()) totals.merge(id(drop), drop.getCount(), Integer::sum);
                 String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
                 for (var e : totals.entrySet()) {

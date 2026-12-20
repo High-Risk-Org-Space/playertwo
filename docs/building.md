@@ -1,0 +1,73 @@
+# Building
+
+What it does: "build a shelter" / "build a nether portal" — the companion gathers the materials
+through the planner (the same way it gets anything else), walks back to where the order was
+given, and places the blocks. Example: told to build a shelter empty-handed next to a birch
+forest, it fells birch, crafts birch planks, and puts up a 5×5 hut with a doorway; told to build
+a portal with no obsidian, it goes and mines obsidian first (diamond pickaxe permitting).
+
+## The goal
+
+`Goal.Build(name, placements)` is the general place-blocks-at-positions goal. A placement is an
+offset from where the companion stood when the order started, an item, and whether the cell must
+hold that block exactly:
+
+- **Exact** cells (portal frame) must end up as that block; a wrong block in the way is mined
+  out first (containers/machines and protected blocks stop the build with a reason instead).
+- **Loose** cells (shelter) are satisfied by any solid block already standing, so building
+  against a cliff or an existing wall fills the gaps and never tears anything down.
+
+The brain (`Companion.tickBuild`) resolves placeholder items, asks the body how many blocks are
+still missing (`Body.remainingBuild`, so standing cells aren't gathered for), gathers the
+shortfall through the planner (`executePlan`, shared with Obtain), then calls `Body.build` one
+tick at a time. The body anchors the layout at the companion's position when the order starts,
+places the first unfinished cell in reach (layout order: walls before roof, portal sides before
+its bottom row), steps out of a cell it is standing in, and walks/travels to the next cell when
+nothing is in reach. It gives up with a reason if a cell can't be reached, can't be changed
+(claims/protection), or is blocked by something it may not break.
+
+Placeholder materials (`Blueprints.GROUPS`) resolve in preference tiers: for a shelter, any
+planks first (cheapest plan wins, so the local tree species and what's already carried beat
+abstractly cheaper wood that isn't here), then cobblestone, then dirt. If gathering the chosen
+material fails here, the next tier is tried instead of abandoning the build. An exact material
+(obsidian) has no substitute: failure ends the order with the reason.
+
+Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
+
+- **Shelter**: 5×5 hut centred on the companion, walls two high, flat roof, one-wide doorway in
+  the south wall, 55 blocks. No floor (the ground is the floor), no door block, no levelling:
+  on a slope the walls can float or bury a course. Flatten first for a tidy site.
+- **Portal frame**: minimal 10-block frame (corners omitted, as players build it to save
+  obsidian), interior two wide × three tall, east–west plane, bottom row sunk into the ground.
+  Lighting it and travelling through are not part of this goal.
+
+Build orders queue, persist across restarts (`GoalCodec`), and report done/failed like other
+finite goals. The anchor does not persist: a build resumed after a restart or revival re-anchors
+where the companion then stands and may rebuild there; cells already standing at the new site
+still count. Telemetry does not record build tasks yet (the worker's task allowlist would need
+`"build"` added in the same change).
+
+## Tests
+
+- Core: `BuildTest` — layouts, parsing, codec round-trip, gather-then-place, material
+  fall-through, exact material with no substitute, standing cells not gathered for.
+- Arena: `tools/ci/build_scenarios.py` (registered into `scenarios.py` by one hook line) —
+  shelter from carried planks, shelter gathering its own timber, portal frame from carried
+  obsidian, portal frame mining its obsidian. Targeted shard:
+  `[scenario:build a]`.
+
+## Playthrough milestone hook (not wired)
+
+`tools/ci/playthrough.py` proves milestones by inventory, which a build can't satisfy (its
+blocks leave the inventory). Wiring a shelter milestone needs a log-proved milestone there, e.g.
+after "first base kit":
+
+```python
+("shelter", "build a shelter", {}, False),  # proved by "Built the shelter." in the log, not inventory
+```
+
+with the milestone loop also accepting `name == "shelter" and "Built the shelter." in log`.
+That file is owned by the playthrough lane, so the hook is documented here instead of edited in;
+the order, the completion line, and the anchor debug line (`build shelter anchored at x, y, z`)
+are already in place for it. A portal milestone belongs after diamond pickaxe and likewise
+proves by `Built the portal frame.`
