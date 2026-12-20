@@ -1315,8 +1315,13 @@ final class EntityBody implements Body {
     private enum Dig { DONE, WORKING, BLOCKED }
 
     private boolean unsafe(BlockPos cell) {
+        // Lava in or beside the cell would flow into the dig; water beside it only makes it wet.
+        // Treating neighbouring water as fatal blocked the escape staircase in all four
+        // directions beside an aquifer, spinning direction every tick for a whole milestone
+        // cap (segments run 50596626235, base kit torch at 57,49,-2).
         if (!level().getFluidState(cell).isEmpty()) return true;
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) if (!level().getFluidState(cell.relative(d)).isEmpty()) return true;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
+            if (level().getFluidState(cell.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return true;
         return false;
     }
 
