@@ -40,7 +40,7 @@ public final class AdapterRegistry {
      * {@code blocks} in each of {@code at}, optionally turned to face the station, and fed
      * {@code fuelCount} of {@code fuel} once placed.
      */
-    public record Place(List<String> blocks, List<Cell> at, List<String> fuel, int fuelCount, boolean faceStation, String item) {
+    public record Place(List<String> blocks, List<Cell> at, List<String> fuel, int fuelCount, boolean faceStation, String item, List<List<String>> install) {
         /** The inventory item each placed block costs (a water block costs a bucket). */
         public List<String> items() { return item != null ? List.of(item) : blocks; }
     }
@@ -183,11 +183,14 @@ public final class AdapterRegistry {
                 var a = c.getAsJsonArray();
                 at.add(new Cell(a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt()));
             }
+            List<List<String>> placeInstall = new ArrayList<>();
+            if (x.has("install")) for (JsonElement ins : x.getAsJsonArray("install")) placeInstall.add(strings(ins));
             place.add(new Place(strings(x.get("block")), List.copyOf(at),
                     x.has("fuel") ? strings(x.get("fuel")) : List.of(),
                     x.has("fuel_count") ? x.get("fuel_count").getAsInt() : 0,
                     x.has("face") && x.get("face").getAsString().equals("station"),
-                    x.has("item") ? x.get("item").getAsString() : null));
+                    x.has("item") ? x.get("item").getAsString() : null,
+                    List.copyOf(placeInstall)));
         }
         List<List<String>> install = new ArrayList<>();
         if (o.has("install")) for (JsonElement el : o.getAsJsonArray("install")) install.add(strings(el));

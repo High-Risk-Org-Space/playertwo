@@ -2058,6 +2058,7 @@ final class EntityBody implements Body {
                 return Status.RUNNING;
             }
             buildAnchor = null; buildAnchorKey = null;
+            nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
         }
         // Place (or clear, for an exact cell) the first unfinished cell within reach, in layout
@@ -3310,6 +3311,9 @@ final class EntityBody implements Body {
                     int need = ing.count() * c.runs();
                     for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
                 }
+            } else if (s instanceof Step.Build b) {
+                dev.playertwo.core.blueprint.Blueprints.materials(b.build())
+                        .forEach((item, n) -> reserved.merge(item, n, Integer::max));
             } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
                 reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
             }
@@ -3611,43 +3615,55 @@ final class EntityBody implements Body {
                 removeItems(fuel, in);
                 if (in == 0 && builtHere) { fail("the " + there + " took no fuel"); return false; }
             }
+            if (!place.install().isEmpty()) for (var cell : place.at()) {
+                BlockPos p = station.offset(cell.x(), cell.y(), cell.z());
+                String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
+                if (!place.blocks().contains(there)) continue;
+                if (!installInto(p, place.install(), there, builtHere, false)) return false;
+            }
         }
-        for (var group : setup.install()) {
+        if (!installInto(station, setup.install(), sup.station(), builtHere, true)) return false;
+        for (String bucket : setup.pour()) {
+            if (count(bucket) == 0 || !pour(bucket, 1)) {
+                if (builtHere) { fail("I couldn't fill the " + sup.station() + " from a " + bucket); return false; }
+            }
+        }
+        return true;
+    }
+
+    /** Install each required item group (e.g. a capacitor or bowl) into {@code target}. */
+    private boolean installInto(BlockPos target, List<List<String>> groups, String label, boolean builtHere, boolean trackOnStation) {
+        for (var group : groups) {
             String item = group.stream().filter(i -> count(i) > 0).findFirst().orElse(null);
             if (item == null) {
-                if (builtHere) { fail("I need a " + group.get(0) + " for the " + sup.station()); return false; }
+                if (builtHere) { fail("I need a " + group.get(0) + " for the " + label); return false; }
                 continue;
             }
             int in = 0;
             for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
-                in = Platform.insertThrough(level(), station, new ItemStack(itemOf(item), 1), side);
+                in = Platform.insertThrough(level(), target, new ItemStack(itemOf(item), 1), side);
                 if (in > 0) break;
             }
-            if (in == 0) in = Platform.insert(level(), station, new ItemStack(itemOf(item), 1));
-            if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+            if (in == 0) in = Platform.insert(level(), target, new ItemStack(itemOf(item), 1));
+            if (in == 0 && level().getBlockEntity(target) instanceof net.minecraft.world.Container box)
                 for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
                     if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(item)))) {
                         box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
                     }
             // Some install slots refuse every handler and canPlaceItem alike (an Ender IO
             // capacitor): as a last resort use the last empty slot directly, where it lives.
-            if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+            if (in == 0 && level().getBlockEntity(target) instanceof net.minecraft.world.Container box)
                 for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
                     if (box.getItem(i).isEmpty()) {
                         box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
                     }
-            if (in == 0 && Compat.installSaved(level().getBlockEntity(station), item)) in = 1;
+            if (in == 0 && Compat.installSaved(level().getBlockEntity(target), item)) in = 1;
             if (in == 0) {
-                if (builtHere) { fail("the " + sup.station() + " took no " + item); return false; }
+                if (builtHere) { fail("the " + label + " took no " + item); return false; }
                 continue;
             }
             removeItems(item, in);
-            setupInstalls.add(item);
-        }
-        for (String bucket : setup.pour()) {
-            if (count(bucket) == 0 || !pour(bucket, 1)) {
-                if (builtHere) { fail("I couldn't fill the " + sup.station() + " from a " + bucket); return false; }
-            }
+            if (trackOnStation) setupInstalls.add(item);
         }
         return true;
     }

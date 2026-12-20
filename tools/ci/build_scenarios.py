@@ -1,4 +1,4 @@
-"""Arena scenarios for the build goal (shelter / portal frame), registered into scenarios.py.
+"""Arena scenarios for the build goal (shelter / portal frame / modded structures), registered into scenarios.py.
 
 Kept in their own file so the playthrough lane's edits to scenarios.py/playthrough.py don't
 collide with these. Each checks the log line the companion says when done, plus the blocks
@@ -76,4 +76,118 @@ def register_build_scenarios(scenarios, probe):
         ("build a shelter gathering its own timber", 300, shelter_gathered),
         ("build a nether portal frame from carried obsidian", 120, portal_carried),
         ("build a nether portal frame mining its obsidian", 360, portal_gathered),
+    ]
+
+
+_send = None  # scenarios.py's command sender, handed in at registration
+
+
+def _build_then_use(name, gear, order, want, supply, cmds=()):
+    """Build a modded structure from carried materials, then use it in the same order chain.
+
+    Power is the harness's, as with every standing-station scenario: `supply(anchor)` runs once
+    the build reports done and fills what the layout deliberately leaves empty (a spark over the
+    terra plate, mana in the alfheim pools, source in the jar, LP in the altar). What is under
+    test is that the companion raises a structure the mod itself accepts, then works it.
+    """
+    state = {}
+    def passed(y, inv, log):
+        if "supplied" not in state and f"Built the {name}." in log:
+            m = re.search(rf"build {re.escape(name)} anchored at (-?\d+), (-?\d+), (-?\d+)", log)
+            if m:
+                state["supplied"] = True
+                for cmd in supply(tuple(int(m[i]) for i in (1, 2, 3))):
+                    _send(cmd)
+        return inv.get(want, 0) >= 1
+    def build(ox):
+        return list(cmds(ox) if callable(cmds) else cmds), (ox + 5, -60, 5), \
+            [f"companion give {g}" for g in gear], order, passed
+    return build
+
+
+def register_modded_build_scenarios(mod_scenarios, send):
+    """Botania structures run in the botania set (and pack, which includes it); Ars Nouveau and
+    Blood Magic only exist in the pack set."""
+    global _send
+    _send = send
+
+    def terra_plate(ox):
+        # A filled mana pool with its spark already standing east of the build site; the plate's
+        # own spark is summoned over it once built (a spark is an entity, not a layout block).
+        cmds = [f"setblock {ox + 9} -60 5 botania:mana_pool{{mana:1000000}}",
+                f"summon botania:spark {ox + 9}.5 -58.75 5.5"]
+        gear = ["botania:livingrock 5", "minecraft:lapis_block 4", "botania:terra_plate 1",
+                "botania:manasteel_ingot 1", "botania:mana_diamond 1", "botania:mana_pearl 1"]
+        return _build_then_use("terra plate", gear,
+                               "build a terra plate then get 1 botania:terrasteel_ingot",
+                               "botania:terrasteel_ingot",
+                               lambda a: [f"summon botania:spark {a[0]}.5 {a[1] + 1.25} {a[2]}.5"],
+                               cmds)(ox)
+
+    def alfheim_portal(ox):
+        gear = ["botania:livingwood_log 8", "botania:glimmering_livingwood_log 3", "botania:alfheim_portal 1",
+                "botania:natura_pylon 2", "botania:mana_pool 2",
+                "botania:manasteel_ingot 2", "botania:twig_wand 1"]
+        # Opening costs 200,000 mana split over the pools; the trade itself 500.
+        return _build_then_use("alfheim portal", gear,
+                               "build an alfheim portal then get 1 botania:elementium_ingot",
+                               "botania:elementium_ingot",
+                               lambda a: [f"data merge block {a[0] - 4} {a[1]} {a[2]} {{mana:500000}}",
+                                          f"data merge block {a[0] + 4} {a[1]} {a[2]} {{mana:500000}}"])(ox)
+
+    def runic_altar(ox):
+        gear = ["botania:runic_altar 1", "botania:mana_spreader 1", "botania:mana_pool 1",
+                "botania:mana_powder 1", "botania:manasteel_ingot 1", "minecraft:bone_meal 1",
+                "minecraft:sugar_cane 1", "minecraft:fishing_rod 1",
+                "botania:livingrock 1", "botania:twig_wand 1"]
+        return _build_then_use("runic altar", gear,
+                               "build a runic altar then get 1 botania:rune_water",
+                               "botania:rune_water",
+                               lambda a: [f"data merge block {a[0] + 3} {a[1]} {a[2]} {{mana:500000}}"])(ox)
+
+    def enchanting_apparatus(ox):
+        # The wand recipe uses all eight pedestals; source is proven by the imbuement scenario.
+        gear = ["ars_nouveau:arcane_core 1", "ars_nouveau:enchanting_apparatus 1",
+                "ars_nouveau:arcane_pedestal 8", "ars_nouveau:source_jar 1",
+                "ars_nouveau:source_gem 4", "minecraft:gold_ingot 2",
+                "ars_nouveau:air_essence 1", "ars_nouveau:manipulation_essence 1",
+                "ars_nouveau:blue_archwood_log 1"]
+        return _build_then_use("enchanting apparatus", gear,
+                               "build an enchanting apparatus then get 1 ars_nouveau:wand",
+                               "ars_nouveau:wand",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2] + 3} {{source:10000}}"])(ox)
+
+    def imbuement_chamber(ox):
+        # Air essence: source gem in the chamber, feather / wilden wing / arrow on pedestals,
+        # 2,000 source from the jar two blocks south.
+        gear = ["ars_nouveau:imbuement_chamber 1", "ars_nouveau:arcane_pedestal 8",
+                "ars_nouveau:source_jar 1", "ars_nouveau:source_gem 1",
+                "minecraft:feather 1", "ars_nouveau:wilden_wing 1", "minecraft:arrow 1"]
+        return _build_then_use("imbuement chamber", gear,
+                               "build an imbuement chamber then get 1 ars_nouveau:air_essence",
+                               "ars_nouveau:air_essence",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2] + 2} {{source:10000}}"])(ox)
+
+    def blood_altar(ox):
+        # Tier 3 structure, tier 3 recipe: reinforced slate in, infused slate out, 5,000 LP.
+        # LP arrives as the altar's life-essence fluid, the way sacrifice would leave it.
+        gear = ["bloodmagic:altar 1", "bloodmagic:blankrune 28",
+                "minecraft:stone_bricks 8", "minecraft:glowstone 4",
+                "bloodmagic:reinforcedslate 1"]
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:20000}}'
+        return _build_then_use("tier 3 blood altar", gear,
+                               "build a tier 3 blood altar then get 1 bloodmagic:infusedslate",
+                               "bloodmagic:infusedslate",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"])(ox)
+
+    botania = [
+        ("build a terra plate and make terrasteel on it", 300, terra_plate),
+        ("build an alfheim portal and trade through it", 300, alfheim_portal),
+        ("build a runic altar and make a water rune on it", 300, runic_altar),
+    ]
+    mod_scenarios["botania"] += botania
+    mod_scenarios["pack"] += botania + [
+        ("build an enchanting apparatus and make a wand on it", 300, enchanting_apparatus),
+        ("build an imbuement chamber and imbue air essence in it", 300, imbuement_chamber),
+        ("build a tier 3 blood altar and infuse a slate on it", 420, blood_altar),
     ]

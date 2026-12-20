@@ -27,7 +27,14 @@
               "minecraft:coal",
               "minecraft:charcoal"
             ],
-            "fuel_count": 4
+            "fuel_count": 4,
+            "install": [
+              [
+                "enderio:basic_capacitor",
+                "enderio:double_layer_capacitor",
+                "enderio:octadic_capacitor"
+              ]
+            ]
           }
         ],
         "install": [
@@ -65,7 +72,14 @@
               "minecraft:coal",
               "minecraft:charcoal"
             ],
-            "fuel_count": 4
+            "fuel_count": 4,
+            "install": [
+              [
+                "enderio:basic_capacitor",
+                "enderio:double_layer_capacitor",
+                "enderio:octadic_capacitor"
+              ]
+            ]
           }
         ],
         "install": [

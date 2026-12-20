@@ -84,6 +84,9 @@ def failure_dump(name, limit, secs, pos, order, mark):
             "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track")
     recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
     out += [f"recent debug lines for this scenario (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
+    dragon_log = [l.rstrip()[:400] for l in lines[mark:] if any(k in l for k in ("dragon:", "The dragon", "I couldn't", "exit portal is open"))]
+    if dragon_log:
+        out += [f"dragon lines for this scenario (last {min(len(dragon_log), 40)} of {len(dragon_log)}):"] + dragon_log[-40:]
     text = "\n".join(out) + "\n"
     dumps.append(text)
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80]
@@ -1108,7 +1111,7 @@ def dragon_arena(ox):
         cmds.append(end + f"summon minecraft:enderman {x} 64 {z} {{PersistenceRequired:1b}}")
     gear = [f"companion give minecraft:{g}" for g in (
         "diamond_helmet 1", "diamond_chestplate 1", "diamond_leggings 1", "diamond_boots 1",
-        "diamond_sword 1", "diamond_pickaxe 1", "bow 1", "arrow 768", "cobblestone 128", "cooked_beef 64", "ender_pearl 16",
+        "diamond_sword 1", "diamond_pickaxe 1", "bow 2", "arrow 768", "cobblestone 128", "cooked_beef 64", "ender_pearl 16",
         "water_bucket 1", "crafting_table 1", "end_crystal 2", "glass 14", "ender_eye 2", "ghast_tear 2",
         "cobblestone 384")]
     # one enderman already angry at the companion, to be fought off rather than stared at
@@ -1132,10 +1135,11 @@ MOD_SCENARIOS["outcomes"] = [
 ]
 
 # Build-goal arenas live in their own file (build_scenarios.py) to keep this file's diff to one hook.
-from build_scenarios import register_build_scenarios
+from build_scenarios import register_build_scenarios, register_modded_build_scenarios
 register_build_scenarios(SCENARIOS, probe)
 from machine_setup_scenarios import register_machine_setup_scenarios
 register_machine_setup_scenarios(MOD_SCENARIOS)
+register_modded_build_scenarios(MOD_SCENARIOS, send)
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]

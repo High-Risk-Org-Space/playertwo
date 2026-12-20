@@ -13,24 +13,39 @@ checks the planner behaviour below for all 71; this file is the human-readable h
 - **No station (3 types)** — `hand`, `apply`, `polish`.
 - **Standing only (58 types)** — `machine` / `drop` / `transform` / `pedestal` / `cast`.
   The station must already be built, complete and powered/supplied by somebody else, unless
-  the pack declares a **setup** for the type (below). Without one the planner refuses these
-  routes without a standing station, even if the companion carries the machine: an unpowered
-  machine put down by the companion would do nothing.
+  the pack declares a **setup** for the type or `Blueprints.forStation` has a buildable
+  layout (below). Without one the planner refuses these routes without a standing station,
+  even if the companion carries the machine: an unpowered machine put down by the companion
+  would do nothing.
 - **Buildable with a setup (24 types)** — a recipe type may declare `setup` in its adapter
   pack: blocks placed around the station (a generator beside a machine, casing around a
-  multiblock controller, heat under a cooking pot), items installed into it (a capacitor, a
-  serving bowl) and buckets poured into it, with fuel for the generators. The planner then
-  gathers the station and every setup piece through the usual routes, the companion builds
-  the arrangement, works it, and packs it all back up. Thermal (5), Ender IO (2), Powah
-  energizing, Farmer's Delight cooking and Tech Reborn (15 of 17; fusion excluded) work
-  this way, pinned by `MachineSetupTest`. A standing station needs no setup gathered, but
-  gaps around one are filled from what is carried. **Still no structure building** for the
-  rest — no smeltery, coke oven, terra plate, portal, pedestal ring, ME network or rotation
-  network. (The separate build goal — shelter and nether portal frame, see
-  `docs/building.md` — places blueprint blocks, but no adapter uses it to raise a structure.)
-- The planner only knows a station block is standing nearby (scan radius 20). Beyond a
-  declared setup, power, rotation, mana, source, LP, heat and pedestals around it are not
-  modelled: if they are missing, execution fails at the station with a message.
+  multiblock controller, heat under a cooking pot), items installed into it or its placed
+  blocks (a capacitor, a serving bowl) and buckets poured into it, with fuel for the
+  generators. The planner then gathers the station and every setup piece through the usual
+  routes, the companion builds the arrangement, works it, and packs it all back up. Thermal
+  (5), Ender IO (2), Powah energizing, Farmer's Delight cooking and Tech Reborn (15 of 17;
+  fusion excluded) work this way, pinned by `MachineSetupTest`. A standing station needs no
+  setup gathered, but gaps around one are filled from what is carried.
+- **Buildable structure (6 stations)** — via the build goal's layouts
+  (`Blueprints.forStation`, `docs/building.md`): Botania's terra plate, alfheim portal and
+  runic altar, Ars Nouveau's enchanting apparatus and imbuement chamber, and a tier 2 blood
+  altar (tier 1 and 3 are build orders, not planner layouts). Where the structure is plain
+  blocks in fixed cells, the planner gathers its materials and builds it where the companion
+  stands (`Step.Build`), priced as a detour so a standing station wins. Building never
+  recurses into itself: a station being built cannot supply its own materials (blank runes
+  are made on the altar they upgrade, so they must be carried or got another way).
+- **No other structure building** — no smeltery, coke oven, ME network, rotation or power
+  network, and no power supply for the six above: a spark is an entity, not a layout block,
+  so the terra plate gets no spark or mana; alfheim pools and the runic altar's pool go down
+  empty (mana generation is not building); Ars source jars go down empty (a sourcelink setup
+  is source generation); a blood altar gets no LP (filling it takes sacrifice into an owner's
+  soul network, and the companion has none to bind an orb to; tiers 4–5 also need
+  demon-realm caps). Scaffolding, flattening, torches and crop planting are not structure
+  building.
+- The planner only knows a station block is standing nearby (scan radius 20), or that it
+  built one itself. Beyond a declared setup, power, rotation, mana, source, LP and heat
+  around it are not modelled: if they are missing, execution fails at the station with a
+  message.
 
 ## Per mod
 
@@ -39,18 +54,18 @@ checks the planner behaviour below for all 71; this file is the human-readable h
 | Vanilla | hand crafting; station: crafting table, furnace, blast furnace, smoker, campfire, smithing table, stonecutter | Yes: crafts, places, picks back up | Base set (all 4 loaders, nightly): table standing and crafted, furnace crafted and placed (iron, outcomes), placed blast furnace / smoker / campfire / stonecutter / smithing table each picked back up | None for adapter types. Brewing, enchanting, anvil and grindstone work are separate goals, not adapter recipe types: their stations are used standing or placed from a carried one, the bookshelf ring around an enchanting table must already stand, and the base set covers enchanting at a ringed table plus anvil combining (grindstone and brewing-stand placement have no scenario) |
 | Farmer's Delight | station_tool: cutting board; station: cooking pot | Yes: pot placed over a campfire or magma block it sets down, bowl installed in the serving slot, all picked back up | Pack: cutting board placed, pumpkin sliced, board picked back up; cooking pot built over a campfire, vegetable soup cooked | Stuffed pumpkin needs a pumpkin as its serving container, not the bowl the setup installs, so that one recipe will not serve |
 | Create | machine: millstone, depot (pressing), mechanical saw, basin (mixing, compacting); drop: crushing wheel; apply; polish | No | Create set + pack: driven millstone, depot under driven press, sandpaper polish, item application; pack: blaze burner refuel | Cutting, mixing, compacting, crushing untested (saw, basin with mixer/press and heat, crushing-wheel pair layouts). No rotation network building |
-| Botania | drop: mana pool, petal apothecary, terra plate, alfheim portal, runic altar; transform: pure daisy | No (transform only sets input blocks around the daisy) | Botania set + pack: pure daisy, filled mana pool, petal apothecary; pack: gourmaryllis refuel | Terra plate (mana pylons + pool), elven portal structure, runic altar (spreader-fed mana + wand) untested; endoflame refuel is list-only in the unit test |
+| Botania | drop: mana pool, petal apothecary, terra plate, alfheim portal, runic altar; transform: pure daisy | Terra plate, alfheim portal (frame + pylons on pools) and runic altar (spreader + pool) layouts built from materials; pool, apothecary and daisy standing only | Botania set + pack: pure daisy, filled mana pool, petal apothecary, build-then-use terra plate / alfheim portal / runic altar; pack: gourmaryllis refuel | Spark and mana for the plate, mana in the alfheim/runic pools are harness-supplied in scenarios and the player's in game; endoflame refuel is list-only in the unit test |
 | Tech Reborn | machine: grinder, compressor, extractor, assembly machine, industrial blast furnace, industrial centrifuge, chemical reactor, distillation tower, implosion compressor, industrial electrolyzer, industrial grinder, industrial sawmill, rolling machine, solid canning machine, vacuum freezer, wire mill, fusion control computer; station: iron alloy furnace | Yes except fusion: single-block machines get a solid fuel generator beside them; blast furnace/distillation tower get their 3x3x4 casing, implosion/vacuum their 3x3x3 casing under the controller, industrial grinder/sawmill their casing with water in the middle and a bucket in the tank | Fabric Tech Reborn set: solid fuel generator refuel, alloy furnace standing and placed, powered compressor/grinder standing; built from materials: wire mill, vacuum freezer casing, blast furnace casing | Fusion reactor has no setup (coil ring plus a start charge far beyond a minimal generator) and must stand complete. Blast furnace casing is basic tier, so high-heat recipes may not reach temperature; the other built types share the proven paths but have no scenario each |
 | Mekanism | machine: enrichment chamber, crusher, combiner, precision sawmill, metallurgic infuser, osmium compressor | No | Pack: metallurgic infuser, enrichment chamber, heat generator refuel | Crushing, combining, sawing, compressing untested (same machine path); gas/chemical supply beyond the infuser's item stand-ins, and power/cable building, are not modelled |
 | Thermal | machine: pulverizer, sawmill, smelter, furnace, centrifuge | Yes: stirling dynamo set down beside the machine facing it, fuelled with coal/charcoal, both picked back up | Pack: pulverizer standing powered, stirling dynamo refuel; pulverizer and dynamo built from materials | Sawmill, smelter, furnace, centrifuge share the setup and machine path but have no build scenario each |
 | AE2 | machine: inscriber, charger; drop: water (transform) | No | Pack: charger, fluix transform in water, vibration chamber refuel; ME network haul and autocraft (storage, not an adapter recipe) | Inscriber untested (presses in top/bottom slots are sided); no ME network building — drive, controller, cables and cells must already stand (the harness builds them) |
 | Immersive Engineering | machine: coke oven, alloy smelter | No | None in game; unit classification and alloy recipe-shape parsing only | Both are formed multiblocks in the mod: a single setblock is not a formed structure, and the companion neither builds nor forms it. Needs a formed-structure fixture before a scenario can prove use |
-| Powah | machine: energizing orb; refuel: 7 furnator tiers | Yes: starter energizing rod pointing at the orb, starter cable and furnator behind the rod feeding it coal, all picked back up | Pack: starter furnator refuel; orb, rod, cable and furnator built from materials, energized steel made | One starter rod/furnator is slow for high-energy recipes (blazing/niotic crystals); other furnator tiers share the refuel code, list-only |
-| Ender IO | machine: sag mill, alloy smelter | Yes: stirling generator beside the machine, a capacitor installed into it, both picked back up | Pack: sag mill standing (capacitor in the fixture), stirling generator refuel; sag mill and alloy smelter each built from materials with generator and capacitor | None for the two adapter types |
+| Powah | machine: energizing orb; refuel: 7 furnator tiers | Yes: starter energizing rod on top of a starter cable with a starter furnator beside it feeding it coal, all picked back up | Pack: starter furnator refuel; orb, rod, cable and furnator built from materials, energized steel made | One starter rod/furnator is slow for high-energy recipes (blazing/niotic crystals); other furnator tiers share the refuel code, list-only |
+| Ender IO | machine: sag mill, alloy smelter | Yes: stirling generator beside the machine, a capacitor installed into both machine and generator, all picked back up | Pack: sag mill standing (capacitor in the fixture), stirling generator refuel; sag mill and alloy smelter each built from materials with generator and capacitors | None for the two adapter types |
 | Industrial Foregoing | machine: dissolution chamber | No | Pack: dissolution chamber (latex by bucket), pitiful generator refuel | The adapter covers only the dissolution chamber; other machines have no adapter, and there is no fluid/latex network building |
 | Mystical Agriculture | machine: seed reprocessor; pedestal: infusion altar + infusion pedestals | No | Pack: seed reprocessor, infusion on a pedestal ring | The 8-pedestal ring and lever must already stand (the harness builds them); the planner does not check pedestals, execution fails if they are missing |
-| Ars Nouveau | drop: scribe's table (glyph); pedestal: enchanting apparatus, imbuement chamber, both with arcane pedestals | No | Pack: glyph picked and unpicked on the scribe's table, imbuement chamber, volcanic sourcelink refuel | Enchanting apparatus untested (pedestals plus a source supply); no source network building |
-| Blood Magic | machine: altar, alchemy table | No | None in game; unit classification only | Both need LP in the owner's network (and the altar's tier structure around it for higher tiers). No LP fixture exists in the harness, and the companion does not build the altar structure |
+| Ars Nouveau | drop: scribe's table (glyph); pedestal: enchanting apparatus, imbuement chamber, both with arcane pedestals | Apparatus (core + 8 pedestals + source jar) and imbuement chamber (8 touching pedestals + source jar two blocks south) layouts built from materials; scribe's table standing only | Pack: glyph picked and unpicked on the scribe's table, imbuement chamber standing, build-then-use apparatus and imbuement chamber, volcanic sourcelink refuel | Source in the jar is harness-supplied in scenarios and the player's in game; no sourcelink/source network building |
+| Blood Magic | machine: altar, alchemy table | Blood altar tiers 1–3 layouts built from materials (planner builds tier 2); alchemy table standing only | Pack: build a tier 3 blood altar and infuse a slate on it | LP is harness-supplied in the scenario; in game it needs sacrifice into an owner's soul network, which the companion does not have. Tiers 4–5 (demon-realm caps) and the alchemy table (LP network) have no layout |
 | Tinkers' Construct | cast: seared table, seared basin; melting via smeltery/foundry controller, drains, fuel tanks | No: uses a complete smeltery behind a faucet | Pack (Forge only): casting from a fed tank, melt raw iron and cast, smeltery report, cast out into block and ingots, alloying, carrying lava into the fuel tank | Building a smeltery from scratch, foundry/scorched variants, and Fabric/NeoForge smeltery work are manual-only (see TESTING.md); the harness builds the 1x1 smeltery in every scenario |
 
 Refuelling knows 17 blocks. Scenario-proven: Tech Reborn solid fuel generator, Botania

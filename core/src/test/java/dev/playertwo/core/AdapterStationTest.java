@@ -15,8 +15,11 @@ import org.junit.jupiter.api.Test;
  * which recipe types use a station the companion crafts, carries, places and picks back up
  * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
  * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST), unless the pack declares a setup
- * for it (generator, casing, heat), which the companion builds from materials; see
- * MachineSetupTest. A smeltery, coke oven, terra plate and the like must already stand, complete.
+ * for it (generator, casing, heat), which the companion builds from materials (see MachineSetupTest),
+ * or it has a buildable block layout (Blueprints.forStation: terra plate, alfheim portal, runic
+ * altar, enchanting apparatus, imbuement chamber, blood altar). Every other multiblock (a smeltery,
+ * coke oven and the like) must already be standing, complete. In this test's knowledge none of the
+ * six layouts' materials can be got, so even they stay unplanned here; BuildTest covers the carried case.
  * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
  */
 class AdapterStationTest {
@@ -150,7 +153,8 @@ class AdapterStationTest {
                 inv.put(sup.requires().get(0), 1);
             }
             k.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
-            // Even a station that is trivial to craft must not turn a standing-only type into a build job.
+            // Even a station that is trivial to craft must not turn a standing-only type into a
+            // build job on its own: the six layout stations also need every other material.
             if (sup.station() != null)
                 k.addRecipe(new Recipe("test:station", "minecraft:crafting", List.of(Ingredient.of(1, "test:stick")), sup.station(), 1));
             // A type with a declared setup is buildable, but only with its setup pieces to hand.
