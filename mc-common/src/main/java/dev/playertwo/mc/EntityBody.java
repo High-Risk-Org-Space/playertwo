@@ -1579,7 +1579,7 @@ final class EntityBody implements Body {
                 if (me.horizontalCollision) me.getJumpControl().jump();
                 return true;
             }
-        } else prospectDryTicks = 0;
+        } else if (me.onGround()) prospectDryTicks = 0; // bobbing out of the water for a tick is not dry ground
         if (p.getY() > prospectY + 1) return stairDown(p);
         // Already below the branch level (e.g. descended for iron, now coal at y=48):
         // branch-mining here searches rock where the ore does not generate and wanders

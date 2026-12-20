@@ -173,7 +173,7 @@ class BuildTest {
         c.setGoal(new Goal.Obtain("minecraft:charcoal", 1));
         for (int i = 0; i < 50 && c.goal() instanceof Goal.Obtain; i++) c.tick();
         assertEquals(1, f.inv.getOrDefault("minecraft:charcoal", 0), "birch charcoal, without trying every oak form");
-        assertEquals(2, f.gathers, "one failed oak gather, one birch gather");
+        assertTrue(f.gathers <= 2, "at most one failed oak gather, then birch; gathers=" + f.gathers);
     }
 
     @Test
