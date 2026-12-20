@@ -309,7 +309,8 @@
             ],
             "fuel_count": 8
           }
-        ]
+        ],
+        "charge_seconds": 150
       }
     },
     "techreborn:centrifuge": {

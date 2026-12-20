@@ -3094,6 +3094,10 @@ final class EntityBody implements Body {
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkToStation()) return Status.RUNNING;
         if (stationPhase == 0) {
+            var setup = KnowledgeLoader.ADAPTERS.setup(r.type());
+            if (setup != null && setup.chargeSeconds() > 0 && !setupPlaced.isEmpty() && ++stationWait <= 20 * setup.chargeSeconds())
+                return Status.RUNNING;
+            stationWait = 0;
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;

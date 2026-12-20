@@ -47,10 +47,12 @@ public final class AdapterRegistry {
     /**
      * Everything besides the station itself that a recipe type needs standing before it runs:
      * blocks placed around it, items installed into it (a capacitor, a serving bowl; each inner
-     * list is any-one-of), and buckets poured into it (a tank of water). A type with a setup is
+     * list is any-one-of), and buckets poured into it (a tank of water). {@code chargeSeconds}
+     * lets a minimal generator fill the machine's buffer before inputs go in, for machines
+     * whose per-tick draw far outruns the generator (a blast furnace). A type with a setup is
      * buildable from materials; without one a machine must already stand, powered.
      */
-    public record Setup(List<Place> place, List<List<String>> install, List<String> pour) {}
+    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds) {}
 
     /** A block that burns fuel, and how it takes it: {@code insert} into its storage, {@code use} (right-click) or {@code drop} nearby. */
     public record Refuel(String block, String how, List<String> fuel) {}
@@ -198,7 +200,8 @@ public final class AdapterRegistry {
         }
         List<List<String>> install = new ArrayList<>();
         if (o.has("install")) for (JsonElement el : o.getAsJsonArray("install")) install.add(strings(el));
-        return new Setup(List.copyOf(place), List.copyOf(install), o.has("pour") ? strings(o.get("pour")) : List.of());
+        return new Setup(List.copyOf(place), List.copyOf(install), o.has("pour") ? strings(o.get("pour")) : List.of(),
+                o.has("charge_seconds") ? o.get("charge_seconds").getAsInt() : 0);
     }
 
     /** What must be built around (and put into) this type's station before it runs, or null if it must already stand working. */
