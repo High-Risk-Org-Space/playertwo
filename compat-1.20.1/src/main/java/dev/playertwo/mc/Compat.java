@@ -166,6 +166,8 @@ public final class Compat {
 
     static void openFolder(java.io.File folder) { net.minecraft.Util.getPlatform().openFile(folder); }
 
+    static boolean canUsePortal(Entity e) { return e.canUsePortal(); }
+
     /** Explicit dimension change through the destination's portal forcer (finds or creates the exit portal). */
     static boolean changeDimension(Entity e, ServerLevel dest, net.minecraft.core.BlockPos guess) {
         return e.changeDimension(dest) != null;

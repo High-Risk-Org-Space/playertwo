@@ -166,6 +166,8 @@ public final class Compat {
 
     static void openFolder(java.io.File folder) { net.minecraft.Util.getPlatform().openFile(folder); }
 
+    static boolean canUsePortal(Entity e) { return e.canUsePortal(false); }
+
     /** Explicit dimension change to a guessed destination spot; only a fallback when vanilla portal
      *  travel has already failed, so landing at the scaled coordinates beats bouncing for ever. */
     static boolean changeDimension(Entity e, ServerLevel dest, net.minecraft.core.BlockPos guess) {

@@ -293,7 +293,9 @@ final class EntityBody implements Body {
                         + ", portal blocks near " + portals + (nearest == null ? "" : " first " + nearest.toShortString());
             }
             dbg("portal: cooldown started but still in " + shortDim(dimensionId()) + "; " + dest
-                    + ", passenger " + me.isPassenger() + ", vehicle " + me.isVehicle());
+                    + ", passenger " + me.isPassenger() + ", vehicle " + me.isVehicle()
+                    + ", canUsePortal " + Compat.canUsePortal(me) + ", sleeping " + me.isSleeping()
+                    + ", deadOrDying " + me.isDeadOrDying() + ", health " + me.getHealth());
             // Vanilla's portal touch started the cooldown without moving us (seen on 1.20.1 when the
             // destination has no exit portal yet): ask for the dimension change explicitly, once per
             // cooldown cycle, instead of bouncing off the portal for ever.
