@@ -59,11 +59,16 @@ public class CompanionEntity extends CompanionBase {
         return name.matches("Player [0-9]{1,6}") ? Integer.parseInt(name.substring(7)) : 0;
     }
 
+    /** Recreated in another dimension: this copy is superseded and must not touch the roster on its way out. */
+    private boolean superseded;
+
     @Override
     public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
         if (level() instanceof ServerLevel) DebugLog.log(getName().getString(),
                 "removed (" + reason + ") at " + blockPosition().toShortString() + " in " + level().dimension().location());
-        if (reason == net.minecraft.world.entity.Entity.RemovalReason.CHANGED_DIMENSION) {
+        if (superseded) {
+            // The recreated entity on the other side already took over (restoreFrom).
+        } else if (reason == net.minecraft.world.entity.Entity.RemovalReason.CHANGED_DIMENSION) {
             // The recreated entity on the other side already took over the roster entry (restoreFrom);
             // tracking this one now would resurrect the old entry beside it.
         } else if (reason.shouldDestroy()) RosterStore.forget(this); // killed or discarded, not merely unloaded
@@ -84,6 +89,12 @@ public class CompanionEntity extends CompanionBase {
         if (level() instanceof ServerLevel) DebugLog.log(getName().getString(),
                 "recreated in " + level().dimension().location() + " from " + old.level().dimension().location());
         if (!(old instanceof CompanionEntity oc)) return;
+        // Discard the original ourselves: left to the caller, its removal can be deferred past the
+        // source chunk unloading (or the dimension going idle), and the copy then resurrects in the
+        // source dimension beside this one -- same UUID, which on 1.20.1 also blocks the next trip
+        // back, because the destination refuses a second entity with that UUID.
+        oc.superseded = true;
+        oc.discard();
         owner = oc.owner;
         rosterDirty = true; // position is set after this; track again on the first tick in the new dimension
         RosterStore.transfer(oc, this);
