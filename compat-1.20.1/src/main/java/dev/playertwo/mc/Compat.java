@@ -167,4 +167,20 @@ public final class Compat {
     }
 
     static void openFolder(java.io.File folder) { net.minecraft.Util.getPlatform().openFile(folder); }
+
+    static boolean canUsePortal(Entity e) { return true; } // no such gate before 1.21
+
+    /** Ask the destination's portal forcer to find or create the exit portal near a guess; its lowest block, or null. */
+    static net.minecraft.core.BlockPos createExitPortal(ServerLevel dest, net.minecraft.core.BlockPos guess, net.minecraft.core.Direction.Axis axis) {
+        var forcer = dest.getPortalForcer();
+        var found = forcer.findPortalAround(guess, dest.dimension() == net.minecraft.world.level.Level.NETHER,
+                dest.getWorldBorder());
+        if (found.isPresent()) return found.get().minCorner;
+        return forcer.createPortal(guess, axis).map(r -> r.minCorner).orElse(null);
+    }
+
+    /** Explicit dimension change through the destination's portal forcer (finds or creates the exit portal). */
+    static boolean changeDimension(Entity e, ServerLevel dest, net.minecraft.core.BlockPos guess) {
+        return e.changeDimension(dest) != null;
+    }
 }

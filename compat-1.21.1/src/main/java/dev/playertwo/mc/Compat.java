@@ -167,4 +167,24 @@ public final class Compat {
     }
 
     static void openFolder(java.io.File folder) { net.minecraft.Util.getPlatform().openFile(folder); }
+
+    static boolean canUsePortal(Entity e) { return e.canUsePortal(false); }
+
+    /** Ask the destination's portal forcer to find or create the exit portal near a guess; its lowest block, or null. */
+    static net.minecraft.core.BlockPos createExitPortal(ServerLevel dest, net.minecraft.core.BlockPos guess, net.minecraft.core.Direction.Axis axis) {
+        var forcer = dest.getPortalForcer();
+        var found = forcer.findClosestPortalPosition(guess, dest.dimension() == net.minecraft.world.level.Level.NETHER,
+                dest.getWorldBorder());
+        if (found.isPresent()) return found.get();
+        return forcer.createPortal(guess, axis).map(r -> r.minCorner).orElse(null);
+    }
+
+    /** Explicit dimension change to a guessed destination spot; only a fallback when vanilla portal
+     *  travel has already failed, so landing at the scaled coordinates beats bouncing for ever. */
+    static boolean changeDimension(Entity e, ServerLevel dest, net.minecraft.core.BlockPos guess) {
+        var transition = new net.minecraft.world.level.portal.DimensionTransition(dest,
+                Vec3.atBottomCenterOf(guess), Vec3.ZERO, e.getYRot(), e.getXRot(),
+                net.minecraft.world.level.portal.DimensionTransition.DO_NOTHING);
+        return e.changeDimension(transition) != null;
+    }
 }
