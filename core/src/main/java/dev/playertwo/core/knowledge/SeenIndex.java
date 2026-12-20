@@ -11,7 +11,10 @@ public final class SeenIndex implements Availability {
     private final java.util.Set<String> grown = new java.util.HashSet<>();
 
     public SeenIndex(double unseenBlock, double unseenMob) { this.unseenBlock = unseenBlock; this.unseenMob = unseenMob; }
-    public SeenIndex() { this(3.0, 2.0); }
+    // An unseen block with no common-everywhere prior is probably biome-specific (dead bush,
+    // hay bales, bookshelves): exploring for it costs far more than 3x, and at 3x it beat
+    // crafting sticks from a log, sending the companion wandering out of sight of its work.
+    public SeenIndex() { this(10.0, 2.0); }
 
     public void replace(Map<String, Integer> counts) { seen.clear(); seen.putAll(counts); }
     /** Prior for sources that are common in the world even when none are in view (logs, stone). */

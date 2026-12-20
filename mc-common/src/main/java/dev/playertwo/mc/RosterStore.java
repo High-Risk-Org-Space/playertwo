@@ -55,6 +55,26 @@ final class RosterStore {
             save(server);
     }
 
+    /**
+     * A dimension change recreates the entity, possibly under a new UUID: the roster entry (number and
+     * owner included) moves to the new entity in its new dimension, instead of the old entry lingering
+     * and the recreated companion being renumbered as a duplicate on its next track.
+     */
+    static void transfer(CompanionEntity oldC, CompanionEntity newC) {
+        if (!(newC.level() instanceof ServerLevel level)) return;
+        var server = level.getServer();
+        var known = get(server).get(oldC.getUUID());
+        int number = known.map(Roster.Entry::number).orElseGet(() -> {
+            int named = CompanionEntity.numberIn(newC.getName().getString());
+            return named >= 2 ? named : get(server).nextNumber(java.util.List.of());
+        });
+        if (!oldC.getUUID().equals(newC.getUUID())) get(server).remove(oldC.getUUID());
+        var p = newC.blockPosition();
+        get(server).put(new Roster.Entry(newC.getUUID(), number, newC.ownerId(),
+                level.dimension().location().toString(), p.getX(), p.getY(), p.getZ()));
+        save(server);
+    }
+
     static void forget(CompanionEntity c) {
         if (c.level() instanceof ServerLevel level && get(level.getServer()).remove(c.getUUID())) save(level.getServer());
     }

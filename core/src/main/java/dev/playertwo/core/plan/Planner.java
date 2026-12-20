@@ -38,6 +38,7 @@ public final class Planner {
     }
 
     private Estimates estimates; // as of the plan being made
+    private Set<String> excluded = Set.of(); // "item|sourceId" pairs ruled out for the plan being made
     private Set<String> unlocked = Set.of();
     private int searched, limit;
     private boolean greedy;
@@ -73,6 +74,16 @@ public final class Planner {
 
     /** {@code peerSpares}: spares held by nearby companions of the same owner. */
     public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
+        return plan(item, count, inventory, standing, stored, peerSpares, Set.of());
+    }
+
+    /**
+     * {@code excludedSources}: "item|sourceId" pairs that already failed in the world for this goal
+     * (a dead bush route to sticks where no dead bush is): plan around them instead of retrying the
+     * same cheapest-on-paper source until the goal is abandoned.
+     */
+    public Plan plan(String item, int count, Map<String, Integer> inventory, Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares, Set<String> excludedSources) {
+        excluded = excludedSources;
         Set<String> standingStations = adapters.standingStations();
         State s = new State(new HashMap<>(inventory), new ArrayList<>(), new HashSet<>(), 0, new HashMap<>(stored), new HashMap<>(peerSpares));
         // Stations the companion already carries count as available.
@@ -134,10 +145,19 @@ public final class Planner {
         }
 
         if (prefs.mayGather(item)) {
-            for (Source src : knowledge.sourcesFor(item)) {
-                if (goodEnough(best)) break;
+            // Cheapest-looking source first, and even in greedy mode the direct routes at this
+            // node are compared (bounded, estimate-pruned): first-found used to win, so sticks
+            // came from mining 32 leaves (or hunting a witch) while crafting them was cheaper.
+            List<Source> sources = new ArrayList<>(knowledge.sourcesFor(item));
+            sources.sort(Comparator.comparingDouble(src -> Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src)));
+            int tried = 0;
+            for (Source src : sources) {
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
+                if (excluded.contains(item + "|" + src.id())) continue; // already failed here; try the next route
                 if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
+                double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src);
+                if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse
+                if (greedy && ++tried > MAX_ALTERNATIVES) break;
                 State s = in.copy();
                 int actions = (int) Math.ceil(need / Math.max(src.yield(), 0.01));
                 if (src.kind() == Source.Kind.INTERACT) {
@@ -161,11 +181,13 @@ public final class Planner {
             recipes = new ArrayList<>(recipes);
             recipes.sort(Comparator.comparingDouble((Recipe r) -> estimates.of(r) * prefs.recipeBias(r.id())));
         }
+        int triedRecipes = 0;
         for (Recipe r : recipes) {
-            if (goodEnough(best)) break;
             if (!prefs.recipeAllowed(r.id())) continue;
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) continue;
+            if (greedy && best != null && estimates.of(r) * need >= best.cost - in.cost) continue; // optimistic estimate already loses
+            if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
             if (sup.station() != null && !s.stations.contains(sup.station())) {

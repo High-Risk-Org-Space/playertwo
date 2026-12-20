@@ -1,0 +1,200 @@
+package dev.playertwo.core.survival;
+
+/**
+ * Species tactics for the mobs a generic chase-and-swing loses to, as a pure decision so it can be
+ * unit-tested without a world. The body measures the situation; this says what a player would do:
+ *
+ * <ul>
+ *   <li><b>Enderman</b> — never shoot it (projectiles just make it teleport); fight it in melee from
+ *       under a two-block ceiling it is too tall to enter, aim at its legs rather than its eyes, and
+ *       re-acquire it after a teleport instead of chasing the spot it left.</li>
+ *   <li><b>Blaze</b> — keep out of melee/fire range, strafe across incoming fireballs, prefer snowballs
+ *       (they hurt it and it is fire-immune), break line of sight when a spawner has produced a crowd.</li>
+ *   <li><b>Ghast</b> — fight it at bow range from the side rather than underneath it (so the tear falls
+ *       somewhere reachable), strafe or deflect its fireball, then go and recover the drop.</li>
+ *   <li><b>Farming any of them</b> — retreat and eat before the fight is lost, collect the drop, then
+ *       resume; a sustained farm is a loop, not one fight to the death.</li>
+ * </ul>
+ */
+public final class MobTactics {
+    private MobTactics() {}
+
+    public enum Species {
+        ENDERMAN, BLAZE, GHAST, OTHER;
+
+        public static Species of(String typeId) {
+            return switch (typeId == null ? "" : typeId) {
+                case "minecraft:enderman" -> ENDERMAN;
+                case "minecraft:blaze" -> BLAZE;
+                case "minecraft:ghast" -> GHAST;
+                default -> OTHER;
+            };
+        }
+
+        /** The drop a farm of this species is usually after, or empty for anything else. */
+        public String drop() {
+            return switch (this) {
+                case ENDERMAN -> "minecraft:ender_pearl";
+                case BLAZE -> "minecraft:blaze_rod";
+                case GHAST -> "minecraft:ghast_tear";
+                case OTHER -> "";
+            };
+        }
+    }
+
+    public enum Move {
+        /** Close in and swing (also: re-acquire a teleported enderman). */
+        MELEE,
+        /** Already in reach: swing from here. */
+        SWING,
+        /** Build/stand under a two-block ceiling and swing at its legs from inside. */
+        SHELTER_MELEE,
+        SHOOT,
+        SNOWBALL,
+        /** Move to the species' fighting band (back off, or close a too-long shot). */
+        KEEP_RANGE,
+        /** Sidestep across an incoming fireball's line. */
+        STRAFE,
+        /** A ghast fireball close enough to hit back at it. */
+        DEFLECT,
+        /** Too many attackers with line of sight: get behind cover / out of sight, then re-engage. */
+        BREAK_LINE_OF_SIGHT,
+        /** Break off, get clear, eat, and only resume once healed. */
+        RETREAT_HEAL,
+        /** The fight is over and the drop is on the ground: go and get it before anything else. */
+        RECOVER_DROP,
+        HOLD
+    }
+
+    /**
+     * What the body can measure about one fight.
+     *
+     * @param health      fraction of full health, 0..1
+     * @param distance    flat distance to the target, blocks
+     * @param heightAbove target's feet minus ours (a ghast overhead is large and positive)
+     * @param attackers   hostiles currently targeting us or our owner, nearby
+     * @param projectile  an enemy fireball is in flight toward us
+     * @param projectileNear that fireball is close enough to swing at
+     * @param lowCeiling  solid cover exactly two blocks up: we fit, an enderman does not
+     * @param spawner     a mob spawner is near the fight
+     * @param dropNearby  the farmed drop is lying on the ground within reach of a walk
+     * @param lineOfSight we can see the target (and it can see us)
+     */
+    public record Situation(Species species, double health, boolean food, double distance, double heightAbove,
+                            boolean meleeWeapon, boolean bow, int arrows, int snowballs, boolean blocks,
+                            int attackers, boolean projectile, boolean projectileNear, boolean lowCeiling,
+                            boolean spawner, boolean dropNearby, boolean lineOfSight) {
+        public static Builder of(Species species) { return new Builder(species); }
+
+        /** Test-friendly construction with the common case filled in. */
+        public static final class Builder {
+            private final Species species;
+            private double health = 1, distance = 8, heightAbove;
+            private boolean food, meleeWeapon = true, bow, blocks, projectile, projectileNear, lowCeiling, spawner, dropNearby, lineOfSight = true;
+            private int arrows, snowballs, attackers = 1;
+
+            private Builder(Species species) { this.species = species; }
+            public Builder health(double v) { health = v; return this; }
+            public Builder food(boolean v) { food = v; return this; }
+            public Builder distance(double v) { distance = v; return this; }
+            public Builder heightAbove(double v) { heightAbove = v; return this; }
+            public Builder meleeWeapon(boolean v) { meleeWeapon = v; return this; }
+            public Builder bow(int arrows) { bow = true; this.arrows = arrows; return this; }
+            public Builder snowballs(int v) { snowballs = v; return this; }
+            public Builder blocks(boolean v) { blocks = v; return this; }
+            public Builder attackers(int v) { attackers = v; return this; }
+            public Builder projectile(boolean near) { projectile = true; projectileNear = near; return this; }
+            public Builder lowCeiling(boolean v) { lowCeiling = v; return this; }
+            public Builder spawner(boolean v) { spawner = v; return this; }
+            public Builder dropNearby(boolean v) { dropNearby = v; return this; }
+            public Builder lineOfSight(boolean v) { lineOfSight = v; return this; }
+            public Situation build() {
+                return new Situation(species, health, food, distance, heightAbove, meleeWeapon, bow, arrows, snowballs,
+                        blocks, attackers, projectile, projectileNear, lowCeiling, spawner, dropNearby, lineOfSight);
+            }
+        }
+    }
+
+    /** Below this a farm breaks off to heal; ranged species and crowds raise the bar. */
+    public static double retreatHealth(Situation s) {
+        return retreatHealth(s.species(), s.attackers(), s.spawner());
+    }
+
+    public static double retreatHealth(Species species, int attackers, boolean spawner) {
+        return species == Species.BLAZE || species == Species.GHAST || attackers >= 3 || spawner && attackers >= 2 ? 0.5 : 0.35;
+    }
+
+    /** Healed enough to go back in. Hysteresis, so it does not yo-yo on the threshold. */
+    public static boolean healed(double health) { return health >= 0.75; }
+
+    public static Move decide(Situation s) {
+        // A fireball already in flight outranks everything except being nearly dead.
+        if (s.projectile() && s.health() >= 0.2) {
+            if (s.species() == Species.GHAST && s.projectileNear() && s.meleeWeapon()) return Move.DEFLECT;
+            return Move.STRAFE;
+        }
+        // The farming loop: break off and heal while there is still a fight to come back to.
+        if (s.health() < retreatHealth(s) && (s.food() || s.health() < 0.25)) return Move.RETREAT_HEAL;
+        if (s.dropNearby() && s.attackers() == 0) return Move.RECOVER_DROP;
+
+        return switch (s.species()) {
+            case ENDERMAN -> enderman(s);
+            case BLAZE -> blaze(s);
+            case GHAST -> ghast(s);
+            case OTHER -> generic(s);
+        };
+    }
+
+    private static Move enderman(Situation s) {
+        // Projectiles never land on it, so the bow stays away however tempting the range looks.
+        // Under (or able to build) a two-block ceiling: that is the whole fight.
+        if (s.lowCeiling() || s.blocks()) return s.distance() <= 3.2 ? Move.SHELTER_MELEE : Move.MELEE;
+        return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
+    }
+
+    private static Move blaze(Situation s) {
+        // A spawner crowd in the open is how blaze farms end: get out of sight, pick them off singly.
+        if (s.attackers() >= 3 && s.lineOfSight()) return Move.BREAK_LINE_OF_SIGHT;
+        if (s.snowballs() > 0 && s.distance() >= 4 && s.distance() <= 18 && s.lineOfSight()) return Move.SNOWBALL;
+        if (s.bow() && s.arrows() > 0 && s.lineOfSight()) {
+            if (s.distance() < 5) return Move.KEEP_RANGE;   // too close: it sets us on fire in melee
+            if (s.distance() > 24) return Move.KEEP_RANGE;  // too far to hit reliably
+            return Move.SHOOT;
+        }
+        if (s.snowballs() > 0 && s.lineOfSight()) return Move.KEEP_RANGE;
+        if (!s.lineOfSight() && (s.snowballs() > 0 || s.bow() && s.arrows() > 0)) return Move.KEEP_RANGE; // regain sight at range
+        // No ranged option: only close in on a single blaze at good health.
+        if (s.attackers() >= 2) return Move.BREAK_LINE_OF_SIGHT;
+        return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
+    }
+
+    private static Move ghast(Situation s) {
+        boolean overhead = s.heightAbove() > 6 && s.distance() < 6;
+        if (s.bow() && s.arrows() > 0) {
+            // Not underneath it: its fireball splashes there and the tear falls wherever it dies.
+            if (overhead || s.distance() < 8 || s.distance() > 28) return Move.KEEP_RANGE;
+            return s.lineOfSight() ? Move.SHOOT : Move.KEEP_RANGE;
+        }
+        // No bow: only a ghast that has come down low can be reached at all.
+        if (s.heightAbove() <= 3 && s.distance() <= 3) return Move.SWING;
+        return Move.HOLD;
+    }
+
+    private static Move generic(Situation s) {
+        if (s.bow() && s.arrows() > 0 && s.distance() > 5 && s.distance() <= 20 && s.lineOfSight()) return Move.SHOOT;
+        return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
+    }
+
+    /**
+     * Eye contact is what angers an enderman. While hunting one we look at its legs; while merely
+     * passing one we look away entirely. (A carved pumpkin is the wearable version of the same trick.)
+     */
+    public static boolean avertGaze(Species species, boolean huntingIt) {
+        return species == Species.ENDERMAN && !huntingIt;
+    }
+
+    /** Where on the target to aim the eyes: legs for an enderman, centre mass for the rest. */
+    public static double aimHeight(Species species) {
+        return species == Species.ENDERMAN ? 0.4 : 0.5;
+    }
+}

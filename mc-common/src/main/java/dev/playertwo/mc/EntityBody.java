@@ -6,6 +6,7 @@ import dev.playertwo.core.knowledge.Ingredient;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.plan.Step;
+import dev.playertwo.core.survival.MobTactics;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -172,10 +173,326 @@ final class EntityBody implements Body {
     public Status goTo(String place) {
         var spot = WorldData.get(level().getServer()).orders(me.ownerId()).place(place);
         if (spot.isEmpty()) { fail("I don't know a place called " + place); return Status.FAILED; }
-        if (!WorldData.here(level(), spot.get())) { fail("it's in another dimension"); return Status.FAILED; }
+        if (!WorldData.here(level(), spot.get())) {
+            Status st = travelViaPortal(spot.get().dim());
+            return st == Status.SUCCESS ? Status.RUNNING : st;
+        }
         BlockPos to = WorldData.pos(spot.get());
         if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); return Status.SUCCESS; }
         travel(to);
+        return Status.RUNNING;
+    }
+
+    // ---- portals and dimension travel ---------------------------------------------------------
+    //
+    // Vanilla does the dimension change itself when a mob steps into a lit portal (instantly, with a
+    // 300-tick portal cooldown afterwards); what was missing is everything around that: finding a
+    // nearby portal, lighting an unlit obsidian frame with carried flint and steel, stepping out and
+    // waiting out the cooldown before a return trip, and keeping the destination chunks ticking so
+    // the companion does not freeze on arrival where no player is. The entity is recreated on the
+    // other side; CompanionEntity.restoreFrom carries owner, roster number and busy spot across.
+
+    private static final String OVERWORLD = "minecraft:overworld", NETHER = "minecraft:the_nether", END = "minecraft:the_end";
+    private static final int PORTAL_RADIUS = 40, PORTAL_HEIGHT = 20;
+
+    private String portalTargetDim;
+    private BlockPos portalEntry;    // lowest portal block of the chosen column, or the frame's interior bottom
+    private BlockPos portalApproach; // standable cell beside the portal, on the side we came from
+    private BlockPos portalIgnite;   // obsidian under the frame interior while it is still unlit, else null
+    private int portalStartedAt, portalScanAt, portalPhaseAt, portalAttempts, portalRetryAt, portalCooldownSeen;
+    private boolean portalVanillaFailed;
+
+    String dimensionId() { return level().dimension().location().toString(); }
+
+    /** Mid-trip to another dimension: its chunks must stay loaded even though the goal is only following. */
+    boolean portalTravelling() { return portalTargetDim != null && !portalTargetDim.equals(dimensionId()); }
+
+    private void clearPortal() {
+        portalTargetDim = null; portalEntry = null; portalApproach = null; portalIgnite = null; portalAttempts = 0;
+        portalVanillaFailed = false;
+    }
+
+    private Status portalFailed(String why) {
+        fail(why);
+        clearPortal();
+        portalRetryAt = me.tickCount + 200; // following retries later instead of rescanning (and re-failing) every tick
+        return Status.FAILED;
+    }
+
+    /**
+     * One tick of getting to {@code targetDim} through a nearby portal. SUCCESS only once already there
+     * (the tick after vanilla moves us, this body is a new one in the destination); FAILED when there is
+     * no usable portal nearby, no flint and steel for an unlit frame, or the trip takes far too long.
+     */
+    Status travelViaPortal(String targetDim) {
+        markWork();
+        patient(); // waiting out a portal cooldown is standing still on purpose, not being stuck
+        if (dimensionId().equals(targetDim)) { clearPortal(); return Status.SUCCESS; }
+        if (me.tickCount < portalRetryAt) return Status.RUNNING;
+        boolean netherRoute = (dimensionId().equals(OVERWORLD) && targetDim.equals(NETHER))
+                || (dimensionId().equals(NETHER) && targetDim.equals(OVERWORLD));
+        boolean endRoute = (dimensionId().equals(OVERWORLD) && targetDim.equals(END))
+                || (dimensionId().equals(END) && targetDim.equals(OVERWORLD));
+        if (!netherRoute && !endRoute)
+            return portalFailed("there's no portal route from " + shortDim(dimensionId()) + " to " + shortDim(targetDim));
+        if (!targetDim.equals(portalTargetDim)) {
+            clearPortal();
+            portalTargetDim = targetDim;
+            portalStartedAt = me.tickCount;
+            portalScanAt = 0;
+            portalCooldownSeen = me.getPortalCooldown(); // a cooldown carried in from arrival is not a failed touch
+            dbg("portal: heading for " + shortDim(targetDim) + " through a nearby portal");
+        }
+        if (me.tickCount - portalStartedAt > 20 * 180) return portalFailed("I couldn't get through a portal to " + shortDim(targetDim));
+        if (me.tickCount % 20 == 0) {
+            AreaKeeper.keepHere(me);
+            // A stale copy of this companion left in another dimension -- chunk storage can resurrect
+            // one after a dimension change, under its old UUID but the same roster number -- must not
+            // be waiting at the destination: it ticks, tracks itself into the roster under a new
+            // number, and on 1.20.1 the trip bounces off the portal cooldown instead of arriving.
+            // The real companion is the one travelling; a different companion has a different number.
+            for (ServerLevel other : level().getServer().getAllLevels()) {
+                if (other == level()) continue;
+                for (var e : other.getAllEntities()) {
+                    if (e instanceof CompanionEntity stale && stale != me
+                            && CompanionEntity.numberIn(stale.getName().getString()) == me.number()
+                            && java.util.Objects.equals(stale.ownerId(), me.ownerId())) {
+                        dbg("portal: discarding a stale copy of me in " + shortDim(other.dimension().location().toString()));
+                        stale.superseded = true;
+                        stale.discard();
+                    }
+                }
+            }
+        }
+        // Keep the destination ticking before we arrive, so arrival is not into a frozen chunk.
+        if (me.tickCount % 100 == 0)
+            AreaKeeper.keepDestination(level().getServer(), targetDim, destinationGuess(portalEntry == null ? me.blockPosition() : portalEntry));
+
+        // A cached frame that has lit (by us or anyone) is now an ordinary lit portal; a cached portal
+        // that has gone out or been broken is forgotten and the search starts again.
+        if (portalEntry != null && portalIgnite != null && isPortalBlock(portalEntry)) { portalIgnite = null; portalAttempts = 0; }
+        if (portalEntry != null && portalIgnite == null && !isPortalBlock(portalEntry)) { portalEntry = null; portalApproach = null; }
+        if (portalEntry == null) {
+            if (me.tickCount < portalScanAt) return Status.RUNNING;
+            portalScanAt = me.tickCount + 60;
+            String problem = scanPortal(netherRoute);
+            if (portalEntry == null) return portalFailed(problem);
+            dbg("portal: " + (portalIgnite != null ? "unlit frame" : "lit portal") + " at " + portalEntry.toShortString()
+                    + ", approach " + portalApproach.toShortString());
+        }
+
+        if (me.tickCount % 100 == 0)
+            dbg("portal: at " + me.blockPosition().toShortString() + " in " + shortDim(dimensionId())
+                    + ", entry " + portalEntry.toShortString() + ", cooldown " + me.getPortalCooldown()
+                    + (portalIgnite != null ? ", unlit" : ""));
+        if (me.getPortalCooldown() > portalCooldownSeen && portalEntry != null && isPortalBlock(portalEntry)) {
+            // Cooldown started while still on this side: vanilla tried to move us and did not.
+            // Say what the destination looks like, so the next failure is diagnosable from the log.
+            BlockPos guess = destinationGuess(portalEntry);
+            String dest = "no destination level";
+            for (ServerLevel other : level().getServer().getAllLevels()) {
+                if (!other.dimension().location().toString().equals(targetDim)) continue;
+                int portals = 0; BlockPos nearest = null;
+                BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+                for (int x = -16; x <= 16; x++) for (int z = -16; z <= 16; z++) for (int y = -32; y <= 32; y++) {
+                    m.set(guess.getX() + x, guess.getY() + y, guess.getZ() + z);
+                    if (other.hasChunkAt(m) && isPortalBlockIn(other, m)) { portals++; if (nearest == null) nearest = m.immutable(); }
+                }
+                dest = "destination guess " + guess.toShortString() + ", chunk loaded " + other.hasChunkAt(guess)
+                        + ", portal blocks near " + portals + (nearest == null ? "" : " first " + nearest.toShortString());
+            }
+            dbg("portal: cooldown started but still in " + shortDim(dimensionId()) + "; " + dest
+                    + ", passenger " + me.isPassenger() + ", vehicle " + me.isVehicle()
+                    + ", canUsePortal " + Compat.canUsePortal(me) + ", sleeping " + me.isSleeping()
+                    + ", deadOrDying " + me.isDeadOrDying() + ", health " + me.getHealth());
+            // Vanilla's portal touch started the cooldown without moving us (seen on 1.20.1 when the
+            // destination has no exit portal yet). Once the cooldown is waited out beside the portal,
+            // ask for the dimension change explicitly instead of bouncing off the portal for ever.
+            portalVanillaFailed = true;
+        }
+        portalCooldownSeen = me.getPortalCooldown();
+        // Just came through (or were pushed in): step out and wait the cooldown out beside the portal,
+        // or a return trip would bounce off it. Vanilla sets the cooldown; we only honour it.
+        if (me.isOnPortalCooldown()) {
+            moveToApproach();
+            return Status.RUNNING;
+        }
+
+        if (portalIgnite != null) return ignitePortal();
+        if (portalVanillaFailed && moveToApproach()) {
+            portalVanillaFailed = false;
+            for (ServerLevel other : level().getServer().getAllLevels()) {
+                if (!other.dimension().location().toString().equals(targetDim)) continue;
+                BlockPos guess = destinationGuess(portalEntry);
+                var axis = portalAxis(portalEntry);
+                BlockPos exit = Compat.createExitPortal(other, guess,
+                        axis == null ? net.minecraft.core.Direction.Axis.X : axis);
+                dbg("portal: exit portal in " + shortDim(targetDim) + " "
+                        + (exit == null ? "could not be created" : "ready at " + exit.toShortString()));
+                me.setPortalCooldown(); // carried to the recreated entity, so arrival does not bounce back
+                boolean moved = Compat.changeDimension(me, other, exit == null ? guess : exit);
+                dbg("portal: explicit dimension change to " + shortDim(targetDim) + " " + (moved ? "worked" : "failed"));
+                return Status.RUNNING;
+            }
+        }
+        return enterPortal();
+    }
+
+    private static String shortDim(String dim) { return dim.substring(dim.indexOf(':') + 1).replace('_', ' '); }
+
+    private boolean isPortalBlockIn(ServerLevel level, BlockPos p) {
+        Block b = level.getBlockState(p).getBlock();
+        return b == net.minecraft.world.level.block.Blocks.NETHER_PORTAL || b == net.minecraft.world.level.block.Blocks.END_PORTAL;
+    }
+
+    private boolean isPortalBlock(BlockPos p) {
+        Block b = level().getBlockState(p).getBlock();
+        return b == net.minecraft.world.level.block.Blocks.NETHER_PORTAL || b == net.minecraft.world.level.block.Blocks.END_PORTAL;
+    }
+
+    /** Where this portal comes out, near enough to keep the right destination chunks loaded. */
+    private BlockPos destinationGuess(BlockPos from) {
+        if (dimensionId().equals(OVERWORLD) && NETHER.equals(portalTargetDim))
+            return new BlockPos(Math.floorDiv(from.getX(), 8), from.getY(), Math.floorDiv(from.getZ(), 8));
+        if (dimensionId().equals(NETHER) && OVERWORLD.equals(portalTargetDim))
+            return new BlockPos(from.getX() * 8, from.getY(), from.getZ() * 8);
+        if (END.equals(portalTargetDim)) return new BlockPos(100, 50, 0);
+        return from;
+    }
+
+    /**
+     * Find the nearest lit portal that leads the right way, or an unlit obsidian frame to light.
+     * Returns why not, when neither is within reach; on success portalEntry/portalApproach are set.
+     */
+    private String scanPortal(boolean netherRoute) {
+        BlockPos c = me.blockPosition();
+        List<BlockPos> lit = new ArrayList<>(), obsidian = new ArrayList<>();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -PORTAL_RADIUS; x <= PORTAL_RADIUS; x++)
+            for (int z = -PORTAL_RADIUS; z <= PORTAL_RADIUS; z++)
+                for (int y = -PORTAL_HEIGHT; y <= PORTAL_HEIGHT; y++) {
+                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+                    BlockState s = level().getBlockState(m);
+                    if (netherRoute && s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL)
+                            && !level().getBlockState(m.below()).is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))
+                        lit.add(m.immutable());
+                    else if (!netherRoute && s.is(net.minecraft.world.level.block.Blocks.END_PORTAL))
+                        lit.add(m.immutable());
+                    else if (netherRoute && s.is(net.minecraft.world.level.block.Blocks.OBSIDIAN))
+                        obsidian.add(m.immutable());
+                }
+        lit.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
+        for (BlockPos entry : lit.subList(0, Math.min(lit.size(), 16))) {
+            BlockPos approach = approachFor(entry, portalAxis(entry));
+            if (approach == null) continue;
+            portalEntry = entry; portalApproach = approach; portalIgnite = null;
+            return "";
+        }
+        if (!netherRoute) return "there's no end portal near me";
+        // An unlit frame: vanilla's own shape check, tried on the air above the nearest obsidian.
+        obsidian.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
+        boolean frameSeen = false;
+        int tried = 0;
+        for (BlockPos below : obsidian) {
+            if (tried >= 64) break;
+            BlockPos inside = below.above();
+            BlockState s = level().getBlockState(inside);
+            if (!s.isAir() && !s.is(net.minecraft.world.level.block.Blocks.FIRE)) continue;
+            tried++;
+            for (net.minecraft.core.Direction.Axis axis : List.of(net.minecraft.core.Direction.Axis.X, net.minecraft.core.Direction.Axis.Z)) {
+                if (net.minecraft.world.level.portal.PortalShape.findEmptyPortalShape(level(), inside, axis).isEmpty()) continue;
+                frameSeen = true;
+                BlockPos approach = approachFor(inside, axis);
+                if (approach == null) continue;
+                portalEntry = inside; portalApproach = approach; portalIgnite = below;
+                return "";
+            }
+        }
+        return frameSeen ? "there's a portal frame near me but nowhere to stand beside it"
+                : "there's no lit portal or portal frame near me";
+    }
+
+    private net.minecraft.core.Direction.Axis portalAxis(BlockPos entry) {
+        BlockState s = level().getBlockState(entry);
+        return s.hasProperty(net.minecraft.world.level.block.NetherPortalBlock.AXIS)
+                ? s.getValue(net.minecraft.world.level.block.NetherPortalBlock.AXIS) : null;
+    }
+
+    /** A standable cell beside the portal (perpendicular to its plane), nearest first; null if none. */
+    private BlockPos approachFor(BlockPos entry, net.minecraft.core.Direction.Axis axis) {
+        List<net.minecraft.core.Direction> sides = axis == net.minecraft.core.Direction.Axis.X
+                ? List.of(net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH)
+                : axis == net.minecraft.core.Direction.Axis.Z
+                ? List.of(net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST)
+                : List.of(net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
+                        net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST);
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (var side : sides) for (int dy : new int[] {0, -1, 1, -2, 2}) {
+            BlockPos p = entry.relative(side).offset(0, dy, 0);
+            if (!open(p) || !open(p.above()) || isPortalBlock(p)) continue;
+            if (level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty()) continue;
+            double d = p.distSqr(me.blockPosition()) + Math.abs(dy) * 4;
+            if (d < bestD) { bestD = d; best = p.immutable(); }
+        }
+        return best;
+    }
+
+    /** Walk to the approach cell; true once close enough to step in (or to reach the frame). */
+    private boolean moveToApproach() {
+        Vec3 at = Vec3.atBottomCenterOf(portalApproach);
+        me.getLookControl().setLookAt(Vec3.atCenterOf(portalEntry).x, Vec3.atCenterOf(portalEntry).y, Vec3.atCenterOf(portalEntry).z);
+        double dist = me.position().distanceToSqr(at);
+        if (dist <= 0.36) { me.getNavigation().stop(); return true; }
+        if (dist <= 2.25) { // close: walk straight there, including stepping out of the portal to wait
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(at.x, at.y, at.z, 1.0);
+            return false;
+        }
+        if (me.getNavigation().isDone()) {
+            if (!me.getNavigation().moveTo(at.x, at.y, at.z, 1.0))
+                me.getMoveControl().setWantedPosition(at.x, at.y, at.z, 1.0);
+        }
+        return false;
+    }
+
+    /** Light the frame with carried flint and steel, through the same generic use-on-a-block as everything else. */
+    private Status ignitePortal() {
+        if (count("minecraft:flint_and_steel") == 0)
+            return portalFailed("there's an unlit portal frame near me but I have no flint and steel");
+        if (!mayChange(portalEntry))
+            return portalFailed("I'm not allowed to light the portal frame near me");
+        if (!moveToApproach() && me.getEyePosition().distanceToSqr(Vec3.atCenterOf(portalIgnite)) > REACH_SQ)
+            return Status.RUNNING;
+        if (me.tickCount < portalPhaseAt) return Status.RUNNING;
+        if (portalAttempts >= 3) return portalFailed("the portal frame near me won't light");
+        portalAttempts++;
+        portalPhaseAt = me.tickCount + 20;
+        dbg("portal: lighting the frame at " + portalEntry.toShortString() + " (try " + portalAttempts + ")");
+        useOn(portalIgnite, "minecraft:flint_and_steel");
+        return Status.RUNNING;
+    }
+
+    /** Step through: to the approach cell, then straight through the portal plane until vanilla moves us. */
+    private Status enterPortal() {
+        Vec3 centre = Vec3.atBottomCenterOf(portalEntry);
+        Vec3 from = Vec3.atBottomCenterOf(portalApproach);
+        Vec3 dir = new Vec3(centre.x - from.x, 0, centre.z - from.z).normalize();
+        // Already past the portal plane without being moved (it lit late, or we were pushed through
+        // during the cooldown): go back through it instead of pushing on away from it for ever.
+        double side = (me.getX() - centre.x) * dir.x + (me.getZ() - centre.z) * dir.z;
+        double offAxis = Math.abs((me.getX() - centre.x) * dir.z - (me.getZ() - centre.z) * dir.x);
+        // Not lined up with the approach cell (knocked aside while lighting, say): path back to it
+        // around the frame instead of pushing straight at the frame's side for ever.
+        if (me.position().distanceToSqr(from) > 1.44 && offAxis > 0.75 && !isPortalBlock(me.blockPosition())) {
+            moveToApproach();
+            return Status.RUNNING;
+        }
+        me.getNavigation().stop();
+        me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
+        Vec3 wanted = side > 0.75 ? from : centre.add(dir.scale(1.5));
+        me.getMoveControl().setWantedPosition(wanted.x, centre.y, wanted.z, 1.0);
+        if (me.horizontalCollision && me.onGround()) me.getJumpControl().jump(); // the frame's bottom row is a step up
         return Status.RUNNING;
     }
 
@@ -191,8 +508,9 @@ final class EntityBody implements Body {
     /** Off shift: wait (or sleep) at home if one is marked, else stay with the owner. */
     @Override
     public void offShift(boolean sleeping) {
-        var home = WorldData.get(level().getServer()).orders(me.ownerId()).place("home").filter(s -> WorldData.here(level(), s));
+        var home = WorldData.get(level().getServer()).orders(me.ownerId()).place("home");
         if (home.isEmpty()) { followOwner(4.0); return; }
+        if (!WorldData.here(level(), home.get())) { travelViaPortal(home.get().dim()); return; }
         BlockPos to = WorldData.pos(home.get());
         if (me.blockPosition().distSqr(to) > 16) travel(to);
         else { me.getNavigation().stop(); if (sleeping && me.tickCount % 200 == 0) me.heal(1); }
@@ -236,6 +554,9 @@ final class EntityBody implements Body {
     /** Standing still on purpose (a line in the water, a brew, a watch): not a sign of being stuck. */
     void patient() { wdProgressTick = me.tickCount; jobTicks = 0; }
 
+    /** Standing still in a fight (under a canopy, holding range): watchdog-calm, but the job clock still runs. */
+    void stillPatient() { wdProgressTick = me.tickCount; }
+
     void markWork() { wdWorkTick = me.tickCount; if (stuckFlag) stuckFlag = false; }
 
     /** True once if the watchdog decided this job is hopeless; the brain gets FAILED and re-plans. */
@@ -262,18 +583,21 @@ final class EntityBody implements Body {
         wdInv = inv; wdMining = mining;
         if (t - wdProgressTick < STUCK_TICKS) return;
         wdProgressTick = t; stuckLevel++;
-        dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
+        if (stuckLevel <= 2 || stuckLevel % 20 == 0) dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
         me.getNavigation().stop();
-        giveUp(); wanderTo = null; pillarBase = null;
+        giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
-        if (stuckLevel >= 2 && below(3) && !escaping) { escaping = true; dbg("stuck below ground: heading up"); }
-        if (stuckLevel >= 2) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
+        if (stuckLevel >= 2 && below(3) && !escaping && !me.isInWater()) { escaping = true; dbg("stuck below ground: heading up"); }
+        // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
+        // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
+        if (stuckLevel >= 2 && !escaping) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
         else if (me.onGround()) me.getJumpControl().jump();
     }
 
     /** What its hands and feet are busy with, in words. */
     String activity() {
         String at = dragon.busy() ? dragon.activity()
+                : me.brain().goal() instanceof Goal.Build b ? "building the " + b.name() + (buildAnchor == null ? "" : " at " + buildAnchor.toShortString())
                 : explorer.active() ? explorer.describe()
                 : restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
                 : escaping ? "heading up to the surface"
@@ -289,6 +613,7 @@ final class EntityBody implements Body {
     /** The same for a person to read: the end of "Right now I'm ...". */
     String doing() {
         if (dragon.busy()) return dragon.activity();
+        if (me.brain().goal() instanceof Goal.Build b) return "building the " + b.name();
         if (explorer.active()) return explorer.describe();
         if (restocking) return "collecting blocks to climb with (" + scaffoldCount() + " of " + restockWant + ")";
         if (escaping) return "making my way back up to the surface";
@@ -307,20 +632,25 @@ final class EntityBody implements Body {
     String debugSnapshot() {
         return "pos=" + me.blockPosition().toShortString() + " target=" + (target == null ? "none" : target.toShortString()) + " detour=" + (detour == null ? "none" : detour.toShortString())
                 + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " mining=" + mining
-                + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem() + " inv=" + inventory();
+                + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem()
+                + " hunt=" + huntKey + " prey=" + (huntPrey == null ? "none" : huntPrey.blockPosition().toShortString() + "/" + (int) huntPrey.getHealth() + "hp")
+                + " drop=" + (lastDropAt == null ? "none" : lastDropAt.toShortString()) + " inv=" + inventory();
     }
 
     // ---- the record kept while in danger ----------------------------------------------------
 
     private float diagHealth;
     private int diagUntil;
+    private long lastDiagWall;
 
     /** Once a second while short of air, in lava, stuck in a block, stuck on a job, or for 10 s after being hurt. */
     private void diagnose() {
         if (me.getHealth() < diagHealth) diagUntil = me.tickCount + 200;
         diagHealth = me.getHealth();
         if (me.tickCount % 20 != 0) return;
-        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) diag("");
+        long now = System.currentTimeMillis();
+        if (now - lastDiagWall < 1000) return; // at unlimited tick rate, once per game second is a log flood
+        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) { lastDiagWall = now; diag(""); }
     }
 
     /**
@@ -508,7 +838,14 @@ final class EntityBody implements Body {
     @Override
     public Status followOwner(double comfortable) {
         ServerPlayer owner = me.ownerPlayer();
-        if (owner == null || owner.level() != me.level()) return Status.RUNNING;
+        if (owner == null) return Status.RUNNING;
+        if (owner.level() != me.level()) {
+            // The owner went through a portal: follow through a nearby one (lighting it if need be)
+            // rather than teleporting across dimensions. No portal nearby: wait and retry, the owner
+            // may come back; problem() says why in the meantime.
+            travelViaPortal(owner.level().dimension().location().toString());
+            return Status.RUNNING;
+        }
         LivingEntity threat = threatTo(owner);
         if (threat != null) { fight(threat); return Status.RUNNING; }
         double d = me.distanceToSqr(owner);
@@ -525,9 +862,10 @@ final class EntityBody implements Body {
 
     /** Only what is actually attacking: a mob targeting the owner or us, or whatever last hit the owner. Neutral mobs are left alone. */
     private LivingEntity threatTo(ServerPlayer owner) {
-        return level().getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(10), m -> m.isAlive() && m instanceof Enemy
+        return level().getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(32), m -> m.isAlive() && m instanceof Enemy
                 && !(m instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)
-                && (m.getTarget() == owner || m.getTarget() == me || owner.getLastHurtByMob() == m))
+                && (m.getTarget() == owner || m.getTarget() == me || owner.getLastHurtByMob() == m)
+                && (me.distanceToSqr(m) <= 100 || MobTactics.Species.of(CompanionEntity.typeId(m)) != MobTactics.Species.OTHER))
                 .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
     }
 
@@ -637,6 +975,8 @@ final class EntityBody implements Body {
 
     @Override
     public Status gather(String item, int count, Source source) {
+        if (source.kind() == Source.Kind.MOB) escaping = false;
+        if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
         if (stuckAbort()) { fail("I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
@@ -654,7 +994,6 @@ final class EntityBody implements Body {
             if (st != Status.RUNNING) jobKey = null;
             return st;
         }
-        if (escaping && ascend()) { markWork(); return Status.RUNNING; }
         String key = item + "|" + count + "|" + source.id();
         if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; target = null; mining = 0; scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); }
         if (count(item) - jobBaseline >= count) {
@@ -669,7 +1008,7 @@ final class EntityBody implements Body {
         if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
-            case MOB: return huntStep(source);
+            case MOB: return huntStep(source, item, count);
             case INTERACT: return interactStep(source, item);
             default:
                 if (warned.put(source.kind().name(), true) == null) say("I can't do " + source.kind().name().toLowerCase(Locale.ROOT) + " sources yet.");
@@ -704,7 +1043,7 @@ final class EntityBody implements Body {
                 if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
-                if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
+                if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping && !me.isInWater()) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
                 dbg("no reachable " + src.id() + " in sight; wandering"); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
             }
             prospectActive = false;
@@ -1030,6 +1369,7 @@ final class EntityBody implements Body {
         if (unsafe(dest)) return Dig.BLOCKED;
         Vec3 c = Vec3.atBottomCenterOf(dest);
         if (me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
+        if (c.y > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump(); // a staircase step is a hop, not a walk
         if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
         return Dig.WORKING;
     }
@@ -1096,17 +1436,30 @@ final class EntityBody implements Body {
     /** At least this many blocks below the surrounding ground (an open shaft counts: the pathfinder can't climb out of it). */
     private boolean below(int depth) { return me.getBlockY() <= surfaceAround() - depth; }
 
+    private int escapeBestY = Integer.MIN_VALUE, escapeProgressTick, escapeStairUntil;
+
     /** Head for the open sky the way a player would: pillar up on blocks if we have any, otherwise dig a staircase up. True while still below ground. */
     private boolean ascend() {
         BlockPos p = me.blockPosition();
+        // In water the way out is swimming, not pillaring: a walled stream reads as "below
+        // ground" (the banks are the neighbouring columns), and escaping up pre-empts every
+        // goal — the swim scenario sat in the current digging a staircase instead of delivering.
+        if (me.isInWater()) { escaping = false; pillarBase = null; detour = null; dbg("in water: swimming out instead of escaping up"); return false; }
         int surface = surfaceAround();
-        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); return false; }
+        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; return false; }
+        if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; }
+        else if (me.tickCount - escapeProgressTick > 300 && me.tickCount >= escapeStairUntil) {
+            // Pillaring in place (full nightly 50572617995: bouncing at one height until the server
+            // watchdog killed the tick): dig a staircase out instead, in a fresh direction each time.
+            dbg("escape gained no height at y=" + p.getY() + ": digging a staircase " + pdir);
+            escapeStairUntil = me.tickCount + 200; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
+        }
         if (detour != null && !level().getBlockState(detour).isAir()) { if (mineCell(detour)) detour = null; return true; } // the roof the pillar is rising into
         detour = null;
-        if (scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
+        if (me.tickCount >= escapeStairUntil && scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
         BlockPos a = p.relative(pdir);
         Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
-        if (r == Dig.BLOCKED) pdir = pdir.getClockWise();
+        if (r == Dig.BLOCKED || r == Dig.DONE) pdir = pdir.getClockWise();
         return true;
     }
 
@@ -1129,7 +1482,10 @@ final class EntityBody implements Body {
 
     int scaffoldCount() {
         int n = 0;
-        for (var e : inventory().entrySet()) if (SCAFFOLD_BLOCKS.contains(e.getKey()) && PrefsStore.PREFS.allowed(e.getKey())) n += e.getValue();
+        Map<String, Integer> reserved = reservedItems();
+        for (var e : inventory().entrySet())
+            if (SCAFFOLD_BLOCKS.contains(e.getKey()) && PrefsStore.PREFS.allowed(e.getKey()))
+                n += Math.max(0, e.getValue() - reserved.getOrDefault(e.getKey(), 0));
         return n;
     }
 
@@ -1253,8 +1609,15 @@ final class EntityBody implements Body {
         if (pillarBase == null) {
             BlockPos roof = headroomBlocker();
             if (roof != null) { detour = roof; return true; }
+            // Off-centre in a one-wide shaft the box overlaps the wall column and the jump clips it,
+            // bouncing a block up and down without ever placing the next scaffold block: centre first.
+            BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
+            double ox = me.getX() - (feet.getX() + 0.5), oz = me.getZ() - (feet.getZ() + 0.5);
+            boolean clipped = Math.abs(ox) > 0.18 && (solid(feet.offset(ox > 0 ? 1 : -1, 0, 0)) || solid(feet.offset(ox > 0 ? 1 : -1, 1, 0)))
+                    || Math.abs(oz) > 0.18 && (solid(feet.offset(0, 0, oz > 0 ? 1 : -1)) || solid(feet.offset(0, 1, oz > 0 ? 1 : -1)));
+            if (clipped && me.onGround()) { me.getMoveControl().setWantedPosition(feet.getX() + 0.5, me.getY(), feet.getZ() + 0.5, 0.6); return true; }
             // containing(y + 0.5): on farmland or a path we stand just inside the block below
-            if (me.onGround()) { pillarBase = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ()); pillarSince = me.tickCount; me.getJumpControl().jump(); }
+            if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); }
         } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) { // grass and snow give way
             if (!placeScaffold(pillarBase, scaffoldItem())) { pillarBase = null; return false; }
             pillarBase = null; pillarFails = 0;
@@ -1325,6 +1688,7 @@ final class EntityBody implements Body {
     boolean placeScaffold(BlockPos pos, String id) {
         if (id == null || !mayChange(pos)) return false;
         level().setBlock(pos, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
+        dbg("scaffold: placed " + id + " at " + pos.toShortString());
         removeItems(id, 1);
         scaffold.push(pos.immutable());
         scaffoldJob = jobKey;
@@ -1369,6 +1733,7 @@ final class EntityBody implements Body {
     /** After the item count is met: finish the tree we were in, then take down any scaffolding. */
     @Override
     public Status tidyUp() {
+        if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // the pillar is the way out, not tidying
         boolean hadTreeOrVein = !tree.isEmpty() || veinAnchor != null;
         if (stuckAbort()) {
             if (hadTreeOrVein && !scaffold.isEmpty()) return Status.RUNNING;
@@ -1406,7 +1771,7 @@ final class EntityBody implements Body {
     private boolean treeModIdle;
 
     @Override
-    public boolean unfinished() { return !tree.isEmpty() || !scaffold.isEmpty(); }
+    public boolean unfinished() { return escaping || !tree.isEmpty() || !scaffold.isEmpty(); }
 
     /**
      * Every log of the grown tree this one belongs to. Empty for anything built: a tree has leaves of its own (not ones someone
@@ -1614,6 +1979,143 @@ final class EntityBody implements Body {
             if (best != null) return best;
         }
         return null;
+    }
+
+
+    // ---- building -----------------------------------------------------------------------
+
+    private BlockPos buildAnchor, buildTarget;
+    private String buildAnchorKey;
+    private int buildIdleTicks, buildExitTicks;
+    private double buildBestDist = Double.MAX_VALUE;
+    /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
+    private Map<String, Integer> buildRemainingCache = Map.of();
+
+    /** Identity of a build site: name and cell positions, not materials (a material swap keeps the site). */
+    private static String buildKey(Goal.Build b) {
+        StringBuilder k = new StringBuilder(b.name());
+        for (Goal.Placement pl : b.placements()) k.append('|').append(pl.x()).append(',').append(pl.y()).append(',').append(pl.z()).append(pl.exact() ? "!" : "");
+        return k.toString();
+    }
+
+    @Override
+    public void beginBuild(Goal.Build build) {
+        buildAnchor = me.blockPosition();
+        buildAnchorKey = buildKey(build);
+        buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildBestDist = Double.MAX_VALUE;
+        buildRemainingCache = Map.of();
+        dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
+    }
+
+    private void ensureBuildAnchor(Goal.Build build) {
+        if (buildAnchor == null || !buildKey(build).equals(buildAnchorKey)) beginBuild(build);
+    }
+
+    /** A cell needs nothing: exact cells hold their block; other cells hold anything solid (or anything we'd have to destroy to replace). */
+    private boolean buildCellDone(BlockPos cell, Goal.Placement pl) {
+        BlockState st = level().getBlockState(cell);
+        if (pl.exact()) return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item());
+        return !st.isAir() && (!st.getCollisionShape(level(), cell).isEmpty() || !st.canBeReplaced());
+    }
+
+    @Override
+    public Map<String, Integer> remainingBuild(Goal.Build build) {
+        ensureBuildAnchor(build);
+        if (!level().hasChunkAt(buildAnchor)) return buildRemainingCache;
+        Map<String, Integer> out = new TreeMap<>();
+        for (Goal.Placement pl : build.placements()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (level().hasChunkAt(cell) && !buildCellDone(cell, pl)) out.merge(pl.item(), 1, Integer::sum);
+        }
+        return buildRemainingCache = out;
+    }
+
+    @Override
+    public Status build(Goal.Build build) {
+        markWork();
+        ensureBuildAnchor(build);
+        if (stuckAbort()) { fail("I got stuck building the " + build.name()); return Status.FAILED; }
+        List<Goal.Placement> left = new ArrayList<>();
+        for (Goal.Placement pl : build.placements()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (!level().hasChunkAt(cell) || !buildCellDone(cell, pl)) left.add(pl);
+        }
+        if (left.isEmpty()) {
+            // Built around ourselves (a shelter): step out before reporting done, or the next
+            // job treats the roof as being underground and mines through it instead of using
+            // the doorway. South is where the shelter's doorway is; giving up after 10 s still
+            // counts as built.
+            int maxZ = build.placements().stream().mapToInt(Goal.Placement::z).max().orElse(0);
+            int maxX = build.placements().stream().mapToInt(pl -> Math.abs(pl.x())).max().orElse(0);
+            BlockPos feet = me.blockPosition();
+            boolean inside = Math.abs(feet.getX() - buildAnchor.getX()) <= maxX && Math.abs(feet.getZ() - buildAnchor.getZ()) <= maxZ
+                    && feet.getY() >= buildAnchor.getY() && feet.getY() <= buildAnchor.getY() + 1
+                    && !level().getBlockState(feet.above(2)).getCollisionShape(level(), feet.above(2)).isEmpty();
+            if (inside && ++buildExitTicks <= 200) {
+                BlockPos out = buildAnchor.offset(0, 0, maxZ + 2);
+                if (me.getNavigation().isDone() && !me.getNavigation().moveTo(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 1.0))
+                    me.getMoveControl().setWantedPosition(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 0.8);
+                return Status.RUNNING;
+            }
+            buildAnchor = null; buildAnchorKey = null;
+            return Status.SUCCESS;
+        }
+        // Place (or clear, for an exact cell) the first unfinished cell within reach, in layout
+        // order among those in reach: walls before roof, portal sides before its bottom row.
+        for (Goal.Placement pl : left) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (!level().hasChunkAt(cell)) continue;
+            Vec3 c = Vec3.atCenterOf(cell);
+            if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) continue;
+            if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue; // not into our own feet
+            me.getLookControl().setLookAt(c.x, c.y, c.z);
+            BlockState st = level().getBlockState(cell);
+            if (pl.exact() && !st.isAir() && !st.canBeReplaced()) {
+                if (!removable(cell)) { fail("there's a " + blockName(cell) + " in the way at " + cell.toShortString()); return Status.FAILED; }
+                me.getNavigation().stop();
+                if (mineCell(cell)) absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
+                buildIdleTicks = 0;
+                return Status.RUNNING;
+            }
+            if (count(pl.item()) == 0) { fail("I need " + pl.item() + " to build the " + build.name()); return Status.FAILED; }
+            if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
+            Block block = BuiltInRegistries.BLOCK.get(Compat.id(pl.item()));
+            if (block == net.minecraft.world.level.block.Blocks.AIR) { fail(pl.item() + " isn't a block I can place"); return Status.FAILED; }
+            me.getNavigation().stop();
+            me.swing(InteractionHand.MAIN_HAND);
+            level().setBlock(cell, block.defaultBlockState(), 3);
+            removeItems(pl.item(), 1);
+            buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
+            return Status.RUNNING;
+        }
+        // Nothing placeable from here: get to the first unfinished cell (or out of it).
+        Goal.Placement first = left.get(0);
+        BlockPos cell = buildAnchor.offset(first.x(), first.y(), first.z());
+        if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) {
+            if (++buildIdleTicks > 200) { fail("I can't get out of the way to build the " + build.name()); return Status.FAILED; }
+            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos side = me.blockPosition().relative(dir);
+                if (open(side) && open(side.above()) && !level().getBlockState(side.below()).getCollisionShape(level(), side.below()).isEmpty()) {
+                    me.getNavigation().stop();
+                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 0.8);
+                    return Status.RUNNING;
+                }
+            }
+            return Status.RUNNING;
+        }
+        Vec3 c = Vec3.atCenterOf(cell);
+        me.getLookControl().setLookAt(c.x, c.y, c.z);
+        double dist = me.getEyePosition().distanceToSqr(c);
+        if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; }
+        if (dist < buildBestDist - 0.25) { buildBestDist = dist; buildIdleTicks = 0; }
+        else if (++buildIdleTicks > 200) { fail("I can't reach where the " + build.name() + " goes at " + cell.toShortString()); return Status.FAILED; }
+        if (dist > 24 * 24) { travel(cell); return Status.RUNNING; }
+        if (me.getNavigation().isDone() && me.onGround()) {
+            var path = pathTo(cell);
+            if (path == null || !me.getNavigation().moveTo(path, 1.0))
+                me.getMoveControl().setWantedPosition(c.x, me.getY(), c.z, 1.0);
+        }
+        return Status.RUNNING;
     }
 
     private BlockPos cropTarget;
@@ -1834,16 +2336,207 @@ final class EntityBody implements Body {
         for (int i = 0; i < me.inventory.getContainerSize(); i++) if (me.inventory.getItem(i).isEmpty()) me.inventory.setItem(i, ItemStack.EMPTY);
     }
 
-    private Status huntStep(Source src) {
-        LivingEntity prey = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS),
-                e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id()) && (me.distanceToSqr(e) < 36 || me.hasLineOfSight(e)))
-                .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
-        if (prey == null) { wander(); return Status.RUNNING; }
-        fight(prey);
+    // ---- hunting / farming ---------------------------------------------------------------
+    // A farm is a loop, not one fight: kill, recover the drop, eat if hurt, wait at the anchor
+    // (a spawner, a shelter, the platform under a ghast) for the next one, and only wander off
+    // searching when there is no anchor worth waiting at. Species tactics live in Survivor.fight.
+
+    private String huntKey;
+    private BlockPos huntAnchor;
+    private LivingEntity huntPrey;
+    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt, huntIgnoreId, huntIgnoreUntil;
+    private float huntPreyHealth = Float.MAX_VALUE;
+    private boolean huntRetreating;
+
+    /** Place one carried building block (the enderman canopy), tracked as scaffolding to tidy up after. */
+    boolean placeBlock(BlockPos p) {
+        String id = scaffoldItem();
+        return id != null && level().getBlockState(p).canBeReplaced() && placeScaffold(p, id);
+    }
+
+    /** The farmed drop is lying somewhere we could walk to (not in lava). */
+    boolean dropNear(String item, double radius) {
+        return nearestDrop(item, radius) != null;
+    }
+
+    private int dropWaitId = -1, dropWaitSince, dropIgnoreId = -1, dropIgnoreUntil;
+    private BlockPos lastDropAt;
+
+    private ItemEntity nearestDrop(String item, double radius) {
+        ItemEntity best = null; double bd = Double.MAX_VALUE;
+        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(radius, radius / 2, radius),
+                e -> e.isAlive() && idOf(e.getItem()).equals(item) && PrefsStore.PREFS.allowed(item)
+                        && !(e.getId() == dropIgnoreId && me.tickCount < dropIgnoreUntil))) {
+            BlockPos at = ie.blockPosition();
+            // A tear over lava is gone; chasing it in is how the farm ends.
+            if (level().getFluidState(at).is(net.minecraft.tags.FluidTags.LAVA)
+                    || level().getFluidState(at.below()).is(net.minecraft.tags.FluidTags.LAVA)) continue;
+            double d = me.distanceToSqr(ie);
+            if (d < bd) { bd = d; best = ie; }
+        }
+        return best;
+    }
+
+    /** Walk to the farmed drop and pick it up; true while there is one to recover. */
+    boolean approachDrop(String item, double radius) {
+        ItemEntity drop = nearestDrop(item, radius);
+        if (drop == null) { lastDropAt = null; return false; }
+        lastDropAt = drop.blockPosition();
+        if (me.distanceToSqr(drop) <= 4) {
+            // Pickup does the rest — unless it can't (the drop is across a wall/ledge within
+            // arm's reach on paper). Waiting there forever reads as a frozen farm; give up on
+            // that drop after 5 s and go back to hunting.
+            if (drop.getId() != dropWaitId) { dropWaitId = drop.getId(); dropWaitSince = me.tickCount; }
+            else if (me.tickCount - dropWaitSince > 100) {
+                dbg("lost track of " + item + " drop at " + lastDropAt.toShortString() + ": close but not picked up, resuming the hunt");
+                dropIgnoreId = drop.getId(); dropIgnoreUntil = me.tickCount + 600; dropWaitId = -1;
+                return false;
+            }
+            me.getNavigation().stop(); patient(); return true;
+        }
+        dropWaitId = -1;
+        if (me.getNavigation().isDone()) {
+            var path = me.getNavigation().createPath(drop.blockPosition(), 1);
+            if (path == null) return false;
+            me.getNavigation().moveTo(path, 1.2);
+        }
+        return true;
+    }
+
+    private Status huntStep(Source src, String item, int want) {
+        MobTactics.Species species = MobTactics.Species.of(src.id());
+        String key = item + "|" + src.id();
+        if (!key.equals(huntKey)) {
+            huntKey = key; huntAnchor = me.blockPosition(); huntPrey = null;
+            huntKills = 0; huntRetreating = false; huntWaitSince = me.tickCount;
+            dbg("farming " + src.id() + " for " + item + " x" + want + " from " + huntAnchor.toShortString());
+        }
+        // A kill is progress even when the drop roll misses: the farm keeps going.
+        if (huntPrey != null && !huntPrey.isAlive()) {
+            huntPrey = null; huntKills++; jobTicks = 0; huntWaitSince = me.tickCount;
+            me.gain("guard", 3);
+            dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + count(item) + " " + item);
+        }
+        BlockPos spawner = survivor.spawnerNear();
+        if (spawner != null) huntAnchor = spawner;
+
+        // Recover the drop before looking for the next one (a ghast tear does not wait around).
+        if (approachDrop(item, species == MobTactics.Species.GHAST ? 32 : 20)) { jobTicks = 0; return Status.RUNNING; }
+
+        // Retreat/heal latch: break off early, resume only once healed (hysteresis in MobTactics).
+        double health = me.getHealth() / me.getMaxHealth();
+        if (!huntRetreating && health < MobTactics.retreatHealth(species, 1, spawner != null) && survivor.hasFood()) {
+            huntRetreating = true; huntRetreatSince = me.tickCount;
+            dbg("breaking off to heal at " + (int) (health * 100) + "% health");
+        }
+        if (huntRetreating) {
+            if (MobTactics.healed(health) || !survivor.hasFood() && me.tickCount - huntRetreatSince > 400) {
+                huntRetreating = false; huntWaitSince = me.tickCount;
+                dbg("healed, resuming the farm");
+            } else {
+                if (huntPrey != null && huntPrey.isAlive() && me.distanceToSqr(huntPrey) < 144) {
+                    Vec3 away = me.position().subtract(huntPrey.position());
+                    Vec3 to = me.position().add(new Vec3(away.x, 0, away.z).normalize().scale(12));
+                    if (me.getNavigation().isDone()) me.getNavigation().moveTo(to.x, me.getY(), to.z, 1.4);
+                } else if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 36) travel(huntAnchor);
+                else me.getNavigation().stop();
+                survivor.eatIfHurt();
+                patient();
+                return Status.RUNNING;
+            }
+        }
+
+        if (huntPrey != null && huntPrey.isAlive() && me.tickCount - huntProgressAt > 600) {
+            dbg("no progress on " + src.id() + " for 30 s; breaking off to re-acquire");
+            huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 600;
+            huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;
+        }
+        LivingEntity prey = acquirePrey(src, species);
+        if (prey == null) {
+            survivor.eatIfHurt();
+            // At a spawner (or a ghast/blaze anchor) the next one comes to us: wait there, healed,
+            // instead of wandering off. Bounded, so an inactive spawner is reported, not waited on forever.
+            if (spawner != null || species == MobTactics.Species.BLAZE) {
+                if (me.tickCount - huntWaitSince > 20 * 300) {
+                    fail("no " + src.id() + " came to farm here");
+                    huntKey = null; endJob();
+                    return Status.FAILED;
+                }
+                if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 64) travel(huntAnchor);
+                else { me.getNavigation().stop(); patient(); }
+                return Status.RUNNING;
+            }
+            if (species == MobTactics.Species.GHAST && me.tickCount - huntWaitSince <= 100) {
+                me.getNavigation().stop(); patient();
+                return Status.RUNNING;
+            }
+            wander(); // endermen, ghasts that drifted out of sight, and the rest are searched for
+            return Status.RUNNING;
+        }
+        huntWaitSince = me.tickCount;
+        // No way to reach it is a supply problem to report, not a chase to lose slowly.
+        if (species == MobTactics.Species.GHAST && prey.getY() - me.getY() > 6
+                && (me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
+                        || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) < 0 || count("minecraft:arrow") == 0)) {
+            fail(count("minecraft:arrow") == 0 ? "I need arrows to farm ghasts" : "I need a bow to farm ghasts");
+            huntKey = null; endJob();
+            return Status.FAILED;
+        }
+        survivor.fight(prey);
         return Status.RUNNING;
     }
 
-    void fight(LivingEntity enemy) {
+    /** The next one to farm: nearest, preferring the wounded and avoiding a blaze crowd. */
+    private LivingEntity acquirePrey(Source src, MobTactics.Species species) {
+        double keep = species == MobTactics.Species.GHAST ? 128 : 64; // a ghast that rose overhead is still the prey
+        if (huntPrey != null && huntPrey.isAlive() && CompanionEntity.typeId(huntPrey).equals(src.id())
+                && me.distanceToSqr(huntPrey) < keep * keep) {
+            if (huntPrey.getHealth() < huntPreyHealth) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
+            if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
+            huntPrey = null; // out of sight and not getting anywhere: re-acquire from the anchor
+        }
+        double radius = species == MobTactics.Species.GHAST ? 64 : species == MobTactics.Species.OTHER ? SCAN_RADIUS : 40;
+        // Ghasts climb: a 64-block cube centred on the companion loses one that rose above the
+        // arena, and the farm then stands at the anchor with target=none until it times out.
+        List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class,
+                me.getBoundingBox().inflate(radius, species == MobTactics.Species.GHAST ? 128 : radius, radius),
+                e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
+                        && !(e.getId() == huntIgnoreId && me.tickCount < huntIgnoreUntil)
+                        && (me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
+        huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
+            double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
+            if (species == MobTactics.Species.BLAZE && me.getHealth() < me.getMaxHealth() * 0.75)
+                score += 6.0 * found.stream().filter(o -> o != e && o.distanceToSqr(e) < 64).count();
+            return score;
+        })).orElse(null);
+        if (huntPrey != null) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
+        return huntPrey;
+    }
+
+    /** Fight with species tactics (Survivor); kept as the body's one combat entry point. */
+    void fight(LivingEntity enemy) { survivor.fight(enemy); }
+
+    /** Close in and swing: the generic melee the species tactics fall back to. */
+    void meleeHit(LivingEntity enemy) {
+        me.setSprinting(true); // a teleported enderman is re-acquired at a run, not a stroll
+        lookAtLegs(enemy);
+        lastFought = enemy;
+        if (me.distanceToSqr(enemy) > 6.0) { me.getNavigation().moveTo(enemy, 1.2); return; }
+        me.getNavigation().stop();
+        swingAt(enemy);
+    }
+
+    private void lookAtLegs(LivingEntity enemy) {
+        double h = enemy.getBbHeight() * MobTactics.aimHeight(MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+        me.getLookControl().setLookAt(enemy.getX(), enemy.getY() + h, enemy.getZ());
+    }
+
+    /**
+     * One swing with the best melee weapon carried. The hit lands as the stand-in player's, like its
+     * block breaking: a companion is another player, so player-only drops (blaze rods) drop for it,
+     * and the weapon's own damage counts instead of a flat mob bite.
+     */
+    void swingAt(LivingEntity enemy) {
         int best = -1; double bestDmg = 0;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
@@ -1852,12 +2545,28 @@ final class EntityBody implements Body {
             if (dmg > bestDmg) { bestDmg = dmg; best = i; }
         }
         if (best < 0) best = me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.SwordItem || s.getItem() instanceof net.minecraft.world.item.AxeItem);
-        me.setItemSlot(EquipmentSlot.MAINHAND, best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY);
-        me.getLookControl().setLookAt(enemy);
+        ItemStack weapon = best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY;
+        me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
+        lookAtLegs(enemy);
         lastFought = enemy;
-        if (me.distanceToSqr(enemy) > 6.0) { me.getNavigation().moveTo(enemy, 1.2); return; }
-        me.getNavigation().stop();
-        if (attackCooldown == 0) { attackCooldown = 12; me.swing(InteractionHand.MAIN_HAND); me.doHurtTarget(enemy); }
+        if (attackCooldown > 0) return;
+        attackCooldown = 12;
+        me.swing(InteractionHand.MAIN_HAND);
+        ServerPlayer fake = fakePlayer();
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot()); fake.setYHeadRot(me.getYHeadRot());
+        fake.setItemInHand(InteractionHand.MAIN_HAND, weapon);
+        double damage = Math.max(me.progress().damage(),
+                fake.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
+        if (enemy.hurt(level().damageSources().playerAttack(fake), (float) damage) && enemy.isAlive()) {
+            enemy.knockback(0.4, me.getX() - enemy.getX(), me.getZ() - enemy.getZ());
+            if (enemy instanceof Mob mob) mob.setTarget(me);
+        }
+        if (!weapon.isEmpty() && weapon.isDamageableItem()) {
+            weapon.setDamageValue(weapon.getDamageValue() + 1);
+            if (weapon.getDamageValue() >= weapon.getMaxDamage()) weapon.shrink(1);
+            cleanEmpty();
+        }
     }
 
     // ---- crafting -------------------------------------------------------------------
@@ -1943,13 +2652,17 @@ final class EntityBody implements Body {
             stationPhase = 0; stationWait = 0; produced = 0;
             KnowledgeLoader.LOG.debug("station {} for {} at {}", sup.station(), r.id(), station);
         }
-        if (stationBlock == net.minecraft.world.level.block.Blocks.CRAFTING_TABLE) {
+        // Menu-only stations (crafting table, stonecutter, smithing table) have no inventory to
+        // insert into: stand at the placed/found station and work the recipe by hand, as a player
+        // works its menu. A station with a block entity goes through the machine path below.
+        if (stationBlock == net.minecraft.world.level.block.Blocks.CRAFTING_TABLE
+                || sup.mode() == RecipeSupport.Mode.STATION && level().getBlockEntity(station) == null) {
             Vec3 at = Vec3.atCenterOf(station);
             if (me.getEyePosition().distanceToSqr(at) > REACH_SQ) { if (me.getNavigation().isDone()) me.getNavigation().moveTo(at.x, at.y, at.z, 1.0); return Status.RUNNING; }
             me.getNavigation().stop();
             me.getLookControl().setLookAt(at.x, at.y, at.z);
             me.swing(InteractionHand.MAIN_HAND);
-            return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the table is packed up shortly after the last use
+            return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the station is packed up shortly after the last use
         }
         BlockEntity be = level().getBlockEntity(station);
         if (stationPhase == 0) PolymorphSupport.choose(be, r.id());
@@ -2155,6 +2868,40 @@ final class EntityBody implements Body {
 
     private Item itemOf(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
 
+    /** Insert through the loader's item storage, falling back to a plain container block entity (a campfire). */
+    private int insertStation(ItemStack give) {
+        int in = Platform.insert(level(), station, give);
+        if (in > 0 || !(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return in;
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            if (!box.getItem(i).isEmpty() || !box.canPlaceItem(i, give)) continue;
+            box.setItem(i, give.copy()); box.setChanged();
+            return give.getCount();
+        }
+        // Some stations refuse both routes for a legitimate input (Tech Reborn's iron alloy furnace
+        // takes neither its second alloy input through item storage nor canPlaceItem): as a last
+        // resort put it in the first empty slot, inputs coming first in these inventories.
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            if (!box.getItem(i).isEmpty()) continue;
+            box.setItem(i, give.copy()); box.setChanged();
+            return give.getCount();
+        }
+        return 0;
+    }
+
+    private ItemStack extractStation(String id, int max) {
+        ItemStack out = Platform.extract(level(), station, itemOf(id), max);
+        if (!out.isEmpty() || !(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return out;
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            ItemStack s = box.getItem(i);
+            if (s.isEmpty() || !idOf(s).equals(id)) continue;
+            ItemStack taken = box.removeItem(i, max); box.setChanged();
+            return taken;
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private int stationOutputBefore;
+
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkTo(station)) return Status.RUNNING;
@@ -2162,13 +2909,38 @@ final class EntityBody implements Body {
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;
+            stationOutputBefore = count(r.output());
+            // Ender IO machines will not run at all without a capacitor installed: if one is
+            // carried, offer it to the station first (its item handler routes it to that slot).
+            if (sup.station().startsWith("enderio:"))
+                for (String cap : java.util.List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor")) {
+                    if (count(cap) == 0) continue;
+                    int in = Platform.insert(level(), station, new ItemStack(itemOf(cap), 1));
+                    if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+                        for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
+                            if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(cap)))) {
+                                box.setItem(i, new ItemStack(itemOf(cap))); box.setChanged(); in = 1;
+                            }
+                    removeItems(cap, in);
+                }
             for (var e : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
-                if (in == 0) in = Platform.insert(level(), station, give);
+                if (in == 0 && !sup.station().equals("create:depot")) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
+                // A campfire takes no inserted items at all, and a depot's press only works on what was
+                // set on it by hand: those go on one piece per click.
+                if (in == 0 && (level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
+                        || level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)
+                        || sup.station().equals("create:depot"))) {
+                    for (int i = 0; i < e.getValue(); i++) {
+                        int before = count(e.getKey());
+                        useOn(station, e.getKey()); // takes the piece out of our inventory itself
+                        if (count(e.getKey()) < before) in++;
+                    }
+                }
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }
             for (String fuel : sup.fuel()) {
@@ -2177,16 +2949,19 @@ final class EntityBody implements Body {
                 int slot = KnowledgeLoader.ADAPTERS.fuelSlot(r.type());
                 if (slot >= 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box && slot < box.getContainerSize()) {
                     if (box.getItem(slot).isEmpty()) { box.setItem(slot, new ItemStack(itemOf(fuel), n)); box.setChanged(); removeItems(fuel, n); }
-                } else removeItems(fuel, Platform.insert(level(), station, new ItemStack(itemOf(fuel), n)));
+                } else removeItems(fuel, insertStation(new ItemStack(itemOf(fuel), n)));
                 break;
             }
             stationPhase = 1;
         }
         int want = r.outputCount() * runs - produced;
-        ItemStack out = Platform.extract(level(), station, itemOf(r.output()), want);
+        ItemStack out = extractStation(r.output(), want);
         if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
+        // Some stations eject the result as a drop instead of holding it (a campfire): picked up counts too.
+        int carried = count(r.output()) - stationOutputBefore;
+        if (carried > produced) { produced = Math.min(carried, r.outputCount() * runs); stationWait = 0; }
         if (produced >= r.outputCount() * runs) {
-            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = Platform.extract(level(), station, itemOf(id), n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
+            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
             releaseStation(); return Status.SUCCESS;
         }
         if (++stationWait > 20 * 60) { fail(sup.station() + " produced nothing for a minute: is it powered?"); releaseStation(); return Status.FAILED; }
@@ -2255,13 +3030,15 @@ final class EntityBody implements Body {
     }
 
     /** Right-click a block with one of the carried item; whatever the hand holds afterwards (an emptied bucket) comes back to us. */
-    void useOn(BlockPos at, String item) {
+    void useOn(BlockPos at, String item) { useOn(at, item, net.minecraft.core.Direction.UP); }
+
+    void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
         ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         ItemStack hand = new ItemStack(itemOf(item));
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,
-                new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(at).add(0, 0.5, 0), net.minecraft.core.Direction.UP, at, false));
+                new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(at).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5), face, at, false));
         me.swing(InteractionHand.MAIN_HAND);
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
@@ -2340,7 +3117,7 @@ final class EntityBody implements Body {
         int before = count(fuel);
         switch (f.how()) {
             case "insert" -> removeItems(fuel, Platform.insert(level(), at, new ItemStack(itemOf(fuel), Math.min(16, before))));
-            case "use" -> useOn(at, fuel);
+            case "use" -> useOn(at, fuel, net.minecraft.core.Direction.WEST); // fed from the side, as a player clicks it
             default -> { // drop one beside it
                 removeItems(fuel, 1);
                 ItemEntity ie = new ItemEntity(level(), at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5, new ItemStack(itemOf(fuel), 1), 0, 0, 0);
@@ -2479,17 +3256,19 @@ final class EntityBody implements Body {
     public void keep(Map<String, Integer> kept) { this.kept = kept; }
 
     String scaffoldItem() {
-        Map<String, Integer> inv = inventory();
-        String best = null, fallback = null; // fallback: only what's being held for the owner is left
+        // Never build with what's reserved: the item being obtained/delivered, plan inputs, or
+        // what's held for the owner. Spending the one cobblestone it was told to bring upstream
+        // is how the swim scenario turned into a wandering oak-log hunt.
+        Map<String, Integer> inv = inventory(), reserved = reservedItems();
+        String best = null;
         int most = 0;
         for (String id : SCAFFOLD_BLOCKS) {
             int have = inv.getOrDefault(id, 0);
             if (have <= 0 || !PrefsStore.PREFS.allowed(id)) continue;
-            fallback = id;
-            int spare = have - kept.getOrDefault(id, 0);
+            int spare = have - reserved.getOrDefault(id, 0);
             if (spare > most) { most = spare; best = id; }
         }
-        return best != null ? best : fallback;
+        return best;
     }
 
     private static boolean isWornOut(ItemStack s) {
@@ -2516,6 +3295,9 @@ final class EntityBody implements Body {
         Goal g = brain.goal();
         if (g instanceof Goal.Obtain o) reserved.merge(o.item(), o.count(), Integer::max);
         else if (g instanceof Goal.Deliver d) reserved.merge(d.item(), d.count(), Integer::max);
+        else if (g instanceof Goal.Build b) dev.playertwo.core.blueprint.Blueprints.materials(b).forEach((item, n) -> {
+            if (!dev.playertwo.core.blueprint.Blueprints.GROUPS.containsKey(item)) reserved.merge(item, n, Integer::max);
+        });
         for (Step s : brain.plan()) {
             if (s instanceof Step.Craft c) {
                 if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);

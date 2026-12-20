@@ -199,7 +199,8 @@ final class Logistics {
         if (give <= 0) { deliveryKey = null; if (delivered > 0) return Status.SUCCESS; body.fail("I don't have any"); return Status.FAILED; }
         if (to.equals("owner")) {
             ServerPlayer owner = me.ownerPlayer();
-            if (owner == null || owner.level() != me.level()) { body.fail("I can't find you"); deliveryKey = null; return Status.FAILED; }
+            if (owner == null) { body.fail("I can't find you"); deliveryKey = null; return Status.FAILED; }
+            if (owner.level() != me.level()) { body.followOwner(2.0); return Status.RUNNING; } // through a portal, as following does
             if (me.distanceToSqr(owner) > 9) { body.followOwner(2.0); return Status.RUNNING; }
             ItemStack stack = me.inventory.removeItemType(item(id), Math.min(give, new ItemStack(item(id)).getMaxStackSize()));
             delivered += stack.getCount();
@@ -209,7 +210,11 @@ final class Logistics {
         }
         var place = WorldData.get(body.level().getServer()).orders(me.ownerId()).place(to);
         if (place.isEmpty()) { body.fail("I don't know a place called " + to); deliveryKey = null; return Status.FAILED; }
-        if (!WorldData.here(body.level(), place.get())) { body.fail(to + " is in another dimension"); deliveryKey = null; return Status.FAILED; }
+        if (!WorldData.here(body.level(), place.get())) {
+            Status st = body.travelViaPortal(place.get().dim());
+            if (st == Status.FAILED) deliveryKey = null;
+            return st == Status.SUCCESS ? Status.RUNNING : st;
+        }
         BlockPos centre = WorldData.pos(place.get());
         if (me.blockPosition().distSqr(centre) > 36) { body.travel(centre); return Status.RUNNING; }
         for (BlockPos p : Containers.around(body.level(), centre, 6, 4)) {

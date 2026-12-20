@@ -55,6 +55,7 @@ public final class Explain {
         if (g instanceof Goal.Scan) return "I'm trying to see what's in the containers";
         if (g instanceof Goal.DragonFight) return "I'm fighting the ender dragon";
         if (g instanceof Goal.RespawnDragon) return "I'm respawning the ender dragon";
+        if (g instanceof Goal.Build b) return "I'm trying to build the " + b.name();
         if (g instanceof Goal.Enchant e) return "I'm trying to enchant " + (e.item().isEmpty() ? "my gear" : name(e.item()))
                 + (e.enchantment().isEmpty() ? "" : " with " + e.enchantment().replace('_', ' '));
         if (g instanceof Goal.Anvil a) return "I'm trying to " + (a.combine() ? "combine " : "repair ")

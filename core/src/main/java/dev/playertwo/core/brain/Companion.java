@@ -35,6 +35,8 @@ public final class Companion {
     private Deque<Step> steps = new ArrayDeque<>();
     private boolean planned;
     private int failures;
+    /** Gather sources ("item|sourceId") that failed for the current goal; replans route around them. */
+    private final Set<String> failedSources = new HashSet<>();
     private int idleJobTicks;
     private Step lastStep;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
@@ -92,8 +94,9 @@ public final class Companion {
     public void schedule(Schedule s) { schedule = s; }
     public Optional<Order> order() { return Optional.ofNullable(order); }
     /** Working at something finite, ordered or idle-driven: its chunks must stay loaded or it freezes mid-job
-     *  once it wanders beyond the loaded area (found by the real-world playthrough). */
-    public boolean busy() { return goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty; }
+     *  once it wanders beyond the loaded area (found by the real-world playthrough). Going to a marked
+     *  place counts too: through a portal it arrives where no player may be keeping chunks loaded. */
+    public boolean busy() { return goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty || goal instanceof Goal.GoTo; }
 
     /** Explicit command: replaces whatever the companion was doing, including idle chores and anything queued. */
     public void setGoal(Goal g) {
@@ -126,7 +129,7 @@ public final class Companion {
     private void start(Goal g, boolean idle) {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0;
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear();
         idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
@@ -188,6 +191,7 @@ public final class Companion {
             }
         }
         else if (goal instanceof Goal.Duty) duty();
+        else if (goal instanceof Goal.Build b) tickBuild(b);
         else if (goal instanceof Goal.Obtain o) {
             // An idle chore yields as soon as the owner starts moving again.
             if (idleDriven && !quickCraft && body.ownerIdleTicks() < IDLE_AFTER_TICKS / 2) {
@@ -370,26 +374,50 @@ public final class Companion {
 
     private void tickObtain(Goal.Obtain o) {
         if (idleDriven && (!planned || ++retargetTick % 100 == 0)) { o = retargetIdle(o); }
-        if (body.inventory().getOrDefault(o.item(), 0) >= o.count()) {
-            if (body.tidyUp() == Status.RUNNING) return; // finish the tree, take scaffolding down
-            if (!idleDriven) kept.merge(o.item(), o.count(), Math::max);
-            if (!idleDriven || ticks - lastProblemAt >= 600) clearProblem();
-            finish("Got " + o.count() + " " + o.item() + "."); return;
+        switch (executePlan(o.item(), o.count())) {
+            case DONE -> {
+                if (!idleDriven) kept.merge(o.item(), o.count(), Math::max);
+                if (!idleDriven || ticks - lastProblemAt >= 600) clearProblem();
+                finish("Got " + o.count() + " " + o.item() + ".");
+            }
+            case FAILED -> {
+                if (idleDriven) givenUp.put(o.item(), clock + 20 * 30);
+                recordProblem(planProblem);
+                ended("failed", lastProblem);
+                finish(lastProblem + ".");
+            }
+            case RUNNING -> {}
+        }
+    }
+
+    private enum PlanResult { RUNNING, DONE, FAILED }
+    /** Why {@link #executePlan} last gave up, in words for the owner. */
+    private String planProblem = "";
+
+    /**
+     * One tick of getting {@code count} of {@code item} into the inventory, planning through the
+     * planner and re-planning as steps fail. Shared by Obtain and by a build gathering its
+     * materials, so a build's blocks are got exactly the way asked-for items are.
+     */
+    private PlanResult executePlan(String item, int count) {
+        if (body.inventory().getOrDefault(item, 0) >= count) {
+            if (body.tidyUp() == Status.RUNNING) return PlanResult.RUNNING; // finish the tree, take scaffolding down
+            return PlanResult.DONE;
         }
         if (!planned) {
-            Plan p = planner.plan(o.item(), o.count(), idleDriven ? spendable(o.item()) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
+            Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
             if (!p.feasible()) {
-                String why = planner.explain(o.item(), body.inventory(), body.nearbyStations());
-                recordProblem("I don't know how to get " + o.item() + " here" + (why.isEmpty() ? "" : ": " + why));
-                ended("failed", lastProblem); finish(lastProblem + "."); return;
+                String why = planner.explain(item, body.inventory(), body.nearbyStations());
+                planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);
+                return PlanResult.FAILED;
             }
             steps = new ArrayDeque<>(p.steps());
             planSize = steps.size();
             planned = true;
-            body.debug("plan for " + o.count() + "x " + o.item() + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
+            body.debug("plan for " + count + "x " + item + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
         }
         Step s = steps.peek();
-        if (s == null) { planned = false; return; } // re-plan against real inventory
+        if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
         if (s != lastStep) { lastStep = s; body.debug("step " + s); }
         Status st = s instanceof Step.Gather g
                 ? body.gather(g.item(), g.count(), g.source())
@@ -401,15 +429,121 @@ public final class Companion {
             if (s instanceof Step.Gather g && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item())))
                 planned = false;
         }
-        else if (st == Status.FAILED && ++failures >= 3) {
+        else if (st == Status.FAILED) {
+            planned = false;
+            // A gather source that failed here (none in sight, unreachable) is ruled out and the
+            // next plan takes another route; only repeated failures with no new route give up.
+            boolean newRoute = s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
+            if (newRoute) body.debug("gather source failed, replanning without " + ((Step.Gather) s).source().id() + " for " + ((Step.Gather) s).item());
+            if (++failures < (newRoute ? 8 : 3)) return PlanResult.RUNNING;
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";
-            if (idleDriven) givenUp.put(o.item(), clock + 20 * 30);
-            recordProblem("I'm stuck on " + o.item() + ": " + why);
-            ended("failed", lastProblem);
-            finish(lastProblem + ".");
+            planProblem = "I'm stuck on " + item + ": " + why;
+            failures = 0;
+            return PlanResult.FAILED;
         }
-        else if (st == Status.FAILED) planned = false;
+        return PlanResult.RUNNING;
+    }
+
+    // ---- building -------------------------------------------------------------
+
+    /** The build order being worked on (by identity: resuming the same order keeps its anchor and material). */
+    private Goal.Build buildSeen;
+    /** The same order with placeholder items resolved to real ones; null while choosing. */
+    private Goal.Build buildResolved;
+    /** Placeholder group -> the item chosen for it, so a gathering failure can fall through to the next tier. */
+    private final Map<String, String> buildChoice = new HashMap<>();
+    /** Materials already tried for this build and found ungettable here. */
+    private final Set<String> buildTried = new HashSet<>();
+
+    private void tickBuild(Goal.Build b) {
+        if (buildSeen != b) {
+            buildSeen = b; buildResolved = null; buildChoice.clear(); buildTried.clear();
+            planned = false; failures = 0;
+            body.beginBuild(b);
+        }
+        if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
+        Map<String, Integer> remaining = body.remainingBuild(buildResolved);
+        if (remaining.isEmpty()) {
+            // Let the body finish up first (step out of a shelter it built around itself).
+            Status st = body.build(buildResolved);
+            if (st == Status.SUCCESS) { clearProblem(); finish("Built the " + b.name() + "."); }
+            else if (st == Status.FAILED) {
+                trouble("I couldn't build the " + b.name(), "something is in the way");
+                ended("failed", lastProblem);
+                next();
+            }
+            return;
+        }
+        Map<String, Integer> inv = body.inventory();
+        for (var e : new TreeMap<>(remaining).entrySet()) {
+            int have = inv.getOrDefault(e.getKey(), 0);
+            if (have >= e.getValue()) continue;
+            // Gather what's missing through the planner, exactly like an Obtain for it.
+            switch (executePlan(e.getKey(), e.getValue())) {
+                case DONE -> planned = false;
+                case FAILED -> {
+                    planned = false;
+                    String group = buildChoice.entrySet().stream()
+                            .filter(c -> c.getValue().equals(e.getKey())).map(Map.Entry::getKey).findFirst().orElse(null);
+                    if (group == null) { // an exact material (obsidian): no substitute to fall through to
+                        recordProblem(planProblem);
+                        ended("failed", lastProblem);
+                        finish("I couldn't build the " + b.name() + ": " + planProblem + ".");
+                    } else {
+                        body.debug("build material " + e.getKey() + " ungettable here, trying the next kind");
+                        buildTried.add(e.getKey());
+                        buildResolved = null; // re-resolve without it; the anchor stays where it was
+                    }
+                }
+                case RUNNING -> {}
+            }
+            return;
+        }
+        planned = false; // materials in hand; a later shortage re-plans from scratch
+        Status st = body.build(buildResolved);
+        if (st == Status.SUCCESS) { clearProblem(); finish("Built the " + b.name() + "."); }
+        else if (st == Status.FAILED) {
+            trouble("I couldn't build the " + b.name(), "something is in the way");
+            ended("failed", lastProblem);
+            next();
+        }
+    }
+
+    /**
+     * Resolve placeholder placement items to real ones: within each preference tier the cheapest
+     * planner route for the full count wins (what's carried, and the local tree species, beat
+     * abstractly-cheaper material that isn't here). False if the goal was finished as unbuildable.
+     */
+    private boolean resolveBuild(Goal.Build b) {
+        Map<String, Integer> wanted = dev.playertwo.core.blueprint.Blueprints.materials(b);
+        buildChoice.clear();
+        for (var e : wanted.entrySet()) {
+            List<List<String>> tiers = dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey());
+            if (tiers == null) continue;
+            String best = null; double bestCost = Double.MAX_VALUE;
+            for (List<String> tier : tiers) {
+                for (String candidate : tier) {
+                    if (buildTried.contains(candidate)) continue;
+                    Plan p = planner.plan(candidate, e.getValue(), body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares());
+                    if (p.feasible() && p.cost() < bestCost - 1e-9) { bestCost = p.cost(); best = candidate; }
+                }
+                if (best != null) break; // a dearer tier is only for when this one can't be got at all
+            }
+            if (best == null) {
+                recordProblem("I don't know how to get building material for the " + b.name() + " here");
+                ended("failed", lastProblem);
+                finish(lastProblem + ".");
+                return false;
+            }
+            buildChoice.put(e.getKey(), best);
+            body.debug("build " + b.name() + ": " + e.getKey() + " -> " + best);
+        }
+        List<Goal.Placement> placed = new ArrayList<>();
+        for (Goal.Placement p : b.placements())
+            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact()));
+        buildResolved = new Goal.Build(b.name(), placed);
+        return true;
     }
 
     public static String describe(Step s) {

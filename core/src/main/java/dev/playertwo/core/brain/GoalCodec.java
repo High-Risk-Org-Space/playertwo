@@ -1,6 +1,9 @@
 package dev.playertwo.core.brain;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 /** Goals as JSON, so what a companion was doing survives a restart or a death. */
@@ -15,6 +18,17 @@ public final class GoalCodec {
         else if (g instanceof Goal.Smeltery x) o.addProperty("empty", x.empty());
         else if (g instanceof Goal.GoTo x) o.addProperty("to", x.place());
         else if (g instanceof Goal.Job x) { o.addProperty("job", x.job()); o.addProperty("radius", x.radius()); }
+        else if (g instanceof Goal.Build x) {
+            o.addProperty("name", x.name());
+            JsonArray placed = new JsonArray();
+            for (Goal.Placement pl : x.placements()) {
+                JsonObject cell = new JsonObject();
+                cell.addProperty("x", pl.x()); cell.addProperty("y", pl.y()); cell.addProperty("z", pl.z());
+                cell.addProperty("item", pl.item()); cell.addProperty("exact", pl.exact());
+                placed.add(cell);
+            }
+            o.add("placements", placed);
+        }
         else if (g instanceof Goal.Enchant x) { o.addProperty("item", x.item()); o.addProperty("enchantment", x.enchantment()); }
         else if (g instanceof Goal.Anvil x) { o.addProperty("item", x.item()); o.addProperty("combine", x.combine()); }
         else if (g instanceof Goal.Grindstone x) o.addProperty("item", x.item());
@@ -41,6 +55,15 @@ public final class GoalCodec {
                 case "Scan" -> new Goal.Scan();
                 case "DragonFight" -> new Goal.DragonFight();
                 case "RespawnDragon" -> new Goal.RespawnDragon();
+                case "Build" -> {
+                    List<Goal.Placement> placed = new ArrayList<>();
+                    for (var e : o.getAsJsonArray("placements")) {
+                        JsonObject cell = e.getAsJsonObject();
+                        placed.add(new Goal.Placement(cell.get("x").getAsInt(), cell.get("y").getAsInt(), cell.get("z").getAsInt(),
+                                cell.get("item").getAsString(), cell.has("exact") && cell.get("exact").getAsBoolean()));
+                    }
+                    yield new Goal.Build(o.get("name").getAsString(), placed);
+                }
                 case "Enchant" -> new Goal.Enchant(o.get("item").getAsString(), o.has("enchantment") ? o.get("enchantment").getAsString() : "");
                 case "Anvil" -> new Goal.Anvil(o.get("item").getAsString(), o.has("combine") && o.get("combine").getAsBoolean());
                 case "Grindstone" -> new Goal.Grindstone(o.get("item").getAsString());

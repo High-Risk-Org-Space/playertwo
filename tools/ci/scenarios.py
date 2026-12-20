@@ -50,6 +50,46 @@ def status(pos, dimension=None):
     _, y, inv = min(found, key=lambda f: f[0])
     return y, inv
 
+dumps = []
+def failure_dump(name, limit, secs, pos, order, mark):
+    """Evidence for a failed/timed-out scenario, captured before the next arena kills the companion:
+    position/goal/inventory (status, every dimension), the companion's own "why" (goal, current plan
+    step, what comes next, the trouble), a debug snapshot, the debug trace tail, and this scenario's
+    recent plan/step/problem debug lines. Printed, appended to the summary, and saved in ci-out/."""
+    out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else 'EXITED'})"]
+    nearest = None  # (dist2, dim, x, y, z)
+    if proc.poll() is None:
+        for dim in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"):
+            m0 = len(lines)
+            try: send(f"execute in {dim} run companion status", 0.8)
+            except (BrokenPipeError, OSError): break
+            seg = [l.rstrip() for l in lines[m0:] if " goal=" in l or "No companions" in l]
+            out += [f"status[{dim}]:"] + (seg[-6:] or ["  (no reply)"])
+            for l in seg:
+                mm = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=", l)
+                if mm:
+                    d = (int(mm[1]) - pos[0]) ** 2 + (int(mm[3]) - pos[2]) ** 2
+                    if nearest is None or d < nearest[0]: nearest = (d, dim, int(mm[1]), int(mm[2]), int(mm[3]))
+        dim, x, y, z = (nearest[1], nearest[2], nearest[3], nearest[4]) if nearest else ("minecraft:overworld", *pos)
+        out.append(f"nearest companion: {'none in any dimension' if nearest is None else f'{x}, {y}, {z} in {dim} ({int(nearest[0] ** 0.5)} blocks from arena)'}")
+        for label, cmd in (("why (goal, plan step, next, trouble)", f"execute in {dim} positioned {x} {y} {z} run companion tell why"),
+                           ("debug snapshot", f"execute in {dim} positioned {x} {y} {z} run companion debug snapshot"),
+                           ("debug trace (last 25)", "companion debug trace")):
+            m0 = len(lines)
+            try: send(cmd, 1.0)
+            except (BrokenPipeError, OSError): break
+            seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
+            out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
+    keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
+            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track")
+    recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
+    out += [f"recent debug lines for this scenario (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
+    text = "\n".join(out) + "\n"
+    dumps.append(text)
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80]
+    (OUT / f"failure-{slug}.txt").write_text(text)
+    print(text, flush=True)
+
 # Each arena starts at x=ox. Flat ground: the top block is y=-61, so a companion on it stands at y=-60.
 def shaft(ox, blocks):
     cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
@@ -272,6 +312,144 @@ def amethyst(ox):
 def lighting(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
 
+def portal_trip(ox):
+    """A pre-built, unlit nether portal frame on a platform: light it with flint and steel, go through to a place
+    marked in the nether, then come back through the same portal to the place marked at home. The diamond and the
+    flint and steel must still be carried on return, under the same roster number. No player is present, so the
+    nether side only ticks if the companion's destination chunks are kept loaded. The nether exit is pre-built
+    on a platform: where vanilla would create one in unseeded nether terrain varies run to run (including in a
+    lava lake, where there is nowhere to stand beside it), which is terrain luck, not portal travel."""
+    nx = (ox + 7) // 8  # where the portal comes out in the nether, near enough
+    # The nether chunks around the marked place are force-loaded only while marking it, and removed
+    # before the trip: without that a companion teleported into an unloaded nether chunk unloads
+    # again before it can be marked or brought back, and with it left on the trip would prove nothing
+    # about the companion keeping its own destination loaded.
+    cmds = [f"fill {ox} 63 0 {ox+12} 63 10 minecraft:stone",
+            f"fill {ox+6} 64 5 {ox+9} 64 5 minecraft:obsidian", f"fill {ox+6} 68 5 {ox+9} 68 5 minecraft:obsidian",
+            f"fill {ox+6} 65 5 {ox+6} 67 5 minecraft:obsidian", f"fill {ox+9} 65 5 {ox+9} 67 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run forceload add {nx-16} -16 {nx+15} 15",
+            f"execute in minecraft:the_nether run fill {nx-2} 63 -2 {nx+5} 63 8 minecraft:stone",
+            f"execute in minecraft:the_nether run fill {nx-2} 64 -2 {nx+5} 68 8 minecraft:air",
+            f"execute in minecraft:the_nether run fill {nx} 64 5 {nx+3} 64 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run fill {nx} 68 5 {nx+3} 68 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run fill {nx} 65 5 {nx} 67 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run fill {nx+3} 65 5 {nx+3} 67 5 minecraft:obsidian",
+            f"execute in minecraft:the_nether run fill {nx+1} 65 5 {nx+2} 67 5 minecraft:nether_portal[axis=x]"]
+    gear = ["companion give minecraft:flint_and_steel 1", "companion give minecraft:diamond 1",
+            "companion tell mark home",
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 300 255 true",
+            f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx} 64 0",
+            "companion tell p2 mark netherbase",
+            f"execute in minecraft:the_nether as @e[type=playertwo:companion] in minecraft:overworld run tp @s {ox+2} 64 5",
+            f"execute in minecraft:the_nether run forceload remove {nx-16} -16 {nx+15} 15"]
+    phase = {"returning": False}
+    def passed(y, inv, log):
+        # In the nether is when the overworld status stops finding it and the frame is lit. (Probing the
+        # nether directly also finds whatever the marking teleport left behind there.)
+        send(f"execute if block {ox+7} 65 5 minecraft:nether_portal run say PORTALTRIP LIT", 0.5)
+        send("execute in minecraft:the_nether if entity @e[type=playertwo:companion] run say PORTALTRIP NETHERCOMPANION", 0.5)
+        if not phase["returning"]:
+            if y is None and "PORTALTRIP LIT" in log:
+                phase["returning"] = True
+                send("companion tell p2 go home", 0.5)  # addressed by roster number: it is not in this dimension
+            return False
+        return ("PORTALTRIP LIT" in log and y is not None and abs(y - 64) <= 2
+                and inv.get("minecraft:diamond", 0) >= 1 and inv.get("minecraft:flint_and_steel", 0) >= 1
+                and "Player 3 @" not in log)
+    return cmds, (ox + 2, 64, 5), gear, "go netherbase", passed
+def placed_station(station, gear, want):
+    """No station standing: the companion places the one it carries, works it, and picks it back up."""
+    return lambda ox: ([], (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}",
+                       lambda y, inv, log: inv.get(want, 0) >= 1 and inv.get(station, 0) >= 1)
+# Mob farming: seeded arenas, one mob at a time. Drops are a coin flip per kill (pearl/rod/tear are
+# 0-1), so a farm is proved by replacing each dead mob — as a spawner or the night would — until the
+# drop lands, within a spawn cap. The companion must stay alive and finish holding the drop.
+def farming(kind, item, want, cap, spawn, extra=lambda inv: True):
+    state = {"spawned": 1, "probe": 0, "pending": None}
+    def passed(y, inv, log):
+        if inv.get(item, 0) >= want and extra(inv): return True
+        if state["pending"] and state["pending"] in log:
+            state["pending"] = None
+            if state["spawned"] < cap:
+                state["spawned"] += 1
+                print(f"FARM {kind}: replacement {state['spawned']}/{cap}", flush=True)
+                send(spawn(state["spawned"]))
+            return False
+        state["probe"] += 1
+        state["pending"] = f"FARM GONE {kind} {state['probe']}"
+        send(f"execute unless entity @e[type={kind}] run say {state['pending']}", 0.2)
+        return False
+    return passed
+
+def enderman_farm(ox):
+    # Night, open flat: it teleports, so the proof is re-acquiring it and finishing it in melee
+    # under a canopy it cannot enter — with a bow carried and never used (arrows untouched).
+    spawn = lambda n: f"summon minecraft:enderman {ox+10} -60 5 {{PersistenceRequired:1b}}"
+    gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:cooked_beef 8", "companion give minecraft:bow 1",
+            "companion give minecraft:arrow 16", "companion give minecraft:carved_pumpkin 1"]
+    passed = farming("minecraft:enderman", "minecraft:ender_pearl", 1, 8, spawn,
+                     lambda inv: inv.get("minecraft:arrow", 0) >= 16)
+    return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 ender pearl", passed
+
+def blaze_arena(ox):
+    # A spawner room: cover pillars, a spawner to anchor on (it needs a player nearby to run, so
+    # replacements stand in for its output), walls to fight around.
+    spawner = ('minecraft:spawner{SpawnData:{entity:{id:"minecraft:blaze"}}}' if "1.21" in MOD
+               else 'minecraft:spawner{SpawnData:{id:"minecraft:blaze"}}')
+    cmds = ["time set day",
+            f"fill {ox-2} -61 -2 {ox+18} -61 12 minecraft:netherrack",
+            f"fill {ox-2} -60 -2 {ox+18} -56 -2 minecraft:nether_bricks",
+            f"fill {ox-2} -60 12 {ox+18} -56 12 minecraft:nether_bricks",
+            f"fill {ox-2} -60 -2 {ox-2} -56 12 minecraft:nether_bricks",
+            f"fill {ox+18} -60 -2 {ox+18} -56 12 minecraft:nether_bricks",
+            f"fill {ox+5} -60 3 {ox+5} -57 3 minecraft:nether_bricks",
+            f"fill {ox+11} -60 7 {ox+11} -57 7 minecraft:nether_bricks",
+            f"setblock {ox+8} -60 5 minecraft:nether_bricks",
+            f"setblock {ox+8} -59 5 {spawner}"]
+    return cmds
+
+def blaze_gear():
+    return ["companion give minecraft:bow 1", "companion give minecraft:arrow 32",
+            "companion give minecraft:snowball 32", "companion give minecraft:iron_sword 1",
+            "companion give minecraft:cooked_beef 8", "companion give minecraft:cobblestone 16"]
+
+def blaze_farm(ox):
+    # Two rods: several kills, drop recovery and waiting at the spawner between them.
+    spawn = lambda n: f"summon minecraft:blaze {ox+8} -57 5 {{PersistenceRequired:1b}}"
+    passed = farming("minecraft:blaze", "minecraft:blaze_rod", 2, 12, spawn)
+    return blaze_arena(ox) + [spawn(1)], (ox + 3, -60, 5), blaze_gear(), "get 2 blaze rod", passed
+
+def blaze_heal_farm(ox):
+    # Hurt mid-farm: it must break off, eat, and only then finish the farm.
+    spawn = lambda n: f"summon minecraft:blaze {ox+8} -57 5 {{PersistenceRequired:1b}}"
+    farm = farming("minecraft:blaze", "minecraft:blaze_rod", 1, 8, spawn,
+                   lambda inv: inv.get("minecraft:cooked_beef", 0) < 8)
+    hurt = []
+    def passed(y, inv, log):
+        if not hurt and inv.get("minecraft:snowball", 32) < 32:
+            hurt.append(True)
+            # /damage takes one entity; a bare @e selector is rejected on 1.21.1 even with limit=1.
+            send(f"execute as @e[type=playertwo:companion,x={ox+8},y=-60,z=5,sort=nearest,limit=1] run damage @s 12 minecraft:generic", 0.2)
+        return farm(y, inv, log)
+    return blaze_arena(ox) + [spawn(1)], (ox + 3, -60, 5), blaze_gear(), "get 1 blaze rod", passed
+
+def ghast_farm(ox):
+    # Glass walls over a platform with a lava strip: shot from the side at bow range, and the
+    # tear recovered from wherever it falls (a tear in the lava is lost and the farm continues).
+    spawn = lambda n: f"summon minecraft:ghast {ox+20} -48 5 {{PersistenceRequired:1b}}"
+    cmds = ["time set day",
+            f"fill {ox-2} -61 -8 {ox+30} -61 18 minecraft:stone",
+            f"fill {ox-2} -60 -8 {ox+30} -32 -8 minecraft:glass",
+            f"fill {ox-2} -60 18 {ox+30} -32 18 minecraft:glass",
+            f"fill {ox-2} -60 -8 {ox-2} -32 18 minecraft:glass",
+            f"fill {ox+30} -60 -8 {ox+30} -32 18 minecraft:glass",
+            f"fill {ox+18} -60 3 {ox+24} -60 7 minecraft:lava"]
+    gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 64",
+            "companion give minecraft:iron_sword 1", "companion give minecraft:cooked_beef 8"]
+    passed = farming("minecraft:ghast", "minecraft:ghast_tear", 1, 8, spawn)
+    return cmds + [spawn(1)], (ox + 4, -60, 5), gear, "get 1 ghast tear", passed
+
 def enchanting(ox):
     """A table ringed with bookshelves (a gap to walk in), lapis and two diamond swords: enchant both
     at the top offer its levels allow, then combine them on the anvil into one."""
@@ -344,6 +522,23 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("clear tall grass", 90, weeding),
              ("collect amethyst", 90, amethyst),
              ("light an area with torches", 90, lighting),
+             ("portal: light a pre-built frame, go to the nether and return", 240, portal_trip),
+             ("place a blast furnace, smelt in it and pick it back up", 120,
+              placed_station("minecraft:blast_furnace", ["minecraft:blast_furnace 1", "minecraft:raw_iron 1", "minecraft:coal 1"], "minecraft:iron_ingot")),
+             ("place a smoker, cook in it and pick it back up", 120,
+              placed_station("minecraft:smoker", ["minecraft:smoker 1", "minecraft:beef 1", "minecraft:coal 1"], "minecraft:cooked_beef")),
+             ("place a campfire, cook on it and pick it back up", 150,
+              placed_station("minecraft:campfire", ["minecraft:campfire 1", "minecraft:beef 1"], "minecraft:cooked_beef")),
+             ("place a stonecutter, cut with it and pick it back up", 90,
+              placed_station("minecraft:stonecutter", ["minecraft:stonecutter 1", "minecraft:stone 1"], "minecraft:stone_bricks")),
+             ("place a smithing table, upgrade with it and pick it back up", 90,
+              placed_station("minecraft:smithing_table",
+                             ["minecraft:smithing_table 1", "minecraft:netherite_upgrade_smithing_template 1",
+                              "minecraft:diamond_pickaxe 1", "minecraft:netherite_ingot 1"], "minecraft:netherite_pickaxe")),
+             ("farm endermen in melee under a canopy for an ender pearl", 300, enderman_farm),
+             ("farm blazes at a spawner for two blaze rods", 360, blaze_farm),
+             ("shoot a ghast and recover its tear", 300, ghast_farm),
+             ("break off, heal and resume farming blazes", 300, blaze_heal_farm),
              ("enchant diamond swords at a bookshelf table and combine them on an anvil", 120, enchanting),
              ("earn experience from mining, a furnace and a kill", 240, experience)]
 
@@ -354,15 +549,30 @@ def make(blocks, gear, want):
         return cmds, (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}", lambda y, inv, log: inv.get(want, 0) >= 1
     return build
 
+def create_press(ox):
+    # The press takes rotation through a horizontal shaft in its top, not from above.
+    cmds = [f"setblock {ox+5} -60 5 create:depot", f"setblock {ox+5} -58 5 create:mechanical_press",
+            f"setblock {ox+5} -58 4 create:shaft[axis=z]", f"setblock {ox+5} -58 3 create:creative_motor[facing=south]"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_ingot 1"], "get 1 create:iron_sheet", \
+        lambda y, inv, log: inv.get("create:iron_sheet", 0) >= 1
+
 MOD_SCENARIOS = {
     "create": [("mill wheat in a driven millstone", 120, make([(-60, "create:creative_motor[facing=up]"), (-59, "create:millstone")], ["minecraft:wheat 4"], "create:wheat_flour")),
+               ("press an iron sheet on a depot under a driven press", 180, create_press),
                ("polish rose quartz with sandpaper", 90, make([], ["create:sand_paper 1", "create:rose_quartz 1"], "create:polished_rose_quartz")),
                ("apply andesite alloy to a stripped log", 90, make([], ["minecraft:stripped_oak_log 1", "create:andesite_alloy 1"], "create:andesite_casing"))],
     "botania": [("turn stone into livingrock beside a pure daisy", 300, make([(-60, "botania:pure_daisy")], ["minecraft:stone 1"], "botania:livingrock")),
-               ("infuse iron in a filled mana pool", 120, make([(-60, "botania:mana_pool{mana:500000}")], ["minecraft:iron_ingot 1"], "botania:manasteel_ingot"))],
+               ("infuse iron in a filled mana pool", 120, make([(-60, "botania:mana_pool{mana:500000}")], ["minecraft:iron_ingot 1"], "botania:manasteel_ingot")),
+               ("grow a pure daisy in a petal apothecary", 180,
+                make([(-60, "botania:apothecary_default")], ["botania:white_petal 4", "minecraft:water_bucket 1", "minecraft:wheat_seeds 1"], "botania:pure_daisy"))],
     "techreborn": [("refuel a solid fuel generator", 90, lambda ox: ([f"setblock {ox+5} -60 5 techreborn:solid_fuel_generator"], (ox + 2, -60, 5), ["companion give minecraft:coal 4"], "refuel", lambda y, inv, log: "Refuelled." in log)),
                    ("alloy bronze in an iron alloy furnace", 180, make([(-60, "techreborn:iron_alloy_furnace")], ["minecraft:copper_ingot 3", "techreborn:tin_ingot 1", "minecraft:coal 4"], "techreborn:bronze_ingot")),
-                   ("compress iron in a powered compressor", 180, make([(-60, "techreborn:compressor"), (-59, "techreborn:creative_solar_panel")], ["minecraft:iron_ingot 1"], "techreborn:iron_plate"))],
+                   ("place an iron alloy furnace, alloy bronze in it and pick it back up", 180,
+                    placed_station("techreborn:iron_alloy_furnace",
+                                   ["techreborn:iron_alloy_furnace 1", "minecraft:copper_ingot 3", "techreborn:tin_ingot 1", "minecraft:coal 4"],
+                                   "techreborn:bronze_ingot")),
+                   ("compress iron in a powered compressor", 180, make([(-60, "techreborn:compressor"), (-59, "techreborn:creative_solar_panel")], ["minecraft:iron_ingot 1"], "techreborn:iron_plate")),
+                   ("grind a bronze ingot in a powered grinder", 180, make([(-60, "techreborn:grinder"), (-59, "techreborn:creative_solar_panel")], ["techreborn:bronze_ingot 1"], "techreborn:bronze_dust"))],
 }
 # All the target mods together on a production Forge server (forge_pack.sh).
 def refuels(block, fuel="minecraft:coal"):
@@ -452,6 +662,26 @@ def metal_infusing(ox):
     gear = ["companion give minecraft:iron_ingot 1", "companion give minecraft:redstone 2"]
     return cmds, (ox + 2, -60, 5), gear, "get 1 mekanism:alloy_infused", lambda y, inv, log: inv.get("mekanism:alloy_infused", 0) >= 1
 
+def powered(block, gear, want):
+    """A standing machine with creative power cells on every side but the one the companion walks up to."""
+    def build(ox):
+        cmds = [f"setblock {ox+5} -60 5 {block}"] + [f"setblock {p} powah:energy_cell_creative"
+                for p in (f"{ox+6} -60 5", f"{ox+5} -59 5", f"{ox+5} -60 4", f"{ox+5} -60 6")]
+        return cmds, (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}", lambda y, inv, log: inv.get(want, 0) >= 1
+    return build
+
+def sag_mill(ox):
+    # An Ender IO machine will not run without a capacitor installed; a standing one a player
+    # set up has one in its last slot, so the fixture merges it in.
+    cmds, spawn, gear, order, passed = powered("enderio:sag_mill", ["minecraft:quartz 1"], "enderio:powdered_quartz")(ox)
+    cmds.append(f'data merge block {ox+5} -60 5 {{Items:{{Size:7,Items:[{{Slot:6,id:"enderio:basic_capacitor",Count:1b}}]}}}}')
+    return cmds, spawn, gear, order, passed
+
+def ae2_charger(ox):
+    cmds = [f"setblock {ox+5} -60 5 ae2:charger", f"setblock {ox+6} -60 5 ae2:creative_energy_cell"]
+    return cmds, (ox + 2, -60, 5), ["companion give ae2:certus_quartz_crystal 1"], "get 1 ae2:charged_certus_quartz_crystal", \
+        lambda y, inv, log: inv.get("ae2:charged_certus_quartz_crystal", 0) >= 1
+
 def seed_infusing(ox):
     ring = [(3, 0), (-3, 0), (0, 3), (0, -3), (2, 2), (2, -2), (-2, 2), (-2, -2)]
     cmds = [f"setblock {ox+5+dx} -60 {5+dz} mysticalagriculture:infusion_pedestal" for dx, dz in ring]
@@ -540,6 +770,17 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("have Refined Storage autocraft what a network is short of", 180, refined_autocraft),
     ("imbue a source gem", 240, make([(-60, "ars_nouveau:imbuement_chamber")], ["minecraft:amethyst_shard 1"], "ars_nouveau:source_gem")),
     ("reprocess seeds", 120, make([(-60, "mysticalagriculture:seed_reprocessor")], ["mysticalagriculture:inferium_seeds 1", "minecraft:coal 4"], "mysticalagriculture:inferium_essence")),
+    ("place a cutting board, slice a pumpkin on it and pick it back up", 120,
+     placed_station("farmersdelight:cutting_board",
+                    ["farmersdelight:cutting_board 1", "farmersdelight:flint_knife 1", "minecraft:pumpkin 1"],
+                    "farmersdelight:pumpkin_slice")),
+    ("pulverize iron in a powered pulverizer", 180, powered("thermal:machine_pulverizer", ["minecraft:iron_ingot 1"], "thermal:iron_dust")),
+    ("sag mill quartz in a powered sag mill", 180, sag_mill),
+    ("enrich iron ore in a powered enrichment chamber", 180, powered("mekanism:enrichment_chamber", ["minecraft:iron_ore 1"], "mekanism:dust_iron")),
+    ("charge a certus crystal in a powered charger", 180, ae2_charger),
+    ("refuel a blaze burner", 90, refuels("create:blaze_burner[blaze=smouldering]", "create:blaze_cake")),
+    ("feed a volcanic sourcelink", 90, refuels("ars_nouveau:volcanic_sourcelink")),
+    ("refuel a pitiful generator", 90, refuels("industrialforegoing:pitiful_generator")),
 ]
 
 # The performance budget: 1, 5 and 20 companions all working must leave the server close to its full 20 ticks a second.
@@ -890,6 +1131,10 @@ MOD_SCENARIOS["outcomes"] = [
     ("outcome: netherite ingot from ancient debris", 300, netherite_ingot),
 ]
 
+# Build-goal arenas live in their own file (build_scenarios.py) to keep this file's diff to one hook.
+from build_scenarios import register_build_scenarios
+register_build_scenarios(SCENARIOS, probe)
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
@@ -947,13 +1192,14 @@ try:
                 break
         results.append((name, ok, int(time.time() - t0), limit, f"y={y} inv={inv}"))
         print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "s", flush=True)
+        if not ok: failure_dump(name, limit, results[-1][2], pos, order, mark)
     send("stop")
     proc.wait(timeout=120)
 finally:
     if proc.poll() is None: proc.kill()
     table = [f"### {MOD}", "", "| scenario | result | seconds | limit | end state |", "|---|---|---|---|---|"]
     table += [f"| {n} | {'pass' if ok else 'FAIL'} | {s} | {l} | {'' if ok else st} |" for n, ok, s, l, st in results]
-    text = "\n".join(table) + "\n"
+    text = "\n".join(table) + "\n" + "".join(f"\n```\n{d}```\n" for d in dumps)
     (OUT / f"scenarios-{MOD}{SUFFIX}.md").write_text(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"): open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(text)
     print(text)

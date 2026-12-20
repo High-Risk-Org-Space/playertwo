@@ -5,14 +5,15 @@
 |---|---|---|
 | Basic gate | every push to any branch (`build.yml`) and every PR to dev/main (`pr-fast.yml`) | `:core:test`, the telemetry worker test, builds of fabric-1.21.1, neoforge-1.21.1, fabric-1.20.1, forge-1.20.1 (`-PwithForge`) |
 | Intention test | a `[scenario:...]` marker | only the matching scenario(s), on one module |
-| Comprehensive | nightly (`nightly.yml`) | the full `tools/ci/run_tests.sh` suite, 4 shards |
+| Comprehensive | nightly (`release-nightly.yml`) | the full `tools/ci/run_tests.sh` suite, 4 shards |
 
 ### Scenario markers
 Put these in the commit message **or** the PR title/body (a squash merge looks the PR up, so the marker survives):
 - `[scenario:<regex>]` matches scenario names in `tools/ci/scenarios.py`; several markers are OR-ed. A regex that matches nothing fails.
 - `[module:<name>]` optional; default `fabric-1.21.1`. Use `forge-1.20.1`, `neoforge-1.21.1` or `fabric-1.20.1` only for loader-specific behaviour.
-- `[set:<name>]` optional scenario set (e.g. `water`; `dragon` is the seeded End arena fight/respawn/fight, run at high tick rate like `outcomes`).
-A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Mod-specific sets (backpacks, trees, ...) are only covered nightly.
+- `[set:<name>]` optional scenario set (e.g. `water`; `dragon` is the seeded End arena fight/respawn/fight, run at high tick rate like `outcomes`). The mod sets `pack`, `create`, `botania` and `techreborn` run with their mods installed, the way the nightly installs them (pack = production Forge server with all target mods; the named sets = Fabric dev servers).
+A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Other mod-specific sets (backpacks, trees, ...) are only covered nightly.
+Adapter station/building coverage per mod is in `docs/adapter-stations.md`; `AdapterStationTest` pins all 71 adapter recipe types in the basic gate.
 
 ## Publishing (dev only)
 - Only `dev` publishes. Other branches build and test only. A newer push to a branch cancels its older gate/scenario run.
@@ -30,10 +31,14 @@ key (armor lines optional); it is converted in that one step, in a temp file tha
 - Rotating the key means replacing the secret, `release.pub` and the pinned fingerprint, and updating the script on every machine that runs it.
 
 ## Nightly
-`nightly.yml` runs at 03:17 UTC and by hand (Actions > nightly > Run workflow). It skips when `dev` still equals the commit recorded in the tag
+`release-nightly.yml` is dispatched by the Cloudflare dispatcher (and by hand: Actions > release-nightly > Run workflow). It skips when `dev` still equals the commit recorded in the tag
 `nightly-last-tested`; the `force` input overrides that, and `only` (a check-name regex, e.g. `^unit$`) narrows a manual run. The workflow file must be on `main` for the schedule/dispatch to exist.
-On failure it opens (or comments on) **one issue per failing check**, titled `Nightly failure: <check>`, with the log tail, failing commit range and a link to
-the run's `test-logs-*` artifacts. Labels: `nightly-failure` + `auto-fix` for the monitor bot.
+On failure it opens (or comments on) **one issue per failing check**, titled `Nightly failure: <check>`, with the failing commit range, a link to
+the run's `test-logs-*` artifacts, and the scenario **failure dump**: on any scenario failure/timeout `scenarios.py` captures, before the next arena,
+`companion status` in every dimension (position/goal/inventory), the companion's `why` answer (goal, current plan step, what comes next, the trouble),
+a debug snapshot, the debug trace tail, and the scenario's recent plan/step/problem debug lines. The dump is printed to the job log, appended to the
+step summary, saved as `ci-out/failure-<scenario>.txt` in the artifacts, and carried into the nightly issue. Diagnose from that trace, not from the
+end-state inventory alone. Labels: `nightly-failure` + `auto-fix` for the monitor bot.
 Bot contract: work on a separate branch; merge only if the targeted `[scenario:]` and the fast gate pass; mark attempts with `autofix-attempt-1`/`-2`;
 after attempt 2 the next nightly failure removes `auto-fix` and adds `needs-human`.
 Test the reporting with `force_failure`: it opens `[test] Nightly failure: forced-failure` labelled `test-issue`, without `auto-fix`, so the bot ignores it

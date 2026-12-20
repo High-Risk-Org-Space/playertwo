@@ -55,6 +55,19 @@ public interface Body {
     default boolean scanDue() { return false; }
     /** One step of area work around where it was ordered; FAILED while there is nothing to do. */
     default Status job(Goal.Job job) { return Status.FAILED; }
+    /** A build order is starting: anchor its placements where the companion stands now. */
+    default void beginBuild(Goal.Build build) {}
+    /**
+     * Blocks still to place for this build, per item: cells already satisfied don't count, so the
+     * brain only gathers what's missing. Calling it also anchors the build if that hasn't happened.
+     */
+    default Map<String, Integer> remainingBuild(Goal.Build build) {
+        Map<String, Integer> out = new java.util.TreeMap<>();
+        for (Goal.Placement p : build.placements()) out.merge(p.item(), 1, Integer::sum);
+        return out;
+    }
+    /** One step of placing a build's blocks; SUCCESS when every cell is satisfied, FAILED with {@link #problem()} set. */
+    default Status build(Goal.Build build) { return remainingBuild(build).isEmpty() ? Status.SUCCESS : Status.FAILED; }
     /** One step of a standing work order; FAILED while there is nothing to do. */
     default Status work(Order order) { return Status.FAILED; }
     /** The work order to take up next, leaving out those just found to have nothing to do. */

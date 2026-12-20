@@ -1,6 +1,7 @@
 package dev.playertwo.mc;
 
 import java.util.*;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
@@ -9,11 +10,15 @@ import net.minecraft.world.level.ChunkPos;
 /**
  * Keeps the chunks around a working companion loaded, for at most a set number per owner. The tickets expire by
  * themselves unless renewed, so nothing is left loaded behind and nothing is written into the world.
- * <p>
- * The radius is in FULL chunks: a region ticket's level is {@code FULL - radius} at its centre and rises by one
+ *
+ * <p>The radius is in FULL chunks: a region ticket's level is {@code FULL - radius} at its centre and rises by one
  * per chunk out, so radius 2 makes only the centre chunk entity-ticking and a companion walking east froze the
  * moment it crossed into the next chunk, before its next renewal could move the ticket (found by the exploration
  * scenarios, which walk beyond the forceloaded arena). Radius 3 keeps the neighbouring chunks entity-ticking too.
+ *
+ * <p>Every renewal also resets the level's idle timer: a dimension with no player in it stops ticking
+ * entities entirely after 300 ticks, tickets or not, so a companion working (or waiting out a portal
+ * cooldown) in the nether would freeze mid-task about fifteen seconds after the last player left.
  */
 final class AreaKeeper {
     private AreaKeeper() {}
@@ -35,7 +40,45 @@ final class AreaKeeper {
         mine.put(c.getUUID(), now);
         ChunkPos at = c.chunkPosition();
         level.getChunkSource().addRegionTicket(TICKET, at, 3, at);
+        level.resetEmptyTime();
         return true;
+    }
+
+    /**
+     * Keep a portal's destination chunks ticking before the companion arrives there. Renewed while it
+     * travels; once through, keep() takes over for as long as it has work in hand. Radius 3, not 2:
+     * the destination is a guess (scaled portal coordinates) and vanilla may put the exit portal a
+     * chunk away from it, where a radius-2 ticket only block-ticks and the companion would freeze
+     * on arrival before it could renew anything itself.
+     */
+    static void keepDestination(MinecraftServer server, String dimension, BlockPos at) {
+        for (ServerLevel level : server.getAllLevels()) {
+            if (!level.dimension().location().toString().equals(dimension)) continue;
+            ChunkPos chunk = new ChunkPos(at);
+            level.getChunkSource().addRegionTicket(WAKE, chunk, 3, chunk);
+            level.resetEmptyTime();
+            return;
+        }
+    }
+
+    /**
+     * Keep the chunk a portal traveller is standing in ticking, renewed by the travel itself rather
+     * than the slower busy-work beat: waiting out a portal cooldown beside the exit portal, far from
+     * any player, is exactly when it must not freeze. Bounded by the trip, so no allowance check.
+     */
+    static void keepHere(CompanionEntity c) {
+        ServerLevel level = (ServerLevel) c.level();
+        ChunkPos at = c.chunkPosition();
+        level.getChunkSource().addRegionTicket(WAKE, at, 3, at);
+        level.resetEmptyTime();
+    }
+
+    /** The companion was recreated in another dimension under a new entity id: its allowance follows it. */
+    static void transfer(UUID owner, UUID oldId, UUID newId) {
+        var mine = HELD.get(owner == null ? new UUID(0, 0) : owner);
+        if (mine == null) return;
+        Long held = mine.remove(oldId);
+        if (held != null) mine.put(newId, held);
     }
 
     /**
@@ -51,6 +94,7 @@ final class AreaKeeper {
         ChunkPos at = c.chunkPosition();
         ChunkPos ahead = new ChunkPos(at.x + (int) Math.round(dx) * 3, at.z + (int) Math.round(dz) * 3);
         level.getChunkSource().addRegionTicket(TICKET, ahead, 3, ahead);
+        level.resetEmptyTime();
     }
 
     /** At server start: load whoever was working when it stopped. */
@@ -65,6 +109,7 @@ final class AreaKeeper {
             if (level == null) continue;
             ChunkPos at = new ChunkPos(WorldData.pos(e.getValue()));
             level.getChunkSource().addRegionTicket(WAKE, at, 3, at);
+            level.resetEmptyTime();
         }
     }
 }

@@ -241,6 +241,18 @@ class PlannerTest {
     }
 
     @Test
+    void excludedSourceFallsBackToNextRoute() {
+        // The diamond-outcome trap: sticks via dead bush is cheapest on paper, none is in sight,
+        // the gather fails, and the replan must route through oak instead of retrying dead bush.
+        k.addSource("minecraft:stick", new Source(Source.Kind.BLOCK, "minecraft:dead_bush", 1, 1));
+        var planner = new Planner(k, ad);
+        Plan p = planner.plan("minecraft:stick", 4, Map.of(), Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:stick|minecraft:dead_bush"));
+        assertTrue(p.feasible());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:dead_bush")));
+    }
+
+    @Test
     void interactionSourceConsumesItsTool() {
         k.addSource("minecraft:milk_bucket", new Source(Source.Kind.INTERACT, "minecraft:cow", 1, 4, "minecraft:bucket"));
         k.addSource("minecraft:bucket", new Source(Source.Kind.BLOCK, "minecraft:somewhere", 1, 1));
@@ -415,10 +427,10 @@ class PlannerTest {
         seen.prior("minecraft:oak_log", 1.0);
         seen.replace(Map.of("minecraft:oak_log", 2));
         assertEquals(1.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1)), 1e-9);
-        // without a prior, a few seen is 1.5 and none is the unseen default (3.0)
+        // without a prior, a few seen is 1.5 and none is the unseen default (10.0: probably biome-specific)
         seen.replace(Map.of("minecraft:other", 2));
         assertEquals(1.5, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:other", 1, 1)), 1e-9);
-        assertEquals(3.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:none", 1, 1)), 1e-9);
+        assertEquals(10.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:none", 1, 1)), 1e-9);
     }
 
     @Test
