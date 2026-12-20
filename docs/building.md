@@ -122,19 +122,41 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   cogwheel beside it, geared up by a large cogwheel — the mixer has no shaft socket), basin +
   press for compacting, and a counter-rotating crushing-wheel pair (one wheel fed through a
   cogwheel pair, the extra mesh reversing it against the other)
-  with the drop gap between them. Rotation is minimal: one source at the north end of a shaft/cog
-  line. A carried creative motor is used if there is one; otherwise a water wheel is gathered and
-  still needs flowing water put to it (and gearing up for the mixer's minimum speed). Heated mixing
-  still needs a blaze burner under the basin.
+  with the drop gap between them. The press, compactor and saw are geared up one cogwheel step
+  from their source (small cog in the machine's socket, large cog diagonally beside it), so a
+  water wheel's 8 RPM becomes 16 RPM at the machine — 128 of the wheel's 256 SU for a press, so
+  one wheel is enough. A carried creative motor is used if there is one, and then no water
+  channel is built; otherwise a water wheel is gathered and the layout builds its channel with
+  it: seven cobblestone walls containing a water source (poured from a carried bucket, the
+  empty bucket returned) one block above and beside the wheel, flowing down its face. The
+  mixer and crushing wheels have no channel of their own yet — a water wheel on those still
+  needs flowing water put to it by hand (and the crusher's source faces down, which a wheel
+  cannot do at all). The mixing basin stands on a carried blaze burner if there is one, else a
+  cobblestone base, one block up so the burner can be fed: charcoal heats it for heated recipes
+  at 80 s a piece (its furnace burn time), and only a blaze cake superheats it (160 s, then
+  250 s of normal heat) — no amount of charcoal reaches superheated, and the refuel order feeds
+  a carried blaze cake before charcoal, so carrying both spends the cake first.
 - **AE2** (`build an ae2 inscriber|charger`, `build an me network`): machine + power beside it
-  (carried creative cell, else a vibration chamber the refuel order feeds); the ME network is an
-  interface, a drive and power — no controller, an ad-hoc network carries those two — and a storage
-  cell carried at build time is fitted into the drive. Without a cell it stands but stores nothing.
+  (carried creative cell, else a vibration chamber the refuel order feeds charcoal); the ME
+  network is an interface, a drive and power — no controller, an ad-hoc network carries those
+  two — and a storage cell carried at build time is fitted into the drive. Without a cell it
+  stands but stores nothing. A vibration chamber is a real supply at this scale: 5 AE per fuel
+  burn tick (one charcoal is 8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an
+  inscriber run and 1,600 AE for a charger run.
 - **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
   metallurgic infuser|osmium compressor`): machine facing north, a universal cable behind it and
-  the source behind the cable (a carried creative cell/cube, else a heat generator the refuel
-  order feeds; that fallback is not arena-proven — in the arena it only trickled power and the
-  machine stalled part-way, so a creative source is what the scenarios prove).
+  the source behind the cable facing north, so a heat generator's output face points into the
+  cable (carried creative cell/cube, else a heat generator the refuel order feeds). One heat
+  generator runs one machine: burning fuel it settles at about 112 J/t against a basic
+  machine's 50 J/t, and its own buffer plus the machine's already cover the gaps, so neither a
+  second generator nor an energy-cube buffer is built. The earlier arena stall was total fuel,
+  not rate — a charcoal becomes 80 mB of lava worth only about 900 J, so one 10 kJ enrichment
+  or infusing run needs about a dozen charcoal; fed four coal it ran dry a third of the way
+  through. A full refuel load of 16 charcoal finishes with room to spare.
+
+These setups are static and semi-permanent: they stay standing where built (unlike the
+adapter-declared setups, which are packed back up), and refuelling them is the refuel order's
+job from then on.
 
 - **FE generators** (`build a thermal|ender io|powah|techreborn|pitiful generator`, `build a
   power plant` for the thermal one): a machine with its charcoal generator beside it in the
@@ -151,9 +173,10 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
 
 Planner integration: an explicit order whose only blocker is one of these stations not standing
 nearby builds the setup first (once per order chain, only when every material is carried or
-plannable here), refuels it if the source burns fuel and fuel is carried, then resumes the order
-against the standing station. The planner itself still never treats a carried machine as a working
-station — the setup has to actually be built and powered first.
+plannable here), tops carried fuel up to a full refuel load of charcoal and refuels it if the
+source burns fuel, then resumes the order against the standing station. The planner itself still
+never treats a carried machine as a working station — the setup has to actually be built and
+powered first.
 
 ## Tests
 

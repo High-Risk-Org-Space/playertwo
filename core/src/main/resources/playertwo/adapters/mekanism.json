@@ -5,6 +5,7 @@
       "mode": "machine",
       "station": "mekanism:enrichment_chamber",
       "cost": 5,
+      "wait": 180,
       "shape": {
         "inputs": [
           "input"
@@ -50,6 +51,7 @@
       "mode": "machine",
       "station": "mekanism:metallurgic_infuser",
       "cost": 5,
+      "wait": 180,
       "shape": {
         "inputs": [
           "itemInput"
