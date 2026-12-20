@@ -25,7 +25,8 @@ public final class SeenIndex implements Availability {
     @Override
     public double factor(Source s) {
         int n = count(s.id()); // for things that grow, only ripe ones are counted
-        if (grown.contains(s.id())) return n > 0 ? 1.0 : Double.POSITIVE_INFINITY;
+        // Ripe and in sight is the cheapest source there is; the crop cost penalty exists for the unseen case.
+        if (grown.contains(s.id())) return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
         if (n >= 8 || prior != null && n >= 2) return 1.0; // a prior is only the not-seen estimate; seeing some beats it

@@ -448,6 +448,28 @@ class PlannerTest {
     }
 
     @Test
+    void ripeCropInSightBeatsUnseenDismantlingRouteAndSticksComeFromPlanksNotLeaves() {
+        // Wheat: ripe crop in sight (cost penalty 15 in the loader) vs crafting it back out of a hay bale
+        // nobody has seen. The field in front of it must win.
+        k.addSource("minecraft:wheat", new Source(Source.Kind.BLOCK, "minecraft:wheat", 1, 16));
+        k.addSource("minecraft:hay_block", new Source(Source.Kind.BLOCK, "minecraft:hay_block", 1, 1.5));
+        k.addRecipe(new Recipe("hay_to_wheat", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:hay_block")), "minecraft:wheat", 9));
+        k.addRecipe(new Recipe("bread", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:wheat")), "minecraft:bread", 1));
+        var seen = new dev.playertwo.core.knowledge.SeenIndex();
+        seen.grows("minecraft:wheat");
+        seen.replace(Map.of("minecraft:wheat", 12));
+        var planner = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen);
+        Plan p = planner.plan("minecraft:bread", 3, Map.of());
+        assertTrue(p.feasible());
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Gather g && g.source().id().equals("minecraft:wheat")), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("hay_to_wheat")), p.steps().toString());
+        // Sticks: a rare leaf drop must not beat planks from a log.
+        k.addSource("minecraft:stick", new Source(Source.Kind.BLOCK, "minecraft:jungle_leaves", 0.06, 1.2));
+        Plan sticks = new Planner(k, ad).plan("minecraft:stick", 4, Map.of());
+        assertTrue(sticks.steps().stream().noneMatch(s -> s instanceof Step.Gather g && g.source().id().contains("leaves")), sticks.steps().toString());
+    }
+
+    @Test
     void settingsRoundTrip() {
         var s = new Settings();
         s.autonomy = Settings.Autonomy.OWNER_ONLY; s.llmEndpoint = "http://localhost:11434/v1/chat/completions"; s.llmModel = "llama3";

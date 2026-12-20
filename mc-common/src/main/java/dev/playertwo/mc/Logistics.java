@@ -118,6 +118,10 @@ final class Logistics {
         if (body.count(id) - baseline >= count) return Status.SUCCESS;
         if (body.stuckAbort()) return Status.FAILED;
         List<Spot> from = storage().holding(id, here(), RANGE);
+        if (from.isEmpty()) { // memory may be stale or was never glanced at this spot: look again before giving up
+            glance();
+            from = storage().holding(id, here(), RANGE);
+        }
         if (from.isEmpty()) { body.fail("there's no " + id + " left in storage"); return Status.FAILED; }
         BlockPos at = WorldData.pos(from.get(0));
         if (!body.walkTo(at)) return Status.RUNNING;

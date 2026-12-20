@@ -109,7 +109,7 @@ jobs:
           REGEX: ${{ steps.marker.outputs.regex }}
           MODULE: ${{ steps.marker.outputs.module }}
           SCENARIO_SET: ${{ steps.marker.outputs.set }}
-          TICK_RATE: ${{ steps.marker.outputs.set == 'outcomes' && '60' || '' }}
+          TICK_RATE: ${{ steps.marker.outputs.set == 'outcomes' && '10000' || '' }}
           RANDOM_TICK: ${{ steps.marker.outputs.set == 'outcomes' && '30' || '' }}
         run: |
           flags=; [ "$MODULE" = forge-1.20.1 ] && flags=-PwithForge
