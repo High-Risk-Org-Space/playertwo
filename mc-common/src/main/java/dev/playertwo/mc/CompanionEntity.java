@@ -2,6 +2,7 @@ package dev.playertwo.mc;
 
 import dev.playertwo.core.brain.Companion;
 import dev.playertwo.core.plan.Planner;
+import dev.playertwo.core.progress.Experience;
 import dev.playertwo.core.progress.Progress;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -13,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.PathfinderMob;
@@ -138,12 +140,26 @@ public class CompanionEntity extends CompanionBase {
     }
 
     private final Progress progress = new Progress();
+    /** Vanilla experience levels of its own, earned and spent like a player's. */
+    private final Experience experience = new Experience();
     private Role role = Role.ANY;
     private com.google.gson.JsonObject saved;
     private net.minecraft.world.phys.Vec3 walkedFrom;
     private boolean keptLoaded;
 
     Progress progress() { return progress; }
+    Experience experience() { return experience; }
+
+    /** Vanilla experience points from something it did itself: a kill, an ore, a furnace it emptied. */
+    void gainXp(int points, String source) {
+        if (points <= 0) return;
+        points = mend(points);
+        if (points <= 0) { body().dbg("xp from " + source + " went to mending"); return; }
+        int before = experience.level();
+        experience.addPoints(points);
+        body().dbg("xp +" + points + " from " + source + " -> level " + experience.level());
+        if (experience.level() > before && experience.level() % 5 == 0) body().say("I'm level " + experience.level() + " now.");
+    }
     Role role() { return role; }
     void role(Role r) { role = r; }
     int number() { return numberIn(getName().getString()); }
@@ -156,6 +172,23 @@ public class CompanionEntity extends CompanionBase {
         progress.train(Progress.Stat.WORK, xp);
         if (skill.equals("hauling") || skill.equals("mining")) progress.train(Progress.Stat.CARRY, xp);
         if (skill.equals("combat")) { progress.train(Progress.Stat.DAMAGE, xp); progress.train(Progress.Stat.HEALTH, xp); }
+    }
+
+    /** Mending gear is repaired by experience before levels rise, two durability a point. Returns what's left. */
+    private int mend(int points) {
+        java.util.List<ItemStack> gear = new java.util.ArrayList<>();
+        for (int i = 0; i < inventory.getContainerSize(); i++) gear.add(inventory.getItem(i));
+        for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) gear.add(getItemBySlot(slot));
+        var mending = gear.stream().filter(s -> !s.isEmpty() && s.isDamaged()
+                && Compat.enchantments(s).containsKey("minecraft:mending")).toList();
+        while (points > 0 && !mending.isEmpty()) {
+            ItemStack s = mending.get(getRandom().nextInt(mending.size()));
+            int repair = Math.min(s.getDamageValue(), points * 2);
+            s.setDamageValue(s.getDamageValue() - repair);
+            points -= (repair + 1) / 2;
+            mending = mending.stream().filter(ItemStack::isDamaged).toList();
+        }
+        return Math.max(0, points);
     }
 
     private void applyProgress() {
@@ -364,6 +397,7 @@ public class CompanionEntity extends CompanionBase {
     com.google.gson.JsonObject state() {
         com.google.gson.JsonObject o = brain().save();
         o.add("progress", progress.toJson());
+        o.add("xp", experience.toJson());
         o.addProperty("role", role.name());
         o.addProperty("skin", skin());
         return o;
@@ -371,6 +405,7 @@ public class CompanionEntity extends CompanionBase {
 
     void restore(com.google.gson.JsonObject o) {
         if (o.has("progress")) progress.load(o.getAsJsonObject("progress"));
+        if (o.has("xp")) experience.load(o.getAsJsonObject("xp"));
         for (Role r : Role.values()) if (o.has("role") && r.name().equals(o.get("role").getAsString())) role = r;
         if (o.has("skin")) setSkin(o.get("skin").getAsInt());
         applyProgress();

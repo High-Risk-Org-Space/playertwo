@@ -29,6 +29,9 @@ public final class GoalCodec {
             }
             o.add("placements", placed);
         }
+        else if (g instanceof Goal.Enchant x) { o.addProperty("item", x.item()); o.addProperty("enchantment", x.enchantment()); }
+        else if (g instanceof Goal.Anvil x) { o.addProperty("item", x.item()); o.addProperty("combine", x.combine()); }
+        else if (g instanceof Goal.Grindstone x) o.addProperty("item", x.item());
         else if (g instanceof Goal.Explore x) { o.addProperty("kind", x.kind()); o.addProperty("distance", x.distance()); }
         return o;
     }
@@ -59,6 +62,9 @@ public final class GoalCodec {
                     }
                     yield new Goal.Build(o.get("name").getAsString(), placed);
                 }
+                case "Enchant" -> new Goal.Enchant(o.get("item").getAsString(), o.has("enchantment") ? o.get("enchantment").getAsString() : "");
+                case "Anvil" -> new Goal.Anvil(o.get("item").getAsString(), o.has("combine") && o.get("combine").getAsBoolean());
+                case "Grindstone" -> new Goal.Grindstone(o.get("item").getAsString());
                 case "Explore" -> new Goal.Explore(o.get("kind").getAsString(), o.has("distance") ? o.get("distance").getAsInt() : 0);
                 default -> null;
             });

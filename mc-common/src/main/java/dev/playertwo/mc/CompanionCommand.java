@@ -76,6 +76,16 @@ final class CompanionCommand {
                                     src.sendSuccess(() -> Component.literal("Gave " + n + " x " + id), false);
                                     return 1;
                                 }))))
+                .then(Commands.literal("xp").requires(src -> src.hasPermission(2))
+                        .then(Commands.argument("levels", IntegerArgumentType.integer(-100, 100)).executes(c -> {
+                            var target = nearest(c.getSource());
+                            if (target == null) { c.getSource().sendFailure(Component.literal("No companion.")); return 0; }
+                            int n = IntegerArgumentType.getInteger(c, "levels");
+                            target.experience().addLevels(n);
+                            c.getSource().sendSuccess(() -> Component.literal(
+                                    target.getName().getString() + " is level " + target.experience().level()), false);
+                            return 1;
+                        })))
                 .then(Commands.literal("flatten").requires(src -> src.hasPermission(2))
                         .then(Commands.argument("level", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c -> {
                             var target = nearest(c.getSource());
@@ -108,7 +118,8 @@ final class CompanionCommand {
                     for (var e : companions) {
                         var inv = e.body().inventory();
                         src.sendSuccess(() -> Component.literal(e.getName().getString() + " @ " + e.blockPosition().toShortString()
-                                + " goal=" + e.brain().goal() + (e.brain().idleDriven() ? " (idle chore)" : "") + " inv=" + inv + " | " + e.body().debug()), false);
+                                + " goal=" + e.brain().goal() + (e.brain().idleDriven() ? " (idle chore)" : "") + " inv=" + inv
+                                + " xp=" + e.experience().level() + " | " + e.body().debug()), false);
                     }
                     return 1;
                 }))
