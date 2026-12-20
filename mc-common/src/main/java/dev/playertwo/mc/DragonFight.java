@@ -686,11 +686,10 @@ final class DragonFight {
                 && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.9) {
             // Placed near jump apex, feet above the new block's top: placing earlier intersects the
             // companion's own bounding box and shoves it off sideways.
-            // A 2x2 platform, not a single column: drift, knockback and breath make a one-block pillar
+            // A 3x3 platform, not a single column: drift, knockback and breath make a one-block pillar
             // a coin flip, and a block placed at the feet's edge shoves the companion off sideways.
-            int sideX = cageSideX, sideZ = cageSideZ;
-            for (int[] off : new int[][]{{0, 0}, {cageAwayX, cageAwayZ}, {sideX, sideZ}, {cageAwayX + sideX, cageAwayZ + sideZ}}) {
-                BlockPos next = new BlockPos(stand.getX() + off[0], columnTop + 1, stand.getZ() + off[1]);
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                BlockPos next = new BlockPos(stand.getX() + dx, columnTop + 1, stand.getZ() + dz);
                 if (body.level().getBlockState(next).canBeReplaced())
                     body.placeScaffold(next, body.scaffoldItem());
             }
@@ -723,7 +722,7 @@ final class DragonFight {
             if ((me.getX() - sx) * cageSideX + (me.getZ() - sz) * cageSideZ < 0) { cageSideX = -cageSideX; cageSideZ = -cageSideZ; }
             body.dbg("dragon: caged crystal stand at " + cageStand.toShortString() + " crystal=" + c.blockPosition().toShortString());
         }
-        int need = (c.getBlockY() - cageStand.getY() + 4) * 4; // 2x2 platform levels
+        int need = (c.getBlockY() - cageStand.getY() + 2) * 9; // 3x3 platform levels
         if (cageStage == 0) {
             if (body.scaffoldCount() < need && !body.scaffoldStanding()) {
                 if (gatherScaffold(need)) return Status.RUNNING;
