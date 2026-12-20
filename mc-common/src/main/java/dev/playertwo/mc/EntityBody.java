@@ -2070,6 +2070,7 @@ final class EntityBody implements Body {
     private BlockPos escapeCooldownAt;
     private boolean escapeStair; // pillaring gained no height: staircase out, and stay with it
     private BlockPos escapeApproachTarget; // staircase wedged too: planned diagonal route up
+    private int escapeApproachRetryAt;
 
     /** Head for the open sky the way a player would: pillar up on blocks if we have any, otherwise dig a staircase up. True while still below ground. */
     private boolean ascend() {
@@ -2109,12 +2110,13 @@ final class EntityBody implements Body {
             // between alternating targets): plan a diagonal dig route to a point up and
             // sideways with the approach pathfinder, which routes around falling columns
             // and lava instead of tunnelling blindly in one direction.
-            if (me.tickCount - escapeProgressTick > 900) {
+            if (me.tickCount - escapeProgressTick > 900 && scaffoldItem() != null && me.tickCount >= escapeApproachRetryAt) {
                 if (escapeApproachTarget == null || me.blockPosition().distSqr(escapeApproachTarget) < 9)
                     escapeApproachTarget = p.offset(pdir.getStepX() * 4, Math.min(8, surface - p.getY()), pdir.getStepZ() * 4);
                 if (approachTarget == null || !approachTarget.equals(escapeApproachTarget)) startApproach(escapeApproachTarget, true);
                 if (approachNodes != null) { followApproach(escapeApproachTarget); return true; }
                 escapeApproachTarget = null; // no route that way; staircase turns and retries
+                escapeApproachRetryAt = me.tickCount + 600; // don't replan every tick (iron run 50621025237)
                 pdir = pdir.getClockWise();
             }
             escapeStairStep(p);
