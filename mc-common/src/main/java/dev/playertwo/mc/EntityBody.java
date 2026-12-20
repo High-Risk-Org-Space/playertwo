@@ -2929,12 +2929,87 @@ final class EntityBody implements Body {
         return out;
     }
 
+    /**
+     * A manual-only machine's own inventory (an IE crude blast furnace takes no automated
+     * input at all; a player loads it through its screen). Found reflectively — a
+     * getInventory()/inventory handler with slots — so no mod is linked against. Null if
+     * the part has none. Slot validity is the handler's own, as in its screen.
+     */
+    private Object stationInventory(BlockPos part) {
+        Object be = level().getBlockEntity(part);
+        if (be == null) return null;
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                Object inv = c.getDeclaredMethod("getInventory").invoke(be);
+                if (inv != null && hasSlots(inv)) return inv;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            try {
+                var f = c.getDeclaredField("inventory");
+                f.setAccessible(true);
+                Object inv = f.get(be);
+                if (inv != null && hasSlots(inv)) return inv;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        }
+        return null;
+    }
+
+    private static boolean hasSlots(Object inv) {
+        try { inv.getClass().getMethod("getSlots"); return true; }
+        catch (NoSuchMethodException e) { return false; }
+    }
+
+    private static int slotsOf(Object inv) {
+        try { return (int) inv.getClass().getMethod("getSlots").invoke(inv); }
+        catch (ReflectiveOperationException e) { return 0; }
+    }
+
+    /** Put a stack into a manual machine's inventory, into a slot that accepts it. */
+    private int insertManual(ItemStack give) {
+        for (BlockPos part : stationParts()) {
+            Object inv = stationInventory(part);
+            if (inv == null) continue;
+            for (int slot = 0; slot < slotsOf(inv); slot++) {
+                try {
+                    var valid = inv.getClass().getMethod("isItemValid", int.class, ItemStack.class);
+                    if (!(boolean) valid.invoke(inv, slot, give)) continue;
+                    ItemStack left = (ItemStack) inv.getClass()
+                            .getMethod("insertItem", int.class, ItemStack.class, boolean.class)
+                            .invoke(inv, slot, give.copy(), false);
+                    int in = give.getCount() - left.getCount();
+                    if (in > 0) return in;
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+        }
+        return 0;
+    }
+
+    /** Take a stack out of a manual machine's inventory, as its screen would. */
+    private ItemStack extractManual(String id, int max) {
+        for (BlockPos part : stationParts()) {
+            Object inv = stationInventory(part);
+            if (inv == null) continue;
+            for (int slot = 0; slot < slotsOf(inv); slot++) {
+                try {
+                    ItemStack inSlot = (ItemStack) inv.getClass().getMethod("getStackInSlot", int.class).invoke(inv, slot);
+                    if (inSlot.isEmpty() || !idOf(inSlot).equals(id)) continue;
+                    ItemStack out = (ItemStack) inv.getClass()
+                            .getMethod("extractItem", int.class, int.class, boolean.class)
+                            .invoke(inv, slot, max, false);
+                    if (!out.isEmpty()) return out;
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
     /** Insert through the loader's item storage, falling back to a plain container block entity (a campfire). */
     private int insertStation(ItemStack give) {
         for (BlockPos part : stationParts()) {
             int in = Platform.insert(level(), part, give);
             if (in > 0) return in;
         }
+        int manual = insertManual(give);
+        if (manual > 0) return manual;
         if (!(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return 0;
         for (int i = 0; i < box.getContainerSize(); i++) {
             if (!box.getItem(i).isEmpty() || !box.canPlaceItem(i, give)) continue;
@@ -2964,7 +3039,7 @@ final class EntityBody implements Body {
                     return taken;
                 }
         }
-        return ItemStack.EMPTY;
+        return extractManual(id, max);
     }
 
     private int stationOutputBefore;
