@@ -391,11 +391,12 @@ public final class Planner {
         int minTier = p.length > 1 ? ToolCatalog.TIERS.indexOf(p[1]) : 0;
         if (!p[0].equals("pickaxe") || minTier < 1) return ready;
         List<String> cheap = tools.atTier("pickaxe", 1);
-        int held = cheap.stream().mapToInt(t -> ready.have.getOrDefault(t, 0)).sum();
+        final State stocked = ready;
+        int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
         if (held >= 2) return ready;
         for (String t : cheap) {
             if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
-            State s = obtain(t, ready.have.getOrDefault(t, 0) + (2 - held), ready, stack, depth);
+            State s = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - held), stocked, stack, depth);
             if (s != null) return s;
         }
         return ready;

@@ -3884,8 +3884,17 @@ final class EntityBody implements Body {
     private boolean handCraft(Recipe r, int runs) {
         Map<String, Integer> use = chooseInputs(r, runs);
         if (use == null) return false;
+        int before = count(r.output());
         for (var e : use.entrySet()) removeItems(e.getKey(), e.getValue());
         giveItem(r.output(), r.outputCount() * runs);
+        // The output must land in the inventory, not on the ground behind a full pack:
+        // reporting success either way sent the planner gathering the ingredients again
+        // while the product sat at the companion's feet (run 50650680575).
+        if (count(r.output()) - before < r.outputCount() * runs) {
+            dbg("crafted " + r.output() + " did not fit in inventory");
+            event("craft", "handCraft", "output-dropped", null, r.output());
+            return false;
+        }
         return true;
     }
 
@@ -3965,11 +3974,16 @@ final class EntityBody implements Body {
         ItemStack out = furnace.getItem(2);
         if (!out.isEmpty() && idOf(out).equals(r.output())) {
             int take = out.getCount();
+            int before = count(r.output());
             furnace.setItem(2, ItemStack.EMPTY);
             giveItem(r.output(), take);
-            runs -= take;
+            produced += Math.max(0, count(r.output()) - before); // only what actually landed
+            if (produced < take) {
+                dbg("smelted " + r.output() + " did not fit in inventory");
+                event("craft", "stationCraft", "output-dropped", station, r.output());
+            }
         }
-        if (count(r.output()) >= 0 && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty()) {
+        if (produced >= runs * r.outputCount() && furnace.getItem(0).isEmpty() && furnace.getItem(2).isEmpty()) {
             // The batch's experience, claimed once as a player taking the whole stack would get it:
             // claimed item by item, a recipe worth a fraction of a point would mostly round away.
             float worth = Compat.furnaceExperience(level(), furnace);
