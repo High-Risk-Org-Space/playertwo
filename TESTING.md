@@ -5,14 +5,15 @@
 |---|---|---|
 | Basic gate | every push to any branch (`build.yml`) and every PR to dev/main (`pr-fast.yml`) | `:core:test`, the telemetry worker test, builds of fabric-1.21.1, neoforge-1.21.1, fabric-1.20.1, forge-1.20.1 (`-PwithForge`) |
 | Intention test | a `[scenario:...]` marker | only the matching scenario(s), on one module |
-| Comprehensive | nightly (`nightly.yml`) | the full `tools/ci/run_tests.sh` suite, 4 shards |
+| Comprehensive | nightly (`release-nightly.yml`) | the full `tools/ci/run_tests.sh` suite, 4 shards |
 
 ### Scenario markers
 Put these in the commit message **or** the PR title/body (a squash merge looks the PR up, so the marker survives):
 - `[scenario:<regex>]` matches scenario names in `tools/ci/scenarios.py`; several markers are OR-ed. A regex that matches nothing fails.
 - `[module:<name>]` optional; default `fabric-1.21.1`. Use `forge-1.20.1`, `neoforge-1.21.1` or `fabric-1.20.1` only for loader-specific behaviour.
-- `[set:<name>]` optional scenario set (e.g. `water`).
-A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Mod-specific sets (backpacks, trees, ...) are only covered nightly.
+- `[set:<name>]` optional scenario set (e.g. `water`). The mod sets `pack`, `create`, `botania` and `techreborn` run with their mods installed, the way the nightly installs them (pack = production Forge server with all target mods; the named sets = Fabric dev servers).
+A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Other mod-specific sets (backpacks, trees, ...) are only covered nightly.
+Adapter station/building coverage per mod is in `docs/adapter-stations.md`; `AdapterStationTest` pins all 71 adapter recipe types in the basic gate.
 
 ## Publishing (dev only)
 - Only `dev` publishes. Other branches build and test only. A newer push to a branch cancels its older gate/scenario run.
@@ -30,7 +31,7 @@ key (armor lines optional); it is converted in that one step, in a temp file tha
 - Rotating the key means replacing the secret, `release.pub` and the pinned fingerprint, and updating the script on every machine that runs it.
 
 ## Nightly
-`nightly.yml` runs at 03:17 UTC and by hand (Actions > nightly > Run workflow). It skips when `dev` still equals the commit recorded in the tag
+`release-nightly.yml` is dispatched by the Cloudflare dispatcher (and by hand: Actions > release-nightly > Run workflow). It skips when `dev` still equals the commit recorded in the tag
 `nightly-last-tested`; the `force` input overrides that, and `only` (a check-name regex, e.g. `^unit$`) narrows a manual run. The workflow file must be on `main` for the schedule/dispatch to exist.
 On failure it opens (or comments on) **one issue per failing check**, titled `Nightly failure: <check>`, with the log tail, failing commit range and a link to
 the run's `test-logs-*` artifacts. Labels: `nightly-failure` + `auto-fix` for the monitor bot.

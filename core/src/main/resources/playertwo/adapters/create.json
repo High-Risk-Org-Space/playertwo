@@ -49,6 +49,7 @@
       "block": "create:blaze_burner",
       "how": "use",
       "fuel": [
+        "create:blaze_cake",
         "minecraft:coal",
         "minecraft:charcoal"
       ]

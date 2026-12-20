@@ -578,7 +578,7 @@ final class EntityBody implements Body {
         wdInv = inv; wdMining = mining;
         if (t - wdProgressTick < STUCK_TICKS) return;
         wdProgressTick = t; stuckLevel++;
-        dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
+        if (stuckLevel <= 2 || stuckLevel % 20 == 0) dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
         me.getNavigation().stop();
         giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
@@ -632,13 +632,16 @@ final class EntityBody implements Body {
 
     private float diagHealth;
     private int diagUntil;
+    private long lastDiagWall;
 
     /** Once a second while short of air, in lava, stuck in a block, stuck on a job, or for 10 s after being hurt. */
     private void diagnose() {
         if (me.getHealth() < diagHealth) diagUntil = me.tickCount + 200;
         diagHealth = me.getHealth();
         if (me.tickCount % 20 != 0) return;
-        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) diag("");
+        long now = System.currentTimeMillis();
+        if (now - lastDiagWall < 1000) return; // at unlimited tick rate, once per game second is a log flood
+        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) { lastDiagWall = now; diag(""); }
     }
 
     /**
@@ -1355,6 +1358,7 @@ final class EntityBody implements Body {
         if (unsafe(dest)) return Dig.BLOCKED;
         Vec3 c = Vec3.atBottomCenterOf(dest);
         if (me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
+        if (c.y > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump(); // a staircase step is a hop, not a walk
         if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
         return Dig.WORKING;
     }
@@ -1421,17 +1425,26 @@ final class EntityBody implements Body {
     /** At least this many blocks below the surrounding ground (an open shaft counts: the pathfinder can't climb out of it). */
     private boolean below(int depth) { return me.getBlockY() <= surfaceAround() - depth; }
 
+    private int escapeBestY = Integer.MIN_VALUE, escapeProgressTick, escapeStairUntil;
+
     /** Head for the open sky the way a player would: pillar up on blocks if we have any, otherwise dig a staircase up. True while still below ground. */
     private boolean ascend() {
         BlockPos p = me.blockPosition();
         int surface = surfaceAround();
-        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); return false; }
+        if (p.getY() >= surface) { escaping = false; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; return false; }
+        if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; }
+        else if (me.tickCount - escapeProgressTick > 300 && me.tickCount >= escapeStairUntil) {
+            // Pillaring in place (full nightly 50572617995: bouncing at one height until the server
+            // watchdog killed the tick): dig a staircase out instead, in a fresh direction each time.
+            dbg("escape gained no height at y=" + p.getY() + ": digging a staircase " + pdir);
+            escapeStairUntil = me.tickCount + 200; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
+        }
         if (detour != null && !level().getBlockState(detour).isAir()) { if (mineCell(detour)) detour = null; return true; } // the roof the pillar is rising into
         detour = null;
-        if (scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
+        if (me.tickCount >= escapeStairUntil && scaffoldItem() != null) { if (climbToward(new BlockPos(p.getX(), surface + 3, p.getZ()))) return true; }
         BlockPos a = p.relative(pdir);
         Dig r = digCells(java.util.List.of(p.above(2), a, a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
-        if (r == Dig.BLOCKED) pdir = pdir.getClockWise();
+        if (r == Dig.BLOCKED || r == Dig.DONE) pdir = pdir.getClockWise();
         return true;
     }
 
@@ -2595,13 +2608,17 @@ final class EntityBody implements Body {
             stationPhase = 0; stationWait = 0; produced = 0;
             KnowledgeLoader.LOG.debug("station {} for {} at {}", sup.station(), r.id(), station);
         }
-        if (stationBlock == net.minecraft.world.level.block.Blocks.CRAFTING_TABLE) {
+        // Menu-only stations (crafting table, stonecutter, smithing table) have no inventory to
+        // insert into: stand at the placed/found station and work the recipe by hand, as a player
+        // works its menu. A station with a block entity goes through the machine path below.
+        if (stationBlock == net.minecraft.world.level.block.Blocks.CRAFTING_TABLE
+                || sup.mode() == RecipeSupport.Mode.STATION && level().getBlockEntity(station) == null) {
             Vec3 at = Vec3.atCenterOf(station);
             if (me.getEyePosition().distanceToSqr(at) > REACH_SQ) { if (me.getNavigation().isDone()) me.getNavigation().moveTo(at.x, at.y, at.z, 1.0); return Status.RUNNING; }
             me.getNavigation().stop();
             me.getLookControl().setLookAt(at.x, at.y, at.z);
             me.swing(InteractionHand.MAIN_HAND);
-            return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the table is packed up shortly after the last use
+            return handCraft(r, runs) ? Status.SUCCESS : Status.FAILED; // the station is packed up shortly after the last use
         }
         BlockEntity be = level().getBlockEntity(station);
         if (stationPhase == 0) PolymorphSupport.choose(be, r.id());
@@ -2807,6 +2824,40 @@ final class EntityBody implements Body {
 
     private Item itemOf(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
 
+    /** Insert through the loader's item storage, falling back to a plain container block entity (a campfire). */
+    private int insertStation(ItemStack give) {
+        int in = Platform.insert(level(), station, give);
+        if (in > 0 || !(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return in;
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            if (!box.getItem(i).isEmpty() || !box.canPlaceItem(i, give)) continue;
+            box.setItem(i, give.copy()); box.setChanged();
+            return give.getCount();
+        }
+        // Some stations refuse both routes for a legitimate input (Tech Reborn's iron alloy furnace
+        // takes neither its second alloy input through item storage nor canPlaceItem): as a last
+        // resort put it in the first empty slot, inputs coming first in these inventories.
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            if (!box.getItem(i).isEmpty()) continue;
+            box.setItem(i, give.copy()); box.setChanged();
+            return give.getCount();
+        }
+        return 0;
+    }
+
+    private ItemStack extractStation(String id, int max) {
+        ItemStack out = Platform.extract(level(), station, itemOf(id), max);
+        if (!out.isEmpty() || !(level().getBlockEntity(station) instanceof net.minecraft.world.Container box)) return out;
+        for (int i = 0; i < box.getContainerSize(); i++) {
+            ItemStack s = box.getItem(i);
+            if (s.isEmpty() || !idOf(s).equals(id)) continue;
+            ItemStack taken = box.removeItem(i, max); box.setChanged();
+            return taken;
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private int stationOutputBefore;
+
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkTo(station)) return Status.RUNNING;
@@ -2814,13 +2865,38 @@ final class EntityBody implements Body {
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             inserted = use;
+            stationOutputBefore = count(r.output());
+            // Ender IO machines will not run at all without a capacitor installed: if one is
+            // carried, offer it to the station first (its item handler routes it to that slot).
+            if (sup.station().startsWith("enderio:"))
+                for (String cap : java.util.List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor")) {
+                    if (count(cap) == 0) continue;
+                    int in = Platform.insert(level(), station, new ItemStack(itemOf(cap), 1));
+                    if (in == 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+                        for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
+                            if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(cap)))) {
+                                box.setItem(i, new ItemStack(itemOf(cap))); box.setChanged(); in = 1;
+                            }
+                    removeItems(cap, in);
+                }
             for (var e : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
-                if (in == 0) in = Platform.insert(level(), station, give);
+                if (in == 0 && !sup.station().equals("create:depot")) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
+                // A campfire takes no inserted items at all, and a depot's press only works on what was
+                // set on it by hand: those go on one piece per click.
+                if (in == 0 && (level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
+                        || level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE)
+                        || sup.station().equals("create:depot"))) {
+                    for (int i = 0; i < e.getValue(); i++) {
+                        int before = count(e.getKey());
+                        useOn(station, e.getKey()); // takes the piece out of our inventory itself
+                        if (count(e.getKey()) < before) in++;
+                    }
+                }
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }
             for (String fuel : sup.fuel()) {
@@ -2829,16 +2905,19 @@ final class EntityBody implements Body {
                 int slot = KnowledgeLoader.ADAPTERS.fuelSlot(r.type());
                 if (slot >= 0 && level().getBlockEntity(station) instanceof net.minecraft.world.Container box && slot < box.getContainerSize()) {
                     if (box.getItem(slot).isEmpty()) { box.setItem(slot, new ItemStack(itemOf(fuel), n)); box.setChanged(); removeItems(fuel, n); }
-                } else removeItems(fuel, Platform.insert(level(), station, new ItemStack(itemOf(fuel), n)));
+                } else removeItems(fuel, insertStation(new ItemStack(itemOf(fuel), n)));
                 break;
             }
             stationPhase = 1;
         }
         int want = r.outputCount() * runs - produced;
-        ItemStack out = Platform.extract(level(), station, itemOf(r.output()), want);
+        ItemStack out = extractStation(r.output(), want);
         if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
+        // Some stations eject the result as a drop instead of holding it (a campfire): picked up counts too.
+        int carried = count(r.output()) - stationOutputBefore;
+        if (carried > produced) { produced = Math.min(carried, r.outputCount() * runs); stationWait = 0; }
         if (produced >= r.outputCount() * runs) {
-            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = Platform.extract(level(), station, itemOf(id), n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
+            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
             releaseStation(); return Status.SUCCESS;
         }
         if (++stationWait > 20 * 60) { fail(sup.station() + " produced nothing for a minute: is it powered?"); releaseStation(); return Status.FAILED; }
@@ -2907,13 +2986,15 @@ final class EntityBody implements Body {
     }
 
     /** Right-click a block with one of the carried item; whatever the hand holds afterwards (an emptied bucket) comes back to us. */
-    void useOn(BlockPos at, String item) {
+    void useOn(BlockPos at, String item) { useOn(at, item, net.minecraft.core.Direction.UP); }
+
+    void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
         ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         ItemStack hand = new ItemStack(itemOf(item));
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,
-                new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(at).add(0, 0.5, 0), net.minecraft.core.Direction.UP, at, false));
+                new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(at).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5), face, at, false));
         me.swing(InteractionHand.MAIN_HAND);
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
@@ -2992,7 +3073,7 @@ final class EntityBody implements Body {
         int before = count(fuel);
         switch (f.how()) {
             case "insert" -> removeItems(fuel, Platform.insert(level(), at, new ItemStack(itemOf(fuel), Math.min(16, before))));
-            case "use" -> useOn(at, fuel);
+            case "use" -> useOn(at, fuel, net.minecraft.core.Direction.WEST); // fed from the side, as a player clicks it
             default -> { // drop one beside it
                 removeItems(fuel, 1);
                 ItemEntity ie = new ItemEntity(level(), at.getX() + 0.5, at.getY() + 0.5, at.getZ() + 0.5, new ItemStack(itemOf(fuel), 1), 0, 0, 0);
