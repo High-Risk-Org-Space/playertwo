@@ -298,6 +298,7 @@ def portal_trip(ox):
         # In the nether is when the overworld status stops finding it and the frame is lit. (Probing the
         # nether directly also finds whatever the marking teleport left behind there.)
         send(f"execute if block {ox+7} 65 5 minecraft:nether_portal run say PORTALTRIP LIT", 0.5)
+        send("execute in minecraft:the_nether if entity @e[type=playertwo:companion] run say PORTALTRIP NETHERCOMPANION", 0.5)
         if not phase["returning"]:
             if y is None and "PORTALTRIP LIT" in log:
                 phase["returning"] = True

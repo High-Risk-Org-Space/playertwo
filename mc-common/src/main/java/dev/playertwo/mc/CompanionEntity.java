@@ -61,6 +61,8 @@ public class CompanionEntity extends CompanionBase {
 
     @Override
     public void remove(net.minecraft.world.entity.Entity.RemovalReason reason) {
+        if (level() instanceof ServerLevel) DebugLog.log(getName().getString(),
+                "removed (" + reason + ") at " + blockPosition().toShortString() + " in " + level().dimension().location());
         if (reason == net.minecraft.world.entity.Entity.RemovalReason.CHANGED_DIMENSION) {
             // The recreated entity on the other side already took over the roster entry (restoreFrom);
             // tracking this one now would resurrect the old entry beside it.
@@ -79,6 +81,8 @@ public class CompanionEntity extends CompanionBase {
     @Override
     public void restoreFrom(net.minecraft.world.entity.Entity old) {
         super.restoreFrom(old);
+        if (level() instanceof ServerLevel) DebugLog.log(getName().getString(),
+                "recreated in " + level().dimension().location() + " from " + old.level().dimension().location());
         if (!(old instanceof CompanionEntity oc)) return;
         owner = oc.owner;
         rosterDirty = true; // position is set after this; track again on the first tick in the new dimension
