@@ -132,7 +132,7 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
             out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag", "farming", "farmed",
             "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold",
-            "lost track", "explore", "end:", "build ", "fall clutch", "health=", "died", "fell")
+            "lost track", "explore", "end:", "build ", "fall clutch", "health=", "died", "fell", "tool broke", "tools=", "respawned", "retrieved", "escape")
     recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
     out += [f"recent debug lines for this milestone (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
     said = [l.rstrip()[:400] for l in lines[mark:] if "<Player Two>" in l or "couldn't" in l or "I need" in l]

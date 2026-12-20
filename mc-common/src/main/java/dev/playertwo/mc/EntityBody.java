@@ -645,7 +645,7 @@ final class EntityBody implements Body {
         me.getNavigation().stop();
         giveUp(); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
         if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
-        if (stuckLevel >= 2 && below(3) && !escaping && !me.isInWater()) { escaping = true; dbg("stuck below ground: heading up"); }
+        if (stuckLevel >= 2 && below(3) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (stuckLevel >= 2 && !escaping) pendingAbort = true; // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -687,10 +687,23 @@ final class EntityBody implements Body {
 
     private String digging(BlockPos p) { return p == null ? "" : ", digging " + blockName(p) + " at " + p.toShortString(); }
 
+    /** Carried damageable tools with remaining durability: a pickaxe about to break is evidence, not a surprise. */
+    private String toolDurability() {
+        StringBuilder out = new StringBuilder("{");
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack st = me.inventory.getItem(i);
+            if (st.isEmpty() || !st.isDamageableItem()) continue;
+            if (out.length() > 1) out.append(", ");
+            out.append(idOf(st)).append('=').append(st.getMaxDamage() - st.getDamageValue()).append('/').append(st.getMaxDamage());
+        }
+        return out.append('}').toString();
+    }
+
     String debugSnapshot() {
         return "pos=" + me.blockPosition().toShortString() + " target=" + (target == null ? "none" : target.toShortString()) + " detour=" + (detour == null ? "none" : detour.toShortString())
                 + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " mining=" + mining
                 + " health=" + me.getHealth() + " fall=" + me.fallDistance + " motionY=" + String.format(Locale.ROOT, "%.2f", me.getDeltaMovement().y)
+                + " tools=" + toolDurability()
                 + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem()
                 + " hunt=" + huntKey + " prey=" + (huntPrey == null ? "none" : huntPrey.blockPosition().toShortString() + "/" + (int) huntPrey.getHealth() + "hp")
                 + " drop=" + (lastDropAt == null ? "none" : lastDropAt.toShortString()) + " inv=" + inventory();
@@ -1148,7 +1161,7 @@ final class EntityBody implements Body {
                 if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
-                if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping && !me.isInWater()) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
+                if (block.defaultBlockState().is(BlockTags.LOGS) && below(2) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); escaping = true; return Status.RUNNING; }
                 dbg("no reachable " + src.id() + " in sight; wandering"); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
             }
             prospectActive = false;
@@ -1866,10 +1879,11 @@ final class EntityBody implements Body {
         level().destroyBlockProgress(me.getId(), cell, Math.min(9, (int) (mining * 10)));
         if (mining < 1f) return false;
         level().destroyBlockProgress(me.getId(), cell, -1);
+        String toolId = tool.isEmpty() ? "" : idOf(tool);
         fake.gameMode.destroyBlock(cell);
         absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
         absorbXp(new net.minecraft.world.phys.AABB(cell).inflate(3.0), "mining");
-        if (tool.isEmpty()) cleanEmpty();
+        if (tool.isEmpty()) { if (!toolId.isEmpty()) dbg("tool broke: " + toolId + " mining " + cell.toShortString()); cleanEmpty(); }
         mining = 0;
         return true;
     }
@@ -2045,7 +2059,15 @@ final class EntityBody implements Body {
     /** At least this many blocks below the surrounding ground (an open shaft counts: the pathfinder can't climb out of it). */
     private boolean below(int depth) { return me.getBlockY() <= surfaceAround() - depth; }
 
+    /** After a wedged escape gave up here, don't immediately re-escape into the same wedge (iron run 50616179526 looped shield->escape->give-up for the whole cap). */
+    private boolean escapeCoolingDown() {
+        return me.tickCount < escapeCooldownUntil && escapeCooldownAt != null
+                && me.blockPosition().distSqr(escapeCooldownAt) <= 64;
+    }
+
     private int escapeBestY = Integer.MIN_VALUE, escapeProgressTick;
+    private int escapeCooldownUntil;
+    private BlockPos escapeCooldownAt;
     private boolean escapeStair; // pillaring gained no height: staircase out, and stay with it
 
     /** Head for the open sky the way a player would: pillar up on blocks if we have any, otherwise dig a staircase up. True while still below ground. */
@@ -2062,8 +2084,12 @@ final class EntityBody implements Body {
             // Escaping pre-empts every goal; an escape that gains no height for two minutes
             // must not freeze the order for its whole cap. Give up escaping and let the
             // work proceed from here (prospecting digs its own way out anyway).
-            dbg("escape gained no height for 2400 ticks at " + p.toShortString() + ": giving up escaping, resuming work");
+            dbg("escape gained no height for 2400 ticks at " + p.toShortString() + ": giving up escaping, resuming work"
+                    + " pillarBase=" + pillarBase + " miningAt=" + miningAt + " mining=" + mining
+                    + " headroom=" + headroomBlocker() + " falling=" + fallingAbove(p.above(2))
+                    + " scaffoldItem=" + scaffoldItem() + " station=" + station);
             escaping = false; escapeStair = false; pillarBase = null; detour = null; escapeBestY = Integer.MIN_VALUE;
+            escapeCooldownUntil = me.tickCount + 12000; escapeCooldownAt = p.immutable();
             return false;
         }
         else if (!escapeStair && me.tickCount - escapeProgressTick > 300) {
