@@ -241,12 +241,14 @@ final class DragonFight {
                 return true;
             }
         }
+        // On the cage platform, stepping aside means falling off it: take the breath and keep climbing.
+        boolean onCagePlatform = cageStand != null && cageStage <= 1 && me.getY() > cageStand.getY() + 2;
         // Dragon breath: a lingering cloud of harming. Step out of it, whichever way is clear ground.
         for (var cloud : body.level().getEntitiesOfClass(net.minecraft.world.entity.AreaEffectCloud.class,
                 me.getBoundingBox().inflate(6, 3, 6),
                 c -> c.getParticle().getType() == ParticleTypes.DRAGON_BREATH || c.getOwner() instanceof EnderDragon)) {
             double flat = Math.hypot(me.getX() - cloud.getX(), me.getZ() - cloud.getZ());
-            if (flat < cloud.getRadius() + 1.0 && me.getY() > cloud.getY() - 2 && me.getY() < cloud.getY() + 3) {
+            if (!onCagePlatform && flat < cloud.getRadius() + 1.0 && me.getY() > cloud.getY() - 2 && me.getY() < cloud.getY() + 3) {
                 activity = "getting out of the dragon's breath";
                 Vec3 away = me.position().subtract(cloud.position());
                 away = new Vec3(away.x, 0, away.z);
@@ -263,7 +265,7 @@ final class DragonFight {
             if (v.lengthSqr() < 0.01) continue;
             Vec3 rel = me.position().subtract(ball.position());
             double along = rel.dot(v.normalize());
-            if (along > 0 && along < 24 && rel.subtract(v.normalize().scale(along)).length() < 3.5) {
+            if (!onCagePlatform && along > 0 && along < 24 && rel.subtract(v.normalize().scale(along)).length() < 3.5) {
                 activity = "dodging a dragon fireball";
                 Vec3 side = new Vec3(-v.z, 0, v.x).normalize().scale(6);
                 moveToward(safePoint(me.position().add(side)), 1.4);
@@ -390,8 +392,10 @@ final class DragonFight {
             angryIgnoreUntil = me.tickCount + 20 * 30;
             angrySince = me.tickCount;
         }
+        boolean onCagePlatform = cageStand != null && cageStage <= 1 && me.getY() > cageStand.getY() + 2;
         if (angry != null && me.tickCount >= angryIgnoreUntil && me.distanceToSqr(angry) < 14 * 14
                 && (me.onGround() || me.distanceToSqr(angry) < 36)
+                && (!onCagePlatform || me.distanceToSqr(angry) < 16)
                 && (!perchWindow || me.distanceToSqr(angry) < 49)) {
             activity = "fighting off an enderman";
             body.fight(angry);
