@@ -11,7 +11,7 @@ charcoal is made from gathered logs through the planner.
 import re
 
 
-def _plant(name, gear, order, want, station, machine, generator, cmds=(), generator_dx=3):
+def _plant(name, gear, order, want, station, machine, generator, cmds=(), generator_at=(3, 0)):
     def passed(y, inv, log):
         if f"Built the {name}." not in log or "Refuelled." not in log or inv.get(want, 0) < 1:
             return False
@@ -23,8 +23,8 @@ def _plant(name, gear, order, want, station, machine, generator, cmds=(), genera
         if not m:
             return False
         ax, ay, az = (int(m[i]) for i in (1, 2, 3))
-        return all(_probe(f"execute if block {ax + dx} {ay} {az} {block}", f"PLANT {ax + dx} {block}")(y, inv, log)
-                   for dx, block in ((2, machine), (generator_dx, generator)))
+        return all(_probe(f"execute if block {ax + dx} {ay + dy} {az} {block}", f"PLANT {ax + dx} {ay + dy} {block}")(y, inv, log)
+                   for (dx, dy), block in (((2, 0), machine), (generator_at, generator)))
     def build(ox):
         return list(cmds(ox) if callable(cmds) else cmds), (ox + 2, -60, 5), \
             [f"companion give {g}" for g in gear], order, passed
@@ -40,7 +40,9 @@ def register_power_scenarios(mod_scenarios, probe):
 
     def thermal_gathered(ox):
         # No charcoal carried: two trees and cobblestone for a furnace, so the plant's
-        # charcoal is smelted from gathered logs. The extra refuel charcoal is ordered too.
+        # charcoal is smelted from gathered logs. One coal seeds the furnace (the planner's
+        # furnace-fuel model is coal/charcoal, so the first charcoal cannot bootstrap from
+        # planks); the extra refuel charcoal is ordered too.
         cmds = []
         for tx in (ox + 11, ox + 15):
             cmds += [f"fill {tx - 1} -54 4 {tx + 1} -52 6 minecraft:oak_leaves[distance=1]",
@@ -69,7 +71,7 @@ def register_power_scenarios(mod_scenarios, probe):
              "minecraft:iron_ingot 1", "minecraft:gold_ingot 1"],
             "build a powah generator then refuel then get 1 powah:steel_energized",
             "powah:steel_energized", "powah:energizing_orb",
-            "powah:energizing_orb", "powah:furnator_starter", generator_dx=5)),
+            "powah:energizing_orb", "powah:furnator_starter", generator_at=(5, 0))),
         ("build and use a pitiful generator plant", 300, _plant(
             "pitiful generator",
             ["industrialforegoing:dissolution_chamber 1", "industrialforegoing:pitiful_generator 1",
@@ -77,11 +79,11 @@ def register_power_scenarios(mod_scenarios, probe):
              "industrialforegoing:latex_bucket 1"],
             "build a pitiful generator then refuel then get 1 industrialforegoing:laser_lens0",
             "industrialforegoing:laser_lens0", "industrialforegoing:dissolution_chamber",
-            "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator")),
+            "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator", generator_at=(2, 1)),
         ("build a thermal generator plant gathering its charcoal", 480, _plant(
             "thermal generator",
             ["thermal:machine_pulverizer 1", "thermal:dynamo_stirling 1",
-             "minecraft:cobblestone 8", "minecraft:iron_ingot 1"],
+             "minecraft:cobblestone 8", "minecraft:coal 1", "minecraft:iron_ingot 1"],
             "build a thermal generator then get 4 charcoal then refuel then get 1 thermal:iron_dust",
             "thermal:iron_dust", "thermal:machine_pulverizer",
             "thermal:machine_pulverizer", "thermal:dynamo_stirling", thermal_gathered)),

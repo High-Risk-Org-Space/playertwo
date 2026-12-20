@@ -519,11 +519,15 @@ public final class Blueprints {
                 exact(3, 0, 0, "techreborn:solid_fuel_generator")));
     }
 
-    /** Dissolution chamber with a pitiful generator beside it. */
+    /**
+     * Dissolution chamber with a pitiful generator on top of it: beside the chamber the
+     * generator's power never arrived (arena-proven), above it feeds the chamber's top face,
+     * the way the standing-machine fixture's creative cell does.
+     */
     public static Goal.Build pitifulGenerator() {
         return new Goal.Build("pitiful generator", List.of(
                 exact(2, 0, 0, "industrialforegoing:dissolution_chamber"),
-                exact(3, 0, 0, "industrialforegoing:pitiful_generator")));
+                exact(2, 1, 0, "industrialforegoing:pitiful_generator")));
     }
 
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
