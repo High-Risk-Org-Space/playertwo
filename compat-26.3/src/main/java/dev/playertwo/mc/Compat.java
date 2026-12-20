@@ -48,6 +48,7 @@ public final class Compat {
 
     public static ListTag saveInventory(SimpleContainer c, Entity e) { return c.createTag(e.registryAccess()); }
     /** One string from what a block entity would save. */
+    public static String saved(net.minecraft.world.level.block.entity.BlockEntity be) { return be == null ? "none" : be.saveWithoutMetadata(be.getLevel().registryAccess()).toString(); }
     public static String savedString(net.minecraft.world.level.block.entity.BlockEntity be, String key) { return be == null ? "" : be.saveWithoutMetadata(be.getLevel().registryAccess()).getStringOr(key, ""); }
 
     public static void loadInventory(SimpleContainer c, ListTag tag, Entity e) { c.fromTag(tag, e.registryAccess()); }

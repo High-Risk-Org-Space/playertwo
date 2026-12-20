@@ -12,7 +12,7 @@
       "cost": 5
     },
     "create:cutting": {
-      "mode": "drop",
+      "mode": "machine",
       "station": "create:mechanical_saw",
       "cost": 5
     },

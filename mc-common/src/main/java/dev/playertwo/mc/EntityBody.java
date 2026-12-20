@@ -3195,9 +3195,9 @@ final class EntityBody implements Body {
         }
         if (++stationWait > 20 * sup.waitSeconds()) {
             dbg(sup.station() + " at " + station.toShortString() + " holds " + Platform.contents(level(), station)
-                    + " be=" + (level().getBlockEntity(station) == null ? "none" : level().getBlockEntity(station).saveWithoutMetadata())
+                    + " be=" + Compat.saved(level().getBlockEntity(station))
                     + " above=" + level().getBlockState(station.above(2)) + " "
-                    + (level().getBlockEntity(station.above(2)) == null ? "none" : level().getBlockEntity(station.above(2)).saveWithoutMetadata()));
+                    + Compat.saved(level().getBlockEntity(station.above(2))));
             fail(sup.station() + " produced nothing in " + sup.waitSeconds() + " seconds: is it powered?");
             releaseStation(); return Status.FAILED;
         }
@@ -3269,7 +3269,7 @@ final class EntityBody implements Body {
         }
         if (++dropWait > 20 * 90) {
             dbg("drop craft " + r.id() + " at " + dropAt.toShortString() + " gap=" + level().getBlockState(dropAt)
-                    + " be=" + (level().getBlockEntity(at) == null ? "none" : level().getBlockEntity(at).saveWithoutMetadata()) + " timed out; thrown=" + thrown.stream().map(e -> e.isAlive() ? e.getItem() + "@" + e.blockPosition().toShortString() : "gone").toList());
+                    + " be=" + Compat.saved(level().getBlockEntity(at)) + " timed out; thrown=" + thrown.stream().map(e -> e.isAlive() ? e.getItem() + "@" + e.blockPosition().toShortString() : "gone").toList());
             thrown.forEach(e -> { if (e.isAlive()) e.setPickUpDelay(0); });
             dropKey = null;
             return Status.FAILED;

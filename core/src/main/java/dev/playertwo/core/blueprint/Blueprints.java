@@ -330,18 +330,20 @@ public final class Blueprints {
 
     /**
      * Basin with a mechanical mixer two above it. The mixer has no shaft socket: its head meshes
-     * like a small cogwheel, so a cogwheel beside it is driven from above through a gearbox that
-     * turns the north shaft line down. Heated recipes still need a blaze burner under the basin.
+     * like a small cogwheel, so a large cogwheel diagonally above it drives it at twice the
+     * source speed (a same-size cogwheel leaves it under its minimum), itself driven from above
+     * through a gearbox that turns the north shaft line down. Heated recipes still need a blaze
+     * burner under the basin.
      */
     public static Goal.Build createMixer() {
         return new Goal.Build("create mixer", List.of(
                 exact(2, 0, 0, "create:basin"),
                 exact(2, 2, 0, "create:mechanical_mixer"),
-                exact(2, 2, -1, "create:cogwheel", "axis=y"),
-                exact(2, 3, -1, "create:shaft", "axis=y"),
-                exact(2, 4, -1, "create:gearbox", "axis=x"),
-                exact(2, 4, -2, "create:shaft", "axis=z"),
-                rotationSource(2, 4, -3)));
+                exact(2, 3, -1, "create:large_cogwheel", "axis=y"),
+                exact(2, 4, -1, "create:shaft", "axis=y"),
+                exact(2, 5, -1, "create:gearbox", "axis=x"),
+                exact(2, 5, -2, "create:shaft", "axis=z"),
+                rotationSource(2, 5, -3)));
     }
 
     /** Basin with a mechanical press two above it: the compacting setup (the press layout's depot swapped for a basin). */
@@ -354,10 +356,10 @@ public final class Blueprints {
     }
 
     /**
-     * Two crushing wheels with one block between them, axles north. Three cogwheels behind them:
-     * the middle one drives both wheel cogs, so the wheels counter-rotate; a fourth cogwheel
-     * above the middle one, driven by the source, sets that counter-rotation pulling items
-     * dropped into the gap down through it instead of throwing them back out.
+     * Two crushing wheels with one block between them, axles north. Three cogwheels behind them
+     * and a fourth above the left one, driven by the source: the left wheel is one mesh from the
+     * source cog and the right three, so the wheels counter-rotate and pull items dropped into
+     * the gap down through it.
      */
     public static Goal.Build createCrusher() {
         return new Goal.Build("create crushing wheels", List.of(
@@ -368,9 +370,9 @@ public final class Blueprints {
                 exact(2, 0, -2, "create:cogwheel", "axis=z"),
                 exact(3, 0, -2, "create:cogwheel", "axis=z"),
                 exact(4, 0, -2, "create:cogwheel", "axis=z"),
-                exact(3, 1, -2, "create:cogwheel", "axis=z"),
-                exact(3, 1, -1, "create:shaft", "axis=z"),
-                exact(3, 1, 0, ROTATION_SOURCE, "facing=north,axis=z")));
+                exact(2, 1, -2, "create:cogwheel", "axis=z"),
+                exact(2, 1, -3, "create:shaft", "axis=z"),
+                rotationSource(2, 1, -4)));
     }
 
     /** Inscriber with power beside it; presses go in its top/bottom slots per recipe, as before. */
@@ -408,7 +410,8 @@ public final class Blueprints {
         if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
         return Optional.of(new Goal.Build("mekanism " + machine.replace('_', ' '), List.of(
                 exact(2, 0, 0, "mekanism:" + machine, "facing=north"),
-                exact(2, 0, 1, MEKANISM_POWER, "facing=north"))));
+                exact(2, 0, 1, "mekanism:basic_universal_cable"),
+                exact(2, 0, 2, MEKANISM_POWER, "facing=north"))));
     }
 
     /**
