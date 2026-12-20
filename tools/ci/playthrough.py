@@ -11,7 +11,7 @@ Pass = the iron-age milestone (the progression idle chores already aim at). Diam
 enchanting-table milestones are stretch goals reported either way.
 
 usage: playthrough.py <gradle-module> [gradle flags...]   Logs land in ci-out/.
-Env: SEED (world seed, default 777), MILESTONE_MINUTES (per-milestone wall cap, default 12).
+Env: WORLD_SEED (world seed, default 777), MILESTONE_MINUTES (per-milestone wall cap, default 12).
 """
 import os, re, subprocess, sys, threading, time, pathlib
 
@@ -20,7 +20,7 @@ ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
 RUN = ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
 (RUN / "eula.txt").write_text("eula=true\n")
-SEED = os.environ.get("SEED", "777")
+SEED = os.environ.get("WORLD_SEED", "777")  # run_tests.sh exports SEED for scenario repeats
 (RUN / "server.properties").write_text(
     f"level-seed={SEED}\nlevel-type=minecraft\\:normal\nonline-mode=false\nspawn-protection=0\n"
     f"difficulty=normal\nserver-port={os.environ.get('MC_PORT', '25565')}\n")
