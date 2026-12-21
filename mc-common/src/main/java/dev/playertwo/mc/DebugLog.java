@@ -41,7 +41,7 @@ public final class DebugLog {
         // (170 of 614 log lines, run 50764279066). Keep the first, count the rest,
         // and emit the count when the snapshot changes. Failure dumps are separate
         // lines and are never deduplicated.
-        if (line.startsWith("snapshot ")) {
+        if (line.startsWith("snapshot pos=")) { // not "snapshot repeated": that recursed to StackOverflow (run 50767895395)
             if (line.equals(lastSnapshot)) { snapshotRepeats++; return; }
             if (snapshotRepeats > 0) log(who, "snapshot repeated x" + snapshotRepeats + " (unchanged)");
             lastSnapshot = line; snapshotRepeats = 0;
