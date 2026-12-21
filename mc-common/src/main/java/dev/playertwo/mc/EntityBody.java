@@ -2071,6 +2071,8 @@ final class EntityBody implements Body {
                     dbg("build " + build.name() + ": anchoring on standing " + pl.item()
                             + " at " + buildAnchor.toShortString() + " to complete it in place");
                 }
+            }
+        }
         // A chained build anchors where the companion stands, which may be inside the
         // structure it just used (a smeltery ordered after casting its controller in the
         // melter beside it): shift to the nearest clear ground instead of failing on the
