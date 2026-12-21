@@ -2093,9 +2093,10 @@ final class EntityBody implements Body {
     }
 
     /**
-     * A generator blueprint finishes working, not just standing: charcoal into each generator
-     * and a capacitor into each Ender IO machine/generator, from what the build gathered.
-     * False (with the reason set) if a block refuses what it needs.
+     * A generator blueprint finishes working, not just standing: charcoal into each generator,
+     * a capacitor into each Ender IO machine/generator, and charcoal drop-fed to a powered Ars
+     * layout's sourcelink, from what the build gathered. False (with the reason set) if a block
+     * refuses what it needs.
      */
     private boolean fitGeneratorExtras(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
@@ -2121,6 +2122,22 @@ final class EntityBody implements Body {
                         + " with " + in + " charcoal, holds " + Platform.contents(level(), cell));
                 if (in == 0) { fail("the " + pl.item() + " took no charcoal"); return false; }
             }
+            // A powered Ars layout's sourcelink burns fuel dropped beside it, one piece at a
+            // time: drop the gathered charcoal as single items it can take in turn, with the
+            // same pickup delay the refuel order uses so we don't collect it straight back.
+            int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build);
+            if (dropFed > 0 && pl.item().equals("ars_nouveau:volcanic_sourcelink")) {
+                int want = Math.min(dropFed, count("minecraft:charcoal"));
+                for (int i = 0; i < want; i++) {
+                    ItemEntity ie = new ItemEntity(level(), cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5,
+                            new ItemStack(itemOf("minecraft:charcoal"), 1), 0, 0, 0);
+                    ie.setPickUpDelay(32000);
+                    level().addFreshEntity(ie);
+                }
+                removeItems("minecraft:charcoal", want);
+                dbg("build " + build.name() + ": drop-fed " + want + " charcoal to the volcanic sourcelink at "
+                        + cell.toShortString());
+            }
         }
         return true;
     }
@@ -2145,6 +2162,10 @@ final class EntityBody implements Body {
                     && !cellHolds(cell, pl.item(), "enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor"))
                 out.merge("enderio:basic_capacitor", 1, Integer::sum);
         }
+        // The charcoal a powered Ars layout drop-feeds its sourcelink is gathered with the
+        // blocks too; it is spent at completion, so there is no standing cell to check.
+        int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build);
+        if (dropFed > 0) out.merge("minecraft:charcoal", dropFed, Integer::sum);
         return buildRemainingCache = out;
     }
 
@@ -2929,7 +2950,7 @@ final class EntityBody implements Body {
         BlockPos c = me.blockPosition(), best = null;
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
-            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString().equals(want[1])) continue;
+            if (!KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString()).equals(want[1])) continue;
             if ((want[0].equals("melt") ? smeltery().behind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
         }
         return best;
@@ -4385,7 +4406,7 @@ final class EntityBody implements Body {
         }
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
-            String below = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString();
+            String below = KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString());
             for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
             if (smeltery().behind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
         }

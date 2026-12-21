@@ -23,6 +23,7 @@ public final class AdapterRegistry {
     private final Set<String> naturalBlocks = new HashSet<>();
     private final Map<String, RecipeJson.Shape> shapes = new HashMap<>();
     private final Map<String, String> pedestals = new HashMap<>();
+    private final Map<String, String> stationAliases = new HashMap<>();
     private final Map<String, String> chosen = new HashMap<>();
     private final Map<String, Integer> fuelSlots = new HashMap<>();
     private final Set<String> switched = new HashSet<>();
@@ -106,6 +107,10 @@ public final class AdapterRegistry {
         return new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count);
     }
 
+    /** The station a block counts as, where a pack declares an equivalent variant (a scorched
+     *  casting table runs the same recipes as a seared one, so it is known by that name). */
+    public String stationAlias(String block) { return stationAliases.getOrDefault(block, block); }
+
     /** The name under which a table or basin with a faucet on a smeltery's drain is known. */
     public static String smelteryStation(String block) { return "melt|" + block; }
     private final List<dev.playertwo.core.knowledge.Source> extraSourceList = new ArrayList<>();
@@ -114,6 +119,8 @@ public final class AdapterRegistry {
     public void load(Reader reader) {
         JsonObject o = JsonParser.parseReader(reader).getAsJsonObject();
         if (o.has("mod")) loadedMods.add(o.get("mod").getAsString());
+        if (o.has("station_aliases"))
+            for (var e : o.getAsJsonObject("station_aliases").entrySet()) stationAliases.put(e.getKey(), e.getValue().getAsString());
         if (o.has("recipe_types")) {
             for (var e : o.getAsJsonObject("recipe_types").entrySet()) {
                 JsonObject t = e.getValue().getAsJsonObject();
