@@ -4900,7 +4900,10 @@ final class EntityBody implements Body {
     private boolean walkToStation() {
         Vec3 c = Vec3.atCenterOf(station);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
-        if (me.getEyePosition().distanceToSqr(c) <= REACH_SQ) { me.getNavigation().stop(); return true; }
+        // Standing in or on the station itself is not "beside it": a blade-up mechanical saw
+        // cuts whoever stands on it, and building one can leave us right there (nightly #87).
+        boolean onStation = me.blockPosition().equals(station) || me.blockPosition().below().equals(station);
+        if (!onStation && me.getEyePosition().distanceToSqr(c) <= REACH_SQ) { me.getNavigation().stop(); return true; }
         double dx = me.getX() - c.x, dz = me.getZ() - c.z;
         if (Math.abs(dx) >= Math.abs(dz)) { dx = Math.signum(dx == 0 ? 1 : dx); dz = 0; }
         else { dz = Math.signum(dz == 0 ? 1 : dz); dx = 0; }
@@ -4994,13 +4997,17 @@ final class EntityBody implements Body {
     }
 
     private static boolean hasSlots(Object inv) {
-        try { inv.getClass().getMethod("getSlots"); return true; }
+        // getSlots alone is not proof of an item handler: Create's saw inventory returns the
+        // list of its slots, and treating that as a count crashed the server (nightly #88).
+        try { return inv.getClass().getMethod("getSlots").getReturnType() == int.class; }
         catch (NoSuchMethodException e) { return false; }
     }
 
     private static int slotsOf(Object inv) {
-        try { return (int) inv.getClass().getMethod("getSlots").invoke(inv); }
-        catch (ReflectiveOperationException e) { return 0; }
+        try {
+            Object n = inv.getClass().getMethod("getSlots").invoke(inv);
+            return n instanceof Number num ? num.intValue() : 0;
+        } catch (ReflectiveOperationException | RuntimeException e) { return 0; }
     }
 
     /** Put a stack into a manual machine's inventory, into a slot that accepts it. */
@@ -5123,9 +5130,11 @@ final class EntityBody implements Body {
             if (bucketOut) inserted.remove("minecraft:bucket");
             stationOutputBefore = count(r.output());
             // A blade-up saw with several cutting recipes for one input picks one at random
-            // unless its filter names the wanted output; a carried sample sets that filter
-            // (the sample itself is not consumed, as when a player clicks the filter slot).
-            if (sup.station().equals("create:mechanical_saw") && stationOutputBefore > 0) {
+            // unless its filter names the wanted output: andesite alloy cut unfiltered came
+            // out as scaffolding, not shafts (nightly #88 proof run 50753725963). The filter
+            // sample is not consumed, as when a player clicks the filter slot, so set it
+            // whether or not a sample happens to be carried.
+            if (sup.station().equals("create:mechanical_saw")) {
                 try {
                     var be = level().getBlockEntity(station);
                     var field = be.getClass().getDeclaredField("filtering");
@@ -6652,6 +6661,7 @@ final class EntityBody implements Body {
         BlockPos side = me.blockPosition().relative(pdir);
         BlockState s = level().getBlockState(side);
         if (s.isAir() || unsafe(side) || s.getDestroySpeed(level(), side) < 0 || !level().getBlockState(side.below()).isSolid()) {
+            if (relocateForRoom()) return true;
             pdir = pdir.getClockWise();
             // No diggable side cell (a shaft/slope: air with air under it): failing the
             // craft in 40 ticks killed shield+bucket in the iron segment (run 50666762375).
@@ -6674,11 +6684,51 @@ final class EntityBody implements Body {
             return true;
         }
         roomTries = 0;
+        roomTarget = null;
         mineCell(side);
         return true;
     }
 
     private int roomTries;
+    private BlockPos roomTarget;
+    private int roomUntil, roomCooldownUntil;
+
+    /** Head for the nearest dry standing cell that has somewhere beside it to set a station down. */
+    private boolean relocateForRoom() {
+        if (roomTarget != null && me.tickCount > roomUntil) {
+            roomTarget = null; // gave it long enough; don't pick the same unreachable spot again at once
+            roomCooldownUntil = me.tickCount + 200;
+            return false;
+        }
+        if (roomTarget == null) {
+            if (me.tickCount < roomCooldownUntil) return false;
+            BlockPos c = me.blockPosition();
+            BlockPos best = null;
+            double bestDist = Double.MAX_VALUE;
+            for (int dx = -12; dx <= 12; dx++) for (int dy = -2; dy <= 3; dy++) for (int dz = -12; dz <= 12; dz++) {
+                BlockPos p = c.offset(dx, dy, dz);
+                if (!level().getBlockState(p).isAir() || !level().getBlockState(p.above()).isAir()
+                        || !level().getBlockState(p.below()).isSolid() || unsafe(p)) continue;
+                boolean beside = false;
+                for (int bx = -2; bx <= 2 && !beside; bx++) for (int bz = -2; bz <= 2; bz++) {
+                    if (bx == 0 && bz == 0) continue;
+                    BlockPos q = p.offset(bx, 0, bz);
+                    beside = level().getBlockState(q).isAir() && level().getBlockState(q.below()).isSolid() && !unsafe(q);
+                }
+                if (!beside) continue;
+                double d = p.distSqr(c);
+                if (d > 4 && d < bestDist) { bestDist = d; best = p.immutable(); }
+            }
+            if (best == null) return false;
+            roomTarget = best;
+            roomUntil = me.tickCount + 600;
+            dbg("no room to set anything down here: heading for dry ground at " + best.toShortString());
+        }
+        if (me.blockPosition().distSqr(roomTarget) <= 4) { roomTarget = null; return false; }
+        if (me.getNavigation().isDone() && (me.onGround() || me.isInWater()))
+            me.getNavigation().moveTo(roomTarget.getX() + 0.5, roomTarget.getY(), roomTarget.getZ() + 0.5, 1.0);
+        return true;
+    }
     private Set<String> nearby = Set.of();
     private int nearbyUntil;
 

@@ -928,6 +928,15 @@ def current(ox):
     stored = probe(f'execute if data block {box} Items[{{id:"minecraft:cobblestone"}}]', f"UPSTREAM {ox}")
     return cmds, (ox + 8, -60, 5), gear, "bring 1 cobblestone to depot", lambda y, inv, log: stored(y, inv, log) and "stuck in water" not in log
 
+def furnace_from_the_water(ox):
+    # Standing in a pond with a crafting table and the cobblestone carried: nowhere wet to set
+    # the table down, so walk out to the bank first instead of failing the craft in place
+    # over and over (nightly #85, fabric-1.20.1-live: 37 failed furnace crafts at a shore).
+    cmds = [f"fill {ox} -61 0 {ox+12} -61 12 minecraft:water"]
+    gear = ["companion give minecraft:cobblestone 8", "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 6, -60, 6), gear, "get 1 furnace", lambda y, inv, log: inv.get("minecraft:furnace", 0) >= 1
+
+SCENARIOS.append(("craft a furnace standing in a pond", 90, furnace_from_the_water))
 SCENARIOS.append(("swim upstream against a current", 45, current))
 
 def flooded_room(ox):
