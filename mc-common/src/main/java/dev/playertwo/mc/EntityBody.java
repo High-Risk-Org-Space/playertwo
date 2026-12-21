@@ -2047,8 +2047,8 @@ final class EntityBody implements Body {
                 // north of the anchor, so a candidate whose approach is walled off by the
                 // structure just used is unreachable however clear its cells are.
                 boolean approach = true;
-                for (int dz = 0; dz <= 2 && approach; dz++) for (int dy = 0; dy <= 1; dy++) {
-                    BlockState st = level().getBlockState(candidate.offset(0, dy, dz));
+                for (int az = 0; az <= 2 && approach; az++) for (int dy = 0; dy <= 1; dy++) {
+                    BlockState st = level().getBlockState(candidate.offset(0, dy, az));
                     if (!st.isAir() && !st.canBeReplaced()) approach = false;
                 }
                 if (!approach) continue;
