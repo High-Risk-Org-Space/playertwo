@@ -2344,7 +2344,11 @@ final class EntityBody implements Body {
                         host = n; face = dir.getOpposite(); break;
                     }
                 }
-                if (host == null) { fail("there's nothing to attach the " + pl.item() + " to"); return Status.FAILED; }
+                // Clicked onto the floor, the cable part does not connect the layout
+                // horizontally (arena-proven: controller online, storage unreachable).
+                // Wait for a layout neighbour to stand first; other cells place meanwhile.
+                if (host == null || face == net.minecraft.core.Direction.UP || face == net.minecraft.core.Direction.DOWN)
+                    continue;
                 me.getNavigation().stop();
                 useOn(host, pl.item(), face); // takes the cable out of our inventory itself
                 dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell)

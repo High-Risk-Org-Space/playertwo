@@ -577,11 +577,12 @@ public final class Blueprints {
 
     /**
      * A purification chamber with its oxygen supply built in, the first Mekanism gas chain:
-     * an electrolytic separator west, basic pressurized tubes east of it, up and over the
+     * an electrolytic separator east, basic pressurized tubes west of it, up and over the
      * chamber so oxygen enters its top face, universal cables behind both machines and the
-     * power source behind the middle
-     * cable. The separator faces north, so its right-hand (oxygen) tank ejects east into the
-     * tube; the hydrogen tank fills on its west side and stops the separator once full, which
+     * power source behind the middle cable. The separator faces north, so its oxygen tank
+     * ejects west into the tube (arena-proven: the east face ejects hydrogen, which filled
+     * the tube and starved the chamber); the hydrogen tank fills on its east side and stops
+     * the separator once full, which
      * is long after one purification run has its oxygen. A water bucket is gathered with the
      * build and poured into the separator as it completes (the empty bucket comes back), worth
      * about 500 mB of oxygen against the roughly 200 mB a run spends; refilling it and dumping
@@ -591,11 +592,11 @@ public final class Blueprints {
      */
     public static Goal.Build mekanismPurification() {
         return new Goal.Build("mekanism purification chamber", List.of(
-                exact(2, 0, 0, "mekanism:electrolytic_separator", "facing=north"),
+                exact(4, 0, 0, "mekanism:electrolytic_separator", "facing=north"),
                 exact(3, 0, 0, "mekanism:basic_pressurized_tube"),
                 exact(3, 1, 0, "mekanism:basic_pressurized_tube"),
-                exact(4, 1, 0, "mekanism:basic_pressurized_tube"),
-                exact(4, 0, 0, "mekanism:purification_chamber", "facing=north"),
+                exact(2, 1, 0, "mekanism:basic_pressurized_tube"),
+                exact(2, 0, 0, "mekanism:purification_chamber", "facing=north"),
                 exact(2, 0, 1, "mekanism:basic_universal_cable"),
                 exact(3, 0, 1, "mekanism:basic_universal_cable"),
                 exact(4, 0, 1, "mekanism:basic_universal_cable"),
@@ -709,7 +710,10 @@ public final class Blueprints {
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
     public static final Set<String> FUELLED_GENERATORS = Set.of(
             "thermal:dynamo_stirling", "enderio:stirling_generator", "powah:furnator_starter",
-            "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator");
+            "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator",
+            // Resolved AE2 power: a controller network must come online during its build,
+            // before any refuel order queued after it, so the chamber is fuelled as built.
+            "ae2:vibration_chamber");
     /** Charcoal fitted into each generator at build time; the refuel order tops it up after. */
     public static final int GENERATOR_CHARCOAL = 4;
     /** Ender IO blocks that will not run until a capacitor is fitted inside them. */

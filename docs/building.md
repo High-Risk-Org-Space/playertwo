@@ -164,8 +164,8 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   lava worth only about 900 J, so one 10 kJ enrichment or infusing run needs about a dozen
   charcoal; fed four coal it ran dry a third of the way through. A full refuel load of 16
   charcoal finishes with room to spare. The purification chamber is the gas chain: an
-  electrolytic separator west of it, a basic pressurized tube from the separator's oxygen
-  (east) face over the chamber into its top face, universal cables behind both machines and the
+  electrolytic separator east of it, basic pressurized tubes from the separator's oxygen
+  (west) face over the chamber into its top face, universal cables behind both machines and the
   source behind the middle cable. A water bucket is gathered with the build and poured into
   the separator as it completes (empty bucket back), about 500 mB of oxygen against the
   roughly 200 mB a purification run spends, so a clump order builds the whole chain and runs

@@ -141,14 +141,14 @@ class MachineSetupTest {
 
         // The purification chamber is not the bare machine: its oxygen supply is built with it.
         var purify = cells(Blueprints.mekanismMachine("purification_chamber").orElseThrow());
-        assertEquals("mekanism:electrolytic_separator", purify.get("2,0,0").item());
-        assertEquals("facing=north", purify.get("2,0,0").state(), "oxygen tank on the east face, into the tube");
+        assertEquals("mekanism:electrolytic_separator", purify.get("4,0,0").item());
+        assertEquals("facing=north", purify.get("4,0,0").state(), "oxygen tank on the west face, into the tube");
         assertEquals("mekanism:basic_pressurized_tube", purify.get("3,0,0").item());
         assertEquals("mekanism:basic_pressurized_tube", purify.get("3,1,0").item());
-        assertEquals("mekanism:basic_pressurized_tube", purify.get("4,1,0").item(), "tube over the chamber, oxygen in its top face");
-        assertEquals("mekanism:purification_chamber", purify.get("4,0,0").item());
-        assertEquals("mekanism:basic_universal_cable", purify.get("2,0,1").item(), "power behind the separator");
-        assertEquals("mekanism:basic_universal_cable", purify.get("4,0,1").item(), "power behind the chamber");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("2,1,0").item(), "tube over the chamber, oxygen in its top face");
+        assertEquals("mekanism:purification_chamber", purify.get("2,0,0").item());
+        assertEquals("mekanism:basic_universal_cable", purify.get("4,0,1").item(), "power behind the separator");
+        assertEquals("mekanism:basic_universal_cable", purify.get("2,0,1").item(), "power behind the chamber");
         assertEquals(Blueprints.MEKANISM_GAS_POWER, purify.get("3,0,2").item());
         assertEquals(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube"),
                 Blueprints.GROUPS.get(Blueprints.MEKANISM_GAS_POWER).get(0),
