@@ -126,9 +126,11 @@ public final class Blueprints {
      * The structure that makes a standing-only adapter station usable, for the stations whose
      * structure is plain blocks in fixed cells. The planner builds one of these (gathering its
      * materials first) instead of refusing the route outright; every other standing station
-     * still has to be built and powered by somebody else. Power is not part of any planner
-     * layout: mana and source supplies are their own explicit build orders (the mana and
-     * source setups above), and LP has none (see docs/adapter-stations.md).
+     * still has to be built and powered by somebody else. The Ars layouts are the powered
+     * variants (a volcanic sourcelink beside the jar, drop-fed charcoal as it completes, see
+     * {@link #extras}): a planner-built apparatus or chamber whose jar goes down empty would
+     * only fail its first recipe. Mana and LP are not part of any planner layout yet (see
+     * docs/adapter-stations.md).
      */
     public static Optional<Goal.Build> forStation(String station) {
         if (station == null) return Optional.empty();
@@ -136,8 +138,8 @@ public final class Blueprints {
             case "botania:terra_plate" -> Optional.of(terraPlate());
             case "botania:alfheim_portal" -> Optional.of(alfheimPortal());
             case "botania:runic_altar" -> Optional.of(runicAltar());
-            case "ars_nouveau:enchanting_apparatus" -> Optional.of(enchantingApparatus());
-            case "ars_nouveau:imbuement_chamber" -> Optional.of(imbuementChamber());
+            case "ars_nouveau:enchanting_apparatus" -> Optional.of(poweredArs(enchantingApparatus(), 2, 3));
+            case "ars_nouveau:imbuement_chamber" -> Optional.of(poweredArs(imbuementChamber(), 2, 2));
             // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
             // altar placed by the planner would silently fail every tier 2 recipe anyway.
             case "bloodmagic:altar" -> Optional.of(bloodAltar(2));
@@ -273,8 +275,8 @@ public final class Blueprints {
     /**
      * Ars Nouveau's enchanting apparatus: arcane core sunk under it, eight arcane pedestals in
      * a ring two blocks out (the most any recipe asks for), and a source jar three blocks south,
-     * inside the ten-block source reach. The jar goes down empty; filling it needs a sourcelink
-     * setup, which is source generation, not building.
+     * inside the ten-block source reach. The bare layout's jar goes down empty; the planner-built variant adds the
+     * sourcelink that fills it (see {@link #poweredArs}).
      */
     public static Goal.Build enchantingApparatus() {
         List<Goal.Placement> out = pedestalRing();
@@ -288,7 +290,7 @@ public final class Blueprints {
      * Ars Nouveau's imbuement chamber with eight arcane pedestals directly around it: unlike
      * the apparatus, the chamber only sees pedestals in the blocks touching it, so the ring is
      * one block out, not two. The source jar sits two blocks south, inside the two-block
-     * source reach. The jar goes down empty, as with the apparatus.
+     * source reach. The bare layout's jar goes down empty, as with the apparatus.
      */
     public static Goal.Build imbuementChamber() {
         List<Goal.Placement> out = new ArrayList<>();
@@ -299,6 +301,35 @@ public final class Blueprints {
         out.add(exact(0, 0, 2, "ars_nouveau:source_jar"));
         out.add(exact(0, 0, 0, "ars_nouveau:imbuement_chamber"));
         return new Goal.Build("imbuement chamber", out);
+    }
+
+    /**
+     * An Ars station layout with its source supply built in: a volcanic sourcelink two blocks
+     * east of the jar (inside the five blocks it pushes source into a jar), drop-fed
+     * {@link #SOURCE_CHARCOAL} charcoal as the build completes (see {@link #extras}). Only the
+     * planner builds this variant; an explicit "build an imbuement chamber" stays the bare
+     * structure, with the source setup its own order.
+     */
+    private static Goal.Build poweredArs(Goal.Build bare, int x, int z) {
+        List<Goal.Placement> out = new ArrayList<>(bare.placements());
+        out.add(exact(x, 0, z, "ars_nouveau:volcanic_sourcelink"));
+        return new Goal.Build(bare.name(), out);
+    }
+
+    /** Charcoal drop-fed to a planner-built Ars station's sourcelink: 16 x 133 = 2,128 source,
+     *  enough for a source gem (500) or an essence imbuement (2,000), left in the jar for the
+     *  next recipe. The refuel order tops it up after. */
+    public static final int SOURCE_CHARCOAL = 16;
+
+    /** Charcoal a build drop-feeds its sourcelink as it completes: only the powered Ars station
+     *  layouts, not the explicit source setup (that one is fed by refuel orders). */
+    public static int dropFedCharcoal(Goal.Build build) {
+        boolean sourcelink = build.placements().stream()
+                .anyMatch(p -> p.item().equals("ars_nouveau:volcanic_sourcelink"));
+        boolean station = build.placements().stream().anyMatch(p ->
+                p.item().equals("ars_nouveau:enchanting_apparatus")
+                        || p.item().equals("ars_nouveau:imbuement_chamber"));
+        return sourcelink && station ? SOURCE_CHARCOAL : 0;
     }
 
     /**
@@ -653,8 +684,9 @@ public final class Blueprints {
 
     /**
      * Items a build gathers beyond its blocks and fits into them as it completes: charcoal for
-     * each generator, a basic capacitor for each Ender IO machine/generator. Empty for every
-     * other layout. The body skips an extra the standing block already holds.
+     * each generator, a basic capacitor for each Ender IO machine/generator, and the charcoal
+     * a powered Ars layout drop-feeds its sourcelink. Empty for every other layout. The body
+     * skips an extra the standing block already holds.
      */
     public static Map<String, Integer> extras(Goal.Build build) {
         Map<String, Integer> out = new TreeMap<>();
@@ -662,6 +694,7 @@ public final class Blueprints {
             if (FUELLED_GENERATORS.contains(p.item())) out.merge("minecraft:charcoal", GENERATOR_CHARCOAL, Integer::sum);
             if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
         }
+        if (dropFedCharcoal(build) > 0) out.merge("minecraft:charcoal", dropFedCharcoal(build), Integer::sum);
         return out;
     }
 
