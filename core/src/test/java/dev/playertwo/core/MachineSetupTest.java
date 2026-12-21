@@ -301,6 +301,8 @@ class MachineSetupTest {
             "thermal:pulverizer", "thermal:sawmill", "thermal:smelter", "thermal:furnace", "thermal:centrifuge",
             "enderio:sag_milling", "enderio:alloy_smelting",
             "powah:energizing",
+            "industrialforegoing:dissolution_chamber", "industrialforegoing:latex_processing",
+            "industrialforegoing:fluid_extractor", "mysticalagriculture:reprocessor",
             "techreborn:grinder", "techreborn:compressor", "techreborn:extractor", "techreborn:assembling_machine",
             "techreborn:blast_furnace", "techreborn:centrifuge", "techreborn:chemical_reactor",
             "techreborn:distillation_tower", "techreborn:implosion_compressor", "techreborn:industrial_electrolyzer",
@@ -315,7 +317,10 @@ class MachineSetupTest {
         // Every setup is a real arrangement: blocks around the station, never on top of it.
         for (String type : SETUP_TYPES) {
             var setup = ad.setup(type);
-            assertFalse(setup.place().isEmpty(), type);
+            // The seed reprocessor burns coal in its own fuel slot, so its setup is empty:
+            // placing the machine is the whole arrangement. Every other setup places blocks.
+            if (!type.equals("mysticalagriculture:reprocessor"))
+                assertFalse(setup.place().isEmpty(), type);
             for (var place : setup.place()) {
                 assertFalse(place.blocks().isEmpty(), type);
                 assertFalse(place.at().isEmpty(), type);

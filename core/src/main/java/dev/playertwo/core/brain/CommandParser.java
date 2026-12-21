@@ -118,6 +118,8 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.enchantingApparatus());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? imbuement chamber( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.imbuementChamber());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? infusion altar( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.infusionAltar());
         // Power supplies: semi-permanent generation the refuel order then feeds.
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (mana setup|endoflame setup|mana generation setup)( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.manaSetup());

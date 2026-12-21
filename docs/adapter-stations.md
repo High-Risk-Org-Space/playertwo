@@ -1,8 +1,8 @@
 # Adapter stations: what the companion builds, and what must already stand
 
 Audit of the 16 bundled adapter packs (`core/src/main/resources/playertwo/adapters/`):
-74 recipe types in total. `AdapterStationTest` pins every type's mode and station and
-checks the planner behaviour below for all 74; this file is the human-readable half.
+76 recipe types in total. `AdapterStationTest` pins every type's mode and station and
+checks the planner behaviour below for all 76; this file is the human-readable half.
 
 ## The building rule
 
@@ -24,7 +24,7 @@ checks the planner behaviour below for all 74; this file is the human-readable h
   cable + power; the purification chamber with its electrolytic separator, pressurized tube
   and water), and an explicit order blocked only by one of those stations builds the
   setup first, then uses it (`Blueprints.forRecipe`).
-- **Buildable with a setup (26 types)** — a recipe type may declare `setup` in its adapter
+- **Buildable with a setup (30 types)** — a recipe type may declare `setup` in its adapter
   pack: blocks placed around the station (a generator beside a machine, casing around a
   multiblock controller, heat under a cooking pot), items installed into it or its placed
   blocks (a capacitor, a serving bowl) and buckets poured into it, with fuel for the
@@ -33,12 +33,16 @@ checks the planner behaviour below for all 74; this file is the human-readable h
   whose data file declares a heat is then planned with a tier that reaches it. The planner
   gathers the station and every setup piece through the usual routes, the companion builds
   the arrangement, works it, and packs it all back up. Thermal (5), Ender IO (2), Powah
-  energizing, Farmer's Delight cooking and Tech Reborn (all 17 machine types, fusion
-  included) work this way, pinned by `MachineSetupTest`. A standing station needs no
+  energizing, Farmer's Delight cooking, Industrial Foregoing (dissolution chamber,
+  latex processing, fluid extractor), Mystical Agriculture's seed reprocessor (an empty
+  setup: it burns coal in its own fuel slot, so placing it is the whole arrangement) and
+  Tech Reborn (all 17 machine types, fusion included) work this way, pinned by
+  `MachineSetupTest`. A standing station needs no
   setup gathered, but gaps around one are filled from what is carried.
-- **Buildable structure (10 stations)** — the exception, via the build goal's layouts
+- **Buildable structure (12 stations)** — the exception, via the build goal's layouts
   (`Blueprints.forStation`, `docs/building.md`): Botania's terra plate, alfheim portal and
-  runic altar, Ars Nouveau's enchanting apparatus and imbuement chamber, and a tier 2 blood
+  runic altar, Ars Nouveau's enchanting apparatus and imbuement chamber, Mystical
+  Agriculture's infusion altar (eight pedestals three blocks out and a floor lever), and a tier 2 blood
   altar (tier 1 and 3 are build orders, not planner layouts), Tinkers' smeltery and foundry
   (the melt station behind a faucet; a bare casting table is never built into one), and IE's coke oven,
   crude blast furnace (27-brick cubes, hammer-formed) and alloy kiln (a 2×2×2 of kiln bricks,
@@ -66,6 +70,11 @@ checks the planner behaviour below for all 74; this file is the human-readable h
   a mob by the altar or the companion's own health (`docs/power-supply.md`); a soul network
   to bind an orb to is still the owner's, and tiers 4–5 need demon-realm caps. Scaffolding,
   flattening, torches and crop planting are not structure building.
+- A pedestal station standing without its pedestals is not usable: the scan reports
+  pedestal blocks too, and the planner builds the ring layout (or refuses the route)
+  instead of planning a craft that fails at the altar for want of a ring. The ring is
+  built where the companion stands, so a standing altar elsewhere is not walked to;
+  its block is not gathered again, and the build gathers any shortfall at its anchor.
 - The planner only knows a station block is standing nearby (scan radius 20), or that it
   built one itself. Beyond a declared setup or a machine-setup layout, power, rotation,
   mana, source, LP and heat around it are not modelled: if they are missing, execution fails
@@ -86,8 +95,8 @@ checks the planner behaviour below for all 74; this file is the human-readable h
 | Immersive Engineering | machine: coke oven, blast furnace, alloy smelter | Yes: coke oven and crude blast furnace (27-brick cubes, hammer-formed, planner-built when a route needs one), alloy kiln (2×2×2 kiln bricks, hammer-formed, planner-built, charcoal/coal fuel modelled), improved blast furnace as a build order (reinforced cube + hopper, hammer-formed; standing it aliases the blast-furnace station) | Pack: coke oven built by the coal-coke plan and run, charcoal made in a built coke oven, creosote bucketed out of a built coke oven (two coal, coal coke taken out with it), blast furnace built from blast bricks and steel made in it on coal coke and on charcoal, alloy kiln built and constantan alloyed in it, improved blast furnace built and steel made in it | Preheaters are not fitted to the improved furnace (they need an LV supply; unpowered they do nothing); creosote only leaves by the bucket order — a coke run ordered for coal coke or charcoal still leaves it in the tank, so repeated runs without a bucket order can fill it; blast fuel is one coal coke or four charcoal per run |
 | Powah | machine: energizing orb; refuel: 7 furnator tiers | Yes: starter energizing rod on top of a starter cable with a starter furnator beside it feeding it coal, all picked back up | Pack: starter furnator refuel; orb, rod, cable and furnator built from materials, energized steel made | One starter rod/furnator is slow for high-energy recipes (blazing/niotic crystals); other furnator tiers share the refuel code, list-only |
 | Ender IO | machine: sag mill, alloy smelter | Yes: stirling generator beside the machine, a capacitor installed into both machine and generator, all picked back up | Pack: sag mill standing (capacitor in the fixture), stirling generator refuel; sag mill and alloy smelter each built from materials with generator and capacitors | None for the two adapter types |
-| Industrial Foregoing | machine: dissolution chamber | No | Pack: dissolution chamber (latex by bucket), pitiful generator refuel | The adapter covers only the dissolution chamber; other machines have no adapter, and there is no fluid/latex network building |
-| Mystical Agriculture | machine: seed reprocessor; pedestal: infusion altar + infusion pedestals | No | Pack: seed reprocessor, infusion on a pedestal ring | The 8-pedestal ring and lever must already stand (the harness builds them); the planner does not check pedestals, execution fails if they are missing |
+| Industrial Foregoing | machine: dissolution chamber, latex processing unit, fluid extractor (the last two declared processes: the mod describes them in no recipe type) | Yes: dissolution chamber with three pitiful generators around it (30 FE/t each against the chamber's draw; one starves — 60 FE stored in 60 s beside, on top, facing and cabled — three reach 90 FE/t) pre-charged 20 s before inputs go in; latex unit with one pitiful generator (its 20 FE/t draw is sustainable), latex and water poured in by the bucket (1 latex + 5 water buckets to 10 tiny dry rubber); fluid extractor ringed with logs on every side and a pitiful generator on top, latex drawn out by the bucket; all packed back up | Pack: dissolution chamber standing on creative power (latex by bucket), pitiful generator refuel, build-then-use dissolution chamber / latex processing / fluid extractor from materials, and the standing pitiful plant (chamber + three generators) dissolving a laser lens on generated power | No pipe network is built: latex and water move by bucket, not through fluid pipes between extractor and processing unit, so a standing extractor's tank is bucketed, not plumbed. Stonework factory generation/crusher actions and laser drill ore/fluid are GUI-configured or probabilistic (depth/biome/lens) processes with no deterministic obtain route, so they have no adapter; other machines (mob, enchantment, potion, bioreactor…) have none either |
+| Mystical Agriculture | machine: seed reprocessor; pedestal: infusion altar + infusion pedestals | Yes: seed reprocessor placed from materials (empty setup, coal fuel modelled); infusion altar ring layout (altar, 8 pedestals, floor lever) built from materials by build order or by the planner when a seed route needs it, and a standing altar without pedestals no longer plans as usable | Pack: seed reprocessor standing and built from materials, infusion on a harness ring, planner builds the ring itself and infuses dirt seeds with nothing standing | The ring is built where the companion stands: a standing altar elsewhere is not walked to and ringed in place. Essence/seed crafting beyond infusion and reprocessing is ordinary crafting the planner already chains |
 | Ars Nouveau | drop: scribe's table (glyph); pedestal: enchanting apparatus, imbuement chamber, both with arcane pedestals | Apparatus (core + 8 pedestals + source jar) and imbuement chamber (8 touching pedestals + source jar two blocks south) layouts built from materials; the planner-built variants add a volcanic sourcelink beside the jar, drop-fed 16 charcoal as they complete; source setup (volcanic sourcelink + source jar) built as a semi-permanent supply the refuel order feeds; scribe's table standing only | Pack: glyph picked and unpicked on the scribe's table, imbuement chamber standing, build-then-use apparatus and imbuement chamber, volcanic sourcelink refuel, build a source setup and imbue a source gem from its generated source (no harness source), planner builds a powered imbuement chamber and imbues a source gem from generated source (no build order, no harness source) | Source in the explicit apparatus/chamber layouts' jars is harness-supplied in scenarios; a standing chamber with an empty jar still wants a source setup (or refuel orders) beside it — the planner only supplies source for a station it builds itself. No source relays or other sourcelinks |
 | Blood Magic | machine: altar, alchemy table | Blood altar tiers 1–3 layouts built from materials (planner builds tier 2); alchemy table standing only | Pack: build a tier 3 blood altar and infuse a slate on it (harness LP); build a tier 1 altar, fill it by self-sacrifice and infuse a slate; mob sacrifice into a slate | The sacrifice order fills the altar (mob by the altar, else its own health and food); a soul network (blood orbs, alchemy table) is still the owner's. Tiers 4–5 (demon-realm caps) and the alchemy table have no layout |
 | Tinkers' Construct | cast: seared table, seared basin (scorched table/basin count as the same stations); retextured casting basin (the smeltery/foundry controllers); melting via smeltery/foundry controller, drains, fuel tanks | Yes: the smallest smeltery (1x1, table + basin, corners omitted) and a foundry in scorched blocks (same layout plus the corners and edges a foundry must include: full 3x3 floor and wall corners), planner-built when a melt route needs one; a bare casting table is never built into one. A controller is cast in a basin over a consumed brick block (360 mB molten copper for a smeltery controller, 1000 mB molten obsidian for a foundry controller), so the planner gets one from a fed tank or a standing smeltery/foundry | Pack (Forge 1.20.1): casting from a fed tank, melt raw iron and cast, smeltery report, cast out into block and ingots, alloying, carrying lava into the fuel tank, bucketing lava from a pool into it, building a smeltery and a foundry from their parts then melting iron in each, melting in a standing scorched foundry, and casting both controllers from fed tanks. Fabric 1.20.1 (Hephaestus, the Fabric port; `tinkers` set): building a smeltery and a foundry from parts and melting iron in each | No from-nothing controller: the first controller still needs molten copper/obsidian from somewhere (a fed tank, a seared melter, another smeltery) — building one is not modelled. Upstream Tinkers' Construct ships Forge/NeoForge 1.20.1 only (checked on Modrinth 2026-12-21), so there is no NeoForge 1.21.1 or Fabric build to run against; Fabric proof is Hephaestus 1.20.1 (beta), whose droplet fluid amounts are normalised to millibuckets at load |

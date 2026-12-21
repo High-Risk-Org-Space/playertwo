@@ -167,11 +167,30 @@ public final class AdapterRegistry {
         if (o.has("recipes")) {
             for (JsonElement el : o.getAsJsonArray("recipes")) {
                 JsonObject x = el.getAsJsonObject();
-                List<String> in = new ArrayList<>();
-                x.getAsJsonArray("input").forEach(f -> in.add(f.getAsString()));
+                // "input" is one slot of alternatives; "inputs" is several slots, each a list of
+                // alternatives whose entries may carry a count ("minecraft:water_bucket@5").
+                // Processes the recipe manager does not describe (a latex unit turning two tank
+                // fluids into rubber) need every slot, or the planner gathers half the process.
+                List<dev.playertwo.core.knowledge.Ingredient> inputs = new ArrayList<>();
+                if (x.has("inputs")) for (JsonElement slot : x.getAsJsonArray("inputs")) {
+                    List<String> alts = new ArrayList<>();
+                    int count = 1;
+                    for (JsonElement f : slot.getAsJsonArray()) {
+                        String entry = f.getAsString();
+                        int at = entry.lastIndexOf('@');
+                        if (at > 0) { alts.add(entry.substring(0, at)); count = Integer.parseInt(entry.substring(at + 1)); }
+                        else alts.add(entry);
+                    }
+                    inputs.add(new dev.playertwo.core.knowledge.Ingredient(List.copyOf(alts), count));
+                } else {
+                    List<String> in = new ArrayList<>();
+                    x.getAsJsonArray("input").forEach(f -> in.add(f.getAsString()));
+                    inputs.add(new dev.playertwo.core.knowledge.Ingredient(List.copyOf(in), 1));
+                }
                 declared.removeIf(r -> r.id().equals(x.get("id").getAsString())); // packs are re-read on /reload
                 declared.add(new dev.playertwo.core.knowledge.Recipe(x.get("id").getAsString(), x.get("type").getAsString(),
-                        List.of(new dev.playertwo.core.knowledge.Ingredient(List.copyOf(in), 1)), x.get("output").getAsString(), 1));
+                        List.copyOf(inputs), x.get("output").getAsString(),
+                        x.has("output_count") ? x.get("output_count").getAsInt() : 1));
             }
         }
         if (o.has("melting")) {
@@ -322,10 +341,12 @@ public final class AdapterRegistry {
     /** Alias block id -> the station id it counts as standing. */
     public Map<String, String> stationAliases() { return Map.copyOf(stationAliases); }
 
-    /** Every station block any adapter names. */
+    /** Every station block any adapter names, pedestals included: the planner checks a pedestal
+     *  station's pedestals are standing too, so the world scan must report them. */
     public Set<String> stations() {
         Set<String> out = new TreeSet<>();
         for (RecipeSupport s : types.values()) if (s.station() != null) out.add(s.station());
+        out.addAll(pedestals.values());
         return out;
     }
 

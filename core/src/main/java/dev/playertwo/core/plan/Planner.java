@@ -200,7 +200,14 @@ public final class Planner {
             if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
-            if (sup.station() != null && !standingNow.contains(sup.station())) {
+            // A pedestal station standing without its pedestals is not a working station:
+            // the altar alone plans fine and then fails at use time with no ring to set
+            // inputs on. Treat it as not standing, so the layout below builds the ring
+            // around it (or the route is refused where no layout is known).
+            String pedestal = adapters.pedestal(r.type());
+            boolean stationUsable = sup.station() != null && standingNow.contains(sup.station())
+                    && (pedestal == null || standingNow.contains(pedestal));
+            if (sup.station() != null && !stationUsable) {
                 // A machine with no declared setup must already stand powered unless it has a
                 // buildable blueprint layout. With a setup (generator, casing, heat, capacitor)
                 // the companion builds the whole working arrangement from materials instead.
@@ -325,6 +332,11 @@ public final class Planner {
         // Hardest part first: a smeltery whose controller cannot be got (it is cast, not
         // crafted) should fail before planning the bricks, drains and table around it.
         var materials = new ArrayList<>(dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet());
+        // The station itself may already stand (an altar with no pedestal ring): the build
+        // fills the cells around it, so gathering a second altar would only refuse routes
+        // the standing one could run once ringed.
+        if (standingNow.contains(station))
+            materials.removeIf(e -> e.getKey().equals(station) && e.getValue() <= 1);
         materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
         for (var e : materials) {
             s = obtain(e.getKey(), Math.max(s.have.getOrDefault(e.getKey(), 0), e.getValue()), s, stack, depth);
@@ -362,7 +374,10 @@ public final class Planner {
         for (Recipe r : recipes) {
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
-            if (sup.standingOnly() && adapters.setup(r.type()) == null && !standing.contains(sup.station()))
+            String pedestal = adapters.pedestal(r.type());
+            boolean usable = standing.contains(sup.station())
+                    && (pedestal == null || standing.contains(pedestal));
+            if (sup.standingOnly() && adapters.setup(r.type()) == null && !usable)
                 return dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isPresent()
                         ? "it needs a working " + sup.station() + " nearby, or the materials to build one"
                         : "it needs a working " + sup.station() + " nearby";

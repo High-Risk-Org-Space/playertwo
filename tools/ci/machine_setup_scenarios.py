@@ -31,6 +31,31 @@ def register_machine_setup_scenarios(mod_scenarios):
          _built(["powah:energizing_orb 1", "powah:energizing_rod_starter 1", "powah:energy_cable_starter 1", "powah:furnator_starter 1",
                  "minecraft:coal 4", "minecraft:iron_ingot 1", "minecraft:gold_ingot 1"],
                 "powah:steel_energized", "powah:energizing_orb")),
+        # Three pitiful generators (30 FE/t each) around the chamber: one starves against
+        # its draw, three reach 90 FE/t, and the setup pre-charges 20 s before inputs go in.
+        ("build setup: dissolution chamber and pitiful generators from materials, dissolve a laser lens", 300,
+         _built(["industrialforegoing:dissolution_chamber 1", "industrialforegoing:pitiful_generator 3",
+                 "minecraft:charcoal 12", "minecraft:white_dye 1", "minecraft:glass_pane 4",
+                 "industrialforegoing:latex_bucket 1"],
+                "industrialforegoing:laser_lens0", "industrialforegoing:dissolution_chamber",
+                extra={"industrialforegoing:pitiful_generator": 3})),
+        # One pitiful generator sustains the latex unit's 20 FE/t: a latex bucket and five
+        # water buckets in, ten tiny dry rubber out (100 mB latex + 500 mB water each).
+        ("build setup: latex processing unit and pitiful generator from materials, process latex", 300,
+         _built(["industrialforegoing:latex_processing_unit 1", "industrialforegoing:pitiful_generator 1",
+                 "minecraft:charcoal 4", "industrialforegoing:latex_bucket 1", "minecraft:water_bucket 5"],
+                "industrialforegoing:tinydryrubber", "industrialforegoing:latex_processing_unit", count=10)),
+        # Logs on every side (the front face is whichever way it was set down) and a pitiful
+        # generator on top: the tank fills with latex until a bucket can be drawn from it.
+        ("build setup: fluid extractor and logs from materials, extract a latex bucket", 420,
+         _built(["industrialforegoing:fluid_extractor 1", "industrialforegoing:pitiful_generator 1",
+                 "minecraft:charcoal 4", "minecraft:oak_log 4", "minecraft:bucket 1"],
+                "industrialforegoing:latex_bucket", "industrialforegoing:fluid_extractor")),
+        # The seed reprocessor burns coal itself: placing it is the whole setup.
+        ("build setup: seed reprocessor from materials, reprocess seeds", 180,
+         _built(["mysticalagriculture:seed_reprocessor 1", "mysticalagriculture:inferium_seeds 1",
+                 "minecraft:coal 4"],
+                "mysticalagriculture:inferium_essence", "mysticalagriculture:seed_reprocessor")),
         ("build setup: cooking pot over a campfire from materials, cook vegetable soup", 180,
          _built(["farmersdelight:cooking_pot 1", "minecraft:campfire 1", "minecraft:bowl 1",
                  "minecraft:carrot 1", "minecraft:potato 1", "minecraft:beetroot 1",
