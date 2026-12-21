@@ -225,7 +225,7 @@ if SEGMENT != "all":
 # coal_ore" is a transient plan failure it replans around (run 50593189915 aborted on one at 17s
 # while it was still mining), whereas "<Player Two> I couldn't ..." is a goal that has ended.
 FAILURE = re.compile(r"<Player Two> \(out of range, last seen\)|"
-                     r"<Player Two> (I couldn't(?! build the (shelter|portal frame))|I didn't understand|I don't know how to get|"
+                     r"<Player Two> (I couldn't(?! build the (shelter|portal frame)| reach the rest of that tree)|I didn't understand|I don't know how to get|"
                      r"I fell at|.*no fortress found|.*the eye didn't fly|.*I've thrown \d+ eyes|"
                      r".*there's no (lit portal|end portal)|.*I don't know a place|"
                      r".*need eyes of ender|.*dug down to .*no end portal|"
