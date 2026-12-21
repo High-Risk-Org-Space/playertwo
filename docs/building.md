@@ -104,8 +104,8 @@ casting table is not a smeltery and is never "built" into one.
   adds a second spreader east of the pool with four endoflames firing into it, drop-fed 8
   charcoal (~9,600 mana, an elemental rune is 5,200). No spark: the altar is fed by its
   spreader drawing on the pool.
-  Terrasteel (500,000 mana, ~417 charcoal, ~69 minutes at four endoflames) and a portal
-  opening (200,000, ~167, ~14 minutes at eight) are not one drop-feed: the planner gathers
+  Terrasteel (500,000 mana, ~417 charcoal, ~104 minutes at four endoflames) and a portal
+  opening (200,000, ~167, ~21 minutes at eight) are not one drop-feed: the planner gathers
   the sustained charcoal as carried fuel, the craft waits on the pool refuelling the
   flowers from it, and only throws its inputs once the pool can pay — thrown early they
   despawn in five minutes with the mana drawn lost. A station found standing with an empty
@@ -311,7 +311,7 @@ explicit setup built beside it (or refuel orders) before the craft is ordered.
   in the same file (`botania` set and `pack`): a water rune from generated mana with no
   build order and no harness mana, the powered terra plate / alfheim portal generating past
   the drop-feed's 19,200 mana from gathered charcoal while the craft waits on the pool
-  (both alfheim pools polled, west included; terrasteel-scale mana is ~69 minutes at
+  (both alfheim pools polled, west included; terrasteel-scale mana is ~104 minutes at
   20 TPS, so the scenario proves the sustained rate, not the ingot), and a standing empty
   mana pool supplied by the planner infusing manasteel. Targeted shard:
   `[set:botania][scenario:planner (builds a powered|supplies a standing)]`.

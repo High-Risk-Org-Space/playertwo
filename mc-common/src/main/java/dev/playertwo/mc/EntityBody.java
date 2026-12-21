@@ -5219,13 +5219,28 @@ final class EntityBody implements Body {
             if (id.equals("botania:mana_pool")) poolTotal += Math.max(0, manaAt(q));
             else if (id.equals("botania:alfheim_portal") && portal == null) portal = q.immutable();
         }
-        if (portal != null) for (BlockPos f : endoflamesNear(portal)) {
-            if (f.getX() < portal.getX()) flowerWest = true;
-            if (f.getX() > portal.getX()) flowerEast = true;
+        boolean poolsBoth = false;
+        if (portal != null) {
+            for (BlockPos f : endoflamesNear(portal)) {
+                if (f.getX() < portal.getX()) flowerWest = true;
+                if (f.getX() > portal.getX()) flowerEast = true;
+            }
+            // Both pylon pools standing at the layout cells: a portal core with one
+            // pool missing is not supplied however many flowers stand by it.
+            poolsBoth = true;
+            for (int dx : new int[]{-4, 4}) {
+                String pool = BuiltInRegistries.BLOCK.getKey(
+                        level().getBlockState(portal.offset(dx, 0, 0)).getBlock()).toString();
+                String pylon = BuiltInRegistries.BLOCK.getKey(
+                        level().getBlockState(portal.offset(dx, 1, 0)).getBlock()).toString();
+                if (!pool.equals("botania:mana_pool") || !pylon.equals("botania:natura_pylon"))
+                    poolsBoth = false;
+            }
         }
         if (poolTotal >= dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA) found.add("botania:mana_200k");
         if (poolTotal >= dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA) found.add("botania:mana_500k");
-        if (flowerWest && flowerEast) found.add("botania:alfheim_supplied");
+        if (poolsBoth) found.add("botania:alfheim_pools");
+        if (poolsBoth && flowerWest && flowerEast) found.add("botania:alfheim_supplied");
         return nearby = found;
     }
 

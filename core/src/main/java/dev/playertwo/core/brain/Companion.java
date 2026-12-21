@@ -462,6 +462,15 @@ public final class Companion {
                 planned = false;
         }
         else if (st == Status.FAILED) {
+            // A build step that failed part-way (wedged in a structure's gap, say) retries
+            // finishing the same structure before any replan: replanning against the
+            // half-built station standing nearby would skip the unfinished cells and
+            // plan the craft against a structure that cannot run it (arena run
+            // 50910470689: alfheim portal missing its west pool, craft waiting on it).
+            if (s instanceof Step.Build && ++failures < 3) {
+                body.debug("build step failed, retrying the same structure: " + body.problem());
+                return PlanResult.RUNNING;
+            }
             planned = false;
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.

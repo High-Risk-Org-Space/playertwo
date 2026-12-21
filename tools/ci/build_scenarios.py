@@ -353,11 +353,13 @@ def register_modded_build_scenarios(mod_scenarios, send):
         # must raise the powered plate (pool four east, generation spreader, four
         # endoflames), place a spark on the plate and one on the pool, and gather the
         # sustained fuel: terrasteel is 500,000 mana, ~417 charcoal at ~1,200 a charcoal,
-        # ~69 minutes at four endoflames (~120 mana/s) -- far beyond one scenario's wall
+        # ~104 minutes at four endoflames through one spreader (~80 mana/s delivered;
+        # four flowers generate ~120 but a basic spreader bursts 160 on a ~2 s cooldown)
+        # -- far beyond one scenario's wall
         # time at 20 TPS, so this proves the sustained rate honestly instead of claiming
         # the ingot: generated mana in the pool must pass the build drop-feed's whole
         # value (16 charcoal = 19,200 mana), which only refuelling from the gathered
-        # carried charcoal can do, at a rate consistent with 120 mana/s.
+        # carried charcoal can do, at a rate consistent with ~80 mana/s delivered.
         cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
         gear = ["botania:livingrock 5", "minecraft:lapis_block 4", "botania:terra_plate 1",
                 "botania:manasteel_ingot 1", "botania:mana_diamond 1", "botania:mana_pearl 1",
@@ -371,8 +373,8 @@ def register_modded_build_scenarios(mod_scenarios, send):
             if ok:
                 print(f"POWER EVIDENCE planner terra: pool mana peaked at {state['max']} "
                       f"(past the 19,200 drop-feed value, so refuelling from gathered charcoal "
-                      f"sustained generation; 500,000 mana = 417 charcoal = ~69 min at "
-                      f"~120 mana/s), sparks placed on plate and pool, craft waiting on the pool")
+                      f"sustained generation; 500,000 mana = 417 charcoal = ~104 min at "
+                      f"~80 mana/s delivered), sparks placed on plate and pool, craft waiting on the pool")
             return ok
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
             "get 1 botania:terrasteel_ingot", passed
@@ -381,8 +383,8 @@ def register_modded_build_scenarios(mod_scenarios, send):
         # No build order and no harness mana: "get elementium" alone. The planner must raise
         # the powered portal (frame, pylons on pools, generation lines into BOTH pylon
         # pools -- eight endoflames) and gather the sustained fuel: opening is 200,000
-        # mana, ~167 charcoal, ~14 minutes at eight endoflames (~240 mana/s; east-only
-        # generation would be ~28). As with the plate this proves sustained generation
+        # mana, ~167 charcoal, ~21 minutes at eight endoflames through two spreaders
+        # (~160 mana/s delivered; east-only generation would be ~42). As with the plate this proves sustained generation
         # past the drop-feed's 19,200 mana in the two pools together, with the west pool
         # demonstrably filling, not the trade itself inside one scenario's wall time.
         cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0",
@@ -402,7 +404,7 @@ def register_modded_build_scenarios(mod_scenarios, send):
                 print(f"POWER EVIDENCE planner alfheim: east pool peaked at {east['max']}, "
                       f"west pool at {west['max']} (both generated into; together past the "
                       f"19,200 drop-feed value, so refuelling sustained it; 200,000 mana = "
-                      f"167 charcoal = ~14 min at ~240 mana/s), trade waiting on the pools")
+                      f"167 charcoal = ~21 min at ~160 mana/s delivered), trade waiting on the pools")
             return ok
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
             "get 1 botania:elementium_ingot", passed

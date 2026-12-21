@@ -429,6 +429,12 @@ public final class Planner {
         // the standing one could run once ringed.
         if (station != null && standingNow.contains(station))
             materials.removeIf(e -> e.getKey().equals(station) && e.getValue() <= 1);
+        // An alfheim supply build carries pool/pylon cells so it can complete a portal
+        // missing one; when the body reports both pools already up, gathering another
+        // pair would only refuse routes the standing portal can run once supplied.
+        if (build.get().name().equals("alfheim mana supply") && standingNow.contains("botania:alfheim_pools"))
+            materials.removeIf(e -> e.getKey().equals("botania:mana_pool")
+                    || e.getKey().equals("botania:natura_pylon"));
         materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
         for (var e : materials) {
             s = obtain(e.getKey(), Math.max(s.have.getOrDefault(e.getKey(), 0), e.getValue()), s, stack, depth);

@@ -44,9 +44,11 @@ eats to recover, and infuses the slate.
   pool. Pools the world scan reports already charged (200,000 / 500,000 mana) are used
   as they stand, with no supply built and no fuel gathered for mana already there.
 - **Scale**: one charcoal is ~1,200 mana over 40 seconds in an endoflame (30 mana/s a
-  flower). Terrasteel is 500,000 mana (~417 charcoal, ~69 minutes at four endoflames'
-  ~120 mana/s) and opening the alfheim portal 200,000 (~167 charcoal, ~14 minutes at
-  eight endoflames' ~240 mana/s; east-only generation would be ~28). The planner gathers
+  flower generated, but one basic spreader delivers only ~80 mana/s into the pool —
+  160-mana bursts, arena-measured). Terrasteel is 500,000 mana (~417 charcoal, ~104
+  minutes at four endoflames through one spreader) and opening the alfheim portal
+  200,000 (~167 charcoal, ~21 minutes at eight endoflames through two spreaders;
+  east-only generation would be ~42). The planner gathers
   that charcoal — less the build's drop-feed and any mana already in the pools — as
   carried fuel before the craft, which then waits on the pool refuelling the endoflames
   from it (never queueing more than two pieces a flower, so none despawns uneaten) and
@@ -120,13 +122,13 @@ eats to recover, and infuses the slate.
   fuel counts (four charcoal pass, three fail, one coal coke passes), coke-oven charcoal
   standing and planner-built, lava bucket from a lava source, sacrifice and charge-orb
   parsing/codec, a mana-short craft gathering charcoal, refuelling and retrying.
-  `BuildTest` — mana arithmetic (417/167 charcoal, ~69/~14 minutes), sustained charcoal
+  `BuildTest` — mana arithmetic (417/167 charcoal, ~104/~21 minutes), sustained charcoal
   gathered by the planner beyond the drop-feed, both alfheim pools generated into, a
   standing empty pool supplied and a charged pool used as it stands.
 - Arena: `tools/ci/build_scenarios.py` — planner builds a powered runic altar and makes a
   water rune from generated mana; planner terra plate / alfheim portal generate past the
   drop-feed's 19,200 mana from gathered charcoal while the craft waits (both alfheim
-  pools polled, west included — terrasteel-scale mana itself is ~69 minutes at 20 TPS,
+  pools polled, west included — terrasteel-scale mana itself is ~104 minutes at 20 TPS,
   so the scenario proves the sustained rate, not the ingot); a standing empty mana pool
   is supplied and infuses manasteel. Targeted shard:
   `[set:botania][scenario:planner (builds a powered|supplies a standing)]`.

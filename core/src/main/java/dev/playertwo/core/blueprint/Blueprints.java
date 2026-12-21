@@ -303,7 +303,7 @@ public final class Blueprints {
      * endoflames on sunk dirt around it. The spreader sits under the frame's west column,
      * outside the portal interior; the flowers sit north and south of the frame plane.
      * Without this line only the east pool fills and the opening's 200,000 mana arrives at
-     * four flowers' rate (~120 mana/s, ~28 minutes) instead of eight (~240 mana/s, ~14).
+     * one spreader's delivered rate (~80 mana/s, ~42 minutes) instead of two (~160, ~21).
      */
     private static List<Goal.Placement> manaGenerationWest() {
         List<Goal.Placement> out = new ArrayList<>();
@@ -339,8 +339,19 @@ public final class Blueprints {
                 yield Optional.of(new Goal.Build("terra mana supply", out));
             }
             case "botania:alfheim_portal" -> {
-                List<Goal.Placement> out = new ArrayList<>(manaGeneration(4));
+                // Pools and pylons included: a portal core standing with a pylon pool
+                // missing is not a working portal, and the supply build completes it
+                // (cells already standing are not gathered for when the body reports
+                // both pools up). West line before east: the east pool/spreader gap
+                // wedges the companion (arena run 50910470689), so everything west is
+                // finished before the east supply stands.
+                List<Goal.Placement> out = new ArrayList<>();
+                out.add(exact(-4, 0, 0, "botania:mana_pool"));
+                out.add(exact(-4, 1, 0, "botania:natura_pylon"));
                 out.addAll(manaGenerationWest());
+                out.add(exact(4, 0, 0, "botania:mana_pool"));
+                out.add(exact(4, 1, 0, "botania:natura_pylon"));
+                out.addAll(manaGeneration(4));
                 yield Optional.of(new Goal.Build("alfheim mana supply", out));
             }
             default -> Optional.empty();
@@ -380,8 +391,9 @@ public final class Blueprints {
         // run 50723368459 stuck there with only those two cells left. Flower binding is
         // unaffected: the portal has no other spreader for them to bind to.
         List<Goal.Placement> out = new ArrayList<>(alfheimPortal().placements());
-        out.addAll(manaGeneration(4));
+        // West generation before east, for the wedge reason in manaSupplyFor.
         out.addAll(manaGenerationWest());
+        out.addAll(manaGeneration(4));
         return new Goal.Build("alfheim portal", out);
     }
 
@@ -424,17 +436,30 @@ public final class Blueprints {
         return mana <= 0 ? 0 : (int) Math.ceil(mana / (double) MANA_PER_CHARCOAL);
     }
 
-    /** Sustained generation rate of {@code flowers} endoflames kept fed, in mana a second. */
+    /**
+     * Mana a basic mana spreader delivers a second: 160-mana bursts on a ~2 s cooldown.
+     * Four endoflames generate ~120 mana/s but one spreader only delivers ~80 of it into
+     * the pool (arena run 50910470689: terra pool 0 to 20,000 in ~226 s of waiting,
+     * bursts of exactly 160), so delivered rate, not generation rate, sets the wait.
+     */
+    public static final int SPREADER_MANA_PER_SECOND = 80;
+
+    /**
+     * Sustained delivered rate of {@code flowers} endoflames kept fed, in mana a second:
+     * generation (30 a flower) capped by one spreader per four flowers (~80 a spreader).
+     */
     public static int manaPerSecond(int flowers) {
-        return flowers * MANA_PER_CHARCOAL / ENDOFLAME_BURN_SECONDS;
+        int generated = flowers * MANA_PER_CHARCOAL / ENDOFLAME_BURN_SECONDS;
+        int delivered = (int) Math.ceil(flowers / 4.0) * SPREADER_MANA_PER_SECOND;
+        return Math.min(generated, delivered);
     }
 
     /**
      * Seconds of sustained generation for {@code mana} at {@code flowers} endoflames kept
-     * fed: terrasteel at four flowers is 500,000 / 120 = 4,167 s (~69 minutes), a portal
-     * opening at eight (both pools generated into) 200,000 / 240 = 834 s (~14 minutes).
-     * That is the honest scale: no drop-feed covers it, the flowers have to be kept fed
-     * from gathered charcoal for the whole wait.
+     * fed: terrasteel at four flowers is 500,000 / 80 = 6,250 s (~104 minutes), a portal
+     * opening at eight (both pools generated into, two spreaders) 200,000 / 160 = 1,250 s
+     * (~21 minutes). That is the honest scale: no drop-feed covers it, the flowers have
+     * to be kept fed from gathered charcoal for the whole wait.
      */
     public static long manaSeconds(long mana, int flowers) {
         return mana <= 0 || flowers <= 0 ? 0

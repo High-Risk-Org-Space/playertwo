@@ -602,15 +602,17 @@ class BuildTest {
     @Test
     void manaArithmeticAndSustainedCharcoalGathering() throws IOException {
         // The honest scale, in numbers: 1,200 mana a charcoal over 40 s is 30 mana/s a
-        // flower; terrasteel is 417 charcoal and ~69 minutes at four flowers, a portal
-        // opening 167 charcoal and ~28 minutes at four, ~14 with both pools generated.
+        // flower generated, but one basic spreader delivers only ~80 mana/s into the
+        // pool (160-mana bursts, arena-measured), so terrasteel is 417 charcoal and
+        // ~104 minutes at four flowers, a portal opening 167 charcoal and ~42 minutes
+        // at four, ~21 with both pools generated into (two spreaders).
         assertEquals(417, Blueprints.charcoalForMana(Blueprints.TERRASTEEL_MANA));
         assertEquals(167, Blueprints.charcoalForMana(Blueprints.ALFHEIM_OPEN_MANA));
-        assertEquals(120, Blueprints.manaPerSecond(4));
-        assertEquals(240, Blueprints.manaPerSecond(8));
-        assertEquals(4167, Blueprints.manaSeconds(Blueprints.TERRASTEEL_MANA, 4));
-        assertEquals(1667, Blueprints.manaSeconds(Blueprints.ALFHEIM_OPEN_MANA, 4));
-        assertEquals(834, Blueprints.manaSeconds(Blueprints.ALFHEIM_OPEN_MANA, 8));
+        assertEquals(80, Blueprints.manaPerSecond(4));
+        assertEquals(160, Blueprints.manaPerSecond(8));
+        assertEquals(6250, Blueprints.manaSeconds(Blueprints.TERRASTEEL_MANA, 4));
+        assertEquals(2500, Blueprints.manaSeconds(Blueprints.ALFHEIM_OPEN_MANA, 4));
+        assertEquals(1250, Blueprints.manaSeconds(Blueprints.ALFHEIM_OPEN_MANA, 8));
 
         try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
         k.addRecipe(new Recipe("terrasteel", "botania:terra_plate",
@@ -664,6 +666,37 @@ class BuildTest {
         assertTrue(dryPortal.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
                         && b.build().name().equals("alfheim mana supply")),
                 "east-only generation still gets the west line: " + dryPortal.steps());
+    }
+
+    @Test
+    void failedBuildStepRetriesTheSameStructureBeforeReplanning() throws IOException {
+        // Arena run 50910470689: the alfheim build wedged in the east pool/spreader gap
+        // with the west pool unbuilt, and the replan treated the half-built portal as a
+        // supplied station and waited on it. A failed build step now retries finishing
+        // the same structure first.
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("terrasteel", "botania:terra_plate",
+                List.of(Ingredient.of(1, "botania:manasteel_ingot")), "botania:terrasteel_ingot", 1));
+        class Wedged extends Fake {
+            int buildCalls;
+            @Override public Status build(Goal.Build b) {
+                if (++buildCalls == 1) { problem = "I got stuck building the terra plate"; return Status.FAILED; }
+                return super.build(b);
+            }
+        }
+        Wedged f = new Wedged();
+        f.inv.putAll(Map.ofEntries(
+                Map.entry("botania:livingrock", 5), Map.entry("minecraft:lapis_block", 4),
+                Map.entry("botania:terra_plate", 1), Map.entry("botania:manasteel_ingot", 1),
+                Map.entry("botania:mana_pool", 1), Map.entry("botania:mana_spreader", 1),
+                Map.entry("botania:endoflame", 4), Map.entry("minecraft:dirt", 4),
+                Map.entry("minecraft:charcoal", 417), Map.entry("botania:spark", 2)));
+        Companion c = companion(f);
+        c.setGoal(new Goal.Obtain("botania:terrasteel_ingot", 1));
+        for (int i = 0; i < 500 && c.goal() instanceof Goal.Obtain; i++) c.tick();
+        assertTrue(f.buildCalls > 1, "the same structure was retried");
+        assertEquals(20, f.placed.size(), "the whole powered terra plate structure was placed");
+        assertEquals(1, f.inv.getOrDefault("botania:terrasteel_ingot", 0));
     }
 
     @Test
