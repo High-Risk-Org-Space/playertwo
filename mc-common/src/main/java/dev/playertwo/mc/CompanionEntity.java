@@ -279,7 +279,7 @@ public class CompanionEntity extends CompanionBase {
             if (progress.bond() >= 5 && brain.goal() instanceof dev.playertwo.core.brain.Goal.Follow) o.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 60, 0, true, false));
         }
         var data = WorldData.get(server);
-        if ((brain.busy() || body.portalTravelling()) && AreaKeeper.keep(this)) {
+        if (AreaKeeper.keep(this)) { // always: idle Follow released ticket, chunk unloaded, orders lost (run 50883287789)
             var spot = WorldData.spot((net.minecraft.server.level.ServerLevel) level(), blockPosition());
             if (!spot.equals(data.busy.put(getUUID(), spot))) data.changed();
         } else { AreaKeeper.release(this); if (data.busy.remove(getUUID()) != null) data.changed(); }

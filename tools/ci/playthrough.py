@@ -302,9 +302,23 @@ try:
         if name == MILESTONES[0][0]:
             send("tick rate 10000", 0)  # effectively unlimited from here: as fast as the CPU allows
         t0, ok, failed, g1 = time.time(), False, "", g0
+        missing_since = None; last_known = (dim, goal, inv, pos)
         while time.time() - t0 < cap and proc.poll() is None and not ok and not failed:
             time.sleep(2)
             g1, dim, goal, inv, pos = status()
+            if dim is not None:
+                last_known = (dim, goal, inv, pos); missing_since = None
+            else:
+                if missing_since is None:
+                    missing_since = time.time()
+                    lk = last_known
+                    if lk[0] and lk[3]:
+                        send(f"execute in {lk[0]} run forceload add {lk[3][0]-32} {lk[3][2]-32} {lk[3][0]+32} {lk[3][2]+32}", 1)
+                        send("companion tell p2 " + order, 1)
+                elif time.time() - missing_since > 120:
+                    dim, goal, inv, pos = last_known
+                    failed = f"companion missing/unloaded for 120s, last known {last_known}"
+                    break
             log = "".join(lines[mark:])
             ok = proved(proof, dim, inv, log)
             if not ok:
