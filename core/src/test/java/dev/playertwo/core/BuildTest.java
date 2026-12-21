@@ -233,9 +233,16 @@ class BuildTest {
         assertEquals("immersiveengineering:blast_furnace", Blueprints.blastFurnace().finish().formed());
         // Improved: the reinforced cube plus the hopper on top of its centre block.
         var improved = Blueprints.improvedBlastFurnace();
-        assertEquals(28, improved.placements().size());
-        assertEquals(Map.of("immersiveengineering:blastbrick_reinforced", 27, "minecraft:hopper", 1),
+        assertEquals(32, improved.placements().size());
+        assertEquals(Map.of("immersiveengineering:blastbrick_reinforced", 27, "minecraft:hopper", 1,
+                        "immersiveengineering:blastfurnace_preheater", 2, "thermal:dynamo_stirling", 2,
+                        "minecraft:charcoal", 2 * Blueprints.GENERATOR_CHARCOAL),
                 Blueprints.materials(improved));
+        assertTrue(improved.placements().stream().anyMatch(pl -> pl.x() == 2 && pl.y() == 1 && pl.z() == -3
+                && pl.item().equals("immersiveengineering:blastfurnace_preheater")), "preheater on the east face");
+        assertTrue(improved.placements().stream().anyMatch(pl -> pl.x() == -2 && pl.y() == 2 && pl.z() == -3
+                && pl.item().equals("thermal:dynamo_stirling") && "facing=down".equals(pl.state())),
+                "dynamo on top of the west preheater, output down into its power face");
         assertTrue(improved.placements().stream().anyMatch(pl -> pl.x() == 0 && pl.y() == 3 && pl.z() == -3
                 && pl.item().equals("minecraft:hopper")), "hopper on top of the centre block");
         assertEquals("immersiveengineering:advanced_blast_furnace", improved.finish().formed());

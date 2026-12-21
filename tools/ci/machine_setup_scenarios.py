@@ -92,6 +92,13 @@ def register_machine_setup_scenarios(mod_scenarios):
          _built(["powah:energizing_orb 1", "powah:energizing_rod_starter 1", "powah:energy_cable_starter 1", "powah:furnator_starter 1",
                  "minecraft:coal 4", "minecraft:iron_ingot 1", "minecraft:gold_ingot 1"],
                 "powah:steel_energized", "powah:energizing_orb")),
+        # Blazing crystal is 120,000 FE: a starter furnator (20 FE/t) would take 100 minutes,
+        # so the planner must pick the carried basic tier (80 FE/t, about 75 s) by recipe energy.
+        ("build setup: energizing orb on basic tier from materials, energize a blazing crystal", 300,
+         _built(["powah:energizing_orb 1", "powah:energizing_rod_basic 1", "powah:energy_cable_basic 1", "powah:furnator_basic 1",
+                 "minecraft:coal 16", "minecraft:blaze_rod 1"],
+                "powah:crystal_blazing", "powah:energizing_orb",
+                extra={"powah:furnator_basic": 1, "powah:energizing_rod_basic": 1})),
         # Three pitiful generators (30 FE/t each) around the chamber: one starves against
         # its draw, three reach 90 FE/t, and the setup pre-charges 20 s before inputs go in.
         ("build setup: dissolution chamber and pitiful generators from materials, dissolve a laser lens", 300,

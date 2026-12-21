@@ -99,6 +99,9 @@ public final class Blueprints {
             case "thermal_generator", "power_plant" -> Optional.of(thermalGenerator());
             case "enderio_generator" -> Optional.of(enderioGenerator());
             case "powah_generator" -> Optional.of(powahGenerator());
+            case "powah_generator_basic", "powah_generator_hardened", "powah_generator_blazing",
+                    "powah_generator_niotic", "powah_generator_spirited", "powah_generator_nitro" ->
+                    Optional.of(powahGenerator(name.substring("powah_generator_".length())));
             case "techreborn_generator" -> Optional.of(techrebornGenerator());
             case "industrialforegoing_generator" -> Optional.of(pitifulGenerator());
             default -> mekanismMachine(name.startsWith("mekanism_") ? name.substring("mekanism_".length()) : "");
@@ -955,6 +958,16 @@ public final class Blueprints {
     public static Goal.Build improvedBlastFurnace() {
         List<Goal.Placement> out = cube("immersiveengineering:blastbrick_reinforced");
         out.add(exact(0, 3, -3, "minecraft:hopper"));
+        // Preheaters on both side faces (the only faces they attach to), each with a
+        // stirling dynamo on top of it facing down into its power face: a preheater
+        // consumes 32 FE/t through its top, a dynamo makes about 40, and the build
+        // fuels each dynamo with charcoal (extras). That is the LV supply without an
+        // LV wire run: FE straight into the top, as an LV connector there would feed it.
+        // Placed after the cube: the hammer forms the furnace, then they attach.
+        out.add(exact(2, 1, -3, "immersiveengineering:blastfurnace_preheater", "facing=east"));
+        out.add(exact(-2, 1, -3, "immersiveengineering:blastfurnace_preheater", "facing=west"));
+        out.add(exact(2, 2, -3, "thermal:dynamo_stirling", "facing=down"));
+        out.add(exact(-2, 2, -3, "thermal:dynamo_stirling", "facing=down"));
         return new Goal.Build("improved blast furnace", out,
                 new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south",
                         "immersiveengineering:advanced_blast_furnace"));
@@ -999,12 +1012,21 @@ public final class Blueprints {
     }
 
     /** Energizing orb, its rod above a cable two east, and the furnator feeding the cable. */
-    public static Goal.Build powahGenerator() {
-        return new Goal.Build("powah generator", List.of(
+    public static Goal.Build powahGenerator() { return powahGenerator("starter"); }
+
+    /**
+     * The same energizing plant at a higher tier: rod, cable and furnator all of that tier,
+     * so a blazing/niotic crystal's 120k/300k FE is minutes, not the starter furnator's
+     * 20 FE/t hours. The adapter setup picks tiers the same way by recipe energy.
+     */
+    public static Goal.Build powahGenerator(String tier) {
+        if (!List.of("starter", "basic", "hardened", "blazing", "niotic", "spirited", "nitro").contains(tier))
+            throw new IllegalArgumentException("powah tier " + tier);
+        return new Goal.Build(tier.equals("starter") ? "powah generator" : "powah " + tier + " generator", List.of(
                 exact(2, 0, 0, "powah:energizing_orb"),
-                exact(4, 0, 0, "powah:energy_cable_starter"),
-                exact(5, 0, 0, "powah:furnator_starter"),
-                exact(4, 1, 0, "powah:energizing_rod_starter")));
+                exact(4, 0, 0, "powah:energy_cable_" + tier),
+                exact(5, 0, 0, "powah:furnator_" + tier),
+                exact(4, 1, 0, "powah:energizing_rod_" + tier)));
     }
 
     /** Grinder with a solid fuel generator beside it. */
@@ -1033,7 +1055,9 @@ public final class Blueprints {
 
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
     public static final Set<String> FUELLED_GENERATORS = Set.of(
-            "thermal:dynamo_stirling", "enderio:stirling_generator", "powah:furnator_starter",
+            "thermal:dynamo_stirling", "enderio:stirling_generator",
+            "powah:furnator_starter", "powah:furnator_basic", "powah:furnator_hardened",
+            "powah:furnator_blazing", "powah:furnator_niotic", "powah:furnator_spirited", "powah:furnator_nitro",
             "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator",
             // Resolved AE2 power: a controller network must come online during its build,
             // before any refuel order queued after it, so the chamber is fuelled as built.

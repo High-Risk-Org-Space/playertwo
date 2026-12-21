@@ -40,6 +40,12 @@ class PowerBlueprintTest {
         assertEquals("powah:energy_cable_starter", powah.get("4,0,0").item(), "cable two east of the orb, as the setup places it");
         assertEquals("powah:furnator_starter", powah.get("5,0,0").item());
         assertEquals("powah:energizing_rod_starter", powah.get("4,1,0").item(), "rod above the cable, in reach of the orb");
+        var blazing = cells(Blueprints.powahGenerator("blazing"));
+        assertEquals("powah:furnator_blazing", blazing.get("5,0,0").item());
+        assertEquals("powah:energizing_rod_blazing", blazing.get("4,1,0").item());
+        assertEquals(Blueprints.powahGenerator("niotic"), Blueprints.named("powah_generator_niotic").orElseThrow());
+        assertEquals(Map.of("minecraft:charcoal", Blueprints.GENERATOR_CHARCOAL),
+                Blueprints.extras(Blueprints.powahGenerator("nitro")), "higher furnators are fuelled at build time too");
 
         var techreborn = cells(Blueprints.techrebornGenerator());
         assertEquals("techreborn:grinder", techreborn.get("2,0,0").item());
