@@ -491,19 +491,29 @@ def enchanting_auto_ring(ox):
     return cmds, (ox + 5, -60, 5), gear, "enchant diamond sword", passed
 
 def grindstone_placed(ox):
-    """No grindstone standing: place the carried one and strip an enchanted sword."""
-    sword = 'minecraft:diamond_sword{Enchantments:[{id:"minecraft:sharpness",lvl:3s}]}' if "1.20" in MOD else \
-        'minecraft:diamond_sword[enchantments={levels:{"minecraft:sharpness":3}}]'
-    gear = ["companion give minecraft:grindstone 1", f"companion give {sword} 1"]
-    passed = lambda y, inv, log: ("Ground the diamond sword clean." in log
+    """No grindstone standing: enchant at a standing ring, then place the carried
+    grindstone and strip the sword clean. (companion give cannot carry NBT, so the
+    enchanted sword is made, not given.)"""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table"]
+    for dx in range(-2, 3):
+        for dz in range(-2, 3):
+            if max(abs(dx), abs(dz)) != 2 or (dx, dz) == (-2, 0):
+                continue
+            cmds += [f"setblock {ox+5+dx} -60 {5+dz} minecraft:bookshelf",
+                     f"setblock {ox+5+dx} -59 {5+dz} minecraft:bookshelf"]
+    gear = ["companion xp 30", "companion give minecraft:lapis_lazuli 3",
+            "companion give minecraft:diamond_sword 1", "companion give minecraft:grindstone 1"]
+    passed = lambda y, inv, log: ("Enchanted diamond sword:" in log
+                                  and "Ground the diamond sword clean." in log
                                   and inv.get("minecraft:diamond_sword", 0) == 1)
-    return [], (ox + 5, -60, 5), gear, "grind diamond sword", passed
+    return cmds, (ox + 1, -60, 5), gear, "enchant diamond sword then grind diamond sword", passed
 
 def brewing_placed(ox):
     """No stand standing: place the carried brewing stand and load it."""
-    potion = 'minecraft:potion{Potion:"minecraft:water"}' if "1.20" in MOD else 'minecraft:potion[potion_contents={potion:"minecraft:water"}]'
+    # Plain potion: companion give cannot carry NBT/components, and an untagged
+    # potion is a water bottle to the brewing stand.
     gear = ["companion give minecraft:brewing_stand 1", "companion give minecraft:blaze_powder 1",
-            "companion give minecraft:nether_wart 1", f"companion give {potion} 1",
+            "companion give minecraft:nether_wart 1", "companion give minecraft:potion 1",
             "companion tell order brew 8", "companion tell order only nether wart",
             "companion tell order priority 11"]
     # The stand is placed where the companion stands; its ingredient slot is the evidence.
