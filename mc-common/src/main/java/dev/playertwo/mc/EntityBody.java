@@ -2043,6 +2043,15 @@ final class EntityBody implements Body {
                 BlockPos candidate = me.blockPosition().offset(dx, 0, dz);
                 if (!level().hasChunkAt(candidate) || blockedCells(build, candidate) > 0) continue;
                 if (level().getBlockState(candidate.below()).isAir()) continue;
+                // The anchor and its southern approach must be standable: layouts build
+                // north of the anchor, so a candidate whose approach is walled off by the
+                // structure just used is unreachable however clear its cells are.
+                boolean approach = true;
+                for (int dz = 0; dz <= 2 && approach; dz++) for (int dy = 0; dy <= 1; dy++) {
+                    BlockState st = level().getBlockState(candidate.offset(0, dy, dz));
+                    if (!st.isAir() && !st.canBeReplaced()) approach = false;
+                }
+                if (!approach) continue;
                 int crowd = 0;
                 for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) for (int y = 0; y <= 1; y++) {
                     BlockPos cell = candidate.offset(x, y, z);
