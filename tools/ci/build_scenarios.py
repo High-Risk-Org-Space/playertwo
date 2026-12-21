@@ -208,6 +208,32 @@ def register_modded_build_scenarios(mod_scenarios, send):
                                "bloodmagic:infusedslate",
                                lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"])(ox)
 
+    def blood_altar_tier4(ox):
+        # Tier 4 structure, tier 4 recipe: infused slate in, demonic slate out, 15,000 LP.
+        # The large bloodstone caps are carried, as they must be: they come from the
+        # demon-realm loop, not from anything the companion can gather here.
+        gear = ["bloodmagic:altar 1", "bloodmagic:blankrune 56",
+                "minecraft:stone_bricks 24", "minecraft:glowstone 4",
+                "bloodmagic:largebloodstonebrick 4", "bloodmagic:infusedslate 1"]
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:40000}}'
+        return _build_then_use("tier 4 blood altar", gear,
+                               "build a tier 4 blood altar then get 1 bloodmagic:demonslate",
+                               "bloodmagic:demonslate",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"])(ox)
+
+    def blood_altar_tier5(ox):
+        # Tier 5: demonic slate in, ethereal slate out, 30,000 LP. The outer corners are
+        # hellforged blocks (dungeon metal), not beacons, carried like the tier 4 caps.
+        gear = ["bloodmagic:altar 1", "bloodmagic:blankrune 108",
+                "minecraft:stone_bricks 24", "minecraft:glowstone 4",
+                "bloodmagic:largebloodstonebrick 4", "bloodmagic:dungeon_metal 4",
+                "bloodmagic:demonslate 1"]
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:80000}}'
+        return _build_then_use("tier 5 blood altar", gear,
+                               "build a tier 5 blood altar then get 1 bloodmagic:etherealslate",
+                               "bloodmagic:etherealslate",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"])(ox)
+
     def mana_setup(ox):
         # No harness mana: the pool starts empty, one refuel round drop-feeds a charcoal to
         # each of the four endoflames (~1,200 mana each over 40 s), and manasteel infusion
@@ -297,6 +323,8 @@ def register_modded_build_scenarios(mod_scenarios, send):
         ("build an enchanting apparatus and make a wand on it", 300, enchanting_apparatus),
         ("build an imbuement chamber and imbue air essence in it", 300, imbuement_chamber),
         ("build a tier 3 blood altar and infuse a slate on it", 420, blood_altar),
+        ("build a tier 4 blood altar and infuse a demonic slate on it", 600, blood_altar_tier4),
+        ("build a tier 5 blood altar and infuse an ethereal slate on it", 900, blood_altar_tier5),
         ("build a source setup and imbue a source gem from generated source", 240, source_setup),
         ("planner builds a powered imbuement chamber and imbues a source gem from generated source", 300, planner_source),
     ]

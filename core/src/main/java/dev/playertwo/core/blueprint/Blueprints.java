@@ -92,6 +92,8 @@ public final class Blueprints {
             case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
             case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
             case "tier 3 blood altar" -> Optional.of(bloodAltar(3));
+            case "tier 4 blood altar" -> Optional.of(bloodAltar(4));
+            case "tier 5 blood altar" -> Optional.of(bloodAltar(5));
             case "thermal_generator", "power_plant" -> Optional.of(thermalGenerator());
             case "enderio_generator" -> Optional.of(enderioGenerator());
             case "powah_generator" -> Optional.of(powahGenerator());
@@ -146,7 +148,15 @@ public final class Blueprints {
      * only fail its first recipe. Mana and LP are not part of any planner layout yet (see
      * docs/adapter-stations.md).
      */
-    public static Optional<Goal.Build> forStation(String station) {
+    public static Optional<Goal.Build> forStation(String station) { return forStation(station, 0); }
+
+    /**
+     * As {@link #forStation(String)}, for a recipe that declares the level its station must
+     * reach (Recipe.heat: a blood altar recipe's tier, read from its file's upgradeLevel).
+     * Only the blood altar has levels among the layouts; the rest ignore it. A tier 1 recipe
+     * still builds tier 2, as before: the runes are what make it a structure.
+     */
+    public static Optional<Goal.Build> forStation(String station, int level) {
         if (station == null) return Optional.empty();
         return switch (station) {
             case "botania:terra_plate" -> Optional.of(terraPlate());
@@ -156,7 +166,7 @@ public final class Blueprints {
             case "ars_nouveau:imbuement_chamber" -> Optional.of(poweredArs(imbuementChamber(), 2, 2));
             // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
             // altar placed by the planner would silently fail every tier 2 recipe anyway.
-            case "bloodmagic:altar" -> Optional.of(bloodAltar(2));
+            case "bloodmagic:altar" -> Optional.of(bloodAltar(Math.max(2, Math.min(5, level))));
             // These three work once built, needing no power network; the IE cubes are
             // hammered into form (Goal.Build.finish). A bare casting table is not a
             // smeltery; the melt station behind a faucet is the one this builds.
@@ -351,18 +361,45 @@ public final class Blueprints {
     }
 
     /**
-     * Blood Magic's blood altar at tier 1 (the bare altar), tier 2 (eight blank runes in a ring
-     * one block below it) or tier 3 (twenty more runes in a wider ring two blocks below, four
-     * corner pillars capped with glowstone). The rings sink into the ground the companion stands
-     * on, as players dig them; pillar bodies are stone bricks (the mod accepts any solid block).
-     * Tiers 4 and 5 are not laid out: their caps (large bloodstone brick, beacons) come from the
-     * demon realm loop, and no recipe the adapter can use needs them yet. LP is not building:
-     * the altar goes down empty and the sacrifice order fills it afterwards (docs/power-supply.md).
+     * Blood Magic's blood altar, tiers 1-5, exactly as the mod checks them (AltarTier in
+     * Blood Magic 3.3.8): tier 1 the bare altar; tier 2 eight blank runes in a ring one block
+     * below it; tier 3 twenty more runes in a wider ring two below, four corner pillars capped
+     * with glowstone; tier 4 twenty-eight more runes three below at five out, four taller
+     * pillars capped with large bloodstone brick; tier 5 fifty-two more runes four below at
+     * eight out, a hellforged block (bloodmagic:dungeon_metal, not a vanilla beacon) at each
+     * corner of that ring. The rings sink into the ground the companion stands on, as players
+     * dig them; pillar bodies are stone bricks (the mod accepts any solid block). The tier 4/5
+     * caps come from the demon-realm loop, so they must be carried or got another way: building
+     * never recurses into the altar being built, and a demonic/ethereal slate route that must
+     * raise its own altar still needs the caps in hand. LP is not building: the altar goes down
+     * empty and the sacrifice order fills it afterwards (docs/power-supply.md).
      */
     public static Goal.Build bloodAltar(int tier) {
-        if (tier < 1 || tier > 3) throw new IllegalArgumentException("blood altar tier 1..3, not " + tier);
+        if (tier < 1 || tier > 5) throw new IllegalArgumentException("blood altar tier 1..5, not " + tier);
         List<Goal.Placement> out = new ArrayList<>();
-        if (tier == 3) {
+        if (tier == 5) {
+            for (int i = -6; i <= 6; i++) {
+                out.add(exact(8, -4, i, "bloodmagic:blankrune"));
+                out.add(exact(-8, -4, i, "bloodmagic:blankrune"));
+                out.add(exact(i, -4, 8, "bloodmagic:blankrune"));
+                out.add(exact(i, -4, -8, "bloodmagic:blankrune"));
+            }
+            for (int x : new int[]{-8, 8}) for (int z : new int[]{-8, 8})
+                out.add(exact(x, -4, z, "bloodmagic:dungeon_metal"));
+        }
+        if (tier >= 4) {
+            for (int i = -3; i <= 3; i++) {
+                out.add(exact(5, -3, i, "bloodmagic:blankrune"));
+                out.add(exact(-5, -3, i, "bloodmagic:blankrune"));
+                out.add(exact(i, -3, 5, "bloodmagic:blankrune"));
+                out.add(exact(i, -3, -5, "bloodmagic:blankrune"));
+            }
+            for (int x : new int[]{-5, 5}) for (int z : new int[]{-5, 5}) {
+                for (int y = -2; y <= 1; y++) out.add(exact(x, y, z, "minecraft:stone_bricks"));
+                out.add(exact(x, 2, z, "bloodmagic:largebloodstonebrick"));
+            }
+        }
+        if (tier >= 3) {
             for (int i = -2; i <= 2; i++) {
                 out.add(exact(3, -2, i, "bloodmagic:blankrune"));
                 out.add(exact(-3, -2, i, "bloodmagic:blankrune"));

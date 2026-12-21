@@ -49,9 +49,21 @@ eats to recover, and infuses the slate.
   stand-in: the companion pays the heart (or kills the mob by the altar, dagger in hand)
   and the LP is credited through the altar's own sacrifice entry point at the dagger's rate. Runes of sacrifice
   therefore don't raise the yield, and filling past the altar's capacity wastes hearts.
-- **Hard limit**: this fills the altar, not a soul network. The companion has no network of
-  its own to bind a blood orb to, so blood orbs, the alchemy table and everything paid from
-  a network stay the owner's. Altar tiers 4–5 still have no layout (demon-realm caps).
+- **Soul network, through a bound orb**: "charge the blood orb" (1,000 LP),
+  "charge the blood orb 5000 lp", "fill the soul network" — the companion seats the
+  highest-tier bound orb it carries in a nearby altar, sacrifices as above, waits while
+  the altar drains through the orb into the network it is bound to (a weak orb takes
+  2 LP a tick, so 1,000 LP is about half a minute of draining), then takes the orb back,
+  binding intact. The alchemy table spends that network the same way: a recipe order
+  places the table (both halves), installs the best bound orb carried, and refuses at
+  once — before any inputs go in — if the orb is unbound or below the recipe's orb tier.
+- **Hard limit**: binding is the owner's one right-click. Blood Magic's binding handler
+  and the orb's own use both refuse fake players, and the companion is not a player with
+  a network of its own, so it cannot bind an orb or start a network, and it will not
+  forge a binding. Hand it an orb you have bound and it can charge and spend your
+  network; an unbound orb is refused with that reason, not sacrificed into an altar that
+  drains nowhere. The network's exact LP is not read back: charging is judged by the
+  altar draining back to what it held before.
 
 ## Smeltery lava
 
@@ -67,9 +79,12 @@ eats to recover, and infuses the slate.
 
 - Core: `PowerSupplyTest` — charcoal planned from logs alone burning planks, blast-furnace
   fuel counts (four charcoal pass, three fail, one coal coke passes), coke-oven charcoal
-  standing and planner-built, lava bucket from a lava source, sacrifice parsing/codec.
+  standing and planner-built, lava bucket from a lava source, sacrifice and charge-orb
+  parsing/codec.
 - Arena: `tools/ci/power_scenarios.py` — charcoal stockpile from gathered logs (base and
   pack sets); pack: self-sacrifice and mob-sacrifice slate infusions with no harness LP,
+  a bound orb charged by sacrifice and spent twice at a placed alchemy table (the orb
+  arrives bound, as an owner's click leaves it; no harness LP), an unbound orb refused,
   charcoal in a built coke oven, steel in a blast furnace burning charcoal, lava bucketed
   from a pool into the smeltery. Targeted shard:
-  `[set:pack][scenario:charcoal|blood altar|blast furnace burning|bucket lava]`.
+  `[set:pack][scenario:charcoal|blood altar|blood orb|blast furnace burning|bucket lava]`.

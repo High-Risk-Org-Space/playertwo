@@ -9,7 +9,9 @@
         "inputs": [
           "input"
         ],
-        "output": "output"
+        "output": "output",
+        "level": "upgradeLevel",
+        "level_base": 1
       }
     },
     "bloodmagic:alchemytable": {
@@ -20,7 +22,19 @@
         "inputs": [
           "input[]"
         ],
-        "output": "output"
+        "output": "output",
+        "level": "upgradeLevel"
+      },
+      "setup": {
+        "install": [
+          [
+            "bloodmagic:archmagebloodorb",
+            "bloodmagic:masterbloodorb",
+            "bloodmagic:magicianbloodorb",
+            "bloodmagic:apprenticebloodorb",
+            "bloodmagic:weakbloodorb"
+          ]
+        ]
       }
     }
   }

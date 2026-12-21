@@ -16,6 +16,7 @@ public final class GoalCodec {
         if (g instanceof Goal.Obtain x) { o.addProperty("item", x.item()); o.addProperty("count", x.count()); }
         else if (g instanceof Goal.Deliver x) { o.addProperty("item", x.item()); o.addProperty("count", x.count()); o.addProperty("to", x.to()); }
         else if (g instanceof Goal.Sacrifice x) o.addProperty("lp", x.lp());
+        else if (g instanceof Goal.ChargeOrb x) o.addProperty("lp", x.lp());
         else if (g instanceof Goal.Smeltery x) o.addProperty("empty", x.empty());
         else if (g instanceof Goal.GoTo x) o.addProperty("to", x.place());
         else if (g instanceof Goal.Job x) { o.addProperty("job", x.job()); o.addProperty("radius", x.radius()); }
@@ -59,6 +60,7 @@ public final class GoalCodec {
                 case "Flatten" -> new Goal.Flatten();
                 case "Refuel" -> new Goal.Refuel();
                 case "Sacrifice" -> new Goal.Sacrifice(o.has("lp") ? o.get("lp").getAsInt() : 1000);
+                case "ChargeOrb" -> new Goal.ChargeOrb(o.has("lp") ? o.get("lp").getAsInt() : 1000);
                 case "Smeltery" -> new Goal.Smeltery(o.get("empty").getAsBoolean());
                 case "Unload" -> new Goal.Unload();
                 case "Duty" -> new Goal.Duty();

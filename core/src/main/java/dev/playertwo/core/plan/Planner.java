@@ -211,7 +211,7 @@ public final class Planner {
                         // the companion stands, materials and any forming tool planned like any other
                         // inputs. The rest stay standing-only: an unpowered machine we put down would
                         // do nothing.
-                        s = buildStation(sup.station(), s, stack, depth + 1);
+                        s = buildStation(sup.station(), r.heat(), s, stack, depth + 1);
                         if (s == null) continue;
                     }
                 } else {
@@ -315,8 +315,8 @@ public final class Planner {
      * (it is in {@code stations}) rather than building another. Null if this station is not
      * one the companion builds, or its materials cannot be got.
      */
-    private State buildStation(String station, State in, Deque<String> stack, int depth) {
-        var build = dev.playertwo.core.blueprint.Blueprints.forStation(station);
+    private State buildStation(String station, int level, State in, Deque<String> stack, int depth) {
+        var build = dev.playertwo.core.blueprint.Blueprints.forStation(station, level);
         if (build.isEmpty() || depth > MAX_DEPTH || in.building.contains(station)) return null;
         State s = in.copy();
         // Building must not recurse into itself: blank runes are made on the altar they

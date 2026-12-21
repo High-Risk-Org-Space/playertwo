@@ -24,7 +24,7 @@ checks the planner behaviour below for all 74; this file is the human-readable h
   cable + power; the purification chamber with its electrolytic separator, pressurized tube
   and water), and an explicit order blocked only by one of those stations builds the
   setup first, then uses it (`Blueprints.forRecipe`).
-- **Buildable with a setup (26 types)** — a recipe type may declare `setup` in its adapter
+- **Buildable with a setup (27 types)** — a recipe type may declare `setup` in its adapter
   pack: blocks placed around the station (a generator beside a machine, casing around a
   multiblock controller, heat under a cooking pot), items installed into it or its placed
   blocks (a capacitor, a serving bowl) and buckets poured into it, with fuel for the
@@ -33,13 +33,16 @@ checks the planner behaviour below for all 74; this file is the human-readable h
   whose data file declares a heat is then planned with a tier that reaches it. The planner
   gathers the station and every setup piece through the usual routes, the companion builds
   the arrangement, works it, and packs it all back up. Thermal (5), Ender IO (2), Powah
-  energizing, Farmer's Delight cooking and Tech Reborn (all 17 machine types, fusion
-  included) work this way, pinned by `MachineSetupTest`. A standing station needs no
+  energizing, Farmer's Delight cooking, Tech Reborn (all 17 machine types, fusion
+  included) and Blood Magic's alchemy table (its setup is the blood orb installed in it,
+  highest carried tier first, a bound orb over an unbound one) work this way, pinned by
+  `MachineSetupTest`. A standing station needs no
   setup gathered, but gaps around one are filled from what is carried.
 - **Buildable structure (10 stations)** — the exception, via the build goal's layouts
   (`Blueprints.forStation`, `docs/building.md`): Botania's terra plate, alfheim portal and
-  runic altar, Ars Nouveau's enchanting apparatus and imbuement chamber, and a tier 2 blood
-  altar (tier 1 and 3 are build orders, not planner layouts), Tinkers' smeltery and foundry
+  runic altar, Ars Nouveau's enchanting apparatus and imbuement chamber, and a blood
+  altar at the tier the recipe declares (its file's `upgradeLevel`, read as the recipe's
+  level; tier 2 minimum, tiers 1–5 are also build orders), Tinkers' smeltery and foundry
   (the melt station behind a faucet; a bare casting table is never built into one), and IE's coke oven,
   crude blast furnace (27-brick cubes, hammer-formed) and alloy kiln (a 2×2×2 of kiln bricks,
   hammer-formed; all three work once built, needing no power network — the kiln burns furnace
@@ -63,8 +66,10 @@ checks the planner behaviour below for all 74; this file is the human-readable h
   gets no spark or mana; alfheim pools and the runic altar's pool go down empty until a
   mana setup (or the player) fills a pool for them; a
   blood altar also goes down empty, but LP is a separate order: `sacrifice` fills it from
-  a mob by the altar or the companion's own health (`docs/power-supply.md`); a soul network
-  to bind an orb to is still the owner's, and tiers 4–5 need demon-realm caps. Scaffolding,
+  a mob by the altar or the companion's own health (`docs/power-supply.md`), and
+  `charge the blood orb` seats a bound orb in it first so the LP drains into that orb's
+  soul network. Binding the orb is still the owner's one right-click (Blood Magic refuses
+  fake players), and tiers 4–5 need their demon-realm caps carried. Scaffolding,
   flattening, torches and crop planting are not structure building.
 - The planner only knows a station block is standing nearby (scan radius 20), or that it
   built one itself. Beyond a declared setup or a machine-setup layout, power, rotation,
@@ -89,7 +94,7 @@ checks the planner behaviour below for all 74; this file is the human-readable h
 | Industrial Foregoing | machine: dissolution chamber | No | Pack: dissolution chamber (latex by bucket), pitiful generator refuel | The adapter covers only the dissolution chamber; other machines have no adapter, and there is no fluid/latex network building |
 | Mystical Agriculture | machine: seed reprocessor; pedestal: infusion altar + infusion pedestals | No | Pack: seed reprocessor, infusion on a pedestal ring | The 8-pedestal ring and lever must already stand (the harness builds them); the planner does not check pedestals, execution fails if they are missing |
 | Ars Nouveau | drop: scribe's table (glyph); pedestal: enchanting apparatus, imbuement chamber, both with arcane pedestals | Apparatus (core + 8 pedestals + source jar) and imbuement chamber (8 touching pedestals + source jar two blocks south) layouts built from materials; the planner-built variants add a volcanic sourcelink beside the jar, drop-fed 16 charcoal as they complete; source setup (volcanic sourcelink + source jar) built as a semi-permanent supply the refuel order feeds; scribe's table standing only | Pack: glyph picked and unpicked on the scribe's table, imbuement chamber standing, build-then-use apparatus and imbuement chamber, volcanic sourcelink refuel, build a source setup and imbue a source gem from its generated source (no harness source), planner builds a powered imbuement chamber and imbues a source gem from generated source (no build order, no harness source) | Source in the explicit apparatus/chamber layouts' jars is harness-supplied in scenarios; a standing chamber with an empty jar still wants a source setup (or refuel orders) beside it — the planner only supplies source for a station it builds itself. No source relays or other sourcelinks |
-| Blood Magic | machine: altar, alchemy table | Blood altar tiers 1–3 layouts built from materials (planner builds tier 2); alchemy table standing only | Pack: build a tier 3 blood altar and infuse a slate on it (harness LP); build a tier 1 altar, fill it by self-sacrifice and infuse a slate; mob sacrifice into a slate | The sacrifice order fills the altar (mob by the altar, else its own health and food); a soul network (blood orbs, alchemy table) is still the owner's. Tiers 4–5 (demon-realm caps) and the alchemy table have no layout |
+| Blood Magic | machine: altar, alchemy table | Blood altar tiers 1–5 layouts built from materials (the planner builds the tier the recipe declares, tier 2 minimum); alchemy table placed as its two linked halves with a blood orb installed, packed back up with the orb's binding intact | Pack: build a tier 3 blood altar and infuse a slate on it (harness LP); build tier 4 and tier 5 altars and infuse demonic and ethereal slates on them (harness LP, caps carried); build a tier 1 altar, fill it by self-sacrifice and infuse a slate; mob sacrifice into a slate; charge a bound orb by sacrifice with no harness LP and spend the network twice at a placed alchemy table; refuse an unbound orb | Binding an orb to a soul network is the owner's one right-click — Blood Magic's binding handler and orb use refuse fake players, so the companion has no network of its own and cannot bind one; through an already-bound orb it can charge the network and spend it at the alchemy table. Tier 4/5 caps (large bloodstone brick, hellforged blocks) come from the demon-realm loop and must be carried or got another way. A standing altar's tier is not checked (a too-low altar fails at use time, like a standing cold casing), and the planner may gather an unbound or too-weak orb for an alchemy recipe: execution then refuses at once, naming the binding or tier it needs |
 | Tinkers' Construct | cast: seared table, seared basin (scorched table/basin count as the same stations); retextured casting basin (the smeltery/foundry controllers); melting via smeltery/foundry controller, drains, fuel tanks | Yes: the smallest smeltery (1x1, table + basin, corners omitted) and a foundry in scorched blocks (same layout plus the corners and edges a foundry must include: full 3x3 floor and wall corners), planner-built when a melt route needs one; a bare casting table is never built into one. A controller is cast in a basin over a consumed brick block (360 mB molten copper for a smeltery controller, 1000 mB molten obsidian for a foundry controller), so the planner gets one from a fed tank or a standing smeltery/foundry | Pack (Forge 1.20.1): casting from a fed tank, melt raw iron and cast, smeltery report, cast out into block and ingots, alloying, carrying lava into the fuel tank, bucketing lava from a pool into it, building a smeltery and a foundry from their parts then melting iron in each, melting in a standing scorched foundry, and casting both controllers from fed tanks. Fabric 1.20.1 (Hephaestus, the Fabric port; `tinkers` set): building a smeltery and a foundry from parts and melting iron in each | No from-nothing controller: the first controller still needs molten copper/obsidian from somewhere (a fed tank, a seared melter, another smeltery) — building one is not modelled. Upstream Tinkers' Construct ships Forge/NeoForge 1.20.1 only (checked on Modrinth 2026-12-21), so there is no NeoForge 1.21.1 or Fabric build to run against; Fabric proof is Hephaestus 1.20.1 (beta), whose droplet fluid amounts are normalised to millibuckets at load |
 
 Refuelling knows 17 blocks. Scenario-proven: Tech Reborn solid fuel generator, Botania

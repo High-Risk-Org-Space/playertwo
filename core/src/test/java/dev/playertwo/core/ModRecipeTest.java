@@ -81,6 +81,15 @@ class ModRecipeTest {
                 packs().supportFor("immersiveengineering:alloy").fuel());
         assertEquals("immersiveengineering:blast_furnace",
                 packs().stationAliases().get("immersiveengineering:advanced_blast_furnace"));
+        // Blood Magic states the station level each recipe needs as upgradeLevel: an altar
+        // recipe's is tier-1 (demonic slate: 3, so a tier 4 altar), an alchemy recipe's is
+        // the orb tier itself (arcane ashes: a tier 1 orb).
+        var demonic = parse("bloodmagic:altar",
+                "{\"input\":{\"item\":\"bloodmagic:infusedslate\"},\"output\":{\"item\":\"bloodmagic:demonslate\"},\"upgradeLevel\":3,\"altarSyphon\":15000}").orElseThrow();
+        assertEquals(4, demonic.level());
+        var ashes = parse("bloodmagic:alchemytable",
+                "{\"input\":[{\"item\":\"minecraft:redstone\"}],\"output\":{\"item\":\"bloodmagic:arcaneashes\"},\"upgradeLevel\":1,\"syphon\":500}").orElseThrow();
+        assertEquals(1, ashes.level());
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
     }
 

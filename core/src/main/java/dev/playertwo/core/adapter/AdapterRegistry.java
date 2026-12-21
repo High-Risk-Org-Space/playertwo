@@ -285,9 +285,13 @@ public final class AdapterRegistry {
             fluidField = fo.get("field").getAsString();
             fluidId = fo.get("fluid").getAsString();
         }
+        // "level": "upgradeLevel", "level_base": 1 — the recipe file states the station level
+        // it needs (a blood altar's tier-1, an alchemy table's orb tier); see Recipe.heat.
         return new RecipeJson.Shape(List.copyOf(in), s.has("centre") ? s.get("centre").getAsString() : null,
                 s.has("output") ? s.get("output").getAsString() : "output", s.has("chemical") ? s.get("chemical").getAsString() : null, chemicals,
-                s.has("fluid") ? s.get("fluid").getAsString() : null, s.has("centre_first_fallback"), fluidField, fluidId);
+                s.has("fluid") ? s.get("fluid").getAsString() : null, s.has("centre_first_fallback"), fluidField, fluidId,
+                s.has("level") ? s.get("level").getAsString() : null,
+                s.has("level_base") ? s.get("level_base").getAsInt() : 0);
     }
 
     /** Where to find the inputs and result in this recipe type's data files, if the pack says to read them there. */

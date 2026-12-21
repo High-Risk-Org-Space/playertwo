@@ -106,13 +106,18 @@ casting table is not a smeltery and is never "built" into one.
   volcanic sourcelink two blocks east of the jar, drop-fed 16 charcoal (2,128 source —
   a source gem is 500, an essence imbuement 2,000) as the build completes, so the recipe
   the planner built the station for can actually run. The refuel order tops it up after.
-- **Blood altar** (Blood Magic), tiers 1–3: bare altar; eight blank runes in a ring one block
-  below; twenty more runes two below and wider, four stone-brick pillars capped with
-  glowstone. "build a blood altar" means tier 2. Tiers 4–5 have no layout: their caps (large
-  bloodstone brick, beacons) come from the demon-realm loop. LP is not building: the altar
-  goes down empty and the `sacrifice` order fills it afterwards, from a mob by the altar or
-  the companion's own health (see `docs/power-supply.md`). A soul network to bind an orb to
-  stays the owner's.
+- **Blood altar** (Blood Magic), tiers 1–5, as the mod checks them: bare altar; eight blank
+  runes in a ring one block below; twenty more runes two below and wider, four stone-brick
+  pillars capped with glowstone; twenty-eight more runes three below at five out, four
+  taller pillars capped with large bloodstone brick (56 runes in all); fifty-two more
+  runes four below at eight out with a hellforged block at each corner of that ring (108
+  runes; the corners are hellforged metal, not beacons). "build a blood altar" means
+  tier 2, and a plan that needs the altar builds the tier its recipe declares. The tier 4/5
+  caps come from the demon-realm loop, so they must be carried or got another way. LP is
+  not building: the altar goes down empty and the `sacrifice` order fills it afterwards,
+  from a mob by the altar or the companion's own health; `charge the blood orb` fills the
+  soul network of a bound orb seated in it (see `docs/power-supply.md`). Binding an orb
+  stays the owner's right-click.
 
 The planner uses the same layouts (`Blueprints.forStation`): a recipe whose station is one of
 these eleven no longer needs the station standing — the plan gathers the structure materials,
@@ -273,7 +278,7 @@ refuel orders beside it.
   obsidian, portal frame mining its obsidian. Targeted shard:
   `[scenario:build a]`. The modded structures are build-then-use arenas in the same file:
   terra plate, alfheim portal and runic altar in the `botania` set (and `pack`), enchanting
-  apparatus, imbuement chamber and tier 3 blood altar in `pack`. Materials are carried; the
+  apparatus, imbuement chamber and tier 3, 4 and 5 blood altars in `pack`. Materials are carried; the
   harness supplies only the power the layout leaves empty, once the build reports done.
   The power supplies are the exception, in the same file: the mana setup (`botania` set and
   `pack`) and source setup (`pack`) get no harness power at all — the pool/jar numbers are

@@ -306,16 +306,18 @@ class MachineSetupTest {
             "techreborn:distillation_tower", "techreborn:implosion_compressor", "techreborn:industrial_electrolyzer",
             "techreborn:industrial_grinder", "techreborn:industrial_sawmill", "techreborn:rolling_machine",
             "techreborn:solid_canning_machine", "techreborn:vacuum_freezer", "techreborn:wire_mill",
-            "techreborn:fusion_reactor");
+            "techreborn:fusion_reactor",
+            "bloodmagic:alchemytable");
 
     @Test
     void exactlyTheseTypesAreBuildable() throws IOException {
         AdapterRegistry ad = ModRecipeTest.packs();
         assertEquals(new TreeSet<>(SETUP_TYPES), new TreeSet<>(ad.setupTypes()));
-        // Every setup is a real arrangement: blocks around the station, never on top of it.
+        // Every setup is a real arrangement: blocks around the station, never on top of it,
+        // or an item installed into it (the alchemy table's blood orb).
         for (String type : SETUP_TYPES) {
             var setup = ad.setup(type);
-            assertFalse(setup.place().isEmpty(), type);
+            assertTrue(!setup.place().isEmpty() || !setup.install().isEmpty(), type);
             for (var place : setup.place()) {
                 assertFalse(place.blocks().isEmpty(), type);
                 assertFalse(place.at().isEmpty(), type);
@@ -342,6 +344,11 @@ class MachineSetupTest {
         var casing = ad.setup("techreborn:blast_furnace").place().get(0);
         assertEquals(List.of(40, 68, 95), casing.heat());
         assertEquals(500, ad.setup("techreborn:blast_furnace").heatBonus());
+        // The alchemy table's setup is its orb, highest tier first so the best carried orb is
+        // the one installed; a gathered orb is priced cheapest by the planner regardless.
+        assertEquals(List.of(List.of("bloodmagic:archmagebloodorb", "bloodmagic:masterbloodorb",
+                        "bloodmagic:magicianbloodorb", "bloodmagic:apprenticebloodorb", "bloodmagic:weakbloodorb")),
+                ad.setup("bloodmagic:alchemytable").install());
     }
 
     @Test

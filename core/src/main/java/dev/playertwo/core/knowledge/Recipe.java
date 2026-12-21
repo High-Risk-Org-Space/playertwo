@@ -8,7 +8,10 @@ import java.util.List;
  * decides whether and how the companion can perform it. {@code heat} is the temperature
  * the station must reach for this recipe where its data file declares one (Tech Reborn's
  * industrial blast furnace: 1000 for a pottery sherd, 3000 for hot tungstensteel), else 0;
- * a setup whose casing provides heat is then built from a tier that reaches it.
+ * a setup whose casing provides heat is then built from a tier that reaches it. The same field
+ * carries a declared station level where that is what the file states instead (a blood altar
+ * recipe's tier, an alchemy table recipe's orb tier, from the pack's shape "level"): the
+ * planner then builds the altar layout at that tier, and execution refuses a weaker orb.
  * {@code grid} is the shaped layout where the station reads one (Tech Reborn's rolling
  * machine is a 3x3 crafting grid): nine cells row-major, each the index into
  * {@code inputs} that belongs there or -1 for empty; empty where the station is shapeless.
