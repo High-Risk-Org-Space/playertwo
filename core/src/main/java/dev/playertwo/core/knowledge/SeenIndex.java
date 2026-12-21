@@ -65,9 +65,11 @@ public final class SeenIndex implements Availability {
         // forest around it because both species saturated at 1.0, then wandered 100+ blocks
         // failing to find 13 oak logs through every oak form before falling through to birch
         // (segment run 50605753480). The kind filling the view is cheaper to gather in bulk.
-        if (n >= 32) return 0.7;
-        if (n >= 16) return 0.85;
-        if (n >= 8) return 1.0;
+        // Every seen branch is capped at the unseen estimate: seeing a source is never
+        // worse than not seeing it, whatever the prior (PlannerTest invariant).
+        if (n >= 32) return Math.min(0.7, unseen);
+        if (n >= 16) return Math.min(0.85, unseen);
+        if (n >= 8) return Math.min(1.0, unseen);
         if (prior != null && n >= 2) return Math.min(prior, 1.15); // a prior is only the not-seen estimate; seeing some beats it
         // Seeing a few is never worse than seeing none: the unseen estimate is a ceiling.
         if (n > 0) return Math.min(1.0, unseen);

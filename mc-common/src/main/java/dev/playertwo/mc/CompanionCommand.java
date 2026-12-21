@@ -45,6 +45,15 @@ final class CompanionCommand {
                     src.sendSuccess(() -> Component.literal(e == null ? "Couldn't spawn." : "Spawned at " + pos.toShortString()), false);
                     return e == null ? 0 : 1;
                 }))
+                // Operator removal without death: /kill is a player-like death now, so a killed
+                // companion respawns at spawn, retrieves its things and resumes idle chores --
+                // which harvested the next scenario arena's tree before its companion spawned
+                // (outcomes run 50898733643, iron/diamond). Dismiss discards, no respawn.
+                .then(Commands.literal("dismiss").requires(src -> src.hasPermission(2)).executes(c -> {
+                    int n = dismissAll(c.getSource());
+                    c.getSource().sendSuccess(() -> Component.literal("Dismissed " + n + " companion(s)."), false);
+                    return n;
+                }))
                 .then(Commands.literal("tell").then(Commands.argument("text", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                         .executes(c -> {
                             var src = c.getSource();
@@ -233,6 +242,41 @@ final class CompanionCommand {
     private static CompanionEntity nearest(CommandSourceStack src) {
         return src.getLevel().getEntities(CompanionEntity.TYPE, e -> true).stream().map(e -> (CompanionEntity) e)
                 .min(Comparator.comparingDouble(e -> e.position().distanceToSqr(src.getPosition()))).orElse(null);
+    }
+
+    /** Discard every companion on the server (all dimensions, roster included): no death, no drops, no respawn. */
+    private static int dismissAll(CommandSourceStack src) {
+        var server = src.getServer();
+        var found = new java.util.LinkedHashMap<UUID, CompanionEntity>();
+        for (var level : server.getAllLevels())
+            for (var e : level.getEntities(CompanionEntity.TYPE, e -> true))
+                found.put(e.getUUID(), (CompanionEntity) e);
+        // Roster entries whose chunk is unloaded: load that chunk so the entity itself is
+        // discarded, not just forgotten -- a forgotten entity in chunk storage would walk
+        // back in when the chunk next loads.
+        for (var entry : RosterStore.get(server).all()) {
+            if (found.containsKey(entry.id())) continue;
+            for (var level : server.getAllLevels()) {
+                if (!level.dimension().location().toString().equals(entry.dimension())) continue;
+                level.getChunk(entry.x() >> 4, entry.z() >> 4);
+                var c = RosterStore.loaded(server, entry);
+                if (c != null) found.put(c.getUUID(), c);
+            }
+        }
+        var data = WorldData.get(server);
+        for (var c : found.values()) {
+            AreaKeeper.release(c);
+            data.busy.remove(c.getUUID());
+            RosterStore.forget(c);
+            c.discard();
+        }
+        // Anything still only on the roster (entity storage never materialised it) is forgotten too.
+        for (var entry : RosterStore.get(server).all()) {
+            data.busy.remove(entry.id());
+            RosterStore.forget(server, entry.id());
+        }
+        data.changed();
+        return found.size();
     }
 
     private static int give(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c, String fluid) {
