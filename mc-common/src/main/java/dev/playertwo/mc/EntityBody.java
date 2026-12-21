@@ -2029,12 +2029,29 @@ final class EntityBody implements Body {
         // melter beside it): shift to the nearest clear ground instead of failing on the
         // first occupied cell. Only when the standing spot is actually blocked.
         if (blockedCells(build, buildAnchor) > 0) {
+            // Clear cells are not enough: an anchor hard against the structure just used
+            // leaves no working room and traps the builder between the two (foundry beside
+            // its alloyer). Prefer the candidate whose layout, ringed by one block, holds
+            // the fewest other solids; nearest breaks ties.
+            int minX = build.placements().stream().mapToInt(Goal.Placement::x).min().orElse(0) - 1;
+            int maxX = build.placements().stream().mapToInt(Goal.Placement::x).max().orElse(0) + 1;
+            int minZ = build.placements().stream().mapToInt(Goal.Placement::z).min().orElse(0) - 1;
+            int maxZ = build.placements().stream().mapToInt(Goal.Placement::z).max().orElse(0) + 1;
             BlockPos best = null;
+            int bestCrowd = Integer.MAX_VALUE;
             for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) {
                 BlockPos candidate = me.blockPosition().offset(dx, 0, dz);
                 if (!level().hasChunkAt(candidate) || blockedCells(build, candidate) > 0) continue;
                 if (level().getBlockState(candidate.below()).isAir()) continue;
-                if (best == null || candidate.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition())) best = candidate;
+                int crowd = 0;
+                for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) for (int y = 0; y <= 1; y++) {
+                    BlockPos cell = candidate.offset(x, y, z);
+                    if (!level().getBlockState(cell).isAir() && !level().getBlockState(cell).canBeReplaced()) crowd++;
+                }
+                if (crowd < bestCrowd || crowd == bestCrowd && best != null
+                        && candidate.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition())) {
+                    best = candidate; bestCrowd = crowd;
+                }
             }
             if (best != null) {
                 dbg("build " + build.name() + ": standing spot blocked, anchoring at clear ground " + best.toShortString());
