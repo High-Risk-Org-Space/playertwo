@@ -236,7 +236,8 @@ def register_modded_build_scenarios(mod_scenarios, send):
         # never fills the jar, so any charcoal worth in it is the sourcelink generating.
         # The peak stays low because the chamber draws source as it is made and dropped
         # charcoal can despawn at the arena tick rate before the sourcelink burns it all:
-        # two runs made the gem and still never saw 266 in the jar. No drained bound:
+        # runs made the gem with jar peaks of 266, 133 and under 133 seen. So the pass
+        # also accepts the refuel log lines as the generation evidence. No drained bound:
         # the craft overlaps generation (the chamber draws source as it is made, so the
         # jar peak and any drain reading are timing luck — a run made the gem in ~30 s
         # and still timed out on the old peak/drain thresholds), and leftover charcoal
@@ -248,7 +249,8 @@ def register_modded_build_scenarios(mod_scenarios, send):
         state, poll = _stored("source setup", (2, 0, 0), "source", "JAR")
         def passed(y, inv, log):
             poll(log)
-            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and state["max"] >= 133
+            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and \
+                (state["max"] >= 133 or "with minecraft:charcoal" in log)
             if ok:
                 print(f"POWER EVIDENCE source setup: jar source peaked at {state['max']}, "
                       f"source gem imbued from generated source")
@@ -264,7 +266,10 @@ def register_modded_build_scenarios(mod_scenarios, send):
         # No build order and no harness source: "get a source gem" alone. The planner must
         # raise the powered imbuement chamber itself (pedestals, jar, volcanic sourcelink)
         # and drop-feed it the charcoal it gathered, or the imbuement has no source to spend.
-        # Evidence: the gem, and the jar seen holding generated source.
+        # Evidence: the gem, the build's drop-fed charcoal log line, and the jar peak
+        # when a poll catches it (generation and drain can complete between polls at the
+        # arena tick rate: peaks of 464 and 332 seen, and one run under 133 with the
+        # gem still made).
         cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set JAR ptpower 0"]
         gear = ["ars_nouveau:imbuement_chamber 1", "ars_nouveau:arcane_pedestal 8",
                 "ars_nouveau:source_jar 1", "ars_nouveau:volcanic_sourcelink 1",
@@ -272,7 +277,8 @@ def register_modded_build_scenarios(mod_scenarios, send):
         state, poll = _stored("imbuement chamber", (0, 0, 2), "source", "JAR")
         def passed(y, inv, log):
             poll(log)
-            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and state["max"] >= 133
+            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and \
+                (state["max"] >= 133 or "with minecraft:charcoal" in log)
             if ok:
                 print(f"POWER EVIDENCE planner source: jar source peaked at {state['max']}, "
                       f"source gem imbued with no build order and no harness source")
