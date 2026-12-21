@@ -51,6 +51,7 @@ public final class KnowledgeLoader {
         clear();
         loadAdapters(server);
         BuiltInRegistries.ITEM.keySet().forEach(k -> ITEM_IDS.add(k.toString()));
+        loadTags();
         loadRecipes(server);
         loadBlockSources(server);
         loadMobSources(server);
@@ -70,6 +71,15 @@ public final class KnowledgeLoader {
         for (String type : uncovered) LOG.info("No adapter for {}: {}", type, EXAMPLES.get(type)); // what an adapter pack would need to cover
         LOG.info("Companion knowledge: {} recipes, {} adapter packs {}, {} recipe types without an adapter",
                 KNOWLEDGE.recipeCount(), ADAPTERS.mods().size(), ADAPTERS.mods(), uncovered.size());
+    }
+
+    /** Every item tag in the registry, so tag-based wants/plans see modded members too. */
+    private static void loadTags() {
+        BuiltInRegistries.ITEM.getTags().forEach(t -> {
+            var items = new ArrayList<String>();
+            t.getSecond().forEach(h -> items.add(BuiltInRegistries.ITEM.getKey(h.value()).toString()));
+            KNOWLEDGE.addTag("#" + t.getFirst().location(), items.stream().distinct().sorted().toList());
+        });
     }
 
     private static void loadAdapters(MinecraftServer server) {

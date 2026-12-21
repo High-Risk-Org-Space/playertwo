@@ -45,7 +45,7 @@ class CompanionSharingTest {
             public void say(String m) {}
         };
         var prefs = new Preferences();
-        prefs.idleWants.add(new Preferences.IdleWant(List.of("minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "minecraft:iron_pickaxe"), 1, true, false));
+        prefs.idleWants.add(new Preferences.IdleWant("#playertwo:tool/pickaxe", 1));
         var c = new Companion(body, new Planner(k, ad), prefs);
 
         c.tick();
@@ -101,7 +101,7 @@ class CompanionSharingTest {
         };
 
         var prefs = new Preferences();
-        prefs.idleWants.add(new Preferences.IdleWant(List.of("minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "minecraft:iron_pickaxe"), 1, true, false));
+        prefs.idleWants.add(new Preferences.IdleWant("#playertwo:tool/pickaxe", 1));
         var compA = new Companion(bodyA, new Planner(k, ad), prefs);
         var compB = new Companion(bodyB, new Planner(k, ad), prefs);
 

@@ -277,6 +277,14 @@ public final class Companion {
         return inv;
     }
 
+    private Map<String, Integer> spendableAny(List<String> targets) {
+        Map<String, Integer> inv = new HashMap<>(body.inventory());
+        kept.entrySet().removeIf(e -> { e.setValue(Math.min(e.getValue(), inv.getOrDefault(e.getKey(), 0))); return e.getValue() <= 0; });
+        kept.forEach((item, n) -> { if (!targets.contains(item)) inv.merge(item, -n, Integer::sum); });
+        inv.values().removeIf(n -> n <= 0);
+        return inv;
+    }
+
     /** The inventory without tools that are about to break. */
     private Map<String, Integer> usable() {
         Set<String> worn = body.wornOut();
@@ -286,7 +294,7 @@ public final class Companion {
         return inv;
     }
 
-    /** A wanted tool that can be crafted or borrowed right now from held, stored, or peer spares, without gathering in the world. */
+    /** A wanted item that can be crafted or borrowed right now from held, stored, or peer spares, without gathering in the world. */
     private Optional<Goal> freeTool() {
         var inv = usable();
         body.glanceStorage();
@@ -294,24 +302,13 @@ public final class Companion {
         Map<String, Integer> peerSpares = body.peerSpares();
         if (inv.isEmpty() && stored.isEmpty() && peerSpares.isEmpty()) return Optional.empty();
         for (var w : prefs.idleWants) {
-            if (!w.ordered() || w.anyOf().stream().anyMatch(this::resting) || w.anyOf().stream().anyMatch(i -> inv.getOrDefault(i, 0) >= w.stock())) continue;
-            // Prefer a ready-made higher-tier tool already sitting in storage or on a peer.
-            for (int idx = w.anyOf().size() - 1; idx >= 0; idx--) {
-                String direct = w.anyOf().get(idx);
-                if (!prefs.mayGather(direct)) continue;
-                if (stored.getOrDefault(direct, 0) > 0 || peerSpares.getOrDefault(direct, 0) > 0) {
-                    Map<String, Integer> have = spendable(direct);
-                    have.keySet().removeAll(body.wornOut());
-                    Plan p = planner.plan(direct, 1, have, body.nearbyStations(), stored, peerSpares);
-                    if (isFreeToolPlan(p)) return Optional.of(new Goal.Obtain(direct, 1));
-                }
-            }
-            String item = w.anyOf().stream().filter(prefs::mayGather).findFirst().orElse(null);
-            if (item == null) continue;
-            Map<String, Integer> have = spendable(item);
+            var members = planner.tagItems(w.tag());
+            if (members.isEmpty() || members.stream().anyMatch(this::resting)) continue;
+            Map<String, Integer> have = spendableAny(members);
             have.keySet().removeAll(body.wornOut());
-            Plan p = planner.plan(item, 1, have, body.nearbyStations(), stored, peerSpares);
-            if (isFreeToolPlan(p)) return Optional.of(new Goal.Obtain(item, 1));
+            var any = planner.planAny(members, w.stock(), have, body.nearbyStations(), stored, peerSpares);
+            if (any.isPresent() && isFreeToolPlan(any.get().plan()))
+                return Optional.of(new Goal.Obtain(any.get().item(), have.getOrDefault(any.get().item(), 0) + 1));
         }
         return Optional.empty();
     }
@@ -337,25 +334,14 @@ public final class Companion {
                 return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
         }
         for (var w : prefs.idleWants) {
-            int have = 0;
-            for (String item : w.anyOf()) have += inv.getOrDefault(item, 0);
-            if (have >= w.stock() || w.anyOf().stream().anyMatch(this::resting)) continue;
-            var allowed = w.anyOf().stream().filter(prefs::mayGather);
-            String target;
-            if (w.byPickaxe()) {
-                boolean pick = inv.entrySet().stream().anyMatch(e -> e.getValue() > 0 && e.getKey().endsWith("_pickaxe"));
-                var list = allowed.toList();
-                target = list.isEmpty() ? null : list.get(pick ? 0 : list.size() - 1);
-            } else if (w.ordered()) {
-                // A ready-made higher-tier tool in storage or on a peer beats crafting the first tier:
-                // otherwise an interrupted free-tool fetch turns into wandering off to make a wooden one.
-                var list = allowed.toList();
-                target = null;
-                for (int i = list.size() - 1; i >= 0 && target == null; i--)
-                    if (stored.getOrDefault(list.get(i), 0) > 0 || peerSpares.getOrDefault(list.get(i), 0) > 0) target = list.get(i);
-                if (target == null && !list.isEmpty()) target = list.get(0);
-            } else target = allowed.min(Comparator.comparingInt(prefs::rank)).orElse(null);
-            if (target == null) continue;
+            var members = planner.tagItems(w.tag());
+            int have = members.stream().mapToInt(i -> inv.getOrDefault(i, 0)).sum();
+            if (have >= w.stock() || members.stream().anyMatch(this::resting)) continue;
+            // The planner picks the member and the route, exactly as for an explicit order:
+            // no species list, ordering, or by-pickaxe rule lives in idle any more.
+            var any = planner.planAny(members, w.stock(), spendableAny(members), body.nearbyStations(), stored, peerSpares);
+            if (any.isEmpty()) continue;
+            String target = any.get().item();
             return Optional.of(new Goal.Obtain(target, body.inventory().getOrDefault(target, 0) + (w.stock() - have)));
         }
         return Optional.empty();
@@ -376,17 +362,13 @@ public final class Companion {
     private Goal.Obtain retargetIdle(Goal.Obtain o) {
         var inv = body.inventory();
         for (var w : prefs.idleWants) {
-            if (!w.anyOf().contains(o.item()) || w.ordered() || w.byPickaxe()) continue;
-            int have = 0;
-            for (String item : w.anyOf()) have += inv.getOrDefault(item, 0);
-            String best = o.item(); double bestCost = Double.MAX_VALUE;
-            for (String item : w.anyOf().stream().filter(prefs::mayGather).sorted(Comparator.comparingInt(prefs::rank)).toList()) {
-                Plan p = planner.plan(item, inv.getOrDefault(item, 0) + 1, inv);
-                if (p.feasible() && p.cost() < bestCost - 1e-9) { bestCost = p.cost(); best = item; }
-            }
-            if (best.equals(o.item())) return o;
-            body.debug("retarget idle " + o.item() + " -> " + best);
-            Goal.Obtain n = new Goal.Obtain(best, inv.getOrDefault(best, 0) + Math.max(1, w.stock() - have));
+            var members = planner.tagItems(w.tag());
+            if (!members.contains(o.item())) continue;
+            int have = members.stream().mapToInt(i -> inv.getOrDefault(i, 0)).sum();
+            var any = planner.planAny(members, w.stock(), inv, body.nearbyStations(), body.stored(), body.peerSpares());
+            if (any.isEmpty() || any.get().item().equals(o.item())) return o;
+            body.debug("retarget idle " + o.item() + " -> " + any.get().item());
+            Goal.Obtain n = new Goal.Obtain(any.get().item(), inv.getOrDefault(any.get().item(), 0) + Math.max(1, w.stock() - have));
             start(n, true);
             return n;
         }

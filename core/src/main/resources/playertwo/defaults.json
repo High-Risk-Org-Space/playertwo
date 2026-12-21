@@ -31,99 +31,41 @@
   "disabled_recipes": [],
   "idle_wants": [
     {
-      "any_of": [
-        "minecraft:wooden_pickaxe",
-        "minecraft:stone_pickaxe",
-        "minecraft:iron_pickaxe",
-        "minecraft:diamond_pickaxe",
-        "minecraft:netherite_pickaxe"
-      ],
-      "stock": 1,
-      "ordered": true
+      "tag": "#playertwo:tool/pickaxe",
+      "stock": 1
     },
     {
-      "any_of": [
-        "minecraft:wooden_axe",
-        "minecraft:stone_axe",
-        "minecraft:iron_axe",
-        "minecraft:diamond_axe",
-        "minecraft:netherite_axe"
-      ],
-      "stock": 1,
-      "ordered": true
+      "tag": "#playertwo:tool/axe",
+      "stock": 1
     },
     {
-      "any_of": [
-        "minecraft:wooden_shovel",
-        "minecraft:stone_shovel",
-        "minecraft:iron_shovel",
-        "minecraft:diamond_shovel",
-        "minecraft:netherite_shovel"
-      ],
-      "stock": 1,
-      "ordered": true
+      "tag": "#playertwo:tool/shovel",
+      "stock": 1
     },
     {
-      "any_of": [
-        "minecraft:stone_pickaxe",
-        "minecraft:iron_pickaxe",
-        "minecraft:diamond_pickaxe",
-        "minecraft:netherite_pickaxe"
-      ],
-      "stock": 1,
-      "ordered": true
+      "tag": "#playertwo:tool/pickaxe/stone",
+      "stock": 1
     },
     {
-      "any_of": [
-        "minecraft:stone_axe",
-        "minecraft:iron_axe",
-        "minecraft:diamond_axe",
-        "minecraft:netherite_axe"
-      ],
-      "stock": 1,
-      "ordered": true
+      "tag": "#playertwo:tool/axe/stone",
+      "stock": 1
     },
     {
-      "any_of": [
-        "minecraft:stone_shovel",
-        "minecraft:iron_shovel",
-        "minecraft:diamond_shovel",
-        "minecraft:netherite_shovel"
-      ],
-      "stock": 1,
-      "ordered": true
+      "tag": "#playertwo:tool/shovel/stone",
+      "stock": 1
     },
     {
-      "any_of": [
-        "minecraft:cobblestone",
-        "minecraft:cobbled_deepslate",
-        "minecraft:dirt"
-      ],
-      "stock": 64,
-      "by_pickaxe": true
+      "tag": "#minecraft:stone_tool_materials",
+      "stock": 64
     },
     {
-      "any_of": [
-        "minecraft:oak_log",
-        "minecraft:spruce_log",
-        "minecraft:birch_log",
-        "minecraft:jungle_log",
-        "minecraft:acacia_log",
-        "minecraft:dark_oak_log",
-        "minecraft:mangrove_log",
-        "minecraft:cherry_log"
-      ],
+      "tag": "#minecraft:logs",
       "stock": 32
     },
     {
-      "any_of": [
-        "minecraft:iron_pickaxe",
-        "minecraft:diamond_pickaxe",
-        "minecraft:netherite_pickaxe"
-      ],
-      "stock": 1,
-      "ordered": true
+      "tag": "#playertwo:tool/pickaxe/iron",
+      "stock": 1
     }
   ],
-  "idle_wants_v": 4
+  "idle_wants_v": 5
 }

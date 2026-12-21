@@ -44,6 +44,40 @@ public final class Planner {
     private int searched, limit;
     private boolean greedy;
 
+    /**
+     * Members of a tag: registry tags from Knowledge ("#minecraft:logs"), plus tool tags
+     * from the same catalog gather requirements use ("#playertwo:tool/pickaxe",
+     * "#playertwo:tool/pickaxe/stone" for stone tier or better).
+     */
+    public List<String> tagItems(String tag) {
+        if (tag.startsWith("#playertwo:tool/")) {
+            String[] p = tag.substring("#playertwo:tool/".length()).split("/");
+            return tools.acceptable(p[0] + (p.length > 1 ? ":" + p[1] : ""));
+        }
+        return knowledge.tagItems(tag);
+    }
+
+    /** The member the planner would work on, and its ordinary plan. */
+    public record AnyPlan(String item, Plan plan) {}
+
+    /**
+     * Plan for {@code stock} of any of {@code items} in total (what is held of every member
+     * counts): the cheapest member by the same plan cost an explicit order would use, so
+     * idle work follows the trees in view instead of a hardcoded species.
+     */
+    public Optional<AnyPlan> planAny(List<String> items, int stock, Map<String, Integer> inventory,
+                                     Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
+        int have = items.stream().mapToInt(i -> inventory.getOrDefault(i, 0)).sum();
+        if (have >= stock) return Optional.empty();
+        AnyPlan best = null;
+        for (String item : items.stream().filter(prefs::mayGather)
+                .sorted(Comparator.comparingInt(prefs::rank)).limit(12).toList()) {
+            Plan p = plan(item, inventory.getOrDefault(item, 0) + (stock - have), inventory, standing, stored, peerSpares);
+            if (p.feasible() && (best == null || p.cost() < best.plan().cost() - 1e-9)) best = new AnyPlan(item, p);
+        }
+        return Optional.ofNullable(best);
+    }
+
     private boolean reachable(String item) { return estimates.of(item) < Double.POSITIVE_INFINITY || unlocked.contains(item); }
 
     private boolean goodEnough(Object found) { return greedy && found != null; }

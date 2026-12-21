@@ -27,6 +27,9 @@ class PlannerTest {
         k.addRecipe(new Recipe("table", "minecraft:crafting", List.of(Ingredient.of(4, "minecraft:oak_planks")), "minecraft:crafting_table", 1));
         k.addRecipe(new Recipe("furnace", "minecraft:crafting", List.of(Ingredient.of(8, "minecraft:cobblestone")), "minecraft:furnace", 1));
         k.addRecipe(new Recipe("ingot", "minecraft:smelting", List.of(Ingredient.of(1, "minecraft:raw_iron")), "minecraft:iron_ingot", 1));
+        k.addTag("#minecraft:logs", List.of("minecraft:oak_log", "minecraft:birch_log"));
+        k.addTag("#minecraft:planks", List.of("minecraft:oak_planks", "minecraft:birch_planks"));
+        k.addTag("#minecraft:stone_tool_materials", List.of("minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:blackstone"));
         k.addRecipe(new Recipe("coal_fuel_stub", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_log")), "minecraft:charcoal", 1));
     }
 
@@ -179,7 +182,7 @@ class PlannerTest {
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
         prefs.idleWants.clear();
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:oak_planks"), 4, true, false));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:planks", 4));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         c.setGoal(new Goal.Obtain("minecraft:oak_log", 7));
         for (int i = 0; i < 200; i++) c.tick();
@@ -326,7 +329,7 @@ class PlannerTest {
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
         prefs.preferred.add("oak");
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:birch_log", "minecraft:oak_log"), 10));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 10));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         c.tick();
         assertTrue(c.goal() instanceof Goal.Follow);
@@ -391,7 +394,7 @@ class PlannerTest {
             public void say(String m) {}
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:wooden_pickaxe"), 1, true, false));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#playertwo:tool/pickaxe", 1));
         var c = new Companion(body, planner, prefs);
         c.tick();
         assertEquals(new Goal.Obtain("minecraft:wooden_pickaxe", 1), c.goal());
@@ -418,7 +421,7 @@ class PlannerTest {
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
         prefs.preferred.add("oak");
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:oak_log", "minecraft:birch_log"), 8));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 8));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), seen), prefs);
         c.tick(); c.tick();
         assertEquals("minecraft:birch_log", ((Goal.Obtain) c.goal()).item());
@@ -500,7 +503,7 @@ class PlannerTest {
             public void say(String m) {}
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:oak_log"), 10));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 10));
         var c = new Companion(body, new Planner(k, ad), prefs);
         var settings = new Settings();
         settings.autonomy = Settings.Autonomy.COMMANDED_ONLY;
@@ -548,8 +551,7 @@ class PlannerTest {
             public void say(String m) {}
         };
         var prefs = new Preferences();
-        prefs.idleWants.add(new Preferences.IdleWant(
-                List.of("minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "minecraft:iron_pickaxe"), 1, true, false));
+        prefs.idleWants.add(new Preferences.IdleWant("#playertwo:tool/pickaxe", 1));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         for (int i = 0; i < 25; i++) c.tick(); // past the free-tool check cadence: the idle chore itself must choose it
         assertEquals(new Goal.Obtain("minecraft:stone_pickaxe", 1), c.goal());
