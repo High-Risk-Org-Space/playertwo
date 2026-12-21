@@ -606,11 +606,13 @@ class BuildTest {
                 Set.of("ars_nouveau:imbuement_chamber", "ars_nouveau:arcane_pedestal"));
         assertTrue(standing.feasible());
         assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
-        // A chamber standing without its pedestals is not usable: the ring is built first.
+        // A chamber standing without its pedestals is usable for this recipe: a source
+        // gem's only input is the centre amethyst, nothing sits on pedestals (#87: a
+        // built, fuelled source setup beside a bare chamber was refused for the ring).
         Plan ringless = planner.plan("ars_nouveau:source_gem", 1, inv, Set.of("ars_nouveau:imbuement_chamber"));
         assertTrue(ringless.feasible());
-        assertTrue(ringless.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build),
-                "standing without pedestals builds the ring: " + ringless.steps());
+        assertTrue(ringless.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build),
+                "centre-only recipe needs no ring built: " + ringless.steps());
     }
 
     @Test
