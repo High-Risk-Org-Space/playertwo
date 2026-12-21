@@ -159,11 +159,13 @@ def register_machine_setup_scenarios(mod_scenarios):
                  "minecraft:cobblestone 1", "minecraft:lava_bucket 2", "techreborn:copper_cable 1"],
                 "minecraft:blackstone", "techreborn:industrial_blast_furnace")),
         # The coil ring is built around the controller and the creative panel inside it
-        # charges the 80M start energy; the run itself is 1024t at -2048/t. On 1.21.1 the
-        # creative panel fills the controller outright (~54 s); on 1.20.1 it only outputs
-        # at the INSANE tier, 8192/t, so charging alone is 80M/8192 = 9766t = 488 s and
-        # the whole scenario needs ~550 s (nightly #115: energy 0 -> 59M in the old 360 s
-        # limit, still charging at exactly that rate -- progress, not a stall).
+        # charges it before the cells go in: ignition consumes the 80M start energy and
+        # closes the input, and the run then draws 2048/t for 1024t, so the buffer must
+        # already hold 82.1M when the cells load or the run strands at tick 1 (nightly
+        # #115 proof run: energy 80M -> 1024, craftingTickTime stuck at 1). The adapter
+        # pre-charges to 85M. On 1.21.1 the creative panel fills the controller outright
+        # (~54 s total); on 1.20.1 it outputs 8192/t, so pre-charging is 85M/163840 =
+        # 519 s and the whole scenario needs ~575 s.
         ("build setup: fusion coil ring and charge from materials, fuse platinum dust", 660,
          _built(["techreborn:fusion_control_computer 1", "techreborn:fusion_coil 16",
                  "techreborn:creative_solar_panel 1",

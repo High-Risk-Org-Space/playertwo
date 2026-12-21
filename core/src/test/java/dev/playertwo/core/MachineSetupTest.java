@@ -345,6 +345,12 @@ class MachineSetupTest {
         // The fusion ring at the controller's default size 6 is 16 coils, radius 3.
         assertEquals(16, cells(ad, "techreborn:fusion_reactor", "techreborn:fusion_coil"));
         assertEquals(1, cells(ad, "techreborn:fusion_reactor", "techreborn:creative_solar_panel"));
+        // The controller ignites as soon as its 80M start energy is met, consumes it, and
+        // then takes no input while the run draws 2048/t for 1024t: inputs loaded before
+        // the buffer holds start + run (82.1M) strand the run at tick 1 (nightly #115).
+        // The setup pre-charges to 85M before loading, however long the supply takes.
+        assertEquals(85_000_000, ad.setup("techreborn:fusion_reactor").chargeEnergy());
+        assertTrue(ad.setup("techreborn:fusion_reactor").chargeSeconds() >= 520);
         // Blast furnace casing tiers and the lava bonus: 34 cells at 40/68/95 plus 500
         // reaches 1860/2812/3730, against recipe heats of 1000 to 3000.
         var casing = ad.setup("techreborn:blast_furnace").place().get(0);

@@ -61,12 +61,15 @@ public final class AdapterRegistry {
      * container where it declares one, the rest of the group being the default otherwise),
      * and buckets poured into it (a tank of water). {@code chargeSeconds}
      * lets a minimal generator fill the machine's buffer before inputs go in, for machines
-     * whose per-tick draw far outruns the generator (a blast furnace). {@code heatBonus} is
+     * whose per-tick draw far outruns the generator (a blast furnace); where the buffer
+     * must reach a stated level first, {@code chargeEnergy} ends the wait as soon as the
+     * station holds that much (a fusion controller ignites the moment its start energy is
+     * met and then takes no more input, so loading it early strands the run). {@code heatBonus} is
      * heat the arrangement adds beyond its placed tiers (the lava in a blast furnace's core:
      * 500). A type with a setup is buildable from materials; without one a machine must
      * already stand, powered.
      */
-    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus) {}
+    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus, long chargeEnergy) {}
 
     /** A block that burns fuel, and how it takes it: {@code insert} into its storage, {@code use} (right-click) or {@code drop} nearby. */
     public record Refuel(String block, String how, List<String> fuel) {}
@@ -261,7 +264,8 @@ public final class AdapterRegistry {
         if (o.has("install")) for (JsonElement el : o.getAsJsonArray("install")) install.add(strings(el));
         return new Setup(List.copyOf(place), List.copyOf(install), o.has("pour") ? strings(o.get("pour")) : List.of(),
                 o.has("charge_seconds") ? o.get("charge_seconds").getAsInt() : 0,
-                o.has("heat_bonus") ? o.get("heat_bonus").getAsInt() : 0);
+                o.has("heat_bonus") ? o.get("heat_bonus").getAsInt() : 0,
+                o.has("charge_energy") ? o.get("charge_energy").getAsLong() : 0);
     }
 
     /** What must be built around (and put into) this type's station before it runs, or null if it must already stand working. */

@@ -3507,8 +3507,19 @@ final class EntityBody implements Body {
         if (!walkToStation()) return Status.RUNNING;
         if (stationPhase == 0) {
             var setup = KnowledgeLoader.ADAPTERS.setup(r.type());
-            if (setup != null && setup.chargeSeconds() > 0 && !setupPlaced.isEmpty() && ++stationWait <= 20 * setup.chargeSeconds())
-                return Status.RUNNING;
+            if (setup != null && setup.chargeSeconds() > 0 && !setupPlaced.isEmpty()) {
+                // Pre-charge before inputs go in. Where the setup states an energy level,
+                // the wait ends when the station holds it -- a supply that fills the
+                // buffer outright (a 1.21.1 creative panel) is not made to sit out the
+                // whole charge time a slow one needs (8192/t on 1.20.1).
+                long energy = setup.chargeEnergy() > 0 ? stationEnergy() : -1;
+                if (++stationWait <= 20 * setup.chargeSeconds()
+                        && (setup.chargeEnergy() <= 0 || energy < setup.chargeEnergy()))
+                    return Status.RUNNING;
+                dbg("pre-charge for " + sup.station() + " done after " + stationWait / 20
+                        + "s, station energy " + energy
+                        + (setup.chargeEnergy() > 0 ? " of " + setup.chargeEnergy() + " wanted" : ""));
+            }
             stationWait = 0;
             // An alchemy table runs on the soul network its orb is bound to, at the orb's tier:
             // an unbound or too-weak orb (or none) will never start, so say so at once instead
@@ -3732,6 +3743,13 @@ final class EntityBody implements Body {
     private int manaIdle, dropTotal;
 
     /** Mana a block entity will admit to in its saved tag (pool, plate, altar), else -1. */
+    /** Energy a station admits to in its saved tag (a fusion controller's buffer), else -1. */
+    private long stationEnergy() {
+        String tag = Compat.savedTag(level().getBlockEntity(station));
+        var m = java.util.regex.Pattern.compile("[{,]energy:(-?\\d+)").matcher(tag);
+        return m.find() ? Long.parseLong(m.group(1)) : -1;
+    }
+
     private long manaAt(BlockPos at) {
         String tag = Compat.savedTag(level().getBlockEntity(at));
         var m = java.util.regex.Pattern.compile("[{,]mana:(-?\\d+)").matcher(tag);
