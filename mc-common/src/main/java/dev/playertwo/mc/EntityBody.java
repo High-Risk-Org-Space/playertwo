@@ -2334,7 +2334,10 @@ final class EntityBody implements Body {
         // In water the way out is swimming, not pillaring: a walled stream reads as "below
         // ground" (the banks are the neighbouring columns), and escaping up pre-empts every
         // goal — the swim scenario sat in the current digging a staircase instead of delivering.
-        if (me.isInWater()) { escaping = false; escapeStair = false; pillarBase = null; detour = null; event("escape", "ascend", "stop", null, "in water: swimming out instead"); dbg("in water: swimming out instead of escaping up"); return false; }
+        // Only swim out when the water is open to the sky; an underground aquifer is not an
+        // exit, and stopping escape there looped wander/escape at y=-11 forever (nether
+        // branch run 50701169575, event ring escape/ascend stop in water).
+        if (me.isInWater() && level().canSeeSky(me.blockPosition().above())) { escaping = false; escapeStair = false; pillarBase = null; detour = null; event("escape", "ascend", "stop", null, "in water under sky: swimming out instead"); dbg("in water under sky: swimming out instead of escaping up"); return false; }
         int surface = surfaceAround();
         if (p.getY() >= surface) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
         if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; escapeRotations = 0; }
