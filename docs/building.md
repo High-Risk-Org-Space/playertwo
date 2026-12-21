@@ -96,19 +96,23 @@ casting table is not a smeltery and is never "built" into one.
   gateway core at the bottom centre, a natura pylon on a mana pool four blocks out on each
   side. Explicit pools go down empty; opening takes a wand click (the elven-trade adapter
   carries that requirement) and 200,000 mana from the pools. The planner-built variant adds
-  the same generation line firing into the east pool, drop-fed 16 charcoal; the west pool is
-  not generated into.
+  a generation line firing into each pylon pool (east and west, eight endoflames), drop-fed
+  16 charcoal.
 - **Runic altar** (Botania): altar, mana spreader two blocks east, mana pool east of the
   spreader. A freshly placed spreader fires west before any wand binding, so the altar is in
   its line of fire. The explicit layout's pool goes down empty; the planner-built variant
   adds a second spreader east of the pool with four endoflames firing into it, drop-fed 8
   charcoal (~9,600 mana, an elemental rune is 5,200). No spark: the altar is fed by its
   spreader drawing on the pool.
-  Terrasteel (500,000 mana, ~417 charcoal) and a portal opening (200,000, ~167) are not one
-  drop-feed: a craft at a station with its own endoflames waits on the pool, refuelling the
-  flowers from carried charcoal, and only throws its inputs once the pool can pay — thrown
-  early they despawn in five minutes with the mana drawn lost. When generation stops short
-  it fails saying how much mana the pools hold of how much is needed.
+  Terrasteel (500,000 mana, ~417 charcoal, ~104 minutes at four endoflames) and a portal
+  opening (200,000, ~167, ~21 minutes at eight) are not one drop-feed: the planner gathers
+  the sustained charcoal as carried fuel, the craft waits on the pool refuelling the
+  flowers from it, and only throws its inputs once the pool can pay — thrown early they
+  despawn in five minutes with the mana drawn lost. A station found standing with an empty
+  pool gets the same supply line built anchored on it (both pools for the portal); pools
+  already charged are used as they stand. When generation stops short the craft fails
+  saying how much mana the pools hold of how much is needed and the shortfall in charcoal,
+  and the brain gathers a batch, refuels, and retries.
 - **Enchanting apparatus** (Ars Nouveau): arcane core sunk under the apparatus, eight arcane
   pedestals in a ring two blocks out, source jar three blocks south (source reach is ten).
 - **Imbuement chamber** (Ars Nouveau): eight pedestals in the blocks touching the chamber
@@ -258,9 +262,9 @@ powered first.
 Mana and source generation are explicit build orders of their own, semi-permanent: built once
 east of where the companion stands, left standing (never picked back up), and fed by the refuel
 order whenever fuel is carried. The planner builds a supply on its own for Ars and Botania, as
-part of the apparatus/imbuement and terra plate/alfheim/runic layouts above; a standing
-station with an empty jar or pool still wants the explicit setup built beside it (or refuel
-orders) before the craft is ordered.
+part of the apparatus/imbuement and terra plate/alfheim/runic layouts above, and supplies a
+standing Botania station's empty pool the same way; a standing Ars jar still wants the
+explicit setup built beside it (or refuel orders) before the craft is ordered.
 
 - **Mana setup** (`build a mana setup`, `build an endoflame setup`): mana pool, mana spreader
   two blocks east of it, and four endoflames on dirt sunk into the ground around the spreader
@@ -270,7 +274,8 @@ orders) before the craft is ordered.
   one coal or charcoal: about 1,200 mana per charcoal over 40 seconds, roughly 4,800 mana a
   round in the pool, which then pays for infusion directly or feeds whatever the player points
   at it. Beside a terra plate it fills a pool a spark network can draw on; half a pool per
-  terrasteel is still ~104 refuel rounds of four, whoever arranges the sparks.
+  terrasteel is still ~104 refuel rounds of four, whoever arranges the sparks — which is
+  why a planner-ordered terrasteel gathers its ~417 charcoal and refuels itself instead.
 - **Source setup** (`build a source setup`, `build a volcanic sourcelink setup`): source jar
   with a volcanic sourcelink two blocks east, inside the five blocks a sourcelink pushes
   source into a jar. The sourcelink burns fuel dropped beside it; the refuel order drop-feeds
@@ -304,10 +309,12 @@ orders) before the craft is ordered.
   drains back out of the jar. Targeted shard:
   `[set:pack][scenario:generated (mana|source)]`. The planner-powered Botania stations are
   in the same file (`botania` set and `pack`): a water rune from generated mana with no
-  build order and no harness mana, and the powered terra plate / alfheim portal generating
-  into their pools (sparks placed on plate and pool) while the craft waits on the pool —
-  terrasteel-scale mana is not generated inside one scenario. Targeted shard:
-  `[set:botania][scenario:planner builds a powered]`.
+  build order and no harness mana, the powered terra plate / alfheim portal generating past
+  the drop-feed's 19,200 mana from gathered charcoal while the craft waits on the pool
+  (both alfheim pools polled, west included; terrasteel-scale mana is ~104 minutes at
+  20 TPS, so the scenario proves the sustained rate, not the ingot), and a standing empty
+  mana pool supplied by the planner infusing manasteel. Targeted shard:
+  `[set:botania][scenario:planner (builds a powered|supplies a standing)]`.
 - Arena: `tools/ci/machine_scenarios.py` — build-then-use for the Create press, saw, mixer,
   compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger, ME network and
   controller network, and Mekanism enrichment chamber, metallurgic infuser, crusher, combiner,

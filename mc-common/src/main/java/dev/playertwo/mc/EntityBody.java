@@ -2006,7 +2006,7 @@ final class EntityBody implements Body {
 
     private BlockPos buildAnchor, buildTarget;
     private String buildAnchorKey;
-    private int buildIdleTicks, buildExitTicks, buildFormAttempts;
+    private int buildIdleTicks, buildExitTicks, buildFormAttempts, buildSidesteps;
     private double buildBestDist = Double.MAX_VALUE;
     /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
     private Map<String, Integer> buildRemainingCache = Map.of();
@@ -2022,6 +2022,20 @@ final class EntityBody implements Body {
     @Override
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
+        // A mana supply line is anchored on the standing station it supplies (its
+        // placements are offsets from that block), not where the companion stands:
+        // generation built beside the companion would fire into no pool at all.
+        String supplyAnchor = switch (build.name()) {
+            case "mana supply", "runic mana supply" -> "botania:mana_pool";
+            case "terra mana supply" -> "botania:terra_plate";
+            case "alfheim mana supply" -> "botania:alfheim_portal";
+            default -> null;
+        };
+        if (supplyAnchor != null) {
+            BlockPos at = nearestBlock(supplyAnchor);
+            if (at != null) buildAnchor = at;
+            else dbg("build " + build.name() + ": no standing " + supplyAnchor + " to anchor on");
+        }
         // Ring/structure layouts centred on a station (infusion altar, apparatus,
         // imbuement chamber, blood altar): if that station already stands nearby
         // without its full ring/tier, anchor on it and ring/upgrade it in place
@@ -2050,6 +2064,20 @@ final class EntityBody implements Body {
         buildRemainingCache = Map.of();
         sparkAttempts = 0;
         dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
+    }
+
+    /** Nearest block of this id within scan range, or null. */
+    private BlockPos nearestBlock(String id) {
+        BlockPos c = me.blockPosition(), best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (BlockPos q : BlockPos.betweenClosed(c.offset(-SCAN_RADIUS, -SCAN_RADIUS / 2, -SCAN_RADIUS),
+                c.offset(SCAN_RADIUS, SCAN_RADIUS / 2, SCAN_RADIUS))) {
+            if (!level().hasChunkAt(q)) continue;
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString().equals(id)) continue;
+            double d = q.distSqr(c);
+            if (d < bestDist) { bestDist = d; best = q.immutable(); }
+        }
+        return best;
     }
 
     private void ensureBuildAnchor(Goal.Build build) {
@@ -2258,6 +2286,21 @@ final class EntityBody implements Body {
      */
     private Status fitSparks(Goal.Build build) {
         if (dev.playertwo.core.blueprint.Blueprints.sparks(build) == 0) return Status.SUCCESS;
+        // A terra mana supply is anchored on the standing plate, which is not one of its
+        // placements: the plate's spark goes on the anchor cell itself.
+        if (build.name().equals("terra mana supply") && !sparkOver(buildAnchor)) {
+            if (count("botania:spark") == 0) { fail("I need a spark for the botania:terra_plate"); return Status.FAILED; }
+            if (!walkTo(buildAnchor)) return Status.RUNNING;
+            int before = count("botania:spark");
+            useOn(buildAnchor, "botania:spark");
+            dbg("build " + build.name() + ": spark on the botania:terra_plate at " + buildAnchor.toShortString()
+                    + " (" + before + " -> " + count("botania:spark") + " carried, standing=" + sparkOver(buildAnchor) + ")");
+            if (count("botania:spark") >= before && !sparkOver(buildAnchor) && ++sparkAttempts > 20) {
+                fail("the spark would not place on the botania:terra_plate");
+                return Status.FAILED;
+            }
+            return Status.RUNNING;
+        }
         for (Goal.Placement pl : build.placements()) {
             if (!pl.item().equals("botania:terra_plate") && !pl.item().equals("botania:mana_pool")) continue;
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
@@ -2378,6 +2421,7 @@ final class EntityBody implements Body {
         int sparks = dev.playertwo.core.blueprint.Blueprints.sparks(build);
         if (sparks > 0) {
             int standing = 0;
+            if (build.name().equals("terra mana supply") && sparkOver(buildAnchor)) standing++;
             for (Goal.Placement pl : build.placements())
                 if ((pl.item().equals("botania:terra_plate") || pl.item().equals("botania:mana_pool"))
                         && level().hasChunkAt(buildAnchor.offset(pl.x(), pl.y(), pl.z()))
@@ -2548,9 +2592,30 @@ final class EntityBody implements Body {
         Vec3 c = Vec3.atCenterOf(cell);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         double dist = me.getEyePosition().distanceToSqr(c);
-        if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; }
+        if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; buildSidesteps = 0; }
         if (dist < buildBestDist - 0.25) { buildBestDist = dist; buildIdleTicks = 0; }
-        else if (++buildIdleTicks > 200) { fail("I can't reach where the " + build.name() + " goes at " + cell.toShortString()); return Status.FAILED; }
+        else if (++buildIdleTicks > 40 && buildSidesteps < 3 && buildIdleTicks % 40 == 1) {
+            // Wedged against the structure being built (arena runs 50910470689 and
+            // 50914411827: frozen on the east mana pool's rim in the pool/spreader gap,
+            // navigation moving, position unchanged, remaining cells west). Step
+            // sideways out of the gap to open ground, then let pathing try again from
+            // there; each sidestep is a new action, so the fail bound grows with them.
+            for (var dir : new net.minecraft.core.Direction[] {
+                    net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
+                    net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST}) {
+                BlockPos side = me.blockPosition().relative(dir);
+                if (open(side) && open(side.above())
+                        && !level().getBlockState(side.below()).getCollisionShape(level(), side.below()).isEmpty()) {
+                    buildSidesteps++;
+                    dbg("build " + build.name() + ": wedged at " + me.blockPosition().toShortString()
+                            + " heading for " + cell.toShortString() + ", sidestepping " + dir);
+                    me.getNavigation().stop();
+                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
+                    return Status.RUNNING;
+                }
+            }
+        }
+        if (buildIdleTicks > 200 + 200 * buildSidesteps) { fail("I can't reach where the " + build.name() + " goes at " + cell.toShortString()); return Status.FAILED; }
         if (dist > 24 * 24) { travel(cell); return Status.RUNNING; }
         if (me.getNavigation().isDone() && me.onGround()) {
             var path = pathTo(cell);
@@ -4085,6 +4150,10 @@ final class EntityBody implements Body {
     private String manaKey;
     private long manaSeen = -1;
     private int manaIdle, dropTotal;
+    /** Charcoal the last mana craft failed short by; the brain gathers and retries. */
+    private int manaShortCharcoal;
+
+    @Override public int manaCharcoalNeeded() { return manaShortCharcoal; }
 
     /** Mana a block entity will admit to in its saved tag (pool, plate, altar), else -1. */
     private long manaAt(BlockPos at) {
@@ -4112,7 +4181,10 @@ final class EntityBody implements Body {
         return out;
     }
 
-    /** Drop one carried coal/charcoal on each flower, as the refuel order does. */
+    /** Drop one carried coal/charcoal on each flower, as the refuel order does. A flower
+     *  burns one charcoal in 40 seconds and dropped items despawn in five minutes, so a
+     *  flower already queueing two pieces is skipped: feeding faster than it burns would
+     *  waste the sustained fuel a pool-scale craft gathered. */
     private void feedEndoflames(List<BlockPos> flowers) {
         String fuel = count("minecraft:charcoal") > 0 ? "minecraft:charcoal"
                 : count("minecraft:coal") > 0 ? "minecraft:coal" : null;
@@ -4120,6 +4192,11 @@ final class EntityBody implements Body {
         int fed = 0;
         for (BlockPos f : flowers) {
             if (count(fuel) == 0) break;
+            long queued = level().getEntitiesOfClass(ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(f).inflate(1.5),
+                    e -> e.isAlive() && (idOf(e.getItem()).equals("minecraft:charcoal")
+                            || idOf(e.getItem()).equals("minecraft:coal"))).size();
+            if (queued >= 2) continue;
             removeItems(fuel, 1);
             ItemEntity ie = new ItemEntity(level(), f.getX() + 0.5, f.getY() + 0.5, f.getZ() + 0.5,
                     new ItemStack(itemOf(fuel), 1), 0, 0, 0);
@@ -4146,11 +4223,15 @@ final class EntityBody implements Body {
             station = at; lastStationTick = me.tickCount; patient();
             return Status.RUNNING;
         }
-        long need = terra ? 500_000 : portalOpen(at) ? 500 : 200_000;
+        long need = terra ? dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA
+                : portalOpen(at) ? dev.playertwo.core.blueprint.Blueprints.ALFHEIM_TRADE_MANA
+                : dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA;
         long have = poolMana(at, terra ? 12 : 6);
-        if (have >= need) { manaKey = null; return null; }
+        if (have >= need) { manaKey = null; manaShortCharcoal = 0; return null; }
+        // No endoflames nearby is not a reason to throw the inputs at a dry pool (they
+        // despawn with the mana they drew lost): wait for generation from wherever it
+        // comes, and fail with the shortfall in charcoal so the brain can resupply.
         List<BlockPos> flowers = endoflamesNear(at);
-        if (flowers.isEmpty()) return null; // somebody else's supply: throw as before
         String key = sup.station() + "|" + at.toShortString();
         if (!key.equals(manaKey)) { manaKey = key; manaSeen = -1; manaIdle = 0; }
         station = at; lastStationTick = me.tickCount; patient();
@@ -4158,12 +4239,19 @@ final class EntityBody implements Body {
         if (me.tickCount % 600 == 0) feedEndoflames(flowers);
         if (manaIdle % 30 == 1)
             dbg("mana wait " + r.id() + ": pools hold " + have + " of " + need + " mana, "
-                    + flowers.size() + " endoflames, " + (count("minecraft:charcoal") + count("minecraft:coal"))
-                    + " fuel carried");
+                    + flowers.size() + " endoflames (~"
+                    + dev.playertwo.core.blueprint.Blueprints.manaPerSecond(flowers.size()) + " mana/s, ~"
+                    + dev.playertwo.core.blueprint.Blueprints.manaSeconds(need - have, flowers.size())
+                    + "s to go), " + (count("minecraft:charcoal") + count("minecraft:coal"))
+                    + " fuel carried, about "
+                    + dev.playertwo.core.blueprint.Blueprints.charcoalForMana(need - have)
+                    + " more charcoal to burn");
         if (manaIdle > 90) { // checks are a second apart
             manaKey = null;
+            manaShortCharcoal = dev.playertwo.core.blueprint.Blueprints.charcoalForMana(need - have);
             fail("the mana pools hold " + have + " of the " + need + " mana " + r.output()
-                    + " needs, and generation has stopped: carry more charcoal or refuel the endoflames");
+                    + " needs, and generation has stopped: about " + manaShortCharcoal
+                    + " more charcoal to burn in endoflames");
             return Status.FAILED;
         }
         return Status.RUNNING;
@@ -5639,6 +5727,42 @@ final class EntityBody implements Body {
             for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
             if (smeltery().behind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
         }
+        // Synthetic standing entries for the planner's mana supply decisions: pools
+        // already charged enough for a portal opening / a terrasteel, and an alfheim
+        // portal with endoflames generating into both pylon pools. A standing station
+        // with none of these gets a supply line planned instead of a dry-pool craft.
+        long poolTotal = 0;
+        BlockPos portal = null;
+        boolean flowerWest = false, flowerEast = false;
+        for (BlockPos q : BlockPos.betweenClosed(c.offset(-SCAN_RADIUS, -4, -SCAN_RADIUS),
+                c.offset(SCAN_RADIUS, 5, SCAN_RADIUS))) {
+            if (!level().hasChunkAt(q)) continue;
+            String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString();
+            if (id.equals("botania:mana_pool")) poolTotal += Math.max(0, manaAt(q));
+            else if (id.equals("botania:alfheim_portal") && portal == null) portal = q.immutable();
+        }
+        boolean poolsBoth = false;
+        if (portal != null) {
+            for (BlockPos f : endoflamesNear(portal)) {
+                if (f.getX() < portal.getX()) flowerWest = true;
+                if (f.getX() > portal.getX()) flowerEast = true;
+            }
+            // Both pylon pools standing at the layout cells: a portal core with one
+            // pool missing is not supplied however many flowers stand by it.
+            poolsBoth = true;
+            for (int dx : new int[]{-4, 4}) {
+                String pool = BuiltInRegistries.BLOCK.getKey(
+                        level().getBlockState(portal.offset(dx, 0, 0)).getBlock()).toString();
+                String pylon = BuiltInRegistries.BLOCK.getKey(
+                        level().getBlockState(portal.offset(dx, 1, 0)).getBlock()).toString();
+                if (!pool.equals("botania:mana_pool") || !pylon.equals("botania:natura_pylon"))
+                    poolsBoth = false;
+            }
+        }
+        if (poolTotal >= dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA) found.add("botania:mana_200k");
+        if (poolTotal >= dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA) found.add("botania:mana_500k");
+        if (poolsBoth) found.add("botania:alfheim_pools");
+        if (poolsBoth && flowerWest && flowerEast) found.add("botania:alfheim_supplied");
         return nearby = found;
     }
 

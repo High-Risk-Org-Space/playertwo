@@ -195,7 +195,17 @@ class AdapterStationTest {
                 // pedestal inputs; the altar alone is not usable for those (see the
                 // centre-only case below).
                 String pedestal = ad.pedestal(type);
-                Set<String> standing = pedestal == null ? Set.of(sup.station()) : Set.of(sup.station(), pedestal);
+                Set<String> standing = pedestal == null ? new HashSet<>(Set.of(sup.station()))
+                        : new HashSet<>(Set.of(sup.station(), pedestal));
+                // A Botania station standing with an empty pool is supplied by the planner
+                // or not usable at all: usable where it stands means generation already
+                // standing by it (both sides of a portal) and, for the pool-scale crafts,
+                // the sustained charcoal gathered (417 covers terrasteel and a portal).
+                if (dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(sup.station()).isPresent()) {
+                    standing.add("botania:endoflame");
+                    standing.add("botania:alfheim_supplied");
+                    inv.put("minecraft:charcoal", 417);
+                }
                 assertTrue(planner.plan("test:output", 1, inv, standing).feasible(), type + ": usable where it stands");
             } else {
                 Plan p = planner.plan("test:output", 1, inv);

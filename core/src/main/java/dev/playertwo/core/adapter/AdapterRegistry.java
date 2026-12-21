@@ -414,6 +414,12 @@ public final class AdapterRegistry {
         Set<String> out = new TreeSet<>();
         for (RecipeSupport s : types.values()) if (s.station() != null) out.add(s.station());
         out.addAll(pedestals.values());
+        // Botania's mana supply blocks: the planner checks whether a standing station's
+        // pool already has endoflames generating into it before supplying it itself.
+        if (types.keySet().stream().anyMatch(t -> t.startsWith("botania:"))) {
+            out.add("botania:endoflame");
+            out.add("botania:mana_spreader");
+        }
         return out;
     }
 

@@ -311,6 +311,67 @@ public final class Blueprints {
     }
 
     /**
+     * The west half of an alfheim portal's generation: a spreader two blocks east of the west
+     * pylon pool firing west into it (the default rotation again, so no wand binding), four
+     * endoflames on sunk dirt around it. The spreader sits under the frame's west column,
+     * outside the portal interior; the flowers sit north and south of the frame plane.
+     * Without this line only the east pool fills and the opening's 200,000 mana arrives at
+     * one spreader's delivered rate (~80 mana/s, ~42 minutes) instead of two (~160, ~21).
+     */
+    private static List<Goal.Placement> manaGenerationWest() {
+        List<Goal.Placement> out = new ArrayList<>();
+        out.add(exact(-2, 0, 0, "botania:mana_spreader"));
+        for (int x : new int[]{-3, -1}) for (int z : new int[]{-2, 2})
+            out.add(exact(x, -1, z, "minecraft:dirt"));
+        for (int x : new int[]{-3, -1}) for (int z : new int[]{-2, 2})
+            out.add(exact(x, 0, z, "botania:endoflame"));
+        return out;
+    }
+
+    /**
+     * The generation line that supplies a Botania station already standing with an empty
+     * pool, anchored on that station (the body anchors these builds on the standing block,
+     * not where the companion happens to stand): a pool or runic altar gets four endoflames
+     * firing into its pool from the east, a terra plate gets its pool four east with the
+     * line and both sparks, an alfheim portal gets a line into each pylon pool. Empty for
+     * stations with no mana supply. Drop-fed {@link #MANA_CHARCOAL} charcoal like the
+     * planner-built variants; the sustained fuel for a pool-scale craft is gathered by the
+     * planner as carried charcoal (see {@link #charcoalForMana}).
+     */
+    public static Optional<Goal.Build> manaSupplyFor(String station) {
+        if (station == null) return Optional.empty();
+        return switch (station) {
+            case "botania:mana_pool" ->
+                    Optional.of(new Goal.Build("mana supply", manaGeneration(0)));
+            case "botania:runic_altar" ->
+                    Optional.of(new Goal.Build("runic mana supply", manaGeneration(0)));
+            case "botania:terra_plate" -> {
+                List<Goal.Placement> out = new ArrayList<>();
+                out.add(exact(4, 0, 0, "botania:mana_pool"));
+                out.addAll(manaGeneration(4));
+                yield Optional.of(new Goal.Build("terra mana supply", out));
+            }
+            case "botania:alfheim_portal" -> {
+                // Pools and pylons included: a portal core standing with a pylon pool
+                // missing is not a working portal, and the supply build completes it
+                // (cells already standing are not gathered for when the body reports
+                // both pools up). West line before east: the east pool/spreader gap
+                // wedges the companion (arena run 50910470689), so everything west is
+                // finished before the east supply stands.
+                List<Goal.Placement> out = new ArrayList<>();
+                out.add(exact(-4, 0, 0, "botania:mana_pool"));
+                out.add(exact(-4, 1, 0, "botania:natura_pylon"));
+                out.addAll(manaGenerationWest());
+                out.add(exact(4, 0, 0, "botania:mana_pool"));
+                out.add(exact(4, 1, 0, "botania:natura_pylon"));
+                out.addAll(manaGeneration(4));
+                yield Optional.of(new Goal.Build("alfheim mana supply", out));
+            }
+            default -> Optional.empty();
+        };
+    }
+
+    /**
      * The planner-built terra plate: the bare plate plus a mana pool four blocks east, its
      * generation line, and two sparks gathered with the build and placed on the plate and the
      * pool as it completes (a spark is an entity, not a layout block, so the body places it
@@ -331,10 +392,10 @@ public final class Blueprints {
 
     /**
      * The planner-built alfheim portal: the bare portal plus a generation line firing into
-     * its east pylon pool, drop-fed {@link #MANA_CHARCOAL} charcoal. Opening the portal
-     * takes 200,000 mana from the pools (about 167 charcoal), so as with the plate the
-     * trade waits on the pools and refuels from carried charcoal; the west pool is not
-     * generated into. Explicit builds stay bare.
+     * each pylon pool (east and west, eight endoflames), drop-fed {@link #MANA_CHARCOAL}
+     * charcoal. Opening the portal takes 200,000 mana from the pools (about 167 charcoal),
+     * so as with the plate the trade waits on the pools and refuels from carried charcoal
+     * the planner gathered for it. Explicit builds stay bare.
      */
     private static Goal.Build poweredAlfheimPortal() {
         // Bare portal first, generation last: with the east supply standing, the gap between
@@ -343,6 +404,8 @@ public final class Blueprints {
         // run 50723368459 stuck there with only those two cells left. Flower binding is
         // unaffected: the portal has no other spreader for them to bind to.
         List<Goal.Placement> out = new ArrayList<>(alfheimPortal().placements());
+        // West generation before east, for the wedge reason in manaSupplyFor.
+        out.addAll(manaGenerationWest());
         out.addAll(manaGeneration(4));
         return new Goal.Build("alfheim portal", out);
     }
@@ -371,12 +434,57 @@ public final class Blueprints {
      *  9,600 mana against an elemental rune's 5,200. */
     public static final int RUNIC_CHARCOAL = 8;
 
+    /** Mana one charcoal makes in an endoflame, burned over {@link #ENDOFLAME_BURN_SECONDS}. */
+    public static final int MANA_PER_CHARCOAL = 1_200;
+    /** Seconds an endoflame takes to burn one charcoal: 1,200 mana / 40 s = 30 mana/s a flower. */
+    public static final int ENDOFLAME_BURN_SECONDS = 40;
+    /** Mana a terrasteel ingot draws from the plate's spark network. */
+    public static final long TERRASTEEL_MANA = 500_000;
+    /** Mana opening an alfheim portal draws from its pylon pools; a trade once open is 500. */
+    public static final long ALFHEIM_OPEN_MANA = 200_000;
+    public static final long ALFHEIM_TRADE_MANA = 500;
+
+    /** Charcoal whose burning makes at least {@code mana}: terrasteel 417, a portal opening 167. */
+    public static int charcoalForMana(long mana) {
+        return mana <= 0 ? 0 : (int) Math.ceil(mana / (double) MANA_PER_CHARCOAL);
+    }
+
+    /**
+     * Mana a basic mana spreader delivers a second: 160-mana bursts on a ~2 s cooldown.
+     * Four endoflames generate ~120 mana/s but one spreader only delivers ~80 of it into
+     * the pool (arena run 50910470689: terra pool 0 to 20,000 in ~226 s of waiting,
+     * bursts of exactly 160), so delivered rate, not generation rate, sets the wait.
+     */
+    public static final int SPREADER_MANA_PER_SECOND = 80;
+
+    /**
+     * Sustained delivered rate of {@code flowers} endoflames kept fed, in mana a second:
+     * generation (30 a flower) capped by one spreader per four flowers (~80 a spreader).
+     */
+    public static int manaPerSecond(int flowers) {
+        int generated = flowers * MANA_PER_CHARCOAL / ENDOFLAME_BURN_SECONDS;
+        int delivered = (int) Math.ceil(flowers / 4.0) * SPREADER_MANA_PER_SECOND;
+        return Math.min(generated, delivered);
+    }
+
+    /**
+     * Seconds of sustained generation for {@code mana} at {@code flowers} endoflames kept
+     * fed: terrasteel at four flowers is 500,000 / 80 = 6,250 s (~104 minutes), a portal
+     * opening at eight (both pools generated into, two spreaders) 200,000 / 160 = 1,250 s
+     * (~21 minutes). That is the honest scale: no drop-feed covers it, the flowers have
+     * to be kept fed from gathered charcoal for the whole wait.
+     */
+    public static long manaSeconds(long mana, int flowers) {
+        return mana <= 0 || flowers <= 0 ? 0
+                : (long) Math.ceil(mana / (double) manaPerSecond(flowers));
+    }
+
     /** Sparks a build gathers and places as it completes: the powered terra plate's plate
      *  and pool sparks. Zero for every other layout, the bare plate included. */
     public static int sparks(Goal.Build build) {
         boolean plate = build.placements().stream().anyMatch(p -> p.item().equals("botania:terra_plate"));
         boolean flowers = build.placements().stream().anyMatch(p -> p.item().equals("botania:endoflame"));
-        return plate && flowers ? 2 : 0;
+        return plate && flowers || build.name().equals("terra mana supply") ? 2 : 0;
     }
 
     /**
@@ -513,6 +621,8 @@ public final class Blueprints {
         if (sourcelink && arsStation) return SOURCE_CHARCOAL;
         boolean flowers = build.placements().stream().anyMatch(p -> p.item().equals("botania:endoflame"));
         if (!flowers) return 0;
+        if (build.name().equals("runic mana supply")) return RUNIC_CHARCOAL;
+        if (build.name().endsWith("mana supply")) return MANA_CHARCOAL;
         if (build.placements().stream().anyMatch(p -> p.item().equals("botania:runic_altar")))
             return RUNIC_CHARCOAL;
         if (build.placements().stream().anyMatch(p ->
