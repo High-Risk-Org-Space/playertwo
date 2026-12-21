@@ -3538,9 +3538,11 @@ final class EntityBody implements Body {
             if (bucketOut) inserted.remove("minecraft:bucket");
             stationOutputBefore = count(r.output());
             // A blade-up saw with several cutting recipes for one input picks one at random
-            // unless its filter names the wanted output; a carried sample sets that filter
-            // (the sample itself is not consumed, as when a player clicks the filter slot).
-            if (sup.station().equals("create:mechanical_saw") && stationOutputBefore > 0) {
+            // unless its filter names the wanted output: andesite alloy cut unfiltered came
+            // out as scaffolding, not shafts (nightly #88 proof run 50753725963). The filter
+            // sample is not consumed, as when a player clicks the filter slot, so set it
+            // whether or not a sample happens to be carried.
+            if (sup.station().equals("create:mechanical_saw")) {
                 try {
                     var be = level().getBlockEntity(station);
                     var field = be.getClass().getDeclaredField("filtering");
