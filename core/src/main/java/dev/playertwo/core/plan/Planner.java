@@ -71,7 +71,8 @@ public final class Planner {
         if (have >= stock) return Optional.empty();
         AnyPlan best = null;
         for (String item : items.stream().filter(prefs::mayGather)
-                .sorted(Comparator.comparingInt(prefs::rank)).limit(12).toList()) {
+                .sorted(Comparator.<String>comparingInt(i -> -inventory.getOrDefault(i, 0))
+                        .thenComparingInt(prefs::rank)).limit(12).toList()) {
             Plan p = plan(item, inventory.getOrDefault(item, 0) + (stock - have), inventory, standing, stored, peerSpares);
             if (p.feasible() && (best == null || p.cost() < best.plan().cost() - 1e-9)) best = new AnyPlan(item, p);
         }

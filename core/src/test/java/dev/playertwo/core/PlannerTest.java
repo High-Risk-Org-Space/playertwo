@@ -363,7 +363,7 @@ class PlannerTest {
         };
         // The fixture only knows a wooden pickaxe recipe; give it the rest of the tool
         // progression so the tag wants have something feasible to plan, as in game.
-        for (String tool : List.of("wooden_axe", "wooden_shovel", "stone_pickaxe", "stone_axe", "stone_shovel"))
+        for (String tool : List.of("wooden_pickaxe", "wooden_axe", "wooden_shovel", "stone_pickaxe", "stone_axe", "stone_shovel"))
             k.addRecipe(new Recipe(tool, "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_planks")), "minecraft:" + tool, 1));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         for (int i = 0; i < 12; i++) {
@@ -376,6 +376,23 @@ class PlannerTest {
         assertTrue(order.size() >= 7, "order=" + order);
         assertEquals(List.of("minecraft:wooden_pickaxe", "minecraft:wooden_axe", "minecraft:wooden_shovel",
                 "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:cobblestone"), order.subList(0, 7), "order=" + order);
+    }
+
+    @Test
+    void shelterPlanksUseLogsAlreadyCarried() {
+        // Shelter needs 52 planks = 13 logs. With 13 oak logs carried the plan is craft
+        // only — gathering 13 more would mean inventory was ignored. With birch carried,
+        // the tag plan picks birch planks instead of hunting oak.
+        k.addRecipe(new Recipe("birch_planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:birch_log")), "minecraft:birch_planks", 4));
+        var planner = new Planner(k, ad);
+        Plan oak = planner.plan("minecraft:oak_planks", 52, Map.of("minecraft:oak_log", 13));
+        assertTrue(oak.feasible());
+        assertTrue(oak.steps().stream().noneMatch(st -> st instanceof Step.Gather), oak.steps().toString());
+        var any = planner.planAny(List.of("minecraft:oak_planks", "minecraft:birch_planks"), 52,
+                Map.of("minecraft:birch_log", 13), Set.of(), Map.of(), Map.of());
+        assertTrue(any.isPresent());
+        assertEquals("minecraft:birch_planks", any.get().item());
+        assertTrue(any.get().plan().steps().stream().noneMatch(st -> st instanceof Step.Gather), any.get().plan().steps().toString());
     }
 
     @Test
