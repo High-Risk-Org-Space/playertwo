@@ -31,7 +31,9 @@ public final class KnowledgeLoader {
     static final AdapterRegistry ADAPTERS = new AdapterRegistry();
     static final Set<String> SEEN_TYPES = new TreeSet<>();
     static final ToolCatalog TOOLS = new ToolCatalog();
+    /** Template only (priors + grown registrations); each companion plans from its own copy. */
     static final SeenIndex SEEN = new SeenIndex();
+    static SeenIndex newSeen() { return SEEN.copy(); }
     static final Set<String> ITEM_IDS = new TreeSet<>();
 
     private KnowledgeLoader() {}

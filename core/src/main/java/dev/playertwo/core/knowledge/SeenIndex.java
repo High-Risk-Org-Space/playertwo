@@ -17,6 +17,17 @@ public final class SeenIndex implements Availability {
     public SeenIndex() { this(10.0, 2.0); }
 
     public void replace(Map<String, Integer> counts) { seen.clear(); seen.putAll(counts); }
+
+    /** A per-companion copy carrying the shared priors/grown registrations but no counts:
+     *  counts are where one companion stands, and a shared index let companions in other
+     *  arenas/areas overwrite each other's nearby wheat/ore, so the planner chose unseen
+     *  hay bales / nether gold over what was in front of it (issue #68 outcomes). */
+    public SeenIndex copy() {
+        SeenIndex out = new SeenIndex(unseenBlock, unseenMob);
+        out.priors.putAll(priors);
+        out.grown.addAll(grown);
+        return out;
+    }
     /** Prior for sources that are common in the world even when none are in view (logs, stone). */
     public void prior(String sourceId, double factor) { priors.put(sourceId, factor); }
 

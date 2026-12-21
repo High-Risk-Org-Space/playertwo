@@ -1,0 +1,32 @@
+package dev.playertwo.core;
+
+import dev.playertwo.core.knowledge.SeenIndex;
+import dev.playertwo.core.knowledge.Source;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SeenIndexTest {
+    @Test
+    void copiesKeepPriorsAndGrownButNotAnotherCompanionsCounts() {
+        SeenIndex template = new SeenIndex();
+        template.prior("minecraft:oak_log", 1.3);
+        template.grows("minecraft:wheat");
+        template.replace(Map.of("minecraft:wheat", 12, "minecraft:gold_ore", 8));
+
+        SeenIndex mine = template.copy();
+        SeenIndex other = template.copy();
+        mine.replace(Map.of("minecraft:wheat", 12));
+        other.replace(Map.of());
+
+        Source wheat = new Source(Source.Kind.BLOCK, "minecraft:wheat", 1, 16);
+        Source oak = new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3);
+        assertEquals(0.02, mine.factor(wheat));
+        assertTrue(Double.isInfinite(other.factor(wheat)), "another companion's scan must not make ripe wheat vanish here");
+        assertEquals(1.3, mine.factor(oak), "shared prior survives the copy");
+        assertEquals(0, mine.count("minecraft:gold_ore"), "template counts are not inherited");
+    }
+}
