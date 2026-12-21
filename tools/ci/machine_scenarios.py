@@ -93,8 +93,8 @@ def _me_network(probe, gear, order):
 
 
 def _me_controller_network(probe, gear, order):
-    """Controller network: the drive and pattern provider touch only the cable, so the diamond
-    reaching the fitted cell proves the cable part connected them to the controller."""
+    """Controller network: the drive touches only the cable over the controller, so the diamond
+    reaching the fitted cell proves the cable part connected it to the controller."""
     def passed(y, inv, log):
         if "Built the me controller network." not in log or "Unloaded." not in log:
             return False
@@ -102,10 +102,10 @@ def _me_controller_network(probe, gear, order):
         if not m:
             return False
         ax, ay, az = (int(m[i]) for i in (1, 2, 3))
-        drive = f"{ax + 3} {ay} {az + 1}"
+        drive = f"{ax + 3} {ay + 2} {az}"
         checks = [
-            (f"execute if block {ax + 4} {ay} {az} ae2:controller", "ME CONTROLLER"),
-            (f"execute if block {ax + 3} {ay} {az} ae2:cable_bus", "ME CABLE"),
+            (f"execute if block {ax + 3} {ay} {az} ae2:controller", "ME CONTROLLER"),
+            (f"execute if block {ax + 3} {ay + 1} {az} ae2:cable_bus", "ME CABLE"),
             (f"execute if block {ax + 3} {ay} {az - 1} ae2:pattern_provider", "ME PROVIDER"),
             (f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:diamond"}}]', "ME CELL"),
         ]

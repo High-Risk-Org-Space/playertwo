@@ -2276,6 +2276,8 @@ final class EntityBody implements Body {
                     me.getMoveControl().setWantedPosition(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 0.8);
                 return Status.RUNNING;
             }
+            // Fuel first: a vibration chamber must burn before its controller can boot.
+            if (!fitGeneratorExtras(build)) return Status.FAILED;
             // A controller network is not built until the controller comes online: it boots
             // for some ticks after the last block lands, and unloading into it before then
             // finds every container full. Wait for it, bounded, instead of reporting done.
@@ -2296,7 +2298,6 @@ final class EntityBody implements Body {
             fitStorageCell(build);
             fitPatterns(build);
             if (!fitSeparatorWater(build)) return Status.FAILED;
-            if (!fitGeneratorExtras(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
