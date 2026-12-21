@@ -1299,7 +1299,12 @@ try:
             else: send(c)
         mark = len(lines)
         here = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos  # companion commands act on the one nearest this arena
-        send(here + "companion spawn", 0.2)
+        # Strays from earlier scenarios survive in unloaded chunks and can steal the
+        # order (nearest-arena tell) or the arena resources: clear loaded companions
+        # around this arena, then spawn+stay with no wall-clock gap for idle chores
+        # to walk the new companion away at unlimited tick rate (bread run 50802000912).
+        send(here + "kill @e[type=playertwo:companion,distance=..256]", 1)
+        send(here + "companion spawn", 0)
         send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
         send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them
         for c in gear: send(here + c)
