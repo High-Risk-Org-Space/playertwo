@@ -214,6 +214,21 @@ class BuildTest {
         assertEquals("immersiveengineering:coke_oven", Blueprints.cokeOven().finish().formed());
         assertEquals(Map.of("immersiveengineering:blastbrick", 27), Blueprints.materials(Blueprints.blastFurnace()));
         assertEquals("immersiveengineering:blast_furnace", Blueprints.blastFurnace().finish().formed());
+        // Improved: the reinforced cube plus the hopper on top of its centre block.
+        var improved = Blueprints.improvedBlastFurnace();
+        assertEquals(28, improved.placements().size());
+        assertEquals(Map.of("immersiveengineering:blastbrick_reinforced", 27, "minecraft:hopper", 1),
+                Blueprints.materials(improved));
+        assertTrue(improved.placements().stream().anyMatch(pl -> pl.x() == 0 && pl.y() == 3 && pl.z() == -3
+                && pl.item().equals("minecraft:hopper")), "hopper on top of the centre block");
+        assertEquals("immersiveengineering:advanced_blast_furnace", improved.finish().formed());
+        // Alloy kiln: a 2x2x2 of kiln bricks, hammered on the front face's top block.
+        var kiln = Blueprints.alloyKiln();
+        assertEquals(8, kiln.placements().size());
+        assertEquals(Map.of("immersiveengineering:alloybrick", 8), Blueprints.materials(kiln));
+        assertEquals("immersiveengineering:alloy_smelter", kiln.finish().formed());
+        assertEquals("alloy kiln", Blueprints.forStation("immersiveengineering:alloy_smelter").orElseThrow().name(),
+                "a plan may raise the kiln, like the coke oven");
     }
 
     @Test
@@ -222,10 +237,15 @@ class BuildTest {
         assertEquals(Blueprints.smeltery(), parser.parse("build a smeltery").orElseThrow());
         assertEquals(Blueprints.cokeOven(), parser.parse("build a coke oven").orElseThrow());
         assertEquals(Blueprints.blastFurnace(), parser.parse("put up a crude blast furnace here").orElseThrow());
-        for (var build : List.of(Blueprints.smeltery(), Blueprints.cokeOven(), Blueprints.blastFurnace()))
+        assertEquals(Blueprints.improvedBlastFurnace(), parser.parse("build an improved blast furnace").orElseThrow());
+        assertEquals(Blueprints.alloyKiln(), parser.parse("build an alloy kiln here").orElseThrow());
+        for (var build : List.of(Blueprints.smeltery(), Blueprints.cokeOven(), Blueprints.blastFurnace(),
+                Blueprints.improvedBlastFurnace(), Blueprints.alloyKiln()))
             assertEquals(build, GoalCodec.fromJson(GoalCodec.toJson(build)).orElseThrow(), build.name());
         assertEquals(Blueprints.smeltery(), Blueprints.named("smeltery").orElseThrow());
         assertEquals(Blueprints.cokeOven(), Blueprints.named("coke oven").orElseThrow());
+        assertEquals(Blueprints.improvedBlastFurnace(), Blueprints.named("improved blast furnace").orElseThrow());
+        assertEquals(Blueprints.alloyKiln(), Blueprints.named("alloy kiln").orElseThrow());
     }
 
     @Test

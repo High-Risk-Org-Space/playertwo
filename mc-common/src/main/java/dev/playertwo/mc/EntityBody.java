@@ -2814,10 +2814,21 @@ final class EntityBody implements Body {
         lastStationTick = me.tickCount;
         if (station == null) KnowledgeLoader.LOG.debug("craft {} x{} via {} ({})", r.id(), runs, sup.station(), sup.mode());
         Block stationBlock = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
-        if (station != null && !level().getBlockState(station).is(stationBlock)) releaseStation(); // still holding a different one
+        if (station != null && !level().getBlockState(station).is(stationBlock)
+                && !sup.station().equals(KnowledgeLoader.ADAPTERS.stationAliases().get(
+                        BuiltInRegistries.BLOCK.getKey(level().getBlockState(station).getBlock()).toString())))
+            releaseStation(); // still holding a different one
         if (station == null) {
             if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
             station = findBlock(stationBlock);
+            // The same station under another block id (an improved blast furnace standing
+            // where a blast furnace is wanted) counts, and is worked the same way.
+            if (station == null) for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet()) {
+                if (!alias.getValue().equals(sup.station())
+                        || !BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey()))) continue;
+                station = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())));
+                if (station != null) break;
+            }
             if (station != null) ensureSetup(r, sup, false);
             if (station == null) {
                 if (count(sup.station()) == 0) { fail("I need a " + sup.station()); return Status.FAILED; }
@@ -3228,7 +3239,12 @@ final class EntityBody implements Body {
             stationWait = 0;
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
-            inserted = use;
+            // A bucket recipe (lava out of a superheated basin, creosote out of a coke oven)
+            // keeps its empty bucket in hand: the tank fills it once a bucket's worth stands
+            // there, and the item the runs also made comes out as a byproduct.
+            boolean bucketOut = r.output().endsWith("_bucket") && use.containsKey("minecraft:bucket");
+            inserted = new HashMap<>(use);
+            if (bucketOut) inserted.remove("minecraft:bucket");
             stationOutputBefore = count(r.output());
             // A blade-up saw with several cutting recipes for one input picks one at random
             // unless its filter names the wanted output; a carried sample sets that filter
@@ -3247,6 +3263,7 @@ final class EntityBody implements Body {
                 }
             }
             for (var e : use.entrySet()) {
+                if (bucketOut && e.getKey().equals("minecraft:bucket")) continue; // held for the tank
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
@@ -3290,7 +3307,21 @@ final class EntityBody implements Body {
             stationPhase = 1;
         }
         int want = r.outputCount() * runs - produced;
-        ItemStack out = extractStation(r.output(), want);
+        // Fill the held bucket from the station's tank once it holds a bucket's worth.
+        if (want > 0 && r.output().endsWith("_bucket") && count("minecraft:bucket") > 0) {
+            for (BlockPos part : stationParts()) {
+                ItemStack filled = Platform.fill(level(), part, new ItemStack(itemOf("minecraft:bucket")), false);
+                if (filled == null || filled.isEmpty() || !idOf(filled).equals(r.output())) continue;
+                removeItems("minecraft:bucket", 1);
+                giveItem(r.output(), filled.getCount());
+                produced += filled.getCount();
+                stationWait = 0;
+                dbg("filled " + r.output() + " at " + part.toShortString()
+                        + ", tank now " + Platform.tankContents(level(), part));
+                break;
+            }
+        }
+        ItemStack out = extractStation(r.output(), Math.max(0, r.outputCount() * runs - produced));
         if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
         // Some stations eject the result as a drop instead of holding it (a campfire): picked up counts too.
         int carried = count(r.output()) - stationOutputBefore;
@@ -4300,6 +4331,9 @@ final class EntityBody implements Body {
         Map<Block, String> stations = new HashMap<>();
         stations.put(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE, "minecraft:crafting_table");
         for (String id : KnowledgeLoader.ADAPTERS.stations()) if (!id.contains("|") && BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
+        for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet())
+            if (BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey())))
+                stations.put(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())), alias.getValue());
         Set<String> found = new HashSet<>();
         BlockPos c = me.blockPosition();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();

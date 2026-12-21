@@ -16,11 +16,12 @@ import org.junit.jupiter.api.Test;
  * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
  * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST), unless the pack declares a setup
  * for it (generator, casing, heat), which the companion builds from materials (see MachineSetupTest).
- * Nine stations also have block layouts (Blueprints.forStation) the planner builds from gathered
+ * Ten stations also have block layouts (Blueprints.forStation) the planner builds from gathered
  * materials before use, power still unmodelled: terra plate, alfheim portal, runic altar,
- * enchanting apparatus, imbuement chamber, blood altar, smeltery, coke oven and crude blast
- * furnace. Every other multiblock must already be standing, complete. In this test's knowledge
- * none of the nine layouts' materials can be got, so even they stay unplanned here; BuildTest
+ * enchanting apparatus, imbuement chamber, blood altar, smeltery, coke oven, crude blast
+ * furnace and alloy kiln. Every other multiblock must already be standing, complete. In this
+ * test's knowledge none of the ten layouts' materials can be got, so even they stay unplanned
+ * here; BuildTest
  * covers the carried case.
  * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
  */
@@ -157,7 +158,7 @@ class AdapterStationTest {
             }
             k.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
             // Even a station that is trivial to craft must not turn a standing-only type into a
-            // build job on its own: the nine layout stations also need every other material.
+            // build job on its own: the ten layout stations also need every other material.
             if (sup.station() != null)
                 k.addRecipe(new Recipe("test:station", "minecraft:crafting", List.of(Ingredient.of(1, "test:stick")), sup.station(), 1));
             // A type with a declared setup is buildable, but only with its setup pieces to hand.
@@ -194,9 +195,10 @@ class AdapterStationTest {
     }
 
     @Test
-    void onlyTheNineBlueprintStructuresAreBuildableStations() {
+    void onlyTheTenBlueprintStructuresAreBuildableStations() {
         assertEquals("coke oven", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:coke_oven").orElseThrow().name());
         assertEquals("blast furnace", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:blast_furnace").orElseThrow().name());
+        assertEquals("alloy kiln", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:alloy_smelter").orElseThrow().name());
         assertEquals("smeltery", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:seared_table").orElseThrow().name());
         assertEquals("smeltery", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:seared_basin").orElseThrow().name());
         assertEquals("terra plate", dev.playertwo.core.blueprint.Blueprints.forStation("botania:terra_plate").orElseThrow().name());

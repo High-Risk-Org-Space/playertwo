@@ -70,6 +70,8 @@ public final class Blueprints {
             case "smeltery" -> Optional.of(smeltery());
             case "coke_oven", "coke oven" -> Optional.of(cokeOven());
             case "blast_furnace", "blast furnace" -> Optional.of(blastFurnace());
+            case "improved_blast_furnace", "improved blast furnace" -> Optional.of(improvedBlastFurnace());
+            case "alloy_kiln", "alloy kiln" -> Optional.of(alloyKiln());
             case "terra plate", "terrestrial agglomeration plate" -> Optional.of(terraPlate());
             case "alfheim portal", "elven gateway" -> Optional.of(alfheimPortal());
             case "runic altar" -> Optional.of(runicAltar());
@@ -146,6 +148,9 @@ public final class Blueprints {
             // smeltery; the melt station behind a faucet is the one this builds.
             case "immersiveengineering:coke_oven" -> Optional.of(cokeOven());
             case "immersiveengineering:blast_furnace" -> Optional.of(blastFurnace());
+            // The kiln works once built, like the coke oven: no power network, just fuel in
+            // its own slot (the adapter pack models that), so a plan may raise one.
+            case "immersiveengineering:alloy_smelter" -> Optional.of(alloyKiln());
             case "melt|tconstruct:seared_table", "melt|tconstruct:seared_basin" -> Optional.of(smeltery());
             default -> Optional.empty();
         };
@@ -380,18 +385,31 @@ public final class Blueprints {
      * above and beside it, flowing down the wheel's east face. Channel and water are dropped
      * when the source resolves to a carried creative motor, which needs neither.
      */
-    private static List<Goal.Placement> pressDrive(String under) {
+    /**
+     * The contained water channel east of a water wheel on a north shaft line (axis=z): seven
+     * cobblestone walls holding a poured source one block above and east of the wheel, so it
+     * flows down the wheel's east face. Dropped whole when a carried creative motor is the
+     * source instead (see Companion.resolveBuild).
+     */
+    private static List<Goal.Placement> eastChannel(int x, int y, int z) {
         return List.of(
+                exact(x + 2, y + 1, z, CHANNEL), exact(x + 1, y + 1, z + 1, CHANNEL),
+                exact(x + 1, y + 1, z - 1, CHANNEL), exact(x, y + 1, z, CHANNEL),
+                exact(x + 2, y, z, CHANNEL), exact(x + 1, y, z + 1, CHANNEL),
+                exact(x + 1, y, z - 1, CHANNEL),
+                exact(x + 1, y + 1, z, WATER));
+    }
+
+    private static List<Goal.Placement> pressDrive(String under) {
+        List<Goal.Placement> out = new ArrayList<>(List.of(
                 exact(2, 0, 0, under),
                 exact(2, 2, 0, "create:mechanical_press"),
                 exact(2, 2, -1, "create:cogwheel", "axis=z"),
                 exact(3, 3, -1, "create:large_cogwheel", "axis=z"),
                 exact(3, 3, -2, "create:shaft", "axis=z"),
-                rotationSource(3, 3, -3),
-                exact(5, 4, -3, CHANNEL), exact(4, 4, -2, CHANNEL), exact(4, 4, -4, CHANNEL),
-                exact(3, 4, -3, CHANNEL),
-                exact(5, 3, -3, CHANNEL), exact(4, 3, -2, CHANNEL), exact(4, 3, -4, CHANNEL),
-                exact(4, 4, -3, WATER));
+                rotationSource(3, 3, -3)));
+        out.addAll(eastChannel(3, 3, -3));
+        return out;
     }
 
     /** Depot with a mechanical press two above it, geared up from its rotation source. */
@@ -426,16 +444,18 @@ public final class Blueprints {
      * Basin on a blaze burner (or a cobblestone base when no burner is carried) with a mechanical
      * mixer two above it. The mixer has no shaft socket: its head meshes like a cogwheel, so a
      * cogwheel beside it drives it, and a large cogwheel diagonally beside that cogwheel (same
-     * height: cogwheels mesh in their own plane) gears it up past the mixer's minimum speed,
-     * itself driven from above through a gearbox that turns the north shaft line down. The basin
-     * stands one block up so the burner under it is exposed to be fed: charcoal heats it for
-     * heated recipes (80 s a piece, the furnace burn time), and only a blaze cake superheats it
-     * (160 s, then 250 s of normal heat) — no amount of charcoal reaches superheated. The
-     * mixer's source is a shaft line from the north with no water channel of its own yet, so a
-     * water wheel there still needs flowing water put to it by hand.
+     * height: cogwheels mesh in their own plane) gears it up past the mixer's minimum speed.
+     * The large cogwheel's vertical socket drops a shaft to a gearbox that turns the line
+     * north to the source at basin height — low enough that a water wheel there gets the same
+     * contained east channel as the press (dropped for a carried creative motor), and every
+     * cell stays in reach from the ground. The basin stands one block up so the burner under
+     * it is exposed to be fed: charcoal heats it for heated recipes (80 s a piece, the furnace
+     * burn time), and only a blaze cake superheats it (160 s, then 250 s of normal heat) — no
+     * amount of charcoal reaches superheated, so a superheated recipe (cobblestone to lava)
+     * wants the refuel order to have fed a cake first.
      */
     public static Goal.Build createMixer() {
-        return new Goal.Build("create mixer", List.of(
+        List<Goal.Placement> out = new ArrayList<>(List.of(
                 // blaze=smouldering is the filled burner a carried blaze_burner item places as;
                 // the block's default state is the empty burner, which no fuel will light.
                 // (The cobblestone base has no blaze property, so the state is ignored there.)
@@ -444,10 +464,12 @@ public final class Blueprints {
                 exact(2, 3, 0, "create:mechanical_mixer"),
                 exact(2, 3, -1, "create:cogwheel", "axis=y"),
                 exact(3, 3, -2, "create:large_cogwheel", "axis=y"),
-                exact(3, 4, -2, "create:shaft", "axis=y"),
-                exact(3, 5, -2, "create:gearbox", "axis=x"),
-                exact(3, 5, -3, "create:shaft", "axis=z"),
-                rotationSource(3, 5, -4)));
+                exact(3, 2, -2, "create:shaft", "axis=y"),
+                exact(3, 1, -2, "create:gearbox", "axis=x"),
+                exact(3, 1, -3, "create:shaft", "axis=z"),
+                rotationSource(3, 1, -4)));
+        out.addAll(eastChannel(3, 1, -4));
+        return new Goal.Build("create mixer", out);
     }
 
     /** Basin with a mechanical press two above it: the compacting setup (the press layout's depot swapped for a basin). */
@@ -463,9 +485,13 @@ public final class Blueprints {
      * wheels the same way — a cogwheel chain, or a symmetric gearbox branch — leaves them
      * turning the same way and the controller between them invalid. Every gearbox here has a
      * socket on the face it is fed through: a gearbox only connects on faces off its axis.)
+     * The middle gearbox is fed from above, but the source itself sits on a horizontal north
+     * shaft line through one more gearbox: a creative motor can face down, a water wheel
+     * cannot, so the horizontal line is what lets a wheel (with its east channel, dropped for
+     * a carried motor) drive the pair at its 8 RPM.
      */
     public static Goal.Build createCrusher() {
-        return new Goal.Build("create crushing wheels", List.of(
+        List<Goal.Placement> out = new ArrayList<>(List.of(
                 exact(2, 0, 0, "create:crushing_wheel", "axis=z"),
                 exact(4, 0, 0, "create:crushing_wheel", "axis=z"),
                 exact(2, 0, -1, "create:shaft", "axis=z"),
@@ -475,12 +501,16 @@ public final class Blueprints {
                 exact(2, 1, -4, "create:gearbox", "axis=y"),
                 exact(3, 1, -4, "create:gearbox", "axis=z"),
                 exact(3, 2, -4, "create:shaft", "axis=y"),
-                exact(3, 3, -4, ROTATION_SOURCE, "facing=down,axis=y"),
+                exact(3, 3, -4, "create:gearbox", "axis=x"),
+                exact(3, 3, -5, "create:shaft", "axis=z"),
+                rotationSource(3, 3, -6),
                 exact(4, 1, -4, "create:gearbox", "axis=z"),
                 exact(4, 0, -4, "create:gearbox", "axis=x"),
                 exact(4, 0, -3, "create:shaft", "axis=z"),
                 exact(4, 0, -2, "create:shaft", "axis=z"),
                 exact(4, 0, -1, "create:shaft", "axis=z")));
+        out.addAll(eastChannel(3, 3, -6));
+        return new Goal.Build("create crushing wheels", out);
     }
 
     /**
@@ -584,11 +614,45 @@ public final class Blueprints {
     /**
      * An Immersive Engineering crude blast furnace: 27 blast bricks in a cube, hammered on the
      * centre of the front (south) face to form it. Iron plus coal coke makes steel (and slag).
-     * The improved furnace (reinforced bricks, a hopper on top, preheaters) is not built.
+     * The improved furnace is its own layout below.
      */
     public static Goal.Build blastFurnace() {
         return new Goal.Build("blast furnace", cube("immersiveengineering:blastbrick"),
                 new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south", "immersiveengineering:blast_furnace"));
+    }
+
+    /**
+     * An Immersive Engineering improved blast furnace: the crude cube in reinforced blast
+     * bricks with a hopper on top of the centre block (inputs are fed through the top; steel
+     * leaves at the front, slag at the back), hammered on the centre of the front face's
+     * middle layer. The adapter pack aliases the formed block
+     * ({@code immersiveengineering:advanced_blast_furnace}) to the crude station, so a steel
+     * order uses it standing; a plan still builds the crude furnace, which needs no steel of
+     * its own. Preheaters are not fitted: unpowered they do nothing, and an LV supply to run
+     * them is not part of this layout.
+     */
+    public static Goal.Build improvedBlastFurnace() {
+        List<Goal.Placement> out = cube("immersiveengineering:blastbrick_reinforced");
+        out.add(exact(0, 3, -3, "minecraft:hopper"));
+        return new Goal.Build("improved blast furnace", out,
+                new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south",
+                        "immersiveengineering:advanced_blast_furnace"));
+    }
+
+    /**
+     * An Immersive Engineering alloy kiln: 8 kiln bricks in a 2x2x2 cube north of the
+     * companion, hammered on the top block of the front face. Two metals and a furnace fuel
+     * (the adapter pack models the fuel) make an alloy in about ten seconds.
+     */
+    public static Goal.Build alloyKiln() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int y = 0; y <= 1; y++)
+            for (int z = -3; z <= -2; z++)
+                for (int x = -1; x <= 0; x++)
+                    out.add(exact(x, y, z, "immersiveengineering:alloybrick"));
+        return new Goal.Build("alloy kiln", out,
+                new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south",
+                        "immersiveengineering:alloy_smelter"));
     }
 
     /**

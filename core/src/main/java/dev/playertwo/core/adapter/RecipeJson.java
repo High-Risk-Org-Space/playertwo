@@ -21,7 +21,17 @@ public final class RecipeJson {
      * @param output    path of the result
      * @param chemical  path of a chemical input, or null
      */
-    public record Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame) {}
+    /**
+     * @param fluidOutputField a numeric field naming how much fluid a run leaves in the station
+     *                         beside its item result (a coke oven's {@code "creosote": 500}), or null
+     * @param fluidOutputId    that fluid's id, as the pack names it (the file gives only the amount)
+     */
+    public record Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame,
+                        String fluidOutputField, String fluidOutputId) {
+        public Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame) {
+            this(inputs, centre, output, chemical, chemicals, fluid, askTheGame, null, null);
+        }
+    }
 
     /** {@code name} is a fluid id, or a tag written {@code #namespace:path}; {@code amount} in millibuckets. */
     public record Fluid(String name, int amount) {}
@@ -29,8 +39,16 @@ public final class RecipeJson {
     /** {@code alternatives} are item ids, or tags written {@code #namespace:path}. */
     public record Slot(List<String> alternatives, int count) {}
 
-    public record Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid) {
-        public Parsed(List<Slot> inputs, String output, int outputCount) { this(inputs, output, outputCount, null); }
+    /**
+     * @param fluid       a fluid the recipe consumes, poured in from buckets, or null
+     * @param fluidOutput a fluid the recipe leaves in the station's tank — either its whole
+     *                    result (superheated mixing turns cobblestone into lava) or a byproduct
+     *                    beside the item result (creosote beside coal coke) — or null. Either
+     *                    way it comes out by filling an empty bucket at the station.
+     */
+    public record Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid, Fluid fluidOutput) {
+        public Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid) { this(inputs, output, outputCount, fluid, null); }
+        public Parsed(List<Slot> inputs, String output, int outputCount) { this(inputs, output, outputCount, null, null); }
     }
 
     /** Solid items that melt down to a fluid, and the heat that takes. */
@@ -118,16 +136,45 @@ public final class RecipeJson {
             }
             JsonElement out = at(recipe, shape.output());
             if (in.isEmpty() && fluid == null || out == null) return Optional.empty();
-            Slot result = result(out);
-            // Some mods put the result count beside the result rather than in it.
-            int count = result.count() == 1 && recipe.has("count") && out.isJsonPrimitive() ? recipe.get("count").getAsInt() : result.count();
-            return Optional.of(new Parsed(List.copyOf(in), result.alternatives().get(0), count, fluid));
+            // A fluid result is not an item slot: the tank holds it and a bucket takes it out.
+            Fluid fluidOutput = fluidResult(out);
+            String output = null;
+            int count = 1;
+            if (fluidOutput == null) {
+                Slot result = result(out);
+                output = result.alternatives().get(0);
+                // Some mods put the result count beside the result rather than in it.
+                count = result.count() == 1 && recipe.has("count") && out.isJsonPrimitive() ? recipe.get("count").getAsInt() : result.count();
+            }
+            if (shape.fluidOutputField() != null && recipe.has(shape.fluidOutputField())
+                    && recipe.get(shape.fluidOutputField()).isJsonPrimitive()) {
+                int amount = recipe.get(shape.fluidOutputField()).getAsInt();
+                if (amount > 0 && shape.fluidOutputId() != null)
+                    fluidOutput = new Fluid(shape.fluidOutputId(), amount);
+            }
+            return Optional.of(new Parsed(List.copyOf(in), output, count, fluid, fluidOutput));
         } catch (No | IllegalStateException | NullPointerException | UnsupportedOperationException | IndexOutOfBoundsException | NumberFormatException | ClassCastException e) {
             return Optional.empty();
         }
     }
 
     private static final java.util.regex.Pattern NBT_NAME = java.util.regex.Pattern.compile("FluidName:\\s*\"([^\"]+)\""), NBT_AMOUNT = java.util.regex.Pattern.compile("Amount:\\s*(\\d+)");
+
+    /** The fluid a result element (or the first certain entry of a results list) holds, or null if it holds an item. */
+    private static Fluid fluidResult(JsonElement out) {
+        if (out == null) return null;
+        if (out.isJsonArray()) {
+            for (JsonElement x : out.getAsJsonArray()) {
+                if (x.isJsonObject() && x.getAsJsonObject().has("chance")
+                        && x.getAsJsonObject().get("chance").getAsDouble() < 1) continue;
+                return fluidResult(x);
+            }
+            return null;
+        }
+        if (!out.isJsonObject()) return null;
+        var o = out.getAsJsonObject();
+        return o.has("fluid") || o.has("fluidTag") ? fluid(o) : null;
+    }
 
     /** Written as an object with a name or tag, or (some mods) as the game's own tag text. */
     private static Fluid fluid(JsonElement e) {
@@ -137,7 +184,8 @@ public final class RecipeJson {
             return name.find() && amount.find() ? new Fluid(name.group(1), Integer.parseInt(amount.group(1))) : null;
         }
         JsonObject o = e.getAsJsonObject();
-        String name = o.has("tag") ? "#" + o.get("tag").getAsString() : o.has("fluid") ? o.get("fluid").getAsString()
+        String name = o.has("tag") ? "#" + o.get("tag").getAsString()
+                : o.has("fluidTag") ? "#" + o.get("fluidTag").getAsString() : o.has("fluid") ? o.get("fluid").getAsString()
                 : o.has("name") ? o.get("name").getAsString() : null;
         return name == null || !o.has("amount") ? null : new Fluid(name, o.get("amount").getAsInt());
     }

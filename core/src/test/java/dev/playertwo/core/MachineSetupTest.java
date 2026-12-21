@@ -68,8 +68,14 @@ class MachineSetupTest {
         assertEquals("create:cogwheel", mixer.get("2,3,-1").item(), "the mixer meshes like a cogwheel; it has no shaft socket");
         assertEquals("create:large_cogwheel", mixer.get("3,3,-2").item(), "large cog diagonally beside the drive cog gears the mixer up");
         assertEquals("axis=y", mixer.get("3,3,-2").state());
-        assertEquals("create:gearbox", mixer.get("3,5,-2").item());
-        assertEquals("axis=x", mixer.get("3,5,-2").state(), "a gearbox outputs on faces off its axis: axis=x turns the north line down");
+        assertEquals("create:shaft", mixer.get("3,2,-2").item(), "the drive drops from the large cogwheel to basin height");
+        assertEquals("axis=y", mixer.get("3,2,-2").state());
+        assertEquals("create:gearbox", mixer.get("3,1,-2").item());
+        assertEquals("axis=x", mixer.get("3,1,-2").state(), "a gearbox outputs on faces off its axis: axis=x turns the drop north");
+        assertEquals(Blueprints.ROTATION_SOURCE, mixer.get("3,1,-4").item());
+        assertEquals(Blueprints.WATER, mixer.get("4,2,-4").item(),
+                "contained water one block above and east of the wheel, as on the press");
+        assertEquals(7, Blueprints.materials(Blueprints.createMixer()).get(Blueprints.CHANNEL));
 
         var compactor = cells(Blueprints.createCompactor());
         assertEquals("create:basin", compactor.get("2,0,0").item());
@@ -81,13 +87,21 @@ class MachineSetupTest {
         assertEquals("create:crushing_wheel", crusher.get("4,0,0").item(), "one empty block between the wheels");
         assertNull(crusher.get("3,0,0"), "the gap items are dropped into stays empty");
         assertEquals("axis=z", crusher.get("2,0,0").state());
-        assertEquals(4, Blueprints.materials(Blueprints.createCrusher()).get("create:gearbox"));
+        assertEquals(5, Blueprints.materials(Blueprints.createCrusher()).get("create:gearbox"),
+                "the fifth gearbox turns the vertical feed north to a horizontal source a water wheel can be");
         assertEquals(2, Blueprints.materials(Blueprints.createCrusher()).get("create:cogwheel"),
                 "one cogwheel mesh on the left reverses it against the right wheel");
         assertEquals("axis=z", crusher.get("3,1,-4").state(), "middle gearbox fed from above");
         assertEquals("axis=y", crusher.get("2,1,-4").state());
         assertEquals("axis=z", crusher.get("4,1,-4").state());
         assertEquals("axis=x", crusher.get("4,0,-4").state());
+        assertEquals("create:gearbox", crusher.get("3,3,-4").item());
+        assertEquals("axis=x", crusher.get("3,3,-4").state(), "axis=x connects the drop from below to the north shaft line");
+        assertEquals(Blueprints.ROTATION_SOURCE, crusher.get("3,3,-6").item(),
+                "the source faces south on a horizontal line, never down: a water wheel cannot face down");
+        assertEquals("facing=south,axis=z", crusher.get("3,3,-6").state());
+        assertEquals(Blueprints.WATER, crusher.get("4,4,-6").item());
+        assertEquals(7, Blueprints.materials(Blueprints.createCrusher()).get(Blueprints.CHANNEL));
 
         for (Goal.Build b : List.of(Blueprints.createPress(), Blueprints.createSaw(), Blueprints.createMixer(),
                 Blueprints.createCompactor(), Blueprints.createCrusher())) {

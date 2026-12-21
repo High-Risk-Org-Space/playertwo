@@ -66,6 +66,21 @@ class ModRecipeTest {
         assertEquals("minecraft:diorite", diorite.output());
         var cast = parse("tconstruct:casting_table", "{\"cast\":{\"tag\":\"tconstruct:casts/multi_use/ingot\"},\"fluid\":{\"amount\":90,\"tag\":\"forge:molten_iron\"},\"result\":\"minecraft:iron_ingot\"}").orElseThrow();
         assertEquals(new RecipeJson.Fluid("#forge:molten_iron", 90), cast.fluid());
+        // Superheated mixing is fluid out: no item result, 50 mB of lava a cobblestone.
+        var lava = parse("create:mixing", "{\"heatRequirement\":\"superheated\",\"ingredients\":[{\"tag\":\"forge:cobblestone\"}],\"results\":[{\"amount\":50,\"fluid\":\"minecraft:lava\"}]}").orElseThrow();
+        assertNull(lava.output());
+        assertEquals(new RecipeJson.Fluid("minecraft:lava", 50), lava.fluidOutput());
+        // A coke oven leaves creosote beside its item result; the pack names the fluid.
+        var cokeCreosote = parse("immersiveengineering:coke_oven",
+                "{\"creosote\":500,\"input\":{\"item\":\"minecraft:coal\"},\"result\":{\"tag\":\"forge:coal_coke\"},\"time\":1800}").orElseThrow();
+        assertEquals("#forge:coal_coke", cokeCreosote.output());
+        assertEquals(new RecipeJson.Fluid("immersiveengineering:creosote", 500), cokeCreosote.fluidOutput());
+        // The alloy kiln burns furnace fuel, and an improved blast furnace counts as the
+        // blast-furnace station standing.
+        assertEquals(List.of("minecraft:charcoal", "minecraft:coal"),
+                packs().supportFor("immersiveengineering:alloy").fuel());
+        assertEquals("immersiveengineering:blast_furnace",
+                packs().stationAliases().get("immersiveengineering:advanced_blast_furnace"));
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
     }
 

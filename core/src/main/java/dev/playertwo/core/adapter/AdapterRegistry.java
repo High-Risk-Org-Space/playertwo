@@ -28,6 +28,8 @@ public final class AdapterRegistry {
     private final Set<String> switched = new HashSet<>();
     private final Set<String> loadedMods = new TreeSet<>();
     private final Map<String, List<Ingredient>> extraInputs = new HashMap<>();
+    /** A block that is the same station under another id (an improved blast furnace is a blast furnace). */
+    private final Map<String, String> stationAliases = new HashMap<>();
     private final List<dev.playertwo.core.knowledge.Recipe> declared = new ArrayList<>();
     private final List<Refuel> refuels = new ArrayList<>();
     private final Map<String, Setup> setups = new HashMap<>();
@@ -143,6 +145,9 @@ public final class AdapterRegistry {
                 if (t.has("setup")) setups.put(e.getKey(), setup(t.getAsJsonObject("setup"))); else setups.remove(e.getKey());
             }
         }
+        if (o.has("station_aliases"))
+            for (var e : o.getAsJsonObject("station_aliases").entrySet())
+                stationAliases.put(e.getKey(), e.getValue().getAsString());
         if (o.has("recipes")) {
             for (JsonElement el : o.getAsJsonArray("recipes")) {
                 JsonObject x = el.getAsJsonObject();
@@ -247,9 +252,17 @@ public final class AdapterRegistry {
             JsonObject v = c.getValue().getAsJsonObject();
             chemicals.put(c.getKey(), new RecipeJson.Chemical(v.get("item").getAsString(), v.get("per").getAsInt()));
         }
+        // "fluid_output": {"field": "creosote", "fluid": "immersiveengineering:creosote"} — the
+        // recipe file gives only the amount a run leaves in the tank; the pack names the fluid.
+        String fluidField = null, fluidId = null;
+        if (s.has("fluid_output")) {
+            var fo = s.getAsJsonObject("fluid_output");
+            fluidField = fo.get("field").getAsString();
+            fluidId = fo.get("fluid").getAsString();
+        }
         return new RecipeJson.Shape(List.copyOf(in), s.has("centre") ? s.get("centre").getAsString() : null,
                 s.has("output") ? s.get("output").getAsString() : "output", s.has("chemical") ? s.get("chemical").getAsString() : null, chemicals,
-                s.has("fluid") ? s.get("fluid").getAsString() : null, s.has("centre_first_fallback"));
+                s.has("fluid") ? s.get("fluid").getAsString() : null, s.has("centre_first_fallback"), fluidField, fluidId);
     }
 
     /** Where to find the inputs and result in this recipe type's data files, if the pack says to read them there. */
@@ -280,6 +293,9 @@ public final class AdapterRegistry {
 
     /** The pedestal block a PEDESTAL recipe type sets its inputs on. */
     public String pedestal(String recipeType) { return pedestals.get(recipeType); }
+
+    /** Alias block id -> the station id it counts as standing. */
+    public Map<String, String> stationAliases() { return Map.copyOf(stationAliases); }
 
     /** Every station block any adapter names. */
     public Set<String> stations() {

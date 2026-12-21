@@ -55,6 +55,12 @@ CREATE = [
          "minecraft:andesite 1", "minecraft:iron_nugget 1"],
         "build a create mixer then get 1 create:andesite_alloy",
         _use("mixer", "Built the create mixer.", "create:andesite_alloy", "create:basin"))),
+    ("build and use a create mixer on generated power", 300, _case(
+        ["create:basin 1", "create:mechanical_mixer 1", "create:cogwheel 1", "create:large_cogwheel 1", "create:shaft 2",
+         "create:gearbox 1", "create:water_wheel 1", "minecraft:cobblestone 8", "minecraft:water_bucket 1",
+         "minecraft:andesite 1", "minecraft:iron_nugget 1"],
+        "build a create mixer then get 1 create:andesite_alloy",
+        _use("mixer", "Built the create mixer.", "create:andesite_alloy", "create:basin"))),
     # Heated mixing: a blaze burner under the basin, fed charcoal (80 s of heat a piece).
     # Charcoal only ever heats; superheated recipes need a blaze cake instead.
     ("build and use a heated create mixer", 300, _case(
@@ -70,10 +76,27 @@ CREATE = [
         "build a create compactor then get 1 minecraft:diorite",
         _use("compactor", "Built the create compactor.", "minecraft:diorite", "create:basin"))),
     ("build and use create crushing wheels", 150, _case(
-        ["create:crushing_wheel 2", "create:shaft 6", "create:gearbox 4", "create:cogwheel 2", "create:creative_motor 1",
+        ["create:crushing_wheel 2", "create:shaft 7", "create:gearbox 5", "create:cogwheel 2", "create:creative_motor 1",
          "minecraft:raw_iron 1"],
         "build create crushing wheels then get 1 create:crushed_raw_iron",
         _use("crusher", "Built the create crushing wheels.", "create:crushed_raw_iron"))),
+    # The source sits on a horizontal shaft line (a water wheel cannot face down), with the
+    # same contained east channel as the press: no creative block anywhere in this case.
+    ("build and use create crushing wheels on generated power", 300, _case(
+        ["create:crushing_wheel 2", "create:shaft 7", "create:gearbox 5", "create:cogwheel 2",
+         "create:water_wheel 1", "minecraft:cobblestone 7", "minecraft:water_bucket 1",
+         "minecraft:raw_iron 1"],
+        "build create crushing wheels then get 1 create:crushed_raw_iron",
+        _use("crusher", "Built the create crushing wheels.", "create:crushed_raw_iron"))),
+    # Superheated mixing: only a blaze cake superheats the burner (charcoal merely heats),
+    # and Create's superheated recipe is fluid out — 20 cobblestone at 50 mB a piece fill a
+    # bucket of lava, taken from the basin's tank with the carried empty bucket.
+    ("superheat a create mixer with a blaze cake and bucket the lava", 300, _case(
+        ["create:basin 1", "create:mechanical_mixer 1", "create:cogwheel 1", "create:large_cogwheel 1", "create:shaft 2",
+         "create:gearbox 1", "create:creative_motor 1", "create:blaze_burner 1", "create:blaze_cake 1",
+         "minecraft:cobblestone 20", "minecraft:bucket 1"],
+        "build a create mixer then refuel then get 1 minecraft:lava_bucket",
+        _use("mixer", "Built the create mixer.", "minecraft:lava_bucket", "create:basin"))),
 ]
 
 
