@@ -424,8 +424,14 @@ public final class KnowledgeLoader {
             var registry = server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.PLACED_FEATURE);
             for (var placed : registry) {
                 if (!(placed.feature().value().config() instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)) continue;
-                for (var target : ore.targetStates)
-                    out.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()).toString());
+                for (var target : ore.targetStates) {
+                    String id = BuiltInRegistries.BLOCK.getKey(target.state.getBlock()).toString();
+                    // Gravel/dirt/clay veins are not ore prospecting: branch-mining for gravel
+                    // at the surface looped blocked for the whole bow milestone (run 50747262157).
+                    if (id.endsWith(":gravel") || id.endsWith(":dirt") || id.endsWith(":clay")
+                            || id.endsWith(":sand") || id.endsWith(":soul_sand") || id.endsWith(":soul_soil")) continue;
+                    out.add(id);
+                }
             }
         } catch (RuntimeException e) {
             LOG.debug("Placed-feature registry unavailable for ore prospecting: {}", e.toString());
