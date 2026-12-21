@@ -2624,6 +2624,9 @@ final class EntityBody implements Body {
 
     boolean placeScaffold(BlockPos pos, String id) {
         if (id == null || !mayChange(pos)) return false;
+        // Never place into our own body: a pillar step placed at the head cell suffocated
+        // the companion (inWall deaths, diamond run 50709466018).
+        if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos))) return false;
         level().setBlock(pos, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
         dbg("scaffold: placed " + id + " at " + pos.toShortString());
         removeItems(id, 1);
