@@ -213,7 +213,12 @@ public final class Planner {
                 // the companion builds the whole working arrangement from materials instead.
                 var setup = adapters.setup(r.type());
                 if (sup.standingOnly() && setup == null) {
-                    if (!s.stations.contains(sup.station())) {
+                    // s.stations holds a standing altar even with no ring around it, so
+                    // "already have the station" is not "already built the structure":
+                    // build unless this branch already raised it (s.building remembers).
+                    boolean ringMissing = pedestal != null && !standingNow.contains(pedestal);
+                    if (!s.building.contains(sup.station())
+                            && (!s.stations.contains(sup.station()) || ringMissing)) {
                         // A station whose structure is plain blocks in fixed cells can be built where
                         // the companion stands, materials and any forming tool planned like any other
                         // inputs. The rest stay standing-only: an unpowered machine we put down would

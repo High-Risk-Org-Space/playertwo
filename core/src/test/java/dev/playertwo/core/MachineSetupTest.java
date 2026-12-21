@@ -406,8 +406,9 @@ class MachineSetupTest {
             bare.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
             assertFalse(new Planner(bare, ad).plan("test:output", 1, Map.of("test:input", 4, sup.station(), 1)).feasible(),
                     type + ": carrying the bare station is not a working setup");
-            assertTrue(new Planner(bare, ad).plan("test:output", 1, Map.of("test:input", 4), Set.of(sup.station())).feasible(),
-                    type + ": a standing station needs no setup gathered");
+            assertTrue(new Planner(bare, ad).plan("test:output", 1,
+                    Map.of("test:input", 4, "minecraft:coal", 4), Set.of(sup.station())).feasible(),
+                    type + ": a standing station needs no setup gathered (its own fuel still burns)");
         }
     }
 
