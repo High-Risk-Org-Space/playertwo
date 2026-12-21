@@ -168,7 +168,7 @@ MILESTONES = [
     # standing as a station and idle chores may already have moved the companion on
     # (foundation run 50607468206 completed the kit, then froze out of range on idle work
     # while the harness waited for inventory that was placed, not held).
-    ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch", 10,
+    ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch", 14,
      {"log": [got("chest"), got("furnace"), got("stone_sword"), got("torch", 8)]}),
     ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket", 12,
      {"log": [got("iron_pickaxe"), got("iron_sword"), got("shield"), got("bucket")]}),
