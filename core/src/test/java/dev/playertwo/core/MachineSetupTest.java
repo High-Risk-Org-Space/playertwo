@@ -91,18 +91,21 @@ class MachineSetupTest {
         assertEquals("axis=z", crusher.get("2,0,0").state());
         assertEquals(5, Blueprints.materials(Blueprints.createCrusher()).get("create:gearbox"),
                 "the fifth gearbox turns the vertical feed north to a horizontal source a water wheel can be");
-        assertEquals(2, Blueprints.materials(Blueprints.createCrusher()).get("create:cogwheel"),
-                "one cogwheel mesh on the left reverses it against the right wheel");
-        assertEquals("axis=z", crusher.get("3,1,-4").state(), "middle gearbox fed from above");
+        assertEquals(3, Blueprints.materials(Blueprints.createCrusher()).get("create:cogwheel"),
+                "one cogwheel mesh on the left reverses it against the right wheel, plus the gear-up stage");
+        assertEquals("axis=z", crusher.get("3,1,-4").state(), "middle gearbox in the branch row");
+        assertEquals("create:large_cogwheel", crusher.get("3,2,-5").item());
+        assertEquals("create:cogwheel", crusher.get("4,2,-4").item(),
+                "large-to-small stage gears a water wheel's 8 RPM up to 16: at 8 the valid pair never pulls an item through");
         assertEquals("axis=y", crusher.get("2,1,-4").state());
         assertEquals("axis=z", crusher.get("4,1,-4").state());
         assertEquals("axis=x", crusher.get("4,0,-4").state());
-        assertEquals("create:gearbox", crusher.get("3,3,-4").item());
-        assertEquals("axis=x", crusher.get("3,3,-4").state(), "axis=x connects the drop from below to the north shaft line");
-        assertEquals(Blueprints.ROTATION_SOURCE, crusher.get("3,3,-6").item(),
+        assertEquals("create:gearbox", crusher.get("3,3,-5").item());
+        assertEquals("axis=x", crusher.get("3,3,-5").state(), "axis=x connects the drop from below to the north shaft line");
+        assertEquals(Blueprints.ROTATION_SOURCE, crusher.get("3,3,-7").item(),
                 "the source faces south on a horizontal line, never down: a water wheel cannot face down");
-        assertEquals("facing=south,axis=z", crusher.get("3,3,-6").state());
-        assertEquals(Blueprints.WATER, crusher.get("4,4,-6").item());
+        assertEquals("facing=south,axis=z", crusher.get("3,3,-7").state());
+        assertEquals(Blueprints.WATER, crusher.get("4,4,-7").item());
         assertEquals(7, Blueprints.materials(Blueprints.createCrusher()).get(Blueprints.CHANNEL));
 
         for (Goal.Build b : List.of(Blueprints.createPress(), Blueprints.createSaw(), Blueprints.createMixer(),

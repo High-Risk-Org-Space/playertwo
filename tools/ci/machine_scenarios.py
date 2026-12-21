@@ -76,14 +76,14 @@ CREATE = [
         "build a create compactor then get 1 minecraft:diorite",
         _use("compactor", "Built the create compactor.", "minecraft:diorite", "create:basin"))),
     ("build and use create crushing wheels", 150, _case(
-        ["create:crushing_wheel 2", "create:shaft 7", "create:gearbox 5", "create:cogwheel 2", "create:creative_motor 1",
+        ["create:crushing_wheel 2", "create:shaft 6", "create:gearbox 5", "create:cogwheel 3", "create:large_cogwheel 1", "create:creative_motor 1",
          "minecraft:raw_iron 1"],
         "build create crushing wheels then get 1 create:crushed_raw_iron",
         _use("crusher", "Built the create crushing wheels.", "create:crushed_raw_iron"))),
     # The source sits on a horizontal shaft line (a water wheel cannot face down), with the
     # same contained east channel as the press: no creative block anywhere in this case.
     ("build and use create crushing wheels on generated power", 300, _case(
-        ["create:crushing_wheel 2", "create:shaft 7", "create:gearbox 5", "create:cogwheel 2",
+        ["create:crushing_wheel 2", "create:shaft 6", "create:gearbox 5", "create:cogwheel 3", "create:large_cogwheel 1",
          "create:water_wheel 1", "minecraft:cobblestone 7", "minecraft:water_bucket 1",
          "minecraft:raw_iron 1"],
         "build create crushing wheels then get 1 create:crushed_raw_iron",

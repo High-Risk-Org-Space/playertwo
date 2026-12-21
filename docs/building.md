@@ -143,8 +143,10 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   it: seven cobblestone walls containing a water source (poured from a carried bucket, the
   empty bucket returned) one block above and beside the wheel, flowing down its face. Every
   layout's source sits on a horizontal shaft line a wheel can drive — the mixer's two gear
-  stages drop its drive to basin height before turning north, and the crusher's vertical feed turns north through
-  one more gearbox — so mixer and crushing wheels get the same channel as the press. The
+  stages drop its drive to basin height before turning north, and the crusher's feed gears up
+  one cogwheel stage (at a wheel's raw 8 RPM the valid pair never pulls an item through; at
+  16 RPM it crushes, drawing exactly the wheel's 256 SU) before turning north through one
+  more gearbox — so mixer and crushing wheels get the same channel as the press. The
   mixing basin stands on a carried blaze burner if there is one, else a
   cobblestone base, one block up so the burner can be fed: charcoal heats it for heated recipes
   at 80 s a piece (its furnace burn time), and only a blaze cake superheats it (160 s, then

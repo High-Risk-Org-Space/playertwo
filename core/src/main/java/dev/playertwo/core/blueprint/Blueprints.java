@@ -488,10 +488,13 @@ public final class Blueprints {
      * wheels the same way — a cogwheel chain, or a symmetric gearbox branch — leaves them
      * turning the same way and the controller between them invalid. Every gearbox here has a
      * socket on the face it is fed through: a gearbox only connects on faces off its axis.)
-     * The middle gearbox is fed from above, but the source itself sits on a horizontal north
-     * shaft line through one more gearbox: a creative motor can face down, a water wheel
-     * cannot, so the horizontal line is what lets a wheel (with its east channel, dropped for
-     * a carried motor) drive the pair at its 8 RPM.
+     * The branch row is fed from above through a cogwheel stage — a large cogwheel under the
+     * top gearbox meshing a small one on the right gearbox — because at a water wheel's raw
+     * 8 RPM the pair is valid but never pulls an item through; geared up to 16 RPM it crushes
+     * in seconds, drawing exactly the wheel's 256 SU (two wheels at 8 SU per RPM). The source
+     * itself sits on a horizontal north shaft line through the top gearbox: a creative motor
+     * can face down, a water wheel cannot, so the horizontal line is what lets a wheel (with
+     * its east channel, dropped for a carried motor) drive the pair at all.
      */
     public static Goal.Build createCrusher() {
         List<Goal.Placement> out = new ArrayList<>(List.of(
@@ -503,16 +506,17 @@ public final class Blueprints {
                 exact(2, 1, -3, "create:shaft", "axis=z"),
                 exact(2, 1, -4, "create:gearbox", "axis=y"),
                 exact(3, 1, -4, "create:gearbox", "axis=z"),
-                exact(3, 2, -4, "create:shaft", "axis=y"),
-                exact(3, 3, -4, "create:gearbox", "axis=x"),
-                exact(3, 3, -5, "create:shaft", "axis=z"),
-                rotationSource(3, 3, -6),
+                exact(3, 2, -5, "create:large_cogwheel", "axis=y"),
+                exact(3, 3, -5, "create:gearbox", "axis=x"),
+                exact(3, 3, -6, "create:shaft", "axis=z"),
+                rotationSource(3, 3, -7),
+                exact(4, 2, -4, "create:cogwheel", "axis=y"),
                 exact(4, 1, -4, "create:gearbox", "axis=z"),
                 exact(4, 0, -4, "create:gearbox", "axis=x"),
                 exact(4, 0, -3, "create:shaft", "axis=z"),
                 exact(4, 0, -2, "create:shaft", "axis=z"),
                 exact(4, 0, -1, "create:shaft", "axis=z")));
-        out.addAll(eastChannel(3, 3, -6));
+        out.addAll(eastChannel(3, 3, -7));
         return new Goal.Build("create crushing wheels", out);
     }
 
