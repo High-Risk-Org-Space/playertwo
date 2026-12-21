@@ -43,9 +43,9 @@ checks the planner behaviour below for all 76; this file is the human-readable h
   over an unbound one) work this way, pinned by
   `MachineSetupTest`. A standing station needs no
   setup gathered, but gaps around one are filled from what is carried.
-- **Buildable structure (12 stations)** — the exception, via the build goal's layouts
+- **Buildable structure (13 stations)** — the exception, via the build goal's layouts
   (`Blueprints.forStation`, `docs/building.md`): Botania's terra plate, alfheim portal and
-  runic altar, Ars Nouveau's enchanting apparatus and imbuement chamber, Mystical
+  runic altar, Ars Nouveau's enchanting apparatus, imbuement chamber and scribe's table, Mystical
   Agriculture's infusion altar (eight pedestals three blocks out and a floor lever), and a blood
   altar at the tier the recipe declares (its file's `upgradeLevel`, read as the recipe's
   level; tier 2 minimum, tiers 1–5 are also build orders), Tinkers' smeltery and foundry
