@@ -1294,6 +1294,11 @@ try:
             wait_generated((-128, -16, 0, 16, 143), (-128, -16, 0, 16, 143), dimension)
         send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
         wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
+        # Clear strays BEFORE building the arena: a previous companion's idle log
+        # chore harvests the new arena tree during the build commands at unlimited
+        # tick rate (netherite run 50804389276, tree gone before spawn).
+        here0 = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos
+        send(here0 + "kill @e[type=playertwo:companion,distance=..256]", 1)
         for c in cmds:
             if callable(c): c()
             else: send(c)
