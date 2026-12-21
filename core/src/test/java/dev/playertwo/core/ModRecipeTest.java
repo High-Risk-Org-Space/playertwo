@@ -70,6 +70,15 @@ class ModRecipeTest {
         var lava = parse("create:mixing", "{\"heatRequirement\":\"superheated\",\"ingredients\":[{\"tag\":\"forge:cobblestone\"}],\"results\":[{\"amount\":50,\"fluid\":\"minecraft:lava\"}]}").orElseThrow();
         assertNull(lava.output());
         assertEquals(new RecipeJson.Fluid("minecraft:lava", 50), lava.fluidOutput());
+        // Bucket arithmetic in both units: Forge millibuckets (unit 1) and Fabric droplets
+        // (unit 81) must agree — 20 cobblestone to a lava bucket, one lava bucket into
+        // diorite. Reading droplets as millibuckets gave 1 and 9 (nightly #114).
+        assertEquals(20, RecipeJson.runsToFillBucket(50, 1));
+        assertEquals(20, RecipeJson.runsToFillBucket(4050, 81));
+        assertEquals(1, RecipeJson.bucketsNeeded(100, 1));
+        assertEquals(1, RecipeJson.bucketsNeeded(8100, 81));
+        assertEquals(2, RecipeJson.runsToFillBucket(500, 1));
+        assertEquals(2, RecipeJson.bucketsNeeded(1500, 1));
         // A coke oven leaves creosote beside its item result; the pack names the fluid.
         var cokeCreosote = parse("immersiveengineering:coke_oven",
                 "{\"creosote\":500,\"input\":{\"item\":\"minecraft:coal\"},\"result\":{\"tag\":\"forge:coal_coke\"},\"time\":1800}").orElseThrow();

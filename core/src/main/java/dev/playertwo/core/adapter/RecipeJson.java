@@ -100,6 +100,24 @@ public final class RecipeJson {
 
     private static int heat(JsonObject r) { return r.has("temperature") ? r.get("temperature").getAsInt() : 0; }
 
+    /**
+     * Bucket arithmetic for a recipe-file fluid amount. Forge/NeoForge state millibuckets
+     * (1000 to a bucket); Fabric states droplets (81000 to a bucket, so {@code unit} is 81).
+     * Reading a Fabric amount as millibuckets made superheated mixing look like one
+     * cobblestone fills a lava bucket (4050 droplets a run) and compacting diorite look
+     * like it needs nine lava buckets (8100 droplets in) — nightly #114.
+     */
+    public static int runsToFillBucket(int amount, int unit) {
+        int mb = Math.max(1, amount / Math.max(1, unit));
+        return Math.max(1, (1000 + mb - 1) / mb);
+    }
+
+    /** Whole buckets to pour in for a recipe-file fluid amount; see {@link #runsToFillBucket}. */
+    public static int bucketsNeeded(int amount, int unit) {
+        int mb = Math.max(1, amount / Math.max(1, unit));
+        return (mb + 999) / 1000;
+    }
+
     private static <T> Optional<T> read(JsonObject recipe, java.util.function.Function<JsonObject, T> how) {
         try {
             if (recipe.has("type") && recipe.get("type").getAsString().endsWith(":conditional"))
