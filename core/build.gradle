@@ -11,4 +11,9 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
 }
-test { useJUnitPlatform() }
+test {
+    useJUnitPlatform()
+    // A failed assertion's message is the diagnosis (plan missing/steps, setup, carried);
+    // the default short format hides it and leaves only a line number.
+    testLogging { exceptionFormat = 'full'; showCauses = true; showStackTraces = false }
+}

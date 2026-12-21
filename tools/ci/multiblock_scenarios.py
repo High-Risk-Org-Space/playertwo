@@ -70,11 +70,15 @@ def _improved_blast_furnace(ox):
     # has to recognise the improved furnace as the blast-furnace station it aliases.
     gear = _gear("immersiveengineering:blastbrick_reinforced 27", "minecraft:hopper 1",
                  "immersiveengineering:hammer 1", "minecraft:iron_ingot 1",
-                 "immersiveengineering:coal_coke 1")
+                 "immersiveengineering:coal_coke 1",
+                 "immersiveengineering:blastfurnace_preheater 2", "thermal:dynamo_stirling 2",
+                 "minecraft:charcoal 8")
     return [], (ox + 5, -60, 5), gear, \
         "build an improved blast furnace then get 1 immersiveengineering:ingot_steel", \
         lambda y, inv, log: "Built the improved blast furnace." in log \
-            and inv.get("immersiveengineering:ingot_steel", 0) >= 1
+            and inv.get("immersiveengineering:ingot_steel", 0) >= 1 \
+            and log.count("fuelled thermal:dynamo_stirling") >= 2 \
+            and "preheater at" in log
 
 
 def _creosote(ox):
@@ -131,6 +135,19 @@ def _first_foundry_controller(ox):
             and "Built the foundry." in log and inv.get("minecraft:iron_ingot", 0) >= 1
 
 
+def _creosote_auto(ox):
+    # Ordered for coal coke, not creosote: two runs leave 1,000 mB in the tank and the
+    # carried empty bucket is filled as the craft completes, no bucket order needed.
+    gear = _gear("immersiveengineering:cokebrick 27", "immersiveengineering:hammer 1",
+                 "minecraft:coal 2", "minecraft:bucket 1")
+    return [], (ox + 5, -60, 5), gear, \
+        "build a coke oven then get 2 immersiveengineering:coal_coke", \
+        lambda y, inv, log: "Built the coke oven." in log \
+            and inv.get("immersiveengineering:coal_coke", 0) >= 2 \
+            and inv.get("immersiveengineering:creosote_bucket", 0) >= 1 \
+            and "creosote auto-bucketed" in log
+
+
 def register_multiblock_scenarios(mod_scenarios):
     mod_scenarios["pack"] += [
         ("cast the first smeltery controller in a melter, build the smeltery, melt iron", 420, _first_smeltery_controller),
@@ -142,4 +159,5 @@ def register_multiblock_scenarios(mod_scenarios):
         ("build an alloy kiln from kiln bricks and alloy constantan in it", 240, _alloy_kiln),
         ("build an improved blast furnace and make steel in it", 300, _improved_blast_furnace),
         ("bucket creosote out of a built coke oven", 420, _creosote),
+        ("creosote auto-bucketed after a coal coke order", 420, _creosote_auto),
     ]

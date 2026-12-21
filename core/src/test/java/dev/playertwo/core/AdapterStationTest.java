@@ -126,7 +126,8 @@ class AdapterStationTest {
             "powah:furnator_nitro insert",
             "enderio:stirling_generator insert",
             "industrialforegoing:pitiful_generator insert",
-            "ars_nouveau:volcanic_sourcelink drop"
+            "ars_nouveau:volcanic_sourcelink drop",
+            "ars_nouveau:mycelial_sourcelink drop"
     );
 
     @Test
@@ -179,6 +180,13 @@ class AdapterStationTest {
             Planner planner = new Planner(k, ad);
             if (sup.station() == null) {
                 assertTrue(planner.plan("test:output", 1, inv).feasible(), type + ": no station needed");
+            } else if (sup.standingOnly() && setup == null
+                    && sup.station().equals("ars_nouveau:scribes_table")) {
+                // The one single-block blueprint station: planner builds it from the
+                // crafted/carried table, like the multi-block structures below.
+                Plan p = planner.plan("test:output", 1, inv);
+                assertTrue(p.feasible(), type + ": scribe table is built");
+                assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Build), p.steps().toString());
             } else if (sup.standingOnly() && setup == null) {
                 assertFalse(planner.plan("test:output", 1, inv).feasible(), type + ": must not plan to build " + sup.station());
                 Map<String, Integer> carrying = new HashMap<>(inv);
@@ -188,7 +196,17 @@ class AdapterStationTest {
                 // pedestal inputs; the altar alone is not usable for those (see the
                 // centre-only case below).
                 String pedestal = ad.pedestal(type);
-                Set<String> standing = pedestal == null ? Set.of(sup.station()) : Set.of(sup.station(), pedestal);
+                Set<String> standing = pedestal == null ? new HashSet<>(Set.of(sup.station()))
+                        : new HashSet<>(Set.of(sup.station(), pedestal));
+                // A Botania station standing with an empty pool is supplied by the planner
+                // or not usable at all: usable where it stands means generation already
+                // standing by it (both sides of a portal) and, for the pool-scale crafts,
+                // the sustained charcoal gathered (417 covers terrasteel and a portal).
+                if (dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(sup.station()).isPresent()) {
+                    standing.add("botania:endoflame");
+                    standing.add("botania:alfheim_supplied");
+                    inv.put("minecraft:charcoal", 417);
+                }
                 assertTrue(planner.plan("test:output", 1, inv, standing).feasible(), type + ": usable where it stands");
             } else {
                 Plan p = planner.plan("test:output", 1, inv);

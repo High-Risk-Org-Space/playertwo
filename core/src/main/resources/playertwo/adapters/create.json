@@ -25,7 +25,8 @@
         "inputs": [
           "ingredients[]"
         ],
-        "output": "results"
+        "output": "results",
+        "level": "heatRequirement"
       }
     },
     "create:compacting": {
@@ -36,7 +37,8 @@
         "inputs": [
           "ingredients[]"
         ],
-        "output": "results"
+        "output": "results",
+        "level": "heatRequirement"
       }
     },
     "create:crushing": {

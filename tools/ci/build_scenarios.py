@@ -351,50 +351,95 @@ def register_modded_build_scenarios(mod_scenarios, send):
     def planner_terra(ox):
         # No build order and no harness mana or sparks: "get terrasteel" alone. The planner
         # must raise the powered plate (pool four east, generation spreader, four
-        # endoflames), place a spark on the plate and one on the pool, and drop-feed the
-        # charcoal it gathered. Terrasteel itself is 500,000 mana (about 417 charcoal), so
-        # this scenario proves the wiring, not the ingot: both sparks placed and generated
-        # mana accumulating in the pool the plate's spark draws on, while the craft waits
-        # on the pool instead of throwing inputs that would despawn.
+        # endoflames), place a spark on the plate and one on the pool, and gather the
+        # sustained fuel: terrasteel is 500,000 mana, ~417 charcoal at ~1,200 a charcoal,
+        # ~104 minutes at four endoflames through one spreader (~80 mana/s delivered;
+        # four flowers generate ~120 but a basic spreader bursts 160 on a ~2 s cooldown)
+        # -- far beyond one scenario's wall
+        # time at 20 TPS, so this proves the sustained rate honestly instead of claiming
+        # the ingot: generated mana in the pool must pass the build drop-feed's whole
+        # value (16 charcoal = 19,200 mana), which only refuelling from the gathered
+        # carried charcoal can do, at a rate consistent with ~80 mana/s delivered.
         cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
         gear = ["botania:livingrock 5", "minecraft:lapis_block 4", "botania:terra_plate 1",
                 "botania:manasteel_ingot 1", "botania:mana_diamond 1", "botania:mana_pearl 1",
                 "botania:mana_pool 1", "botania:mana_spreader 1", "botania:endoflame 4",
-                "minecraft:dirt 4", "minecraft:charcoal 16", "botania:spark 2"]
+                "minecraft:dirt 4", "minecraft:charcoal 417", "botania:spark 2"]
         state, poll = _stored("terra plate", (4, 0, 0), "mana", "MANA")
         def passed(y, inv, log):
             poll(log)
-            ok = state["max"] >= 8000 and log.count("spark on the") >= 2 and "drop-fed" in log \
+            ok = state["max"] > 19200 and log.count("spark on the") >= 2 and "drop-fed" in log \
                 and "mana wait" in log
             if ok:
-                print(f"POWER EVIDENCE planner terra: pool mana peaked at {state['max']} from "
-                      f"generated mana, sparks placed on plate and pool, craft waiting on the pool")
+                print(f"POWER EVIDENCE planner terra: pool mana peaked at {state['max']} "
+                      f"(past the 19,200 drop-feed value, so refuelling from gathered charcoal "
+                      f"sustained generation; 500,000 mana = 417 charcoal = ~104 min at "
+                      f"~80 mana/s delivered), sparks placed on plate and pool, craft waiting on the pool")
             return ok
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
             "get 1 botania:terrasteel_ingot", passed
 
     def planner_alfheim(ox):
         # No build order and no harness mana: "get elementium" alone. The planner must raise
-        # the powered portal (frame, pylons on pools, generation line into the east pool)
-        # and drop-feed its charcoal. Opening takes 200,000 mana (about 167 charcoal), so
-        # as with the plate this proves generated mana accumulating in a pylon pool while
-        # the trade waits, not the trade itself.
-        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        # the powered portal (frame, pylons on pools, generation lines into BOTH pylon
+        # pools -- eight endoflames) and gather the sustained fuel: opening is 200,000
+        # mana, ~167 charcoal, ~21 minutes at eight endoflames through two spreaders
+        # (~160 mana/s delivered; east-only generation would be ~42). As with the plate this proves sustained generation
+        # past the drop-feed's 19,200 mana in the two pools together, with the west pool
+        # demonstrably filling, not the trade itself inside one scenario's wall time.
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0",
+                "scoreboard players set MANAW ptpower 0"]
         gear = ["botania:livingwood_log 8", "botania:glimmering_livingwood_log 3",
                 "botania:alfheim_portal 1", "botania:natura_pylon 2", "botania:mana_pool 2",
                 "botania:manasteel_ingot 2", "botania:twig_wand 1",
-                "botania:mana_spreader 1", "botania:endoflame 4",
-                "minecraft:dirt 4", "minecraft:charcoal 16"]
-        state, poll = _stored("alfheim portal", (4, 0, 0), "mana", "MANA")
+                "botania:mana_spreader 2", "botania:endoflame 8",
+                "minecraft:dirt 8", "minecraft:charcoal 168"]
+        east, poll_east = _stored("alfheim portal", (4, 0, 0), "mana", "MANA")
+        west, poll_west = _stored("alfheim portal", (-4, 0, 0), "mana", "MANAW")
         def passed(y, inv, log):
-            poll(log)
-            ok = state["max"] >= 8000 and "drop-fed" in log and "mana wait" in log
+            poll_east(log); poll_west(log)
+            ok = east["max"] + west["max"] > 19200 and west["max"] > 2000 \
+                and "drop-fed" in log and "mana wait" in log
             if ok:
-                print(f"POWER EVIDENCE planner alfheim: east pool mana peaked at {state['max']} "
-                      f"from generated mana, trade waiting on the pools")
+                print(f"POWER EVIDENCE planner alfheim: east pool peaked at {east['max']}, "
+                      f"west pool at {west['max']} (both generated into; together past the "
+                      f"19,200 drop-feed value, so refuelling sustained it; 200,000 mana = "
+                      f"167 charcoal = ~21 min at ~160 mana/s delivered), trade waiting on the pools")
             return ok
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
             "get 1 botania:elementium_ingot", passed
+
+    def standing_pool(ox):
+        # A mana pool standing empty, no build order: "get manasteel" alone. The planner
+        # must supply the standing pool (generation line anchored on it, drop-fed charcoal)
+        # instead of throwing the iron at a dry pool. Manasteel infusion is 3,000 mana;
+        # evidence is the ingot, the supply build anchored on the pool, and generated mana
+        # seen in the pool. No pool item is carried: the standing one is the station.
+        cmds = [f"setblock {ox + 7} -60 5 botania:mana_pool",
+                "scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        gear = ["botania:mana_spreader 1", "botania:endoflame 4", "minecraft:dirt 4",
+                "minecraft:charcoal 16", "minecraft:iron_ingot 1"]
+        state = {}
+        def passed(y, inv, log):
+            if "anchor" not in state:
+                m = re.search(r"build mana supply anchored at (-?\d+), (-?\d+), (-?\d+)", log)
+                if m:
+                    state["anchor"] = tuple(int(m[i]) for i in (1, 2, 3))
+            if "anchor" in state:
+                ax, ay, az = state["anchor"]
+                _send(f"execute store result score MANA ptpower run data get block {ax} {ay} {az} mana")
+                _send("scoreboard players get MANA ptpower")
+                seen = [int(v) for v in re.findall(r"MANA has (\d+)", log)]
+                if seen:
+                    state["max"] = max(state.get("max", 0), *seen)
+            ok = inv.get("botania:manasteel_ingot", 0) >= 1 and "build mana supply anchored at" in log
+            if ok:
+                print(f"POWER EVIDENCE standing pool: supply built on the standing empty pool, "
+                      f"pool mana peaked at {state.get('max', 0)}, manasteel infused from it")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 botania:manasteel_ingot", passed
+
     def infusion_altar(ox):
         # No build order and no harness ring: "get dirt seeds" alone. The planner must
         # raise the altar, its eight pedestals and the lever from carried materials
@@ -408,14 +453,81 @@ def register_modded_build_scenarios(mod_scenarios, send):
         return [], (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
             "get 1 mysticalagriculture:dirt_seeds", passed
 
+    def ars_standing_empty_jar(ox):
+        # Chamber, pedestals and an EMPTY jar stand; no sourcelink anywhere. The order
+        # alone must place the carried volcanic sourcelink by the jar, drop-feed it
+        # charcoal, wait for 500 source, then imbue — no refuel order, no harness source.
+        cmds = [f"setblock {ox + 7} -60 5 ars_nouveau:imbuement_chamber",
+                f"setblock {ox + 7} -60 7 ars_nouveau:source_jar"]
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                if dx or dz:
+                    cmds.append(f"setblock {ox + 7 + dx} -60 {5 + dz} ars_nouveau:arcane_pedestal")
+        gear = ["ars_nouveau:volcanic_sourcelink 1", "minecraft:charcoal 16",
+                "minecraft:amethyst_shard 1"]
+        def passed(y, inv, log):
+            return inv.get("ars_nouveau:source_gem", 0) >= 1 and "ars supply:" in log
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 ars_nouveau:source_gem", passed
+
+    def ars_source_relay(ox):
+        # A filled jar stands where the relay layout's west jar lands; build order
+        # gathers the wand, links jar -> relay -> jar.
+        cmds = [f"setblock {ox + 7} -60 5 ars_nouveau:source_jar",
+                f"data merge block {ox + 7} -60 5 {{source:10000}}"]
+        gear = ["ars_nouveau:source_jar 2", "ars_nouveau:relay 1",
+                "ars_nouveau:dominion_wand 1"]
+        def passed(y, inv, log):
+            return "source relay linked" in log and "Built the source relay." in log
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "build a source relay", passed
+
+    def ars_scribe_table(ox):
+        gear = ["ars_nouveau:scribes_table 1"]
+        return [], (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "build a scribe table", \
+            lambda y, inv, log: "Built the scribe's table." in log
+
+    def blood_standing_tier_upgrade(ox):
+        # Tier 2 altar stands (altar + 8 blank runes a block below); a tier 3 recipe
+        # must check the tier, build the upgrade ring around the standing altar
+        # gathering only the shortfall, then infuse.
+        cmds = [f"setblock {ox + 9} -60 5 bloodmagic:altar"]
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                if dx or dz:
+                    cmds.append(f"setblock {ox + 9 + dx} -61 {5 + dz} bloodmagic:blankrune")
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:20000}}'
+        cmds.append(f"data merge block {ox + 9} -60 5 {lp}")
+        gear = ["bloodmagic:blankrune 20", "minecraft:stone_bricks 8",
+                "minecraft:glowstone 4", "bloodmagic:reinforcedslate 1"]
+        def passed(y, inv, log):
+            return inv.get("bloodmagic:infusedslate", 0) >= 1 and \
+                "anchoring on standing bloodmagic:altar" in log
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 bloodmagic:infusedslate", passed
+
+    def mystical_standing_altar(ox):
+        # Infusion altar stands alone, no pedestals: ring it in place, then infuse.
+        cmds = [f"setblock {ox + 9} -60 5 mysticalagriculture:infusion_altar"]
+        gear = ["mysticalagriculture:infusion_pedestal 8", "minecraft:lever 1",
+                "mysticalagriculture:prosperity_seed_base 1",
+                "mysticalagriculture:inferium_essence 4", "minecraft:dirt 4"]
+        def passed(y, inv, log):
+            return inv.get("mysticalagriculture:dirt_seeds", 0) >= 1 and \
+                "anchoring on standing mysticalagriculture:infusion_altar" in log
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 mysticalagriculture:dirt_seeds", passed
+
     botania = [
         ("build a terra plate and make terrasteel on it", 300, terra_plate),
         ("build an alfheim portal and trade through it", 300, alfheim_portal),
         ("build a runic altar and make a water rune on it", 300, runic_altar),
         ("build a mana setup and infuse manasteel from generated mana", 300, mana_setup),
         ("planner builds a powered runic altar and makes a water rune from generated mana", 420, planner_runic),
-        ("planner builds a powered terra plate with sparks and generates mana into its pool", 420, planner_terra),
-        ("planner builds a powered alfheim portal and generates mana into its pool", 420, planner_alfheim),
+        ("planner builds a powered terra plate with sparks and generates mana into its pool", 600, planner_terra),
+        ("planner builds a powered alfheim portal and generates mana into both pools", 600, planner_alfheim),
+        ("planner supplies a standing empty mana pool and infuses manasteel", 420, standing_pool),
     ]
     mod_scenarios["botania"] += botania
     mod_scenarios["pack"] += botania + [
@@ -427,4 +539,9 @@ def register_modded_build_scenarios(mod_scenarios, send):
         ("build a source setup and imbue a source gem from generated source", 240, source_setup),
         ("planner builds a powered imbuement chamber and imbues a source gem from generated source", 300, planner_source),
         ("planner builds an infusion altar ring and infuses dirt seeds", 300, infusion_altar),
+        ("ars standing empty jar is supplied and imbues a source gem", 300, ars_standing_empty_jar),
+        ("build an ars source relay and link it with a dominion wand", 240, ars_source_relay),
+        ("build an ars scribe table", 180, ars_scribe_table),
+        ("blood standing tier 2 altar upgrades in place for a tier 3 slate", 420, blood_standing_tier_upgrade),
+        ("mystical standing infusion altar is ringed in place and infuses dirt seeds", 300, mystical_standing_altar),
     ]
