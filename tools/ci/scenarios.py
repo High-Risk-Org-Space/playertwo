@@ -340,7 +340,12 @@ def portal_trip(ox):
             f"execute in minecraft:the_nether run fill {nx+1} 65 5 {nx+2} 67 5 minecraft:nether_portal[axis=x]"]
     gear = ["companion give minecraft:flint_and_steel 1", "companion give minecraft:diamond 1",
             "companion tell mark home",
-            "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 300 255 true",
+            # Resistance V (amplifier 4) is already full damage negation; 255 overflowed the
+            # amplifier byte when Forge recreated the companion in the nether, so lava that had
+            # flowed onto the pre-built platform killed it mid-trip. Fire resistance keeps it
+            # from catching fire and fleeing the platform in the first place.
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 300 4 true",
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:fire_resistance 300 0 true",
             f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx} 64 0",
             # Address it by where it stands, not by roster number: in the full suite this companion
             # is Player 48 or so (one number per scenario), so a hard-coded "p2" marks nothing and
