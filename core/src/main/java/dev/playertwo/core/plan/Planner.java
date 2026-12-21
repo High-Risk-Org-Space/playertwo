@@ -216,6 +216,18 @@ public final class Planner {
             boolean ringNeeded = pedestal != null && r.inputs().size() > 1;
             boolean stationUsable = sup.station() != null && standingNow.contains(sup.station())
                     && (!ringNeeded || standingNow.contains(pedestal));
+            // A standing blood altar's tier is checked, not assumed: the scan reports
+            // "bloodmagic:altar@<tier>" from its rune rings, and a recipe declaring a
+            // higher tier builds the upgrade layout around the standing altar instead
+            // of planning a craft that fails at the altar. No tier report (older scan)
+            // keeps the old behaviour.
+            int standingTier = standingNow.stream()
+                    .filter(x -> x.startsWith("bloodmagic:altar@"))
+                    .mapToInt(x -> { try { return Integer.parseInt(x.substring("bloodmagic:altar@".length())); }
+                                     catch (NumberFormatException e) { return 0; } })
+                    .max().orElse(0);
+            boolean tierShort = "bloodmagic:altar".equals(sup.station()) && standingTier > 0 && r.heat() > standingTier;
+            if (tierShort) stationUsable = false;
             if (sup.station() != null && !stationUsable) {
                 // A machine with no declared setup must already stand powered unless it has a
                 // buildable blueprint layout. With a setup (generator, casing, heat, capacitor)
@@ -227,7 +239,7 @@ public final class Planner {
                     // build unless this branch already raised it (s.building remembers).
                     boolean ringMissing = ringNeeded && !standingNow.contains(pedestal);
                     if (!s.building.contains(sup.station())
-                            && (!s.stations.contains(sup.station()) || ringMissing)) {
+                            && (!s.stations.contains(sup.station()) || ringMissing || tierShort)) {
                         // A station whose structure is plain blocks in fixed cells can be built where
                         // the companion stands, materials and any forming tool planned like any other
                         // inputs. The rest stay standing-only: an unpowered machine we put down would
@@ -290,6 +302,14 @@ public final class Planner {
             // a standing pot with no pumpkin to hand would cook a meal it cannot serve.
             if (s != null && !r.container().isEmpty())
                 s = obtainAny(new Ingredient(r.container(), 1), runs, s, stack, depth + 1);
+            // Ars source is modelled by its sourceCost: gather charcoal to drop-feed a
+            // sourcelink (133 source a piece) when the station stands with an empty jar
+            // or is built powered. A full jar makes this a small carried surplus, not a
+            // failed craft at an empty jar.
+            if (s != null && r.type().startsWith("ars_nouveau:") && r.heat() > 0) {
+                int pieces = Math.min(64, Math.max(1, (r.heat() + 132) / 133));
+                s = obtainAny(new Ingredient(List.of("minecraft:charcoal", "minecraft:coal"), pieces), 1, s, stack, depth + 1);
+            }
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
             if (s == null) continue;
@@ -363,7 +383,14 @@ public final class Planner {
             // per run below (it is consumed, unlike a fitted capacitor);
             // only its default (a bowl) is a one-off setup piece.
             if (install.contains("$container") && !r.container().isEmpty()) continue;
-            s = obtainAny(new Ingredient(AdapterRegistry.resolveInstall(install, r), 1), 1, s, stack, depth + 1);
+            // Orb-tier planning: an alchemy recipe declaring an orb tier gathers an
+            // orb of at least that tier, not the cheapest the group lists.
+            List<String> group = AdapterRegistry.resolveInstall(install, r);
+            if (r.heat() > 0 && group.stream().anyMatch(Planner::isBloodOrb)) {
+                group = group.stream().filter(i -> orbTier(i) >= r.heat()).toList();
+                if (group.isEmpty()) return null;
+            }
+            s = obtainAny(new Ingredient(group, 1), 1, s, stack, depth + 1);
             if (s == null) return null;
         }
         for (String bucket : setup.pour()) {
@@ -418,6 +445,20 @@ public final class Planner {
         // the standing one could run once ringed.
         if (standingNow.contains(station))
             materials.removeIf(e -> e.getKey().equals(station) && e.getValue() <= 1);
+        // Upgrading a standing blood altar: its existing rings already stand, so only
+        // the shortfall to the wanted tier is gathered.
+        if (station.equals("bloodmagic:altar")) {
+            int have = standingNow.stream().filter(x -> x.startsWith("bloodmagic:altar@"))
+                    .mapToInt(x -> { try { return Integer.parseInt(x.substring("bloodmagic:altar@".length())); }
+                                     catch (NumberFormatException e) { return 0; } }).max().orElse(0);
+            if (have >= 1 && have < level) {
+                var standingMats = dev.playertwo.core.blueprint.Blueprints.materials(
+                        dev.playertwo.core.blueprint.Blueprints.bloodAltar(have));
+                materials.replaceAll(e -> Map.entry(e.getKey(),
+                        Math.max(0, e.getValue() - standingMats.getOrDefault(e.getKey(), 0))));
+                materials.removeIf(e -> e.getValue() <= 0);
+            }
+        }
         materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
         for (var e : materials) {
             s = obtain(e.getKey(), Math.max(s.have.getOrDefault(e.getKey(), 0), e.getValue()), s, stack, depth);
@@ -561,6 +602,19 @@ public final class Planner {
             best = cheaper(best, t);
         }
         return best;
+    }
+
+    private static boolean isBloodOrb(String id) { return orbTier(id) > 0; }
+
+    private static int orbTier(String id) {
+        return switch (id) {
+            case "bloodmagic:weakbloodorb" -> 1;
+            case "bloodmagic:apprenticebloodorb" -> 2;
+            case "bloodmagic:magicianbloodorb" -> 3;
+            case "bloodmagic:masterbloodorb" -> 4;
+            case "bloodmagic:archmagebloodorb" -> 5;
+            default -> 0;
+        };
     }
 
     private static State cheaper(State a, State b) { return a == null || b.cost < a.cost - 1e-9 ? b : a; }

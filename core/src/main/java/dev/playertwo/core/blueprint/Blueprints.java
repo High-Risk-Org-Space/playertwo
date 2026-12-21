@@ -90,6 +90,12 @@ public final class Blueprints {
             case "imbuement chamber" -> Optional.of(imbuementChamber());
             case "mana_setup", "mana setup", "endoflame setup" -> Optional.of(manaSetup());
             case "source_setup", "source setup", "volcanic sourcelink setup" -> Optional.of(sourceSetup());
+            case "mycelial_source_setup", "mycelial sourcelink setup" -> Optional.of(sourceSetup("mycelial"));
+            case "agronomic_source_setup", "agronomic sourcelink setup" -> Optional.of(sourceSetup("agronomic"));
+            case "vitalic_source_setup", "vitalic sourcelink setup" -> Optional.of(sourceSetup("vitalic"));
+            case "alchemical_source_setup", "alchemical sourcelink setup" -> Optional.of(sourceSetup("alchemical"));
+            case "source_relay", "source relay" -> Optional.of(sourceRelay());
+            case "scribes_table", "scribe's table", "scribes table" -> Optional.of(scribesTable());
             case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
             case "infusion altar", "infusion_altar" -> Optional.of(infusionAltar());
             case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
@@ -169,6 +175,7 @@ public final class Blueprints {
             case "botania:runic_altar" -> Optional.of(poweredRunicAltar());
             case "ars_nouveau:enchanting_apparatus" -> Optional.of(poweredArs(enchantingApparatus(), 2, 3));
             case "ars_nouveau:imbuement_chamber" -> Optional.of(poweredArs(imbuementChamber(), 2, 2));
+            case "ars_nouveau:scribes_table" -> Optional.of(scribesTable());
             // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
             // altar placed by the planner would silently fail every tier 2 recipe anyway.
             case "bloodmagic:altar" -> Optional.of(bloodAltar(Math.max(2, Math.min(5, level))));
@@ -386,6 +393,35 @@ public final class Blueprints {
         return new Goal.Build("source setup", List.of(
                 exact(2, 0, 0, "ars_nouveau:source_jar"),
                 exact(4, 0, 0, "ars_nouveau:volcanic_sourcelink")));
+    }
+
+    /** Source setup with another sourcelink kind beside the jar (mycelial eats dropped
+     *  food, agronomic/vitalic/alchemical generate passively from growth, deaths and
+     *  potion jars nearby); the refuel order drop-feeds the kinds that eat. */
+    public static Goal.Build sourceSetup(String kind) {
+        if (!List.of("volcanic", "mycelial", "agronomic", "vitalic", "alchemical").contains(kind))
+            throw new IllegalArgumentException("sourcelink kind " + kind);
+        return new Goal.Build(kind + " source setup", List.of(
+                exact(2, 0, 0, "ars_nouveau:source_jar"),
+                exact(4, 0, 0, "ars_nouveau:" + kind + "_sourcelink")));
+    }
+
+    /**
+     * A source relay between two jars: west jar feeds the relay, the relay feeds the east
+     * jar, linked with a dominion wand as the build completes (extras gathers the wand;
+     * the body clicks jar -> relay -> jar). Relays move source up to 30 blocks, so the
+     * east jar can stand by a machine the sourcelinks are too far from.
+     */
+    public static Goal.Build sourceRelay() {
+        return new Goal.Build("source relay", List.of(
+                exact(2, 0, 0, "ars_nouveau:source_jar"),
+                exact(5, 0, 0, "ars_nouveau:relay"),
+                exact(8, 0, 0, "ars_nouveau:source_jar")));
+    }
+
+    /** A scribe's table set down east: glyph recipes pick on it, no power or ring needed. */
+    public static Goal.Build scribesTable() {
+        return new Goal.Build("scribe's table", List.of(exact(2, 0, 0, "ars_nouveau:scribes_table")));
     }
 
     /** Arcane pedestals in a ring two blocks out: inside the apparatus's three-block reach. */
@@ -1084,6 +1120,8 @@ public final class Blueprints {
             if (p.item().equals("ae2:drive")) out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
             if (p.item().equals("mekanism:electrolytic_separator")) out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
+        if (build.placements().stream().anyMatch(pl -> pl.item().equals("ars_nouveau:relay")))
+            out.merge("ars_nouveau:dominion_wand", 1, Integer::sum);
         if (dropFedCharcoal(build) > 0) out.merge("minecraft:charcoal", dropFedCharcoal(build), Integer::sum);
         if (sparks(build) > 0) out.merge("botania:spark", sparks(build), Integer::sum);
         return out;

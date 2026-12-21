@@ -23,7 +23,8 @@
           "pedestalItems[]"
         ],
         "centre": "reagent",
-        "output": "output"
+        "output": "output",
+        "level": "sourceCost"
       }
     },
     "ars_nouveau:imbuement": {
@@ -36,7 +37,8 @@
           "pedestalItems[]"
         ],
         "centre": "input",
-        "output": "output"
+        "output": "output",
+        "level": "source"
       }
     }
   },
@@ -48,6 +50,18 @@
         "minecraft:coal",
         "minecraft:charcoal",
         "minecraft:oak_log"
+      ]
+    },
+    {
+      "block": "ars_nouveau:mycelial_sourcelink",
+      "how": "drop",
+      "fuel": [
+        "minecraft:bread",
+        "minecraft:cooked_beef",
+        "minecraft:cooked_porkchop",
+        "minecraft:baked_potato",
+        "minecraft:carrot",
+        "minecraft:apple"
       ]
     }
   ]
