@@ -153,6 +153,15 @@ public final class Companion {
         // Java 17 target (1.20.1): no pattern-matching switch.
         if (goal instanceof Goal.Follow) {
             if (!queue.isEmpty()) { next(); return; }
+            // Idle underground (a chore or prospecting ended in a shaft, the order that
+            // brought us here is over): head back to the surface before picking another
+            // chore. Picking the log chore first is what stranded the seed 1 foundation
+            // run underground: no oak in sight, escape on cooldown after a wedged ascent,
+            // and the gather wandered in place instead of failing (run 50752369662).
+            // The body respects its own escape cooldown here; on cooldown this returns
+            // false and the chore's gather fails fast with the blocked reason instead.
+            if (settings.autonomy != Settings.Autonomy.COMMANDED_ONLY
+                    && body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.escapeIfUnderground()) return;
             body.followOwner(4.0);
             if (settings.autonomy == Settings.Autonomy.COMMANDED_ONLY) return;
             if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.unfinished() && body.tidyUp() == Status.RUNNING) return;

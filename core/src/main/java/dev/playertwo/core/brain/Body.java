@@ -63,7 +63,12 @@ public interface Body {
     default Status job(Goal.Job job) { return Status.FAILED; }
     /** A new ordered goal is starting: anchor wandering for it where the companion stands now. */
     default void anchorGoal() {}
-    /** Idle underground with no order: start escaping to the surface instead of standing by. */
+    /**
+     * Idle underground with no order: start (or continue) escaping to the surface instead
+     * of standing by or picking an idle chore. False at the surface, and false while a
+     * recently wedged escape is cooling down near here — the chore that follows must
+     * then fail fast with that blocked reason, not wander underground.
+     */
     default boolean escapeIfUnderground() { return false; }
     /** The last problem is resolved; don't keep reporting it as current. */
     default void clearProblem() {}

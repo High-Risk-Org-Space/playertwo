@@ -1461,6 +1461,19 @@ final class EntityBody implements Body {
                 if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
+                // Surface resource, none in sight, below ground (or shut in), and the escape
+                // that would get us to it is cooling down after wedging near here: fail now
+                // with that reason. Falling through to wander looped in place underground
+                // for the whole foundation cap (seed 1 run 50752369662: idle log stock,
+                // 19 oak logs carried, stuck 86, escaping=false). Failing lets the brain
+                // exclude the source and rest the idle chore instead. The reason avoids
+                // "can't get out from underground", which the brain retries in place.
+                boolean surfaceResource = block.defaultBlockState().is(BlockTags.LOGS) || block.defaultBlockState().is(BlockTags.LEAVES);
+                if (surfaceResource && (below(6) || enclosedHere()) && !escaping && !me.isInWater() && escapeCoolingDown()) {
+                    String why = "my last way out wedged near here and there is no " + src.id() + " in reach down here";
+                    event("gather", "mineStep", "blocked-cooldown", null, why + " at " + me.blockPosition().toShortString());
+                    endJob(); fail(why); return Status.FAILED;
+                }
                 dbg("no reachable " + src.id() + " in sight; wandering"); event("gather", "mineStep", "wander", null, "no reachable " + src.id() + " escaping=" + escaping + " below=" + below(6)); if (!wander(block.defaultBlockState().is(BlockTags.LOGS)) && enclosedHere() && !escaping && !me.isInWater() && !escapeCoolingDown()) {
                     // No path anywhere and a roof overhead: trapped in its own shelter, every
                     // gather failing "can't get to" in place for the whole milestone while the
@@ -3315,7 +3328,14 @@ final class EntityBody implements Body {
     @Override
     public boolean escapeIfUnderground() {
         if (escaping) { ascend(); return true; }
-        if (!below(8) && !enclosedHere()) return false;
+        // Below ground only: enclosed at surface level is a house or the shelter we just
+        // built, and escaping from there digs through its roof. A companion actually
+        // trapped enclosed is still recovered by the gather/watchdog escape paths.
+        if (!below(6)) return false;
+        // A wedged escape gave up near here recently: don't re-enter the same wedge.
+        // The idle chore that follows fails fast in mineStep with the blocked reason
+        // instead of wandering underground (seed 1 foundation run 50752369662).
+        if (escapeCoolingDown()) return false;
         // Idle chores (iron prospecting) end underground; standing by there strands the
         // companion until the next order. Head for the surface/base like a player would.
         escaping = true;
