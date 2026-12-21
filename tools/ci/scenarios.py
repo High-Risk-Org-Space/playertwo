@@ -1170,7 +1170,10 @@ def diamond_age(ox):
             f"fill {ox+7} -60 14 {ox+11} -60 14 minecraft:oak_fence",
             f"fill {ox+7} -60 12 {ox+7} -60 13 minecraft:oak_fence",
             f"fill {ox+11} -60 12 {ox+11} -60 13 minecraft:oak_fence",
-            f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12"])
+            # Four cows: leather drops 0-2 per cow, two cows can yield none and the
+            # enchanting table then hunts leather species forever (run 50805931404).
+            f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12",
+            f"summon minecraft:cow {ox+8} -60 13", f"summon minecraft:cow {ox+10} -60 13"])
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
     return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
