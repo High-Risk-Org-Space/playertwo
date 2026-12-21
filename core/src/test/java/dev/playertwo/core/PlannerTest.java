@@ -373,6 +373,7 @@ class PlannerTest {
             inv.merge(o.item(), o.count(), Integer::sum);
             c.setGoal(new Goal.Follow());
         }
+        System.out.println("idle progression order=" + order);
         assertTrue(order.size() >= 7, "order=" + order);
         assertEquals(List.of("minecraft:wooden_pickaxe", "minecraft:wooden_axe", "minecraft:wooden_shovel",
                 "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:cobblestone"), order.subList(0, 7), "order=" + order);
