@@ -3542,6 +3542,7 @@ final class EntityBody implements Body {
     }
 
     private int stationOutputBefore;
+    private final java.util.Set<Integer> stationDropsBefore = new java.util.HashSet<>();
 
     /**
      * Creosote auto-bucket: a coke run ordered for coal coke/charcoal leaves 500 mB a run
@@ -3623,6 +3624,12 @@ final class EntityBody implements Body {
             inserted = new HashMap<>(use);
             if (bucketOut) inserted.remove("minecraft:bucket");
             stationOutputBefore = count(r.output());
+            // Output drops already lying beside the station are not this run's result.
+            stationDropsBefore.clear();
+            for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class,
+                    new net.minecraft.world.phys.AABB(station).inflate(3.0, 2.0, 3.0),
+                    e -> e.isAlive() && e.getItem().is(itemOf(r.output()))))
+                stationDropsBefore.add(ie.getId());
             // A blade-up saw with several cutting recipes for one input picks one at random
             // unless its filter names the wanted output: andesite alloy cut unfiltered came
             // out as scaffolding, not shafts (nightly #88 proof run 50753725963). The filter
@@ -3745,6 +3752,28 @@ final class EntityBody implements Body {
         // Some stations eject the result as a drop instead of holding it (a campfire): picked up counts too.
         int carried = count(r.output()) - stationOutputBefore;
         if (carried > produced) { produced = Math.min(carried, perRun * runs); stationWait = 0; }
+        // A campfire pops the finished food out beside itself, up to a few blocks from where we
+        // stand waiting: walk-over pickup never reaches it, so the step timed out after 60 s with
+        // the food on the ground (nightly run 50903663031, all four loaders; three scenarios then
+        // passed only by picking it up incidentally while reclaiming the campfire, neoforge's
+        // drop was missed entirely and it went hunting cows). Take the ejected result from beside
+        // the station, as dropCraft does for stations fed by throwing.
+        if (produced < perRun * runs
+                && (level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
+                || level().getBlockState(station).is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE))) {
+            var box = new net.minecraft.world.phys.AABB(station).inflate(3.0, 2.0, 3.0);
+            for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box,
+                    e -> e.isAlive() && e.getItem().is(itemOf(r.output())) && !stationDropsBefore.contains(e.getId()))) {
+                int take = Math.min(ie.getItem().getCount(), perRun * runs - produced);
+                if (take <= 0) break;
+                giveItem(r.output(), take);
+                produced += take;
+                stationWait = 0;
+                dbg("campfire ejected " + take + " " + r.output() + " at " + ie.blockPosition().toShortString() + ", taken");
+                if (take >= ie.getItem().getCount()) ie.discard();
+                else ie.setItem(Compat.copyWithCount(ie.getItem(), ie.getItem().getCount() - take));
+            }
+        }
         // Each serving consumes its container, so a multi-run batch needs the next one put
         // in once the last meal came out; without it the next meal waits in the pot unserved.
         var heldNow = Platform.contents(level(), station);
