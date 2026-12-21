@@ -205,7 +205,7 @@ public final class KnowledgeLoader {
     static boolean isChemical(String recipeType, String item) {
         var shape = ADAPTERS.shape(recipeType);
         return shape.isPresent() && shape.get().chemicals() != null
-                && shape.get().chemicals().values().stream().anyMatch(c -> expand(List.of(c.item())).contains(item));
+                && shape.get().chemicals().values().stream().anyMatch(c -> c.item() != null && expand(List.of(c.item())).contains(item));
     }
 
     /** Item ids from a recipe-file ingredient: {"item": ...}, {"tag": ...}, or a list of those. */

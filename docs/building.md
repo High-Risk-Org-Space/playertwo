@@ -146,23 +146,43 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   at 80 s a piece (its furnace burn time), and only a blaze cake superheats it (160 s, then
   250 s of normal heat) — no amount of charcoal reaches superheated, and the refuel order feeds
   a carried blaze cake before charcoal, so carrying both spends the cake first.
-- **AE2** (`build an ae2 inscriber|charger`, `build an me network`): machine + power beside it
-  (carried creative cell, else a vibration chamber the refuel order feeds charcoal); the ME
-  network is an interface, a drive and power — no controller, an ad-hoc network carries those
-  two — and a storage cell carried at build time is fitted into the drive. Without a cell it
-  stands but stores nothing. A vibration chamber is a real supply at this scale: 5 AE per fuel
-  burn tick (one charcoal is 8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an
-  inscriber run and 1,600 AE for a charger run.
+- **AE2** (`build an ae2 inscriber|charger`, `build an me network`,
+  `build an me controller network`): machine + power beside it (carried creative cell, else a
+  vibration chamber the refuel order feeds charcoal); the ME network is an interface, a drive
+  and power — no controller, an ad-hoc network carries those two. The controller network adds
+  the controller with an interface west, a pattern provider north and 1k crafting storage
+  east, one fluix glass cable over the controller and the drive on top of the cable (the
+  drive touches nothing but the cable, so storage only works through the controller's
+  channels), and a molecular assembler over the provider. The cable is a part, not a block,
+  so it is shift-clicked onto the controller's top face like a player places it against a
+  machine — a plain click is swallowed by the controller's own use. Either network gathers a 1k storage cell with the build and fits it into the
+  drive — a cell already carried is fitted instead, with its contents intact, since the
+  actual carried stack is moved — and encoded patterns carried at build time are fitted into
+  the provider the same way; encoding a blank pattern is still the player's terminal work. A
+  vibration chamber is a real supply at this scale: 5 AE per fuel burn tick (one charcoal is
+  8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an inscriber run and
+  1,600 AE for a charger run.
 - **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
-  metallurgic infuser|osmium compressor`): machine facing north, a universal cable behind it and
-  the source behind the cable facing north, so a heat generator's output face points into the
-  cable (carried creative cell/cube, else a heat generator the refuel order feeds). One heat
-  generator runs one machine: burning fuel it settles at about 112 J/t against a basic
-  machine's 50 J/t, and its own buffer plus the machine's already cover the gaps, so neither a
-  second generator nor an energy-cube buffer is built. The earlier arena stall was total fuel,
-  not rate — a charcoal becomes 80 mB of lava worth only about 900 J, so one 10 kJ enrichment
-  or infusing run needs about a dozen charcoal; fed four coal it ran dry a third of the way
-  through. A full refuel load of 16 charcoal finishes with room to spare.
+  metallurgic infuser|osmium compressor|purification chamber`): machine facing north, a
+  universal cable behind it and the source behind the cable facing north, so a heat
+  generator's output face points into the cable (carried creative cell/cube, else a heat
+  generator the refuel order feeds). One heat generator runs one machine: burning fuel it
+  settles at about 112 J/t against a basic machine's 50 J/t, and its own buffer plus the
+  machine's already cover the gaps, so neither a second generator nor an energy-cube buffer
+  is built. The earlier arena stall was total fuel, not rate — a charcoal becomes 80 mB of
+  lava worth only about 900 J, so one 10 kJ enrichment or infusing run needs about a dozen
+  charcoal; fed four coal it ran dry a third of the way through. A full refuel load of 16
+  charcoal finishes with room to spare. The purification chamber is the gas chain: an
+  electrolytic separator east of it, basic pressurized tubes from the separator's oxygen
+  (west) face over the chamber into its top face, universal cables behind both machines and the
+  source behind the middle cable. A water bucket is gathered with the build and poured into
+  the separator as it completes (empty bucket back), about 500 mB of oxygen against the
+  roughly 200 mB a purification run spends, so a clump order builds the whole chain and runs
+  it with no flint carried. Power there is a carried creative cell/cube only: a heat
+  generator's ~112 J/t cannot run the separator and chamber together, so the layout says so
+  instead of building a setup that stalls. The hydrogen side fills its tank and stops the
+  separator once full, and refilling the water after the first bucket is the player's to
+  arrange; hydrogen chloride, the slurry chain and other gases are not modelled.
 
 These setups are static and semi-permanent: they stay standing where built (unlike the
 adapter-declared setups, which are packed back up), and refuelling them is the refuel order's
@@ -240,8 +260,10 @@ refuel orders beside it.
   drains back out of the jar. Targeted shard:
   `[set:pack][scenario:generated (mana|source)]`.
 - Arena: `tools/ci/machine_scenarios.py` — build-then-use for the Create press, saw, mixer,
-  compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger and ME network, and
-  Mekanism enrichment chamber and metallurgic infuser on a creative cell (pack set).
+  compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger, ME network and
+  controller network, and Mekanism enrichment chamber, metallurgic infuser, crusher, combiner,
+  precision sawmill, osmium compressor and purification chamber (oxygen piped, no flint) on a
+  creative cell (pack set).
   Targeted shard: `[set:pack][scenario:build and use]`.
 - Arena: `tools/ci/power_scenarios.py` — build-then-refuel-then-use for the thermal, Ender IO,
   Powah and pitiful plants (pack set) and the TechReborn plant (techreborn set), each proving

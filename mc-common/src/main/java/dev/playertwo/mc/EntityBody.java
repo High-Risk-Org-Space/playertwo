@@ -2020,6 +2020,11 @@ final class EntityBody implements Body {
         if (pl.item().equals("minecraft:water_bucket"))
             return level().getFluidState(cell).isSource()
                     && BuiltInRegistries.FLUID.getKey(level().getFluidState(cell).getType()).toString().equals("minecraft:water");
+        // An AE2 cable is a part on a cable bus, not a block of its own: the bus standing in
+        // the cell is the placed cable (a bus holding only other parts would also count; the
+        // layout never builds one of those).
+        if (isAe2Cable(pl.item()))
+            return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals("ae2:cable_bus");
         if (pl.exact()) return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item()) && stateMatches(st, pl.state());
         return !st.isAir() && (!st.getCollisionShape(level(), cell).isEmpty() || !st.canBeReplaced());
     }
@@ -2062,10 +2067,29 @@ final class EntityBody implements Body {
                 && BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(build.finish().formed());
     }
 
+    /** AE2 cables are parts clicked onto a neighbouring face, not blocks a layout can set down. */
+    private static boolean isAe2Cable(String item) {
+        return item.startsWith("ae2:") && item.endsWith("_cable") && !item.contains("pattern");
+    }
+
+    /**
+     * One carried stack matching {@code want}, split off with its contents/encoding intact —
+     * a storage cell's stored items and a pattern's encoding live in the stack, so fitting a
+     * fresh stack of the same id would silently throw them away. Null if none is carried.
+     */
+    private ItemStack takeCarried(java.util.function.Predicate<ItemStack> want) {
+        int slot = me.inventory.find(want);
+        if (slot < 0) return null;
+        ItemStack one = me.inventory.getItem(slot).split(1);
+        me.inventory.setChanged();
+        return one;
+    }
+
     /**
      * An ME drive stores nothing until a storage cell is in it: fit one carried cell when the
-     * network layout completes (or its drive was already standing). No cell carried, no fitting —
-     * the network stands and the owner can slot one in.
+     * network layout completes (or its drive was already standing). The build gathers a 1k
+     * cell when none is carried, so a finished network stores; the fitted stack is the carried
+     * one itself, contents and all.
      */
     private void fitStorageCell(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
@@ -2073,14 +2097,69 @@ final class EntityBody implements Body {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             var contents = Platform.contents(level(), cell);
             if (contents == null || contents.stream().anyMatch(st -> idOf(st).contains("storage_cell"))) continue;
-            for (String id : inventory().keySet()) {
-                if (!id.startsWith("ae2:") || !id.contains("storage_cell")) continue;
-                int in = Platform.insert(level(), cell, new ItemStack(itemOf(id), 1));
-                if (in > 0) { removeItems(id, in); dbg("fitted " + id + " into the me drive at " + cell.toShortString()); }
-                break;
+            ItemStack carried = takeCarried(st -> idOf(st).startsWith("ae2:") && idOf(st).contains("storage_cell"));
+            if (carried == null) continue;
+            int in = Platform.insert(level(), cell, carried);
+            if (in > 0) dbg("fitted " + idOf(carried) + " into the me drive at " + cell.toShortString());
+            else keepOrDrop(carried);
+        }
+    }
+
+    /**
+     * Encoded patterns carried at build time go into the pattern provider, encoding intact.
+     * A blank pattern is left carried: it encodes nothing, and encoding is terminal work.
+     */
+    private void fitPatterns(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("ae2:pattern_provider")) continue;
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            for (int guard = 0; guard < 9; guard++) {
+                ItemStack carried = takeCarried(st -> idOf(st).matches("ae2:(crafting|processing|smithing_table|stonecutting)_pattern"));
+                if (carried == null) break;
+                int in = Platform.insert(level(), cell, carried);
+                if (in == 0) { keepOrDrop(carried); break; }
+                dbg("fitted " + idOf(carried) + " into the pattern provider at " + cell.toShortString());
             }
         }
     }
+
+    /**
+     * The oxygen setup's separator starts dry: pour the gathered water bucket into it as the
+     * build completes, empty bucket back. False (with the reason set) if it takes no water —
+     * a separator with no water makes no oxygen, so the build must not report done.
+     */
+    private boolean fitSeparatorWater(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("mekanism:electrolytic_separator")) continue;
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) > 0) continue;
+            if (count("minecraft:water_bucket") == 0) { fail("I need a water bucket for the electrolytic separator"); return false; }
+            ItemStack left = Platform.pour(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
+            if (left == null) {
+                // No fluid interface on any face the pour tried: hand the bucket to the
+                // machine's own bucket slot instead, as a player would.
+                int in = Platform.insert(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
+                if (in == 0) { fail("the electrolytic separator took no water"); return false; }
+                removeItems("minecraft:water_bucket", in);
+                dbg("build " + build.name() + ": water bucket into the separator at " + cell.toShortString());
+                continue;
+            }
+            removeItems("minecraft:water_bucket", 1);
+            if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+            dbg("build " + build.name() + ": poured water into the separator at " + cell.toShortString()
+                    + ", tanks " + Platform.tankContents(level(), cell));
+        }
+        return true;
+    }
+    /** The cell already stands as {@code block} and holds an item whose id matches. */
+    private boolean cellHoldsAny(BlockPos cell, String block, java.util.function.Predicate<String> want) {
+        if (!level().hasChunkAt(cell)
+                || !BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(block))
+            return false;
+        var contents = Platform.contents(level(), cell);
+        return contents != null && contents.stream().anyMatch(st -> !st.isEmpty() && want.test(idOf(st)));
+    }
+
     /** The cell already stands as {@code block} and holds one of {@code items} inside it. */
     private boolean cellHolds(BlockPos cell, String block, String... items) {
         if (!level().hasChunkAt(cell)
@@ -2161,6 +2240,17 @@ final class EntityBody implements Body {
             if (dev.playertwo.core.blueprint.Blueprints.CAPACITOR_BLOCKS.contains(pl.item())
                     && !cellHolds(cell, pl.item(), "enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor"))
                 out.merge("enderio:basic_capacitor", 1, Integer::sum);
+            // A drive with no cell stores nothing: gather a 1k unless one is already fitted
+            // or any storage cell is carried to fit instead.
+            if (pl.item().equals("ae2:drive")
+                    && !cellHoldsAny(cell, "ae2:drive", id -> id.startsWith("ae2:") && id.contains("storage_cell"))
+                    && inventory().keySet().stream().noneMatch(id -> id.startsWith("ae2:") && id.contains("storage_cell")))
+                out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
+            // A dry separator makes no oxygen: gather its water bucket unless it already
+            // holds water (a bucket already carried is gathered-for by the count check).
+            if (pl.item().equals("mekanism:electrolytic_separator")
+                    && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
+                out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
         // The charcoal a powered Ars layout drop-feeds its sourcelink is gathered with the
         // blocks too; it is spent at completion, so there is no standing cell to check.
@@ -2207,8 +2297,28 @@ final class EntityBody implements Body {
                     me.getMoveControl().setWantedPosition(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 0.8);
                 return Status.RUNNING;
             }
-            fitStorageCell(build);
+            // Fuel first: a vibration chamber must burn before its controller can boot.
             if (!fitGeneratorExtras(build)) return Status.FAILED;
+            // A controller network is not built until the controller comes online: it boots
+            // for some ticks after the last block lands, and unloading into it before then
+            // finds every container full. Wait for it, bounded, instead of reporting done.
+            for (Goal.Placement pl : build.placements()) {
+                if (!pl.item().equals("ae2:controller")) continue;
+                BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+                String state = null;
+                for (var prop : level().getBlockState(cell).getProperties())
+                    if (prop.getName().equals("state")) state = propName(level().getBlockState(cell), prop);
+                if (state != null && !state.equals("online")) {
+                    if (++buildFormAttempts > 200) {
+                        fail("the me controller didn't come online (" + state + ")");
+                        return Status.FAILED;
+                    }
+                    return Status.RUNNING;
+                }
+            }
+            fitStorageCell(build);
+            fitPatterns(build);
+            if (!fitSeparatorWater(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
@@ -2241,6 +2351,33 @@ final class EntityBody implements Body {
             }
             if (count(pl.item()) == 0) { fail("I need " + pl.item() + " to build the " + build.name()); return Status.FAILED; }
             if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
+            if (isAe2Cable(pl.item())) {
+                // A cable part is clicked onto a neighbouring block's face, as a player
+                // places it: find a solid neighbour (the controller, in the layout) and
+                // use the cable on the face that points into this cell.
+                BlockPos host = null; net.minecraft.core.Direction face = null;
+                for (var dir : new net.minecraft.core.Direction[] {
+                        net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST,
+                        net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
+                        net.minecraft.core.Direction.DOWN, net.minecraft.core.Direction.UP}) {
+                    BlockPos n = cell.relative(dir);
+                    // Wait for the controller to stand: it is the layout neighbour the
+                    // cable connects to (the floor click placed a part that left storage
+                    // unreachable, arena-proven).
+                    if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock())
+                            .toString().equals("ae2:controller")) {
+                        host = n; face = dir.getOpposite(); break;
+                    }
+                }
+                if (host == null) continue; // other cells place meanwhile
+                me.getNavigation().stop();
+                useOn(host, pl.item(), face); // takes the cable out of our inventory itself
+                dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell)
+                        + " (cable clicked onto " + host.toShortString() + ")");
+                nearbyUntil = 0;
+                buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
+                return Status.RUNNING;
+            }
             boolean pourWater = pl.item().equals("minecraft:water_bucket");
             Block block = pourWater ? net.minecraft.world.level.block.Blocks.WATER
                     : BuiltInRegistries.BLOCK.get(Compat.id(pl.item()));
@@ -2772,7 +2909,9 @@ final class EntityBody implements Body {
 
     /** Pick concrete items for each ingredient slot from the inventory, most plentiful alternative first. */
     private Map<String, Integer> chooseInputs(Recipe r, int runs) {
-        Map<String, Integer> inv = inventory(), use = new HashMap<>();
+        // Linked: inputs are inserted in recipe order (a combiner's main input before its
+        // extra, or the extra lands in the main slot and the main is then refused).
+        Map<String, Integer> inv = inventory(), use = new java.util.LinkedHashMap<>();
         for (Ingredient ing : r.inputs()) {
             List<String> alts = new ArrayList<>(ing.alternatives());
             if (ing.uneven()) {
@@ -3404,6 +3543,15 @@ final class EntityBody implements Body {
                     + " be=" + Compat.saved(level().getBlockEntity(station))
                     + " above=" + level().getBlockState(station.above(2)) + " "
                     + Compat.saved(level().getBlockEntity(station.above(2))));
+            // A supplied station (oxygen tube, power cable) fails in its neighbours, not in
+            // itself: dump them too, so the cause is in the log instead of guessed at.
+            for (var dir : net.minecraft.core.Direction.values()) {
+                BlockPos n = station.relative(dir);
+                if (level().getBlockEntity(n) != null)
+                    dbg("neighbour " + dir + " " + n.toShortString() + " "
+                            + BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock())
+                            + " be=" + Compat.saved(level().getBlockEntity(n)));
+            }
             fail(sup.station() + " produced nothing in " + waitSeconds + " seconds: is it powered?");
             releaseStation(); return Status.FAILED;
         }
@@ -3492,6 +3640,10 @@ final class EntityBody implements Body {
     void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
         ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
+        // Shift-click: an AE2 block's own use swallows a plain click before the held
+        // cable part is ever used (arena-proven on controller and interface faces);
+        // sneaking bypasses block use, as a player placing against a machine does.
+        fake.setShiftKeyDown(isAe2Cable(item));
         ItemStack hand = new ItemStack(itemOf(item));
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,
@@ -3499,6 +3651,7 @@ final class EntityBody implements Body {
         me.swing(InteractionHand.MAIN_HAND);
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        fake.setShiftKeyDown(false);
         if (!item.equals("minecraft:air") && (after.isEmpty() || !idOf(after).equals(item))) { removeItems(item, 1); if (!after.isEmpty()) giveItem(idOf(after), after.getCount()); }
     }
 

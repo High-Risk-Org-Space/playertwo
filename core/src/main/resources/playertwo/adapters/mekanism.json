@@ -111,6 +111,24 @@
           }
         }
       }
+    },
+    "mekanism:purifying": {
+      "mode": "machine",
+      "station": "mekanism:purification_chamber",
+      "cost": 5,
+      "wait": 120,
+      "shape": {
+        "inputs": [
+          "itemInput"
+        ],
+        "output": "output",
+        "chemical": "chemicalInput",
+        "chemicals": {
+          "mekanism:oxygen": {
+            "supply": true
+          }
+        }
+      }
     }
   },
   "refuel": [

@@ -265,7 +265,13 @@ public final class AdapterRegistry {
         Map<String, RecipeJson.Chemical> chemicals = new HashMap<>();
         if (s.has("chemicals")) for (var c : s.getAsJsonObject("chemicals").entrySet()) {
             JsonObject v = c.getValue().getAsJsonObject();
-            chemicals.put(c.getKey(), new RecipeJson.Chemical(v.get("item").getAsString(), v.get("per").getAsInt()));
+            // A chemical with no item stand-in is supplied by the station's own setup (oxygen
+            // piped into a purification chamber): the recipe plans without an item for it, and
+            // a chamber standing without that supply fails at use time, like a mana structure
+            // built unpowered.
+            chemicals.put(c.getKey(), v.has("item")
+                    ? new RecipeJson.Chemical(v.get("item").getAsString(), v.get("per").getAsInt())
+                    : new RecipeJson.Chemical(null, 0));
         }
         return new RecipeJson.Shape(List.copyOf(in), s.has("centre") ? s.get("centre").getAsString() : null,
                 s.has("output") ? s.get("output").getAsString() : "output", s.has("chemical") ? s.get("chemical").getAsString() : null, chemicals,
