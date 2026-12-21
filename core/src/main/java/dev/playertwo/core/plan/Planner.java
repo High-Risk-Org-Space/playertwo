@@ -200,11 +200,18 @@ public final class Planner {
             int tried = 0;
             for (Source src : sources) {
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
-                // A generated ore is never refused because none was in sight at the surface or
-                // one branch came up empty: the route is dig to its worldgen level and branch
-                // mine, relocating as needed. Excluding diamond/deepslate diamond made the
-                // planner declare diamond unknowable (runs 50678094670, 50678982063).
-                if (!src.prospectable() && excluded.contains(item + "|" + src.kind() + "|" + src.id())) continue; // already failed here; try the next route
+                // A generated ore is not refused merely because none was in sight or one
+                // branch came up empty: dig to its worldgen level and branch mine,
+                // relocating as needed. But an exclusion earned by prospecting out of
+                // the work area (nether gold ore in the overworld, issue #68) must switch
+                // routes when another source exists; ignoring it replanned the same
+                // hopeless dig forever. Only when every source is excluded does the
+                // prospectable route stay available, so diamond is never unknowable
+                // (runs 50678094670, 50678982063).
+                boolean anyUnexcluded = sources.stream().anyMatch(o ->
+                        !excluded.contains(item + "|" + o.kind() + "|" + o.id()));
+                if (excluded.contains(item + "|" + src.kind() + "|" + src.id())
+                        && (!src.prospectable() || anyUnexcluded)) continue;
                 if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
                 double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src);
                 if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse

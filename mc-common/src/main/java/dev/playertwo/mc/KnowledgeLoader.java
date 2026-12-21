@@ -509,6 +509,7 @@ public final class KnowledgeLoader {
                     // bow plan died on cobweb tool (run 50771743158).
                     if (item.equals("minecraft:string") && blockId.equals("minecraft:cobweb")) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
+                    if (placedForm) SEEN.seenOnly(blockId); // dismantling: only when one is in sight
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
@@ -639,7 +640,8 @@ public final class KnowledgeLoader {
             String id = BuiltInRegistries.BLOCK.getKey(b).toString();
             if (s.is(BlockTags.LOGS)) SEEN.prior(id, 1.3); // species vary by biome: favour the kind in view
             else if (s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.DIRT) || s.is(BlockTags.SAND)) SEEN.prior(id, 1.0);
-            else if (s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)) SEEN.prior(id, 1.5);
+            else if (s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
+                    || s.is(BlockTags.GOLD_ORES)) SEEN.prior(id, 1.5);
         }
     }
 

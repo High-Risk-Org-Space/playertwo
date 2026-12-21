@@ -244,6 +244,23 @@ class PlannerTest {
     }
 
     @Test
+    void prospectableExclusionSwitchesRouteWhenAnotherSourceExists() {
+        // Nether gold ore prospected out of the work area in the overworld (#68):
+        // the exclusion must switch to gold ore, not replan the same hopeless dig.
+        k.addSource("minecraft:gold_nugget", new Source(Source.Kind.BLOCK, "minecraft:nether_gold_ore", 4, 1, "pickaxe:wood", true));
+        k.addSource("minecraft:gold_nugget", new Source(Source.Kind.BLOCK, "minecraft:gold_ore", 9, 4, "pickaxe:iron", true));
+        Plan p = new Planner(k, ad).plan("minecraft:gold_nugget", 9,
+                Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 32),
+                Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:gold_nugget|BLOCK|minecraft:nether_gold_ore"));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().id().equals("minecraft:gold_ore")), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.source().id().equals("minecraft:nether_gold_ore")), p.steps().toString());
+    }
+
+    @Test
     void ownedToolIsNotRecrafted() {
         k.clearSources("minecraft:raw_iron");
         k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 3, "pickaxe:stone"));

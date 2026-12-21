@@ -28,5 +28,12 @@ class SeenIndexTest {
         assertTrue(Double.isInfinite(other.factor(wheat)), "another companion's scan must not make ripe wheat vanish here");
         assertEquals(1.3, mine.factor(oak), "shared prior survives the copy");
         assertEquals(0, mine.count("minecraft:gold_ore"), "template counts are not inherited");
+
+        template.seenOnly("minecraft:hay_block");
+        SeenIndex dismantle = template.copy();
+        Source hay = new Source(Source.Kind.BLOCK, "minecraft:hay_block", 1, 1.5);
+        assertTrue(Double.isInfinite(dismantle.factor(hay)), "unseen hay bale must not trigger a wander");
+        dismantle.replace(Map.of("minecraft:hay_block", 2));
+        assertTrue(Double.isFinite(dismantle.factor(hay)), "a hay bale in sight is a real source");
     }
 }
