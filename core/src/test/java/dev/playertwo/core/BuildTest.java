@@ -196,6 +196,21 @@ class BuildTest {
     }
 
     @Test
+    void foundryIsTheSmelteryLayoutInScorchedBlocks() {
+        Goal.Build foundry = Blueprints.foundry();
+        assertEquals(9, foundry.placements().size());
+        assertEquals(Map.of("tconstruct:scorched_basin", 1, "tconstruct:scorched_bricks", 1, "tconstruct:scorched_drain", 2,
+                "tconstruct:scorched_faucet", 2, "tconstruct:scorched_fuel_tank", 1, "tconstruct:scorched_table", 1,
+                "tconstruct:foundry_controller", 1), Blueprints.materials(foundry));
+        assertTrue(foundry.placements().stream().allMatch(Goal.Placement::exact));
+        assertNull(foundry.finish(), "a foundry forms itself once complete");
+        var cells = new HashSet<String>();
+        foundry.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
+        assertEquals(9, cells.size(), "no cell twice");
+        assertFalse(cells.contains("0,1,-4"), "the interior stays hollow");
+    }
+
+    @Test
     void ieCubesAre27BricksHammeredOnTheFrontCentre() {
         for (var build : List.of(Blueprints.cokeOven(), Blueprints.blastFurnace())) {
             assertEquals(27, build.placements().size(), build.name());
@@ -220,11 +235,13 @@ class BuildTest {
     void multiblockOrdersAreUnderstoodAndSurviveSaving() {
         var parser = new CommandParser(List.of());
         assertEquals(Blueprints.smeltery(), parser.parse("build a smeltery").orElseThrow());
+        assertEquals(Blueprints.foundry(), parser.parse("build a foundry").orElseThrow());
         assertEquals(Blueprints.cokeOven(), parser.parse("build a coke oven").orElseThrow());
         assertEquals(Blueprints.blastFurnace(), parser.parse("put up a crude blast furnace here").orElseThrow());
-        for (var build : List.of(Blueprints.smeltery(), Blueprints.cokeOven(), Blueprints.blastFurnace()))
+        for (var build : List.of(Blueprints.smeltery(), Blueprints.foundry(), Blueprints.cokeOven(), Blueprints.blastFurnace()))
             assertEquals(build, GoalCodec.fromJson(GoalCodec.toJson(build)).orElseThrow(), build.name());
         assertEquals(Blueprints.smeltery(), Blueprints.named("smeltery").orElseThrow());
+        assertEquals(Blueprints.foundry(), Blueprints.named("foundry").orElseThrow());
         assertEquals(Blueprints.cokeOven(), Blueprints.named("coke oven").orElseThrow());
     }
 

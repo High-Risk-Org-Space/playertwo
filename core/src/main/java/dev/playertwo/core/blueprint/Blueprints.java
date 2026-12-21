@@ -68,6 +68,7 @@ public final class Blueprints {
             case "ae2_charger" -> Optional.of(ae2Charger());
             case "ae2_network" -> Optional.of(ae2Network());
             case "smeltery" -> Optional.of(smeltery());
+            case "foundry" -> Optional.of(foundry());
             case "coke_oven", "coke oven" -> Optional.of(cokeOven());
             case "blast_furnace", "blast furnace" -> Optional.of(blastFurnace());
             case "terra plate", "terrestrial agglomeration plate" -> Optional.of(terraPlate());
@@ -147,6 +148,7 @@ public final class Blueprints {
             case "immersiveengineering:coke_oven" -> Optional.of(cokeOven());
             case "immersiveengineering:blast_furnace" -> Optional.of(blastFurnace());
             case "melt|tconstruct:seared_table", "melt|tconstruct:seared_basin" -> Optional.of(smeltery());
+            case "melt|tconstruct:scorched_table", "melt|tconstruct:scorched_basin" -> Optional.of(foundry());
             default -> Optional.empty();
         };
     }
@@ -547,19 +549,28 @@ public final class Blueprints {
      * It still needs lava in the tank and a cast on the table before it makes anything; the
      * melt/cast work already knows how to fetch both. 9 blocks.
      */
-    public static Goal.Build smeltery() {
+    public static Goal.Build smeltery() { return smelteryLike("smeltery", "seared", "smeltery_controller"); }
+
+    /**
+     * The same smallest layout in scorched blocks with a foundry controller: a foundry melts
+     * like a smeltery (ore byproducts aside) and its scorched table/basin run the same casting
+     * recipes, so the melt/cast work treats the two alike. 9 blocks.
+     */
+    public static Goal.Build foundry() { return smelteryLike("foundry", "scorched", "foundry_controller"); }
+
+    private static Goal.Build smelteryLike(String name, String prefix, String controller) {
         List<Goal.Placement> out = new ArrayList<>();
         // Floor and the two casting stations first, then the walls, then the faucets on them.
-        out.add(new Goal.Placement(0, 0, -4, "tconstruct:seared_bricks", true));
-        out.add(new Goal.Placement(2, 0, -4, "tconstruct:seared_table", true));
-        out.add(new Goal.Placement(0, 0, -2, "tconstruct:seared_basin", true));
-        out.add(new Goal.Placement(0, 1, -5, "tconstruct:smeltery_controller", "north"));
-        out.add(new Goal.Placement(-1, 1, -4, "tconstruct:seared_fuel_tank", true));
-        out.add(new Goal.Placement(1, 1, -4, "tconstruct:seared_drain", "east"));
-        out.add(new Goal.Placement(0, 1, -3, "tconstruct:seared_drain", "south"));
-        out.add(new Goal.Placement(2, 1, -4, "tconstruct:seared_faucet", "east"));
-        out.add(new Goal.Placement(0, 1, -2, "tconstruct:seared_faucet", "south"));
-        return new Goal.Build("smeltery", out);
+        out.add(new Goal.Placement(0, 0, -4, "tconstruct:" + prefix + "_bricks", true));
+        out.add(new Goal.Placement(2, 0, -4, "tconstruct:" + prefix + "_table", true));
+        out.add(new Goal.Placement(0, 0, -2, "tconstruct:" + prefix + "_basin", true));
+        out.add(new Goal.Placement(0, 1, -5, "tconstruct:" + controller, "north"));
+        out.add(new Goal.Placement(-1, 1, -4, "tconstruct:" + prefix + "_fuel_tank", true));
+        out.add(new Goal.Placement(1, 1, -4, "tconstruct:" + prefix + "_drain", "east"));
+        out.add(new Goal.Placement(0, 1, -3, "tconstruct:" + prefix + "_drain", "south"));
+        out.add(new Goal.Placement(2, 1, -4, "tconstruct:" + prefix + "_faucet", "east"));
+        out.add(new Goal.Placement(0, 1, -2, "tconstruct:" + prefix + "_faucet", "south"));
+        return new Goal.Build(name, out);
     }
 
     /** A solid 3x3x3 cube of one brick, front face two blocks north of the companion. */

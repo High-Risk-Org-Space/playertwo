@@ -111,6 +111,9 @@ final class Platform {
     static boolean isNetwork(ServerLevel level, BlockPos pos) { return false; }
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
 
+    /** Recipe files state fluid amounts in millibuckets, as tank contents do. */
+    static int recipeFluidUnit() { return 1; }
+
     /** Millibuckets of each fluid in the tank at pos, in tank order (a faucet pours the first). */
     static java.util.LinkedHashMap<String, Integer> tankContents(ServerLevel level, BlockPos pos) {
         var out = new java.util.LinkedHashMap<String, Integer>();

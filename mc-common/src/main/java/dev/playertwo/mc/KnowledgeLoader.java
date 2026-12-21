@@ -152,17 +152,18 @@ public final class KnowledgeLoader {
     private static void smelteryData(MinecraftServer server, String type, String recipeId) {
         var json = recipeFile(server, recipeId);
         if (json == null) return;
+        int unit = Platform.recipeFluidUnit(); // Fabric states these amounts in droplets, tanks in millibuckets
         if (ADAPTERS.meltingTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.melting(json).ifPresent(m -> {
-            for (String f : fluids(m.result().name())) MELTING.add(f, m.result().amount(), expand(m.items()), m.temperature());
+            for (String f : fluids(m.result().name())) MELTING.add(f, Math.max(1, m.result().amount() / unit), expand(m.items()), m.temperature());
         });
         else if (ADAPTERS.alloyTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.alloy(json).ifPresent(a -> {
             List<dev.playertwo.core.adapter.Melting.Part> in = new ArrayList<>();
             for (var part : a.inputs()) {
                 List<String> f = fluids(part.name());
                 if (f.isEmpty()) return;
-                in.add(new dev.playertwo.core.adapter.Melting.Part(f.get(0), part.amount()));
+                in.add(new dev.playertwo.core.adapter.Melting.Part(f.get(0), Math.max(1, part.amount() / unit)));
             }
-            for (String f : fluids(a.result().name())) MELTING.alloy(in, new dev.playertwo.core.adapter.Melting.Part(f, a.result().amount()), a.temperature());
+            for (String f : fluids(a.result().name())) MELTING.alloy(in, new dev.playertwo.core.adapter.Melting.Part(f, Math.max(1, a.result().amount() / unit)), a.temperature());
         });
         else dev.playertwo.core.adapter.RecipeJson.fuel(json).ifPresent(f -> {
             for (String id : fluids(f.fluid().name())) MELTING.fuel(id, f.temperature());
@@ -254,12 +255,13 @@ public final class KnowledgeLoader {
         if (support.mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.CAST) {
             // The fluid comes from whatever the faucet is fed with, so it is part of the station, not something to fetch.
             int made = parsed.get().outputCount();
+            int amount = Math.max(1, fluid.amount() / Platform.recipeFluidUnit());
             for (String f : fluids(fluid.name())) {
                 Recipe cast = new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made);
                 KNOWLEDGE.addRecipe(cast);
-                FORMS.add(new Form(cast, f, fluid.amount()));
-                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).forEach(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
-                        new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, fluid.amount(), p.melts(), p.fluids(), p.temperature())))));
+                FORMS.add(new Form(cast, f, amount));
+                CASTS.add(() -> MELTING.forPour(f, amount, output).forEach(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
+                        new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, amount, p.melts(), p.fluids(), p.temperature())))));
             }
             return;
         }

@@ -1,8 +1,8 @@
 # Adapter stations: what the companion builds, and what must already stand
 
 Audit of the 16 bundled adapter packs (`core/src/main/resources/playertwo/adapters/`):
-72 recipe types in total. `AdapterStationTest` pins every type's mode and station and
-checks the planner behaviour below for all 72; this file is the human-readable half.
+73 recipe types in total. `AdapterStationTest` pins every type's mode and station and
+checks the planner behaviour below for all 73; this file is the human-readable half.
 
 ## The building rule
 
@@ -11,7 +11,7 @@ checks the planner behaviour below for all 72; this file is the human-readable h
   back up (`placedStations` in `EntityBody`). Only vanilla (7), Farmer's Delight (2)
   and Tech Reborn's iron alloy furnace (1) work this way.
 - **No station (3 types)** — `hand`, `apply`, `polish`.
-- **Standing only (59 types)** — `machine` / `drop` / `transform` / `pedestal` / `cast`.
+- **Standing only (60 types)** — `machine` / `drop` / `transform` / `pedestal` / `cast`.
   The station must already be built, complete and powered/supplied by somebody else, unless
   the pack declares a **setup** for the type or `Blueprints.forStation`/`forRecipe` has a
   buildable layout (below). Without one the planner refuses these routes without a standing
@@ -31,11 +31,11 @@ checks the planner behaviour below for all 72; this file is the human-readable h
   (5), Ender IO (2), Powah energizing, Farmer's Delight cooking and Tech Reborn (15 of 17;
   fusion excluded) work this way, pinned by `MachineSetupTest`. A standing station needs no
   setup gathered, but gaps around one are filled from what is carried.
-- **Buildable structure (9 stations)** — the exception, via the build goal's layouts
+- **Buildable structure (10 stations)** — the exception, via the build goal's layouts
   (`Blueprints.forStation`, `docs/building.md`): Botania's terra plate, alfheim portal and
   runic altar, Ars Nouveau's enchanting apparatus and imbuement chamber, and a tier 2 blood
-  altar (tier 1 and 3 are build orders, not planner layouts), Tinkers' smeltery (the melt
-  station behind a faucet; a bare casting table is never built into one), and IE's coke oven
+  altar (tier 1 and 3 are build orders, not planner layouts), Tinkers' smeltery and foundry
+  (the melt station behind a faucet; a bare casting table is never built into one), and IE's coke oven
   and crude blast furnace (27-brick cubes, hammer-formed; both work once built, needing no
   power network). Where the structure is plain blocks in fixed cells, the planner gathers
   its materials and builds it where the companion stands (`Step.Build`), priced as a detour so
@@ -78,7 +78,7 @@ checks the planner behaviour below for all 72; this file is the human-readable h
 | Mystical Agriculture | machine: seed reprocessor; pedestal: infusion altar + infusion pedestals | No | Pack: seed reprocessor, infusion on a pedestal ring | The 8-pedestal ring and lever must already stand (the harness builds them); the planner does not check pedestals, execution fails if they are missing |
 | Ars Nouveau | drop: scribe's table (glyph); pedestal: enchanting apparatus, imbuement chamber, both with arcane pedestals | Apparatus (core + 8 pedestals + source jar) and imbuement chamber (8 touching pedestals + source jar two blocks south) layouts built from materials; source setup (volcanic sourcelink + source jar) built as a semi-permanent supply the refuel order feeds; scribe's table standing only | Pack: glyph picked and unpicked on the scribe's table, imbuement chamber standing, build-then-use apparatus and imbuement chamber, volcanic sourcelink refuel, build a source setup and imbue a source gem from its generated source (no harness source) | Source in the apparatus/chamber layouts' jars is harness-supplied in scenarios; in game a source setup beside the machine fills a jar at 133 source per charcoal. No source relays or other sourcelinks |
 | Blood Magic | machine: altar, alchemy table | Blood altar tiers 1–3 layouts built from materials (planner builds tier 2); alchemy table standing only | Pack: build a tier 3 blood altar and infuse a slate on it (harness LP); build a tier 1 altar, fill it by self-sacrifice and infuse a slate; mob sacrifice into a slate | The sacrifice order fills the altar (mob by the altar, else its own health and food); a soul network (blood orbs, alchemy table) is still the owner's. Tiers 4–5 (demon-realm caps) and the alchemy table have no layout |
-| Tinkers' Construct | cast: seared table, seared basin; melting via smeltery/foundry controller, drains, fuel tanks | Yes: the smallest smeltery (1x1, table + basin), planner-built when a melt route needs one; a bare casting table is never built into one | Pack (Forge only): casting from a fed tank, melt raw iron and cast, smeltery report, cast out into block and ingots, alloying, carrying lava into the fuel tank, bucketing lava from a pool into it, and building a smeltery from its parts then melting iron in it | Foundry/scorched variants and Fabric/NeoForge smeltery work are manual-only (see TESTING.md); the controller is cast, not crafted, so a from-nothing smeltery build can stall on getting one |
+| Tinkers' Construct | cast: seared table, seared basin (scorched table/basin count as the same stations); retextured casting basin (the smeltery/foundry controllers); melting via smeltery/foundry controller, drains, fuel tanks | Yes: the smallest smeltery and the same layout as a foundry in scorched blocks (1x1, table + basin), planner-built when a melt route needs one; a bare casting table is never built into one. A controller is cast in a basin over a consumed brick block (360 mB molten copper for a smeltery controller, 1000 mB molten obsidian for a foundry controller), so the planner gets one from a fed tank or a standing smeltery/foundry | Pack (Forge 1.20.1): casting from a fed tank, melt raw iron and cast, smeltery report, cast out into block and ingots, alloying, carrying lava into the fuel tank, bucketing lava from a pool into it, building a smeltery and a foundry from their parts then melting iron in each, melting in a standing scorched foundry, and casting both controllers from fed tanks. Fabric 1.20.1 (Hephaestus, the Fabric port; `tinkers` set): building a smeltery and a foundry from parts and melting iron in each | No from-nothing controller: the first controller still needs molten copper/obsidian from somewhere (a fed tank, a seared melter, another smeltery) — building one is not modelled. Upstream Tinkers' Construct ships Forge/NeoForge 1.20.1 only (checked on Modrinth 2026-12-21), so there is no NeoForge 1.21.1 or Fabric build to run against; Fabric proof is Hephaestus 1.20.1 (beta), whose droplet fluid amounts are normalised to millibuckets at load |
 
 Refuelling knows 17 blocks. Scenario-proven: Tech Reborn solid fuel generator, Botania
 gourmaryllis and endoflame (in the mana setup), Thermal stirling dynamo, Ender IO
@@ -91,7 +91,7 @@ List-only (unit test): the other six Powah furnators.
 
 Nightly (`release-nightly.yml`, Cloudflare-dispatched, 4 shards over
 `tools/ci/run_tests.sh`): base scenarios on all four loaders, Fabric mod sets for
-Create / Botania / Tech Reborn, and the `pack` set on a production Forge 1.20.1 server
+Create / Botania / Tech Reborn / Hephaestus (Tinkers), and the `pack` set on a production Forge 1.20.1 server
 with all target mods together (`tools/ci/forge_pack.sh`; Tech Reborn is not in the
-pack). On a PR, `[scenario:<regex>]` plus `[set:pack|create|botania|techreborn]` runs
+pack). On a PR, `[scenario:<regex>]` plus `[set:pack|create|botania|techreborn|tinkers]` runs
 the matching mod scenarios with the mods installed, the same way the nightly does.
