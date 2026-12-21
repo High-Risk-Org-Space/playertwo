@@ -3303,7 +3303,25 @@ final class EntityBody implements Body {
     }
 
     private void ensureBuildAnchor(Goal.Build build) {
-        if (buildAnchor == null || !buildKey(build).equals(buildAnchorKey)) beginBuild(build);
+        // A shelter anchor that already failed as unreachable is re-sited on retry, not
+        // retried in place: the brain retries the same build key, so without this the
+        // bad-anchor list was written but never consulted (run 50764279066).
+        if (buildAnchor == null || !buildKey(build).equals(buildAnchorKey)
+                || (build.name().equals("shelter") && badShelterAnchors.contains(buildAnchor))) beginBuild(build);
+    }
+
+    @Override public void clearProblem() { problem = ""; }
+
+    @Override
+    public boolean escapeIfUnderground() {
+        if (escaping) { escapeStep(); return true; }
+        if (!below(8) && !enclosedHere()) return false;
+        // Idle chores (iron prospecting) end underground; standing by there strands the
+        // companion until the next order. Head for the surface/base like a player would.
+        escaping = true;
+        event("escape", "idle", "underground", me.blockPosition(), "idle with no order underground, escaping to surface");
+        escapeStep();
+        return true;
     }
 
     /** A cell needs nothing: exact cells hold their block, oriented as the layout wants; other cells hold anything solid. */
@@ -3815,6 +3833,7 @@ final class EntityBody implements Body {
         // -22,62,5 in a lake west of spawn while it was still swimming home (run 50613353128).
         // Swimming home through a lake below the site is travel, not wedging: counting it
         // failed the shelter while still in the water under the cliff (run 50665843862).
+        if (me.isInWater() || me.blockPosition().distSqr(buildAnchor) > 24 * 24) buildNoPlaceTicks = 0;
         if (!me.isInWater() && me.blockPosition().distSqr(buildAnchor) <= 24 * 24 && ++buildNoPlaceTicks > 2400) {
             event("build", "build", "give-up", buildTarget, "no cell placed for 2400 ticks near anchor " + buildAnchor.toShortString());
             if (build.name().equals("shelter")) badShelterAnchors.add(buildAnchor.immutable()); // retry re-sites, not same unreachable spot (run 50700834505)

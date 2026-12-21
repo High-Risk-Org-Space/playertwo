@@ -63,6 +63,10 @@ public interface Body {
     default Status job(Goal.Job job) { return Status.FAILED; }
     /** A new ordered goal is starting: anchor wandering for it where the companion stands now. */
     default void anchorGoal() {}
+    /** Idle underground with no order: start escaping to the surface instead of standing by. */
+    default boolean escapeIfUnderground() { return false; }
+    /** The last problem is resolved; don't keep reporting it as current. */
+    default void clearProblem() {}
     /** A build order is starting: anchor its placements where the companion stands now. */
     default void beginBuild(Goal.Build build) {}
     /**
