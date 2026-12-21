@@ -280,8 +280,10 @@ public final class KnowledgeLoader {
                 for (Ingredient in : inputs) scaled.add(new Ingredient(in.alternatives(), in.count() * runs,
                         in.counts().stream().map(n -> n * runs).toList()));
                 scaled.add(Ingredient.of(1, "minecraft:bucket"));
+                // The bucket variant keeps the recipe's level: superheated cobble-to-lava
+                // planned with heat 0 sat cold in the basin (scenario proof run).
                 KNOWLEDGE.addRecipe(new Recipe(recipeId + "/bucket", type, scaled,
-                        BuiltInRegistries.ITEM.getKey(bucket).toString(), 1));
+                        BuiltInRegistries.ITEM.getKey(bucket).toString(), 1, parsed.get().level()));
             }
             if (parsed.get().output() == null) return;
         }

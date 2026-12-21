@@ -3818,6 +3818,42 @@ final class EntityBody implements Body {
         }
     }
 
+    /**
+     * Create heat, auto-refuelled: a heated/superheated basin recipe (Recipe.heat 1/2, from
+     * its heatRequirement) needs the blaze burner under the basin actually burning at that
+     * level before inputs go in — charcoal heats (kindling), only a blaze cake superheats
+     * (seething). Feeds carried fuel from the side as the refuel order does; false (reason
+     * set) when there is no burner under the basin or no fuel that reaches the level, so
+     * the craft fails naming the heat instead of waiting out the station timeout cold.
+     */
+    private boolean feedBlaze(Recipe r) {
+        if (r.heat() <= 0 || !(r.type().equals("create:mixing") || r.type().equals("create:compacting"))) return true;
+        BlockPos below = station.below();
+        String block = BuiltInRegistries.BLOCK.getKey(level().getBlockState(below).getBlock()).toString();
+        if (!block.equals("create:blaze_burner")) {
+            fail("that recipe needs " + (r.heat() >= 2 ? "superheated" : "heated")
+                    + " mixing: a blaze burner under the basin, not " + block);
+            return false;
+        }
+        String state = level().getBlockState(below).toString();
+        int have = state.contains("blaze=seething") ? 2 : state.contains("blaze=kindling") ? 1 : 0;
+        dbg("blaze check for " + r.id() + ": needs heat " + r.heat() + ", burner " + state);
+        if (have >= r.heat()) return true;
+        List<String> fuels = r.heat() >= 2 ? List.of("create:blaze_cake")
+                : List.of("minecraft:charcoal", "minecraft:coal", "create:blaze_cake");
+        String fuel = fuels.stream().filter(f -> count(f) > 0).findFirst().orElse(null);
+        if (fuel == null) {
+            fail("that recipe needs " + (r.heat() >= 2 ? "a blaze cake to superheat" : "coal or charcoal to heat")
+                    + " the blaze burner under the basin");
+            return false;
+        }
+        int before = count(fuel);
+        useOn(below, fuel, net.minecraft.core.Direction.WEST);
+        dbg("blaze burner under basin fed " + fuel + " for heat " + r.heat() + " (" + r.id()
+                + "): " + before + " -> " + count(fuel) + ", state " + level().getBlockState(below));
+        return count(fuel) < before;
+    }
+
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkToStation()) return Status.RUNNING;
@@ -3866,6 +3902,7 @@ final class EntityBody implements Body {
                 }
                 dbg("alchemy table orb " + idOf(orb) + " bound, tier " + orbTier(idOf(orb)) + " for " + r.id());
             }
+            if (!feedBlaze(r)) { releaseStation(); return Status.FAILED; }
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             // A bucket recipe (lava out of a superheated basin, creosote out of a coke oven)
@@ -4079,6 +4116,8 @@ final class EntityBody implements Body {
                 }
             }
         }
+        // Heat runs out mid-batch (80 s a charcoal): top the burner up from carried fuel.
+        if (stationWait % 200 == 1 && r.heat() > 0) feedBlaze(r);
         int waitSeconds = active != null ? Math.max(sup.waitSeconds(), 240) : sup.waitSeconds();
         if (++stationWait > 20 * waitSeconds) {
             dbg(sup.station() + " at " + station.toShortString() + " holds " + Platform.contents(level(), station)

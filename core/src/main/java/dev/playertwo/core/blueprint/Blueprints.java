@@ -68,6 +68,7 @@ public final class Blueprints {
             case "shelter" -> Optional.of(shelter());
             case "portal" -> Optional.of(portal());
             case "create_press" -> Optional.of(createPress());
+            case "create_millstone", "millstone" -> Optional.of(createMillstone());
             case "create_saw" -> Optional.of(createSaw());
             case "create_mixer" -> Optional.of(createMixer());
             case "create_compactor" -> Optional.of(createCompactor());
@@ -121,6 +122,7 @@ public final class Blueprints {
      */
     public static Optional<Goal.Build> forRecipe(String recipeType) {
         return switch (recipeType) {
+            case "create:milling" -> Optional.of(createMillstone());
             case "create:pressing" -> Optional.of(createPress());
             case "create:cutting" -> Optional.of(createSaw());
             case "create:mixing" -> Optional.of(createMixer());
@@ -801,6 +803,24 @@ public final class Blueprints {
         return out;
     }
 
+    /**
+     * Millstone driven from below, as its socket demands: a vertical shaft under it into a
+     * gearbox (axis=x, so it connects up and north), a shaft north to the rotation source on
+     * the usual horizontal line, water channel east of a wheel (dropped for a creative
+     * motor). The millstone stands two up so the drive fits under it at ground level; inputs
+     * go in its top and flour comes out its side, both in reach from the ground.
+     */
+    public static Goal.Build createMillstone() {
+        List<Goal.Placement> out = new ArrayList<>(List.of(
+                exact(2, 0, 0, "create:gearbox", "axis=x"),
+                exact(2, 1, 0, "create:shaft", "axis=y"),
+                exact(2, 2, 0, "create:millstone"),
+                exact(2, 0, -1, "create:shaft", "axis=z"),
+                rotationSource(2, 0, -2)));
+        out.addAll(eastChannel(2, 0, -2));
+        return new Goal.Build("create millstone", out);
+    }
+
     /** Depot with a mechanical press two above it, geared up from its rotation source. */
     public static Goal.Build createPress() {
         return new Goal.Build("create press", pressDrive("create:depot"));
@@ -864,9 +884,22 @@ public final class Blueprints {
         return new Goal.Build("create mixer", out);
     }
 
-    /** Basin with a mechanical press two above it: the compacting setup (the press layout's depot swapped for a basin). */
+    /**
+     * Basin on a blaze burner (or cobblestone base) with a mechanical press two above it:
+     * the compacting setup, raised one block over the press layout so a heated compacting
+     * recipe has somewhere for its burner to stand, as the mixer does.
+     */
     public static Goal.Build createCompactor() {
-        return new Goal.Build("create compactor", pressDrive("create:basin"));
+        List<Goal.Placement> out = new ArrayList<>(List.of(
+                exact(2, 0, 0, BLAZE_BURNER_OR_BASE, "blaze=smouldering"),
+                exact(2, 1, 0, "create:basin"),
+                exact(2, 3, 0, "create:mechanical_press"),
+                exact(2, 3, -1, "create:cogwheel", "axis=z"),
+                exact(3, 4, -1, "create:large_cogwheel", "axis=z"),
+                exact(3, 4, -2, "create:shaft", "axis=z"),
+                rotationSource(3, 4, -3)));
+        out.addAll(eastChannel(3, 4, -3));
+        return new Goal.Build("create compactor", out);
     }
 
     /**
