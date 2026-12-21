@@ -534,8 +534,8 @@ public final class Blueprints {
      * top of the cable. The drive touches nothing but the cable, so storage only works if the
      * cable part really connects it to the controller's channels — an ad-hoc network cannot
      * carry this many devices. The cable is a part, not a block: the body clicks it onto the
-     * controller's top face like a player (side-face clicks placed nothing in the arena;
-     * top-face clicks place). A 1k storage cell is
+     * controller's top face like a player (shift-click: a plain click is swallowed by the
+     * controller's own use, arena-proven). A 1k storage cell is
      * gathered and fitted into the drive as on the small network, and encoded patterns carried
      * at build time are fitted into the provider with their encoding intact; encoding a blank
      * pattern is still the player's terminal work.

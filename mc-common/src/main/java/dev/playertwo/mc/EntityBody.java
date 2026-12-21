@@ -2339,9 +2339,9 @@ final class EntityBody implements Body {
                         net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
                         net.minecraft.core.Direction.DOWN, net.minecraft.core.Direction.UP}) {
                     BlockPos n = cell.relative(dir);
-                    // Only the controller takes the click: the floor leaves the part
-                    // unconnected horizontally and the interface swallows the use
-                    // (both arena-proven), so wait for the controller to stand.
+                    // Wait for the controller to stand: it is the layout neighbour the
+                    // cable connects to (the floor click placed a part that left storage
+                    // unreachable, arena-proven).
                     if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock())
                             .toString().equals("ae2:controller")) {
                         host = n; face = dir.getOpposite(); break;
@@ -3549,6 +3549,10 @@ final class EntityBody implements Body {
     void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
         ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
+        // Shift-click: an AE2 block's own use swallows a plain click before the held
+        // cable part is ever used (arena-proven on controller and interface faces);
+        // sneaking bypasses block use, as a player placing against a machine does.
+        fake.setShiftKeyDown(isAe2Cable(item));
         ItemStack hand = new ItemStack(itemOf(item));
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,
@@ -3556,6 +3560,7 @@ final class EntityBody implements Body {
         me.swing(InteractionHand.MAIN_HAND);
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        fake.setShiftKeyDown(false);
         if (!item.equals("minecraft:air") && (after.isEmpty() || !idOf(after).equals(item))) { removeItems(item, 1); if (!after.isEmpty()) giveItem(idOf(after), after.getCount()); }
     }
 
