@@ -131,7 +131,8 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
 - **Create** (`build a create press|saw|mixer|compactor`, `build create crushing wheels`): depot +
   press, blade-up saw (its filter is set from a carried sample of the wanted output, since an
   input with several cutting recipes otherwise yields a random one), basin + mixer (driven by a
-  cogwheel beside it, geared up by a large cogwheel — the mixer has no shaft socket), basin +
+  cogwheel beside it, geared up by two large-cogwheel stages — the mixer has no shaft socket
+  and will not turn below 32 RPM, so a water wheel's 8 RPM needs both stages), basin +
   press for compacting, and a counter-rotating crushing-wheel pair (one wheel fed through a
   cogwheel pair, the extra mesh reversing it against the other)
   with the drop gap between them. The press, compactor and saw are geared up one cogwheel step
@@ -141,8 +142,8 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   channel is built; otherwise a water wheel is gathered and the layout builds its channel with
   it: seven cobblestone walls containing a water source (poured from a carried bucket, the
   empty bucket returned) one block above and beside the wheel, flowing down its face. Every
-  layout's source sits on a horizontal shaft line a wheel can drive — the mixer's drive drops
-  to basin height before turning north, and the crusher's vertical feed turns north through
+  layout's source sits on a horizontal shaft line a wheel can drive — the mixer's two gear
+  stages drop its drive to basin height before turning north, and the crusher's vertical feed turns north through
   one more gearbox — so mixer and crushing wheels get the same channel as the press. The
   mixing basin stands on a carried blaze burner if there is one, else a
   cobblestone base, one block up so the burner can be fed: charcoal heats it for heated recipes

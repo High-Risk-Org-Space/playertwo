@@ -443,12 +443,14 @@ public final class Blueprints {
     /**
      * Basin on a blaze burner (or a cobblestone base when no burner is carried) with a mechanical
      * mixer two above it. The mixer has no shaft socket: its head meshes like a cogwheel, so a
-     * cogwheel beside it drives it, and a large cogwheel diagonally beside that cogwheel (same
-     * height: cogwheels mesh in their own plane) gears it up past the mixer's minimum speed.
-     * The large cogwheel's vertical socket drops a shaft to a gearbox that turns the line
-     * north to the source at basin height — low enough that a water wheel there gets the same
-     * contained east channel as the press (dropped for a carried creative motor), and every
-     * cell stays in reach from the ground. The basin stands one block up so the burner under
+     * cogwheel beside it drives it. A mixer will not turn below 32 RPM, and a water wheel gives
+     * 8, so the drive gears up twice: a large cogwheel diagonally beside the drive cogwheel
+     * (same height: cogwheels mesh in their own plane), its axle dropping to a small cogwheel
+     * meshed by a second large one at basin height, whose socket sits on a gearbox turning the
+     * line north to the source — low enough that a water wheel there gets the same contained
+     * east channel as the press (dropped for a carried creative motor), and every cell stays
+     * in reach from the ground. At 32 RPM the mixer draws 128 of the wheel's 256 SU. The basin
+     * stands one block up so the burner under
      * it is exposed to be fed: charcoal heats it for heated recipes (80 s a piece, the furnace
      * burn time), and only a blaze cake superheats it (160 s, then 250 s of normal heat) — no
      * amount of charcoal reaches superheated, so a superheated recipe (cobblestone to lava)
@@ -463,12 +465,13 @@ public final class Blueprints {
                 exact(2, 1, 0, "create:basin"),
                 exact(2, 3, 0, "create:mechanical_mixer"),
                 exact(2, 3, -1, "create:cogwheel", "axis=y"),
-                exact(3, 3, -2, "create:large_cogwheel", "axis=y"),
-                exact(3, 2, -2, "create:shaft", "axis=y"),
-                exact(3, 1, -2, "create:gearbox", "axis=x"),
-                exact(3, 1, -3, "create:shaft", "axis=z"),
-                rotationSource(3, 1, -4)));
-        out.addAll(eastChannel(3, 1, -4));
+                exact(1, 3, -2, "create:large_cogwheel", "axis=y"),
+                exact(1, 2, -2, "create:cogwheel", "axis=y"),
+                exact(2, 2, -3, "create:large_cogwheel", "axis=y"),
+                exact(2, 1, -3, "create:gearbox", "axis=x"),
+                exact(2, 1, -4, "create:shaft", "axis=z"),
+                rotationSource(2, 1, -5)));
+        out.addAll(eastChannel(2, 1, -5));
         return new Goal.Build("create mixer", out);
     }
 

@@ -66,14 +66,16 @@ class MachineSetupTest {
         assertEquals("create:basin", mixer.get("2,1,0").item(), "basin one up so the burner under it can be fed");
         assertEquals("create:mechanical_mixer", mixer.get("2,3,0").item());
         assertEquals("create:cogwheel", mixer.get("2,3,-1").item(), "the mixer meshes like a cogwheel; it has no shaft socket");
-        assertEquals("create:large_cogwheel", mixer.get("3,3,-2").item(), "large cog diagonally beside the drive cog gears the mixer up");
-        assertEquals("axis=y", mixer.get("3,3,-2").state());
-        assertEquals("create:shaft", mixer.get("3,2,-2").item(), "the drive drops from the large cogwheel to basin height");
-        assertEquals("axis=y", mixer.get("3,2,-2").state());
-        assertEquals("create:gearbox", mixer.get("3,1,-2").item());
-        assertEquals("axis=x", mixer.get("3,1,-2").state(), "a gearbox outputs on faces off its axis: axis=x turns the drop north");
-        assertEquals(Blueprints.ROTATION_SOURCE, mixer.get("3,1,-4").item());
-        assertEquals(Blueprints.WATER, mixer.get("4,2,-4").item(),
+        assertEquals("create:large_cogwheel", mixer.get("1,3,-2").item(), "large cog diagonally beside the drive cog gears the mixer up");
+        assertEquals("axis=y", mixer.get("1,3,-2").state());
+        assertEquals("create:cogwheel", mixer.get("1,2,-2").item(),
+                "the large cog's axle drops to a small cog: a mixer needs 32 RPM, a water wheel gives 8, so one stage (16) never turns it");
+        assertEquals("create:large_cogwheel", mixer.get("2,2,-3").item(),
+                "second large cog diagonally beside that small cog completes 8 -> 16 -> 32 RPM");
+        assertEquals("create:gearbox", mixer.get("2,1,-3").item());
+        assertEquals("axis=x", mixer.get("2,1,-3").state(), "a gearbox outputs on faces off its axis: axis=x turns the drop north");
+        assertEquals(Blueprints.ROTATION_SOURCE, mixer.get("2,1,-5").item());
+        assertEquals(Blueprints.WATER, mixer.get("3,2,-5").item(),
                 "contained water one block above and east of the wheel, as on the press");
         assertEquals(7, Blueprints.materials(Blueprints.createMixer()).get(Blueprints.CHANNEL));
 

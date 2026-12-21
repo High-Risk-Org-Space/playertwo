@@ -20,6 +20,7 @@
       "mode": "machine",
       "station": "create:basin",
       "cost": 5,
+      "wait": 180,
       "shape": {
         "inputs": [
           "ingredients[]"

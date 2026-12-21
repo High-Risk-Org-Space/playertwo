@@ -57,7 +57,7 @@ final class EntityBody implements Body {
     private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
     private double bestDist;
     private int noProgress;
-    private int stationPhase, stationWait;
+    private int stationPhase, stationWait, stationTankSeen;
 
     private final Logistics logistics;
     private final Survivor survivor;
@@ -2837,7 +2837,7 @@ final class EntityBody implements Body {
                         : placeStationWithSetup(stationBlock, sup.station(), r, sup, setup);
                 if (station == null) return setupFailed ? Status.FAILED : makeRoom() ? Status.RUNNING : Status.FAILED;
             }
-            stationPhase = 0; stationWait = 0; produced = 0;
+            stationPhase = 0; stationWait = 0; produced = 0; stationTankSeen = 0;
             KnowledgeLoader.LOG.debug("station {} for {} at {}", sup.station(), r.id(), station);
         }
         // Menu-only stations (crafting table, stonecutter, smithing table) have no inventory to
@@ -3320,6 +3320,14 @@ final class EntityBody implements Body {
                         + ", tank now " + Platform.tankContents(level(), part));
                 break;
             }
+        }
+        // Fluid building up in the tank is progress too (a superheated basin makes lava
+        // 50 mB at a time toward a bucket): don't judge the station dead mid-fill.
+        if (r.output().endsWith("_bucket")) {
+            int tank = 0;
+            for (BlockPos part : stationParts())
+                for (int amount : Platform.tankContents(level(), part).values()) tank += amount;
+            if (tank > stationTankSeen) { stationTankSeen = tank; stationWait = 0; }
         }
         ItemStack out = extractStation(r.output(), Math.max(0, r.outputCount() * runs - produced));
         if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
@@ -4339,7 +4347,9 @@ final class EntityBody implements Body {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS / 2; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
             String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
-            if (id != null && !found.contains(id) && visible(m)) found.add(id);
+            // Close counts even occluded: a just-built machine's own drive hides its station
+            // block from where the builder ends up standing (crushing wheels behind gearboxes).
+            if (id != null && !found.contains(id) && (m.distSqr(c) <= 144 || visible(m))) found.add(id);
         }
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
