@@ -57,7 +57,7 @@ final class EntityBody implements Body {
     private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
     private double bestDist;
     private int noProgress;
-    private int stationPhase, stationWait;
+    private int stationPhase, stationWait, stationTankSeen;
 
     private final Logistics logistics;
     private final Survivor survivor;
@@ -1882,13 +1882,21 @@ final class EntityBody implements Body {
         return best;
     }
 
-    BlockPos findBlock(Block block) { return findBlock(Set.of(block)); }
+    BlockPos findBlock(Block block) { return findBlock(Set.of(block), false); }
+    BlockPos findBlock(Set<Block> blocks) { return findBlock(blocks, false); }
+
+    /**
+     * A station block to work at: close counts even occluded, as in nearbyStations — a
+     * just-built machine's own drive hides its station from where the builder stands
+     * (crushing wheels behind their gearboxes), and walkTo sorts out the approach.
+     */
+    BlockPos findStation(Block block) { return findBlock(Set.of(block), true); }
 
     /**
      * The best visible block of any of these. Ordinary things: nearest, low first. Trees: finish the one we're in. Ores: finish
      * the vein. Dirt, sand and stone: grow one tidy cut, two high from our feet, away from water.
      */
-    BlockPos findBlock(Set<Block> blocks) {
+    BlockPos findBlock(Set<Block> blocks, boolean closeCounts) {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -1909,7 +1917,7 @@ final class EntityBody implements Body {
                 if (logs && lastLog != null && m.distSqr(lastLog) < 49) d *= 0.05;
                 if (lastOre != null && isOre(s) && m.distSqr(lastOre) < 10) d *= 0.05;
             }
-            if (d < bestD && visible(m) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
+            if (d < bestD && (visible(m) || closeCounts && m.distSqr(c) <= SCAN_RADIUS * SCAN_RADIUS) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
         }
         return best;
     }
@@ -2999,10 +3007,21 @@ final class EntityBody implements Body {
         lastStationTick = me.tickCount;
         if (station == null) KnowledgeLoader.LOG.debug("craft {} x{} via {} ({})", r.id(), runs, sup.station(), sup.mode());
         Block stationBlock = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
-        if (station != null && !level().getBlockState(station).is(stationBlock)) releaseStation(); // still holding a different one
+        if (station != null && !level().getBlockState(station).is(stationBlock)
+                && !sup.station().equals(KnowledgeLoader.ADAPTERS.stationAliases().get(
+                        BuiltInRegistries.BLOCK.getKey(level().getBlockState(station).getBlock()).toString())))
+            releaseStation(); // still holding a different one
         if (station == null) {
             if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
-            station = findBlock(stationBlock);
+            station = findStation(stationBlock);
+            // The same station under another block id (an improved blast furnace standing
+            // where a blast furnace is wanted) counts, and is worked the same way.
+            if (station == null) for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet()) {
+                if (!alias.getValue().equals(sup.station())
+                        || !BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey()))) continue;
+                station = findStation(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())));
+                if (station != null) break;
+            }
             if (station != null) ensureSetup(r, sup, false);
             if (station == null) {
                 if (count(sup.station()) == 0) { fail("I need a " + sup.station()); return Status.FAILED; }
@@ -3011,7 +3030,7 @@ final class EntityBody implements Body {
                         : placeStationWithSetup(stationBlock, sup.station(), r, sup, setup);
                 if (station == null) return setupFailed ? Status.FAILED : makeRoom() ? Status.RUNNING : Status.FAILED;
             }
-            stationPhase = 0; stationWait = 0; produced = 0;
+            stationPhase = 0; stationWait = 0; produced = 0; stationTankSeen = 0;
             KnowledgeLoader.LOG.debug("station {} for {} at {}", sup.station(), r.id(), station);
         }
         // Menu-only stations (crafting table, stonecutter, smithing table) have no inventory to
@@ -3175,7 +3194,7 @@ final class EntityBody implements Body {
 
     /** Inputs onto the pedestals around the station, the last one into the station, then wait for what comes of it. */
     private Status pedestalCraft(Recipe r, int runs, RecipeSupport sup) {
-        BlockPos at = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
+        BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
         if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
         station = at; lastStationTick = me.tickCount;
@@ -3413,7 +3432,12 @@ final class EntityBody implements Body {
             stationWait = 0;
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
-            inserted = use;
+            // A bucket recipe (lava out of a superheated basin, creosote out of a coke oven)
+            // keeps its empty bucket in hand: the tank fills it once a bucket's worth stands
+            // there, and the item the runs also made comes out as a byproduct.
+            boolean bucketOut = r.output().endsWith("_bucket") && use.containsKey("minecraft:bucket");
+            inserted = new HashMap<>(use);
+            if (bucketOut) inserted.remove("minecraft:bucket");
             stationOutputBefore = count(r.output());
             // A blade-up saw with several cutting recipes for one input picks one at random
             // unless its filter names the wanted output; a carried sample sets that filter
@@ -3451,6 +3475,7 @@ final class EntityBody implements Body {
                 box.setChanged();
             }
             for (var e : gridDone ? java.util.Set.<Map.Entry<String, Integer>>of() : use.entrySet()) {
+                if (bucketOut && e.getKey().equals("minecraft:bucket")) continue; // held for the tank
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
@@ -3502,6 +3527,28 @@ final class EntityBody implements Body {
             stationPhase = 1;
         }
         int want = r.outputCount() * runs - produced;
+        // Fill the held bucket from the station's tank once it holds a bucket's worth.
+        if (want > 0 && r.output().endsWith("_bucket") && count("minecraft:bucket") > 0) {
+            for (BlockPos part : stationParts()) {
+                ItemStack filled = Platform.fill(level(), part, new ItemStack(itemOf("minecraft:bucket")), false);
+                if (filled == null || filled.isEmpty() || !idOf(filled).equals(r.output())) continue;
+                removeItems("minecraft:bucket", 1);
+                giveItem(r.output(), filled.getCount());
+                produced += filled.getCount();
+                stationWait = 0;
+                dbg("filled " + r.output() + " at " + part.toShortString()
+                        + ", tank now " + Platform.tankContents(level(), part));
+                break;
+            }
+        }
+        // Fluid building up in the tank is progress too (a superheated basin makes lava
+        // 50 mB at a time toward a bucket): don't judge the station dead mid-fill.
+        if (r.output().endsWith("_bucket")) {
+            int tank = 0;
+            for (BlockPos part : stationParts())
+                for (int amount : Platform.tankContents(level(), part).values()) tank += amount;
+            if (tank > stationTankSeen) { stationTankSeen = tank; stationWait = 0; }
+        }
         ItemStack out = extractStation(r.output(), want);
         // The stack as it came out, data and all: a filled cell out of a machine is not an empty one.
         if (!out.isEmpty()) { produced += out.getCount(); keepOrDrop(out); stationWait = 0; }
@@ -3566,8 +3613,8 @@ final class EntityBody implements Body {
     /** Throw the inputs onto the station one at a time, then wait for the result to appear. */
     private Status dropCraft(Recipe r, int runs, RecipeSupport sup) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
-        BlockPos at = findBlock(block);
-        if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
+        BlockPos at = findStation(block);
+        if (at == null) { dbg("drop craft: no " + sup.station() + " found from " + me.blockPosition().toShortString() + " skipped=" + skipUntil.size()); fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
         // Crushing wheels crush in the gap between the pair, not on top of either wheel:
         // inputs are thrown into the empty cell between two wheels two apart.
@@ -3595,7 +3642,7 @@ final class EntityBody implements Body {
             // the adapter's extra inputs (listed last) must land last
             for (var in : r.inputs()) for (String a : in.alternatives()) if (use.getOrDefault(a, 0) > 0) { for (int i = 0; i < in.count(); i++) toThrow.add(a); break; }
         }
-        station = at; lastStationTick = me.tickCount; // waiting on a station isn't being stuck
+        station = at; lastStationTick = me.tickCount; patient(); // waiting on a station isn't being stuck
         boolean finisher = !sup.requires().isEmpty(); // a wand click ends it; its reagent goes in after a pause
         if (!toThrow.isEmpty()) {
             if (me.tickCount % 10 != 0 || finisher && toThrow.size() == 1 && ++dropWait < 20) return Status.RUNNING;
@@ -3660,7 +3707,7 @@ final class EntityBody implements Body {
 
     /** Set blocks down around the station, wait for them to change, take them back. */
     private Status transformCraft(Recipe r, int runs, RecipeSupport sup) {
-        BlockPos at = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
+        BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
         if (at == null) return Status.FAILED;
         if (!walkTo(at)) return Status.RUNNING;
         station = at; lastStationTick = me.tickCount;
@@ -3813,7 +3860,7 @@ final class EntityBody implements Body {
         if (!BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
             sacrificing = false; fail("there's no blood magic here"); return Status.FAILED;
         }
-        BlockPos altar = findBlock(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
+        BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
         if (altar == null) { sacrificing = false; fail("I can't see a blood altar"); return Status.FAILED; }
         if (!altar.equals(sacrificeAltar)) { sacrificeAltar = altar; sacrificeGained = 0; }
         Vec3 c = Vec3.atCenterOf(altar);
@@ -4550,12 +4597,17 @@ final class EntityBody implements Body {
         Map<Block, String> stations = new HashMap<>();
         stations.put(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE, "minecraft:crafting_table");
         for (String id : KnowledgeLoader.ADAPTERS.stations()) if (!id.contains("|") && BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
+        for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet())
+            if (BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey())))
+                stations.put(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())), alias.getValue());
         Set<String> found = new HashSet<>();
         BlockPos c = me.blockPosition();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS / 2; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
             String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
-            if (id != null && !found.contains(id) && visible(m)) found.add(id);
+            // Close counts even occluded: a just-built machine's own drive hides its station
+            // block from where the builder ends up standing (crushing wheels behind gearboxes).
+            if (id != null && !found.contains(id) && (m.distSqr(c) <= 144 || visible(m))) found.add(id);
         }
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;

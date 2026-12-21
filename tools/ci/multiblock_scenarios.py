@@ -1,5 +1,5 @@
-"""Arena scenarios for building modded multiblocks (Tinkers' smeltery, IE coke oven and crude
-blast furnace), registered into the pack set in scenarios.py.
+"""Arena scenarios for building modded multiblocks (Tinkers' smeltery, IE coke oven, crude and
+improved blast furnaces and the alloy kiln), registered into the pack set in scenarios.py.
 
 Each gives the companion the structure's materials (and, for IE, the engineer's hammer) and
 nothing standing: it must raise the structure itself, then use it. The coke oven one gives no
@@ -54,10 +54,49 @@ def _blast_furnace(ox):
             and inv.get("immersiveengineering:ingot_steel", 0) >= 1
 
 
+def _alloy_kiln(ox):
+    # 2x2x2 kiln bricks hammered into form, then copper + nickel over charcoal fuel.
+    gear = _gear("immersiveengineering:alloybrick 8", "immersiveengineering:hammer 1",
+                 "minecraft:copper_ingot 1", "immersiveengineering:ingot_nickel 1",
+                 "minecraft:charcoal 4")
+    return [], (ox + 5, -60, 5), gear, \
+        "build an alloy kiln then get 2 immersiveengineering:ingot_constantan", \
+        lambda y, inv, log: "Built the alloy kiln." in log \
+            and inv.get("immersiveengineering:ingot_constantan", 0) >= 2
+
+
+def _improved_blast_furnace(ox):
+    # Reinforced cube plus the hopper on top centre, hammered into form; the steel order then
+    # has to recognise the improved furnace as the blast-furnace station it aliases.
+    gear = _gear("immersiveengineering:blastbrick_reinforced 27", "minecraft:hopper 1",
+                 "immersiveengineering:hammer 1", "minecraft:iron_ingot 1",
+                 "immersiveengineering:coal_coke 1")
+    return [], (ox + 5, -60, 5), gear, \
+        "build an improved blast furnace then get 1 immersiveengineering:ingot_steel", \
+        lambda y, inv, log: "Built the improved blast furnace." in log \
+            and inv.get("immersiveengineering:ingot_steel", 0) >= 1
+
+
+def _creosote(ox):
+    # Two coal through a built coke oven leave 1,000 mB of creosote in its tank (500 a run);
+    # the bucket order runs both and fills the carried bucket from the tank, and the coal
+    # coke the runs also made comes out with it.
+    gear = _gear("immersiveengineering:cokebrick 27", "immersiveengineering:hammer 1",
+                 "minecraft:coal 2", "minecraft:bucket 1")
+    return [], (ox + 5, -60, 5), gear, \
+        "build a coke oven then get 1 immersiveengineering:creosote_bucket", \
+        lambda y, inv, log: "Built the coke oven." in log \
+            and inv.get("immersiveengineering:creosote_bucket", 0) >= 1 \
+            and inv.get("immersiveengineering:coal_coke", 0) >= 2
+
+
 def register_multiblock_scenarios(mod_scenarios):
     mod_scenarios["pack"] += [
         ("build a smeltery from its parts and melt iron in it", 180, _smeltery),
         ("build a foundry from its parts and melt iron in it", 180, _foundry),
         ("build a coke oven because the coal coke plan needs one", 240, _coke_oven_planned),
         ("build a blast furnace from blast bricks and make steel in it", 240, _blast_furnace),
+        ("build an alloy kiln from kiln bricks and alloy constantan in it", 240, _alloy_kiln),
+        ("build an improved blast furnace and make steel in it", 300, _improved_blast_furnace),
+        ("bucket creosote out of a built coke oven", 420, _creosote),
     ]

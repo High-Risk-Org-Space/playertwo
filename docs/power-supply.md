@@ -19,13 +19,15 @@ eats to recover, and infuses the slate.
   stock rule, topped up from trees when idle. Charcoal then feeds furnaces, generators the
   refuel order knows, and the blast furnace below.
 - **Coke oven** (Immersive Engineering): logs through a standing (or planner-built) coke
-  oven also make charcoal, with creosote left in the oven. The planner picks whichever
+  oven also make charcoal; the creosote those runs leave is bucketed out only by a creosote
+  bucket order (two coal or four logs a bucket), not by a charcoal or coal-coke order. The planner picks whichever
   route is cheaper here; a furnace is usually quicker, an oven already standing wins when
   no furnace route is to hand.
 - **Blast furnace** (IE): steel burns one coal coke **or four charcoal** per 60-second run
   (a charcoal covers 15 seconds). The adapter declares that as an uneven extra input
   (`immersiveengineering:coal_coke|minecraft:charcoal@4`); the planner gathers one kind at
-  its own count. The alloy kiln's fuel is still not modelled.
+  its own count. The alloy kiln burns charcoal or coal from its fuel slot, modelled as
+  ordinary furnace fuel in the adapter pack, and a plan needing the kiln builds it.
 
 ## Blood altar LP
 

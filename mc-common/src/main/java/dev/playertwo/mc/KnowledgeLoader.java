@@ -252,10 +252,30 @@ public final class KnowledgeLoader {
         }
         // Inputs the recipe file doesn't list (a blast furnace's coal coke, burnt per run).
         inputs.addAll(ADAPTERS.extraInputs(type));
+        var fluid = parsed.get().fluid();
+        // A fluid left in the station's tank comes out by the bucket: enough runs to fill one
+        // (twenty cobblestone superheated into a bucket of lava, two coal into a bucket of
+        // creosote beside the coal coke), plus the empty bucket to fill at the station. When
+        // the fluid is the whole result there is no item recipe beside it.
+        if (parsed.get().fluidOutput() != null && support.mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.MACHINE) {
+            var fo = parsed.get().fluidOutput();
+            for (String f : fluids(fo.name())) {
+                var bucket = BuiltInRegistries.FLUID.get(Compat.id(f)).getBucket();
+                if (bucket == net.minecraft.world.item.Items.AIR) continue;
+                int runs = Math.max(1, (1000 + fo.amount() - 1) / fo.amount());
+                List<Ingredient> scaled = new ArrayList<>();
+                for (Ingredient in : inputs) scaled.add(new Ingredient(in.alternatives(), in.count() * runs,
+                        in.counts().stream().map(n -> n * runs).toList()));
+                scaled.add(Ingredient.of(1, "minecraft:bucket"));
+                KNOWLEDGE.addRecipe(new Recipe(recipeId + "/bucket", type, scaled,
+                        BuiltInRegistries.ITEM.getKey(bucket).toString(), 1));
+            }
+            if (parsed.get().output() == null) return;
+        }
+        if (parsed.get().output() == null) return;
         List<String> out = expand(List.of(parsed.get().output()));
         if (out.isEmpty()) return;
         String output = out.stream().filter(i -> i.startsWith("minecraft:")).findFirst().orElse(out.get(0));
-        var fluid = parsed.get().fluid();
         if (fluid == null) { KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount())); return; }
         if (support.mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.CAST) {
             // The fluid comes from whatever the faucet is fed with, so it is part of the station, not something to fetch.

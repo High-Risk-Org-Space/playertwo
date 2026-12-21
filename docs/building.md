@@ -60,17 +60,28 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
   `check the foundry` and `empty the foundry` are understood too. A foundry does not alloy:
   an alloy pour behind a foundry faucet fails with that said, rather than waiting.
 - **Coke oven** (Immersive Engineering): 27 coke bricks in a 3×3×3 cube, hammered on the centre
-  of the front face to form it. Coal in, coal coke out (90 s a run); creosote stays in the oven
-  (no bucket work yet), so a full creosote tank eventually stops it.
+  of the front face to form it. Coal in, coal coke out (90 s a run) and 500 mB of creosote a
+  run in its tank: "get a creosote bucket" runs two coal (or four logs) and fills a carried
+  empty bucket from the tank, taking the coal coke out with it. A run ordered for the coke
+  alone still leaves the creosote behind.
 - **Blast furnace** (Immersive Engineering, crude): 27 blast bricks in a cube, hammered the
   same way. Iron plus one coal coke per run makes steel (60 s); slag is taken out with the
   steel. The crude furnace takes no automated input, so it is loaded through its own
-  inventory slots, as a player loads it through its screen. The improved furnace (reinforced bricks, hopper, preheaters) is not built.
+  inventory slots, as a player loads it through its screen.
+- **Improved blast furnace** (Immersive Engineering): the same cube in reinforced blast
+  bricks with a hopper on top of the centre block, hammered on the front face's middle layer.
+  Standing, it counts as the blast-furnace station (the adapter pack aliases it), so a steel
+  order loads it through the top and takes steel and slag out; a plan that must build one
+  still raises the crude furnace, which needs no steel of its own. Preheaters are not fitted:
+  they need an LV supply to do anything, and none is built here.
+- **Alloy kiln** (Immersive Engineering): 8 kiln bricks in a 2×2×2 cube, hammered on the
+  front face's top block. Two metals over charcoal or coal fuel (modelled in the adapter
+  pack) alloy in about ten seconds; a plan needing one builds it, like the coke oven.
 
 ## Planner integration
 
-The buildable stations (`Blueprints.forStation`) include the coke oven, the crude blast furnace
-and the smeltery/foundry behind a melt faucet. When a plan needs one and none is standing nearby, the
+Five stations are buildable (`Blueprints.forStation`): the coke oven, the crude blast furnace,
+the alloy kiln and the smeltery/foundry behind a melt faucet. When a plan needs one and none is standing nearby, the
 planner plans its materials and forming tool, then a `Step.Build`, then the recipe — building
 once is priced dearer than using a standing machine or a simpler route, so it only happens
 when the route needs it. Every other standing-only machine (anything needing power, rotation,
@@ -104,7 +115,7 @@ casting table is not a smeltery and is never "built" into one.
   stays the owner's.
 
 The planner uses the same layouts (`Blueprints.forStation`): a recipe whose station is one of
-these ten no longer needs the station standing — the plan gathers the structure materials,
+these eleven no longer needs the station standing — the plan gathers the structure materials,
 adds a `Step.Build` (hammering the IE cubes into form), then crafts on the result, priced as a detour so a standing station or a
 plainer route wins. Building must not recurse into itself (blank runes are made on the altar
 they upgrade), so a station being built cannot supply its own materials. Power stays unmodelled,
@@ -129,7 +140,8 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
 - **Create** (`build a create press|saw|mixer|compactor`, `build create crushing wheels`): depot +
   press, blade-up saw (its filter is set from a carried sample of the wanted output, since an
   input with several cutting recipes otherwise yields a random one), basin + mixer (driven by a
-  cogwheel beside it, geared up by a large cogwheel — the mixer has no shaft socket), basin +
+  cogwheel beside it, geared up by two large-cogwheel stages — the mixer has no shaft socket
+  and will not turn below 32 RPM, so a water wheel's 8 RPM needs both stages), basin +
   press for compacting, and a counter-rotating crushing-wheel pair (one wheel fed through a
   cogwheel pair, the extra mesh reversing it against the other)
   with the drop gap between them. The press, compactor and saw are geared up one cogwheel step
@@ -137,14 +149,24 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   water wheel's 8 RPM becomes 16 RPM at the machine — 128 of the wheel's 256 SU for a press, so
   one wheel is enough. A carried creative motor is used if there is one, and then no water
   channel is built; otherwise a water wheel is gathered and the layout builds its channel with
-  it: seven cobblestone walls containing a water source (poured from a carried bucket, the
-  empty bucket returned) one block above and beside the wheel, flowing down its face. The
-  mixer and crushing wheels have no channel of their own yet — a water wheel on those still
-  needs flowing water put to it by hand (and the crusher's source faces down, which a wheel
-  cannot do at all). The mixing basin stands on a carried blaze burner if there is one, else a
+  it: cobblestone walls containing a water source (poured from a carried bucket, the
+  empty bucket returned) one block above and beside the wheel, flowing down its face, with
+  the walls continuing to the ground as a pit around the outflow so it cannot flood the
+  machine or wash dropped items away. Every
+  layout's source sits on a horizontal shaft line a wheel can drive — the mixer's two gear
+  stages drop its drive to basin height before turning north, and the crusher's feed gears up
+  one cogwheel stage (at a wheel's raw 8 RPM the valid pair never pulls an item through; at
+  16 RPM it crushes, drawing exactly the wheel's 256 SU) before turning north through one
+  more gearbox — so mixer and crushing wheels get the same channel as the press. The
+  mixing basin stands on a carried blaze burner if there is one, else a
   cobblestone base, one block up so the burner can be fed: charcoal heats it for heated recipes
   at 80 s a piece (its furnace burn time), and only a blaze cake superheats it (160 s, then
   250 s of normal heat) — no amount of charcoal reaches superheated, and the refuel order feeds
+  a carried blaze cake before charcoal, so carrying both spends the cake first. Create's
+  superheated recipe is fluid out (cobblestone to lava, 50 mB a piece): the planner scales it
+  to a bucket's worth — 20 cobblestone plus an empty bucket — and the bucket is filled from
+  the basin's tank. Heat is not modelled by the planner, so chain the refuel first:
+  "build a create mixer then refuel then get a lava bucket".
   a carried blaze cake before charcoal, so carrying both spends the cake first.
 - **AE2** (`build an ae2 inscriber|charger`, `build an me network`,
   `build an me controller network`): machine + power beside it (carried creative cell, else a
