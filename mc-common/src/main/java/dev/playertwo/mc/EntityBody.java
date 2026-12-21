@@ -3404,7 +3404,7 @@ final class EntityBody implements Body {
             // the adapter's extra inputs (listed last) must land last
             for (var in : r.inputs()) for (String a : in.alternatives()) if (use.getOrDefault(a, 0) > 0) { for (int i = 0; i < in.count(); i++) toThrow.add(a); break; }
         }
-        station = at; lastStationTick = me.tickCount; // waiting on a station isn't being stuck
+        station = at; lastStationTick = me.tickCount; patient(); // waiting on a station isn't being stuck
         boolean finisher = !sup.requires().isEmpty(); // a wand click ends it; its reagent goes in after a pause
         if (!toThrow.isEmpty()) {
             if (me.tickCount % 10 != 0 || finisher && toThrow.size() == 1 && ++dropWait < 20) return Status.RUNNING;

@@ -140,8 +140,10 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   water wheel's 8 RPM becomes 16 RPM at the machine — 128 of the wheel's 256 SU for a press, so
   one wheel is enough. A carried creative motor is used if there is one, and then no water
   channel is built; otherwise a water wheel is gathered and the layout builds its channel with
-  it: seven cobblestone walls containing a water source (poured from a carried bucket, the
-  empty bucket returned) one block above and beside the wheel, flowing down its face. Every
+  it: cobblestone walls containing a water source (poured from a carried bucket, the
+  empty bucket returned) one block above and beside the wheel, flowing down its face, with
+  the walls continuing to the ground as a pit around the outflow so it cannot flood the
+  machine or wash dropped items away. Every
   layout's source sits on a horizontal shaft line a wheel can drive — the mixer's two gear
   stages drop its drive to basin height before turning north, and the crusher's feed gears up
   one cogwheel stage (at a wheel's raw 8 RPM the valid pair never pulls an item through; at

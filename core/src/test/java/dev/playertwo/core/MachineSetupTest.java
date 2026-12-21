@@ -43,7 +43,7 @@ class MachineSetupTest {
         assertEquals(Blueprints.ROTATION_SOURCE, press.get("3,3,-3").item());
         assertEquals(Blueprints.WATER, press.get("4,4,-3").item(),
                 "contained water one block above and east of the wheel, flowing down its east face");
-        assertEquals(7, Blueprints.materials(Blueprints.createPress()).get(Blueprints.CHANNEL),
+        assertEquals(16, Blueprints.materials(Blueprints.createPress()).get(Blueprints.CHANNEL),
                 "channel walls contain the source so the flow goes down the wheel, not sideways");
 
         var saw = cells(Blueprints.createSaw());
@@ -77,7 +77,8 @@ class MachineSetupTest {
         assertEquals(Blueprints.ROTATION_SOURCE, mixer.get("2,1,-5").item());
         assertEquals(Blueprints.WATER, mixer.get("3,2,-5").item(),
                 "contained water one block above and east of the wheel, as on the press");
-        assertEquals(7, Blueprints.materials(Blueprints.createMixer()).get(Blueprints.CHANNEL));
+        assertEquals(10, Blueprints.materials(Blueprints.createMixer()).get(Blueprints.CHANNEL),
+                "seven channel walls plus the outflow pit walls down to the ground");
 
         var compactor = cells(Blueprints.createCompactor());
         assertEquals("create:basin", compactor.get("2,0,0").item());
@@ -106,7 +107,8 @@ class MachineSetupTest {
                 "the source faces south on a horizontal line, never down: a water wheel cannot face down");
         assertEquals("facing=south,axis=z", crusher.get("3,3,-7").state());
         assertEquals(Blueprints.WATER, crusher.get("4,4,-7").item());
-        assertEquals(7, Blueprints.materials(Blueprints.createCrusher()).get(Blueprints.CHANNEL));
+        assertEquals(16, Blueprints.materials(Blueprints.createCrusher()).get(Blueprints.CHANNEL),
+                "channel plus outflow pit: uncontained outflow floods the wheels and washes items away");
 
         for (Goal.Build b : List.of(Blueprints.createPress(), Blueprints.createSaw(), Blueprints.createMixer(),
                 Blueprints.createCompactor(), Blueprints.createCrusher())) {

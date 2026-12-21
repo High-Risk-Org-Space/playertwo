@@ -386,18 +386,26 @@ public final class Blueprints {
      * when the source resolves to a carried creative motor, which needs neither.
      */
     /**
-     * The contained water channel east of a water wheel on a north shaft line (axis=z): seven
+     * The contained water channel east of a water wheel on a north shaft line (axis=z):
      * cobblestone walls holding a poured source one block above and east of the wheel, so it
-     * flows down the wheel's east face. Dropped whole when a carried creative motor is the
-     * source instead (see Companion.resolveBuild).
+     * flows down the wheel's east face, and continuing down to the ground as a pit around the
+     * outflow column — uncontained, the outflow floods the machine it powers and washes
+     * dropped inputs and outputs away (crushing wheels). Dropped whole when a carried
+     * creative motor is the source instead (see Companion.resolveBuild).
      */
     private static List<Goal.Placement> eastChannel(int x, int y, int z) {
-        return List.of(
+        List<Goal.Placement> out = new ArrayList<>(List.of(
                 exact(x + 2, y + 1, z, CHANNEL), exact(x + 1, y + 1, z + 1, CHANNEL),
                 exact(x + 1, y + 1, z - 1, CHANNEL), exact(x, y + 1, z, CHANNEL),
                 exact(x + 2, y, z, CHANNEL), exact(x + 1, y, z + 1, CHANNEL),
                 exact(x + 1, y, z - 1, CHANNEL),
-                exact(x + 1, y + 1, z, WATER));
+                exact(x + 1, y + 1, z, WATER)));
+        for (int yy = y - 1; yy >= 0; yy--) {
+            out.add(exact(x + 2, yy, z, CHANNEL));
+            out.add(exact(x + 1, yy, z + 1, CHANNEL));
+            out.add(exact(x + 1, yy, z - 1, CHANNEL));
+        }
+        return out;
     }
 
     private static List<Goal.Placement> pressDrive(String under) {
