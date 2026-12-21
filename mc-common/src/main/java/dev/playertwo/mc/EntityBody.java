@@ -1917,7 +1917,7 @@ final class EntityBody implements Body {
                 if (logs && lastLog != null && m.distSqr(lastLog) < 49) d *= 0.05;
                 if (lastOre != null && isOre(s) && m.distSqr(lastOre) < 10) d *= 0.05;
             }
-            if (d < bestD && (visible(m) || closeCounts && m.distSqr(c) <= 144) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
+            if (d < bestD && (visible(m) || closeCounts && m.distSqr(c) <= SCAN_RADIUS * SCAN_RADIUS) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
         }
         return best;
     }
@@ -3614,7 +3614,7 @@ final class EntityBody implements Body {
     private Status dropCraft(Recipe r, int runs, RecipeSupport sup) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
         BlockPos at = findStation(block);
-        if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
+        if (at == null) { dbg("drop craft: no " + sup.station() + " found from " + me.blockPosition().toShortString() + " skipped=" + skipUntil.size()); fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
         // Crushing wheels crush in the gap between the pair, not on top of either wheel:
         // inputs are thrown into the empty cell between two wheels two apart.
