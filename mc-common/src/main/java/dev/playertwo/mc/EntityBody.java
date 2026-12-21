@@ -795,7 +795,7 @@ final class EntityBody implements Body {
         // Enclosed counts too: trapped inside its own shelter (roof overhead, doorway
         // path failing) is only ~3 below the heightmap, so below(6) never fired and
         // every gather failed "can't get to" in place (foundation run 50664070271).
-        boolean enclosed = !level().getBlockState(me.blockPosition().above(2)).getCollisionShape(level(), me.blockPosition().above(2)).isEmpty();
+        boolean enclosed = enclosedHere();
         if (stuckLevel >= 2 && (below(6) || enclosed) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
@@ -1427,7 +1427,15 @@ final class EntityBody implements Body {
                 if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
-                dbg("no reachable " + src.id() + " in sight; wandering"); event("gather", "mineStep", "wander", null, "no reachable " + src.id() + " escaping=" + escaping + " below=" + below(6)); wander(block.defaultBlockState().is(BlockTags.LOGS)); return Status.RUNNING;
+                dbg("no reachable " + src.id() + " in sight; wandering"); event("gather", "mineStep", "wander", null, "no reachable " + src.id() + " escaping=" + escaping + " below=" + below(6)); if (!wander(block.defaultBlockState().is(BlockTags.LOGS)) && enclosedHere() && !escaping && !me.isInWater() && !escapeCoolingDown()) {
+                    // No path anywhere and a roof overhead: trapped in its own shelter, every
+                    // gather failing "can't get to" in place for the whole milestone while the
+                    // watchdog never fired because each job failed fast and replanned (iron
+                    // run 50756708358, 16185 can't-get-to lines at the checkpoint spot).
+                    dbg("enclosed and no wander path: heading out"); event("escape", "mineStep", "start", null, "enclosed, no wander path for " + src.id());
+                    escaping = true;
+                }
+                return Status.RUNNING;
             }
             prospectActive = false;
             aimAtTrunk();
@@ -3982,6 +3990,12 @@ final class EntityBody implements Body {
     /** Walk somewhere new and keep going until we get there; a destination we can't path to is skipped rather than re-rolled every tick. */
     private void wander() { wander(false); }
 
+    /** Roof overhead within two blocks: inside a shelter/cave, not open sky. */
+    private boolean enclosedHere() {
+        BlockPos above = me.blockPosition().above(2);
+        return !level().getBlockState(above).getCollisionShape(level(), above).isEmpty();
+    }
+
     /** Chunk cells (packed) already searched for trees on this job, and how many times each has been headed for. */
     private final Set<Long> surveyed = new HashSet<>();
     private final Map<Long, Integer> surveyPicks = new HashMap<>();
@@ -4029,11 +4043,11 @@ final class EntityBody implements Body {
         return dx * dx + dz * dz <= WANDER_BOUND * WANDER_BOUND;
     }
 
-    private void wander(boolean forLogs) {
+    private boolean wander(boolean forLogs) {
         if (wanderTo != null) {
-            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil || me.getNavigation().isDone()) wanderTo = null; else return;
+            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil || me.getNavigation().isDone()) wanderTo = null; else return true;
         }
-        if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return;
+        if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return true;
         // Bounded: repeated 12-26 block wanders (and 96-block forest headings) walked the
         // companion hundreds of blocks from its work and into unloaded chunks, where it
         // stopped ticking altogether (diamond segment run 50650680575, last seen z=-464).
@@ -4045,13 +4059,13 @@ final class EntityBody implements Body {
             var path = me.getNavigation().createPath(back, 1);
             if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = back; wanderUntil = me.tickCount + 600; }
             else wanderCooldown = me.tickCount + 40;
-            return;
+            return wanderTo != null;
         }
         if (forLogs) {
             BlockPos h = forestHeading();
             if (h != null && withinWanderBound(h)) {
                 var path = me.getNavigation().createPath(h, 1);
-                if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = h; wanderUntil = me.tickCount + 600; return; }
+                if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = h; wanderUntil = me.tickCount + 600; return true; }
                 surveyed.add(net.minecraft.world.level.ChunkPos.asLong(h.getX() >> 4, h.getZ() >> 4)); // no way there (water, cliff): next best
             }
         }
@@ -4061,9 +4075,10 @@ final class EntityBody implements Body {
             BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
             if (!withinWanderBound(g)) continue;
             var path = me.getNavigation().createPath(g, 1);
-            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = g; wanderUntil = me.tickCount + 300; return; }
+            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = g; wanderUntil = me.tickCount + 300; return true; }
         }
         wanderCooldown = me.tickCount + 40; // nowhere reachable right now: stand still instead of turning on the spot
+        return false;
     }
 
     /**

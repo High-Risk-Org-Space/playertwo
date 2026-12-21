@@ -132,14 +132,14 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
             m0 = len(lines)
             try: send(cmd, 1.0)
             except (BrokenPipeError, OSError): break
-            seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
-            out += [f"{label}:"] + (seg[-400:] or ["  (no reply)"])  # dump is long; never truncate evidence
+            seg = [l.rstrip() for l in lines[m0:] if "The time is" not in l]
+            out += [f"{label}:"] + (seg[-2000:] or ["  (no reply)"])  # dump is long; never truncate evidence
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag", "farming", "farmed",
             "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold",
             "lost track", "explore", "end:", "build ", "fall clutch", "health=", "died", "fell", "tool broke", "tools=", "respawned", "retrieved", "escape")
-    recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
+    recent = [l.rstrip() for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
     out += [f"recent debug lines for this milestone (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
-    said = [l.rstrip()[:400] for l in lines[mark:] if "<Player Two>" in l or "couldn't" in l or "I need" in l]
+    said = [l.rstrip() for l in lines[mark:] if "<Player Two>" in l or "couldn't" in l or "I need" in l]
     out += [f"companion lines for this milestone (last {min(len(said), 40)} of {len(said)}):"] + said[-40:]
     text = "\n".join(out) + "\n"
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
