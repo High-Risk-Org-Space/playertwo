@@ -1923,7 +1923,7 @@ final class EntityBody implements Body {
                 oreDensity.put(key, density);
             }
             if (density.isEmpty()) return java.util.OptionalInt.empty();
-            int floor = level().getMinBuildHeight() + 5; // above the bedrock bumps
+            int floor = level().getMinBuildHeight() + 11; // above bedrock bumps and the lava-lake layer (diamond deaths at y=-54, run 50698482863)
             // Branch in rock, not open air — and not a long climb above where we already are:
             // a flat distribution (nether quartz) is as good near our level as at the roof.
             int ceiling = Math.max(floor, Math.min(surfaceAround() - 6, me.getBlockY() + 24));
