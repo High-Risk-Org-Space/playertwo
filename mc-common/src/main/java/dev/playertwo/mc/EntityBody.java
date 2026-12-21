@@ -4011,9 +4011,7 @@ final class EntityBody implements Body {
     }
 
     /** Bound to a soul network: Blood Magic writes a "binding" compound (owner id and name) on the stack. */
-    private static boolean orbBound(ItemStack stack) {
-        return stack.hasTag() && stack.getTag().contains("binding", 10);
-    }
+    private static boolean orbBound(ItemStack stack) { return Compat.boundOrb(stack); }
 
     /** The orb in the current station's orb slot (an alchemy table's slot 6), or empty. */
     private ItemStack alchemyOrb() {

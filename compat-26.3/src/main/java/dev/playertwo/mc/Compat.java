@@ -95,6 +95,12 @@ public final class Compat {
     public static ItemStack named(ItemStack s, Component name) { s.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, name); return s; }
     public static ItemStack modelData(ItemStack s, int n) { return s; }
     public static boolean sameItem(ItemStack a, ItemStack b) { return ItemStack.isSameItemSameComponents(a, b); }
+    /** A blood orb bound to a soul network: the "binding" compound lives in custom data. */
+    public static boolean boundOrb(ItemStack s) {
+        var data = s.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        return data != null && data.copyTag().contains("binding", 10);
+    }
+
     public static ItemStack copyWithCount(ItemStack s, int n) { return s.copyWithCount(n); }
     /** The same stack as a filled container of {@code fluid} (a Tech Reborn cell), for /companion give. */
     public static ItemStack withFluid(ItemStack s, String fluid, MinecraftServer server) {
