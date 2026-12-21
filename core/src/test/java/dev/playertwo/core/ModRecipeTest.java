@@ -70,6 +70,11 @@ class ModRecipeTest {
         var lava = parse("create:mixing", "{\"heatRequirement\":\"superheated\",\"ingredients\":[{\"tag\":\"forge:cobblestone\"}],\"results\":[{\"amount\":50,\"fluid\":\"minecraft:lava\"}]}").orElseThrow();
         assertNull(lava.output());
         assertEquals(new RecipeJson.Fluid("minecraft:lava", 50), lava.fluidOutput());
+        assertEquals(2, lava.level(), "superheated is heat level 2");
+        var brass = parse("create:mixing", "{\"heatRequirement\":\"heated\",\"ingredients\":[{\"item\":\"minecraft:copper_ingot\"},{\"item\":\"create:zinc_ingot\"}],\"results\":[{\"item\":\"create:brass_ingot\",\"count\":2}]}").orElseThrow();
+        assertEquals(1, brass.level(), "heated is heat level 1");
+        var alloy = parse("create:mixing", "{\"ingredients\":[{\"item\":\"minecraft:andesite\"},{\"item\":\"minecraft:iron_nugget\"}],\"results\":[{\"item\":\"create:andesite_alloy\"}]}").orElseThrow();
+        assertEquals(0, alloy.level(), "no heatRequirement is cold");
         // Bucket arithmetic in both units: Forge millibuckets (unit 1) and Fabric droplets
         // (unit 81) must agree — 20 cobblestone to a lava bucket, one lava bucket into
         // diorite. Reading droplets as millibuckets gave 1 and 9 (nightly #114).

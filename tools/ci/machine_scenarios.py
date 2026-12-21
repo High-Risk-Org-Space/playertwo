@@ -61,17 +61,28 @@ CREATE = [
          "minecraft:andesite 1", "minecraft:iron_nugget 1"],
         "build a create mixer then get 1 create:andesite_alloy",
         _use("mixer", "Built the create mixer.", "create:andesite_alloy", "create:basin"))),
-    # Heated mixing: a blaze burner under the basin, fed charcoal (80 s of heat a piece).
+    # Heated mixing: a blaze burner under the basin, auto-fed charcoal by the craft itself
+    # (no refuel order in the chain: heat is modelled and fed before inputs go in).
     # Charcoal only ever heats; superheated recipes need a blaze cake instead.
     ("build and use a heated create mixer", 300, _case(
         ["create:basin 1", "create:mechanical_mixer 1", "create:cogwheel 2", "create:large_cogwheel 2", "create:shaft 1",
          "create:gearbox 1", "create:creative_motor 1", "create:blaze_burner 1", "minecraft:charcoal 4",
          "minecraft:copper_ingot 1", "create:zinc_ingot 1"],
-        "build a create mixer then refuel then get 1 create:brass_ingot",
+        "build a create mixer then get 1 create:brass_ingot",
         _use("mixer", "Built the create mixer.", "create:brass_ingot", "create:basin"))),
+    ("build and use a create millstone", 150, _case(
+        ["create:millstone 1", "create:gearbox 1", "create:shaft 2", "create:creative_motor 1",
+         "minecraft:wheat 4"],
+        "build a create millstone then get 1 create:wheat_flour",
+        _use("millstone", "Built the create millstone.", "create:wheat_flour", "create:millstone"))),
+    ("build and use a create millstone on generated power", 300, _case(
+        ["create:millstone 1", "create:gearbox 1", "create:shaft 2", "create:water_wheel 1",
+         "minecraft:cobblestone 16", "minecraft:water_bucket 1", "minecraft:wheat 4"],
+        "build a create millstone then get 1 create:wheat_flour",
+        _use("millstone", "Built the create millstone.", "create:wheat_flour", "create:millstone"))),
     ("build and use a create compactor", 150, _case(
         ["create:basin 1", "create:mechanical_press 1", "create:cogwheel 1", "create:large_cogwheel 1",
-         "create:shaft 1", "create:creative_motor 1",
+         "create:shaft 1", "create:creative_motor 1", "create:blaze_burner 1",
          "minecraft:calcite 1", "minecraft:flint 2", "minecraft:lava_bucket 1"],
         "build a create compactor then get 1 minecraft:diorite",
         _use("compactor", "Built the create compactor.", "minecraft:diorite", "create:basin"))),
@@ -95,7 +106,7 @@ CREATE = [
         ["create:basin 1", "create:mechanical_mixer 1", "create:cogwheel 2", "create:large_cogwheel 2", "create:shaft 1",
          "create:gearbox 1", "create:creative_motor 1", "create:blaze_burner 1", "create:blaze_cake 1",
          "minecraft:cobblestone 20", "minecraft:bucket 1"],
-        "build a create mixer then refuel then get 1 minecraft:lava_bucket",
+        "build a create mixer then get 1 minecraft:lava_bucket",
         _use("mixer", "Built the create mixer.", "minecraft:lava_bucket", "create:basin"))),
 ]
 

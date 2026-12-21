@@ -106,6 +106,35 @@ class PlannerTest {
     }
 
     @Test
+    void createHeatIsPlannedAndMillstoneIsBuildable() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/create.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("brass", "create:mixing",
+                List.of(Ingredient.of(1, "minecraft:copper_ingot")), "create:brass_ingot", 2, 1));
+        k.addRecipe(new Recipe("lava", "create:mixing",
+                List.of(Ingredient.of(1, "minecraft:cobblestone")), "minecraft:lava_bucket", 1, 2));
+        k.addRecipe(new Recipe("mill", "create:milling", List.of(Ingredient.of(1, "minecraft:wheat")), "create:wheat_flour", 1));
+        var planner = new Planner(k, ad);
+        // Standing basin, nothing else: heated needs fuel gathered, superheated a blaze cake
+        // specifically — charcoal in hand does not satisfy it.
+        var heated = planner.plan("create:brass_ingot", 2, Map.of("minecraft:copper_ingot", 1), Set.of("create:basin"));
+        assertTrue(heated.feasible() && heated.steps().stream().anyMatch(
+                st -> st instanceof Step.Craft c && c.recipe().output().equals("minecraft:charcoal")),
+                "heated plan gathers its charcoal instead of assuming a prior refuel: " + heated.steps());
+        assertTrue(planner.plan("create:brass_ingot", 2,
+                Map.of("minecraft:copper_ingot", 1, "minecraft:charcoal", 1), Set.of("create:basin")).feasible());
+        assertFalse(planner.plan("minecraft:lava_bucket", 1,
+                Map.of("minecraft:cobblestone", 1, "minecraft:charcoal", 4), Set.of("create:basin")).feasible(),
+                "charcoal never superheats");
+        assertTrue(planner.plan("minecraft:lava_bucket", 1,
+                Map.of("minecraft:cobblestone", 1, "create:blaze_cake", 1), Set.of("create:basin")).feasible());
+        // Milling is no longer standing-only with no way up: the millstone setup is buildable.
+        assertEquals("create millstone",
+                dev.playertwo.core.blueprint.Blueprints.forRecipe("create:milling").orElseThrow().name());
+        assertTrue(planner.buildableStation("create:wheat_flour",
+                Map.of("minecraft:wheat", 1), Set.of(), Map.of(), Map.of()).isPresent());
+    }
+
+    @Test
     void pureDaisyAndRunicAltarComeFromThePack() throws IOException {
         try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
         ad.declaredRecipes().forEach(k::addRecipe);

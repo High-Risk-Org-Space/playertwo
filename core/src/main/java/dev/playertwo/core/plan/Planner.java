@@ -302,6 +302,19 @@ public final class Planner {
             // a standing pot with no pumpkin to hand would cook a meal it cannot serve.
             if (s != null && !r.container().isEmpty())
                 s = obtainAny(new Ingredient(r.container(), 1), runs, s, stack, depth + 1);
+            // Create heat is modelled, not left to a prior refuel order: a heated basin
+            // recipe (heat 1) gathers a blaze burner to stand under the basin plus coal/
+            // charcoal (80 s a piece; a blaze cake also heats), a superheated one (heat 2)
+            // a burner plus a blaze cake — charcoal alone never superheats, so planning it
+            // would build a mixer that sits cold. Execution feeds the burner before the
+            // inputs go in (EntityBody), and tops it up while a long batch waits.
+            if (s != null && (r.type().equals("create:mixing") || r.type().equals("create:compacting")) && r.heat() > 0) {
+                if (!standingNow.contains(sup.station())) s = ensureHeld(List.of("create:blaze_burner"), s, stack, depth + 1);
+                if (s != null) s = obtainAny(new Ingredient(
+                        r.heat() >= 2 ? List.of("create:blaze_cake")
+                                     : List.of("minecraft:charcoal", "minecraft:coal", "create:blaze_cake"), 1),
+                        1, s, stack, depth + 1);
+            }
             // Ars source is modelled by its sourceCost: gather charcoal to drop-feed a
             // sourcelink (133 source a piece) when the station stands with an empty jar
             // or is built powered. A full jar makes this a small carried surplus, not a
