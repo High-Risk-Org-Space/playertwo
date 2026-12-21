@@ -743,6 +743,13 @@ class PlannerTest {
         seen.replace(Map.of("minecraft:oak_log", 40, "minecraft:birch_log", 3));
         assertTrue(seen.factor(new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1))
                 < seen.factor(new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1)));
+        // The cap holds at every abundance, even under a prior below the abundance factors.
+        seen.prior("minecraft:cheap", 0.5);
+        for (int n : new int[] {1, 2, 8, 16, 32, 64}) {
+            seen.replace(Map.of("minecraft:cheap", n));
+            assertTrue(seen.factor(new Source(Source.Kind.BLOCK, "minecraft:cheap", 1, 1)) <= 0.5,
+                    "seen x" + n + " worse than unseen prior");
+        }
     }
 
     @Test

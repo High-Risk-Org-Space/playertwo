@@ -305,6 +305,14 @@ def death_and_revival(ox):
             and "goal Obtain[item=minecraft:cobblestone" in log[at:]
     return [], (ox + 5, -60, 5), gear, None, passed
 
+def dismiss_removes(ox):
+    # Operator dismissal is not death: no drops, no respawn at spawn, no retrieve, no idle
+    # chores afterwards. The harness clears strays this way; /kill respawned them and they
+    # harvested the next arena before its companion spawned (outcomes run 50898733643).
+    def passed(y, inv, log):
+        return "Spawned at" in log and "Dismissed 1 companion" in log and "respawned at" not in log and not inv
+    return [], (ox + 5, -60, 5), ["companion dismiss"], None, passed
+
 def archery(ox):
     cmds = [f"summon minecraft:husk {ox+11} -60 5 {{NoAI:1b,PersistenceRequired:1b}}"]
     gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 32"]
@@ -642,6 +650,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("keep to a stock rule", 90, stock_rule),
              ("load a brewing stand", 90, brewing),
              ("die mid-order, respawn at spawn, retrieve its things and resume the order", 300, death_and_revival),
+             ("dismiss removes the companion without respawning it", 60, dismiss_removes),
              ("shoot a husk with a bow", 120, archery),
              ("thin a herd", 120, butchering),
              ("pick cocoa", 90, cocoa),
@@ -1383,9 +1392,10 @@ try:
         ox = i * 64
         cmds, pos, gear, order, passed = build(ox)
         dimension = "minecraft:the_end" if SUFFIX == "dragon" else None
-        send("kill @e[type=playertwo:companion]", 2)
+        # Dismiss, never kill: death is player-like, so a killed stray respawns at world
+        # spawn, retrieves its things and idle-chore harvests this arena (run 50898733643).
+        send("companion dismiss", 2)
         if dimension:
-            send(f"execute in {dimension} run kill @e[type=playertwo:companion]", 1)
             # the game's dragon fight only ticks while the arena chunks (8 either side of the origin) are
             # loaded; one forceload command caps at 256 chunks, so the 17x17 square goes in two halves
             send(f"execute in {dimension} run forceload add -128 -128 143 63", 1)
@@ -1397,7 +1407,7 @@ try:
         # chore harvests the new arena tree during the build commands at unlimited
         # tick rate (netherite run 50804389276, tree gone before spawn).
         here0 = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos
-        send(here0 + "kill @e[type=playertwo:companion,distance=..256]", 1)
+        send("companion dismiss", 1)
         for c in cmds:
             if callable(c): c()
             else: send(c)
@@ -1407,7 +1417,7 @@ try:
         # order (nearest-arena tell) or the arena resources: clear loaded companions
         # around this arena, then spawn+stay with no wall-clock gap for idle chores
         # to walk the new companion away at unlimited tick rate (bread run 50802000912).
-        send(here + "kill @e[type=playertwo:companion,distance=..256]", 1)
+        send("companion dismiss", 1)
         send(here + "companion spawn", 0)
         send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
         send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them

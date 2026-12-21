@@ -8,6 +8,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 
 /** The roster of the running world, saved inside the world folder (playertwo/roster.json). */
 final class RosterStore {
@@ -91,6 +92,10 @@ final class RosterStore {
         get(server).put(new Roster.Entry(c.getUUID(), number, c.ownerId(),
                 level.dimension().location().toString(), p.getX(), p.getY(), p.getZ()));
         save(server);
+    }
+
+    static void forget(MinecraftServer server, UUID id) {
+        if (get(server).remove(id)) save(server);
     }
 
     static void forget(CompanionEntity c) {

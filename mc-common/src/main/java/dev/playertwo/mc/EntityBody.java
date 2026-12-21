@@ -1588,7 +1588,12 @@ final class EntityBody implements Body {
                         }
                     } else if (me.onGround()) prospectDryTicks = 0;
                     dbg("seen " + src.id() + " nearby but not visible; searching the surface");
-                    if (wander(false)) return Status.RUNNING;
+                    // Local search only: the ore is within scan radius (20), but a normal
+                    // 12-26 block wander walked out of that radius, the seen count dropped
+                    // to zero and prospecting took over underground (diamond outcomes
+                    // run 50904811451: iron seen behind the stone pile, never gathered).
+                    // If even the local search cannot move, dig instead of standing by.
+                    if (wanderLocal()) return Status.RUNNING;
                     event("gather", "mineStep", "seen-surface-wander-failed", null,
                             src.id() + " seen=" + seen.count(src.id()) + " inWater=" + me.isInWater()
                                     + " pos=" + me.blockPosition().toShortString() + "; prospecting instead");
@@ -2136,6 +2141,13 @@ final class EntityBody implements Body {
         // is dug to its worldgen level and branch-mined; only non-ore surface things are
         // found by walking instead of digging.
         if (!prospectable && !stoneLike && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false;
+        // No feasible branch band here: the level must sit above the bedrock floor and
+        // below the surface, and in a flat world (surface y=-60, bedrock y=-64) that band
+        // is empty. The clamp below used to produce y=-68, under the bedrock, and the
+        // relocate loop rotated in place against unbreakable cells for the whole cap
+        // (diamond outcomes run 50904811451, stair blocked x715). Refuse to dig: the
+        // caller keeps searching the surface, where placed/exposed ore is visible.
+        if (surfaceAround() - 8 < level().getMinBuildHeight() + 14) { prospectActive = false; return false; }
         boolean movedAway = prospectCursor != null && prospectCursor.distSqr(me.blockPosition()) > 24 * 24;
         if (!prospecting(blockId) || movedAway) {
             // Same ore, same ground: resume the branch pattern where it left off, however long
@@ -4439,6 +4451,24 @@ final class EntityBody implements Body {
         if (jobAnchor == null) return true;
         int dx = p.getX() - jobAnchor.getX(), dz = p.getZ() - jobAnchor.getZ();
         return dx * dx + dz * dz <= WANDER_BOUND * WANDER_BOUND;
+    }
+
+    /** Short hops around the current spot: searching for something already counted nearby but not visible. */
+    private boolean wanderLocal() {
+        if (wanderTo != null) {
+            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil || me.getNavigation().isDone()) wanderTo = null; else return true;
+        }
+        if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return true;
+        for (int tries = 0; tries < 6; tries++) {
+            double a = me.getRandom().nextDouble() * Math.PI * 2, r = 6 + me.getRandom().nextInt(7);
+            int x = (int) Math.floor(me.getX() + Math.cos(a) * r), z = (int) Math.floor(me.getZ() + Math.sin(a) * r);
+            BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+            if (!withinWanderBound(g)) continue;
+            var path = me.getNavigation().createPath(g, 1);
+            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = g; wanderUntil = me.tickCount + 200; return true; }
+        }
+        wanderCooldown = me.tickCount + 40;
+        return false;
     }
 
     private boolean wander(boolean forLogs) {
