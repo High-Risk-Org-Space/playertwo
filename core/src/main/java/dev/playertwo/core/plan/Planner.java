@@ -225,7 +225,7 @@ public final class Planner {
                     if (s == null) continue;
                     s.have.merge(src.tool(), -actions, Integer::sum);
                 } else if (src.tool() != null) {
-                    s = ensureTool(src.tool(), s, stack, depth + 1);
+                    s = ensureTool(src.tool(), s, stack, depth + 1, src.prospectable() && availability.factor(src) > 1.5);
                     if (s == null) continue;
                 }
                 s.steps.add(new Step.Gather(item, need, src));
@@ -459,7 +459,7 @@ public final class Planner {
     }
 
     /** Make sure a tool meeting {@code requirement} (e.g. pickaxe:stone) is in inventory, crafting the cheapest one if not. */
-    private State ensureTool(String requirement, State in, Deque<String> stack, int depth) {
+    private State ensureTool(String requirement, State in, Deque<String> stack, int depth, boolean digging) {
         List<String> ok = tools.acceptable(requirement);
         if (ok.isEmpty()) return in; // "any" or unknown kind: bare hands
         State ready = null;
@@ -482,7 +482,10 @@ public final class Planner {
         // if the spares cannot be made here, the gather still goes ahead with what is held.
         String[] p = requirement.split(":");
         int minTier = p.length > 1 ? ToolCatalog.TIERS.indexOf(p[1]) : 0;
-        if (!p[0].equals("pickaxe") || minTier < 1) return ready;
+        // Spares are for digging to ore that is not in sight. Stocking eight stone
+        // pickaxes and 64 sticks before mining gold ore already in view made the
+        // iron-tier route lose to prospecting nether gold ore in the overworld (#68).
+        if (!digging || !p[0].equals("pickaxe") || minTier < 1) return ready;
         List<String> cheap = tools.atTier("pickaxe", 1);
         final State stocked = ready;
         int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();

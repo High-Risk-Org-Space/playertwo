@@ -1385,6 +1385,18 @@ final class EntityBody implements Body {
     @Override
     public void anchorGoal() { jobAnchor = me.blockPosition(); wanderTo = null; }
 
+    @Override
+    public void anchorIdle() {
+        // Idle chores work around the owner (or the base POI), never wherever the
+        // previous job happened to end: chained chores walked 1000+ blocks into
+        // unloaded chunks after the base-kit outcome had already completed (#68).
+        var owner = me.ownerPlayer();
+        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        jobAnchor = owner != null && owner.level() == me.level() ? owner.blockPosition()
+                : base != null ? base : me.blockPosition();
+        wanderTo = null;
+    }
+
     // ---- shared POIs: work at the base/farm/ranch/mine, not wherever we stand ----
     void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) {
         var data = WorldData.get(level().getServer());
@@ -4340,6 +4352,10 @@ final class EntityBody implements Body {
                 double a = exploreBearing;
                 int x = (int) Math.floor(me.getX() + Math.cos(a) * 48), z = (int) Math.floor(me.getZ() + Math.sin(a) * 48);
                 BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+                // Exploring is still wandering for this job: a 48-block heading that
+                // ignores the bound, repeated per species/chore, walked companions
+                // 1000+ blocks into unloaded chunks (#68 base/iron outcomes).
+                if (!withinWanderBound(g)) { exploreBearing += Math.PI / 3; wanderCooldown = me.tickCount + 40; return false; }
                 var path = me.getNavigation().createPath(g, 1);
                 if (path != null && me.getNavigation().moveTo(path, 1.0)) {
                     wanderTo = g; wanderUntil = me.tickCount + 900;

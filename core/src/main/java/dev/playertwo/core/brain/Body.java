@@ -63,6 +63,9 @@ public interface Body {
     default Status job(Goal.Job job) { return Status.FAILED; }
     /** A new ordered goal is starting: anchor wandering for it where the companion stands now. */
     default void anchorGoal() {}
+    /** An idle chore is starting: anchor its wandering at the owner/base, not wherever
+     *  the last job ended, so chores cannot chain-walk away from the work area. */
+    default void anchorIdle() { anchorGoal(); }
     /**
      * Idle underground with no order: start (or continue) escaping to the surface instead
      * of standing by or picking an idle chore. False at the surface, and false while a

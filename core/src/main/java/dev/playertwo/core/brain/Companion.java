@@ -154,7 +154,7 @@ public final class Companion {
         // Wander bound anchors to the ordered goal, not each gather job or idle chore:
         // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
         // at a time into unloaded chunks (diamond segment run 50650680575).
-        if (!idle) body.anchorGoal();
+        if (idle) body.anchorIdle(); else body.anchorGoal();
         idleJobTicks = 0; retryAt = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
