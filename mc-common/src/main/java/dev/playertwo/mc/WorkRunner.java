@@ -677,7 +677,9 @@ final class WorkRunner {
         if (target == null) {
             boolean looking = me.tickCount >= scanAt;
             target = find(o, stand);
-            if (target == null) return looking ? nothing("there's no brewing stand here") : Status.RUNNING;
+            if (target == null && body.count("minecraft:brewing_stand") > 0)
+                target = body.placeStation(Blocks.BREWING_STAND, "minecraft:brewing_stand");
+            if (target == null) return looking ? nothing("there's no brewing stand here and I'm not carrying one") : Status.RUNNING;
         }
         targetSince = me.tickCount;
         if (!body.walkTo(target)) return Status.RUNNING;

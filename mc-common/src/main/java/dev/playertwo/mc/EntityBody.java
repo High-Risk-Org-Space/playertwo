@@ -5351,6 +5351,16 @@ final class EntityBody implements Body {
         return nearby = found;
     }
 
+    /** Set a carried block down at an exact cell (bookshelf ring cells); false if blocked/unchangeable. */
+    boolean placeBlockAt(BlockPos p, String itemId) {
+        if (!level().getBlockState(p).isAir() || !mayChange(p) || count(itemId) == 0) return false;
+        if (!BuiltInRegistries.BLOCK.containsKey(Compat.id(itemId))) return false;
+        level().setBlock(p, BuiltInRegistries.BLOCK.get(Compat.id(itemId)).defaultBlockState(), 3);
+        removeItems(itemId, 1);
+        placedStations.put(p.immutable(), itemId);
+        return true;
+    }
+
     BlockPos placeStation(Block block, String itemId) {
         BlockPos base = me.blockPosition();
         for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {

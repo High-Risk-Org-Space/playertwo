@@ -647,4 +647,16 @@ class BuildTest {
         assertFalse(planner.plan("bloodmagic:demonslate", 1, noCaps).feasible(),
                 "caps cannot come from the altar being built either");
     }
+
+    @Test
+    void enchantingRingIsFifteenShelvesAndADoorway() {
+        var ring = dev.playertwo.core.blueprint.Blueprints.named("enchanting ring").orElseThrow();
+        assertEquals(16, ring.placements().size());
+        assertEquals(15, ring.placements().stream().filter(pl -> pl.item().equals("minecraft:bookshelf")).count());
+        assertTrue(ring.placements().stream().anyMatch(pl -> pl.item().equals("minecraft:enchanting_table")
+                && pl.x() == 0 && pl.y() == 0 && pl.z() == 0));
+        assertTrue(ring.placements().stream().noneMatch(pl -> pl.x() == -2 && pl.z() == 0), "west doorway stays open");
+        assertTrue(ring.placements().stream().filter(pl -> pl.item().equals("minecraft:bookshelf"))
+                .allMatch(pl -> Math.max(Math.abs(pl.x()), Math.abs(pl.z())) == 2 && pl.y() == 0));
+    }
 }
