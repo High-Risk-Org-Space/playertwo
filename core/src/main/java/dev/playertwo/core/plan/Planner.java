@@ -225,7 +225,7 @@ public final class Planner {
                     if (s == null) continue;
                     s.have.merge(src.tool(), -actions, Integer::sum);
                 } else if (src.tool() != null) {
-                    s = ensureTool(src.tool(), s, stack, depth + 1, src.prospectable() && availability.factor(src) > 1.5);
+                    s = ensureTool(src.tool(), s, stack, depth + 1, availability.factor(src) > 1.5);
                     if (s == null) continue;
                 }
                 s.steps.add(new Step.Gather(item, need, src));

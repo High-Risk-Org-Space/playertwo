@@ -1485,6 +1485,16 @@ final class EntityBody implements Body {
             event("prospect", "gather", "out-of-area", me.blockPosition(), why);
             endJob(); fail(why); return Status.FAILED;
         }
+        // An ore that does not generate in this dimension at all (nether gold ore in
+        // the overworld) will never be found by branch-mining, however bounded:
+        // fail with that reason so the brain excludes it and replans through a
+        // route that exists here (#68 netherite). One in sight is still gathered.
+        if (source.prospectable() && seen.count(source.id()) == 0
+                && !KnowledgeLoader.generatesInDimension(level(), source.id())) {
+            String why = source.id() + " does not generate here (" + level().dimension().location() + ")";
+            event("prospect", "gather", "wrong-dimension", me.blockPosition(), why);
+            endJob(); fail(why); return Status.FAILED;
+        }
         if (prospectActive || me.tickCount - lastProspectTick < 400) jobTicks = 0; // branch-mining is the search; its own wedge/advance caps bound it
         if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {

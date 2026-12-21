@@ -451,6 +451,35 @@ public final class KnowledgeLoader {
         return out;
     }
 
+    private static final Map<String, Boolean> GENERATED_HERE = new HashMap<>();
+
+    /** Whether any biome in this dimension generates {@code blockId} as an ore feature.
+     *  Nether gold ore in the overworld (and vice versa) can never be prospected here,
+     *  however long the branch mine runs (issue #68 netherite outcome). */
+    static boolean generatesInDimension(net.minecraft.server.level.ServerLevel level, String blockId) {
+        String key = level.dimension().location() + "|" + blockId;
+        Boolean cached = GENERATED_HERE.get(key);
+        if (cached != null) return cached;
+        boolean found = false;
+        try {
+            var block = BuiltInRegistries.BLOCK.get(Compat.id(blockId));
+            for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes()) {
+                for (var step : biome.value().getGenerationSettings().features())
+                    for (var placed : step)
+                        if (placed.value().feature().value().config()
+                                instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)
+                            for (var target : ore.targetStates)
+                                if (target.state.getBlock() == block) { found = true; break; }
+                if (found) break;
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("dimension generation check unavailable for {}: {}", blockId, e.toString());
+            return true; // unknown: prospecting as before, bounded by the work area
+        }
+        GENERATED_HERE.put(key, found);
+        return found;
+    }
+
     private static void loadBlockSources(MinecraftServer server) {
         ServerLevel level = server.overworld();
         Set<String> generatedOres = generatedOreBlocks(server);

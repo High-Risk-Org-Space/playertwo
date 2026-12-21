@@ -1139,10 +1139,12 @@ def base_kit(ox):
     # A first base's kit from raw surroundings: storage, cooking, light, sleep, a weapon.
     order = "get 1 chest then get 1 furnace then get 8 torch then get 1 stone sword"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= n for i, n in
-                           (("chest",1),("furnace",1),("stone_sword",1)))
-    # At unlimited tick rate the torches are placed by the torch instinct before the next status poll,
-    # so the completed order in the log is the proof, not the inventory count.
-    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv) and "Got 8 minecraft:torch" in log
+                           (("furnace",1),("stone_sword",1)))
+    # At unlimited tick rate the torches are placed by the torch instinct and the chest is
+    # placed for storage by idle work before the next status poll, so the completed orders
+    # in the log are the proof for those two, not the inventory count (run 50790713105:
+    # all four orders completed in 1 s, then idle chores placed chest/torches).
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv) and "Got 1 minecraft:chest" in log and "Got 8 minecraft:torch" in log
 
 def farm_to_bread(ox):
     # Asked straight for bread with a ripe field in sight: harvest it, don't wander off looking for hay
