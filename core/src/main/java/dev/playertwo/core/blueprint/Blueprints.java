@@ -1198,7 +1198,10 @@ public final class Blueprints {
             if (FUELLED_GENERATORS.contains(p.item())) out.merge("minecraft:charcoal", GENERATOR_CHARCOAL, Integer::sum);
             if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
             if (p.item().equals("ae2:drive")) out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
-            if (p.item().equals("mekanism:electrolytic_separator")) out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // One bucket a build, not a separator: the injection chain's second separator
+            // splits brine piped in from the condensentrator and must start dry, or it
+            // splits the poured water instead and makes no chlorine.
+            if (p.item().equals("mekanism:electrolytic_separator")) out.putIfAbsent("minecraft:water_bucket", 1);
             // A washer rinses one ore's slurry in 5,000 mB of water: five buckets.
             if (p.item().equals("mekanism:chemical_washer")) out.merge("minecraft:water_bucket", 5, Integer::sum);
             // The slurry chain's condensentrator turns a poured bucket of water into the

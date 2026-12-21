@@ -2146,7 +2146,12 @@ final class EntityBody implements Body {
     private boolean fitSeparatorWater(Goal.Build build) {
         boolean slurry = build.placements().stream()
                 .anyMatch(pl -> pl.item().equals("mekanism:chemical_dissolution_chamber"));
+        boolean separatorWatered = false;
         for (Goal.Placement pl : build.placements()) {
+            // Only the first separator gets water: the injection chain's brine separator
+            // must start dry for the brine piped into it (see Blueprints.extras).
+            if (pl.item().equals("mekanism:electrolytic_separator") && separatorWatered) continue;
+            if (pl.item().equals("mekanism:electrolytic_separator")) separatorWatered = true;
             int buckets = switch (pl.item()) {
                 case "mekanism:electrolytic_separator" -> 1;
                 case "mekanism:chemical_washer" -> 5;
@@ -2159,7 +2164,7 @@ final class EntityBody implements Body {
                     && !(buildAnchorKey + "@" + buildAnchor).equals(condensentratorModeFor)) {
                 condensentratorModeFor = buildAnchorKey + "@" + buildAnchor;
                 try {
-                    Object be = level().getBlockEntity(cell);
+                    var be = level().getBlockEntity(cell);
                     dbg("build " + build.name() + ": condensentrator at " + cell.toShortString()
                             + " before mode switch " + Compat.saved(be));
                     be.getClass().getMethod("nextMode").invoke(be);
@@ -2340,6 +2345,8 @@ final class EntityBody implements Body {
             // A dry separator makes no oxygen: gather its water bucket unless it already
             // holds water (a bucket already carried is gathered-for by the count check).
             if (pl.item().equals("mekanism:electrolytic_separator")
+                    && build.placements().stream().filter(q -> q.item().equals("mekanism:electrolytic_separator"))
+                            .findFirst().filter(q -> q == pl).isPresent()
                     && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
                 out.merge("minecraft:water_bucket", 1, Integer::sum);
             // A washer rinses an ore's slurry in 5,000 mB: gather the buckets it is short.
