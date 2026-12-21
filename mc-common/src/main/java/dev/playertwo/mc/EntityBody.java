@@ -6296,7 +6296,11 @@ final class EntityBody implements Body {
             int spare = have - reserved.getOrDefault(id, 0);
             if (spare > most) { most = spare; best = id; }
         }
-        return best;
+        if (best != null) return best;
+        // Trapped with everything reserved: one block to stand on beats starving in a
+        // cave (stair blocked all directions, scaffold=null, run 50837383632).
+        for (String id : SCAFFOLD_BLOCKS) if (inv.getOrDefault(id, 0) > 0) return id;
+        return null;
     }
 
     private static boolean isWornOut(ItemStack s) {
