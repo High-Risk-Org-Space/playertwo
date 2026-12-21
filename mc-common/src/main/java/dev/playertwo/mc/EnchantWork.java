@@ -141,6 +141,7 @@ final class EnchantWork {
         BlockPos table = stationFor(Blocks.ENCHANTING_TABLE, "minecraft:enchanting_table", "an enchanting table");
         if (table == null) return done(Status.FAILED);
         if (!at(table)) return Status.RUNNING;
+        ringShelves(table);
 
         int slot = enchantableSlot(item);
         if (slot < 0) return fail("I've nothing unenchanted to enchant");
@@ -179,6 +180,38 @@ final class EnchantWork {
         body.say("Enchanted " + words(EntityBody.idOf(result)) + ": " + describe(enchants)
                 + ". Level " + me.experience().level() + " now.");
         return done(Status.SUCCESS);
+    }
+
+    /**
+     * Bookshelf ring: count shelves the table can see (radius two, table height or one
+     * up, air between) and set carried bookshelves into missing ring cells until
+     * fifteen stand or the carried ones run out. A ring that must already stand is no
+     * longer a precondition when the shelves are in the pack.
+     */
+    private void ringShelves(BlockPos table) {
+        int seen = 0;
+        List<BlockPos> missing = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            if (Math.max(Math.abs(x), Math.abs(z)) != 2) continue;
+            for (int y = 0; y <= 1; y++) {
+                BlockPos shelf = table.offset(x, y, z);
+                BlockPos gap = table.offset(Integer.signum(x), y, Integer.signum(z));
+                if (body.level().getBlockState(shelf).is(Blocks.BOOKSHELF)
+                        && body.level().getBlockState(gap).isAir()) seen++;
+                else if (y == 0 && !(x == -2 && z == 0)
+                        && body.level().getBlockState(shelf).isAir()
+                        && body.level().getBlockState(gap).isAir()
+                        && body.level().getBlockState(shelf.below()).isSolid()) missing.add(shelf);
+            }
+        }
+        int placed = 0;
+        for (BlockPos cell : missing) {
+            if (seen + placed >= 15 || body.count("minecraft:bookshelf") == 0) break;
+            if (body.placeBlockAt(cell, "minecraft:bookshelf")) placed++;
+        }
+        if (placed > 0 || seen < 15)
+            body.dbg("enchanting ring at " + table.toShortString() + ": " + seen + " shelves seen, "
+                    + placed + " placed from carried bookshelves");
     }
 
     // ---- anvil --------------------------------------------------------------------------------

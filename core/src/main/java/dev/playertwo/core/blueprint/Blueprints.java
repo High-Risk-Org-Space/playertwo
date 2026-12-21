@@ -86,6 +86,7 @@ public final class Blueprints {
             case "alfheim portal", "elven gateway" -> Optional.of(alfheimPortal());
             case "runic altar" -> Optional.of(runicAltar());
             case "enchanting apparatus" -> Optional.of(enchantingApparatus());
+            case "enchanting ring", "enchanting_ring", "bookshelf ring", "enchanting setup" -> Optional.of(enchantingRing());
             case "imbuement chamber" -> Optional.of(imbuementChamber());
             case "mana_setup", "mana setup", "endoflame setup" -> Optional.of(manaSetup());
             case "source_setup", "source setup", "volcanic sourcelink setup" -> Optional.of(sourceSetup());
@@ -400,6 +401,22 @@ public final class Blueprints {
      * inside the ten-block source reach. The bare layout's jar goes down empty; the planner-built variant adds the
      * sourcelink that fills it (see {@link #poweredArs}).
      */
+    /**
+     * Vanilla enchanting ring: table centred, fifteen bookshelves in the radius-two
+     * ring (the west cell left open as the doorway), air gap at radius one so every
+     * shelf counts. Fifteen shelves is the level-30 cap; more would not raise offers.
+     */
+    public static Goal.Build enchantingRing() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            if (Math.max(Math.abs(x), Math.abs(z)) != 2) continue;
+            if (x == -2 && z == 0) continue; // doorway
+            out.add(exact(x, 0, z, "minecraft:bookshelf"));
+        }
+        out.add(exact(0, 0, 0, "minecraft:enchanting_table"));
+        return new Goal.Build("enchanting ring", out);
+    }
+
     public static Goal.Build enchantingApparatus() {
         List<Goal.Placement> out = pedestalRing();
         out.add(exact(0, 0, 3, "ars_nouveau:source_jar"));

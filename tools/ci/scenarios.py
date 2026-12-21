@@ -469,6 +469,47 @@ def enchanting(ox):
                                   and inv.get("minecraft:diamond_sword", 0) == 1 and inv.get("minecraft:lapis_lazuli", 0) < 6)
     return cmds, (ox + 1, -60, 5), gear, order, passed
 
+def enchanting_ring(ox):
+    """No ring standing: carried table + 15 bookshelves. Build the ring, then enchant
+    at it — offers must reach the ring's level, not a bare table's."""
+    gear = ["companion xp 30", "companion give minecraft:enchanting_table 1",
+            "companion give minecraft:bookshelf 15", "companion give minecraft:lapis_lazuli 3",
+            "companion give minecraft:diamond_sword 1"]
+    order = "build an enchanting ring then enchant diamond sword"
+    passed = lambda y, inv, log: ("Built the enchanting ring." in log
+                                  and "Enchanted diamond sword:" in log
+                                  and inv.get("minecraft:bookshelf", 0) == 0)
+    return [], (ox + 5, -60, 5), gear, order, passed
+
+def enchanting_auto_ring(ox):
+    """Table standing bare, shelves carried: enchanting alone rings it first."""
+    cmds = [f"setblock {ox+7} -60 5 minecraft:enchanting_table"]
+    gear = ["companion xp 30", "companion give minecraft:bookshelf 15",
+            "companion give minecraft:lapis_lazuli 3", "companion give minecraft:diamond_sword 1"]
+    passed = lambda y, inv, log: ("Enchanted diamond sword:" in log
+                                  and "15 placed from carried bookshelves" in log)
+    return cmds, (ox + 5, -60, 5), gear, "enchant diamond sword", passed
+
+def grindstone_placed(ox):
+    """No grindstone standing: place the carried one and strip an enchanted sword."""
+    sword = 'minecraft:diamond_sword{Enchantments:[{id:"minecraft:sharpness",lvl:3s}]}' if "1.20" in MOD else \
+        'minecraft:diamond_sword[enchantments={levels:{"minecraft:sharpness":3}}]'
+    gear = ["companion give minecraft:grindstone 1", f"companion give {sword} 1"]
+    passed = lambda y, inv, log: ("Ground the diamond sword clean." in log
+                                  and inv.get("minecraft:diamond_sword", 0) == 1)
+    return [], (ox + 5, -60, 5), gear, "grind diamond sword", passed
+
+def brewing_placed(ox):
+    """No stand standing: place the carried brewing stand and load it."""
+    potion = 'minecraft:potion{Potion:"minecraft:water"}' if "1.20" in MOD else 'minecraft:potion[potion_contents={potion:"minecraft:water"}]'
+    gear = ["companion give minecraft:brewing_stand 1", "companion give minecraft:blaze_powder 1",
+            "companion give minecraft:nether_wart 1", f"companion give {potion} 1",
+            "companion tell order brew 8", "companion tell order only nether wart",
+            "companion tell order priority 11"]
+    # The stand is placed where the companion stands; its ingredient slot is the evidence.
+    passed = lambda y, inv, log: inv.get("minecraft:nether_wart", 0) == 0 and inv.get("minecraft:brewing_stand", 0) == 0
+    return [], (ox + 5, -60, 5), gear, None, passed
+
 def experience(ox):
     """Experience of its own from the three ordinary sources: mining ore, emptying a furnace, a kill."""
     cmds = [f"fill {ox+7} -60 4 {ox+8} -60 5 minecraft:diamond_ore", f"summon minecraft:husk {ox+10} -60 9"]
@@ -543,6 +584,10 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("shoot a ghast and recover its tear", 300, ghast_farm),
              ("break off, heal and resume farming blazes", 300, blaze_heal_farm),
              ("enchant diamond swords at a bookshelf table and combine them on an anvil", 120, enchanting),
+             ("build an enchanting ring from carried shelves and enchant at it", 180, enchanting_ring),
+             ("enchanting rings a bare standing table from carried bookshelves", 180, enchanting_auto_ring),
+             ("place a carried grindstone and strip an enchanted sword", 120, grindstone_placed),
+             ("place a carried brewing stand and load it", 120, brewing_placed),
              ("earn experience from mining, a furnace and a kill", 240, experience)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.

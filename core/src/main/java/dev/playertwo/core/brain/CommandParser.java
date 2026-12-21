@@ -119,6 +119,8 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.alfheimPortal());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? runic altar( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.runicAltar());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (enchanting ring|bookshelf ring|enchanting setup)( here)?"))
+            return dev.playertwo.core.blueprint.Blueprints.named("enchanting ring").map(Goal.class::cast);
         if (t.matches("(build|make|put up)( me)?( a| an| the)? enchanting apparatus( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.enchantingApparatus());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? imbuement chamber( here)?"))
