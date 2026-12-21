@@ -117,7 +117,8 @@ casting table is not a smeltery and is never "built" into one.
   runes four below at eight out with a hellforged block at each corner of that ring (108
   runes; the corners are hellforged metal, not beacons). "build a blood altar" means
   tier 2, and a plan that needs the altar builds the tier its recipe declares. The tier 4/5
-  caps come from the demon-realm loop, so they must be carried or got another way. LP is
+  caps come from the demon-realm loop, so they must be carried or got another way, and
+  the tier 5 ring needs four blocks of clearance under the anchor (not bedrock). LP is
   not building: the altar goes down empty and the `sacrifice` order fills it afterwards,
   from a mob by the altar or the companion's own health; `charge the blood orb` fills the
   soul network of a bound orb seated in it (see `docs/power-supply.md`). Binding an orb

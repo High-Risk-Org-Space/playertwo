@@ -5,6 +5,7 @@
       "mode": "machine",
       "station": "bloodmagic:altar",
       "cost": 20,
+      "wait": 180,
       "shape": {
         "inputs": [
           "input"

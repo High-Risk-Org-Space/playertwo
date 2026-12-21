@@ -4104,10 +4104,16 @@ final class EntityBody implements Body {
             return Status.SUCCESS;
         }
         if (now >= 0 && now <= chargeLpBefore) {
-            dbg("charge orb drained: altar lp back to " + now);
-            retrieveOrb(); chargePhase = 0;
-            say("Charged the blood orb's soul network with about " + lp + " LP.");
-            return Status.SUCCESS;
+            // Sustained, not instant: sacrifice lands in the altar's buffer first and
+            // feeds the tank the orb drains, so the tank reading empty once can still
+            // leave LP behind in the buffer (arena-proven: a 1,000 LP charge retrieved
+            // on the first empty reading delivered under 1,000 to the network).
+            if (++chargeStill > 200) {
+                dbg("charge orb drained: altar lp back to " + now);
+                retrieveOrb(); chargePhase = 0;
+                say("Charged the blood orb's soul network with about " + lp + " LP.");
+                return Status.SUCCESS;
+            }
         }
         if (++chargeWait > 20 * 600) {
             retrieveOrb(); chargePhase = 0;

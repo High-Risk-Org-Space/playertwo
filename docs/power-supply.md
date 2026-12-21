@@ -53,7 +53,8 @@ eats to recover, and infuses the slate.
   "charge the blood orb 5000 lp", "fill the soul network" — the companion seats the
   highest-tier bound orb it carries in a nearby altar, sacrifices as above, waits while
   the altar drains through the orb into the network it is bound to (a weak orb takes
-  2 LP a tick, so 1,000 LP is about half a minute of draining), then takes the orb back,
+  2 LP a tick, so 1,000 LP is about half a minute of draining, plus a few seconds for
+  the altar's buffer to finish feeding the tank), then takes the orb back,
   binding intact. The alchemy table spends that network the same way: a recipe order
   places the table (both halves), installs the best bound orb carried, and refuses at
   once — before any inputs go in — if the orb is unbound or below the recipe's orb tier.
