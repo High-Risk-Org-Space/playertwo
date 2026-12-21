@@ -19,6 +19,7 @@ jobs:
       node_version: "22"
       timeout_minutes: 25
       check_cmd: |
+        python3 -I tools/ci/check_exec.py || exit 1
         sh ./gradlew --no-daemon --console=plain :core:test
         node --test tools/telemetry/test/worker.test.mjs
         failed=0

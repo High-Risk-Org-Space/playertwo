@@ -266,7 +266,7 @@ public final class KnowledgeLoader {
             for (String f : fluids(fo.name())) {
                 var bucket = BuiltInRegistries.FLUID.get(Compat.id(f)).getBucket();
                 if (bucket == net.minecraft.world.item.Items.AIR) continue;
-                int runs = Math.max(1, (1000 + fo.amount() - 1) / fo.amount());
+                int runs = dev.playertwo.core.adapter.RecipeJson.runsToFillBucket(fo.amount(), Platform.recipeFluidUnit());
                 List<Ingredient> scaled = new ArrayList<>();
                 for (Ingredient in : inputs) scaled.add(new Ingredient(in.alternatives(), in.count() * runs,
                         in.counts().stream().map(n -> n * runs).toList()));
@@ -313,7 +313,7 @@ public final class KnowledgeLoader {
             if (bucket != net.minecraft.world.item.Items.AIR) buckets.add(BuiltInRegistries.ITEM.getKey(bucket).toString());
         }
         if (buckets.isEmpty()) return;
-        add(inputs, new Ingredient(buckets, (fluid.amount() + 999) / 1000), false);
+        add(inputs, new Ingredient(buckets, dev.playertwo.core.adapter.RecipeJson.bucketsNeeded(fluid.amount(), Platform.recipeFluidUnit())), false);
         KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount(), parsed.get().level(), List.of(), container));
     }
 
