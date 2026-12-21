@@ -1480,7 +1480,8 @@ final class EntityBody implements Body {
         // 338+ blocks from the arena, relocating forever (issue #68 netherite).
         // Failing with this reason lets the brain exclude that source and replan
         // through a route that exists here instead of relocating the same dig.
-        if (source.prospectable() && jobAnchor != null && !withinWanderBound(me.blockPosition())) {
+        if (source.prospectable() && jobAnchor != null && !withinWanderBound(me.blockPosition())
+                && !KnowledgeLoader.generatesInDimension(level(), source.id())) {
             String why = "prospecting for " + source.id() + " left the work area around "
                     + jobAnchor.toShortString() + " without finding any";
             event("prospect", "gather", "out-of-area", me.blockPosition(), why);
