@@ -3314,13 +3314,13 @@ final class EntityBody implements Body {
 
     @Override
     public boolean escapeIfUnderground() {
-        if (escaping) { escapeStep(); return true; }
+        if (escaping) { ascend(); return true; }
         if (!below(8) && !enclosedHere()) return false;
         // Idle chores (iron prospecting) end underground; standing by there strands the
         // companion until the next order. Head for the surface/base like a player would.
         escaping = true;
         event("escape", "idle", "underground", me.blockPosition(), "idle with no order underground, escaping to surface");
-        escapeStep();
+        ascend();
         return true;
     }
 
