@@ -675,7 +675,7 @@ def build_smeltery_like(prefix, controller, name):
     """Build-from-parts arena that runs on any loader (no tank NBT): parts, a cast, raw iron and
     a lava bucket; the companion raises the structure, fuels it and melts."""
     def build(ox):
-        gear = [f"companion give tconstruct:{prefix}_bricks {14 if prefix == 'scorched' else 1}", f"companion give tconstruct:{controller} 1",
+        gear = [f"companion give tconstruct:{prefix}_bricks {13 if prefix == 'scorched' else 1}", f"companion give tconstruct:{controller} 1",
                 f"companion give tconstruct:{prefix}_fuel_tank 1", f"companion give tconstruct:{prefix}_drain 2",
                 f"companion give tconstruct:{prefix}_faucet 2", f"companion give tconstruct:{prefix}_table 1",
                 f"companion give tconstruct:{prefix}_basin 1", "companion give tconstruct:ingot_cast 1",

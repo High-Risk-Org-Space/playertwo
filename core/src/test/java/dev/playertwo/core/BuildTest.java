@@ -199,7 +199,7 @@ class BuildTest {
     void foundryIsTheSmelteryLayoutInScorchedBlocks() {
         Goal.Build foundry = Blueprints.foundry();
         assertEquals(21, foundry.placements().size(), "a foundry must include its corners and edges");
-        assertEquals(Map.of("tconstruct:scorched_basin", 1, "tconstruct:scorched_bricks", 14, "tconstruct:scorched_drain", 2,
+        assertEquals(Map.of("tconstruct:scorched_basin", 1, "tconstruct:scorched_bricks", 13, "tconstruct:scorched_drain", 2,
                 "tconstruct:scorched_faucet", 2, "tconstruct:scorched_fuel_tank", 1, "tconstruct:scorched_table", 1,
                 "tconstruct:foundry_controller", 1), Blueprints.materials(foundry));
         assertTrue(foundry.placements().stream().allMatch(Goal.Placement::exact));

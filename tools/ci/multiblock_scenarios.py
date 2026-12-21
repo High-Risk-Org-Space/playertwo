@@ -25,7 +25,7 @@ def _smeltery(ox):
 
 def _foundry(ox):
     gear = _gear(
-        "tconstruct:scorched_bricks 14", "tconstruct:foundry_controller 1",
+        "tconstruct:scorched_bricks 13", "tconstruct:foundry_controller 1",
         "tconstruct:scorched_fuel_tank 1", "tconstruct:scorched_drain 2",
         "tconstruct:scorched_faucet 2", "tconstruct:scorched_table 1",
         "tconstruct:scorched_basin 1", "tconstruct:ingot_cast 1",
