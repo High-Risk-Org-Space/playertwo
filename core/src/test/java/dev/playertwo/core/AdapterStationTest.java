@@ -171,7 +171,7 @@ class AdapterStationTest {
             if (setup != null) {
                 List<String> pieces = new ArrayList<>();
                 for (var place : setup.place()) pieces.addAll(place.items());
-                for (var install : setup.install()) pieces.add(install.get(0));
+                for (var install : setup.install()) pieces.add(AdapterRegistry.resolveInstall(install, null).get(0));
                 pieces.addAll(setup.pour());
                 for (String piece : pieces) inv.put(piece, 64);
             }

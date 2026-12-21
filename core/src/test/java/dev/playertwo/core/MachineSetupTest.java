@@ -396,7 +396,7 @@ class MachineSetupTest {
             // The station and every setup piece are craftable from a stick, as they are in game.
             List<String> pieces = new ArrayList<>(List.of(sup.station()));
             for (var place : setup.place()) pieces.addAll(place.items());
-            for (var install : setup.install()) pieces.add(install.get(0));
+            for (var install : setup.install()) pieces.add(AdapterRegistry.resolveInstall(install, null).get(0));
             pieces.addAll(setup.pour());
             for (String piece : new TreeSet<>(pieces)) {
                 k.addSource("test:stick", new Source(Source.Kind.BLOCK, "test:stick", 1, 1));
