@@ -3783,6 +3783,13 @@ final class EntityBody implements Body {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
         BlockPos at = findStation(block);
         if (at == null) { dbg("drop craft: no " + sup.station() + " found from " + me.blockPosition().toShortString() + " skipped=" + skipUntil.size()); fail("I can't see a " + sup.station()); return Status.FAILED; }
+        // Wait on the pool from where the build left us if that is already near: walking to
+        // the station first can wedge the companion in the alfheim generation gap (pool rim
+        // underfoot, pylon at head height) with the wait never starting.
+        if (me.blockPosition().distSqr(at) <= 16 * 16) {
+            Status manaWait = manaPreWait(r, sup, at);
+            if (manaWait != null) return manaWait;
+        }
         if (!walkTo(at)) return Status.RUNNING;
         Status manaWait = manaPreWait(r, sup, at);
         if (manaWait != null) return manaWait;

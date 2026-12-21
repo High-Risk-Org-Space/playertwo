@@ -310,8 +310,13 @@ public final class Blueprints {
      * generated into. Explicit builds stay bare.
      */
     private static Goal.Build poweredAlfheimPortal() {
-        List<Goal.Placement> out = new ArrayList<>(manaGeneration(4));
-        out.addAll(alfheimPortal().placements());
+        // Bare portal first, generation last: with the east supply standing, the gap between
+        // the east pool and its spreader wedges the companion (pool rim underfoot, pylon at
+        // head height west) before it can cross to the west pool and pylon cells — arena
+        // run 50723368459 stuck there with only those two cells left. Flower binding is
+        // unaffected: the portal has no other spreader for them to bind to.
+        List<Goal.Placement> out = new ArrayList<>(alfheimPortal().placements());
+        out.addAll(manaGeneration(4));
         return new Goal.Build("alfheim portal", out);
     }
 
