@@ -944,6 +944,13 @@ public final class Blueprints {
         out.addAll(cableRow(7, 8, 4));
         out.add(exact(-1, 0, 1, "mekanism:basic_universal_cable"));
         out.add(exact(-1, 0, 2, "mekanism:basic_universal_cable"));
+        // West loop joining the z=4 cable row to the powered z=1 row: the spur at x=-1
+        // dead-ends at the water separator, so without this the infuser, both separators
+        // and the condensentrator stand unpowered (scenario dump: empty energy stores).
+        out.add(exact(-2, 0, 1, "mekanism:basic_universal_cable"));
+        out.add(exact(-2, 0, 2, "mekanism:basic_universal_cable"));
+        out.add(exact(-2, 0, 3, "mekanism:basic_universal_cable"));
+        out.add(exact(-2, 0, 4, "mekanism:basic_universal_cable"));
         out.add(exact(12, 0, 1, "mekanism:basic_universal_cable"));
         out.add(exact(12, 0, 2, "mekanism:basic_universal_cable"));
         out.add(exact(12, 0, 3, "mekanism:basic_universal_cable"));
@@ -1011,7 +1018,9 @@ public final class Blueprints {
         // behind the chamber row's cable; south-facing machines take power from the north.
         out.addAll(cableRow(2, 9, 1));
         out.addAll(cableRow(0, 4, 4)); // x=5 at z=4 is the oxygen tube, not cable
-        out.add(exact(6, 0, 4, "mekanism:basic_universal_cable"));
+        // The z=4 row must reach the east loop or the infusers and condensentrator on it
+        // stand unpowered (scenario dump: empty energy stores).
+        out.addAll(cableRow(6, 9, 4));
         out.add(exact(10, 0, 1, "mekanism:basic_universal_cable"));
         out.add(exact(10, 0, 2, "mekanism:basic_universal_cable"));
         out.add(exact(10, 0, 3, "mekanism:basic_universal_cable"));
