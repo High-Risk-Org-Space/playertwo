@@ -1365,8 +1365,12 @@ final class EntityBody implements Body {
 
     @Override
     public Status gather(String item, int count, Source source) {
-        if (source.kind() == Source.Kind.MOB) escaping = false;
-        if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
+        // Ranch/hunt check for a herd/prey here first (a spawner farm underground is
+        // legitimate work); every other gather gets out of the shaft first. Clearing
+        // escaping for MOB here cancelled the ascent a prey-less hunt had just started,
+        // so the order wandered underground until it failed (seed 42).
+        if (escaping && source.kind() != Source.Kind.MOB && source.kind() != Source.Kind.RANCH
+                && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; }
         // Generated ore is dug for, not refused: a watchdog abort relocates the branch
         // pattern instead of failing the gather back to a planner exclusion.
         if (source.prospectable() && pendingAbort) { pendingAbort = false; relocateProspect("watchdog abort"); }
@@ -1387,7 +1391,7 @@ final class EntityBody implements Body {
             if (st != Status.RUNNING) jobKey = null;
             return st;
         }
-        String key = item + "|" + count + "|" + source.id();
+        String key = item + "|" + count + "|" + source.kind() + "|" + source.id();
         if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; if (jobAnchor == null) {
                 // Anchor the job at the shared POI for this work (ranch/farm/mine) so every
                 // companion works the same ground; only a first-ever job anchors here.
@@ -3314,12 +3318,31 @@ final class EntityBody implements Body {
 
     @Override
     public boolean escapeIfUnderground() {
+        // The owner is down here too: follow them, don't climb away from them. A different
+        // dimension is the portal-follow path's job, not an ascent.
+        ServerPlayer owner = me.ownerPlayer();
+        if (owner != null && owner.level() != me.level()) return false;
+        if (owner != null && me.distanceToSqr(owner) <= 16 * 16 && owner.getBlockY() <= surfaceAround() - 4)
+            return false;
+        return startEscape("idle");
+    }
+
+    /**
+     * Below the surface (or roofed in well below it) with nothing to work on here: start
+     * ascending instead of wandering the cave. Enclosed alone is not enough -- a shelter
+     * roof two blocks up is enclosed at surface level, and escaping would pillar through
+     * it; the depth check (shelter floor reads 3 below its roof) keeps home safe.
+     * True while the ascent owns the tick; the active order is retained and replans /
+     * resumes at the surface. A wedged escape's cooldown is honoured so a give-up is
+     * not immediately re-entered.
+     */
+    private boolean undergroundHere() { return below(8) || enclosedHere() && below(4); }
+
+    private boolean startEscape(String why) {
         if (escaping) { ascend(); return true; }
-        if (!below(8) && !enclosedHere()) return false;
-        // Idle chores (iron prospecting) end underground; standing by there strands the
-        // companion until the next order. Head for the surface/base like a player would.
+        if (escapeCoolingDown() || !undergroundHere()) return false;
         escaping = true;
-        event("escape", "idle", "underground", me.blockPosition(), "idle with no order underground, escaping to surface");
+        event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
         ascend();
         return true;
     }
@@ -4327,11 +4350,15 @@ final class EntityBody implements Body {
         var herd = level().getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,
                 me.getBoundingBox().inflate(48), e -> e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
                         && !(e instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame()) && !e.hasCustomName());
-        if (herd.isEmpty()) {
+        if (herd.isEmpty() || undergroundHere() && herd.stream().allMatch(a -> a.getBlockY() > me.getBlockY() + 8)) {
+            // No reachable herd and underground: cows live on the surface, so ascend
+            // (order retained) instead of wandering the cave until the job times out.
+            if (startEscape("ranch")) { jobTicks = 0; return Status.RUNNING; }
             BlockPos ranch = poiAt(dev.playertwo.core.work.Pois.Kind.RANCH);
             if (ranch != null && me.blockPosition().distSqr(ranch) > 32 * 32) { travel(ranch); return Status.RUNNING; }
             wander(); return Status.RUNNING;
         }
+        escaping = false; // a herd is here: ranch it where it stands
         registerPoi(dev.playertwo.core.work.Pois.Kind.RANCH, src.id(), herd.get(0).blockPosition(), 32, "herd=" + herd.size());
         var adults = herd.stream().filter(e -> !e.isBaby()).toList();
         int needAnimals = (int) Math.ceil((want - count(item)) / Math.max(src.yield(), 0.01));
@@ -4439,9 +4466,14 @@ final class EntityBody implements Body {
                 me.getNavigation().stop(); patient();
                 return Status.RUNNING;
             }
+            // No prey in reach and underground: surface prey (cows and the like) is not
+            // down here, so ascend with the order retained instead of wandering the cave.
+            // Spawner/blaze/ghast waits above are not wander and keep waiting in place.
+            if (startEscape("hunt")) { jobTicks = 0; return Status.RUNNING; }
             wander(); // endermen, ghasts that drifted out of sight, and the rest are searched for
             return Status.RUNNING;
         }
+        escaping = false; // prey is here (spawner farm included): fight it where it stands
         huntWaitSince = me.tickCount;
         // No way to reach it is a supply problem to report, not a chase to lose slowly.
         if (species == MobTactics.Species.GHAST && prey.getY() - me.getY() > 6
