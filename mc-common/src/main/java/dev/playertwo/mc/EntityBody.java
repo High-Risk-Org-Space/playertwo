@@ -2377,6 +2377,14 @@ final class EntityBody implements Body {
                 String id = scaffoldItem();
                 if (id != null && level().getBlockState(dest.below()).canBeReplaced() && mayChange(dest.below())) {
                     event("nav", "digCells", "bridge-landing", dest.below(), "cave drop under landing, placing " + id);
+                    if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(dest.below()))) {
+                        // Body overlaps the landing cell (standing off-centre on a stair):
+                        // step back to our own cell centre, then place next tick. Blocking
+                        // here wedged every heading at once (iron prospecting run 50783676694).
+                        Vec3 c = Vec3.atBottomCenterOf(me.blockPosition());
+                        me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
+                        return Dig.WORKING;
+                    }
                     if (!placeScaffold(dest.below(), id)) { blockedEvent(dest, "bridge landing placement refused"); return Dig.BLOCKED; }
                 } else {
                     boolean floor = false;
