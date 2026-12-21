@@ -30,6 +30,9 @@ public final class Companion {
     private Goal resume = new Goal.Follow(); // what Unload hands back to
     private final Deque<Goal> queue = new ArrayDeque<>();
     private boolean idleDriven;
+    /** The idle want the current chore is stocking, so a mixed-species total reaching its stock ends the chore. */
+    private Preferences.IdleWant idleWant;
+    private Preferences.IdleWant pendingIdleWant;
     private boolean quickCraft; // a tool made from what's already held: no waiting for the owner to stand still
     private int quickTick;
     private Deque<Step> steps = new ArrayDeque<>();
@@ -138,6 +141,9 @@ public final class Companion {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0;
+        // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
+        if (!idle) idleWant = null;
+        else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
         // Wander bound anchors to the ordered goal, not each gather job or idle chore:
         // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
         // at a time into unloaded chunks (diamond segment run 50650680575).
@@ -296,6 +302,7 @@ public final class Companion {
 
     /** A wanted item that can be crafted or borrowed right now from held, stored, or peer spares, without gathering in the world. */
     private Optional<Goal> freeTool() {
+        pendingIdleWant = null;
         var inv = usable();
         body.glanceStorage();
         Map<String, Integer> stored = body.stored();
@@ -307,8 +314,10 @@ public final class Companion {
             Map<String, Integer> have = spendableAny(members);
             have.keySet().removeAll(body.wornOut());
             var any = planner.planAny(members, w.stock(), have, body.nearbyStations(), stored, peerSpares);
-            if (any.isPresent() && isFreeToolPlan(any.get().plan()))
+            if (any.isPresent() && isFreeToolPlan(any.get().plan())) {
+                pendingIdleWant = w;
                 return Optional.of(new Goal.Obtain(any.get().item(), have.getOrDefault(any.get().item(), 0) + 1));
+            }
         }
         return Optional.empty();
     }
@@ -323,6 +332,7 @@ public final class Companion {
 
     /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
     private Optional<Goal> pickIdleChore() {
+        pendingIdleWant = null;
         if (body.scanDue()) return Optional.of(new Goal.Scan());
         body.glanceStorage();
         var inv = usable();
@@ -342,6 +352,7 @@ public final class Companion {
             var any = planner.planAny(members, w.stock(), spendableAny(members), body.nearbyStations(), stored, peerSpares);
             if (any.isEmpty()) continue;
             String target = any.get().item();
+            pendingIdleWant = w;
             return Optional.of(new Goal.Obtain(target, body.inventory().getOrDefault(target, 0) + (w.stock() - have)));
         }
         return Optional.empty();
@@ -375,7 +386,27 @@ public final class Companion {
         return o;
     }
 
+    /**
+     * The chore's tag stock is met, whatever the mix: finishing a tree of another species
+     * (seed 2026: 26 oak carried, tidy felled the total past 32) must end the logs chore,
+     * not send it after the original species' remaining count. planAny is empty in exactly
+     * this state, which retargetIdle used to read as "keep the current target".
+     */
+    private boolean idleStockMet(Goal.Obtain o) {
+        if (idleWant == null) return false;
+        var members = planner.tagItems(idleWant.tag());
+        if (!members.contains(o.item())) return false;
+        var inv = body.inventory();
+        return members.stream().mapToInt(i -> inv.getOrDefault(i, 0)).sum() >= idleWant.stock();
+    }
+
     private void tickObtain(Goal.Obtain o) {
+        if (idleDriven && idleStockMet(o)) {
+            if (body.tidyUp() == Status.RUNNING) return; // finish the tree, take scaffolding down, then stop
+            if (ticks - lastProblemAt >= 600) clearProblem();
+            finish("Got " + o.count() + " " + o.item() + ".");
+            return;
+        }
         if (idleDriven && (!planned || ++retargetTick % 100 == 0)) { o = retargetIdle(o); }
         switch (executePlan(o.item(), o.count())) {
             case DONE -> {

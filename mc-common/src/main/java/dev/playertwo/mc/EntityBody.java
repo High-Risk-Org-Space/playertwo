@@ -2817,14 +2817,30 @@ final class EntityBody implements Body {
         return Status.SUCCESS;
     }
 
+    /**
+     * Tidying is over, however it ended: the gather job that led here is ended with it, so
+     * Follow does not inherit a stale job key, target, or problem (seed 2026: stranded in
+     * the canopy at y=104 still reporting the finished logs job). The scaffold is never
+     * just forgotten here — callers tear it down first, which is also the way back down.
+     */
+    private Status finishTidy() {
+        endJob();
+        scaffoldJob = null;
+        clearProblem();
+        tidyTicks = 0;
+        return Status.SUCCESS;
+    }
+
     /** After the item count is met: finish the tree we were in, then take down any scaffolding. */
     @Override
     public Status tidyUp() {
         if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // the pillar is the way out, not tidying
-        boolean hadTreeOrVein = !tree.isEmpty() || veinAnchor != null;
         if (stuckAbort()) {
-            if (hadTreeOrVein && !scaffold.isEmpty()) return Status.RUNNING;
-            scaffold.clear(); tidyTicks = 0; return Status.SUCCESS;
+            // stuckAbort already ended the job (tree included); what remains is getting
+            // down: tear the scaffold down over the next ticks instead of forgetting it
+            // and stranding the companion on top of it.
+            if (!scaffold.isEmpty()) return Status.RUNNING;
+            return finishTidy();
         }
         if (veinModAt != null) {
             absorbFresh(new net.minecraft.world.phys.AABB(veinModAt).inflate(8.0));
@@ -2832,7 +2848,13 @@ final class EntityBody implements Body {
             if (nextOfVein() == null) dbg("nothing left of the vein at " + veinModAt.toShortString() + " after the vein mod");
             veinModAt = null;
         }
-        if (tidyTicks++ > 20 * 90) { tree.clear(); veinAnchor = null; scaffold.clear(); tidyTicks = 0; return Status.SUCCESS; }
+        if (tidyTicks++ > 20 * 90) {
+            // Give up on the tree/vein, not on getting down: the scaffold teardown is the
+            // descent from the canopy, and it bounds itself (unreachable blocks are popped).
+            tree.clear(); veinAnchor = null;
+            if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
+            return finishTidy();
+        }
         if (!tree.isEmpty() && finishTree() == Status.RUNNING) return Status.RUNNING;
         if (treeFoot != null && replantTree()) return Status.RUNNING;
         if (veinAnchor != null) {
@@ -2844,9 +2866,8 @@ final class EntityBody implements Body {
             }
             veinAnchor = null;
         }
-        if (!scaffold.isEmpty()) return tearDownScaffold();
-        tidyTicks = 0;
-        return Status.SUCCESS;
+        if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
+        return finishTidy();
     }
 
     // ---- trees: found whole, cut at the foot ------------------------------------------------
