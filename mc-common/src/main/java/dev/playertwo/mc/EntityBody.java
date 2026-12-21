@@ -3502,6 +3502,29 @@ final class EntityBody implements Body {
 
     private int stationOutputBefore;
 
+    /**
+     * Creosote auto-bucket: a coke run ordered for coal coke/charcoal leaves 500 mB a run
+     * in the oven's tank, and repeated runs fill it until the oven stops. When a full
+     * bucket's worth stands there and an empty bucket is carried, fill it as the craft
+     * completes instead of waiting for a separate bucket order.
+     */
+    private void drainCreosote() {
+        if (station == null || count("minecraft:bucket") == 0) return;
+        String block = BuiltInRegistries.BLOCK.getKey(level().getBlockState(station).getBlock()).toString();
+        if (!block.equals("immersiveengineering:coke_oven")) return;
+        for (BlockPos part : stationParts()) {
+            int amount = Platform.tankContents(level(), part).getOrDefault("immersiveengineering:creosote", 0);
+            if (amount < 1000) continue;
+            ItemStack filled = Platform.fill(level(), part, new ItemStack(itemOf("minecraft:bucket")), false);
+            if (filled == null || filled.isEmpty()) continue;
+            removeItems("minecraft:bucket", 1);
+            giveItem(idOf(filled), filled.getCount());
+            dbg("creosote auto-bucketed at " + part.toShortString() + ": tank had " + amount
+                    + " mB, now " + Platform.tankContents(level(), part));
+            return;
+        }
+    }
+
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkToStation()) return Status.RUNNING;
@@ -3521,6 +3544,15 @@ final class EntityBody implements Body {
                         + (setup.chargeEnergy() > 0 ? " of " + setup.chargeEnergy() + " wanted" : ""));
             }
             stationWait = 0;
+            // Improved blast furnace preheaters: say whether they hold power, so a steel
+            // run that is not sped up shows why (no dynamo fuel / wrong face) in the log.
+            if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(station).getBlock()).toString()
+                    .equals("immersiveengineering:advanced_blast_furnace"))
+                for (BlockPos q : BlockPos.betweenClosed(station.offset(-3, -1, -3), station.offset(3, 2, 3)))
+                    if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString()
+                            .equals("immersiveengineering:blast_furnace_preheater"))
+                        dbg("preheater at " + q.toShortString() + " " + level().getBlockState(q)
+                                + " holds " + Compat.savedTag(level().getBlockEntity(q)));
             // An alchemy table runs on the soul network its orb is bound to, at the orb's tier:
             // an unbound or too-weak orb (or none) will never start, so say so at once instead
             // of waiting out the station timeout with the inputs inside.
@@ -3690,6 +3722,7 @@ final class EntityBody implements Body {
                     if (byOut.isEmpty()) break;
                     keepOrDrop(byOut);
                 }
+            drainCreosote();
             releaseStation(); return Status.SUCCESS;
         }
         // A minimal generator feeding a hungry machine is slow, not broken: give a built setup longer.
