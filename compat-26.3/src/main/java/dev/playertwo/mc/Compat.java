@@ -96,6 +96,17 @@ public final class Compat {
     public static ItemStack modelData(ItemStack s, int n) { return s; }
     public static boolean sameItem(ItemStack a, ItemStack b) { return ItemStack.isSameItemSameComponents(a, b); }
     public static ItemStack copyWithCount(ItemStack s, int n) { return s.copyWithCount(n); }
+    /** The same stack as a filled container of {@code fluid} (a Tech Reborn cell), for /companion give. */
+    public static ItemStack withFluid(ItemStack s, String fluid, MinecraftServer server) {
+        try {
+            var tag = net.minecraft.nbt.TagParser.parseTag("{id:\"" + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(s.getItem())
+                    + "\",count:" + s.getCount() + ",components:{\"techreborn:fluid\":\"" + fluid + "\"}}");
+            return ItemStack.CODEC.parse(server.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), tag)
+                    .result().orElse(s);
+        } catch (Exception e) {
+            return s;
+        }
+    }
 
     /** One spark of the signature colour, shown to this player only. */
     static void spark(net.minecraft.server.level.ServerPlayer to, double x, double y, double z) {

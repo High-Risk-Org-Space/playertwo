@@ -222,7 +222,18 @@ public final class Planner {
                     }
                     if (setup != null && s.setups.add(sup.station())) {
                         for (var place : setup.place()) {
-                            s = obtainAny(new Ingredient(place.items(), place.at().size()), 1, s, stack, depth + 1);
+                            // Tiered casing: only tiers whose cells plus the arrangement's bonus
+                            // reach this recipe's heat are gathered. Standard casing around a
+                            // blast furnace reaches 1860, so a 3000-heat recipe planned with it
+                            // would build a furnace that never fires; industrial reaches 3730.
+                            List<String> items = place.items();
+                            if (r.heat() > 0 && !place.heat().isEmpty()) {
+                                items = items.stream()
+                                        .filter(i -> place.heatOf(i) * place.at().size() + setup.heatBonus() >= r.heat())
+                                        .toList();
+                                if (items.isEmpty()) { s = null; break; }
+                            }
+                            s = obtainAny(new Ingredient(items, place.at().size()), 1, s, stack, depth + 1);
                             if (s == null) break;
                             if (!place.fuel().isEmpty() && place.fuelCount() > 0) {
                                 s = obtainAny(new Ingredient(place.fuel(), place.fuelCount()), 1, s, stack, depth + 1);
