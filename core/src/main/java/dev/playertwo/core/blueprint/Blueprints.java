@@ -132,12 +132,16 @@ public final class Blueprints {
             "mekanism:sawing", "precision_sawmill",
             "mekanism:metallurgic_infusing", "metallurgic_infuser",
             "mekanism:compressing", "osmium_compressor",
-            "mekanism:purifying", "purification_chamber");
+            "mekanism:purifying", "purification_chamber",
+            "mekanism:injecting", "chemical_injection_chamber",
+            "mekanism:slurry_chain", "chemical_dissolution_chamber");
 
     /** The Mekanism machines with a layout, by block path. */
     public static final List<String> MEKANISM_MACHINES = List.of(
             "enrichment_chamber", "crusher", "combiner", "precision_sawmill", "metallurgic_infuser", "osmium_compressor",
-            "purification_chamber");
+            "purification_chamber", "chemical_injection_chamber", "chemical_dissolution_chamber",
+            "chemical_oxidizer", "chemical_infuser", "electrolytic_separator", "rotary_condensentrator",
+            "chemical_washer", "chemical_crystallizer", "basic_chemical_tank");
 
     /**
      * The structure that makes a standing-only adapter station usable, for the stations whose
@@ -821,6 +825,12 @@ public final class Blueprints {
     public static Optional<Goal.Build> mekanismMachine(String machine) {
         if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
         if (machine.equals("purification_chamber")) return Optional.of(mekanismPurification());
+        if (machine.equals("chemical_injection_chamber")) return Optional.of(mekanismInjection());
+        if (machine.equals("chemical_dissolution_chamber")) return Optional.of(mekanismSlurry());
+        // A chemical tank is storage, not a machine: no cable or power, just the tank
+        // standing where a tube can reach it.
+        if (machine.equals("basic_chemical_tank")) return Optional.of(new Goal.Build("mekanism basic chemical tank",
+                List.of(exact(2, 0, 0, "mekanism:basic_chemical_tank", "facing=north"))));
         return Optional.of(new Goal.Build("mekanism " + machine.replace('_', ' '), List.of(
                 exact(2, 0, 0, "mekanism:" + machine, "facing=north"),
                 exact(2, 0, 1, "mekanism:basic_universal_cable"),
@@ -833,12 +843,13 @@ public final class Blueprints {
      * chamber so oxygen enters its top face, universal cables behind both machines and the
      * power source behind the middle cable. The separator faces north, so its oxygen tank
      * ejects west into the tube (arena-proven: the east face ejects hydrogen, which filled
-     * the tube and starved the chamber); the hydrogen tank fills on its east side and stops
-     * the separator once full, which
-     * is long after one purification run has its oxygen. A water bucket is gathered with the
-     * build and poured into the separator as it completes (the empty bucket comes back), worth
-     * about 500 mB of oxygen against the roughly 200 mB a run spends; refilling it and dumping
-     * or using the hydrogen are the player's to arrange after that. Power is a carried creative
+     * the tube and starved the chamber). The hydrogen side ejects east into a basic chemical
+     * tank: without somewhere to go it fills the separator's own tank and stops it after a
+     * couple of buckets of water, however much water is poured in. A water bucket is gathered
+     * with the build and poured into the separator as it completes (the empty bucket comes
+     * back), worth about 500 mB of oxygen against the roughly 200 mB a run spends; while a
+     * purification run waits, carried water buckets top the separator up, so a long batch
+     * runs on refills instead of stalling dry. Power is a carried creative
      * cell/cube only (see {@link #MEKANISM_GAS_POWER}): no charcoal generator the companion
      * builds runs this pair.
      */
@@ -849,10 +860,156 @@ public final class Blueprints {
                 exact(3, 1, 0, "mekanism:basic_pressurized_tube"),
                 exact(2, 1, 0, "mekanism:basic_pressurized_tube"),
                 exact(2, 0, 0, "mekanism:purification_chamber", "facing=north"),
+                exact(5, 0, 0, "mekanism:basic_pressurized_tube"),
+                exact(6, 0, 0, "mekanism:basic_chemical_tank", "facing=north"),
                 exact(2, 0, 1, "mekanism:basic_universal_cable"),
                 exact(3, 0, 1, "mekanism:basic_universal_cable"),
                 exact(4, 0, 1, "mekanism:basic_universal_cable"),
                 exact(3, 0, 2, MEKANISM_GAS_POWER, "facing=north")));
+    }
+
+
+    /** A row of basic universal cable at ground level, z fixed, x from..to inclusive. */
+    private static List<Goal.Placement> cableRow(int from, int to, int z) {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = from; x <= to; x++) out.add(exact(x, 0, z, "mekanism:basic_universal_cable"));
+        return out;
+    }
+
+    /** A run of basic pressurized tube between two cells, x first then z, at height y. */
+    private static List<Goal.Placement> tubeRun(int x1, int z1, int x2, int z2, int y) {
+        List<Goal.Placement> out = new ArrayList<>();
+        int x = x1, z = z1;
+        out.add(exact(x, y, z, "mekanism:basic_pressurized_tube"));
+        while (x != x2) { x += Integer.signum(x2 - x); out.add(exact(x, y, z, "mekanism:basic_pressurized_tube")); }
+        while (z != z2) { z += Integer.signum(z2 - z); out.add(exact(x, y, z, "mekanism:basic_pressurized_tube")); }
+        return out;
+    }
+
+    /**
+     * A chemical injection chamber with its hydrogen chloride supply built in: the whole
+     * chain south of the chamber. Salt in a chemical oxidizer (facing south, so its output
+     * face points west) becomes gaseous brine, a rotary condensentrator condenses it to
+     * liquid brine piped over into a separator, which splits it into chlorine (east face
+     * when facing south, tubed west into the chemical infuser's east input) and sodium,
+     * which fills its tank harmlessly at this scale. A second separator splits the poured
+     * water: hydrogen east into the infuser's west input, oxygen left in its tank. The
+     * infuser's front output tubes up and north into the chamber's top face. A run spends
+     * about 200 mB of hydrogen chloride; at 15 mB of brine a salt and 10 brine a chlorine
+     * that is 134 salt, which the recipe gathers (140, with margin) and the body feeds to
+     * the oxidizer while the chamber waits. Salt itself is the player's to supply (an
+     * evaporation plant is not modelled); power is a carried creative cell/cube only, as
+     * no charcoal generator runs six machines.
+     */
+    public static Goal.Build mekanismInjection() {
+        List<Goal.Placement> out = new ArrayList<>(List.of(
+                exact(2, 0, 0, "mekanism:chemical_injection_chamber", "facing=north"),
+                exact(2, 0, 3, "mekanism:chemical_infuser", "facing=north"),
+                exact(-1, 0, 3, "mekanism:electrolytic_separator", "facing=north"),
+                exact(5, 0, 6, "mekanism:electrolytic_separator", "facing=south"),
+                exact(8, 0, 3, "mekanism:rotary_condensentrator", "facing=north"),
+                exact(11, 0, 3, "mekanism:chemical_oxidizer", "facing=south")));
+        // Hydrogen chloride: infuser front, up and north over the chamber.
+        out.add(exact(2, 0, 2, "mekanism:basic_pressurized_tube"));
+        out.add(exact(2, 1, 2, "mekanism:basic_pressurized_tube"));
+        out.add(exact(2, 1, 1, "mekanism:basic_pressurized_tube"));
+        out.add(exact(2, 1, 0, "mekanism:basic_pressurized_tube"));
+        // Hydrogen: water separator east face into the infuser's west input.
+        out.addAll(tubeRun(0, 3, 1, 3, 0));
+        // Chlorine: brine separator east face, north and west into the infuser's east input.
+        out.addAll(tubeRun(6, 6, 6, 3, 0));
+        out.addAll(tubeRun(5, 3, 3, 3, 0));
+        // Gaseous brine: oxidizer west output into the condensentrator's east face.
+        out.addAll(tubeRun(10, 3, 9, 3, 0));
+        // Liquid brine: condensentrator west face, up, south and west over the brine
+        // separator's top, in a mechanical pipe (a fluid, not a gas).
+        out.add(exact(7, 0, 3, "mekanism:basic_mechanical_pipe"));
+        out.add(exact(7, 1, 3, "mekanism:basic_mechanical_pipe"));
+        for (int z = 4; z <= 6; z++) out.add(exact(7, 1, z, "mekanism:basic_mechanical_pipe"));
+        out.add(exact(6, 1, 6, "mekanism:basic_mechanical_pipe"));
+        out.add(exact(5, 1, 6, "mekanism:basic_mechanical_pipe"));
+        // Power: cable rows behind the chamber row and the supply row, joined at both
+        // ends, the source behind the chamber row's cable. The oxidizer faces south, so
+        // its power face is its north cell; the brine separator faces south likewise.
+        out.addAll(cableRow(2, 11, 1));
+        out.addAll(cableRow(-1, 5, 4)); // x=6 at z=4 is the chlorine tube, not cable
+        out.addAll(cableRow(7, 8, 4));
+        out.add(exact(-1, 0, 1, "mekanism:basic_universal_cable"));
+        out.add(exact(-1, 0, 2, "mekanism:basic_universal_cable"));
+        out.add(exact(12, 0, 1, "mekanism:basic_universal_cable"));
+        out.add(exact(12, 0, 2, "mekanism:basic_universal_cable"));
+        out.add(exact(12, 0, 3, "mekanism:basic_universal_cable"));
+        out.add(exact(12, 0, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(5, 0, 5, "mekanism:basic_universal_cable"));
+        out.add(exact(11, 0, 2, "mekanism:basic_universal_cable"));
+        out.add(exact(4, 0, 2, MEKANISM_GAS_POWER, "facing=north"));
+        return new Goal.Build("mekanism chemical injection chamber", out);
+    }
+
+    /**
+     * The 5x slurry chain with its sulfuric acid supply built in. East along the chamber
+     * row: dissolution chamber, chemical washer and chemical crystallizer, slurry leaving
+     * each machine's east face into the next one's west face. South of them the acid
+     * chain: a sulfur dust in the oxidizer (facing south, output west) makes 100 mB of
+     * sulfur dioxide for the first chemical infuser's east input; a separator's oxygen
+     * (east face facing south, tubed north then west) takes its west input, and sulfur
+     * trioxide leaves its front, up and west at height two into the second infuser's east
+     * input. Water vapour from a rotary condensentrator (switched to decondentrating as
+     * the build completes, a poured water bucket in it) takes that infuser's west input,
+     * and sulfuric acid leaves its front, up and north into the dissolution chamber's
+     * top. One ore dissolves in 100 mB of acid (one sulfur dust, gathered with the
+     * recipe), washes in 5,000 mB of water (five buckets poured into the washer as the
+     * build completes, topped up from carried buckets while it waits) and crystallizes
+     * into five crystals, which the body takes out of the crystallizer. Power is a
+     * carried creative cell/cube only.
+     */
+    public static Goal.Build mekanismSlurry() {
+        List<Goal.Placement> out = new ArrayList<>(List.of(
+                exact(2, 0, 0, "mekanism:chemical_dissolution_chamber", "facing=north"),
+                exact(4, 0, 0, "mekanism:chemical_washer", "facing=north"),
+                exact(6, 0, 0, "mekanism:chemical_crystallizer", "facing=north"),
+                exact(2, 0, 3, "mekanism:chemical_infuser", "facing=north"),
+                exact(6, 0, 3, "mekanism:chemical_infuser", "facing=north"),
+                exact(0, 0, 3, "mekanism:rotary_condensentrator", "facing=north"),
+                exact(9, 0, 3, "mekanism:chemical_oxidizer", "facing=south"),
+                exact(4, 0, 6, "mekanism:electrolytic_separator", "facing=south")));
+        // Dirty slurry east into the washer, clean slurry east into the crystallizer.
+        out.add(exact(3, 0, 0, "mekanism:basic_pressurized_tube"));
+        out.add(exact(5, 0, 0, "mekanism:basic_pressurized_tube"));
+        // Sulfuric acid: second infuser front, up and north over the dissolution chamber.
+        out.add(exact(2, 0, 2, "mekanism:basic_pressurized_tube"));
+        out.add(exact(2, 1, 2, "mekanism:basic_pressurized_tube"));
+        out.add(exact(2, 1, 1, "mekanism:basic_pressurized_tube"));
+        out.add(exact(2, 1, 0, "mekanism:basic_pressurized_tube"));
+        // Water vapour: condensentrator east face into the second infuser's west input.
+        out.add(exact(1, 0, 3, "mekanism:basic_pressurized_tube"));
+        // Sulfur trioxide: first infuser front, up to height two, west, then down into
+        // the second infuser's east input (height two keeps it clear of the acid tube
+        // and the oxygen drop, which it must not merge with).
+        out.add(exact(6, 0, 2, "mekanism:basic_pressurized_tube"));
+        out.add(exact(6, 1, 2, "mekanism:basic_pressurized_tube"));
+        out.add(exact(6, 2, 2, "mekanism:basic_pressurized_tube"));
+        out.addAll(tubeRun(5, 2, 3, 2, 2));
+        out.add(exact(3, 2, 3, "mekanism:basic_pressurized_tube"));
+        out.add(exact(3, 1, 3, "mekanism:basic_pressurized_tube"));
+        out.add(exact(3, 0, 3, "mekanism:basic_pressurized_tube"));
+        // Sulfur dioxide: oxidizer west output into the first infuser's east input.
+        out.addAll(tubeRun(8, 3, 7, 3, 0));
+        // Oxygen: separator east face, north into the first infuser's west input.
+        out.addAll(tubeRun(5, 6, 5, 3, 0));
+        // Power: cable rows behind both machine rows joined at the east end, the source
+        // behind the chamber row's cable; south-facing machines take power from the north.
+        out.addAll(cableRow(2, 9, 1));
+        out.addAll(cableRow(0, 4, 4)); // x=5 at z=4 is the oxygen tube, not cable
+        out.add(exact(6, 0, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(10, 0, 1, "mekanism:basic_universal_cable"));
+        out.add(exact(10, 0, 2, "mekanism:basic_universal_cable"));
+        out.add(exact(10, 0, 3, "mekanism:basic_universal_cable"));
+        out.add(exact(10, 0, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(9, 0, 2, "mekanism:basic_universal_cable"));
+        out.add(exact(4, 0, 5, "mekanism:basic_universal_cable"));
+        out.add(exact(4, 0, 2, MEKANISM_GAS_POWER, "facing=north"));
+        return new Goal.Build("mekanism chemical dissolution chamber", out);
     }
 
     /**
@@ -1042,6 +1199,14 @@ public final class Blueprints {
             if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
             if (p.item().equals("ae2:drive")) out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
             if (p.item().equals("mekanism:electrolytic_separator")) out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // A washer rinses one ore's slurry in 5,000 mB of water: five buckets.
+            if (p.item().equals("mekanism:chemical_washer")) out.merge("minecraft:water_bucket", 5, Integer::sum);
+            // The slurry chain's condensentrator turns a poured bucket of water into the
+            // water vapour the acid infuser needs; the injection chain's condenses brine
+            // gas instead and starts dry.
+            if (p.item().equals("mekanism:rotary_condensentrator")
+                    && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:chemical_dissolution_chamber")))
+                out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
         if (dropFedCharcoal(build) > 0) out.merge("minecraft:charcoal", dropFedCharcoal(build), Integer::sum);
         if (sparks(build) > 0) out.merge("botania:spark", sparks(build), Integer::sum);

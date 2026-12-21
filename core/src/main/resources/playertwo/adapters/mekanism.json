@@ -128,9 +128,158 @@
             "supply": true
           }
         }
+      },
+      "supply": [
+        "mekanism:electrolytic_separator"
+      ]
+    },
+    "mekanism:injecting": {
+      "mode": "machine",
+      "station": "mekanism:chemical_injection_chamber",
+      "cost": 8,
+      "wait": 600,
+      "supply": [
+        "mekanism:chemical_infuser",
+        "mekanism:electrolytic_separator",
+        "mekanism:chemical_oxidizer"
+      ],
+      "shape": {
+        "inputs": [
+          "itemInput"
+        ],
+        "output": "output",
+        "chemical": "chemicalInput",
+        "chemicals": {
+          "mekanism:hydrogen_chloride": {
+            "item": "mekanism:salt",
+            "count": 140
+          },
+          "mekanism:water_vapor": {
+            "supply": true
+          }
+        }
       }
+    },
+    "mekanism:slurry_chain": {
+      "mode": "machine",
+      "station": "mekanism:chemical_dissolution_chamber",
+      "cost": 10,
+      "wait": 600,
+      "supply": [
+        "mekanism:chemical_washer",
+        "mekanism:chemical_crystallizer",
+        "mekanism:chemical_infuser",
+        "mekanism:chemical_oxidizer"
+      ]
     }
   },
+  "recipes": [
+    {
+      "id": "playertwo:mekanism_slurry/iron",
+      "type": "mekanism:slurry_chain",
+      "inputs": [
+        [
+          "minecraft:iron_ore",
+          "minecraft:deepslate_iron_ore"
+        ],
+        [
+          "mekanism:dust_sulfur"
+        ]
+      ],
+      "output": "mekanism:crystal_iron",
+      "output_count": 5
+    },
+    {
+      "id": "playertwo:mekanism_slurry/gold",
+      "type": "mekanism:slurry_chain",
+      "inputs": [
+        [
+          "minecraft:gold_ore",
+          "minecraft:deepslate_gold_ore"
+        ],
+        [
+          "mekanism:dust_sulfur"
+        ]
+      ],
+      "output": "mekanism:crystal_gold",
+      "output_count": 5
+    },
+    {
+      "id": "playertwo:mekanism_slurry/copper",
+      "type": "mekanism:slurry_chain",
+      "inputs": [
+        [
+          "minecraft:copper_ore",
+          "minecraft:deepslate_copper_ore"
+        ],
+        [
+          "mekanism:dust_sulfur"
+        ]
+      ],
+      "output": "mekanism:crystal_copper",
+      "output_count": 5
+    },
+    {
+      "id": "playertwo:mekanism_slurry/tin",
+      "type": "mekanism:slurry_chain",
+      "inputs": [
+        [
+          "mekanism:tin_ore",
+          "mekanism:deepslate_tin_ore"
+        ],
+        [
+          "mekanism:dust_sulfur"
+        ]
+      ],
+      "output": "mekanism:crystal_tin",
+      "output_count": 5
+    },
+    {
+      "id": "playertwo:mekanism_slurry/lead",
+      "type": "mekanism:slurry_chain",
+      "inputs": [
+        [
+          "mekanism:lead_ore",
+          "mekanism:deepslate_lead_ore"
+        ],
+        [
+          "mekanism:dust_sulfur"
+        ]
+      ],
+      "output": "mekanism:crystal_lead",
+      "output_count": 5
+    },
+    {
+      "id": "playertwo:mekanism_slurry/osmium",
+      "type": "mekanism:slurry_chain",
+      "inputs": [
+        [
+          "mekanism:osmium_ore",
+          "mekanism:deepslate_osmium_ore"
+        ],
+        [
+          "mekanism:dust_sulfur"
+        ]
+      ],
+      "output": "mekanism:crystal_osmium",
+      "output_count": 5
+    },
+    {
+      "id": "playertwo:mekanism_slurry/uranium",
+      "type": "mekanism:slurry_chain",
+      "inputs": [
+        [
+          "mekanism:uranium_ore",
+          "mekanism:deepslate_uranium_ore"
+        ],
+        [
+          "mekanism:dust_sulfur"
+        ]
+      ],
+      "output": "mekanism:crystal_uranium",
+      "output_count": 5
+    }
+  ],
   "refuel": [
     {
       "block": "mekanismgenerators:heat_generator",

@@ -208,7 +208,10 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an inscriber run and
   1,600 AE for a charger run.
 - **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
-  metallurgic infuser|osmium compressor|purification chamber`): machine facing north, a
+  metallurgic infuser|osmium compressor|purification chamber|chemical injection chamber|
+  chemical dissolution chamber|chemical oxidizer|chemical infuser|electrolytic separator|
+  rotary condensentrator|chemical washer|chemical crystallizer|basic chemical tank`):
+  machine facing north, a
   universal cable behind it and the source behind the cable facing north, so a heat
   generator's output face points into the cable (carried creative cell/cube, else a heat
   generator the refuel order feeds). One heat generator runs one machine: burning fuel it
@@ -217,17 +220,31 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   is built. The earlier arena stall was total fuel, not rate — a charcoal becomes 80 mB of
   lava worth only about 900 J, so one 10 kJ enrichment or infusing run needs about a dozen
   charcoal; fed four coal it ran dry a third of the way through. A full refuel load of 16
-  charcoal finishes with room to spare. The purification chamber is the gas chain: an
+  charcoal finishes with room to spare. The purification chamber is the first gas chain: an
   electrolytic separator east of it, basic pressurized tubes from the separator's oxygen
-  (west) face over the chamber into its top face, universal cables behind both machines and the
-  source behind the middle cable. A water bucket is gathered with the build and poured into
-  the separator as it completes (empty bucket back), about 500 mB of oxygen against the
-  roughly 200 mB a purification run spends, so a clump order builds the whole chain and runs
-  it with no flint carried. Power there is a carried creative cell/cube only: a heat
-  generator's ~112 J/t cannot run the separator and chamber together, so the layout says so
-  instead of building a setup that stalls. The hydrogen side fills its tank and stops the
-  separator once full, and refilling the water after the first bucket is the player's to
-  arrange; hydrogen chloride, the slurry chain and other gases are not modelled.
+  (west) face over the chamber into its top face, a basic chemical tank on its hydrogen
+  (east) face so hydrogen has somewhere to go instead of filling the separator and stopping
+  it, universal cables behind both machines and the source behind the middle cable. A water
+  bucket is gathered with the build and poured into the separator as it completes (empty
+  bucket back), about 500 mB of oxygen against the roughly 200 mB a purification run spends,
+  so a clump order builds the whole chain and runs it with no flint carried; carried water
+  buckets top the separator up while a batch waits. A purification chamber standing without
+  a separator nearby is not a working station to the planner: a clump order builds the chain
+  instead of failing at the bare chamber. The chemical injection chamber builds its hydrogen
+  chloride chain south of it: salt in a chemical oxidizer becomes gaseous brine, a rotary
+  condensentrator condenses it to liquid brine for a separator, whose chlorine meets a second
+  separator's hydrogen in a chemical infuser. A run spends about 200 mB of hydrogen chloride,
+  which is 140 salt gathered with the recipe and fed to the oxidizer as it empties; salt
+  itself is the player's to supply. The chemical dissolution chamber builds the slurry chain:
+  dissolution, washer and crystallizer east along a row, slurry out of each machine's east
+  face into the next, and the sulfuric acid chain south of them (sulfur dust oxidizer, two
+  infusers, separator oxygen, condensentrator water vapour switched to decondentrating as the
+  build completes). One ore and one sulfur dust make five crystals; the washer's five buckets
+  of water are poured in as the build completes and topped up from carried buckets. The
+  oxidizer, infuser, separator, condensentrator, washer and crystallizer also build as single
+  machines, and a basic chemical tank builds alone as gas storage. Power in every gas layout
+  is a carried creative cell/cube only: a heat generator's ~112 J/t cannot run these chains
+  together, so the layouts say so instead of building setups that stall.
 
 These setups are static and semi-permanent: they stay standing where built (unlike the
 adapter-declared setups, which are packed back up), and refuelling them is the refuel order's

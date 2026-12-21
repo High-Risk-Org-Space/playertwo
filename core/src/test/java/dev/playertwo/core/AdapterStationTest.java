@@ -78,6 +78,8 @@ class AdapterStationTest {
             "mekanism:metallurgic_infusing machine mekanism:metallurgic_infuser",
             "mekanism:compressing machine mekanism:osmium_compressor",
             "mekanism:purifying machine mekanism:purification_chamber",
+            "mekanism:injecting machine mekanism:chemical_injection_chamber",
+            "mekanism:slurry_chain machine mekanism:chemical_dissolution_chamber",
             "thermal:pulverizer machine thermal:machine_pulverizer",
             "thermal:sawmill machine thermal:machine_sawmill",
             "thermal:smelter machine thermal:machine_smelter",
@@ -187,8 +189,15 @@ class AdapterStationTest {
                 // pedestal inputs; the altar alone is not usable for those (see the
                 // centre-only case below).
                 String pedestal = ad.pedestal(type);
-                Set<String> standing = pedestal == null ? Set.of(sup.station()) : Set.of(sup.station(), pedestal);
+                Set<String> standing = new HashSet<>(ad.supply(type));
+                standing.add(sup.station());
+                if (pedestal != null) standing.add(pedestal);
                 assertTrue(planner.plan("test:output", 1, inv, standing).feasible(), type + ": usable where it stands");
+                // A gas-fed station standing without its supply chain is not usable: a
+                // purification chamber alone has no oxygen and would fail at use time.
+                if (!ad.supply(type).isEmpty())
+                    assertFalse(planner.plan("test:output", 1, inv, Set.of(sup.station())).feasible(),
+                            type + ": station alone, no supply standing");
             } else {
                 Plan p = planner.plan("test:output", 1, inv);
                 assertTrue(p.feasible(), type + ": placeable station is planned");

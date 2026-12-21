@@ -2133,30 +2133,64 @@ final class EntityBody implements Body {
     }
 
     /**
-     * The oxygen setup's separator starts dry: pour the gathered water bucket into it as the
-     * build completes, empty bucket back. False (with the reason set) if it takes no water —
-     * a separator with no water makes no oxygen, so the build must not report done.
+     * The gas setups' water consumers start dry: pour the gathered water buckets into
+     * them as the build completes, empty buckets back — one into each electrolytic
+     * separator, five into a chemical washer (an ore's slurry rinses in 5,000 mB), one
+     * into the slurry chain's rotary condensentrator, which is also switched to
+     * decondentrating (water to water vapour; its default condenses gas to fluid, which
+     * is what the injection chain's brine wants, so only the slurry layout toggles it).
+     * False (with the reason set) if a consumer takes no water: a dry separator makes no
+     * gas, so the build must not report done.
      */
+    private String condensentratorModeFor;
     private boolean fitSeparatorWater(Goal.Build build) {
+        boolean slurry = build.placements().stream()
+                .anyMatch(pl -> pl.item().equals("mekanism:chemical_dissolution_chamber"));
         for (Goal.Placement pl : build.placements()) {
-            if (!pl.item().equals("mekanism:electrolytic_separator")) continue;
+            int buckets = switch (pl.item()) {
+                case "mekanism:electrolytic_separator" -> 1;
+                case "mekanism:chemical_washer" -> 5;
+                case "mekanism:rotary_condensentrator" -> slurry ? 1 : 0;
+                default -> 0;
+            };
+            if (buckets == 0) continue;
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
-            if (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) > 0) continue;
-            if (count("minecraft:water_bucket") == 0) { fail("I need a water bucket for the electrolytic separator"); return false; }
-            ItemStack left = Platform.pour(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
-            if (left == null) {
-                // No fluid interface on any face the pour tried: hand the bucket to the
-                // machine's own bucket slot instead, as a player would.
-                int in = Platform.insert(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
-                if (in == 0) { fail("the electrolytic separator took no water"); return false; }
-                removeItems("minecraft:water_bucket", in);
-                dbg("build " + build.name() + ": water bucket into the separator at " + cell.toShortString());
-                continue;
+            if (pl.item().equals("mekanism:rotary_condensentrator") && slurry
+                    && !(buildAnchorKey + "@" + buildAnchor).equals(condensentratorModeFor)) {
+                condensentratorModeFor = buildAnchorKey + "@" + buildAnchor;
+                try {
+                    Object be = level().getBlockEntity(cell);
+                    dbg("build " + build.name() + ": condensentrator at " + cell.toShortString()
+                            + " before mode switch " + Compat.saved(be));
+                    be.getClass().getMethod("nextMode").invoke(be);
+                    dbg("build " + build.name() + ": condensentrator after mode switch " + Compat.saved(be));
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    dbg("condensentrator mode not switched: " + e);
+                }
             }
-            removeItems("minecraft:water_bucket", 1);
-            if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
-            dbg("build " + build.name() + ": poured water into the separator at " + cell.toShortString()
-                    + ", tanks " + Platform.tankContents(level(), cell));
+            int want = buckets * 1000;
+            while (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) < want
+                    && count("minecraft:water_bucket") > 0) {
+                ItemStack left = Platform.pour(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
+                if (left == null) {
+                    // No fluid interface on any face the pour tried: hand the bucket to the
+                    // machine's own bucket slot instead, as a player would.
+                    int in = Platform.insert(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
+                    if (in == 0) break;
+                    removeItems("minecraft:water_bucket", in);
+                    dbg("build " + build.name() + ": water bucket into the " + pl.item() + " at " + cell.toShortString());
+                    break;
+                }
+                removeItems("minecraft:water_bucket", 1);
+                if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+                dbg("build " + build.name() + ": poured water into the " + pl.item() + " at " + cell.toShortString()
+                        + ", tanks " + Platform.tankContents(level(), cell));
+            }
+            if (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0
+                    && count("minecraft:water_bucket") == 0) {
+                fail("I need a water bucket for the " + pl.item());
+                return false;
+            }
         }
         return true;
     }
@@ -2306,6 +2340,16 @@ final class EntityBody implements Body {
             // A dry separator makes no oxygen: gather its water bucket unless it already
             // holds water (a bucket already carried is gathered-for by the count check).
             if (pl.item().equals("mekanism:electrolytic_separator")
+                    && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
+                out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // A washer rinses an ore's slurry in 5,000 mB: gather the buckets it is short.
+            if (pl.item().equals("mekanism:chemical_washer")) {
+                int have = Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0);
+                if (have < 5000) out.merge("minecraft:water_bucket", (5000 - have + 999) / 1000, Integer::sum);
+            }
+            // The slurry chain's condensentrator vapourises a poured bucket of water.
+            if (pl.item().equals("mekanism:rotary_condensentrator")
+                    && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:chemical_dissolution_chamber"))
                     && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
                 out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
@@ -3486,6 +3530,16 @@ final class EntityBody implements Body {
     }
 
     private ItemStack extractStation(String id, int max) {
+        // The slurry chain's crystals come out of the crystallizer east of the washer,
+        // not out of the dissolution chamber the ore went into.
+        if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(station).getBlock()).toString()
+                .equals("mekanism:chemical_dissolution_chamber")) {
+            BlockPos crystallizer = nearbyBlock("mekanism:chemical_crystallizer", 8);
+            if (crystallizer != null) {
+                ItemStack out = Platform.extract(level(), crystallizer, itemOf(id), max);
+                if (!out.isEmpty()) return out;
+            }
+        }
         for (BlockPos part : stationParts()) {
             ItemStack out = Platform.extract(level(), part, itemOf(id), max);
             if (!out.isEmpty()) return out;
@@ -3501,6 +3555,68 @@ final class EntityBody implements Body {
     }
 
     private int stationOutputBefore;
+
+
+    /** Nearest standing block of this id within r of the station, or null. */
+    private BlockPos nearbyBlock(String id, int r) {
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (BlockPos q : BlockPos.betweenClosed(station.offset(-r, -2, -r), station.offset(r, 2, r))) {
+            if (!level().hasChunkAt(q)) continue;
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString().equals(id)) continue;
+            double d = q.distSqr(station);
+            if (d < bestDist) { bestDist = d; best = q.immutable(); }
+        }
+        return best;
+    }
+
+    /**
+     * Feed a gas-chain input to the chemical oxidizer beside the station instead of into
+     * the station itself: salt for hydrogen chloride, sulfur dust for sulfuric acid. The
+     * oxidizer's item slot holds a stack, so a run's 140 salt goes in 64 at a time and
+     * the rest tops up while the chamber waits (see the wait loop). Returns how many
+     * were taken, or -1 when no oxidizer stands nearby.
+     */
+    private int feedOxidizer(String item, int n) {
+        BlockPos oxidizer = nearbyBlock("mekanism:chemical_oxidizer", 12);
+        if (oxidizer == null) return -1;
+        int in = Platform.insert(level(), oxidizer, new ItemStack(itemOf(item), Math.min(n, 64)));
+        if (in > 0) {
+            removeItems(item, in);
+            dbg("fed " + in + " " + item + " to the chemical oxidizer at " + oxidizer.toShortString());
+        }
+        return in;
+    }
+
+    /**
+     * While a gas-fed station waits, keep its supply chain fed from what is carried:
+     * water buckets into a separator or washer running dry, salt into the oxidizer.
+     * Without this a long purification batch stalls when the first bucket is spent and
+     * an injection run starves once the oxidizer's first stack of salt is gone.
+     */
+    private void topUpGasSupply(Recipe r) {
+        if (count("minecraft:water_bucket") > 0) {
+            for (String consumer : List.of("mekanism:electrolytic_separator", "mekanism:chemical_washer")) {
+                BlockPos at = nearbyBlock(consumer, 12);
+                if (at == null) continue;
+                int have = Platform.tankContents(level(), at).getOrDefault("minecraft:water", 0);
+                if (have >= 1000) continue;
+                ItemStack left = Platform.pour(level(), at, new ItemStack(itemOf("minecraft:water_bucket")));
+                if (left == null) continue;
+                removeItems("minecraft:water_bucket", 1);
+                if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+                dbg("topped up the " + consumer + " at " + at.toShortString() + " with a water bucket, tanks "
+                        + Platform.tankContents(level(), at));
+            }
+        }
+        if (r.type().equals("mekanism:injecting") && count("mekanism:salt") > 0) {
+            BlockPos oxidizer = nearbyBlock("mekanism:chemical_oxidizer", 12);
+            var contents = oxidizer == null ? null : Platform.contents(level(), oxidizer);
+            int held = contents == null ? 0 : contents.stream()
+                    .filter(st -> !st.isEmpty() && idOf(st).equals("mekanism:salt")).mapToInt(ItemStack::getCount).sum();
+            if (oxidizer != null && held < 16) feedOxidizer("mekanism:salt", count("mekanism:salt"));
+        }
+    }
 
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
@@ -3577,6 +3693,17 @@ final class EntityBody implements Body {
             for (var e : gridDone ? java.util.Set.<Map.Entry<String, Integer>>of() : use.entrySet()) {
                 if (bucketOut && e.getKey().equals("minecraft:bucket")) continue; // held for the tank
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
+                // Gas-chain feedstock goes to the oxidizer beside the station, not into
+                // the station: salt becomes the brine behind hydrogen chloride, sulfur
+                // dust the sulfur dioxide behind sulfuric acid. Only the first stack
+                // fits; the rest tops up while the station waits.
+                if ((r.type().equals("mekanism:injecting") && e.getKey().equals("mekanism:salt"))
+                        || (r.type().equals("mekanism:slurry_chain") && e.getKey().equals("mekanism:dust_sulfur"))) {
+                    int fed = feedOxidizer(e.getKey(), e.getValue());
+                    if (fed < 0) { fail("no chemical oxidizer standing nearby to feed " + e.getKey() + " to"); releaseStation(); return Status.FAILED; }
+                    if (fed == 0) { fail("the chemical oxidizer took no " + e.getKey()); releaseStation(); return Status.FAILED; }
+                    continue;
+                }
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
@@ -3684,6 +3811,7 @@ final class EntityBody implements Body {
         // A minimal generator feeding a hungry machine is slow, not broken: give a built setup longer.
         // Top its fuel up from what is carried while waiting: the setup's first load covers a
         // short run, and a long one (a blast furnace at 128/t) burns through it many times over.
+        if (stationWait % 200 == 1 && !KnowledgeLoader.ADAPTERS.supply(r.type()).isEmpty()) topUpGasSupply(r);
         if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null) {
             KnowledgeLoader.LOG.info("waiting on {} state {}", sup.station(),
                     Compat.savedTag(level().getBlockEntity(station)));
