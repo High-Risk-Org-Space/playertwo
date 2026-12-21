@@ -1994,7 +1994,7 @@ final class EntityBody implements Body {
 
     private BlockPos buildAnchor, buildTarget;
     private String buildAnchorKey;
-    private int buildIdleTicks, buildExitTicks, buildFormAttempts;
+    private int buildIdleTicks, buildExitTicks, buildFormAttempts, buildSidesteps;
     private double buildBestDist = Double.MAX_VALUE;
     /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
     private Map<String, Integer> buildRemainingCache = Map.of();
@@ -2533,9 +2533,30 @@ final class EntityBody implements Body {
         Vec3 c = Vec3.atCenterOf(cell);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         double dist = me.getEyePosition().distanceToSqr(c);
-        if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; }
+        if (!cell.equals(buildTarget)) { buildTarget = cell.immutable(); buildBestDist = Double.MAX_VALUE; buildIdleTicks = 0; buildSidesteps = 0; }
         if (dist < buildBestDist - 0.25) { buildBestDist = dist; buildIdleTicks = 0; }
-        else if (++buildIdleTicks > 200) { fail("I can't reach where the " + build.name() + " goes at " + cell.toShortString()); return Status.FAILED; }
+        else if (++buildIdleTicks > 40 && buildSidesteps < 3 && buildIdleTicks % 40 == 1) {
+            // Wedged against the structure being built (arena runs 50910470689 and
+            // 50914411827: frozen on the east mana pool's rim in the pool/spreader gap,
+            // navigation moving, position unchanged, remaining cells west). Step
+            // sideways out of the gap to open ground, then let pathing try again from
+            // there; each sidestep is a new action, so the fail bound grows with them.
+            for (var dir : new net.minecraft.core.Direction[] {
+                    net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
+                    net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST}) {
+                BlockPos side = me.blockPosition().relative(dir);
+                if (open(side) && open(side.above())
+                        && !level().getBlockState(side.below()).getCollisionShape(level(), side.below()).isEmpty()) {
+                    buildSidesteps++;
+                    dbg("build " + build.name() + ": wedged at " + me.blockPosition().toShortString()
+                            + " heading for " + cell.toShortString() + ", sidestepping " + dir);
+                    me.getNavigation().stop();
+                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
+                    return Status.RUNNING;
+                }
+            }
+        }
+        if (buildIdleTicks > 200 + 200 * buildSidesteps) { fail("I can't reach where the " + build.name() + " goes at " + cell.toShortString()); return Status.FAILED; }
         if (dist > 24 * 24) { travel(cell); return Status.RUNNING; }
         if (me.getNavigation().isDone() && me.onGround()) {
             var path = pathTo(cell);
