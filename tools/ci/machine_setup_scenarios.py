@@ -2,8 +2,11 @@
 
 Nothing stands in these arenas: the companion is handed the materials (machine, generator,
 casing, fuel, inputs), builds the working arrangement itself, uses it, and packs it back up --
-so passing means the output is in its inventory and the machine is back there too.
+so passing means the output is in its inventory and the machine is back there too. The two
+standing-structure exceptions say so in their names (a cold blast furnace upgraded in place).
 """
+
+import re
 
 
 def _built(gear, want, station, count=1, extra=None):
@@ -13,6 +16,47 @@ def _built(gear, want, station, count=1, extra=None):
         return all(inv.get(k, 0) >= v for k, v in (extra or {}).items())
     return lambda ox: ([], (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get {count} {want}",
                        passed)
+
+
+def _fusion_survival_charge(ox):
+    """Full survival network, partial charge: sixteen quantum panels at noon model
+    8192/t into the controller, so its stored energy must climb at a real rate toward
+    the 80M start charge. Passing on the charge log (two readings, rate above zero,
+    at least a million gained) proves the network at full scale without sitting out
+    the whole charge; the creative-panel scenario beside it proves ignition."""
+    gear = ["techreborn:fusion_control_computer 1", "techreborn:fusion_coil 16",
+            "techreborn:quantum_solar_panel 16", "techreborn:glassfiber_cable 13",
+            'techreborn:cell 1 "techreborn:wolframium"', 'techreborn:cell 1 "techreborn:beryllium"']
+    def passed(y, inv, log):
+        readings = [(int(e), int(r)) for e, r in
+                    re.findall(r"fusion_control_computer charge energy=(\d+) rate=(\d+)/t modelled=8192/t", log)]
+        return len(readings) >= 2 and readings[-1][0] - readings[0][0] >= 1_000_000 and readings[-1][1] > 0
+    return ["time set noon"], (ox + 2, -60, 5), [f"companion give {g}" for g in gear], \
+        "get 1 techreborn:platinum_dust", passed
+
+
+def _standing_cold_blast_furnace(ox):
+    """A blast furnace already standing in basic casing (heat 1860) with its generator,
+    cable and lava core, ordered to fire blackstone (heat 3000) carrying industrial
+    casing: the cold cells are swapped in place (21 swaps reach 3000), the old basic
+    casing comes back, and the furnace itself stays standing."""
+    x, y, z = ox + 5, -60, 5
+    cmds = [f"setblock {x} {y} {z} techreborn:industrial_blast_furnace"]
+    for dy in range(4):
+        for dx in (-1, 0, 1):
+            for dz in (1, 2, 3):
+                if dx == 0 and dz == 2 and dy in (1, 2):
+                    continue
+                cmds.append(f"setblock {x+dx} {y+dy} {z+dz} techreborn:basic_machine_casing")
+    cmds += [f"setblock {x} {y+1} {z+2} minecraft:lava", f"setblock {x} {y+2} {z+2} minecraft:lava",
+             f"setblock {x+1} {y} {z} techreborn:copper_cable",
+             f"setblock {x+2} {y} {z} techreborn:solid_fuel_generator"]
+    gear = ["techreborn:industrial_machine_casing 34", "minecraft:cobblestone 1", "minecraft:coal 8"]
+    return cmds, (ox + 2, -60, 5), [f"companion give {g}" for g in gear], \
+        "get 1 minecraft:blackstone", \
+        lambda y, inv, log: inv.get("minecraft:blackstone", 0) >= 1 \
+            and inv.get("techreborn:basic_machine_casing", 0) >= 21 \
+            and "casing heat 1860 ->" in log
 
 
 def register_machine_setup_scenarios(mod_scenarios):
@@ -48,6 +92,13 @@ def register_machine_setup_scenarios(mod_scenarios):
          _built(["powah:energizing_orb 1", "powah:energizing_rod_starter 1", "powah:energy_cable_starter 1", "powah:furnator_starter 1",
                  "minecraft:coal 4", "minecraft:iron_ingot 1", "minecraft:gold_ingot 1"],
                 "powah:steel_energized", "powah:energizing_orb")),
+        # Blazing crystal is 120,000 FE: a starter furnator (20 FE/t) would take 100 minutes,
+        # so the planner must pick the carried basic tier (80 FE/t, about 75 s) by recipe energy.
+        ("build setup: energizing orb on basic tier from materials, energize a blazing crystal", 300,
+         _built(["powah:energizing_orb 1", "powah:energizing_rod_basic 1", "powah:energy_cable_basic 1", "powah:furnator_basic 1",
+                 "minecraft:coal 16", "minecraft:blaze_rod 1"],
+                "powah:crystal_blazing", "powah:energizing_orb",
+                extra={"powah:furnator_basic": 1, "powah:energizing_rod_basic": 1})),
         # Three pitiful generators (30 FE/t each) around the chamber: one starves against
         # its draw, three reach 90 FE/t, and the setup pre-charges 20 s before inputs go in.
         ("build setup: dissolution chamber and pitiful generators from materials, dissolve a laser lens", 300,
@@ -86,9 +137,7 @@ def register_machine_setup_scenarios(mod_scenarios):
                  "minecraft:potato 1", "minecraft:sweet_berries 1", "minecraft:carrot 1"],
                 "farmersdelight:stuffed_pumpkin_block", "farmersdelight:cooking_pot")),
     ]
-    # Tech Reborn: every machine type with a setup gets a build-from-materials scenario
-    # except the distillation tower, whose only recipe turns 32 cells into 32 cells of
-    # other fluids -- an Obtain order cannot target it (see docs/adapter-stations.md).
+    # Tech Reborn: every machine type with a setup gets a build-from-materials scenario.
     # A coal in the solid fuel generator is 4000E at 10/t, so timeouts cover the recipe
     # energy at that supply rate, not just the recipe time.
     gen = "techreborn:solid_fuel_generator 1"
@@ -171,4 +220,20 @@ def register_machine_setup_scenarios(mod_scenarios):
                  "techreborn:creative_solar_panel 1",
                  'techreborn:cell 1 "techreborn:wolframium"', 'techreborn:cell 1 "techreborn:beryllium"'],
                 "techreborn:platinum_dust", "techreborn:fusion_control_computer")),
+        # The same ring on a survival network instead: sixteen quantum panels and a
+        # glassfiber spine, proved by the controller's charge climbing at noon.
+        ("build setup: fusion survival generator network charges the controller", 300,
+         _fusion_survival_charge),
+        # 16 empty cells and 16 oil cells in, 16 diesel, 15 sulfuric acid and 1 glyceryl
+        # out: the order targets the diesel by fluid, the rest come out with it.
+        # 20/t for 400t against a 10/t generator, pre-charged 240s by the setup.
+        ("build setup: distillation tower casing from materials, distil diesel cells", 600,
+         _built(["techreborn:distillation_tower 1", "techreborn:basic_machine_casing 17",
+                 "techreborn:industrial_machine_casing 17", gen, "minecraft:coal 8",
+                 "techreborn:cell 16", 'techreborn:cell 16 "techreborn:oil"'],
+                "techreborn:cell|techreborn:diesel", "techreborn:distillation_tower", count=16,
+                extra={"techreborn:cell|techreborn:sulfuric_acid": 15,
+                       "techreborn:cell|techreborn:glyceryl": 1})),
+        ("standing blast furnace in cold casing upgraded in place, fire blackstone", 600,
+         _standing_cold_blast_furnace),
     ]

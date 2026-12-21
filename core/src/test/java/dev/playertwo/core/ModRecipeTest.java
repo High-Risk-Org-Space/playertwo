@@ -107,6 +107,8 @@ class ModRecipeTest {
         assertEquals("thermal:bronze_ingot", bronze.output());
         assertEquals(4, bronze.outputCount());
         assertEquals(List.of(3, 1), bronze.inputs().stream().map(RecipeJson.Slot::count).toList());
+        var blazing = parse("powah:energizing", "{\"ingredients\":[{\"item\":\"minecraft:blaze_rod\"}],\"result\":{\"item\":\"powah:crystal_blazing\"},\"energy\":120000}").orElseThrow();
+        assertEquals(120000, blazing.level(), "energizing energy lands as the recipe level for tier choice");
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
     }
 

@@ -430,7 +430,7 @@ def register_modded_build_scenarios(mod_scenarios, send):
         # gathers the wand, links jar -> relay -> jar.
         cmds = [f"setblock {ox + 7} -60 5 ars_nouveau:source_jar",
                 f"data merge block {ox + 7} -60 5 {{source:10000}}"]
-        gear = ["ars_nouveau:source_jar 2", "ars_nouveau:source_relay 1",
+        gear = ["ars_nouveau:source_jar 2", "ars_nouveau:relay 1",
                 "ars_nouveau:dominion_wand 1"]
         def passed(y, inv, log):
             return "source relay linked" in log and "Built the source relay." in log

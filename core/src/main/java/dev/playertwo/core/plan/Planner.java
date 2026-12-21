@@ -199,7 +199,12 @@ public final class Planner {
             if (greedy && best != null && estimates.of(r) * need >= best.cost - in.cost) continue; // optimistic estimate already loses
             if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
-            int runs = (int) Math.ceil(need / (double) r.outputCount());
+            // A run may make the wanted item beside its main result (sulfuric acid cells
+            // beside the distillation tower's diesel): runs follow that yield, not the main one.
+            int perRun = r.output().equals(item) ? r.outputCount()
+                    : r.extraOutputs().stream().filter(e -> e.alternatives().contains(item))
+                            .mapToInt(Ingredient::count).findFirst().orElse(r.outputCount());
+            int runs = (int) Math.ceil(need / (double) Math.max(1, perRun));
             // A pedestal station standing without its pedestals is not a working station
             // for a recipe with pedestal inputs: the altar alone plans fine and then fails
             // at use time with no ring to set inputs on. Treat it as not standing, so the
@@ -249,54 +254,47 @@ public final class Planner {
                         s.stations.add(sup.station());
                     }
                     if (setup != null && s.setups.add(sup.station())) {
-                        for (var place : setup.place()) {
-                            // Tiered casing: only tiers whose cells plus the arrangement's bonus
-                            // reach this recipe's heat are gathered. Standard casing around a
-                            // blast furnace reaches 1860, so a 3000-heat recipe planned with it
-                            // would build a furnace that never fires; industrial reaches 3730.
-                            List<String> items = place.items();
-                            if (r.heat() > 0 && !place.heat().isEmpty()) {
-                                items = items.stream()
-                                        .filter(i -> place.heatOf(i) * place.at().size() + setup.heatBonus() >= r.heat())
-                                        .toList();
-                                if (items.isEmpty()) { s = null; break; }
-                            }
-                            s = obtainAny(new Ingredient(items, place.at().size()), 1, s, stack, depth + 1);
-                            if (s == null) break;
-                            if (!place.fuel().isEmpty() && place.fuelCount() > 0) {
-                                s = obtainAny(new Ingredient(place.fuel(), place.fuelCount()), 1, s, stack, depth + 1);
-                                if (s == null) break;
-                            }
-                            for (var install : place.install()) {
-                                s = obtainAny(new Ingredient(install, place.at().size()), 1, s, stack, depth + 1);
-                                if (s == null) break;
-                            }
-                            if (s == null) break;
-                            s.cost += place.at().size() * 0.2;
+                        // Whole alternative arrangements (a fusion ring's survival generator
+                        // network, or one creative panel): gather whichever can be gathered,
+                        // cheapest first in effect -- a carried creative panel must not make
+                        // the planner demand sixteen quantum panels, nor the reverse.
+                        State gathered = null;
+                        for (var variant : setup.variants()) {
+                            State t = gatherSetup(variant, r, s.copy(), stack, depth);
+                            if (t != null) gathered = cheaper(gathered, t);
+                            if (goodEnough(gathered)) break;
                         }
-                        if (s != null) for (var install : setup.install()) {
-                            // A "$container" group is the recipe's serving container, gathered
-                            // per run below (it is consumed, unlike a fitted capacitor);
-                            // only its default (a bowl) is a one-off setup piece.
-                            if (install.contains("$container") && !r.container().isEmpty()) continue;
-                            // Orb-tier planning: an alchemy recipe declaring an orb tier
-                            // gathers an orb of at least that tier, not the cheapest
-                            // (weakest) orb the install group lists.
-                            List<String> group = AdapterRegistry.resolveInstall(install, r);
-                            if (r.heat() > 0 && group.stream().anyMatch(Planner::isBloodOrb)) {
-                                group = group.stream().filter(i -> orbTier(i) >= r.heat()).toList();
-                                if (group.isEmpty()) { s = null; break; }
-                            }
-                            s = obtainAny(new Ingredient(group, 1), 1, s, stack, depth + 1);
-                            if (s == null) break;
-                        }
-                        if (s != null) for (String bucket : setup.pour()) {
-                            s = obtain(bucket, 1, s, stack, depth + 1);
-                            if (s == null) break;
-                        }
-                        if (s == null) continue;
-                        s.cost += 2;
+                        if (gathered == null) continue;
+                        s = gathered;
                     }
+                }
+            }
+            // A standing station in too cold a casing is upgraded in place, not used as it
+            // stands and not rebuilt: gather a tier whose cells reach this recipe's heat
+            // (execution swaps the cold cells for it and hands the old casing back). Where
+            // the world scan reported the standing heat and it already reaches, nothing is
+            // gathered; where it reported none, gathering is the safe side -- carried hot
+            // casing simply stays carried if the standing casing was hot after all.
+            if (s != null && stationUsable && r.heat() > 0) {
+                var setup = adapters.setup(r.type());
+                if (setup != null && setup.maxHeat() >= r.heat() && standingHeat(sup.station()) < r.heat()
+                        && s.setups.add(sup.station())) {
+                    State t = s;
+                    for (var variant : setup.variants()) {
+                        t = s.copy();
+                        for (var place : variant.place()) {
+                            if (place.heat().isEmpty()) continue;
+                            List<String> items = place.items().stream()
+                                    .filter(i -> place.heatOf(i) * place.at().size() + variant.heatBonus() >= r.heat())
+                                    .toList();
+                            if (items.isEmpty()) { t = null; break; }
+                            t = obtainAny(new Ingredient(items, place.at().size()), 1, t, stack, depth + 1);
+                            if (t == null) break;
+                        }
+                        if (t != null) break;
+                    }
+                    if (t == null) continue;
+                    s = t;
                 }
             }
             // The serving container is consumed a run (a pumpkin a stuffed pumpkin, a bowl a
@@ -331,12 +329,76 @@ public final class Planner {
             if (s == null) continue;
             s.steps.add(new Step.Craft(r, runs, sup));
             s.cost += runs * sup.cost() * prefs.recipeBias(r.id());
-            s.have.merge(item, runs * r.outputCount(), Integer::sum);
+            s.have.merge(r.output(), runs * r.outputCount(), Integer::sum);
+            for (Ingredient extra : r.extraOutputs())
+                for (String made : extra.alternatives())
+                    s.have.merge(made, runs * extra.count(), Integer::sum);
             best = cheaper(best, s);
         }
 
         stack.pop();
         return best;
+    }
+
+    /** Heat the world scan reported around a standing station ("station|heat=1860"), or -1 where it reported none. */
+    private int standingHeat(String station) {
+        int best = -1;
+        for (String entry : standingNow) {
+            if (!entry.startsWith(station + "|heat=")) continue;
+            try { best = Math.max(best, Integer.parseInt(entry.substring(station.length() + 6))); }
+            catch (NumberFormatException ignored) {}
+        }
+        return best;
+    }
+
+    /** Gather one setup arrangement's pieces (station itself already in hand), or null where a piece cannot be got. */
+    private State gatherSetup(AdapterRegistry.Setup setup, Recipe r, State in, Deque<String> stack, int depth) {
+        State s = in;
+        for (var place : setup.place()) {
+            // Tiered casing: only tiers whose cells plus the arrangement's bonus
+            // reach this recipe's heat are gathered. Standard casing around a
+            // blast furnace reaches 1860, so a 3000-heat recipe planned with it
+            // would build a furnace that never fires; industrial reaches 3730.
+            List<String> items = place.items();
+            if (r.heat() > 0 && !place.heat().isEmpty()) {
+                items = items.stream()
+                        .filter(i -> place.heatOf(i) * place.at().size() + setup.heatBonus() >= r.heat())
+                        .toList();
+                if (items.isEmpty()) return null;
+            }
+            s = obtainAny(new Ingredient(items, place.at().size()), 1, s, stack, depth + 1);
+            if (s == null) return null;
+            if (!place.fuel().isEmpty() && place.fuelCount() > 0) {
+                s = obtainAny(new Ingredient(place.fuel(), place.fuelCount()), 1, s, stack, depth + 1);
+                if (s == null) return null;
+            }
+            for (var install : place.install()) {
+                s = obtainAny(new Ingredient(install, place.at().size()), 1, s, stack, depth + 1);
+                if (s == null) return null;
+            }
+            s.cost += place.at().size() * 0.2;
+        }
+        for (var install : setup.install()) {
+            // A "$container" group is the recipe's serving container, gathered
+            // per run below (it is consumed, unlike a fitted capacitor);
+            // only its default (a bowl) is a one-off setup piece.
+            if (install.contains("$container") && !r.container().isEmpty()) continue;
+            // Orb-tier planning: an alchemy recipe declaring an orb tier gathers an
+            // orb of at least that tier, not the cheapest the group lists.
+            List<String> group = AdapterRegistry.resolveInstall(install, r);
+            if (r.heat() > 0 && group.stream().anyMatch(Planner::isBloodOrb)) {
+                group = group.stream().filter(i -> orbTier(i) >= r.heat()).toList();
+                if (group.isEmpty()) return null;
+            }
+            s = obtainAny(new Ingredient(group, 1), 1, s, stack, depth + 1);
+            if (s == null) return null;
+        }
+        for (String bucket : setup.pour()) {
+            s = obtain(bucket, 1, s, stack, depth + 1);
+            if (s == null) return null;
+        }
+        s.cost += 2;
+        return s;
     }
 
     /**

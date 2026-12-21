@@ -38,7 +38,7 @@
         ],
         "centre": "input",
         "output": "output",
-        "level": "sourceCost"
+        "level": "source"
       }
     }
   },
