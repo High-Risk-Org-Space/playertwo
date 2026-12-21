@@ -455,7 +455,7 @@ public final class Planner {
     private State buildManaSupply(String station, State in, Deque<String> stack, int depth) {
         var build = dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(station);
         if (build.isEmpty() || depth > MAX_DEPTH) return null;
-        return raiseLayout(build.get(), null, in, stack, depth);
+        return raiseLayout(build.get(), null, 0, in, stack, depth);
     }
 
     /**
@@ -499,12 +499,12 @@ public final class Planner {
     private State buildStation(String station, int level, State in, Deque<String> stack, int depth) {
         var build = dev.playertwo.core.blueprint.Blueprints.forStation(station, level);
         if (build.isEmpty() || depth > MAX_DEPTH || in.building.contains(station)) return null;
-        return raiseLayout(build.get(), station, in, stack, depth);
+        return raiseLayout(build.get(), station, level, in, stack, depth);
     }
 
     /** Gather a layout's materials and add its Build step; {@code station} is the standing
      *  station whose own block need not be gathered again, or null for a supply line. */
-    private State raiseLayout(dev.playertwo.core.brain.Goal.Build layout, String station,
+    private State raiseLayout(dev.playertwo.core.brain.Goal.Build layout, String station, int level,
             State in, Deque<String> stack, int depth) {
         var build = Optional.of(layout);
         State s = in.copy();
@@ -527,7 +527,7 @@ public final class Planner {
                     || e.getKey().equals("botania:natura_pylon"));
         // Upgrading a standing blood altar: its existing rings already stand, so only
         // the shortfall to the wanted tier is gathered.
-        if (station.equals("bloodmagic:altar")) {
+        if ("bloodmagic:altar".equals(station)) {
             int have = standingNow.stream().filter(x -> x.startsWith("bloodmagic:altar@"))
                     .mapToInt(x -> { try { return Integer.parseInt(x.substring("bloodmagic:altar@".length())); }
                                      catch (NumberFormatException e) { return 0; } }).max().orElse(0);

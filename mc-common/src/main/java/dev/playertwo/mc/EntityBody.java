@@ -2035,6 +2035,7 @@ final class EntityBody implements Body {
             BlockPos at = nearestBlock(supplyAnchor);
             if (at != null) buildAnchor = at;
             else dbg("build " + build.name() + ": no standing " + supplyAnchor + " to anchor on");
+        }
         // Ring/structure layouts centred on a station (infusion altar, apparatus,
         // imbuement chamber, blood altar): if that station already stands nearby
         // without its full ring/tier, anchor on it and ring/upgrade it in place
