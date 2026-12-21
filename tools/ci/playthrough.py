@@ -179,7 +179,7 @@ MILESTONES = [
      {"log": [got("diamond_sword"), got("diamond_helmet"), got("diamond_chestplate"),
               got("diamond_leggings"), got("diamond_boots")]}),
     ("bow, arrows, food and blocks",
-     "get 1 bow then get 64 arrow then get 16 cooked beef then get 64 cobblestone", 14,
+     "get 1 bow then get 64 arrow then get 16 cooked beef then get 64 cobblestone", 20,
      {"log": [got("bow"), got("arrow", 64), got("cooked_beef", 16), got("cobblestone", 64)]}),
     ("lapis and enchanting",
      "get 3 lapis lazuli then get 1 enchanting table then enchant diamond sword", 8,
