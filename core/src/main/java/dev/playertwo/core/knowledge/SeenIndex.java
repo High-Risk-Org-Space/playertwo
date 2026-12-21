@@ -10,6 +10,7 @@ public final class SeenIndex implements Availability {
     private final Map<String, Double> priors = new HashMap<>();
     private final java.util.Set<String> grown = new java.util.HashSet<>();
     private final java.util.Set<String> seenOnly = new java.util.HashSet<>();
+    private final java.util.Set<String> blocked = new java.util.HashSet<>();
 
     public SeenIndex(double unseenBlock, double unseenMob) { this.unseenBlock = unseenBlock; this.unseenMob = unseenMob; }
     // An unseen block with no common-everywhere prior is probably biome-specific (dead bush,
@@ -43,6 +44,11 @@ public final class SeenIndex implements Availability {
 
     public int count(String sourceId) { return seen.getOrDefault(sourceId, 0); }
 
+    /** Sources that do not generate in the companion's current dimension (blackstone
+     *  in the overworld): never planned unless actually in sight. Recomputed on
+     *  dimension change by the platform layer. */
+    public void setBlocked(java.util.Set<String> ids) { blocked.clear(); blocked.addAll(ids); }
+
     @Override
     public boolean seen(Source s) { return count(s.id()) > 0; }
 
@@ -52,6 +58,7 @@ public final class SeenIndex implements Availability {
         // Ripe and in sight is the cheapest source there is; the crop cost penalty exists for the unseen case.
         if (grown.contains(s.id())) return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
         if (seenOnly.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
+        if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
         // Abundance matters, not just presence: a shelter at spawn chose oak over the birch

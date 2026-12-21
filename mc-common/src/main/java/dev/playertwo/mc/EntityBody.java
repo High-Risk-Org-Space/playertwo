@@ -1199,6 +1199,7 @@ final class EntityBody implements Body {
             if (e != me) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
         }
         seen.replace(counts);
+        seen.setBlocked(KnowledgeLoader.blockedHere(level()));
     }
 
     // ---- Body -------------------------------------------------------------------

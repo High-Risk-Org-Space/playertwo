@@ -452,6 +452,33 @@ public final class KnowledgeLoader {
     }
 
     private static final Map<String, Boolean> GENERATED_HERE = new HashMap<>();
+    static final java.util.Set<String> PROSPECTABLE_IDS = new java.util.HashSet<>();
+    private static final Map<String, java.util.Set<String>> DIMENSION_ORES = new HashMap<>();
+
+    /** Prospectable blocks that do not generate in this dimension, for planner blocking. */
+    static java.util.Set<String> blockedHere(net.minecraft.server.level.ServerLevel level) {
+        String dim = level.dimension().location().toString();
+        var generated = DIMENSION_ORES.get(dim);
+        if (generated == null) {
+            generated = new java.util.HashSet<>();
+            try {
+                for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes())
+                    for (var step : biome.value().getGenerationSettings().features())
+                        for (var placed : step)
+                            if (placed.value().feature().value().config()
+                                    instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)
+                                for (var target : ore.targetStates)
+                                    generated.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()).toString());
+            } catch (RuntimeException e) {
+                LOG.debug("dimension ore set unavailable for {}: {}", dim, e.toString());
+                return java.util.Set.of();
+            }
+            DIMENSION_ORES.put(dim, generated);
+        }
+        var out = new java.util.HashSet<>(PROSPECTABLE_IDS);
+        out.removeAll(generated);
+        return out;
+    }
 
     /** Whether any biome in this dimension generates {@code blockId} as an ore feature.
      *  Nether gold ore in the overworld (and vice versa) can never be prospected here,
@@ -538,6 +565,7 @@ public final class KnowledgeLoader {
                     // bow plan died on cobweb tool (run 50771743158).
                     if (item.equals("minecraft:string") && blockId.equals("minecraft:cobweb")) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
+                    if (prospectable) PROSPECTABLE_IDS.add(blockId);
                     if (placedForm) SEEN.seenOnly(blockId); // dismantling: only when one is in sight
                     if (grows(block)) SEEN.grows(blockId);
                 }
