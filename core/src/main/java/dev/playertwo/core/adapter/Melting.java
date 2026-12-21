@@ -103,8 +103,17 @@ public final class Melting {
     private Optional<Ingredient> solid(String fluid, int amount, String output) {
         var sizes = byFluid.get(fluid);
         if (sizes == null) return Optional.empty();
+        // Hephaestus states amounts at 100 to the millibucket where the Fabric unit
+        // conversion expects 81, so its ingot melts to 111 here and its cut slab to 123:
+        // the most common size is the slab, and a 444 pour planned four slabs to gather
+        // instead of the four copper ingots already carried. A size that divides the
+        // pour exactly (111 x 4) beats a commoner size that overfills it.
         int size = sizes.containsKey(INGOT) ? INGOT
-                : sizes.entrySet().stream().max(Comparator.comparingInt((Map.Entry<Integer, Set<String>> e) -> e.getValue().size())).orElseThrow().getKey();
+                : sizes.keySet().stream().filter(z -> amount % z == 0)
+                        .min(Comparator.comparingInt(z -> Math.abs(z - INGOT)))
+                        .orElseGet(() -> sizes.entrySet().stream()
+                                .max(Comparator.comparingInt((Map.Entry<Integer, Set<String>> e) -> e.getValue().size()))
+                                .orElseThrow().getKey());
         List<String> items = sizes.get(size).stream().filter(i -> !i.equals(output)).toList();
         return items.isEmpty() ? Optional.empty() : Optional.of(new Ingredient(items, (amount + size - 1) / size));
     }
