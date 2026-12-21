@@ -503,6 +503,9 @@ public final class KnowledgeLoader {
                     // those sources outbid log gathering once log species were excluded
                     // and sent the companion wandering after foliage (run 50658150394).
                     if (item.equals("minecraft:stick")) continue;
+                    // String comes from spiders, not cobwebs (needs shears/sword, mineshaft-only):
+                    // bow plan died on cobweb tool (run 50771743158).
+                    if (item.equals("minecraft:string") && blockId.equals("minecraft:cobweb")) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
                     if (grows(block)) SEEN.grows(blockId);
                 }
@@ -595,7 +598,8 @@ public final class KnowledgeLoader {
                             && !java.util.Set.of("minecraft:coal", "minecraft:iron_ingot", "minecraft:gold_ingot",
                                     "minecraft:diamond", "minecraft:emerald", "minecraft:redstone",
                                     "minecraft:lapis_lazuli", "minecraft:raw_iron", "minecraft:raw_gold",
-                                    "minecraft:raw_copper", "minecraft:arrow").contains(e.getKey()))
+                                    "minecraft:raw_copper", "minecraft:arrow").contains(e.getKey())
+                            && !(typeId.equals("minecraft:mooshroom") && e.getKey().equals("minecraft:beef")))
                         KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost));
                         // A breedable animal is a ranch, not just prey: feathers/beef/wool come
                         // from breeding with its food and butchering the surplus, cheaper than
