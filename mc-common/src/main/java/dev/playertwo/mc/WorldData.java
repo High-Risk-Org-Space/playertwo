@@ -3,6 +3,7 @@ package dev.playertwo.mc;
 import com.google.gson.*;
 import dev.playertwo.core.storage.Storage;
 import dev.playertwo.core.work.Orders;
+import dev.playertwo.core.work.Pois;
 import dev.playertwo.core.work.Spot;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,7 @@ final class WorldData {
 
     private final Map<UUID, Orders> orders = new HashMap<>();
     private final Map<UUID, Storage> storage = new HashMap<>();
+    private final Map<UUID, Pois> pois = new HashMap<>();
     final List<Grave> graves = new ArrayList<>();
     final Map<UUID, Spot> busy = new HashMap<>();
     private boolean dirty;
@@ -54,6 +56,8 @@ final class WorldData {
     }
 
     Orders orders(UUID owner) { return orders.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Orders()); }
+    /** POIs shared by all of an owner's companions (base/farm/ranch/mine/constructions). */
+    Pois pois(UUID owner) { return pois.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Pois()); }
     Storage storage(UUID owner) { return storage.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Storage()); }
 
     void changed() { dirty = true; }
@@ -81,7 +85,7 @@ final class WorldData {
     static void unload() { loadedFor = null; data = new WorldData(); }
 
     private JsonObject write() {
-        JsonObject o = new JsonObject(), os = new JsonObject(), ss = new JsonObject(), bs = new JsonObject();
+        JsonObject o = new JsonObject(), os = new JsonObject(), ss = new JsonObject(), bs = new JsonObject(), ps = new JsonObject();
         orders.forEach((k, v) -> os.add(k.toString(), v.toJson()));
         storage.forEach((k, v) -> ss.add(k.toString(), v.toJson()));
         busy.forEach((k, v) -> bs.add(k.toString(), v.toJson()));
@@ -92,13 +96,15 @@ final class WorldData {
             if (g.owner() != null) x.addProperty("owner", g.owner().toString());
             gs.add(x);
         }
-        o.add("orders", os); o.add("storage", ss); o.add("busy", bs); o.add("graves", gs);
+        pois.forEach((k, v) -> ps.add(k.toString(), v.toJson()));
+        o.add("orders", os); o.add("storage", ss); o.add("busy", bs); o.add("graves", gs); o.add("pois", ps);
         return o;
     }
 
     private void read(JsonObject o) {
         if (o.has("orders")) o.getAsJsonObject("orders").entrySet().forEach(e -> orders.put(UUID.fromString(e.getKey()), Orders.fromJson(e.getValue().getAsJsonObject())));
         if (o.has("storage")) o.getAsJsonObject("storage").entrySet().forEach(e -> storage.put(UUID.fromString(e.getKey()), Storage.fromJson(e.getValue().getAsJsonObject())));
+        if (o.has("pois")) o.getAsJsonObject("pois").entrySet().forEach(e -> pois.put(UUID.fromString(e.getKey()), Pois.fromJson(e.getValue().getAsJsonArray())));
         if (o.has("busy")) o.getAsJsonObject("busy").entrySet().forEach(e -> busy.put(UUID.fromString(e.getKey()), Spot.fromJson(e.getValue().getAsJsonObject())));
         if (o.has("graves")) for (JsonElement e : o.getAsJsonArray("graves")) {
             JsonObject x = e.getAsJsonObject();

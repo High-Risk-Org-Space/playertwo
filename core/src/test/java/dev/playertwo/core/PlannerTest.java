@@ -375,7 +375,7 @@ class PlannerTest {
         }
         assertTrue(order.size() >= 7, "order=" + order);
         assertEquals(List.of("minecraft:wooden_pickaxe", "minecraft:wooden_axe", "minecraft:wooden_shovel",
-                "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:cobblestone"), order.subList(0, 7));
+                "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:cobblestone"), order.subList(0, 7), "order=" + order);
     }
 
     @Test

@@ -880,6 +880,7 @@ final class EntityBody implements Body {
                 + " air=" + me.getAirSupply() + " xpLevel=" + me.experience().level()
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
                 + " fall=" + me.fallDistance + " motion=" + me.getDeltaMovement() + " effects=" + me.getActiveEffects());
+        out.add("pois: " + poiSummary());
         out.add("snapshot: " + debugSnapshot());
         out.add("activity: " + activity() + " problem=" + problem + " stuckLevel=" + stuckLevel + " escaping=" + escaping);
         out.add("job: key=" + jobKey + " ticks=" + jobTicks + "/" + jobTotalTicks + " anchor=" + jobAnchor
@@ -1337,6 +1338,31 @@ final class EntityBody implements Body {
     @Override
     public void anchorGoal() { jobAnchor = me.blockPosition(); wanderTo = null; }
 
+    // ---- shared POIs: work at the base/farm/ranch/mine, not wherever we stand ----
+    void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) {
+        var data = WorldData.get(level().getServer());
+        data.pois(me.ownerId()).register(kind, name, WorldData.spot(level(), at), radius, detail);
+        data.changed();
+        event("poi", "registerPoi", kind.name().toLowerCase(java.util.Locale.ROOT), at, name + " " + detail);
+    }
+
+    /** Nearest shared POI of a kind in this dimension, or null. */
+    BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) {
+        var poi = WorldData.get(level().getServer()).pois(me.ownerId())
+                .nearest(kind, WorldData.spot(level(), me.blockPosition()));
+        return poi.map(p -> WorldData.pos(p.at())).orElse(null);
+    }
+
+    String poiSummary() {
+        var all = WorldData.get(level().getServer()).pois(me.ownerId()).all();
+        if (all.isEmpty()) return "none";
+        StringBuilder b = new StringBuilder();
+        for (var p : all) b.append(p.kind()).append(' ').append(p.name()).append(" @ ").append(p.at().dim())
+                .append(' ').append(p.at().show()).append(" r=").append(p.radius())
+                .append(p.detail().isEmpty() ? "" : " (" + p.detail() + ")").append("; ");
+        return b.toString();
+    }
+
     @Override
     public Status gather(String item, int count, Source source) {
         if (source.kind() == Source.Kind.MOB) escaping = false;
@@ -1362,7 +1388,14 @@ final class EntityBody implements Body {
             return st;
         }
         String key = item + "|" + count + "|" + source.id();
-        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; if (jobAnchor == null) jobAnchor = me.blockPosition(); target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
+        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; if (jobAnchor == null) {
+                // Anchor the job at the shared POI for this work (ranch/farm/mine) so every
+                // companion works the same ground; only a first-ever job anchors here.
+                var poiKind = source.kind() == Source.Kind.RANCH ? dev.playertwo.core.work.Pois.Kind.RANCH
+                        : source.prospectable() ? dev.playertwo.core.work.Pois.Kind.MINE : null;
+                BlockPos poi = poiKind == null ? null : poiAt(poiKind);
+                jobAnchor = poi != null ? poi : me.blockPosition();
+            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
@@ -1930,6 +1963,7 @@ final class EntityBody implements Body {
         prospectBlocked = 0; prospectAdvances = 0; prospectCursor = null; prospectCyc = 0; prospectK = 0;
         prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
         resetMining("prospect", "relocate: " + reason);
+        registerPoi(dev.playertwo.core.work.Pois.Kind.MINE, String.valueOf(prospectId), me.blockPosition(), 64, reason);
         dbg("prospecting " + prospectId + " relocating (" + reason + ") at " + me.blockPosition().toShortString() + " heading " + pdir);
         event("prospect", "prospect", "relocate", null, reason);
     }
@@ -3080,6 +3114,8 @@ final class EntityBody implements Body {
         buildAnchor = me.blockPosition();
         buildUnderground = false;
         if (build.name().equals("shelter")) chooseShelterSite();
+        registerPoi(build.name().equals("shelter") ? dev.playertwo.core.work.Pois.Kind.BASE
+                : dev.playertwo.core.work.Pois.Kind.CONSTRUCTION, build.name(), buildAnchor, 24, "");
         buildAnchorKey = buildKey(build);
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildBestDist = Double.MAX_VALUE;
         buildPrepTarget = null; buildPrepIdleTicks = 0; buildPrepBestDist = Double.MAX_VALUE;
@@ -3876,7 +3912,7 @@ final class EntityBody implements Body {
                 if (below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) { plot = q; break; }
                 if ((below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
                         && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0
-                        && net.minecraft.world.level.block.FarmBlock.isNearWater(level(), q)) { plot = q; break; }
+                        && nearWater(q)) { plot = q; break; }
             }
             if (plot == null) return Status.FAILED;
             if (me.blockPosition().distSqr(plot) > 9) { me.getNavigation().moveTo(plot.getX() + 0.5, plot.getY(), plot.getZ() + 0.5, 1.0); return Status.RUNNING; }
@@ -3887,6 +3923,7 @@ final class EntityBody implements Body {
             if (crop == net.minecraft.world.level.block.Blocks.AIR) return Status.FAILED;
             me.inventory.getItem(seedSlot).shrink(1);
             level().setBlock(plot.above(), crop.defaultBlockState(), 3);
+            registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "crops", plot, 16, idOf(new ItemStack(seedItem)));
             event("farm", "farm", "plant", plot.above(), idOf(new ItemStack(seedItem)));
             return Status.RUNNING;
         }
@@ -4214,12 +4251,24 @@ final class EntityBody implements Body {
      * wait for the young to grow, butcher only the surplus over a breeding pair. Feathers and
      * beef this way instead of hunting every wild chicken/cow in reach and then stalling.
      */
+    private boolean nearWater(BlockPos q) {
+        for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++)
+            if (level().getBlockState(q.offset(dx, 0, dz)).is(net.minecraft.world.level.block.Blocks.WATER)
+                    || level().getBlockState(q.offset(dx, 1, dz)).is(net.minecraft.world.level.block.Blocks.WATER)) return true;
+        return false;
+    }
+
     private Status ranchStep(Source src, String item, int want) {
         if (approachDrop(item, 20)) { jobTicks = 0; return Status.RUNNING; }
         var herd = level().getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,
                 me.getBoundingBox().inflate(48), e -> e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
                         && !(e instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame()) && !e.hasCustomName());
-        if (herd.isEmpty()) { wander(); return Status.RUNNING; }
+        if (herd.isEmpty()) {
+            BlockPos ranch = poiAt(dev.playertwo.core.work.Pois.Kind.RANCH);
+            if (ranch != null && me.blockPosition().distSqr(ranch) > 32 * 32) { travel(ranch); return Status.RUNNING; }
+            wander(); return Status.RUNNING;
+        }
+        registerPoi(dev.playertwo.core.work.Pois.Kind.RANCH, src.id(), herd.get(0).blockPosition(), 32, "herd=" + herd.size());
         var adults = herd.stream().filter(e -> !e.isBaby()).toList();
         int needAnimals = (int) Math.ceil((want - count(item)) / Math.max(src.yield(), 0.01));
         // Surplus adults beyond the breeding pair are the harvest.
