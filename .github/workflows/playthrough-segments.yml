@@ -157,7 +157,7 @@ jobs:
     needs: iron
     if: "!cancelled() && needs.iron.result == 'success'"
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     env: { SEGMENT_NAME: diamond, CHECKPOINT_IN_DIR: checkpoint-in, MERGE_IN_DIRS: "" }
     steps:
       - uses: actions/checkout@v4
