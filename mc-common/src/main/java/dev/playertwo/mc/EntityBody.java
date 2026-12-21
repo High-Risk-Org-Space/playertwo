@@ -950,12 +950,12 @@ final class EntityBody implements Body {
             }
             return;
         }
-        if (me.onGround() || me.isInWater() || me.getDeltaMovement().y > -0.4 || me.fallDistance < 3) return;
+        if (me.onGround() || me.isInWater() || me.getDeltaMovement().y > -0.4 || me.fallDistance < 1) return;
         BlockPos feet = BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ());
         int ground = feet.getY();
         while (ground > level().getMinBuildHeight() && open(new BlockPos(feet.getX(), ground, feet.getZ()))) ground--;
         int drop = feet.getY() - ground;
-        if (drop < 4) return; // a hop down, not a fall worth clutching
+        if (drop < 3) return; // a hop down, not a fall worth clutching
         if (count("minecraft:water_bucket") > 0 && drop <= 8 && level().getBlockState(feet).canBeReplaced() && mayChange(feet)) {
             level().setBlock(feet, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
             removeItems("minecraft:water_bucket", 1);
