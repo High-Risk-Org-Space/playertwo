@@ -2113,7 +2113,7 @@ final class EntityBody implements Body {
                 var lvl = worldgen.isPresent() ? worldgen : KnowledgeLoader.ADAPTERS.oreLevel(blockId);
                 // Ground is where we stand: the heightmap would count a tree trunk beside us as surface and put the branch level in the open air.
                 prospectY = lvl.isPresent() ? lvl.getAsInt() : Math.min(surface, me.getBlockY() + 1) - 7;
-                prospectY = Math.max(prospectY, level().getMinBuildHeight() + 5);
+                prospectY = Math.max(prospectY, level().getMinBuildHeight() + 14);
                 // Branch in rock below the surrounding surface, never above it: in a
                 // flat arena at y=-60 the worldgen floor clamp put iron's level at
                 // y=-53, so prospecting stair-upped into open air and wedged on the
@@ -2190,7 +2190,7 @@ final class EntityBody implements Body {
                 oreDensity.put(key, density);
             }
             if (density.isEmpty()) return java.util.OptionalInt.empty();
-            int floor = level().getMinBuildHeight() + 11; // above bedrock bumps and the lava-lake layer (diamond deaths at y=-54, run 50698482863)
+            int floor = level().getMinBuildHeight() + 14; // above bedrock bumps and the lava-lake layer (diamond deaths at y=-54, run 50698482863)
             // Branch in rock, not open air. No cap near our current level: iron wanted from
             // diamond depth must stair all the way up to its trapezoid peak (y~16), not
             // branch at y=-25 where iron is sparse and every gather fails (run 50737615481).
