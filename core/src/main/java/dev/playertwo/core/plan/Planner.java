@@ -72,7 +72,7 @@ public final class Planner {
         AnyPlan best = null;
         // planAny runs on the server tick (idle retargeting): a pathological member
         // search must not hold the tick hostage (watchdog crash, run 50795844914).
-        long deadline = System.nanoTime() + 50_000_000L;
+        long deadline = System.nanoTime() + 500_000_000L;
         for (String item : items.stream().filter(prefs::mayGather)
                 // Held first; otherwise tag order (tool catalog is weakest tier first).
                 // Preference rank must not break ties here: "stone" is a preferred material
@@ -551,6 +551,7 @@ public final class Planner {
         if (ing.uneven()) {
             for (String a : alts) {
                 int need = ing.countFor(a) * runs;
+                if (a.endsWith("_planks") && alts.stream().anyMatch(x -> x.endsWith(":coal") || x.endsWith(":charcoal"))) continue;
                 if (in.have.getOrDefault(a, 0) >= need) {
                     State s = in.copy();
                     s.have.merge(a, -need, Integer::sum);
@@ -570,6 +571,11 @@ public final class Planner {
                 if (t == null) continue;
                 t = t.copy();
                 t.have.merge(a, -need, Integer::sum);
+                // Burning planks is burning building material: coal/charcoal in sight
+                // wins even though held planks look free, or the shield's wood goes
+                // up the furnace and the companion wanders after logs (#68 iron).
+                if (a.endsWith("_planks") && alts.stream().anyMatch(x -> x.endsWith(":coal") || x.endsWith(":charcoal")))
+                    t.cost += need * 3.0;
                 best = cheaper(best, t);
             }
             return best;
