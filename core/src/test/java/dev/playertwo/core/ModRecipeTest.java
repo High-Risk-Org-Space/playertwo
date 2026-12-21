@@ -112,7 +112,28 @@ class ModRecipeTest {
         assertEquals("thermal:bronze_ingot", bronze.output());
         assertEquals(4, bronze.outputCount());
         assertEquals(List.of(3, 1), bronze.inputs().stream().map(RecipeJson.Slot::count).toList());
+        var blazing = parse("powah:energizing", "{\"ingredients\":[{\"item\":\"minecraft:blaze_rod\"}],\"result\":{\"item\":\"powah:crystal_blazing\"},\"energy\":120000}").orElseThrow();
+        assertEquals(120000, blazing.level(), "energizing energy lands as the recipe level for tier choice");
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
+    }
+
+    @Test
+    void shapedGridReadsNestedAndTopLevelLayouts() {
+        // Tech Reborn 1.20.1 nests pattern/key under "shaped"; 1.21.1 puts them at the top
+        // level. Reading only the top level left every 1.20.1 rolling recipe gridless, so
+        // the inputs went in as plain stacks and the machine never started (nightly #115).
+        String key = "\"key\":{\"N\":{\"tag\":\"c:nickel_ingots\"},\"C\":{\"item\":\"minecraft:copper_ingot\"}}";
+        String pattern = "\"pattern\":[\"NCN\",\"C C\",\"NCN\"]";
+        var nested = RecipeJson.shapedGrid(JsonParser.parseString(
+                "{\"type\":\"techreborn:rolling_machine\",\"shaped\":{" + pattern + "," + key + "}}").getAsJsonObject());
+        var top = RecipeJson.shapedGrid(JsonParser.parseString(
+                "{\"type\":\"techreborn:rolling_machine\"," + pattern + "," + key + "}").getAsJsonObject());
+        assertEquals(9, nested.size());
+        assertEquals(nested, top);
+        assertEquals(List.of("#c:nickel_ingots"), nested.get(0).alternatives());
+        assertEquals(List.of("minecraft:copper_ingot"), nested.get(1).alternatives());
+        assertNull(nested.get(4));
+        assertTrue(RecipeJson.shapedGrid(JsonParser.parseString("{\"ingredients\":[]}").getAsJsonObject()).isEmpty());
     }
 
     /** Against real mod jars: set PLAYERTWO_JARS to a folder of them to see how many recipes of each type can be read. */

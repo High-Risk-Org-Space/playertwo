@@ -13,7 +13,15 @@ public final class Knowledge {
 
     private int revision;
 
-    public void addRecipe(Recipe r) { revision++; byOutput.computeIfAbsent(r.output(), k -> new ArrayList<>()).add(r); }
+    public void addRecipe(Recipe r) {
+        revision++;
+        byOutput.computeIfAbsent(r.output(), k -> new ArrayList<>()).add(r);
+        // A run's further results are ways to obtain those items too: the distillation
+        // tower is how a sulfuric acid cell exists, even though diesel is its first output.
+        for (Ingredient extra : r.extraOutputs())
+            for (String item : extra.alternatives())
+                if (!item.equals(r.output())) byOutput.computeIfAbsent(item, k -> new ArrayList<>()).add(r);
+    }
 
     public void addSource(String item, Source s) { revision++; sources.computeIfAbsent(item, k -> new ArrayList<>()).add(s); }
 

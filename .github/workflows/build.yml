@@ -49,6 +49,7 @@ jobs:
         run: |
           failed=0
           python3 -I tools/ci/check_exec.py || failed=1
+          python3 -I tools/ci/check_scenarios.py || failed=1
           sh ./gradlew --no-daemon --console=plain :core:test || failed=1
           node --test tools/telemetry/test/worker.test.mjs || failed=1
           mkdir out
@@ -123,7 +124,10 @@ jobs:
               HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/forge_pack.sh pack ;;
             create) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.20.1 create-fabric ;;
             botania) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.20.1 botania ;;
-            techreborn) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.21.1 techreborn ;;
+            # [set:techreborn] alone is 1.21.1; add [module:fabric-1.20.1] for the exact
+            # 1.20.1 check the nightly runs as mods-1.20.1-techreborn (nightly #115).
+            techreborn) ver=1.21.1; [ "$MODULE" = fabric-1.20.1 ] && ver=1.20.1
+              HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh "$ver" techreborn ;;
             tinkers) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.20.1 hephaestus ;;
             *) HEAD_MESSAGE="[scenario:$REGEX]" python3 tools/ci/scenarios.py "$MODULE" $flags ;;
           esac

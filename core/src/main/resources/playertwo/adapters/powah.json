@@ -9,22 +9,48 @@
         "inputs": [
           "ingredients[]"
         ],
-        "output": "result"
+        "output": "result",
+        "level": "energy"
       },
       "setup": {
         "place": [
           {
-            "block": "powah:energy_cable_starter",
+            "block": [
+              "powah:energy_cable_starter",
+              "powah:energy_cable_basic",
+              "powah:energy_cable_hardened",
+              "powah:energy_cable_blazing",
+              "powah:energy_cable_niotic",
+              "powah:energy_cable_spirited",
+              "powah:energy_cable_nitro"
+            ],
             "at": [
               [
                 2,
                 0,
                 0
               ]
+            ],
+            "heat": [
+              480000,
+              1920000,
+              4800000,
+              19200000,
+              48000000,
+              192000000,
+              960000000
             ]
           },
           {
-            "block": "powah:furnator_starter",
+            "block": [
+              "powah:furnator_starter",
+              "powah:furnator_basic",
+              "powah:furnator_hardened",
+              "powah:furnator_blazing",
+              "powah:furnator_niotic",
+              "powah:furnator_spirited",
+              "powah:furnator_nitro"
+            ],
             "at": [
               [
                 3,
@@ -36,20 +62,47 @@
               "minecraft:coal",
               "minecraft:charcoal"
             ],
-            "fuel_count": 4
+            "fuel_count": 16,
+            "heat": [
+              96000,
+              384000,
+              960000,
+              3840000,
+              9600000,
+              38400000,
+              192000000
+            ]
           },
           {
-            "block": "powah:energizing_rod_starter",
+            "block": [
+              "powah:energizing_rod_starter",
+              "powah:energizing_rod_basic",
+              "powah:energizing_rod_hardened",
+              "powah:energizing_rod_blazing",
+              "powah:energizing_rod_niotic",
+              "powah:energizing_rod_spirited",
+              "powah:energizing_rod_nitro"
+            ],
             "at": [
               [
                 2,
                 1,
                 0
               ]
+            ],
+            "heat": [
+              480000,
+              1920000,
+              4800000,
+              19200000,
+              48000000,
+              192000000,
+              960000000
             ]
           }
         ]
-      }
+      },
+      "wait": 600
     }
   },
   "refuel": [

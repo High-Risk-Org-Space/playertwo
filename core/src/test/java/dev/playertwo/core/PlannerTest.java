@@ -532,6 +532,60 @@ class PlannerTest {
     }
 
     @Test
+    void bloodStandingTierCheckedAndOrbTierPlanned() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/bloodmagic.json"))) { ad.load(r); }
+        // Tier 3 altar recipe (heat = tier), tier 2 altar standing: plan builds the
+        // upgrade gathering only the shortfall (20 of 28 runes), not a second altar.
+        k.addRecipe(new Recipe("slate3", "bloodmagic:altar", List.of(Ingredient.of(1, "minecraft:oak_log")),
+                "bloodmagic:infusedslate", 1, 3));
+        var planner = new Planner(k, ad);
+        Map<String,Integer> inv = new HashMap<>(Map.of("minecraft:oak_log", 1, "bloodmagic:blankrune", 20,
+                "minecraft:stone_bricks", 8, "minecraft:glowstone", 4));
+        Plan up = planner.plan("bloodmagic:infusedslate", 1, inv, Set.of("bloodmagic:altar", "bloodmagic:altar@2"));
+        assertTrue(up.feasible(), up.steps().toString());
+        assertTrue(up.steps().stream().anyMatch(st -> st instanceof Step.Build b
+                && b.build().name().contains("blood altar")), up.steps().toString());
+        // Tier 3 standing: no build, craft where it stands.
+        Plan ok = planner.plan("bloodmagic:infusedslate", 1, Map.of("minecraft:oak_log", 1),
+                Set.of("bloodmagic:altar", "bloodmagic:altar@3"));
+        assertTrue(ok.feasible(), ok.steps().toString());
+        assertTrue(ok.steps().stream().noneMatch(st -> st instanceof Step.Build), ok.steps().toString());
+        // Orb tier: alchemy recipe declaring tier 3 gathers a magician-or-better orb,
+        // never the weak orb also carried.
+        k.addRecipe(new Recipe("alchemy3", "bloodmagic:alchemytable", List.of(Ingredient.of(1, "minecraft:oak_log")),
+                "bloodmagic:reagentx", 1, 3));
+        Plan orb = planner.plan("bloodmagic:reagentx", 1, Map.of("minecraft:oak_log", 1,
+                "bloodmagic:alchemytable", 1, "bloodmagic:weakbloodorb", 1, "bloodmagic:magicianbloodorb", 1));
+        assertTrue(orb.feasible(), orb.steps().toString());
+    }
+
+    @Test
+    void arsSourceCostGathersCharcoalAndScribeTableBuilds() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/ars_nouveau.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("gem", "ars_nouveau:imbuement", List.of(Ingredient.of(1, "minecraft:oak_log")),
+                "ars_nouveau:source_gem", 1, 500));
+        var planner = new Planner(k, ad);
+        Plan p = planner.plan("ars_nouveau:source_gem", 1, Map.of("minecraft:oak_log", 1),
+                Set.of("ars_nouveau:imbuement_chamber", "ars_nouveau:arcane_pedestal"));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:charcoal")), p.steps().toString());
+        // Glyph recipe: planner builds the scribe table from a carried one.
+        k.addRecipe(new Recipe("glyph", "ars_nouveau:glyph", List.of(Ingredient.of(1, "minecraft:oak_log")),
+                "ars_nouveau:glyph_x", 1));
+        Plan g = planner.plan("ars_nouveau:glyph_x", 1, Map.of("minecraft:oak_log", 1, "ars_nouveau:scribes_table", 1));
+        assertTrue(g.feasible(), g.steps().toString());
+        assertTrue(g.steps().stream().anyMatch(st -> st instanceof Step.Build b
+                && b.build().name().contains("scribe")), g.steps().toString());
+        // Relay + sourcelink kinds are named builds; relay extras gather the wand.
+        var relay = dev.playertwo.core.blueprint.Blueprints.named("source relay").orElseThrow();
+        assertEquals(3, relay.placements().size());
+        assertTrue(dev.playertwo.core.blueprint.Blueprints.extras(relay)
+                .containsKey("ars_nouveau:dominion_wand"));
+        assertTrue(dev.playertwo.core.blueprint.Blueprints.named("mycelial sourcelink setup").isPresent());
+    }
+
+    @Test
     void settingsRoundTrip() {
         var s = new Settings();
         s.autonomy = Settings.Autonomy.OWNER_ONLY; s.llmEndpoint = "http://localhost:11434/v1/chat/completions"; s.llmModel = "llama3";

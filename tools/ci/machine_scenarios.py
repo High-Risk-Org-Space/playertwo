@@ -82,7 +82,7 @@ CREATE = [
         _use("millstone", "Built the create millstone.", "create:wheat_flour", "create:millstone"))),
     ("build and use a create compactor", 150, _case(
         ["create:basin 1", "create:mechanical_press 1", "create:cogwheel 1", "create:large_cogwheel 1",
-         "create:shaft 1", "create:creative_motor 1",
+         "create:shaft 1", "create:creative_motor 1", "create:blaze_burner 1",
          "minecraft:calcite 1", "minecraft:flint 2", "minecraft:lava_bucket 1"],
         "build a create compactor then get 1 minecraft:diorite",
         _use("compactor", "Built the create compactor.", "minecraft:diorite", "create:basin"))),
