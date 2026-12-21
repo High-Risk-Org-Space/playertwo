@@ -2118,7 +2118,7 @@ final class EntityBody implements Body {
                 // flat arena at y=-60 the worldgen floor clamp put iron's level at
                 // y=-53, so prospecting stair-upped into open air and wedged on the
                 // stone pile instead of gathering the ore placed beside it (#68).
-                prospectY = Math.min(prospectY, surfaceAround() - 2);
+                prospectY = Math.min(prospectY, surfaceAround() - 8);
                 prospectCyc = 0; prospectK = 0; prospectAdvances = 0; prospectBlocked = 0; prospectCursor = null; prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
                 dbg("prospecting " + blockId + ": branch level y=" + prospectY + " from y=" + me.getBlockY()
                         + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
