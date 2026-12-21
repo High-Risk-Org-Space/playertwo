@@ -876,8 +876,8 @@ final class EntityBody implements Body {
                 + " gametime=" + level().getGameTime() + " daytime=" + level().getDayTime()
                 + " difficulty=" + level().getDifficulty() + " raining=" + level().isRaining() + " thundering=" + level().isThundering()
                 + " canSeeSky=" + level().canSeeSky(feet.above()) + " surfaceAround=" + surfaceAround());
-        out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=?"
-                + " air=" + me.getAirSupply() + " xpLevel=" + me.experienceLevel
+        out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=not-modelled"
+                + " air=" + me.getAirSupply() + " xpLevel=" + me.experience().level()
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
                 + " fall=" + me.fallDistance + " motion=" + me.getDeltaMovement() + " effects=" + me.getActiveEffects());
         out.add("snapshot: " + debugSnapshot());
@@ -2362,7 +2362,11 @@ final class EntityBody implements Body {
     /** One step of a staircase up: clear headroom ahead, hop onto the block ahead. */
     private boolean stairUp(BlockPos p) {
         BlockPos a = p.relative(pdir);
-        var cells = java.util.List.of(a.above(), a.above(2));
+        // p.above(2) is the room our own head needs to hop onto the step: without clearing
+        // it the hop bounces under the ceiling forever, wedged at one spot rotating
+        // directions (diamond gear run 50743225561, 0,-42,-146, onGround bouncing).
+        // The escape staircase already clears it; prospecting stair-up did not.
+        var cells = java.util.List.of(p.above(2), a.above(), a.above(2));
         Dig r = digCells(cells, a.above());
         if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); stairBlockedDirs.clear(); stairDumped = false; }
         else if (r == Dig.BLOCKED) { dbg("stair up blocked at " + a.toShortString() + " heading " + pdir + ": " + lastBlockedReason); noteStairBlocked(p, pdir, cells, a.above()); pdir = pdir.getClockWise(); prospectBlocked++; }
