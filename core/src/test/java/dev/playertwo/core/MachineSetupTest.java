@@ -128,6 +128,7 @@ class MachineSetupTest {
         assertEquals(Map.of("ae2:item_storage_cell_1k", 1), Blueprints.extras(Blueprints.ae2ControllerNetwork()));
 
         for (String machine : Blueprints.MEKANISM_MACHINES) {
+            if (machine.equals("purification_chamber")) continue; // gas layout asserted below
             Goal.Build b = Blueprints.mekanismMachine(machine).orElseThrow();
             var c = cells(b);
             assertEquals("mekanism:" + machine, c.get("2,0,0").item());
@@ -143,6 +144,8 @@ class MachineSetupTest {
         assertEquals("mekanism:electrolytic_separator", purify.get("2,0,0").item());
         assertEquals("facing=north", purify.get("2,0,0").state(), "oxygen tank on the east face, into the tube");
         assertEquals("mekanism:basic_pressurized_tube", purify.get("3,0,0").item());
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("3,1,0").item());
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("4,1,0").item(), "tube over the chamber, oxygen in its top face");
         assertEquals("mekanism:purification_chamber", purify.get("4,0,0").item());
         assertEquals("mekanism:basic_universal_cable", purify.get("2,0,1").item(), "power behind the separator");
         assertEquals("mekanism:basic_universal_cable", purify.get("4,0,1").item(), "power behind the chamber");

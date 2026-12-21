@@ -204,9 +204,9 @@ def register_machine_scenarios(mod_scenarios, probe):
                  "mekanism:osmium_compressor"))),
         # The gas chain: separator splits the poured water, oxygen runs through the tube into
         # the chamber, iron ore purifies to clumps. No flint carried: the oxygen is piped.
-        ("build and use a mekanism purification chamber", 300, _case(
+        ("build and use a mekanism purification chamber", 240, _case(
             ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
-             "mekanism:basic_pressurized_tube 1", "mekanism:basic_universal_cable 3",
+             "mekanism:basic_pressurized_tube 3", "mekanism:basic_universal_cable 3",
              "powah:energy_cell_creative 1", "minecraft:water_bucket 1", "minecraft:iron_ore 1"],
             "build a mekanism purification chamber then get 3 mekanism:clump_iron",
             _use("purification", "Built the mekanism purification chamber.", "mekanism:clump_iron",

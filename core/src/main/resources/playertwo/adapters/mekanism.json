@@ -116,7 +116,7 @@
       "mode": "machine",
       "station": "mekanism:purification_chamber",
       "cost": 5,
-      "wait": 300,
+      "wait": 120,
       "shape": {
         "inputs": [
           "itemInput"

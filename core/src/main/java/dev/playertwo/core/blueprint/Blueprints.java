@@ -577,8 +577,9 @@ public final class Blueprints {
 
     /**
      * A purification chamber with its oxygen supply built in, the first Mekanism gas chain:
-     * an electrolytic separator west, a basic pressurized tube east of it into the chamber's
-     * west face, universal cables behind both machines and the power source behind the middle
+     * an electrolytic separator west, basic pressurized tubes east of it, up and over the
+     * chamber so oxygen enters its top face, universal cables behind both machines and the
+     * power source behind the middle
      * cable. The separator faces north, so its right-hand (oxygen) tank ejects east into the
      * tube; the hydrogen tank fills on its west side and stops the separator once full, which
      * is long after one purification run has its oxygen. A water bucket is gathered with the
@@ -592,6 +593,8 @@ public final class Blueprints {
         return new Goal.Build("mekanism purification chamber", List.of(
                 exact(2, 0, 0, "mekanism:electrolytic_separator", "facing=north"),
                 exact(3, 0, 0, "mekanism:basic_pressurized_tube"),
+                exact(3, 1, 0, "mekanism:basic_pressurized_tube"),
+                exact(4, 1, 0, "mekanism:basic_pressurized_tube"),
                 exact(4, 0, 0, "mekanism:purification_chamber", "facing=north"),
                 exact(2, 0, 1, "mekanism:basic_universal_cable"),
                 exact(3, 0, 1, "mekanism:basic_universal_cable"),

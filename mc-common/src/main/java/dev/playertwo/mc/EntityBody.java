@@ -2276,6 +2276,23 @@ final class EntityBody implements Body {
                     me.getMoveControl().setWantedPosition(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 0.8);
                 return Status.RUNNING;
             }
+            // A controller network is not built until the controller comes online: it boots
+            // for some ticks after the last block lands, and unloading into it before then
+            // finds every container full. Wait for it, bounded, instead of reporting done.
+            for (Goal.Placement pl : build.placements()) {
+                if (!pl.item().equals("ae2:controller")) continue;
+                BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+                String state = null;
+                for (var prop : level().getBlockState(cell).getProperties())
+                    if (prop.getName().equals("state")) state = propName(level().getBlockState(cell), prop);
+                if (state != null && !state.equals("online")) {
+                    if (++buildFormAttempts > 200) {
+                        fail("the me controller didn't come online (" + state + ")");
+                        return Status.FAILED;
+                    }
+                    return Status.RUNNING;
+                }
+            }
             fitStorageCell(build);
             fitPatterns(build);
             if (!fitSeparatorWater(build)) return Status.FAILED;
@@ -2317,7 +2334,10 @@ final class EntityBody implements Body {
                 // places it: find a solid neighbour (the controller, in the layout) and
                 // use the cable on the face that points into this cell.
                 BlockPos host = null; net.minecraft.core.Direction face = null;
-                for (var dir : net.minecraft.core.Direction.values()) {
+                for (var dir : new net.minecraft.core.Direction[] {
+                        net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST,
+                        net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
+                        net.minecraft.core.Direction.DOWN, net.minecraft.core.Direction.UP}) {
                     BlockPos n = cell.relative(dir);
                     if (!level().getBlockState(n).isAir()
                             && !level().getBlockState(n).getCollisionShape(level(), n).isEmpty()) {
@@ -2864,7 +2884,9 @@ final class EntityBody implements Body {
 
     /** Pick concrete items for each ingredient slot from the inventory, most plentiful alternative first. */
     private Map<String, Integer> chooseInputs(Recipe r, int runs) {
-        Map<String, Integer> inv = inventory(), use = new HashMap<>();
+        // Linked: inputs are inserted in recipe order (a combiner's main input before its
+        // extra, or the extra lands in the main slot and the main is then refused).
+        Map<String, Integer> inv = inventory(), use = new java.util.LinkedHashMap<>();
         for (Ingredient ing : r.inputs()) {
             List<String> alts = new ArrayList<>(ing.alternatives());
             if (ing.uneven()) {
@@ -3427,6 +3449,15 @@ final class EntityBody implements Body {
                     + " be=" + Compat.saved(level().getBlockEntity(station))
                     + " above=" + level().getBlockState(station.above(2)) + " "
                     + Compat.saved(level().getBlockEntity(station.above(2))));
+            // A supplied station (oxygen tube, power cable) fails in its neighbours, not in
+            // itself: dump them too, so the cause is in the log instead of guessed at.
+            for (var dir : net.minecraft.core.Direction.values()) {
+                BlockPos n = station.relative(dir);
+                if (level().getBlockEntity(n) != null)
+                    dbg("neighbour " + dir + " " + n.toShortString() + " "
+                            + BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock())
+                            + " be=" + Compat.saved(level().getBlockEntity(n)));
+            }
             fail(sup.station() + " produced nothing in " + waitSeconds + " seconds: is it powered?");
             releaseStation(); return Status.FAILED;
         }
