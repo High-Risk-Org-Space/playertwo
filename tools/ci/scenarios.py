@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Targeted in-game scenarios on a superflat world: each builds a small arena, spawns a companion in it and checks one behaviour.
 Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-module> [gradle flags...]"""
+import pathlib as _pathlib, sys as _sys
+_sys.path.insert(0, str(_pathlib.Path(__file__).parent))
+from dump_format import clean_section, collapse, meaningful_debug
 import os, random, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
@@ -54,8 +57,10 @@ dumps = []
 def failure_dump(name, limit, secs, pos, order, mark):
     """Evidence for a failed/timed-out scenario, captured before the next arena kills the companion:
     position/goal/inventory (status, every dimension), the companion's own "why" (goal, current plan
-    step, what comes next, the trouble), a debug snapshot, the debug trace tail, and this scenario's
-    recent plan/step/problem debug lines. Printed, appended to the summary, and saved in ci-out/."""
+    step, what comes next, the trouble), the bounded in-game failure dump (final state, block
+    map, last few snapshots, movement waypoints, decision/action timeline), and this scenario's
+    meaningful plan/step/problem debug lines. Printed, appended to the summary, saved in ci-out/.
+    The full raw log remains in the artifact."""
     import os as _os
     out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else 'EXITED'})",
            f"inputs: module={_os.environ.get('MODULE', '?')} set={_os.environ.get('SCENARIO_SET', '?')} seed={_os.environ.get('SEED', 'flat-arena')} "
@@ -76,23 +81,22 @@ def failure_dump(name, limit, secs, pos, order, mark):
         dim, x, y, z = (nearest[1], nearest[2], nearest[3], nearest[4]) if nearest else ("minecraft:overworld", *pos)
         out.append(f"nearest companion: {'none in any dimension' if nearest is None else f'{x}, {y}, {z} in {dim} ({int(nearest[0] ** 0.5)} blocks from arena)'}")
         for label, cmd in (("why (goal, plan step, next, trouble)", f"execute in {dim} positioned {x} {y} {z} run companion tell why"),
-                           ("debug snapshot", f"execute in {dim} positioned {x} {y} {z} run companion debug snapshot"),
-                           ("debug trace (last 25)", "companion debug trace"),
-                           ("recent events (subsystem/caller/target/mining/nav/pos/reason)", "companion debug events"),
-                           ("failure dump (state/inventory/tools/directions/block map/movement/events)",
+                           ("failure dump (state/plan context/inventory/tools/POIs/directions/block map/"
+                            "last snapshots/movement timeline/decisions)",
                             f"execute in {dim} positioned {x} {y} {z} run companion debug dump")):
             m0 = len(lines)
             try: send(cmd, 1.0)
             except (BrokenPipeError, OSError): break
             seg = [l.rstrip() for l in lines[m0:] if "The time is" not in l]
-            out += [f"{label}:"] + (seg[-2000:] or ["  (no reply)"])  # dump is long; never truncate evidence
+            out += [f"{label}:"] + (clean_section(seg) or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
-            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel")
-    recent = [l.rstrip() for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
-    out += [f"recent debug lines for this scenario (last {min(len(recent), 200)} of {len(recent)}):"] + recent[-200:]
+            "breaking off", "healed", "no reachable", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel")
+    recent, recent_total = meaningful_debug(lines[mark:], keys, limit=40)
+    out += [f"meaningful debug lines for this scenario (last {len(recent)} distinct of {recent_total}, repeats collapsed):"] + recent
     dragon_log = [l.rstrip()[:400] for l in lines[mark:] if any(k in l for k in ("dragon:", "The dragon", "I couldn't", "exit portal is open"))]
     if dragon_log:
-        out += [f"dragon lines for this scenario (last {min(len(dragon_log), 40)} of {len(dragon_log)}):"] + dragon_log[-40:]
+        dragon_log = collapse(dragon_log, 20)
+        out += [f"dragon lines for this scenario (last {len(dragon_log)} distinct, repeats collapsed):"] + dragon_log
     text = "\n".join(out) + "\n"
     dumps.append(text)
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80]

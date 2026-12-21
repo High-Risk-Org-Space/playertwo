@@ -95,7 +95,10 @@ public final class Companion {
     public Instinct.Reflex reflex() { return reflex; }
     /** Why the last thing that went wrong did, or empty. */
     public String problem() { return !lastProblem.isEmpty() && ticks - lastProblemAt < PROBLEM_TTL ? lastProblem : ""; }
-    private void recordProblem(String p) { lastProblem = p; lastProblemAt = ticks; }
+    private void recordProblem(String p) {
+        if (!p.equals(lastProblem)) body.decision("problem", String.valueOf(goal), p);
+        lastProblem = p; lastProblemAt = ticks;
+    }
     private void clearProblem() { lastProblem = ""; }
     public Schedule schedule() { return schedule; }
     public void schedule(Schedule s) { schedule = s; }
@@ -137,6 +140,8 @@ public final class Companion {
     private void start(Goal g, boolean idle) {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
+        body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
+                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; owner idle, no active order" : "; ordered/queued goal"));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0;
         // Wander bound anchors to the ordered goal, not each gather job or idle chore:
         // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
@@ -227,7 +232,10 @@ public final class Companion {
     private boolean survive() {
         boolean working = !(goal instanceof Goal.Follow || goal instanceof Goal.Stay) || idleDriven;
         Instinct.Reflex r = Instinct.decide(body.vitals(), working);
-        if (r != reflex) { reflex = r; if (r != Instinct.Reflex.NONE) body.debug("instinct " + r); }
+        if (r != reflex) {
+            reflex = r;
+            if (r != Instinct.Reflex.NONE) { body.debug("instinct " + r); body.decision("survival-reflex", String.valueOf(goal), String.valueOf(r)); }
+        }
         // Feeding the owner only fits around following them.
         if (r == Instinct.Reflex.NONE || r == Instinct.Reflex.FEED_OWNER && !(goal instanceof Goal.Follow)) return false;
         return body.react(r) == Status.RUNNING;
@@ -348,6 +356,7 @@ public final class Companion {
     }
 
     private void finish(String msg) {
+        body.decision(idleDriven ? "idle-exit" : "goal-finished", String.valueOf(goal), msg);
         ended("done", ""); // unless it has already been told otherwise
         if (!idleDriven && !msg.isEmpty()) body.say(msg); // empty: the body already said what happened
         next();
@@ -418,6 +427,7 @@ public final class Companion {
                 // run 50609471757: both iron ores excluded, "I don't know how to get
                 // minecraft:iron_pickaxe here" 19 s into the milestone).
                 body.debug("plan for " + item + " infeasible only through excluded sources; clearing and retrying");
+                body.decision("replan", item, "only excluded sources remained; clearing exclusions and retrying");
                 failedSources.clear();
                 return PlanResult.RUNNING;
             }
@@ -425,16 +435,23 @@ public final class Companion {
                 if (tryAutoBuildStation(item)) return PlanResult.RUNNING;
                 String why = planner.explain(item, body.inventory(), body.nearbyStations());
                 planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);
+                body.decision("plan-failed", item, planProblem + "; have=" + body.inventory().getOrDefault(item, 0) + " need=" + count);
                 return PlanResult.FAILED;
             }
             steps = new ArrayDeque<>(p.steps());
             planSize = steps.size();
             planned = true;
             body.debug("plan for " + count + "x " + item + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
+            body.decision("plan-chosen", item, "have=" + body.inventory().getOrDefault(item, 0) + " need=" + count
+                    + " steps=" + p.steps().size() + " cost=" + Math.round(p.cost())
+                    + (p.steps().isEmpty() ? "" : " first=" + p.steps().get(0)));
         }
         Step s = steps.peek();
         if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
-        if (s != lastStep) { lastStep = s; body.debug("step " + s); }
+        if (s != lastStep) {
+            lastStep = s; body.debug("step " + s);
+            body.decision("step-start", item, String.valueOf(s));
+        }
         Status st;
         if (s instanceof Step.Gather g) st = body.gather(g.item(), g.count(), g.source());
         else if (s instanceof Step.Build b) {
@@ -443,7 +460,11 @@ public final class Companion {
             if (buildStep != s) { buildStep = s; body.beginBuild(b.build()); }
             st = body.build(b.build());
         } else st = body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
-        if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
+        if (st != Status.RUNNING) {
+            body.debug("step " + st + ": " + s);
+            body.decision(st == Status.SUCCESS ? "step-done" : "step-failed", item,
+                    s + (st == Status.FAILED && !body.problem().isEmpty() ? "; " + body.problem() : ""));
+        }
         if (st == Status.SUCCESS) {
             steps.poll(); failures = 0;
             // Felling a whole tree or ore vein yields more than one step asked for: re-plan so we don't gather it again.

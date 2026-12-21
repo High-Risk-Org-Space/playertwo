@@ -50,7 +50,8 @@ jobs:
         run: |
           failed=0
           sh ./gradlew --no-daemon --console=plain :core:test || failed=1
-          node --test tools/telemetry/test/worker.test.mjs || failed=1
+          node --test tools/telemetry/test/worker.test.mjs
+          python3 tools/ci/test_dump_format.py || failed=1
           mkdir out
           for m in $LOADER_MODULES; do
             flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge

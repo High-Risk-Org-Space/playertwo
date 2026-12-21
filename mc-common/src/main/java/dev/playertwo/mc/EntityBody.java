@@ -9,6 +9,8 @@ import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.plan.Step;
 import dev.playertwo.core.report.EventRing;
+import dev.playertwo.core.report.MovementTrail;
+import dev.playertwo.core.report.SnapshotWindow;
 import dev.playertwo.core.survival.MobTactics;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -57,10 +59,12 @@ final class EntityBody implements Body {
     private BlockPos jobAnchor;
     private BlockPos target;
     private float mining;
-    /** Detailed recent actions for failure dumps: who touched mining/nav/escape state, and why it stopped. */
+    /** Meaningful actions/decisions for failure dumps; raw per-tick detail stays in the debug log. */
     private final EventRing events = new EventRing(300);
-    /** Movement history for failure dumps: sampled every game second, last 3 game-minutes. */
-    private final java.util.ArrayDeque<String> movement = new java.util.ArrayDeque<>();
+    /** Waypoints/stops/activity changes for failure dumps, collapsed instead of one line per second. */
+    private final MovementTrail movement = new MovementTrail(40);
+    /** Last few distinct state snapshots: final state plus immediate transition, repeats as xN. */
+    private final SnapshotWindow snapshots = new SnapshotWindow(3);
     /** Mining progress per cell, so alternating between two cells (escape staircase vs safety
      *  reflex, detour vs target) resumes each where it left off instead of resetting both
      *  forever -- the escape wedge frozen at one tick's increment (iron run 50623611546). */
@@ -714,8 +718,16 @@ final class EntityBody implements Body {
         event(subsystem, caller, action, at, mining, mining, reason);
     }
 
-    /** The last detailed actions, oldest first, for /companion debug events and failure dumps. */
-    List<String> recentEvents(int n) { return events.tail(n); }
+    /** Brain decision (goal/plan/step/idle/stop) recorded with tick, position and reason. */
+    @Override public void decision(String action, String target, String reason) {
+        events.add(new EventRing.Event(me.tickCount, "decision", "brain", action,
+                target == null ? "" : target, -1, -1,
+                me.getNavigation().isDone() ? "idle" : "moving",
+                me.blockPosition().toShortString(), reason == null ? "" : reason));
+    }
+
+    /** The last meaningful actions/decisions, oldest first, for /companion debug events and dumps. */
+    List<String> recentEvents(int n) { return events.meaningfulTail(n); }
 
     /** Zero the live mining progress, recording who did it and how much was lost. Per-cell
      *  progress is kept, so returning to the cell resumes instead of starting over. */
@@ -862,10 +874,11 @@ final class EntityBody implements Body {
 
 
     /**
-     * Everything available about this companion, for every test failure dump (not only stair
-     * blocks): state/telemetry fields, inventory/tools, prospect/job state, per-direction
-     * dig reasons, a 3x3 block map by layer plus a 5x5 symbol map, movement history and
-     * the event ring. Read-only: evaluating directions never digs or places.
+     * Concise failure evidence for every test failure: final state, goal/plan context from the
+     * caller, inventory/tools/POIs, per-direction dig reasons, block maps, the last few distinct
+     * snapshots, collapsed movement waypoints/stops, and a meaningful decision/action timeline.
+     * Raw per-tick state remains in the debug log artifact; this dump is bounded and readable.
+     * Read-only: evaluating directions never digs or places.
      */
     List<String> failureDumpLines() {
         List<String> out = new ArrayList<>();
@@ -880,8 +893,18 @@ final class EntityBody implements Body {
                 + " air=" + me.getAirSupply() + " xpLevel=" + me.experience().level()
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
                 + " fall=" + me.fallDistance + " motion=" + me.getDeltaMovement() + " effects=" + me.getActiveEffects());
+        var brain = me.brain();
+        out.add("goal: " + brain.goal() + (brain.idleDriven() ? " (idle chore)" : "")
+                + " queued=" + brain.queued()
+                + (brain.goal() instanceof Goal.Obtain o
+                        ? " have=" + count(o.item()) + " need=" + o.count() : "")
+                + (brain.problem().isEmpty() ? "" : " problem=" + brain.problem()));
+        var plan = brain.plan();
+        out.add("plan: " + (plan.isEmpty() ? "none remaining"
+                : (brain.planSize() - plan.size() + 1) + "/" + brain.planSize() + " current=" + plan.get(0)
+                        + " remaining=" + plan.subList(0, Math.min(12, plan.size()))
+                        + (plan.size() > 12 ? " +" + (plan.size() - 12) + " more" : "")));
         out.add("pois: " + poiSummary());
-        out.add("snapshot: " + debugSnapshot());
         out.add("activity: " + activity() + " problem=" + problem + " stuckLevel=" + stuckLevel + " escaping=" + escaping);
         out.add("job: key=" + jobKey + " ticks=" + jobTicks + "/" + jobTotalTicks + " anchor=" + jobAnchor
                 + " target=" + target + " detour=" + detour + " station=" + station + " restocking=" + restocking
@@ -921,10 +944,13 @@ final class EntityBody implements Body {
             }
         }
         out.add(sym.toString());
-        out.add("movement history (every game second, last " + movement.size() + "):");
-        out.addAll(movement);
-        out.add("recent events (subsystem/caller/target/mining/nav/pos/reason):");
-        recentEvents(120).forEach(l -> out.add("event " + l));
+        snapshots.add(me.tickCount, debugSnapshot());
+        out.add("last snapshots (distinct, repeats collapsed):");
+        snapshots.lines().forEach(l -> out.add("  " + l));
+        out.add("movement (waypoints/stops, repeats collapsed):");
+        movement.lines().forEach(l -> out.add("  " + l));
+        out.add("decision/action timeline (meaningful events, repeats collapsed):");
+        recentEvents(60).forEach(l -> out.add("  " + l));
         return out;
     }
 
@@ -1075,16 +1101,19 @@ final class EntityBody implements Body {
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
         dragon.abandon(); // a dropped dragon order must not leave its stand-in player in the End
         if (me.tickCount % 20 == 0) {
-            movement.addLast("t=" + me.tickCount + " pos=" + String.format(Locale.ROOT, "%.2f,%.2f,%.2f", me.getX(), me.getY(), me.getZ())
-                    + " health=" + me.getHealth() + " fall=" + String.format(Locale.ROOT, "%.1f", me.fallDistance)
-                    + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " mining=" + String.format(Locale.ROOT, "%.3f", mining)
-                    + " miningAt=" + miningAt + " target=" + target + " activity=" + activity());
-            while (movement.size() > 180) movement.removeFirst();
+            BlockPos feet = me.blockPosition();
+            movement.add(me.tickCount, feet.getX(), feet.getY(), feet.getZ(), activity(),
+                    target == null ? "" : target.toShortString(),
+                    me.getNavigation().isDone() ? "idle" : "moving");
         }
         safetyReflex();
         watchdog();
         diagnose();
-        if (me.tickCount % 200 == 0 && DebugLog.on()) dbg("snapshot " + debugSnapshot());
+        if (me.tickCount % 200 == 0) {
+            String snapshot = debugSnapshot();
+            snapshots.add(me.tickCount, snapshot);
+            if (DebugLog.on()) dbg("snapshot " + snapshot);
+        }
         pickUpItems();
         swim();
         if (--seenCooldown <= 0 && Budget.heavy(level())) { seenCooldown = 100; scanSeen(); }
@@ -1450,6 +1479,8 @@ final class EntityBody implements Body {
             if (approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
             Set<Block> any = new HashSet<>(wanted); any.add(block);
             target = findBlock(any);
+            if (target != null) event("gather", "mineStep", "target-acquired", target,
+                    src.id() + " job=" + jobKey + " anchor=" + (jobAnchor == null ? "none" : jobAnchor.toShortString()));
             if (target == null && within != null) { endJob(); return Status.FAILED; }
             bestDist = Double.MAX_VALUE; noProgress = 0;
             if (target == null) {
@@ -2217,7 +2248,13 @@ final class EntityBody implements Body {
         fake.gameMode.destroyBlock(cell);
         absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
         absorbXp(new net.minecraft.world.phys.AABB(cell).inflate(3.0), "mining");
-        if (tool.isEmpty()) { if (!toolId.isEmpty()) dbg("tool broke: " + toolId + " mining " + cell.toShortString()); cleanEmpty(); }
+        if (tool.isEmpty()) {
+            if (!toolId.isEmpty()) {
+                dbg("tool broke: " + toolId + " mining " + cell.toShortString());
+                event("tool", "mineCell", "broke", cell, toolId + " while mining " + blockName(cell));
+            }
+            cleanEmpty();
+        }
         event("mining", "mineCell", "broken", cell, mining, 0, blockName(cell));
         resetMining("mineCell", "block broken");
         cellProgress.remove(cell);
@@ -3160,6 +3197,11 @@ final class EntityBody implements Body {
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildFormAttempts = 0; buildBestDist = Double.MAX_VALUE;
         buildRemainingCache = Map.of();
         sparkAttempts = 0;
+        event("build", "beginBuild", build.name().equals("shelter") && !badShelterAnchors.isEmpty() ? "re-site" : "anchor",
+                buildAnchor, build.name() + (build.name().equals("shelter")
+                        ? buildUnderground ? " underground site" : " dry ground site" : "")
+                        + " placements=" + build.placements().size()
+                        + (badShelterAnchors.isEmpty() ? "" : " badAnchors=" + badShelterAnchors));
         dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString()
                 + (build.name().equals("shelter") ? buildUnderground ? " (underground site)" : " (dry ground site)" : "")
                 + " (" + build.placements().size() + " blocks)");

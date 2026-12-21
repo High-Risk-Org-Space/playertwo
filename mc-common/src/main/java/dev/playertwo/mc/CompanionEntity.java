@@ -441,13 +441,18 @@ public class CompanionEntity extends CompanionBase {
 
     @Override
     public void die(net.minecraft.world.damagesource.DamageSource source) {
-        if (!level().isClientSide) body().diag("died of " + source.getMsgId());
+        if (!level().isClientSide) {
+            body().diag("died of " + source.getMsgId());
+            body().event("survival", "die", "death", blockPosition(), source.getMsgId());
+        }
         if (!level().isClientSide && !isRemoved() && !dead) {
             // Default is player-like: respawn at its bed or world spawn, dropping things
             // per the server's death rules, then go back and retrieve them. The paid-revival
             // grave is an opt-in setting (death_needs_revival).
             if (SettingsStore.SETTINGS.deathNeedsRevival) Graves.bury(this);
             else Graves.playerRespawn(this, source);
+            body().event("survival", "die", "respawn", blockPosition(),
+                    SettingsStore.SETTINGS.deathNeedsRevival ? "grave revival" : "bed/world spawn, retrieve next");
         }
         super.die(source);
     }
