@@ -4880,8 +4880,8 @@ final class EntityBody implements Body {
     /** Stored energy the station admits to in its saved tag, or -1 where it admits none. */
     private long stationEnergy() {
         String tag = Compat.savedTag(level().getBlockEntity(station));
-        var m = java.util.regex.Pattern.compile("[{,]energy:(-?\\d+)").matcher(tag);
-        if (!m.find()) m = java.util.regex.Pattern.compile("[{,]Energy:(-?\\d+)").matcher(tag);
+        // PowerAcceptor:{energy:19997952L} in the saved tag (run 50911754285 dump).
+        var m = java.util.regex.Pattern.compile("[{,][Ee]nergy:(-?\\d+)").matcher(tag);
         return m.find() ? Long.parseLong(m.group(1)) : -1;
     }
 
