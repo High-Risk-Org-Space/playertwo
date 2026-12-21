@@ -3837,6 +3837,15 @@ final class EntityBody implements Body {
         if (stationWait % 200 == 1 && !KnowledgeLoader.ADAPTERS.supply(r.type()).isEmpty()) topUpGasSupply(r);
         // A gas chain fails in its supply machines, not in the station: dump their tanks
         // while waiting so a stall names the empty link instead of being guessed at.
+        if (stationWait == 1 && !KnowledgeLoader.ADAPTERS.supply(r.type()).isEmpty()) {
+            for (BlockPos q : BlockPos.betweenClosed(station.offset(-6, -1, -2), station.offset(13, 3, 9))) {
+                if (!level().hasChunkAt(q)) continue;
+                var state = level().getBlockState(q);
+                String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+                if (id.startsWith("mekanism:") || id.contains("energy_cell"))
+                    dbg("layout " + q.toShortString() + " " + state);
+            }
+        }
         if (stationWait % 600 == 1 && !KnowledgeLoader.ADAPTERS.supply(r.type()).isEmpty()) {
             dbg("waiting on " + sup.station() + " at " + station.toShortString() + " holds "
                     + Platform.contents(level(), station) + " be=" + Compat.saved(level().getBlockEntity(station)));

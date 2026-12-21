@@ -960,6 +960,10 @@ public final class Blueprints {
         out.add(exact(5, 0, 5, "mekanism:basic_universal_cable"));
         out.add(exact(11, 0, 2, "mekanism:basic_universal_cable"));
         out.add(exact(4, 0, 2, MEKANISM_GAS_POWER, "facing=north"));
+        // A second source on the supply row's cable: with one source the supply-row
+        // machines' energy stores stayed empty in scenario dumps while the chamber row
+        // filled, so each row gets its own.
+        out.add(exact(2, 0, 5, MEKANISM_GAS_POWER, "facing=north"));
         return new Goal.Build("mekanism chemical injection chamber", out);
     }
 
@@ -1028,6 +1032,8 @@ public final class Blueprints {
         out.add(exact(9, 0, 2, "mekanism:basic_universal_cable"));
         out.add(exact(4, 0, 5, "mekanism:basic_universal_cable"));
         out.add(exact(4, 0, 2, MEKANISM_GAS_POWER, "facing=north"));
+        // Second source on the supply row, as in the injection layout.
+        out.add(exact(3, 0, 5, MEKANISM_GAS_POWER, "facing=north"));
         return new Goal.Build("mekanism chemical dissolution chamber", out);
     }
 
