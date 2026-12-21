@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
  * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST), unless the pack declares a setup
  * for it (generator, casing, heat), which the companion builds from materials (see MachineSetupTest).
  * Eleven stations also have block layouts (Blueprints.forStation) the planner builds from gathered
- * materials before use, power still unmodelled: terra plate, alfheim portal, runic altar,
+ * materials before use (the Botania and Ars ones with their mana/source supply built in):
+ * terra plate, alfheim portal, runic altar,
  * enchanting apparatus, imbuement chamber, blood altar, smeltery, foundry, coke oven, crude blast
  * furnace and alloy kiln. Every other multiblock must already be standing, complete. In this
  * test's knowledge none of the eleven layouts' materials can be got, so even they stay unplanned

@@ -1,4 +1,4 @@
-# Power supply: charcoal, LP and lava
+# Power supply: charcoal, mana, LP and lava
 
 What it does: the companion makes its own common fuel and fills a blood altar, instead of
 every supply being the player's job. Example: told "get 8 charcoal" next to two trees with
@@ -28,6 +28,20 @@ eats to recover, and infuses the slate.
   (`immersiveengineering:coal_coke|minecraft:charcoal@4`); the planner gathers one kind at
   its own count. The alloy kiln burns charcoal or coal from its fuel slot, modelled as
   ordinary furnace fuel in the adapter pack, and a plan needing the kiln builds it.
+
+## Mana
+
+- **Planner-built Botania stations generate their own**: a terra plate, alfheim portal or
+  runic altar the planner raises carries four endoflames firing into its pool, drop-fed
+  charcoal as the build completes (8 for the altar, ~9,600 mana against an elemental rune's
+  5,200; 16 for the plate/portal, ~19,200), and the plate gets a spark placed on it and one
+  on its pool. Explicit build orders stay bare; the mana setup is its own order, refuel-fed.
+- **Scale**: one charcoal is ~1,200 mana over 40 seconds in an endoflame. Terrasteel is
+  500,000 mana (~417 charcoal) and opening the alfheim portal 200,000 (~167), so those
+  crafts wait on the pool — refuelling the endoflames from carried charcoal — and throw
+  their inputs only once the pool can pay. Generation stopping short fails with the pool's
+  mana against what is needed, not a silent timeout. A standing station with an empty pool
+  is not supplied by the planner: build a mana setup beside it or refuel its flowers.
 
 ## Blood altar LP
 
@@ -94,6 +108,10 @@ eats to recover, and infuses the slate.
   fuel counts (four charcoal pass, three fail, one coal coke passes), coke-oven charcoal
   standing and planner-built, lava bucket from a lava source, sacrifice and charge-orb
   parsing/codec.
+- Arena: `tools/ci/build_scenarios.py` — planner builds a powered runic altar and makes a
+  water rune from generated mana; planner terra plate / alfheim portal generate into their
+  pools (sparks placed) while the craft waits. Targeted shard:
+  `[set:botania][scenario:planner builds a powered]`.
 - Arena: `tools/ci/power_scenarios.py` — charcoal stockpile from gathered logs (base and
   pack sets); pack: self-sacrifice and mob-sacrifice slate infusions with no harness LP,
   a bound orb charged by sacrifice and spent twice at a placed alchemy table (the orb

@@ -312,8 +312,10 @@ def register_modded_build_scenarios(mod_scenarios, send):
         state, poll = _stored("imbuement chamber", (0, 0, 2), "source", "JAR")
         def passed(y, inv, log):
             poll(log)
+            # The drop-fed log line is the deterministic evidence (run 50729096021: gem
+            # made, jar peak seen only 66 — generation and drain complete between polls).
             ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and \
-                (state["max"] >= 133 or "with minecraft:charcoal" in log)
+                (state["max"] >= 133 or "drop-fed" in log)
             if ok:
                 print(f"POWER EVIDENCE planner source: jar source peaked at {state['max']}, "
                       f"source gem imbued with no build order and no harness source")
@@ -321,6 +323,78 @@ def register_modded_build_scenarios(mod_scenarios, send):
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
             "get 1 ars_nouveau:source_gem", passed
 
+
+    def planner_runic(ox):
+        # No build order and no harness mana: "get a water rune" alone. The planner must
+        # raise the powered runic altar itself (altar, its spreader and pool, a second
+        # spreader with four endoflames firing into the pool) and drop-feed the charcoal it
+        # gathered, or the rune (5,200 mana) has nothing to spend. Evidence: the rune, the
+        # drop-fed log lines, and the pool peak when a poll catches it (the altar spreader
+        # drains the pool as generation fills it, so the peak can stay low).
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        gear = ["botania:runic_altar 1", "botania:mana_spreader 2", "botania:mana_pool 1",
+                "botania:endoflame 4", "minecraft:dirt 4", "minecraft:charcoal 8",
+                "botania:mana_powder 1", "botania:manasteel_ingot 1", "minecraft:bone_meal 1",
+                "minecraft:sugar_cane 1", "minecraft:fishing_rod 1",
+                "botania:livingrock 1", "botania:twig_wand 1"]
+        state, poll = _stored("runic altar", (3, 0, 0), "mana", "MANA")
+        def passed(y, inv, log):
+            poll(log)
+            ok = inv.get("botania:rune_water", 0) >= 1 and "drop-fed" in log
+            if ok:
+                print(f"POWER EVIDENCE planner runic: pool mana peaked at {state['max']}, "
+                      f"water rune made from generated mana with no build order and no harness mana")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 botania:rune_water", passed
+
+    def planner_terra(ox):
+        # No build order and no harness mana or sparks: "get terrasteel" alone. The planner
+        # must raise the powered plate (pool four east, generation spreader, four
+        # endoflames), place a spark on the plate and one on the pool, and drop-feed the
+        # charcoal it gathered. Terrasteel itself is 500,000 mana (about 417 charcoal), so
+        # this scenario proves the wiring, not the ingot: both sparks placed and generated
+        # mana accumulating in the pool the plate's spark draws on, while the craft waits
+        # on the pool instead of throwing inputs that would despawn.
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        gear = ["botania:livingrock 5", "minecraft:lapis_block 4", "botania:terra_plate 1",
+                "botania:manasteel_ingot 1", "botania:mana_diamond 1", "botania:mana_pearl 1",
+                "botania:mana_pool 1", "botania:mana_spreader 1", "botania:endoflame 4",
+                "minecraft:dirt 4", "minecraft:charcoal 16", "botania:spark 2"]
+        state, poll = _stored("terra plate", (4, 0, 0), "mana", "MANA")
+        def passed(y, inv, log):
+            poll(log)
+            ok = state["max"] >= 8000 and log.count("spark on the") >= 2 and "drop-fed" in log \
+                and "mana wait" in log
+            if ok:
+                print(f"POWER EVIDENCE planner terra: pool mana peaked at {state['max']} from "
+                      f"generated mana, sparks placed on plate and pool, craft waiting on the pool")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 botania:terrasteel_ingot", passed
+
+    def planner_alfheim(ox):
+        # No build order and no harness mana: "get elementium" alone. The planner must raise
+        # the powered portal (frame, pylons on pools, generation line into the east pool)
+        # and drop-feed its charcoal. Opening takes 200,000 mana (about 167 charcoal), so
+        # as with the plate this proves generated mana accumulating in a pylon pool while
+        # the trade waits, not the trade itself.
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        gear = ["botania:livingwood_log 8", "botania:glimmering_livingwood_log 3",
+                "botania:alfheim_portal 1", "botania:natura_pylon 2", "botania:mana_pool 2",
+                "botania:manasteel_ingot 2", "botania:twig_wand 1",
+                "botania:mana_spreader 1", "botania:endoflame 4",
+                "minecraft:dirt 4", "minecraft:charcoal 16"]
+        state, poll = _stored("alfheim portal", (4, 0, 0), "mana", "MANA")
+        def passed(y, inv, log):
+            poll(log)
+            ok = state["max"] >= 8000 and "drop-fed" in log and "mana wait" in log
+            if ok:
+                print(f"POWER EVIDENCE planner alfheim: east pool mana peaked at {state['max']} "
+                      f"from generated mana, trade waiting on the pools")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 botania:elementium_ingot", passed
     def infusion_altar(ox):
         # No build order and no harness ring: "get dirt seeds" alone. The planner must
         # raise the altar, its eight pedestals and the lever from carried materials
@@ -339,6 +413,9 @@ def register_modded_build_scenarios(mod_scenarios, send):
         ("build an alfheim portal and trade through it", 300, alfheim_portal),
         ("build a runic altar and make a water rune on it", 300, runic_altar),
         ("build a mana setup and infuse manasteel from generated mana", 300, mana_setup),
+        ("planner builds a powered runic altar and makes a water rune from generated mana", 420, planner_runic),
+        ("planner builds a powered terra plate with sparks and generates mana into its pool", 420, planner_terra),
+        ("planner builds a powered alfheim portal and generates mana into its pool", 420, planner_alfheim),
     ]
     mod_scenarios["botania"] += botania
     mod_scenarios["pack"] += botania + [
