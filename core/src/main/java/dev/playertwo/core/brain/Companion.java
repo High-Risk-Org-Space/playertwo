@@ -137,7 +137,7 @@ public final class Companion {
     private void start(Goal g, boolean idle) {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0;
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         // Wander bound anchors to the ordered goal, not each gather job or idle chore:
         // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
         // at a time into unloaded chunks (diamond segment run 50650680575).
@@ -407,6 +407,10 @@ public final class Companion {
     private Step buildStep;
     /** Why {@link #executePlan} last gave up, in words for the owner. */
     private String planProblem = "";
+    /** Last step failure for the item being got, so a plan that then turns infeasible
+     *  (every source excluded by that failure) reports the concrete blocked reason
+     *  instead of "I don't know how to get it" (seed 1 escape-cooldown log gather). */
+    private String lastStepProblem = "", lastStepProblemItem = "";
 
     /**
      * One tick of getting {@code count} of {@code item} into the inventory, planning through the
@@ -432,6 +436,10 @@ public final class Companion {
             }
             if (!p.feasible()) {
                 if (tryAutoBuildStation(item)) return PlanResult.RUNNING;
+                if (item.equals(lastStepProblemItem) && !lastStepProblem.isEmpty()) {
+                    planProblem = "I'm stuck on " + item + ": " + lastStepProblem;
+                    return PlanResult.FAILED;
+                }
                 String why = planner.explain(item, body.inventory(), body.nearbyStations());
                 planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);
                 return PlanResult.FAILED;
@@ -454,7 +462,7 @@ public final class Companion {
         } else st = body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
         if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
         if (st == Status.SUCCESS) {
-            steps.poll(); failures = 0;
+            steps.poll(); failures = 0; lastStepProblem = ""; lastStepProblemItem = "";
             // Felling a whole tree or ore vein yields more than one step asked for: re-plan so we don't gather it again.
             if (s instanceof Step.Gather g && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item())))
                 planned = false;
@@ -470,6 +478,7 @@ public final class Companion {
                 steps.poll();
                 return PlanResult.RUNNING;
             }
+            if (!body.problem().isEmpty()) { lastStepProblem = body.problem(); lastStepProblemItem = item; }
             // Wedged underground escaping is not the source's fault: excluding every source
             // in turn made iron_pickaxe terminal in 9 s (iron run 50617951856), and
             // re-planning from scratch every tick at unlimited tick rate blew the server
