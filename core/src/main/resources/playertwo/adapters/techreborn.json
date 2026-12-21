@@ -104,7 +104,11 @@
       "setup": {
         "place": [
           {
-            "block": "techreborn:basic_machine_casing",
+            "block": [
+              "techreborn:basic_machine_casing",
+              "techreborn:advanced_machine_casing",
+              "techreborn:industrial_machine_casing"
+            ],
             "at": [
               [
                 -1,
@@ -276,6 +280,11 @@
                 3,
                 3
               ]
+            ],
+            "heat": [
+              40,
+              68,
+              95
             ]
           },
           {
@@ -320,8 +329,10 @@
             ]
           }
         ],
-        "charge_seconds": 150
-      }
+        "charge_seconds": 150,
+        "heat_bonus": 500
+      },
+      "wait": 600
     },
     "techreborn:centrifuge": {
       "mode": "machine",
@@ -342,7 +353,7 @@
               "minecraft:coal",
               "minecraft:charcoal"
             ],
-            "fuel_count": 4
+            "fuel_count": 8
           }
         ]
       }
@@ -729,10 +740,11 @@
               "minecraft:coal",
               "minecraft:charcoal"
             ],
-            "fuel_count": 8
+            "fuel_count": 16
           }
         ]
-      }
+      },
+      "wait": 360
     },
     "techreborn:industrial_electrolyzer": {
       "mode": "machine",
@@ -753,7 +765,7 @@
               "minecraft:coal",
               "minecraft:charcoal"
             ],
-            "fuel_count": 4
+            "fuel_count": 8
           }
         ]
       }
@@ -1102,7 +1114,11 @@
         "pour": [
           "minecraft:water_bucket"
         ]
-      }
+      },
+      "byproducts": [
+        "techreborn:saw_dust",
+        "techreborn:saw_small_dust"
+      ]
     },
     "techreborn:rolling_machine": {
       "mode": "machine",
@@ -1343,7 +1359,107 @@
     "techreborn:fusion_reactor": {
       "mode": "machine",
       "station": "techreborn:fusion_control_computer",
-      "cost": 5
+      "cost": 5,
+      "wait": 600,
+      "setup": {
+        "place": [
+          {
+            "block": "techreborn:fusion_coil",
+            "at": [
+              [
+                -3,
+                0,
+                -1
+              ],
+              [
+                -3,
+                0,
+                0
+              ],
+              [
+                -3,
+                0,
+                1
+              ],
+              [
+                -2,
+                0,
+                -2
+              ],
+              [
+                -2,
+                0,
+                2
+              ],
+              [
+                -1,
+                0,
+                -3
+              ],
+              [
+                -1,
+                0,
+                3
+              ],
+              [
+                0,
+                0,
+                -3
+              ],
+              [
+                0,
+                0,
+                3
+              ],
+              [
+                1,
+                0,
+                -3
+              ],
+              [
+                1,
+                0,
+                3
+              ],
+              [
+                2,
+                0,
+                -2
+              ],
+              [
+                2,
+                0,
+                2
+              ],
+              [
+                3,
+                0,
+                -1
+              ],
+              [
+                3,
+                0,
+                0
+              ],
+              [
+                3,
+                0,
+                1
+              ]
+            ]
+          },
+          {
+            "block": "techreborn:creative_solar_panel",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ]
+          }
+        ]
+      }
     },
     "techreborn:alloy_smelter": {
       "mode": "station",

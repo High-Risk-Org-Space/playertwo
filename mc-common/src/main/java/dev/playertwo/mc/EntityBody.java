@@ -2809,6 +2809,31 @@ final class EntityBody implements Body {
         keepOrDrop(stack);
     }
 
+    /**
+     * Take {@code n} of an item out of the inventory as the stacks they actually are, data
+     * and all: a filled Tech Reborn cell is the same item id as an empty one, and a machine
+     * fed a freshly minted plain stack would see an empty cell and never start. Distinct
+     * stacks stay distinct chunks, so two different filled cells land in two machine slots.
+     */
+    List<ItemStack> takeStacks(String id, int n) {
+        List<ItemStack> out = new ArrayList<>();
+        for (int i = 0; i < me.inventory.getContainerSize() && n > 0; i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || !idOf(s).equals(id)) continue;
+            int t = Math.min(n, s.getCount());
+            out.add(Compat.copyWithCount(s, t));
+            s.shrink(t);
+            n -= t;
+        }
+        while (n > 0) {
+            ItemStack got = me.inventory.takePacked(s -> idOf(s).equals(id), n);
+            if (got.isEmpty()) break;
+            out.add(got);
+            n -= got.getCount();
+        }
+        return out;
+    }
+
     /** Furnace, blast furnace and smoker: find or place one, load input and fuel, wait, collect. */
     private Status stationCraft(Recipe r, int runs, RecipeSupport sup) {
         lastStationTick = me.tickCount;
@@ -3251,8 +3276,16 @@ final class EntityBody implements Body {
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
-                if (in == 0 && !sup.station().equals("create:depot") && !sup.station().equals("create:basin")) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
+                else if (!sup.station().equals("create:depot") && !sup.station().equals("create:basin")) {
+                    // The carried stacks themselves go in, data and all (a filled cell is
+                    // not an empty one); whatever the station refuses comes back.
+                    for (ItemStack chunk : takeStacks(e.getKey(), e.getValue())) {
+                        int put = insertStation(chunk);
+                        in += put;
+                        if (put < chunk.getCount()) keepOrDrop(Compat.copyWithCount(chunk, chunk.getCount() - put));
+                    }
+                }
                 // A basin is loaded by throwing ingredients in, as a player does: offered through
                 // its item handler they can land in slots the machine above never reads, and a
                 // right-click with a block ingredient just places the block.
@@ -3291,23 +3324,40 @@ final class EntityBody implements Body {
         }
         int want = r.outputCount() * runs - produced;
         ItemStack out = extractStation(r.output(), want);
-        if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
+        // The stack as it came out, data and all: a filled cell out of a machine is not an empty one.
+        if (!out.isEmpty()) { produced += out.getCount(); keepOrDrop(out); stationWait = 0; }
         // Some stations eject the result as a drop instead of holding it (a campfire): picked up counts too.
         int carried = count(r.output()) - stationOutputBefore;
         if (carried > produced) { produced = Math.min(carried, r.outputCount() * runs); stationWait = 0; }
         if (produced >= r.outputCount() * runs) {
-            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
-            // Byproducts (slag) come out too, or they fill the station and stop it.
-            for (String by : sup.byproducts()) {
-                ItemStack byOut = extractStation(by, 64);
-                if (!byOut.isEmpty()) giveItem(by, byOut.getCount());
-            }
+            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) keepOrDrop(back); });
+            // Byproducts (slag) come out too, or they fill the station and stop it. Drain
+            // each kind fully: a second output can sit in more than one slot.
+            for (String by : sup.byproducts())
+                for (int i = 0; i < 8; i++) {
+                    ItemStack byOut = extractStation(by, 64);
+                    if (byOut.isEmpty()) break;
+                    keepOrDrop(byOut);
+                }
             releaseStation(); return Status.SUCCESS;
         }
         // A minimal generator feeding a hungry machine is slow, not broken: give a built setup longer.
-        if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null)
+        // Top its fuel up from what is carried while waiting: the setup's first load covers a
+        // short run, and a long one (a blast furnace at 128/t) burns through it many times over.
+        if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null) {
             KnowledgeLoader.LOG.info("waiting on {} state {}", sup.station(),
                     Compat.savedTag(level().getBlockEntity(station)));
+            for (var place : KnowledgeLoader.ADAPTERS.setup(r.type()).place()) {
+                if (place.fuel().isEmpty()) continue;
+                for (var cell : place.at()) {
+                    BlockPos p = setupCell(station, cell);
+                    if (!setupPlaced.contains(p)) continue;
+                    String fuel = place.fuel().stream().filter(f -> count(f) > 0).findFirst().orElse(null);
+                    if (fuel != null) removeItems(fuel, Platform.insert(level(), p,
+                            new ItemStack(itemOf(fuel), Math.min(place.fuelCount(), count(fuel)))));
+                }
+            }
+        }
         int waitSeconds = KnowledgeLoader.ADAPTERS.setup(r.type()) != null ? Math.max(sup.waitSeconds(), 240) : sup.waitSeconds();
         if (++stationWait > 20 * waitSeconds) {
             dbg(sup.station() + " at " + station.toShortString() + " holds " + Platform.contents(level(), station)
@@ -4173,7 +4223,11 @@ final class EntityBody implements Body {
                 BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
                 if (place.blocks().contains(there)) continue;
-                String item = place.items().stream().filter(i -> count(i) > 0).findFirst().orElse(null);
+                // Tiered casing goes down hottest first, so the tier the planner gathered
+                // for this recipe's heat is the tier that ends up around the station even
+                // when a colder tier is also carried.
+                String item = place.items().stream().filter(i -> count(i) > 0)
+                        .max(Comparator.comparingInt(place::heatOf)).orElse(null);
                 if (item == null || !level().getBlockState(p).isAir() || !mayChange(p)) {
                     if (builtHere) { fail("I can't build the setup for the " + sup.station() + ": no room or no " + place.items().get(0)); return false; }
                     continue;

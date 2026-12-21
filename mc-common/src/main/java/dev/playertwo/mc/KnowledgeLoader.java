@@ -138,9 +138,13 @@ public final class KnowledgeLoader {
                 // Anything bigger than the 2x2 inventory grid needs a crafting table, as it does for a player.
                 String route = type.equals("minecraft:crafting") && !recipe.canCraftInDimensions(2, 2) ? "playertwo:crafting_table" : type;
                 List<Ingredient> inputs = new ArrayList<>(merged.entrySet().stream().map(e -> new Ingredient(e.getKey(), e.getValue())).toList());
-                if (!type.startsWith("minecraft:") && ADAPTERS.supportFor(type).supported() && !applyRecipeFile(server, h.id(), inputs)) continue;
+                int heat = 0;
+                if (!type.startsWith("minecraft:") && ADAPTERS.supportFor(type).supported()) {
+                    heat = applyRecipeFile(server, h.id(), inputs);
+                    if (heat < 0) continue;
+                }
                 inputs.addAll(ADAPTERS.extraInputs(type));
-                KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, id(out), out.getCount()));
+                KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, id(out), out.getCount(), heat));
             } catch (Exception ex) {
                 LOG.debug("Skipped recipe {}: {}", h.id(), ex.toString());
             }
@@ -306,23 +310,29 @@ public final class KnowledgeLoader {
     }
 
     /**
-     * Mod recipe objects rarely expose stack sizes or fluids through the vanilla interface, but their data files say.
-     * Takes counts from the file; false if the recipe needs a fluid, which the companion can't handle. No file: leave as is.
+     * Mod recipe objects rarely expose stack sizes, fluids or heat through the vanilla interface, but their data files say.
+     * Takes counts from the file and returns its declared heat (0 where none); -1 if the recipe
+     * needs a bare fluid, which the companion can't handle. A fluid in a holder item (a filled
+     * Tech Reborn cell) is an item like any other: carried filled, it goes in as it stands.
+     * No file: leave as is.
      */
-    private static boolean applyRecipeFile(MinecraftServer server, String recipeId, List<Ingredient> inputs) {
+    private static int applyRecipeFile(MinecraftServer server, String recipeId, List<Ingredient> inputs) {
         int colon = recipeId.indexOf(':');
         String ns = recipeId.substring(0, colon), path = recipeId.substring(colon + 1);
         var file = server.getResourceManager().getResource(Compat.id(ns, "recipes/" + path + ".json"))
                 .or(() -> server.getResourceManager().getResource(Compat.id(ns, "recipe/" + path + ".json")));
-        if (file.isEmpty()) return true;
+        if (file.isEmpty()) return 0;
+        int heat = 0;
         try (Reader r = file.get().openAsReader()) {
             var json = com.google.gson.JsonParser.parseReader(r).getAsJsonObject();
-            if (!json.has("ingredients") || !json.get("ingredients").isJsonArray()) return true;
+            if (json.has("heat")) heat = json.get("heat").getAsInt();
+            if (!json.has("ingredients") || !json.get("ingredients").isJsonArray()) return heat;
             var list = json.getAsJsonArray("ingredients");
             for (int i = 0; i < list.size(); i++) {
                 if (!list.get(i).isJsonObject()) continue;
                 var o = list.get(i).getAsJsonObject();
-                if (o.has("fluid") || o.has("fluidTag") || o.has("type") && o.get("type").getAsString().contains("fluid")) return false;
+                if ((o.has("fluid") && !o.has("holder")) || o.has("fluidTag")
+                        || o.has("type") && o.get("type").getAsString().contains("fluid")) return -1;
                 int n = o.has("count") ? o.get("count").getAsInt() : 1;
                 if (n <= 1) continue;
                 int slot = -1;
@@ -331,7 +341,7 @@ public final class KnowledgeLoader {
                 if (slot >= 0) inputs.set(slot, new Ingredient(inputs.get(slot).alternatives(), n));
             }
         } catch (Exception e) { LOG.debug("Unreadable recipe file for {}: {}", recipeId, e.toString()); }
-        return true;
+        return heat;
     }
 
     private static final int SAMPLES = 48;

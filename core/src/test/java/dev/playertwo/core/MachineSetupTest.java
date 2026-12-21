@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
  * an Obtain blocked only by a missing station builds the setup first, then uses it). Through
  * adapter-declared setups: Thermal and Ender IO machines with a generator beside them (and a
  * capacitor in the Ender IO ones), Powah energizing with a rod and furnator, a Farmer's Delight
- * cooking pot over heat with a bowl, and Tech Reborn's single-block and casing multiblocks.
- * Tech Reborn's fusion reactor deliberately has none. The in-game halves are
+ * cooking pot over heat with a bowl, and Tech Reborn's single-block machines, casing
+ * multiblocks (tiered by the recipe's heat) and fusion coil ring. The in-game halves are
  * tools/ci/machine_scenarios.py and tools/ci/machine_setup_scenarios.py.
  */
 class MachineSetupTest {
@@ -239,13 +239,13 @@ class MachineSetupTest {
             "techreborn:blast_furnace", "techreborn:centrifuge", "techreborn:chemical_reactor",
             "techreborn:distillation_tower", "techreborn:implosion_compressor", "techreborn:industrial_electrolyzer",
             "techreborn:industrial_grinder", "techreborn:industrial_sawmill", "techreborn:rolling_machine",
-            "techreborn:solid_canning_machine", "techreborn:vacuum_freezer", "techreborn:wire_mill");
+            "techreborn:solid_canning_machine", "techreborn:vacuum_freezer", "techreborn:wire_mill",
+            "techreborn:fusion_reactor");
 
     @Test
     void exactlyTheseTypesAreBuildable() throws IOException {
         AdapterRegistry ad = ModRecipeTest.packs();
         assertEquals(new TreeSet<>(SETUP_TYPES), new TreeSet<>(ad.setupTypes()));
-        assertNull(ad.setup("techreborn:fusion_reactor"), "fusion needs a coil ring and a start charge, not a minimal setup");
         // Every setup is a real arrangement: blocks around the station, never on top of it.
         for (String type : SETUP_TYPES) {
             var setup = ad.setup(type);
@@ -265,6 +265,35 @@ class MachineSetupTest {
         assertEquals(26, cells(ad, "techreborn:industrial_grinder", "techreborn:basic_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:basic_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:industrial_machine_casing"));
+        // The fusion ring at the controller's default size 6 is 16 coils, radius 3.
+        assertEquals(16, cells(ad, "techreborn:fusion_reactor", "techreborn:fusion_coil"));
+        assertEquals(1, cells(ad, "techreborn:fusion_reactor", "techreborn:creative_solar_panel"));
+        // Blast furnace casing tiers and the lava bonus: 34 cells at 40/68/95 plus 500
+        // reaches 1860/2812/3730, against recipe heats of 1000 to 3000.
+        var casing = ad.setup("techreborn:blast_furnace").place().get(0);
+        assertEquals(List.of(40, 68, 95), casing.heat());
+        assertEquals(500, ad.setup("techreborn:blast_furnace").heatBonus());
+    }
+
+    @Test
+    void blastFurnaceCasingTierFollowsRecipeHeat() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        // Everything a blast furnace setup needs carried, with one casing tier.
+        java.util.function.Function<String, Map<String, Integer>> carried = tier -> Map.of(
+                "techreborn:industrial_blast_furnace", 1, tier, 34,
+                "techreborn:solid_fuel_generator", 1, "minecraft:coal", 8,
+                "minecraft:lava_bucket", 2, "techreborn:copper_cable", 1, "test:input", 1);
+        for (int[] c : new int[][]{{1000, 0}, {1700, 0}, {2000, 1}, {2500, 1}, {3000, 2}}) {
+            Knowledge k = new Knowledge();
+            k.addRecipe(new Recipe("test:blast", "techreborn:blast_furnace",
+                    List.of(Ingredient.of(1, "test:input")), "test:output", 1, c[0]));
+            Planner planner = new Planner(k, ad);
+            List<String> tiers = List.of("techreborn:basic_machine_casing",
+                    "techreborn:advanced_machine_casing", "techreborn:industrial_machine_casing");
+            for (int i = 0; i < tiers.size(); i++)
+                assertEquals(i >= c[1], planner.plan("test:output", 1, carried.apply(tiers.get(i))).feasible(),
+                        "heat " + c[0] + " with " + tiers.get(i));
+        }
     }
 
     private static int cells(AdapterRegistry ad, String type, String block) {
