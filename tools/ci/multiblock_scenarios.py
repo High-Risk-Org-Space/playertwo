@@ -71,7 +71,7 @@ def _improved_blast_furnace(ox):
     gear = _gear("immersiveengineering:blastbrick_reinforced 27", "minecraft:hopper 1",
                  "immersiveengineering:hammer 1", "minecraft:iron_ingot 1",
                  "immersiveengineering:coal_coke 1",
-                 "immersiveengineering:blast_furnace_preheater 2", "thermal:dynamo_stirling 2",
+                 "immersiveengineering:blastfurnace_preheater 2", "thermal:dynamo_stirling 2",
                  "minecraft:charcoal 8")
     return [], (ox + 5, -60, 5), gear, \
         "build an improved blast furnace then get 1 immersiveengineering:ingot_steel", \

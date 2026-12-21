@@ -947,8 +947,8 @@ public final class Blueprints {
         // fuels each dynamo with charcoal (extras). That is the LV supply without an
         // LV wire run: FE straight into the top, as an LV connector there would feed it.
         // Placed after the cube: the hammer forms the furnace, then they attach.
-        out.add(exact(2, 1, -3, "immersiveengineering:blast_furnace_preheater", "facing=east"));
-        out.add(exact(-2, 1, -3, "immersiveengineering:blast_furnace_preheater", "facing=west"));
+        out.add(exact(2, 1, -3, "immersiveengineering:blastfurnace_preheater", "facing=east"));
+        out.add(exact(-2, 1, -3, "immersiveengineering:blastfurnace_preheater", "facing=west"));
         out.add(exact(2, 2, -3, "thermal:dynamo_stirling", "facing=down"));
         out.add(exact(-2, 2, -3, "thermal:dynamo_stirling", "facing=down"));
         return new Goal.Build("improved blast furnace", out,

@@ -235,11 +235,11 @@ class BuildTest {
         var improved = Blueprints.improvedBlastFurnace();
         assertEquals(32, improved.placements().size());
         assertEquals(Map.of("immersiveengineering:blastbrick_reinforced", 27, "minecraft:hopper", 1,
-                        "immersiveengineering:blast_furnace_preheater", 2, "thermal:dynamo_stirling", 2,
+                        "immersiveengineering:blastfurnace_preheater", 2, "thermal:dynamo_stirling", 2,
                         "minecraft:charcoal", 2 * Blueprints.GENERATOR_CHARCOAL),
                 Blueprints.materials(improved));
         assertTrue(improved.placements().stream().anyMatch(pl -> pl.x() == 2 && pl.y() == 1 && pl.z() == -3
-                && pl.item().equals("immersiveengineering:blast_furnace_preheater")), "preheater on the east face");
+                && pl.item().equals("immersiveengineering:blastfurnace_preheater")), "preheater on the east face");
         assertTrue(improved.placements().stream().anyMatch(pl -> pl.x() == -2 && pl.y() == 2 && pl.z() == -3
                 && pl.item().equals("thermal:dynamo_stirling") && "facing=down".equals(pl.state())),
                 "dynamo on top of the west preheater, output down into its power face");

@@ -3550,7 +3550,7 @@ final class EntityBody implements Body {
                     .equals("immersiveengineering:advanced_blast_furnace"))
                 for (BlockPos q : BlockPos.betweenClosed(station.offset(-3, -1, -3), station.offset(3, 2, 3)))
                     if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString()
-                            .equals("immersiveengineering:blast_furnace_preheater"))
+                            .equals("immersiveengineering:blastfurnace_preheater"))
                         dbg("preheater at " + q.toShortString() + " " + level().getBlockState(q)
                                 + " holds " + Compat.savedTag(level().getBlockEntity(q)));
             // An alchemy table runs on the soul network its orb is bound to, at the orb's tier:
