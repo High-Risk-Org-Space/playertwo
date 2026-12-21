@@ -11,7 +11,10 @@ public final class Melting {
     /** The amount one ingot melts to; sizes of this kind cover ingots, raw metals and dusts. */
     private static final int INGOT = 90;
 
-    public record Part(String fluid, int amount) {}
+    /** One alloy input; a catalyst fluid must be present but is not consumed (water over lava). */
+    public record Part(String fluid, int amount, boolean catalyst) {
+        public Part(String fluid, int amount) { this(fluid, amount, false); }
+    }
     private record Alloy(List<Part> inputs, Part result, int temperature) {}
 
     /** What to put in for a pour: the solid items, every fluid they pass through, and the heat needed. */
@@ -66,15 +69,31 @@ public final class Melting {
             Set<String> through = new TreeSet<>(Set.of(fluid));
             int temperature = a.temperature();
             for (Part p : a.inputs()) {
+                if (p.catalyst()) continue; // present, not consumed: nothing solid to melt for it
                 var in = solid(p.fluid(), p.amount() * batches, output);
                 if (in.isEmpty()) break;
                 melts.add(in.get());
                 through.add(p.fluid());
                 temperature = Math.max(temperature, heat.get(p.fluid()));
             }
-            if (melts.size() == a.inputs().size()) ways.add(new Plan(List.copyOf(melts), through, temperature));
+            if (melts.size() == a.inputs().stream().filter(p -> !p.catalyst()).count()) ways.add(new Plan(List.copyOf(melts), through, temperature));
         }
         return ways;
+    }
+
+    /** An alloy scaled to a pour: its fluid parts (catalysts flagged) and the heat it needs. */
+    public record AlloyPlan(List<Part> parts, int temperature) {}
+
+    /** The alloy that makes {@code amount} of this fluid, if one is known. */
+    public java.util.Optional<AlloyPlan> alloyFor(String fluid, int amount) {
+        for (Alloy a : alloys) {
+            if (!a.result().fluid().equals(fluid)) continue;
+            int batches = (amount + a.result().amount() - 1) / a.result().amount();
+            List<Part> parts = a.inputs().stream()
+                    .map(p -> new Part(p.fluid(), p.catalyst() ? p.amount() : p.amount() * batches, p.catalyst())).toList();
+            return java.util.Optional.of(new AlloyPlan(parts, a.temperature()));
+        }
+        return java.util.Optional.empty();
     }
 
     /**

@@ -213,6 +213,44 @@ class BuildTest {
     }
 
     @Test
+    void melterAndAlloyerCastTheFirstControllers() {
+        // Seared melter on its heater: no controller anywhere in the layout, charcoal
+        // gathered with the blocks and fitted into the heater as it completes.
+        Goal.Build melter = Blueprints.melter();
+        assertEquals(6, melter.placements().size());
+        assertEquals(Map.of("tconstruct:seared_basin", 1, "tconstruct:seared_faucet", 2,
+                "tconstruct:seared_heater", 1, "tconstruct:seared_melter", 1, "tconstruct:seared_table", 1,
+                "minecraft:charcoal", 4), Blueprints.materials(melter));
+        var melterCells = new HashMap<String, Goal.Placement>();
+        melter.placements().forEach(pl -> melterCells.put(pl.x() + "," + pl.y() + "," + pl.z(), pl));
+        assertEquals("tconstruct:seared_heater", melterCells.get("0,0,-4").item(), "heater under the melter");
+        assertEquals("tconstruct:seared_melter", melterCells.get("0,1,-4").item());
+        assertEquals("tconstruct:seared_basin", melterCells.get("0,0,-3").item(), "basin under the south faucet");
+        assertEquals("tconstruct:seared_table", melterCells.get("1,0,-4").item(), "table under the east faucet");
+        // Scorched alloyer on a lava tank, ingredient tanks west and north, basin east.
+        Goal.Build alloyer = Blueprints.alloyer();
+        assertEquals(8, alloyer.placements().size());
+        assertEquals(Map.of("tconstruct:scorched_alloyer", 1, "tconstruct:scorched_basin", 1,
+                "tconstruct:scorched_faucet", 2, "tconstruct:scorched_fuel_tank", 3,
+                "tconstruct:scorched_table", 1, "minecraft:lava_bucket", 1), Blueprints.materials(alloyer));
+        var alloyerCells = new HashMap<String, Goal.Placement>();
+        alloyer.placements().forEach(pl -> alloyerCells.put(pl.x() + "," + pl.y() + "," + pl.z(), pl));
+        assertEquals("tconstruct:scorched_fuel_tank", alloyerCells.get("0,0,-4").item(), "heat tank under the alloyer");
+        assertEquals("tconstruct:scorched_alloyer", alloyerCells.get("0,1,-4").item());
+        assertEquals("tconstruct:scorched_basin", alloyerCells.get("1,0,-4").item(), "basin under the east faucet");
+        for (var build : List.of(melter, alloyer)) {
+            assertTrue(build.placements().stream().allMatch(Goal.Placement::exact), build.name());
+            assertNull(build.finish(), build.name() + " forms itself once complete");
+            assertEquals(build, GoalCodec.fromJson(GoalCodec.toJson(build)).orElseThrow(), build.name());
+        }
+        var parser = new CommandParser(List.of());
+        assertEquals(melter, parser.parse("build a seared melter").orElseThrow());
+        assertEquals(alloyer, parser.parse("build a scorched alloyer").orElseThrow());
+        assertEquals(melter, Blueprints.named("melter").orElseThrow());
+        assertEquals(alloyer, Blueprints.named("alloyer").orElseThrow());
+    }
+
+    @Test
     void ieCubesAre27BricksHammeredOnTheFrontCentre() {
         for (var build : List.of(Blueprints.cokeOven(), Blueprints.blastFurnace())) {
             assertEquals(27, build.placements().size(), build.name());

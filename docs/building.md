@@ -51,14 +51,27 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
   with faucets over a casting table and basin, corners omitted. 9 blocks. It still needs lava
   in the tank and a cast before it makes anything; melt/cast work fetches both. The controller
   itself is cast, not crafted (a brick block consumed in a basin under 360 mB of molten copper):
-  the planner casts one from a fed tank or a standing smeltery/foundry, but the first controller
-  from nothing still needs molten copper from somewhere it does not build (a seared melter).
+  the planner casts one from a fed tank, a standing smeltery/foundry, or — the first one,
+  from nothing — a seared melter it builds itself (below).
 - **Foundry** (Tinkers' Construct): the same layout in scorched blocks with a foundry
   controller (cast likewise, under molten obsidian), plus the corners and edges a foundry must
   include where a smeltery may omit them (full 3×3 floor, four wall corners) — 21 blocks. Scorched table/basin run the same casting
   recipes as seared ones, so melt/cast/report/empty/refuel work on a foundry as on a smeltery;
   `check the foundry` and `empty the foundry` are understood too. A foundry does not alloy:
   an alloy pour behind a foundry faucet fails with that said, rather than waiting.
+- **Seared melter** (Tinkers' Construct): a heater at ground level with charcoal fitted as
+  the build completes, the melter on top of it, faucets east and south over a casting table
+  and basin — 6 blocks. Solid fuel burns at 800 degrees, enough for copper (500) and iron
+  (800); it holds one fluid and does not alloy. This is how the first smeltery controller is
+  cast: 360 mB of molten copper over seared bricks in the basin, planned and built by the
+  planner when a route needs a controller and none stands. A standing melter on a fuel tank
+  is used too, its tank topped up like a smeltery's.
+- **Scorched alloyer** (Tinkers' Construct): a fuel tank at ground level with a lava bucket
+  poured in as the build completes, the alloyer on top, ingredient tanks west and north,
+  faucets east and south over a scorched basin and table — 8 blocks. At lava heat (1000
+  degrees) it combines the fluids in its side tanks: water (a catalyst, not consumed) and
+  lava make molten obsidian, which casts the first foundry controller over scorched bricks.
+  Only alloy parts that come in a bucket are fed this way.
 - **Coke oven** (Immersive Engineering): 27 coke bricks in a 3×3×3 cube, hammered on the centre
   of the front face to form it. Coal in, coal coke out (90 s a run) and 500 mB of creosote a
   run in its tank: "get a creosote bucket" runs two coal (or four logs) and fills a carried
@@ -80,8 +93,9 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
 
 ## Planner integration
 
-Five stations are buildable (`Blueprints.forStation`): the coke oven, the crude blast furnace,
-the alloy kiln and the smeltery/foundry behind a melt faucet. When a plan needs one and none is standing nearby, the
+Seven stations are buildable (`Blueprints.forStation`): the coke oven, the crude blast furnace,
+the alloy kiln, the smeltery/foundry behind a melt faucet, and the seared melter / scorched
+alloyer behind theirs (how the first controllers are cast). When a plan needs one and none is standing nearby, the
 planner plans its materials and forming tool, then a `Step.Build`, then the recipe — building
 once is priced dearer than using a standing machine or a simpler route, so it only happens
 when the route needs it. Every other standing-only machine (anything needing power, rotation,
@@ -137,7 +151,7 @@ casting table is not a smeltery and is never "built" into one.
   stays the owner's right-click.
 
 The planner uses the same layouts (`Blueprints.forStation`): a recipe whose station is one of
-these eleven no longer needs the station standing — the plan gathers the structure materials,
+these thirteen no longer needs the station standing — the plan gathers the structure materials,
 adds a `Step.Build` (hammering the IE cubes into form), then crafts on the result, priced as a detour so a standing station or a
 plainer route wins. Building must not recurse into itself (blank runes are made on the altar
 they upgrade), so a station being built cannot supply its own materials. The Ars and Botania

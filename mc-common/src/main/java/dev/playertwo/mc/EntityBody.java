@@ -2160,6 +2160,25 @@ final class EntityBody implements Body {
         }
         return true;
     }
+    /**
+     * An alloyer starts cold: pour the gathered lava bucket into the tank under it as the
+     * build completes, empty bucket back. False (with the reason set) if it takes no lava.
+     */
+    private boolean fitAlloyerHeat(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("tconstruct:scorched_alloyer")) continue;
+            BlockPos tank = buildAnchor.offset(pl.x(), pl.y() - 1, pl.z());
+            if (Platform.tankContents(level(), tank).getOrDefault("minecraft:lava", 0) > 0) continue;
+            if (count("minecraft:lava_bucket") == 0) { fail("I need a lava bucket for the tank under the alloyer"); return false; }
+            ItemStack left = Platform.pour(level(), tank, new ItemStack(itemOf("minecraft:lava_bucket")));
+            if (left == null) { fail("the tank under the alloyer took no lava"); return false; }
+            removeItems("minecraft:lava_bucket", 1);
+            if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+            dbg("build " + build.name() + ": poured lava under the alloyer at " + tank.toShortString());
+        }
+        return true;
+    }
+
     /** The cell already stands as {@code block} and holds an item whose id matches. */
     private boolean cellHoldsAny(BlockPos cell, String block, java.util.function.Predicate<String> want) {
         if (!level().hasChunkAt(cell)
@@ -2308,6 +2327,10 @@ final class EntityBody implements Body {
             if (pl.item().equals("mekanism:electrolytic_separator")
                     && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
                 out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // A cold alloyer gathers its lava bucket with the blocks, unless already poured.
+            if (pl.item().equals("tconstruct:scorched_alloyer")
+                    && Platform.tankContents(level(), cell.below()).getOrDefault("minecraft:lava", 0) == 0)
+                out.merge("minecraft:lava_bucket", 1, Integer::sum);
         }
         // The charcoal a powered layout drop-feeds is gathered with the blocks too; it is
         // spent at completion, so there is no standing cell to check — but once it is on the
@@ -2391,6 +2414,7 @@ final class EntityBody implements Body {
             fitStorageCell(build);
             fitPatterns(build);
             if (!fitSeparatorWater(build)) return Status.FAILED;
+            if (!fitAlloyerHeat(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
@@ -3182,7 +3206,13 @@ final class EntityBody implements Body {
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             if (!KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString()).equals(want[1])) continue;
-            if ((want[0].equals("melt") ? smeltery().behind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
+            boolean fed = switch (want[0]) {
+                case "melt" -> smeltery().behind(p) != null;
+                case "melter" -> smeltery().beside(p, KnowledgeLoader.ADAPTERS.melters()) != null;
+                case "alloyer" -> smeltery().beside(p, KnowledgeLoader.ADAPTERS.alloyers()) != null;
+                default -> feeding(p).contains(want[2]);
+            };
+            if (fed && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
         }
         return best;
     }
@@ -3219,7 +3249,12 @@ final class EntityBody implements Body {
             if (!walkTo(faucet.below())) return Status.RUNNING;
             var pour = KnowledgeLoader.ADAPTERS.pour(r.id());
             if (pour != null) {
-                Status melted = smeltery().melt(faucet, r.id(), pour);
+                String kind = sup.station().split("\\|")[0];
+                Status melted = switch (kind) {
+                    case "melter" -> smeltery().meltInMelter(faucet, r.id(), pour);
+                    case "alloyer" -> smeltery().alloyInAlloyer(faucet, r.id(), pour);
+                    default -> smeltery().melt(faucet, r.id(), pour);
+                };
                 if (melted != Status.SUCCESS) return melted;
             }
             // what was melted is already in the smeltery; the rest is the cast
@@ -5137,6 +5172,10 @@ final class EntityBody implements Body {
             String below = KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString());
             for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
             if (smeltery().behind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
+            if (smeltery().beside(p, KnowledgeLoader.ADAPTERS.melters()) != null)
+                found.add(dev.playertwo.core.adapter.AdapterRegistry.melterStation(below));
+            if (smeltery().beside(p, KnowledgeLoader.ADAPTERS.alloyers()) != null)
+                found.add(dev.playertwo.core.adapter.AdapterRegistry.alloyerStation(below));
         }
         return nearby = found;
     }

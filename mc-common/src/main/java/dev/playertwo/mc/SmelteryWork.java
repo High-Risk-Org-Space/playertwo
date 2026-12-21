@@ -51,6 +51,16 @@ final class SmelteryWork {
         return null;
     }
 
+    /** A melter or alloyer block beside this faucet, if one is there. */
+    BlockPos beside(BlockPos faucet, Set<String> blocks) {
+        for (Direction d : Direction.values()) {
+            if (d == Direction.DOWN) continue;
+            BlockPos p = faucet.relative(d);
+            if (blocks.contains(id(p))) return p.immutable();
+        }
+        return null;
+    }
+
     private Smeltery nearby() {
         BlockPos drain = nearest(me.blockPosition(), REACH, 6, p -> KnowledgeLoader.ADAPTERS.drains().contains(id(p)));
         return drain == null ? null : at(drain);
@@ -162,6 +172,129 @@ final class SmelteryWork {
         }
         if (++meltWait > 20 * 90) { stopMelting(); body.fail("it didn't melt: is the smeltery complete?"); return Status.FAILED; }
         return Status.RUNNING;
+    }
+
+    // ---- melter and alloyer -------------------------------------------------------------
+    // The one-block melters that cast the first controller: a seared melter on a solid-fuel
+    // heater (800 degrees: copper and iron, no alloying, one fluid), and a scorched alloyer
+    // on a lava tank combining bucket fluids from side tanks (water and lava into molten
+    // obsidian at 1000 degrees).
+
+    private final Set<String> pouredFluids = new HashSet<>();
+
+    /** Feed the melter beside this faucet until it can pour. RUNNING until then. */
+    Status meltInMelter(BlockPos faucet, String recipeId, AdapterRegistry.Pour pour) {
+        BlockPos melter = beside(faucet, KnowledgeLoader.ADAPTERS.melters());
+        if (melter == null) { stopMelting(); body.fail("the melter behind that faucet is gone"); return Status.FAILED; }
+        var in = contents(melter);
+        if (in.getOrDefault(pour.fluid(), 0) >= pour.amount()) { stopMelting(); return Status.SUCCESS; }
+        if (!in.isEmpty() && !in.keySet().equals(Set.of(pour.fluid()))) {
+            stopMelting();
+            body.fail("the melter holds " + fluidName(in.keySet().iterator().next()) + "; a melter holds one fluid, so empty it first");
+            return Status.FAILED;
+        }
+        if (!recipeId.equals(meltingFor)) {
+            stopMelting();
+            pour.melts().forEach(i -> { for (int n = 0; n < i.count(); n++) toMelt.add(new Ingredient(i.alternatives(), 1)); });
+            meltingFor = recipeId; meltWait = 0;
+        }
+        Status heat = heatBelow(melter, pour.temperature());
+        if (heat != Status.SUCCESS) return heat;
+        body.waitingAt(faucet.below());
+        if (!toMelt.isEmpty()) {
+            String item = toMelt.peek().alternatives().stream().filter(a -> body.count(a) > 0).findFirst().orElse(null);
+            if (item != null && Platform.insert(body.level(), melter, new ItemStack(EntityBody.item(item))) > 0) {
+                body.removeItems(item, 1); toMelt.poll(); meltWait = 0;
+                body.dbg("melter: put " + item + " in at " + melter.toShortString() + ", holds " + contents(melter));
+                return Status.RUNNING;
+            }
+        }
+        if (++meltWait > 20 * 90) { stopMelting(); body.fail("it didn't melt: is the melter heated and complete?"); return Status.FAILED; }
+        return Status.RUNNING;
+    }
+
+    /** Feed the alloyer beside this faucet its bucket fluids until it can pour. */
+    Status alloyInAlloyer(BlockPos faucet, String recipeId, AdapterRegistry.Pour pour) {
+        BlockPos alloyer = beside(faucet, KnowledgeLoader.ADAPTERS.alloyers());
+        if (alloyer == null) { stopMelting(); body.fail("the alloyer behind that faucet is gone"); return Status.FAILED; }
+        if (contents(alloyer).getOrDefault(pour.fluid(), 0) >= pour.amount()) { stopMelting(); pouredFluids.clear(); return Status.SUCCESS; }
+        if (!recipeId.equals(meltingFor)) { stopMelting(); pouredFluids.clear(); meltingFor = recipeId; meltWait = 0; }
+        Status heat = heatBelow(alloyer, pour.temperature());
+        if (heat != Status.SUCCESS) return heat;
+        body.waitingAt(faucet.below());
+        // Side tanks hold the ingredient fluids; each bucket goes in once, as the alloy
+        // drains its tank while it forms and a second bucket was never gathered.
+        List<BlockPos> side = new ArrayList<>();
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            BlockPos p = alloyer.relative(d);
+            if (KnowledgeLoader.ADAPTERS.fuelTanks().contains(id(p))) side.add(p.immutable());
+        }
+        for (Ingredient bucket : pour.melts()) {
+            String item = bucket.alternatives().get(0);
+            String fluid = Platform.heldFluid(new ItemStack(EntityBody.item(item)));
+            if (fluid == null || pouredFluids.contains(fluid)) continue;
+            if (side.stream().anyMatch(t -> contents(t).getOrDefault(fluid, 0) >= 250)) { pouredFluids.add(fluid); continue; }
+            if (body.count(item) == 0) continue;
+            BlockPos tank = side.stream().filter(t -> contents(t).isEmpty()
+                    || contents(t).keySet().equals(Set.of(fluid))).findFirst().orElse(null);
+            if (tank == null) { stopMelting(); body.fail("the alloyer needs an empty tank beside it for the " + fluidName(fluid)); return Status.FAILED; }
+            if (!body.walkTo(tank)) return Status.RUNNING;
+            ItemStack left = Platform.pour(body.level(), tank, new ItemStack(EntityBody.item(item)));
+            if (left == null) { stopMelting(); body.fail("the alloyer tank took no " + fluidName(fluid)); return Status.FAILED; }
+            body.removeItems(item, 1);
+            if (!left.isEmpty()) body.keepOrDrop(left);
+            pouredFluids.add(fluid); meltWait = 0;
+            body.dbg("alloyer: poured " + fluid + " into side tank at " + tank.toShortString());
+            return Status.RUNNING;
+        }
+        if (++meltWait > 20 * 90) {
+            stopMelting(); pouredFluids.clear();
+            body.fail("it didn't alloy: is the alloyer heated, with its fluids in side tanks?");
+            return Status.FAILED;
+        }
+        return Status.RUNNING;
+    }
+
+    /**
+     * Heat from below a melter or alloyer: a solid-fuel heater (800 degrees, fed charcoal or
+     * coal from the pack) or a fuel tank (topped up like a smeltery's). SUCCESS when hot
+     * enough, RUNNING while fetching fuel, FAILED with the reason said.
+     */
+    private Status heatBelow(BlockPos block, int temperature) {
+        BlockPos below = block.below();
+        if (KnowledgeLoader.ADAPTERS.heaters().contains(id(below))) {
+            if (temperature > 800) { stopMelting(); body.fail("that needs " + temperature + " degrees; a heater burns at 800, so it needs a lava tank under it"); return Status.FAILED; }
+            boolean active = body.level().getBlockState(below).getProperties().stream()
+                    .anyMatch(pr -> pr.getName().equals("active")
+                            && body.level().getBlockState(below).getValue(pr).toString().equals("true"));
+            var held = Platform.contents(body.level(), below);
+            boolean fuelled = active || held != null && held.stream().anyMatch(st -> !st.isEmpty());
+            if (!fuelled) {
+                String fuel = body.count("minecraft:charcoal") > 0 ? "minecraft:charcoal"
+                        : body.count("minecraft:coal") > 0 ? "minecraft:coal" : null;
+                if (fuel == null) { stopMelting(); body.fail("the heater under the melter needs coal or charcoal"); return Status.FAILED; }
+                int want = Math.min(4, body.count(fuel));
+                int in = Platform.insert(body.level(), below, new ItemStack(EntityBody.item(fuel), want));
+                if (in == 0) { stopMelting(); body.fail("the heater took no fuel"); return Status.FAILED; }
+                body.removeItems(fuel, in);
+                body.dbg("melter heater: " + in + " x " + fuel + " at " + below.toShortString());
+            }
+            return Status.SUCCESS;
+        }
+        if (KnowledgeLoader.ADAPTERS.fuelTanks().contains(id(below))) {
+            int hottest = contents(below).keySet().stream().mapToInt(KnowledgeLoader.MELTING::fuelTemperature).max().orElse(0);
+            if (hottest >= temperature) return Status.SUCCESS;
+            Status topped = topUp(List.of(below), temperature);
+            if (topped == Status.RUNNING) return Status.RUNNING;
+            hottest = contents(below).keySet().stream().mapToInt(KnowledgeLoader.MELTING::fuelTemperature).max().orElse(0);
+            if (hottest >= temperature) return Status.SUCCESS;
+            stopMelting();
+            body.fail("that needs fuel of " + temperature + " degrees in the tank under it, and I can't get any in");
+            return Status.FAILED;
+        }
+        stopMelting();
+        body.fail("it needs a heater or a fuel tank under it");
+        return Status.FAILED;
     }
 
     // ---- casting the surplus ----------------------------------------------------------

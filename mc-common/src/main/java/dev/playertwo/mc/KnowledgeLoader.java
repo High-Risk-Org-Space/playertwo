@@ -167,10 +167,12 @@ public final class KnowledgeLoader {
         });
         else if (ADAPTERS.alloyTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.alloy(json).ifPresent(a -> {
             List<dev.playertwo.core.adapter.Melting.Part> in = new ArrayList<>();
-            for (var part : a.inputs()) {
+            for (int i = 0; i < a.inputs().size(); i++) {
+                var part = a.inputs().get(i);
                 List<String> f = fluids(part.name());
                 if (f.isEmpty()) return;
-                in.add(new dev.playertwo.core.adapter.Melting.Part(f.get(0), Math.max(1, part.amount() / unit)));
+                in.add(new dev.playertwo.core.adapter.Melting.Part(f.get(0), Math.max(1, part.amount() / unit),
+                        i < a.catalysts().size() && a.catalysts().get(i)));
             }
             for (String f : fluids(a.result().name())) MELTING.alloy(in, new dev.playertwo.core.adapter.Melting.Part(f, Math.max(1, a.result().amount() / unit)), a.temperature());
         });
@@ -301,8 +303,30 @@ public final class KnowledgeLoader {
                 Recipe cast = new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made);
                 KNOWLEDGE.addRecipe(cast);
                 FORMS.add(new Form(cast, f, amount));
-                CASTS.add(() -> MELTING.forPour(f, amount, output).forEach(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
-                        new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, amount, p.melts(), p.fluids(), p.temperature())))));
+                CASTS.add(() -> {
+                    MELTING.forPour(f, amount, output).forEach(p -> {
+                        var pour = new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, amount, p.melts(), p.fluids(), p.temperature());
+                        KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made, pour));
+                        // The one-block melter route: how a first controller is cast.
+                        ADAPTERS.meltedInMelter(recipeId, type, inputs, output, made, pour).ifPresent(KNOWLEDGE::addRecipe);
+                    });
+                    // The alloyer route, where every alloy part comes in a bucket (water and
+                    // lava into molten obsidian): buckets are the pour's inputs.
+                    MELTING.alloyFor(f, amount).ifPresent(plan -> {
+                        List<Ingredient> buckets = new ArrayList<>();
+                        Set<String> through = new TreeSet<>(Set.of(f));
+                        for (var part : plan.parts()) {
+                            var bucket = BuiltInRegistries.FLUID.get(Compat.id(part.fluid())).getBucket();
+                            if (bucket == Items.AIR) return;
+                            buckets.add(Ingredient.of(Math.max(1, (part.amount() + 999) / 1000),
+                                    BuiltInRegistries.ITEM.getKey(bucket).toString()));
+                            through.add(part.fluid());
+                        }
+                        ADAPTERS.alloyed(recipeId, type, inputs, output, made,
+                                new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, amount, List.copyOf(buckets), through, plan.temperature()))
+                                .ifPresent(KNOWLEDGE::addRecipe);
+                    });
+                });
             }
             return;
         }

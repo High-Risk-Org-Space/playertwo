@@ -66,11 +66,12 @@ Checks that still need a real Minecraft client rather than headless scenarios.
 - Test FTB Ultimine and other vein-mining mods against ore veins and multi-block targets.
 
 ## Tinkers' Construct smeltery and foundry
-- Automated: pack set (Forge 1.20.1) builds a smeltery and a foundry from parts, melts in a standing
+- Automated: pack set (Forge 1.20.1) casts the first smeltery controller in a planner-built
+  seared melter and the first foundry controller in a planner-built scorched alloyer, builds
+  the smeltery/foundry with each and melts iron, builds both from parts, melts in a standing
   scorched foundry, and casts both controllers from fed tanks; `tinkers` set (Hephaestus, Fabric
-  1.20.1) builds both from parts and melts iron. Upstream Tinkers' Construct is Forge/NeoForge
+  1.20.1) casts the first controller in a melter, builds both from parts and melts iron. Upstream Tinkers' Construct is Forge/NeoForge
   1.20.1 only (Modrinth, checked 2026-12-21): no NeoForge 1.21.1 build exists to test against, and
   the Fabric proof is the Hephaestus port, not upstream.
-- Still manual: making/fetching casts from scratch, a from-nothing first controller (needs molten
-  copper from a seared melter or fed tank), and temporary station pickup after smeltery/casting
-  work finishes.
+- Still manual: making/fetching casts from scratch, and temporary station pickup after
+  smeltery/casting work finishes.

@@ -77,6 +77,8 @@ public final class Blueprints {
             case "ae2_network" -> Optional.of(ae2Network());
             case "ae2_controller_network", "me_controller_network", "full_me_network" -> Optional.of(ae2ControllerNetwork());
             case "smeltery" -> Optional.of(smeltery());
+            case "melter", "seared melter" -> Optional.of(melter());
+            case "alloyer", "scorched alloyer" -> Optional.of(alloyer());
             case "foundry" -> Optional.of(foundry());
             case "coke_oven", "coke oven" -> Optional.of(cokeOven());
             case "blast_furnace", "blast furnace" -> Optional.of(blastFurnace());
@@ -181,6 +183,10 @@ public final class Blueprints {
             case "immersiveengineering:alloy_smelter" -> Optional.of(alloyKiln());
             case "melt|tconstruct:seared_table", "melt|tconstruct:seared_basin" -> Optional.of(smeltery());
             case "melt|tconstruct:scorched_table", "melt|tconstruct:scorched_basin" -> Optional.of(foundry());
+            // The one-block melters are how the first controller is cast: no controller in
+            // either layout, so a plan that needs one can raise it from gathered parts.
+            case "melter|tconstruct:seared_table", "melter|tconstruct:seared_basin" -> Optional.of(melter());
+            case "alloyer|tconstruct:seared_table", "alloyer|tconstruct:seared_basin" -> Optional.of(alloyer());
             default -> Optional.empty();
         };
     }
@@ -875,6 +881,44 @@ public final class Blueprints {
      */
     public static Goal.Build foundry() { return smelteryLike("foundry", "scorched", "foundry_controller", true); }
 
+    /**
+     * A seared melter on its heater, north of the companion: the heater at ground level with
+     * charcoal fitted as the build completes (see {@link #FUELLED_GENERATORS}), the melter on
+     * top of it, a faucet east over a casting table and one south over a casting basin. Solid
+     * fuel burns at 800 degrees: enough for copper (500) and iron (800), so this casts the
+     * first smeltery controller (360 mB molten copper over seared bricks in the basin) before
+     * any smeltery exists. It holds one fluid and does not alloy. 6 blocks.
+     */
+    public static Goal.Build melter() {
+        return new Goal.Build("seared melter", List.of(
+                exact(0, 0, -4, "tconstruct:seared_heater"),
+                exact(1, 0, -4, "tconstruct:seared_table"),
+                exact(0, 0, -3, "tconstruct:seared_basin"),
+                exact(0, 1, -4, "tconstruct:seared_melter"),
+                exact(1, 1, -4, "tconstruct:seared_faucet", "east"),
+                exact(0, 1, -3, "tconstruct:seared_faucet", "south")));
+    }
+
+    /**
+     * A scorched alloyer on a fuel tank of lava, north of the companion: the tank at ground
+     * level (a lava bucket is gathered with the build and poured in as it completes, see
+     * {@link #extras}), the alloyer on top, ingredient tanks west and north of it, a faucet
+     * east over a scorched basin and one south over a scorched table. It combines the fluids
+     * in its side tanks at lava heat (1000 degrees): water and lava make molten obsidian,
+     * which casts the first foundry controller over scorched bricks in the basin. 8 blocks.
+     */
+    public static Goal.Build alloyer() {
+        return new Goal.Build("scorched alloyer", List.of(
+                exact(0, 0, -4, "tconstruct:scorched_fuel_tank"),
+                exact(1, 0, -4, "tconstruct:scorched_basin"),
+                exact(0, 0, -3, "tconstruct:scorched_table"),
+                exact(0, 1, -4, "tconstruct:scorched_alloyer"),
+                exact(-1, 1, -4, "tconstruct:scorched_fuel_tank"),
+                exact(0, 1, -5, "tconstruct:scorched_fuel_tank"),
+                exact(1, 1, -4, "tconstruct:scorched_faucet", "east"),
+                exact(0, 1, -3, "tconstruct:scorched_faucet", "south")));
+    }
+
     private static Goal.Build smelteryLike(String name, String prefix, String controller, boolean corners) {
         List<Goal.Placement> out = new ArrayList<>();
         // Floor and the two casting stations first, then the walls, then the faucets on them.
@@ -1018,6 +1062,8 @@ public final class Blueprints {
     public static final Set<String> FUELLED_GENERATORS = Set.of(
             "thermal:dynamo_stirling", "enderio:stirling_generator", "powah:furnator_starter",
             "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator",
+            // A melter's heater burns solid fuel the same way: charcoal fitted as built.
+            "tconstruct:seared_heater",
             // Resolved AE2 power: a controller network must come online during its build,
             // before any refuel order queued after it, so the chamber is fuelled as built.
             "ae2:vibration_chamber");
@@ -1042,6 +1088,8 @@ public final class Blueprints {
             if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
             if (p.item().equals("ae2:drive")) out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
             if (p.item().equals("mekanism:electrolytic_separator")) out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // An alloyer's heat tank starts empty: a lava bucket poured in as it completes.
+            if (p.item().equals("tconstruct:scorched_alloyer")) out.merge("minecraft:lava_bucket", 1, Integer::sum);
         }
         if (dropFedCharcoal(build) > 0) out.merge("minecraft:charcoal", dropFedCharcoal(build), Integer::sum);
         if (sparks(build) > 0) out.merge("botania:spark", sparks(build), Integer::sum);
