@@ -141,12 +141,12 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   `build an me controller network`): machine + power beside it (carried creative cell, else a
   vibration chamber the refuel order feeds charcoal); the ME network is an interface, a drive
   and power — no controller, an ad-hoc network carries those two. The controller network adds
-  the controller east of one fluix glass cable, the drive south of the cable and a pattern
-  provider north of it (both touch nothing but the cable, so they only work through the
-  controller's channels), a molecular assembler over the provider and 1k crafting storage
-  beside it. The cable is a part, not a block, so it is clicked onto the controller's west
-  face like a player places it, second in the layout before the drive and provider enclose
-  its cell. Either network gathers a 1k storage cell with the build and fits it into the
+  the controller with an interface west, a pattern provider north and 1k crafting storage
+  east, one fluix glass cable over the controller and the drive on top of the cable (the
+  drive touches nothing but the cable, so storage only works through the controller's
+  channels), and a molecular assembler over the provider. The cable is a part, not a block,
+  so it is clicked onto the controller's top face like a player places it — side-face clicks
+  placed nothing in the arena, top-face clicks place. Either network gathers a 1k storage cell with the build and fits it into the
   drive — a cell already carried is fitted instead, with its contents intact, since the
   actual carried stack is moved — and encoded patterns carried at build time are fitted into
   the provider the same way; encoding a blank pattern is still the player's terminal work. A

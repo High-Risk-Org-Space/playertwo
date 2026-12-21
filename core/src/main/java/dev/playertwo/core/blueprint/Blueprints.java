@@ -528,27 +528,27 @@ public final class Blueprints {
     }
 
     /**
-     * A controller ME network with room to grow: an interface west, one fluix glass cable, the
-     * controller east of the cable, a drive south of the cable and a pattern provider north of
-     * it, a molecular assembler over the provider and 1k crafting storage beside the provider,
-     * power north of the interface. The drive and the provider touch nothing but the cable, so
-     * storage and autocrafting only work if the cable part really connects them to the
-     * controller's channels — an ad-hoc network cannot carry this many devices. The cable is a
-     * part, not a block: the body clicks it onto the controller's west face like a player
-     * (placed second, before the drive and provider enclose its cell). A 1k storage cell is
+     * A controller ME network with room to grow: the controller with an interface west, a
+     * pattern provider north (molecular assembler over it) and 1k crafting storage east, power
+     * north of the interface, and one fluix glass cable over the controller with the drive on
+     * top of the cable. The drive touches nothing but the cable, so storage only works if the
+     * cable part really connects it to the controller's channels — an ad-hoc network cannot
+     * carry this many devices. The cable is a part, not a block: the body clicks it onto the
+     * controller's top face like a player (side-face clicks placed nothing in the arena;
+     * top-face clicks place). A 1k storage cell is
      * gathered and fitted into the drive as on the small network, and encoded patterns carried
      * at build time are fitted into the provider with their encoding intact; encoding a blank
      * pattern is still the player's terminal work.
      */
     public static Goal.Build ae2ControllerNetwork() {
         return new Goal.Build("me controller network", List.of(
-                exact(4, 0, 0, "ae2:controller"),
-                exact(3, 0, 0, "ae2:fluix_glass_cable"),
+                exact(3, 0, 0, "ae2:controller"),
+                exact(3, 1, 0, "ae2:fluix_glass_cable"),
+                exact(3, 2, 0, "ae2:drive"),
                 exact(2, 0, 0, "ae2:interface"),
-                exact(3, 0, 1, "ae2:drive"),
                 exact(3, 0, -1, "ae2:pattern_provider"),
                 exact(3, 1, -1, "ae2:molecular_assembler"),
-                exact(4, 0, -1, "ae2:1k_crafting_storage"),
+                exact(4, 0, 0, "ae2:1k_crafting_storage"),
                 exact(2, 0, -1, AE2_POWER)));
     }
 

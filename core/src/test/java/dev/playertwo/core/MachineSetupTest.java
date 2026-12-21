@@ -113,18 +113,18 @@ class MachineSetupTest {
                 "a drive with no cell stores nothing, so the build gathers one");
 
         var full = cells(Blueprints.ae2ControllerNetwork());
-        assertEquals("ae2:controller", full.get("4,0,0").item());
-        assertEquals("ae2:fluix_glass_cable", full.get("3,0,0").item(), "one cable between interface and controller");
+        assertEquals("ae2:controller", full.get("3,0,0").item());
+        assertEquals("ae2:fluix_glass_cable", full.get("3,1,0").item(), "one cable over the controller");
         assertEquals("ae2:interface", full.get("2,0,0").item());
-        assertEquals("ae2:drive", full.get("3,0,1").item(), "drive touches only the cable");
-        assertEquals("ae2:pattern_provider", full.get("3,0,-1").item(), "provider touches only the cable");
+        assertEquals("ae2:drive", full.get("3,2,0").item(), "drive touches only the cable");
+        assertEquals("ae2:pattern_provider", full.get("3,0,-1").item());
         assertEquals("ae2:molecular_assembler", full.get("3,1,-1").item(), "assembler over the provider");
-        assertEquals("ae2:1k_crafting_storage", full.get("4,0,-1").item());
+        assertEquals("ae2:1k_crafting_storage", full.get("4,0,0").item());
         assertEquals(Blueprints.AE2_POWER, full.get("2,0,-1").item());
         assertEquals("ae2:controller", Blueprints.ae2ControllerNetwork().placements().get(0).item(),
                 "controller first: the cable part is clicked onto its face");
         assertEquals("ae2:fluix_glass_cable", Blueprints.ae2ControllerNetwork().placements().get(1).item(),
-                "cable second, before the drive and provider enclose its cell");
+                "cable second, clicked onto the controller top face");
         assertEquals(Map.of("ae2:item_storage_cell_1k", 1), Blueprints.extras(Blueprints.ae2ControllerNetwork()));
 
         for (String machine : Blueprints.MEKANISM_MACHINES) {
