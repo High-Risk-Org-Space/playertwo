@@ -412,6 +412,67 @@ class PlannerTest {
     }
 
     @Test
+    void idleUndergroundEscapesInsteadOfPickingChore() {
+        // Seed 1 foundation run 50752369662: the order ended underground, Follow picked
+        // the idle log chore, and the gather wandered in place instead of escaping.
+        Map<String, Integer> inv = new HashMap<>();
+        int[] escapes = {0}, gathers = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) { gathers[0]++; inv.merge(item, n, Integer::sum); return Status.SUCCESS; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public int ownerIdleTicks() { return 100_000; }
+            public boolean escapeIfUnderground() { escapes[0]++; return true; } // below ground, escape under way
+            public void say(String m) { throw new AssertionError("idle escape must be silent"); }
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        for (int i = 0; i < 10; i++) c.tick();
+        assertTrue(escapes[0] > 0, "idle underground must drive the escape");
+        assertEquals(0, gathers[0], "no idle chore may start while escaping");
+        assertTrue(c.goal() instanceof Goal.Follow && !c.idleDriven(), "still following, no chore: " + c.goal());
+    }
+
+    @Test
+    void idleLogGatherOnEscapeCooldownFailsCleanlyAndRests() {
+        // Same run, escape already wedged and cooling down: escapeIfUnderground says no,
+        // and the surface-resource gather fails at once with the blocked reason. The
+        // chore must then rest, not retry (wander) every tick underground.
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:oak_log", 19, "minecraft:oak_planks", 27));
+        int[] gathers = {0};
+        String[] problem = {""};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) {
+                gathers[0]++;
+                problem[0] = "my last way out wedged near here and there is no " + s.id() + " in reach down here";
+                return Status.FAILED;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public int ownerIdleTicks() { return 100_000; }
+            public boolean escapeIfUnderground() { return false; } // escape cooling down near the wedge
+            public String problem() { return problem[0]; }
+            public void say(String m) { throw new AssertionError("idle chores must be silent"); }
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        for (int i = 0; i < 100; i++) c.tick();
+        System.out.println("cooldown idle log gathers=" + gathers[0] + " goal=" + c.goal() + " problem=" + c.problem());
+        assertTrue(gathers[0] > 0 && gathers[0] <= 8, "bounded fail-fast attempts, no wander loop: " + gathers[0]);
+        assertTrue(c.goal() instanceof Goal.Follow && !c.idleDriven(), "chore given up, back to following: " + c.goal());
+        assertTrue(c.problem().contains("wedged"), "blocked reason surfaced: " + c.problem());
+        int settled = gathers[0];
+        for (int i = 0; i < 50; i++) c.tick();
+        assertEquals(settled, gathers[0], "resting chore must not retry while it rests");
+    }
+
+    @Test
     void defaultIdleWantsFollowAPlayersProgression() throws Exception {
         var prefs = new dev.playertwo.core.plan.Preferences();
         try (var r = new java.io.InputStreamReader(getClass().getResourceAsStream("/playertwo/defaults.json"))) { prefs.load(r); }
