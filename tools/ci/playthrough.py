@@ -12,8 +12,9 @@ Each milestone is proved by the companion's own completion lines in the log sinc
 was given, its inventory, and/or the dimension it is standing in (status is read in every
 dimension, so a companion in the nether/end is not invisible). A milestone that fails in the
 log, or runs past its wall cap, stops the run there: the failure dump (status in every
-dimension, the companion's `why`, a debug snapshot, the debug trace tail, and the milestone's
-recent plan/step/problem lines) is printed, appended to the step summary and saved as
+dimension, the companion's `why`, final state/block map, last few distinct snapshots, collapsed
+movement waypoints, a meaningful decision/action timeline, and the milestone's meaningful
+plan/step/problem lines) is printed, appended to the step summary and saved as
 ci-out/failure-playthrough-<milestone>.txt. Nothing is seeded or skipped to get further:
 the table shows exactly how far start-to-finish progression got and where it stalled.
 
@@ -34,6 +35,8 @@ line; the world and gear come from the base checkpoint. The default SEGMENT=all 
 single-run whole chain, kept as the final integration proof.
 """
 import json, os, re, shutil, subprocess, sys, threading, time, pathlib
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from dump_format import clean_section, collapse, meaningful_debug
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
@@ -111,7 +114,9 @@ def status():
 
 def failure_dump(name, cap, secs, order, mark, dim, pos):
     """Evidence for a stalled milestone, captured while the companion is still where it stalled:
-    status in every dimension, its `why`, a debug snapshot, the trace tail, and recent debug lines."""
+    status in every dimension, its `why`, and the bounded in-game failure dump (final state,
+    block map, last few snapshots, movement waypoints, decision/action timeline). The full raw
+    log remains in the artifact; the visible dump does not repeat snapshot/trace/event tails."""
     out = [f"FAILURE DUMP: playthrough milestone {name!r} ({secs}s of {cap}s cap, order={order!r}, "
            f"dimension={dim}, pos={pos}, server={'alive' if proc.poll() is None else 'EXITED'})",
            f"inputs: seed={SEED} segment={SEGMENT} module={MOD} checkpoint={checkpoint} sha={os.environ.get('GITHUB_SHA', '?')} "
@@ -125,22 +130,21 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
             out += [f"status[{d}]:"] + (seg[-6:] or ["  (no reply)"])
         at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
         for label, cmd in (("why (goal, plan step, next, trouble)", at + "companion tell p2 why"),
-                           ("debug snapshot", at + "companion debug snapshot"),
-                           ("debug trace (last 25)", "companion debug trace"),
-                           ("recent events (subsystem/caller/target/mining/nav/pos/reason)", "companion debug events"),
-                           ("failure dump (state/inventory/tools/directions/block map/movement/events)", at + "companion debug dump")):
+                           ("failure dump (state/plan context/inventory/tools/POIs/directions/block map/"
+                            "last snapshots/movement timeline/decisions)", at + "companion debug dump")):
             m0 = len(lines)
             try: send(cmd, 1.0)
             except (BrokenPipeError, OSError): break
             seg = [l.rstrip() for l in lines[m0:] if "The time is" not in l]
-            out += [f"{label}:"] + (seg[-2000:] or ["  (no reply)"])  # dump is long; never truncate evidence
+            out += [f"{label}:"] + (clean_section(seg) or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag", "farming", "farmed",
-            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold",
+            "breaking off", "healed", "no reachable", "portal", "dragon", "scaffold",
             "lost track", "explore", "end:", "build ", "fall clutch", "health=", "died", "fell", "tool broke", "tools=", "respawned", "retrieved", "escape")
-    recent = [l.rstrip() for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
-    out += [f"recent debug lines for this milestone (last {min(len(recent), 80)} of {len(recent)}):"] + recent[-80:]
+    recent, recent_total = meaningful_debug(lines[mark:], keys, limit=40)
+    out += [f"meaningful debug lines for this milestone (last {len(recent)} distinct of {recent_total}, repeats collapsed):"] + recent
     said = [l.rstrip() for l in lines[mark:] if "<Player Two>" in l or "couldn't" in l or "I need" in l]
-    out += [f"companion lines for this milestone (last {min(len(said), 40)} of {len(said)}):"] + said[-40:]
+    said = collapse(said, 20)
+    out += [f"companion lines for this milestone (last {len(said)} distinct, repeats collapsed):"] + said
     text = "\n".join(out) + "\n"
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
     (OUT / f"failure-playthrough-{slug}.txt").write_text(text)

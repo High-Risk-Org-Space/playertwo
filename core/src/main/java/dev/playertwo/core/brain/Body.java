@@ -116,4 +116,10 @@ public interface Body {
     default void keep(Map<String, Integer> kept) {}
     /** Trace line for the debug log (no-op unless the implementation records them). */
     default void debug(String line) {}
+    /**
+     * A meaningful decision for the failure-dump timeline: goal/order accepted or changed, plan
+     * chosen or replanned, step started/finished, idle entered/exited, or a stop with its reason.
+     * Implementations record it with tick and position; repeats collapse there.
+     */
+    default void decision(String action, String target, String reason) {}
 }

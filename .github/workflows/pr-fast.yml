@@ -21,6 +21,7 @@ jobs:
       check_cmd: |
         sh ./gradlew --no-daemon --console=plain :core:test
         node --test tools/telemetry/test/worker.test.mjs
+        python3 tools/ci/test_dump_format.py
         failed=0
         for m in fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1; do
           flags=; [ "$m" = forge-1.20.1 ] && flags=-PwithForge
