@@ -2339,16 +2339,15 @@ final class EntityBody implements Body {
                         net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
                         net.minecraft.core.Direction.DOWN, net.minecraft.core.Direction.UP}) {
                     BlockPos n = cell.relative(dir);
-                    if (!level().getBlockState(n).isAir()
-                            && !level().getBlockState(n).getCollisionShape(level(), n).isEmpty()) {
+                    // Only the controller takes the click: the floor leaves the part
+                    // unconnected horizontally and the interface swallows the use
+                    // (both arena-proven), so wait for the controller to stand.
+                    if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock())
+                            .toString().equals("ae2:controller")) {
                         host = n; face = dir.getOpposite(); break;
                     }
                 }
-                // Clicked onto the floor, the cable part does not connect the layout
-                // horizontally (arena-proven: controller online, storage unreachable).
-                // Wait for a layout neighbour to stand first; other cells place meanwhile.
-                if (host == null || face == net.minecraft.core.Direction.UP || face == net.minecraft.core.Direction.DOWN)
-                    continue;
+                if (host == null) continue; // other cells place meanwhile
                 me.getNavigation().stop();
                 useOn(host, pl.item(), face); // takes the cable out of our inventory itself
                 dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell)
