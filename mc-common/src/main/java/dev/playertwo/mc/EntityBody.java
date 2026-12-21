@@ -2010,6 +2010,29 @@ final class EntityBody implements Body {
     @Override
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
+        // Ring/structure layouts centred on a station (infusion altar, apparatus,
+        // imbuement chamber, blood altar): if that station already stands nearby
+        // without its full ring/tier, anchor on it and ring/upgrade it in place
+        // instead of raising a second one where the companion happens to stand.
+        for (Goal.Placement pl : build.placements()) {
+            if (pl.x() != 0 || pl.y() != 0 || pl.z() != 0) continue;
+            if (!List.of("mysticalagriculture:infusion_altar", "ars_nouveau:enchanting_apparatus",
+                    "ars_nouveau:imbuement_chamber", "bloodmagic:altar",
+                    "botania:terra_plate", "botania:runic_altar").contains(pl.item())) continue;
+            if (!BuiltInRegistries.BLOCK.containsKey(Compat.id(pl.item()))) continue;
+            BlockPos standing = findStation(BuiltInRegistries.BLOCK.get(Compat.id(pl.item())));
+            if (standing != null && !standing.equals(buildAnchor)) {
+                // Only in place when the layout is not already complete there or the
+                // companion is not already standing on the centre cell.
+                boolean complete = build.placements().stream().allMatch(q ->
+                        buildCellDone(standing.offset(q.x(), q.y(), q.z()), q));
+                if (!complete) {
+                    buildAnchor = standing.immutable();
+                    dbg("build " + build.name() + ": anchoring on standing " + pl.item()
+                            + " at " + buildAnchor.toShortString() + " to complete it in place");
+                }
+            }
+        }
         buildAnchorKey = buildKey(build);
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildFormAttempts = 0; buildBestDist = Double.MAX_VALUE;
         buildRemainingCache = Map.of();
@@ -2100,6 +2123,29 @@ final class EntityBody implements Body {
      * cell when none is carried, so a finished network stores; the fitted stack is the carried
      * one itself, contents and all.
      */
+    private boolean relayLinkedFor;
+
+    /** Link a built source relay jar -> relay -> jar with the gathered dominion wand. */
+    private void linkSourceRelay(Goal.Build build) {
+        List<BlockPos> jars = new ArrayList<>(); BlockPos relay = null;
+        for (Goal.Placement pl : build.placements()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (pl.item().equals("ars_nouveau:source_jar")) jars.add(cell);
+            if (pl.item().equals("ars_nouveau:source_relay")) relay = cell;
+        }
+        if (relay == null || jars.size() < 2 || count("ars_nouveau:dominion_wand") == 0) return;
+        if (relayLinkedFor) return;
+        relayLinkedFor = true;
+        useOn(jars.get(0), "ars_nouveau:dominion_wand");
+        useOn(relay, "ars_nouveau:dominion_wand");
+        useOn(relay, "ars_nouveau:dominion_wand");
+        useOn(jars.get(1), "ars_nouveau:dominion_wand");
+        dbg("source relay linked " + jars.get(0).toShortString() + " -> " + relay.toShortString()
+                + " -> " + jars.get(1).toShortString() + ", west jar " + sourceAt(jars.get(0))
+                + " source, east jar " + sourceAt(jars.get(1)) + " source, relay tag "
+                + Compat.savedTag(level().getBlockEntity(relay)));
+    }
+
     private void fitStorageCell(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
             if (!pl.item().equals("ae2:drive")) continue;
@@ -2388,6 +2434,7 @@ final class EntityBody implements Body {
                     return Status.RUNNING;
                 }
             }
+            linkSourceRelay(build);
             fitStorageCell(build);
             fitPatterns(build);
             if (!fitSeparatorWater(build)) return Status.FAILED;
@@ -3265,6 +3312,141 @@ final class EntityBody implements Body {
     private String pedestalKey;
     private int pedestalWait;
 
+    /** A standing blood altar's tier from its rune rings, mirroring Blueprints.bloodAltar. */
+    private int bloodAltarTier(BlockPos altar) {
+        java.util.function.Predicate<BlockPos> rune = q -> BuiltInRegistries.BLOCK.getKey(
+                level().getBlockState(q).getBlock()).toString().equals("bloodmagic:blankrune");
+        int tier = 1;
+        boolean t2 = true;
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
+            if ((x != 0 || z != 0) && !rune.test(altar.offset(x, -1, z))) t2 = false;
+        if (!t2) return tier;
+        tier = 2;
+        boolean t3 = true;
+        for (int i = -2; i <= 2; i++)
+            if (!rune.test(altar.offset(3, -2, i)) || !rune.test(altar.offset(-3, -2, i))
+                    || !rune.test(altar.offset(i, -2, 3)) || !rune.test(altar.offset(i, -2, -3))) t3 = false;
+        if (!t3) return tier;
+        tier = 3;
+        boolean t4 = true;
+        for (int i = -3; i <= 3; i++)
+            if (!rune.test(altar.offset(5, -3, i)) || !rune.test(altar.offset(-5, -3, i))
+                    || !rune.test(altar.offset(i, -3, 5)) || !rune.test(altar.offset(i, -3, -5))) t4 = false;
+        if (!t4) return tier;
+        tier = 4;
+        boolean t5 = true;
+        for (int i = -6; i <= 6; i++)
+            if (!rune.test(altar.offset(8, -4, i)) || !rune.test(altar.offset(-8, -4, i))
+                    || !rune.test(altar.offset(i, -4, 8)) || !rune.test(altar.offset(i, -4, -8))) t5 = false;
+        return t5 ? 5 : tier;
+    }
+
+    /** Source in a jar/relay block entity's saved tag, else -1. */
+    private int sourceAt(BlockPos p) {
+        String tag = Compat.savedTag(level().getBlockEntity(p));
+        var m = java.util.regex.Pattern.compile("[{,]source:(-?\\d+)").matcher(tag);
+        return m.find() ? Integer.parseInt(m.group(1)) : -1;
+    }
+
+    /** Place a carried block in a free cell beside a target (jar by station, sourcelink by jar). */
+    private BlockPos placeBeside(BlockPos target, String itemId) {
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            if (dx == 0 && dz == 0) continue;
+            BlockPos q = target.offset(dx, 0, dz);
+            if (level().getBlockState(q).isAir() && level().getBlockState(q.below()).isSolid() && mayChange(q)) {
+                level().setBlock(q, BuiltInRegistries.BLOCK.get(Compat.id(itemId)).defaultBlockState(), 3);
+                removeItems(itemId, 1);
+                placedStations.put(q, itemId);
+                return q.immutable();
+            }
+        }
+        return null;
+    }
+
+    private String arsKey;
+    private int arsWait;
+
+    /**
+     * Ars standing supply: before pedestal inputs go on, make sure a source jar in the
+     * station's reach (imbuement 2, apparatus 10) holds the recipe's sourceCost. An
+     * empty jar is fed by drop-feeding a nearby sourcelink charcoal (volcanic) or food
+     * (mycelial); no sourcelink but one carried is placed beside the jar; no jar but
+     * jar+sourcelink carried are placed by the station. Null to proceed, RUNNING while
+     * source generates, FAILED naming the missing piece. Inputs are not thrown first:
+     * they would sit on pedestals while an empty jar never fills.
+     */
+    private Status arsSupply(Recipe r, RecipeSupport sup, BlockPos at) {
+        if (!r.type().startsWith("ars_nouveau:") || r.heat() <= 0) return null;
+        int range = sup.station().equals("ars_nouveau:imbuement_chamber") ? 2 : 10;
+        BlockPos jar = null; int best = -1;
+        for (BlockPos q : BlockPos.betweenClosed(at.offset(-range, -2, -range), at.offset(range, 2, range))) {
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString()
+                    .equals("ars_nouveau:source_jar")) continue;
+            int have = Math.max(0, sourceAt(q));
+            if (have > best) { best = have; jar = q.immutable(); }
+        }
+        String key = r.id() + "|" + at.toShortString();
+        if (jar != null && best >= r.heat()) { arsKey = null; return null; }
+        if (!key.equals(arsKey)) { arsKey = key; arsWait = 0; }
+        // Place a carried jar/sourcelink where they are missing.
+        if (jar == null && count("ars_nouveau:source_jar") > 0) {
+            jar = placeBeside(at, "ars_nouveau:source_jar");
+            if (jar != null) dbg("ars supply: placed source jar at " + jar.toShortString() + " for " + r.id());
+        }
+        if (jar == null) {
+            arsKey = null;
+            fail("that needs " + r.heat() + " source in a jar within " + range + " blocks of the " + sup.station());
+            return Status.FAILED;
+        }
+        List<BlockPos> links = new ArrayList<>();
+        for (BlockPos q : BlockPos.betweenClosed(jar.offset(-5, -2, -5), jar.offset(5, 2, 5))) {
+            String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString();
+            if (id.startsWith("ars_nouveau:") && id.endsWith("_sourcelink")) links.add(q.immutable());
+        }
+        if (links.isEmpty() && count("ars_nouveau:volcanic_sourcelink") > 0) {
+            BlockPos placed = placeBeside(jar, "ars_nouveau:volcanic_sourcelink");
+            if (placed != null) { links.add(placed); dbg("ars supply: placed volcanic sourcelink at " + placed.toShortString()); }
+        }
+        if (links.isEmpty()) {
+            arsKey = null;
+            fail("the source jar by the " + sup.station() + " holds " + best + " of " + r.heat()
+                    + " source and no sourcelink is near it to fill it");
+            return Status.FAILED;
+        }
+        if (arsWait % 100 == 0) {
+            String fuel = null;
+            for (BlockPos link : links) {
+                String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(link).getBlock()).toString();
+                List<String> foods = id.contains("mycelial")
+                        ? List.of("minecraft:bread", "minecraft:cooked_beef", "minecraft:baked_potato", "minecraft:carrot")
+                        : List.of("minecraft:charcoal", "minecraft:coal");
+                fuel = foods.stream().filter(f -> count(f) > 0).findFirst().orElse(null);
+                if (fuel == null) continue;
+                for (int i = 0; i < 4 && count(fuel) > 0; i++) {
+                    removeItems(fuel, 1);
+                    ItemEntity ie = new ItemEntity(level(), link.getX() + 0.5, link.getY() + 0.5, link.getZ() + 0.5,
+                            new ItemStack(itemOf(fuel), 1), 0, 0, 0);
+                    ie.setPickUpDelay(32000);
+                    level().addFreshEntity(ie);
+                }
+            }
+            dbg("ars supply: jar at " + jar.toShortString() + " holds " + best + "/" + r.heat()
+                    + " source for " + r.id() + ", fed " + fuel + " to " + links.size() + " sourcelink(s)");
+            if (fuel == null && best <= 0) {
+                arsKey = null;
+                fail("the source jar holds " + best + " of " + r.heat() + " source and I carry no charcoal or food to feed its sourcelink");
+                return Status.FAILED;
+            }
+        }
+        patient();
+        if (++arsWait > 20 * 180) {
+            arsKey = null;
+            fail("source jar only reached " + best + " of " + r.heat() + " source in 180 seconds");
+            return Status.FAILED;
+        }
+        return Status.RUNNING;
+    }
+
     /** Inputs onto the pedestals around the station, the last one into the station, then wait for what comes of it. */
     private Status pedestalCraft(Recipe r, int runs, RecipeSupport sup) {
         BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
@@ -3272,6 +3454,10 @@ final class EntityBody implements Body {
         if (!walkTo(at)) return Status.RUNNING;
         station = at; lastStationTick = me.tickCount;
         String key = r.id() + "|" + at.toShortString();
+        if (!key.equals(pedestalKey)) {
+            Status supply = arsSupply(r, sup, at);
+            if (supply != null) return supply;
+        }
         int before = count(r.output());
         ItemStack out = Platform.extract(level(), at, itemOf(r.output()), r.outputCount());
         if (!key.equals(pedestalKey)) {
@@ -5149,6 +5335,10 @@ final class EntityBody implements Body {
             // Close counts even occluded: a just-built machine's own drive hides its station
             // block from where the builder ends up standing (crushing wheels behind gearboxes).
             if (id != null && !found.contains(id) && (m.distSqr(c) <= 144 || visible(m))) found.add(id);
+        }
+        if (found.contains("bloodmagic:altar") && BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
+            BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
+            if (altar != null) found.add("bloodmagic:altar@" + bloodAltarTier(altar));
         }
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
