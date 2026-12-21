@@ -519,6 +519,67 @@ class PlannerTest {
     }
 
     @Test
+    void idleLogChoreEndsWhenAnotherSpeciesMeetsTheTagStock() {
+        // Seed 2026: 26 oak carried, idle chore Obtain oak_log x32; finishing the tree
+        // in tidy brought the mixed log total past 32, but the chore kept gathering oak
+        // (planAny is empty once stock is met, and that read as "keep the target").
+        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1));
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:oak_log", 26));
+        int[] gathers = {0}, tidies = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) { gathers[0]++; return Status.RUNNING; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public Status tidyUp() { tidies[0]++; return Status.SUCCESS; }
+            public int ownerIdleTicks() { return 100000; }
+            public void say(String m) { throw new AssertionError("idle chores must be silent"); }
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        c.tick(); // Follow picks the chore
+        assertEquals(new Goal.Obtain("minecraft:oak_log", 32), c.goal());
+        assertTrue(c.idleDriven());
+        c.tick(); // gathering oak
+        assertEquals(1, gathers[0]);
+        inv.put("minecraft:birch_log", 15); // tidy felled birch: 26 + 15 = 41 >= 32 stock
+        c.tick();
+        assertTrue(c.goal() instanceof Goal.Follow, "tag stock met by a mix ends the chore: " + c.goal());
+        assertFalse(c.idleDriven());
+        assertEquals(1, gathers[0], "no further gather once the tag stock is met");
+        assertTrue(tidies[0] > 0, "tidy still runs before the chore finishes");
+    }
+
+    @Test
+    void explicitOrderReplacingIdleChoreIsNotEndedByTagStock() {
+        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1));
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:oak_log", 26));
+        int[] gathers = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) { gathers[0]++; return Status.RUNNING; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public int ownerIdleTicks() { return 100000; }
+            public void say(String m) {}
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        c.tick();
+        assertTrue(c.idleDriven());
+        c.setGoal(new Goal.Obtain("minecraft:oak_log", 40)); // active order replaces the chore
+        inv.put("minecraft:birch_log", 15); // tag total 41 >= 32, but the order wants 40 oak
+        c.tick(); c.tick();
+        assertEquals(new Goal.Obtain("minecraft:oak_log", 40), c.goal());
+        assertFalse(c.idleDriven());
+        assertTrue(gathers[0] > 0, "the explicit order keeps gathering its own species");
+    }
+
+    @Test
     void unloadHandsBackToWhatWasHappeningBefore() {
         List<String> said = new ArrayList<>();
         Status[] result = {Status.RUNNING};
