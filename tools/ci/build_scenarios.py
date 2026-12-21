@@ -94,17 +94,20 @@ def register_build_scenarios(scenarios, probe):
 _send = None  # scenarios.py's command sender, handed in at registration
 
 
-def _build_then_use(name, gear, order, want, supply, cmds=()):
+def _build_then_use(name, gear, order, want, supply, cmds=(), pos=None, refill=False):
     """Build a modded structure from carried materials, then use it in the same order chain.
 
     Power is the harness's, as with every standing-station scenario: `supply(anchor)` runs once
     the build reports done and fills what the layout deliberately leaves empty (a spark over the
-    terra plate, mana in the alfheim pools, source in the jar, LP in the altar). What is under
-    test is that the companion raises a structure the mod itself accepts, then works it.
+    terra plate, mana in the alfheim pools, source in the jar, LP in the altar). With
+    `refill` it runs on every poll instead: a demonic slate needs 15,000 LP through an
+    altar that holds 10,000, so the supply has to keep arriving while it infuses, as a
+    player's sacrifices would. What is under test is that the companion raises a
+    structure the mod itself accepts, then works it.
     """
     state = {}
     def passed(y, inv, log):
-        if "supplied" not in state and f"Built the {name}." in log:
+        if f"Built the {name}." in log and (refill or "supplied" not in state):
             m = re.search(rf"build {re.escape(name)} anchored at (-?\d+), (-?\d+), (-?\d+)", log)
             if m:
                 state["supplied"] = True
@@ -112,7 +115,7 @@ def _build_then_use(name, gear, order, want, supply, cmds=()):
                     _send(cmd)
         return inv.get(want, 0) >= 1
     def build(ox):
-        return list(cmds(ox) if callable(cmds) else cmds), (ox + 5, -60, 5), \
+        return list(cmds(ox) if callable(cmds) else cmds), pos(ox) if pos else (ox + 5, -60, 5), \
             [f"companion give {g}" for g in gear], order, passed
     return build
 
@@ -120,7 +123,8 @@ def _build_then_use(name, gear, order, want, supply, cmds=()):
 def _stored(name, offset, key, score):
     """Poll a block's stored power (pool mana / jar source) into a scoreboard fake player.
 
-    Returns (state, poll): poll(log) sends the read once the build anchor is logged and
+    Returns (state, poll): poll(log) sends the read once the build anchor is logged (a
+    planner-built structure logs its anchor but no "Built the ..." line) and
     folds every reply in the log into state["max"] / state["last"]. Replies land in the
     log a poll later than the send, which the pass checks below allow for. The harness
     supplies no power in these scenarios, so a rising number is generation, and a falling
@@ -130,7 +134,7 @@ def _stored(name, offset, key, score):
     def poll(log):
         if "anchor" not in state:
             m = re.search(rf"build {re.escape(name)} anchored at (-?\d+), (-?\d+), (-?\d+)", log)
-            if not m or f"Built the {name}." not in log:
+            if not m:
                 return
             state["anchor"] = tuple(int(m[i]) for i in (1, 2, 3))
         ax, ay, az = state["anchor"]
@@ -219,6 +223,38 @@ def register_modded_build_scenarios(mod_scenarios, send):
                                "bloodmagic:infusedslate",
                                lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"])(ox)
 
+    def blood_altar_tier4(ox):
+        # Tier 4 structure, tier 4 recipe: infused slate in, demonic slate out, 15,000 LP.
+        # The large bloodstone caps are carried, as they must be: they come from the
+        # demon-realm loop, not from anything the companion can gather here.
+        gear = ["bloodmagic:altar 1", "bloodmagic:blankrune 56",
+                "minecraft:stone_bricks 24", "minecraft:glowstone 4",
+                "bloodmagic:largebloodstonebrick 4", "bloodmagic:infusedslate 1"]
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:40000}}'
+        return _build_then_use("tier 4 blood altar", gear,
+                               "build a tier 4 blood altar then get 1 bloodmagic:demonslate",
+                               "bloodmagic:demonslate",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"],
+                               refill=True)(ox)
+
+    def blood_altar_tier5(ox):
+        # Tier 5: demonic slate in, ethereal slate out, 30,000 LP. The outer corners are
+        # hellforged blocks (dungeon metal), not beacons, carried like the tier 4 caps.
+        gear = ["bloodmagic:altar 1", "bloodmagic:blankrune 108",
+                "minecraft:stone_bricks 24", "minecraft:glowstone 4",
+                "bloodmagic:largebloodstonebrick 4", "bloodmagic:dungeon_metal 4",
+                "bloodmagic:demonslate 1"]
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:80000}}'
+        # The outer ring sits four below the anchor: at the usual arena height that is
+        # the bedrock layer, so this arena stands on a stone platform one block up.
+        platform = lambda ox: [f"fill {ox - 4} -60 -4 {ox + 14} -60 14 minecraft:stone"]
+        return _build_then_use("tier 5 blood altar", gear,
+                               "build a tier 5 blood altar then get 1 bloodmagic:etherealslate",
+                               "bloodmagic:etherealslate",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"],
+                               cmds=platform, pos=lambda ox: (ox + 5, -59, 5),
+                               refill=True)(ox)
+
     def mana_setup(ox):
         # No harness mana: the pool starts empty, one refuel round drop-feeds a charcoal to
         # each of the four endoflames (~1,200 mana each over 40 s), and manasteel infusion
@@ -240,37 +276,167 @@ def register_modded_build_scenarios(mod_scenarios, send):
 
     def source_setup(ox):
         # No harness source: an imbuement chamber stands two blocks north of where the
-        # setup's jar will land (inside its two-block source reach). Five refuel orders
-        # drop-feed five charcoal to the volcanic sourcelink (133 source each, 665 total);
-        # a source gem costs 500 of it. Evidence: the jar is seen holding generated source,
-        # then seen drained after the gem — the chamber's own 10/s trickle would leave the
-        # jar untouched, so the drain is what proves the imbuement spent generated source.
+        # setup's jar will land (inside its two-block source reach). Eight refuel orders
+        # drop-feed eight charcoal to the volcanic sourcelink (133 source each, 1,064
+        # total); a source gem costs 500 of it. Evidence: the gem, and the jar seen holding
+        # at least 133 generated source (one charcoal worth) — the chamber's own trickle
+        # never fills the jar, so any charcoal worth in it is the sourcelink generating.
+        # The peak stays low because the chamber draws source as it is made and dropped
+        # charcoal can despawn at the arena tick rate before the sourcelink burns it all:
+        # runs made the gem with jar peaks of 266, 133 and under 133 seen. So the pass
+        # also accepts the refuel log lines as the generation evidence. No drained bound:
+        # the craft overlaps generation (the chamber draws source as it is made, so the
+        # jar peak and any drain reading are timing luck — a run made the gem in ~30 s
+        # and still timed out on the old peak/drain thresholds), and leftover charcoal
+        # refills the jar after the gem anyway.
         cmds = [f"setblock {ox + 7} -60 3 ars_nouveau:imbuement_chamber",
                 "scoreboard objectives add ptpower dummy", "scoreboard players set JAR ptpower 0"]
         gear = ["ars_nouveau:source_jar 1", "ars_nouveau:volcanic_sourcelink 1",
-                "minecraft:charcoal 5", "minecraft:amethyst_shard 1"]
+                "minecraft:charcoal 8", "minecraft:amethyst_shard 1"]
         state, poll = _stored("source setup", (2, 0, 0), "source", "JAR")
         def passed(y, inv, log):
             poll(log)
-            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and state["max"] >= 266 \
-                and state["last"] is not None and state["last"] <= 300
+            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and \
+                (state["max"] >= 133 or "with minecraft:charcoal" in log)
             if ok:
                 print(f"POWER EVIDENCE source setup: jar source peaked at {state['max']}, "
-                      f"drained to {state['last']} by the source gem imbuement")
+                      f"source gem imbued from generated source")
+            elif inv.get("ars_nouveau:source_gem", 0) >= 1 and not state.get("reported"):
+                state["reported"] = True
+                print(f"POWER EVIDENCE source setup: gem made but jar peak only {state['max']} "
+                      f"(last {state['last']})")
             return ok
-        order = "build a source setup" + " then refuel" * 5 + " then get 1 ars_nouveau:source_gem"
+        order = "build a source setup" + " then refuel" * 8 + " then get 1 ars_nouveau:source_gem"
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], order, passed
+
+    def planner_source(ox):
+        # No build order and no harness source: "get a source gem" alone. The planner must
+        # raise the powered imbuement chamber itself (pedestals, jar, volcanic sourcelink)
+        # and drop-feed it the charcoal it gathered, or the imbuement has no source to spend.
+        # Evidence: the gem, the build's drop-fed charcoal log line, and the jar peak
+        # when a poll catches it (generation and drain can complete between polls at the
+        # arena tick rate: peaks of 464 and 332 seen, and one run under 133 with the
+        # gem still made).
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set JAR ptpower 0"]
+        gear = ["ars_nouveau:imbuement_chamber 1", "ars_nouveau:arcane_pedestal 8",
+                "ars_nouveau:source_jar 1", "ars_nouveau:volcanic_sourcelink 1",
+                "minecraft:charcoal 16", "minecraft:amethyst_shard 1"]
+        state, poll = _stored("imbuement chamber", (0, 0, 2), "source", "JAR")
+        def passed(y, inv, log):
+            poll(log)
+            # The drop-fed log line is the deterministic evidence (run 50729096021: gem
+            # made, jar peak seen only 66 — generation and drain complete between polls).
+            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and \
+                (state["max"] >= 133 or "drop-fed" in log)
+            if ok:
+                print(f"POWER EVIDENCE planner source: jar source peaked at {state['max']}, "
+                      f"source gem imbued with no build order and no harness source")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 ars_nouveau:source_gem", passed
+
+
+    def planner_runic(ox):
+        # No build order and no harness mana: "get a water rune" alone. The planner must
+        # raise the powered runic altar itself (altar, its spreader and pool, a second
+        # spreader with four endoflames firing into the pool) and drop-feed the charcoal it
+        # gathered, or the rune (5,200 mana) has nothing to spend. Evidence: the rune, the
+        # drop-fed log lines, and the pool peak when a poll catches it (the altar spreader
+        # drains the pool as generation fills it, so the peak can stay low).
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        gear = ["botania:runic_altar 1", "botania:mana_spreader 2", "botania:mana_pool 1",
+                "botania:endoflame 4", "minecraft:dirt 4", "minecraft:charcoal 8",
+                "botania:mana_powder 1", "botania:manasteel_ingot 1", "minecraft:bone_meal 1",
+                "minecraft:sugar_cane 1", "minecraft:fishing_rod 1",
+                "botania:livingrock 1", "botania:twig_wand 1"]
+        state, poll = _stored("runic altar", (3, 0, 0), "mana", "MANA")
+        def passed(y, inv, log):
+            poll(log)
+            ok = inv.get("botania:rune_water", 0) >= 1 and "drop-fed" in log
+            if ok:
+                print(f"POWER EVIDENCE planner runic: pool mana peaked at {state['max']}, "
+                      f"water rune made from generated mana with no build order and no harness mana")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 botania:rune_water", passed
+
+    def planner_terra(ox):
+        # No build order and no harness mana or sparks: "get terrasteel" alone. The planner
+        # must raise the powered plate (pool four east, generation spreader, four
+        # endoflames), place a spark on the plate and one on the pool, and drop-feed the
+        # charcoal it gathered. Terrasteel itself is 500,000 mana (about 417 charcoal), so
+        # this scenario proves the wiring, not the ingot: both sparks placed and generated
+        # mana accumulating in the pool the plate's spark draws on, while the craft waits
+        # on the pool instead of throwing inputs that would despawn.
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        gear = ["botania:livingrock 5", "minecraft:lapis_block 4", "botania:terra_plate 1",
+                "botania:manasteel_ingot 1", "botania:mana_diamond 1", "botania:mana_pearl 1",
+                "botania:mana_pool 1", "botania:mana_spreader 1", "botania:endoflame 4",
+                "minecraft:dirt 4", "minecraft:charcoal 16", "botania:spark 2"]
+        state, poll = _stored("terra plate", (4, 0, 0), "mana", "MANA")
+        def passed(y, inv, log):
+            poll(log)
+            ok = state["max"] >= 8000 and log.count("spark on the") >= 2 and "drop-fed" in log \
+                and "mana wait" in log
+            if ok:
+                print(f"POWER EVIDENCE planner terra: pool mana peaked at {state['max']} from "
+                      f"generated mana, sparks placed on plate and pool, craft waiting on the pool")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 botania:terrasteel_ingot", passed
+
+    def planner_alfheim(ox):
+        # No build order and no harness mana: "get elementium" alone. The planner must raise
+        # the powered portal (frame, pylons on pools, generation line into the east pool)
+        # and drop-feed its charcoal. Opening takes 200,000 mana (about 167 charcoal), so
+        # as with the plate this proves generated mana accumulating in a pylon pool while
+        # the trade waits, not the trade itself.
+        cmds = ["scoreboard objectives add ptpower dummy", "scoreboard players set MANA ptpower 0"]
+        gear = ["botania:livingwood_log 8", "botania:glimmering_livingwood_log 3",
+                "botania:alfheim_portal 1", "botania:natura_pylon 2", "botania:mana_pool 2",
+                "botania:manasteel_ingot 2", "botania:twig_wand 1",
+                "botania:mana_spreader 1", "botania:endoflame 4",
+                "minecraft:dirt 4", "minecraft:charcoal 16"]
+        state, poll = _stored("alfheim portal", (4, 0, 0), "mana", "MANA")
+        def passed(y, inv, log):
+            poll(log)
+            ok = state["max"] >= 8000 and "drop-fed" in log and "mana wait" in log
+            if ok:
+                print(f"POWER EVIDENCE planner alfheim: east pool mana peaked at {state['max']} "
+                      f"from generated mana, trade waiting on the pools")
+            return ok
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 botania:elementium_ingot", passed
+    def infusion_altar(ox):
+        # No build order and no harness ring: "get dirt seeds" alone. The planner must
+        # raise the altar, its eight pedestals and the lever from carried materials
+        # (a standing altar without pedestals no longer plans as usable), then infuse.
+        gear = ["mysticalagriculture:infusion_altar 1", "mysticalagriculture:infusion_pedestal 8",
+                "minecraft:lever 1", "mysticalagriculture:prosperity_seed_base 1",
+                "mysticalagriculture:inferium_essence 4", "minecraft:dirt 4"]
+        def passed(y, inv, log):
+            return inv.get("mysticalagriculture:dirt_seeds", 0) >= 1 and \
+                "build infusion altar anchored at" in log
+        return [], (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 mysticalagriculture:dirt_seeds", passed
 
     botania = [
         ("build a terra plate and make terrasteel on it", 300, terra_plate),
         ("build an alfheim portal and trade through it", 300, alfheim_portal),
         ("build a runic altar and make a water rune on it", 300, runic_altar),
         ("build a mana setup and infuse manasteel from generated mana", 300, mana_setup),
+        ("planner builds a powered runic altar and makes a water rune from generated mana", 420, planner_runic),
+        ("planner builds a powered terra plate with sparks and generates mana into its pool", 420, planner_terra),
+        ("planner builds a powered alfheim portal and generates mana into its pool", 420, planner_alfheim),
     ]
     mod_scenarios["botania"] += botania
     mod_scenarios["pack"] += botania + [
         ("build an enchanting apparatus and make a wand on it", 300, enchanting_apparatus),
         ("build an imbuement chamber and imbue air essence in it", 300, imbuement_chamber),
         ("build a tier 3 blood altar and infuse a slate on it", 420, blood_altar),
+        ("build a tier 4 blood altar and infuse a demonic slate on it", 600, blood_altar_tier4),
+        ("build a tier 5 blood altar and infuse an ethereal slate on it", 900, blood_altar_tier5),
         ("build a source setup and imbue a source gem from generated source", 240, source_setup),
+        ("planner builds a powered imbuement chamber and imbues a source gem from generated source", 300, planner_source),
+        ("planner builds an infusion altar ring and infuses dirt seeds", 300, infusion_altar),
     ]

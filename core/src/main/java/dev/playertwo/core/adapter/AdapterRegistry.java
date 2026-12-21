@@ -28,6 +28,8 @@ public final class AdapterRegistry {
     private final Set<String> switched = new HashSet<>();
     private final Set<String> loadedMods = new TreeSet<>();
     private final Map<String, List<Ingredient>> extraInputs = new HashMap<>();
+    /** A block that is the same station under another id (an improved blast furnace is a blast furnace). */
+    private final Map<String, String> stationAliases = new HashMap<>();
     private final List<dev.playertwo.core.knowledge.Recipe> declared = new ArrayList<>();
     private final List<Refuel> refuels = new ArrayList<>();
     private final Map<String, Setup> setups = new HashMap<>();
@@ -38,21 +40,33 @@ public final class AdapterRegistry {
      * A block the companion sets down around a station it builds itself (a generator beside a
      * machine, casing around a multiblock controller, heat under a cooking pot): any one of
      * {@code blocks} in each of {@code at}, optionally turned to face the station, and fed
-     * {@code fuelCount} of {@code fuel} once placed.
+     * {@code fuelCount} of {@code fuel} once placed. Where the alternatives are tiers of one
+     * thing, {@code heat} says what each tier contributes per cell (Tech Reborn casing:
+     * standard 40, advanced 68, industrial 95), so a recipe that declares a heat is built
+     * from a tier that reaches it instead of the cheapest tier that does not.
      */
-    public record Place(List<String> blocks, List<Cell> at, List<String> fuel, int fuelCount, boolean faceStation, String item, List<List<String>> install) {
+    public record Place(List<String> blocks, List<Cell> at, List<String> fuel, int fuelCount, boolean faceStation, String item, List<List<String>> install, List<Integer> heat) {
         /** The inventory item each placed block costs (a water block costs a bucket). */
         public List<String> items() { return item != null ? List.of(item) : blocks; }
+        /** Heat one cell of {@code block} contributes, 0 where tiers are not declared. */
+        public int heatOf(String block) {
+            int i = blocks.indexOf(block);
+            return i >= 0 && i < heat.size() ? heat.get(i) : 0;
+        }
     }
     /**
      * Everything besides the station itself that a recipe type needs standing before it runs:
      * blocks placed around it, items installed into it (a capacitor, a serving bowl; each inner
-     * list is any-one-of), and buckets poured into it (a tank of water). {@code chargeSeconds}
+     * list is any-one-of, and {@code "$container"} in a group means the recipe's own serving
+     * container where it declares one, the rest of the group being the default otherwise),
+     * and buckets poured into it (a tank of water). {@code chargeSeconds}
      * lets a minimal generator fill the machine's buffer before inputs go in, for machines
-     * whose per-tick draw far outruns the generator (a blast furnace). A type with a setup is
-     * buildable from materials; without one a machine must already stand, powered.
+     * whose per-tick draw far outruns the generator (a blast furnace). {@code heatBonus} is
+     * heat the arrangement adds beyond its placed tiers (the lava in a blast furnace's core:
+     * 500). A type with a setup is buildable from materials; without one a machine must
+     * already stand, powered.
      */
-    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds) {}
+    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus) {}
 
     /** A block that burns fuel, and how it takes it: {@code insert} into its storage, {@code use} (right-click) or {@code drop} nearby. */
     public record Refuel(String block, String how, List<String> fuel) {}
@@ -96,6 +110,10 @@ public final class AdapterRegistry {
         return new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count);
     }
 
+    /** The station a block counts as, where a pack declares an equivalent variant (a scorched
+     *  casting table runs the same recipes as a seared one, so it is known by that name). */
+    public String stationAlias(String block) { return stationAliases.getOrDefault(block, block); }
+
     /** The name under which a table or basin with a faucet on a smeltery's drain is known. */
     public static String smelteryStation(String block) { return "melt|" + block; }
     private final List<dev.playertwo.core.knowledge.Source> extraSourceList = new ArrayList<>();
@@ -104,6 +122,8 @@ public final class AdapterRegistry {
     public void load(Reader reader) {
         JsonObject o = JsonParser.parseReader(reader).getAsJsonObject();
         if (o.has("mod")) loadedMods.add(o.get("mod").getAsString());
+        if (o.has("station_aliases"))
+            for (var e : o.getAsJsonObject("station_aliases").entrySet()) stationAliases.put(e.getKey(), e.getValue().getAsString());
         if (o.has("recipe_types")) {
             for (var e : o.getAsJsonObject("recipe_types").entrySet()) {
                 JsonObject t = e.getValue().getAsJsonObject();
@@ -143,14 +163,36 @@ public final class AdapterRegistry {
                 if (t.has("setup")) setups.put(e.getKey(), setup(t.getAsJsonObject("setup"))); else setups.remove(e.getKey());
             }
         }
+        if (o.has("station_aliases"))
+            for (var e : o.getAsJsonObject("station_aliases").entrySet())
+                stationAliases.put(e.getKey(), e.getValue().getAsString());
         if (o.has("recipes")) {
             for (JsonElement el : o.getAsJsonArray("recipes")) {
                 JsonObject x = el.getAsJsonObject();
-                List<String> in = new ArrayList<>();
-                x.getAsJsonArray("input").forEach(f -> in.add(f.getAsString()));
+                // "input" is one slot of alternatives; "inputs" is several slots, each a list of
+                // alternatives whose entries may carry a count ("minecraft:water_bucket@5").
+                // Processes the recipe manager does not describe (a latex unit turning two tank
+                // fluids into rubber) need every slot, or the planner gathers half the process.
+                List<dev.playertwo.core.knowledge.Ingredient> inputs = new ArrayList<>();
+                if (x.has("inputs")) for (JsonElement slot : x.getAsJsonArray("inputs")) {
+                    List<String> alts = new ArrayList<>();
+                    int count = 1;
+                    for (JsonElement f : slot.getAsJsonArray()) {
+                        String entry = f.getAsString();
+                        int at = entry.lastIndexOf('@');
+                        if (at > 0) { alts.add(entry.substring(0, at)); count = Integer.parseInt(entry.substring(at + 1)); }
+                        else alts.add(entry);
+                    }
+                    inputs.add(new dev.playertwo.core.knowledge.Ingredient(List.copyOf(alts), count));
+                } else {
+                    List<String> in = new ArrayList<>();
+                    x.getAsJsonArray("input").forEach(f -> in.add(f.getAsString()));
+                    inputs.add(new dev.playertwo.core.knowledge.Ingredient(List.copyOf(in), 1));
+                }
                 declared.removeIf(r -> r.id().equals(x.get("id").getAsString())); // packs are re-read on /reload
                 declared.add(new dev.playertwo.core.knowledge.Recipe(x.get("id").getAsString(), x.get("type").getAsString(),
-                        List.of(new dev.playertwo.core.knowledge.Ingredient(List.copyOf(in), 1)), x.get("output").getAsString(), 1));
+                        List.copyOf(inputs), x.get("output").getAsString(),
+                        x.has("output_count") ? x.get("output_count").getAsInt() : 1));
             }
         }
         if (o.has("melting")) {
@@ -207,21 +249,33 @@ public final class AdapterRegistry {
             }
             List<List<String>> placeInstall = new ArrayList<>();
             if (x.has("install")) for (JsonElement ins : x.getAsJsonArray("install")) placeInstall.add(strings(ins));
+            List<Integer> heat = new ArrayList<>();
+            if (x.has("heat")) for (JsonElement h : x.getAsJsonArray("heat")) heat.add(h.getAsInt());
             place.add(new Place(strings(x.get("block")), List.copyOf(at),
                     x.has("fuel") ? strings(x.get("fuel")) : List.of(),
                     x.has("fuel_count") ? x.get("fuel_count").getAsInt() : 0,
                     x.has("face") && x.get("face").getAsString().equals("station"),
                     x.has("item") ? x.get("item").getAsString() : null,
-                    List.copyOf(placeInstall)));
+                    List.copyOf(placeInstall), List.copyOf(heat)));
         }
         List<List<String>> install = new ArrayList<>();
         if (o.has("install")) for (JsonElement el : o.getAsJsonArray("install")) install.add(strings(el));
         return new Setup(List.copyOf(place), List.copyOf(install), o.has("pour") ? strings(o.get("pour")) : List.of(),
-                o.has("charge_seconds") ? o.get("charge_seconds").getAsInt() : 0);
+                o.has("charge_seconds") ? o.get("charge_seconds").getAsInt() : 0,
+                o.has("heat_bonus") ? o.get("heat_bonus").getAsInt() : 0);
     }
 
     /** What must be built around (and put into) this type's station before it runs, or null if it must already stand working. */
     public Setup setup(String recipeType) { return setups.get(recipeType); }
+
+    /** An install group with {@code "$container"} resolved against the recipe being run:
+     *  its declared serving container (a pumpkin, a glass bottle) replaces the group's
+     *  defaults (a bowl); without one the defaults stand. */
+    public static List<String> resolveInstall(List<String> group, dev.playertwo.core.knowledge.Recipe recipe) {
+        if (!group.contains("$container")) return group;
+        if (recipe != null && !recipe.container().isEmpty()) return recipe.container();
+        return group.stream().filter(i -> !i.equals("$container")).toList();
+    }
 
     /** Every recipe type whose station the companion can build from materials, setup included. */
     public Set<String> setupTypes() { return Collections.unmodifiableSet(setups.keySet()); }
@@ -246,11 +300,30 @@ public final class AdapterRegistry {
         Map<String, RecipeJson.Chemical> chemicals = new HashMap<>();
         if (s.has("chemicals")) for (var c : s.getAsJsonObject("chemicals").entrySet()) {
             JsonObject v = c.getValue().getAsJsonObject();
-            chemicals.put(c.getKey(), new RecipeJson.Chemical(v.get("item").getAsString(), v.get("per").getAsInt()));
+            // A chemical with no item stand-in is supplied by the station's own setup (oxygen
+            // piped into a purification chamber): the recipe plans without an item for it, and
+            // a chamber standing without that supply fails at use time, like a mana structure
+            // built unpowered.
+            chemicals.put(c.getKey(), v.has("item")
+                    ? new RecipeJson.Chemical(v.get("item").getAsString(), v.get("per").getAsInt())
+                    : new RecipeJson.Chemical(null, 0));
         }
+        // "fluid_output": {"field": "creosote", "fluid": "immersiveengineering:creosote"} — the
+        // recipe file gives only the amount a run leaves in the tank; the pack names the fluid.
+        String fluidField = null, fluidId = null;
+        if (s.has("fluid_output")) {
+            var fo = s.getAsJsonObject("fluid_output");
+            fluidField = fo.get("field").getAsString();
+            fluidId = fo.get("fluid").getAsString();
+        }
+        // "level": "upgradeLevel", "level_base": 1 — the recipe file states the station level
+        // it needs (a blood altar's tier-1, an alchemy table's orb tier); see Recipe.heat.
         return new RecipeJson.Shape(List.copyOf(in), s.has("centre") ? s.get("centre").getAsString() : null,
                 s.has("output") ? s.get("output").getAsString() : "output", s.has("chemical") ? s.get("chemical").getAsString() : null, chemicals,
-                s.has("fluid") ? s.get("fluid").getAsString() : null, s.has("centre_first_fallback"));
+                s.has("fluid") ? s.get("fluid").getAsString() : null, s.has("centre_first_fallback"), fluidField, fluidId,
+                s.has("level") ? s.get("level").getAsString() : null,
+                s.has("level_base") ? s.get("level_base").getAsInt() : 0,
+                s.has("container") ? s.get("container").getAsString() : null);
     }
 
     /** Where to find the inputs and result in this recipe type's data files, if the pack says to read them there. */
@@ -282,10 +355,15 @@ public final class AdapterRegistry {
     /** The pedestal block a PEDESTAL recipe type sets its inputs on. */
     public String pedestal(String recipeType) { return pedestals.get(recipeType); }
 
-    /** Every station block any adapter names. */
+    /** Alias block id -> the station id it counts as standing. */
+    public Map<String, String> stationAliases() { return Map.copyOf(stationAliases); }
+
+    /** Every station block any adapter names, pedestals included: the planner checks a pedestal
+     *  station's pedestals are standing too, so the world scan must report them. */
     public Set<String> stations() {
         Set<String> out = new TreeSet<>();
         for (RecipeSupport s : types.values()) if (s.station() != null) out.add(s.station());
+        out.addAll(pedestals.values());
         return out;
     }
 

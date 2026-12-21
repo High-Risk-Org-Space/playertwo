@@ -110,7 +110,24 @@ public final class Compat {
     public static boolean sameItem(ItemStack a, ItemStack b) { return ItemStack.isSameItemSameComponents(a, b); }
     public static int useDuration(ItemStack s, net.minecraft.world.entity.LivingEntity user) { return s.getUseDuration(user); }
 
+    /** A blood orb bound to a soul network: the "binding" compound lives in custom data. */
+    public static boolean boundOrb(ItemStack s) {
+        var data = s.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        return data != null && data.copyTag().contains("binding", 10);
+    }
+
     public static ItemStack copyWithCount(ItemStack s, int n) { return s.copyWithCount(n); }
+    /** The same stack as a filled container of {@code fluid} (a Tech Reborn cell), for /companion give. */
+    public static ItemStack withFluid(ItemStack s, String fluid, MinecraftServer server) {
+        try {
+            var tag = net.minecraft.nbt.TagParser.parseTag("{id:\"" + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(s.getItem())
+                    + "\",count:" + s.getCount() + ",components:{\"techreborn:fluid\":\"" + fluid + "\"}}");
+            return ItemStack.CODEC.parse(server.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), tag)
+                    .result().orElse(s);
+        } catch (Exception e) {
+            return s;
+        }
+    }
 
 /** The enchantment an enchanting-table offer shows as its clue, or null if it shows none. */
     public static String enchantmentClue(ServerLevel level, int clue) {

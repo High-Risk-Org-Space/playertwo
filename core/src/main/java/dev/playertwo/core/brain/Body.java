@@ -29,6 +29,8 @@ public interface Body {
     default Status refuel() { return Status.FAILED; }
     /** One step of putting about {@code lp} life essence into a nearby blood altar; see {@link Goal.Sacrifice}. */
     default Status sacrifice(int lp) { return Status.FAILED; }
+    /** One step of charging a carried bound blood orb's soul network at a nearby altar; see {@link Goal.ChargeOrb}. */
+    default Status chargeOrb(int lp) { return Status.FAILED; }
     /** Say what the smeltery nearby holds, or with {@code empty} cast it all back into solid form. */
     default Status smeltery(boolean empty) { return Status.FAILED; }
     /** One step of harvesting ripe crops and replanting; FAILED when there is nothing to do. */

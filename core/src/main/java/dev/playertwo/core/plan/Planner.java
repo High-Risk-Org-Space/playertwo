@@ -204,18 +204,30 @@ public final class Planner {
             if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
-            if (sup.station() != null && !standingNow.contains(sup.station())) {
+            // A pedestal station standing without its pedestals is not a working station:
+            // the altar alone plans fine and then fails at use time with no ring to set
+            // inputs on. Treat it as not standing, so the layout below builds the ring
+            // around it (or the route is refused where no layout is known).
+            String pedestal = adapters.pedestal(r.type());
+            boolean stationUsable = sup.station() != null && standingNow.contains(sup.station())
+                    && (pedestal == null || standingNow.contains(pedestal));
+            if (sup.station() != null && !stationUsable) {
                 // A machine with no declared setup must already stand powered unless it has a
                 // buildable blueprint layout. With a setup (generator, casing, heat, capacitor)
                 // the companion builds the whole working arrangement from materials instead.
                 var setup = adapters.setup(r.type());
                 if (sup.standingOnly() && setup == null) {
-                    if (!s.stations.contains(sup.station())) {
+                    // s.stations holds a standing altar even with no ring around it, so
+                    // "already have the station" is not "already built the structure":
+                    // build unless this branch already raised it (s.building remembers).
+                    boolean ringMissing = pedestal != null && !standingNow.contains(pedestal);
+                    if (!s.building.contains(sup.station())
+                            && (!s.stations.contains(sup.station()) || ringMissing)) {
                         // A station whose structure is plain blocks in fixed cells can be built where
                         // the companion stands, materials and any forming tool planned like any other
                         // inputs. The rest stay standing-only: an unpowered machine we put down would
                         // do nothing.
-                        s = buildStation(sup.station(), s, stack, depth + 1);
+                        s = buildStation(sup.station(), r.heat(), s, stack, depth + 1);
                         if (s == null) continue;
                     }
                 } else {
@@ -226,7 +238,18 @@ public final class Planner {
                     }
                     if (setup != null && s.setups.add(sup.station())) {
                         for (var place : setup.place()) {
-                            s = obtainAny(new Ingredient(place.items(), place.at().size()), 1, s, stack, depth + 1);
+                            // Tiered casing: only tiers whose cells plus the arrangement's bonus
+                            // reach this recipe's heat are gathered. Standard casing around a
+                            // blast furnace reaches 1860, so a 3000-heat recipe planned with it
+                            // would build a furnace that never fires; industrial reaches 3730.
+                            List<String> items = place.items();
+                            if (r.heat() > 0 && !place.heat().isEmpty()) {
+                                items = items.stream()
+                                        .filter(i -> place.heatOf(i) * place.at().size() + setup.heatBonus() >= r.heat())
+                                        .toList();
+                                if (items.isEmpty()) { s = null; break; }
+                            }
+                            s = obtainAny(new Ingredient(items, place.at().size()), 1, s, stack, depth + 1);
                             if (s == null) break;
                             if (!place.fuel().isEmpty() && place.fuelCount() > 0) {
                                 s = obtainAny(new Ingredient(place.fuel(), place.fuelCount()), 1, s, stack, depth + 1);
@@ -240,7 +263,11 @@ public final class Planner {
                             s.cost += place.at().size() * 0.2;
                         }
                         if (s != null) for (var install : setup.install()) {
-                            s = obtainAny(new Ingredient(install, 1), 1, s, stack, depth + 1);
+                            // A "$container" group is the recipe's serving container, gathered
+                            // per run below (it is consumed, unlike a fitted capacitor);
+                            // only its default (a bowl) is a one-off setup piece.
+                            if (install.contains("$container") && !r.container().isEmpty()) continue;
+                            s = obtainAny(new Ingredient(AdapterRegistry.resolveInstall(install, r), 1), 1, s, stack, depth + 1);
                             if (s == null) break;
                         }
                         if (s != null) for (String bucket : setup.pour()) {
@@ -252,6 +279,11 @@ public final class Planner {
                     }
                 }
             }
+            // The serving container is consumed a run (a pumpkin a stuffed pumpkin, a bowl a
+            // soup), so it is gathered like an input whether the station stands or is built:
+            // a standing pot with no pumpkin to hand would cook a meal it cannot serve.
+            if (s != null && !r.container().isEmpty())
+                s = obtainAny(new Ingredient(r.container(), 1), runs, s, stack, depth + 1);
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
             if (s == null) continue;
@@ -308,8 +340,8 @@ public final class Planner {
      * (it is in {@code stations}) rather than building another. Null if this station is not
      * one the companion builds, or its materials cannot be got.
      */
-    private State buildStation(String station, State in, Deque<String> stack, int depth) {
-        var build = dev.playertwo.core.blueprint.Blueprints.forStation(station);
+    private State buildStation(String station, int level, State in, Deque<String> stack, int depth) {
+        var build = dev.playertwo.core.blueprint.Blueprints.forStation(station, level);
         if (build.isEmpty() || depth > MAX_DEPTH || in.building.contains(station)) return null;
         State s = in.copy();
         // Building must not recurse into itself: blank runes are made on the altar they
@@ -318,6 +350,11 @@ public final class Planner {
         // Hardest part first: a smeltery whose controller cannot be got (it is cast, not
         // crafted) should fail before planning the bricks, drains and table around it.
         var materials = new ArrayList<>(dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet());
+        // The station itself may already stand (an altar with no pedestal ring): the build
+        // fills the cells around it, so gathering a second altar would only refuse routes
+        // the standing one could run once ringed.
+        if (standingNow.contains(station))
+            materials.removeIf(e -> e.getKey().equals(station) && e.getValue() <= 1);
         materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
         for (var e : materials) {
             s = obtain(e.getKey(), Math.max(s.have.getOrDefault(e.getKey(), 0), e.getValue()), s, stack, depth);
@@ -355,7 +392,10 @@ public final class Planner {
         for (Recipe r : recipes) {
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
-            if (sup.standingOnly() && adapters.setup(r.type()) == null && !standing.contains(sup.station()))
+            String pedestal = adapters.pedestal(r.type());
+            boolean usable = sup.station() != null && standing.contains(sup.station())
+                    && (pedestal == null || standing.contains(pedestal));
+            if (sup.standingOnly() && adapters.setup(r.type()) == null && !usable)
                 return dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isPresent()
                         ? "it needs a working " + sup.station() + " nearby, or the materials to build one"
                         : "it needs a working " + sup.station() + " nearby";

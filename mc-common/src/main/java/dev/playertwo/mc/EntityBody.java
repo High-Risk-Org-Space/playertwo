@@ -68,7 +68,7 @@ final class EntityBody implements Body {
     private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
     private double bestDist;
     private int noProgress;
-    private int stationPhase, stationWait;
+    private int stationPhase, stationWait, stationTankSeen;
 
     private final Logistics logistics;
     private final Survivor survivor;
@@ -2828,13 +2828,21 @@ final class EntityBody implements Body {
         return best;
     }
 
-    BlockPos findBlock(Block block) { return findBlock(Set.of(block)); }
+    BlockPos findBlock(Block block) { return findBlock(Set.of(block), false); }
+    BlockPos findBlock(Set<Block> blocks) { return findBlock(blocks, false); }
+
+    /**
+     * A station block to work at: close counts even occluded, as in nearbyStations — a
+     * just-built machine's own drive hides its station from where the builder stands
+     * (crushing wheels behind their gearboxes), and walkTo sorts out the approach.
+     */
+    BlockPos findStation(Block block) { return findBlock(Set.of(block), true); }
 
     /**
      * The best visible block of any of these. Ordinary things: nearest, low first. Trees: finish the one we're in. Ores: finish
      * the vein. Dirt, sand and stone: grow one tidy cut, two high from our feet, away from water.
      */
-    BlockPos findBlock(Set<Block> blocks) {
+    BlockPos findBlock(Set<Block> blocks, boolean closeCounts) {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -2855,7 +2863,7 @@ final class EntityBody implements Body {
                 if (logs && lastLog != null && m.distSqr(lastLog) < 49) d *= 0.05;
                 if (lastOre != null && isOre(s) && m.distSqr(lastOre) < 10) d *= 0.05;
             }
-            if (d < bestD && visible(m) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
+            if (d < bestD && (visible(m) || closeCounts && m.distSqr(c) <= SCAN_RADIUS * SCAN_RADIUS) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
         }
         return best;
     }
@@ -2972,6 +2980,7 @@ final class EntityBody implements Body {
         buildSkipUntil.clear(); clearApproach();
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildFormAttempts = 0; buildBestDist = Double.MAX_VALUE;
         buildRemainingCache = Map.of();
+        sparkAttempts = 0;
         dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString()
                 + (build.name().equals("shelter") ? buildUnderground ? " (underground site)" : " (dry ground site)" : "")
                 + " (" + build.placements().size() + " blocks)");
@@ -3126,6 +3135,11 @@ final class EntityBody implements Body {
         if (pl.item().equals("minecraft:water_bucket"))
             return level().getFluidState(cell).isSource()
                     && BuiltInRegistries.FLUID.getKey(level().getFluidState(cell).getType()).toString().equals("minecraft:water");
+        // An AE2 cable is a part on a cable bus, not a block of its own: the bus standing in
+        // the cell is the placed cable (a bus holding only other parts would also count; the
+        // layout never builds one of those).
+        if (isAe2Cable(pl.item()))
+            return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals("ae2:cable_bus");
         if (pl.exact()) return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item()) && stateMatches(st, pl.state());
         return !st.isAir() && (!st.getCollisionShape(level(), cell).isEmpty() || !st.canBeReplaced());
     }
@@ -3168,10 +3182,29 @@ final class EntityBody implements Body {
                 && BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(build.finish().formed());
     }
 
+    /** AE2 cables are parts clicked onto a neighbouring face, not blocks a layout can set down. */
+    private static boolean isAe2Cable(String item) {
+        return item.startsWith("ae2:") && item.endsWith("_cable") && !item.contains("pattern");
+    }
+
+    /**
+     * One carried stack matching {@code want}, split off with its contents/encoding intact —
+     * a storage cell's stored items and a pattern's encoding live in the stack, so fitting a
+     * fresh stack of the same id would silently throw them away. Null if none is carried.
+     */
+    private ItemStack takeCarried(java.util.function.Predicate<ItemStack> want) {
+        int slot = me.inventory.find(want);
+        if (slot < 0) return null;
+        ItemStack one = me.inventory.getItem(slot).split(1);
+        me.inventory.setChanged();
+        return one;
+    }
+
     /**
      * An ME drive stores nothing until a storage cell is in it: fit one carried cell when the
-     * network layout completes (or its drive was already standing). No cell carried, no fitting —
-     * the network stands and the owner can slot one in.
+     * network layout completes (or its drive was already standing). The build gathers a 1k
+     * cell when none is carried, so a finished network stores; the fitted stack is the carried
+     * one itself, contents and all.
      */
     private void fitStorageCell(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
@@ -3179,14 +3212,69 @@ final class EntityBody implements Body {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             var contents = Platform.contents(level(), cell);
             if (contents == null || contents.stream().anyMatch(st -> idOf(st).contains("storage_cell"))) continue;
-            for (String id : inventory().keySet()) {
-                if (!id.startsWith("ae2:") || !id.contains("storage_cell")) continue;
-                int in = Platform.insert(level(), cell, new ItemStack(itemOf(id), 1));
-                if (in > 0) { removeItems(id, in); dbg("fitted " + id + " into the me drive at " + cell.toShortString()); }
-                break;
+            ItemStack carried = takeCarried(st -> idOf(st).startsWith("ae2:") && idOf(st).contains("storage_cell"));
+            if (carried == null) continue;
+            int in = Platform.insert(level(), cell, carried);
+            if (in > 0) dbg("fitted " + idOf(carried) + " into the me drive at " + cell.toShortString());
+            else keepOrDrop(carried);
+        }
+    }
+
+    /**
+     * Encoded patterns carried at build time go into the pattern provider, encoding intact.
+     * A blank pattern is left carried: it encodes nothing, and encoding is terminal work.
+     */
+    private void fitPatterns(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("ae2:pattern_provider")) continue;
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            for (int guard = 0; guard < 9; guard++) {
+                ItemStack carried = takeCarried(st -> idOf(st).matches("ae2:(crafting|processing|smithing_table|stonecutting)_pattern"));
+                if (carried == null) break;
+                int in = Platform.insert(level(), cell, carried);
+                if (in == 0) { keepOrDrop(carried); break; }
+                dbg("fitted " + idOf(carried) + " into the pattern provider at " + cell.toShortString());
             }
         }
     }
+
+    /**
+     * The oxygen setup's separator starts dry: pour the gathered water bucket into it as the
+     * build completes, empty bucket back. False (with the reason set) if it takes no water —
+     * a separator with no water makes no oxygen, so the build must not report done.
+     */
+    private boolean fitSeparatorWater(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("mekanism:electrolytic_separator")) continue;
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) > 0) continue;
+            if (count("minecraft:water_bucket") == 0) { fail("I need a water bucket for the electrolytic separator"); return false; }
+            ItemStack left = Platform.pour(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
+            if (left == null) {
+                // No fluid interface on any face the pour tried: hand the bucket to the
+                // machine's own bucket slot instead, as a player would.
+                int in = Platform.insert(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
+                if (in == 0) { fail("the electrolytic separator took no water"); return false; }
+                removeItems("minecraft:water_bucket", in);
+                dbg("build " + build.name() + ": water bucket into the separator at " + cell.toShortString());
+                continue;
+            }
+            removeItems("minecraft:water_bucket", 1);
+            if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+            dbg("build " + build.name() + ": poured water into the separator at " + cell.toShortString()
+                    + ", tanks " + Platform.tankContents(level(), cell));
+        }
+        return true;
+    }
+    /** The cell already stands as {@code block} and holds an item whose id matches. */
+    private boolean cellHoldsAny(BlockPos cell, String block, java.util.function.Predicate<String> want) {
+        if (!level().hasChunkAt(cell)
+                || !BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(block))
+            return false;
+        var contents = Platform.contents(level(), cell);
+        return contents != null && contents.stream().anyMatch(st -> !st.isEmpty() && want.test(idOf(st)));
+    }
+
     /** The cell already stands as {@code block} and holds one of {@code items} inside it. */
     private boolean cellHolds(BlockPos cell, String block, String... items) {
         if (!level().hasChunkAt(cell)
@@ -3198,10 +3286,50 @@ final class EntityBody implements Body {
         return false;
     }
 
+    /** Build site whose drop-fed charcoal is already on the ground (fit runs on later ticks too). */
+    private String dropFedFor;
+    private int sparkAttempts;
+
+    /** A spark entity already hovering over this cell (the plate's or pool's spark). */
+    private boolean sparkOver(BlockPos cell) {
+        return !level().getEntitiesOfClass(net.minecraft.world.entity.Entity.class,
+                new net.minecraft.world.phys.AABB(cell).inflate(1.5),
+                e -> e.isAlive() && BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString()
+                        .equals("botania:spark")).isEmpty();
+    }
+
     /**
-     * A generator blueprint finishes working, not just standing: charcoal into each generator
-     * and a capacitor into each Ender IO machine/generator, from what the build gathered.
-     * False (with the reason set) if a block refuses what it needs.
+     * A powered terra plate finishes fed, not just standing: a spark placed on the plate and
+     * one on its pool, like a player right-clicking each with a spark item — a spark is an
+     * entity, so no layout cell can hold it. RUNNING while walking to a cell that still
+     * needs its spark; FAILED (reason set) if a spark will not place.
+     */
+    private Status fitSparks(Goal.Build build) {
+        if (dev.playertwo.core.blueprint.Blueprints.sparks(build) == 0) return Status.SUCCESS;
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("botania:terra_plate") && !pl.item().equals("botania:mana_pool")) continue;
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (sparkOver(cell)) continue;
+            if (count("botania:spark") == 0) { fail("I need a spark for the " + pl.item()); return Status.FAILED; }
+            if (!walkTo(cell)) return Status.RUNNING;
+            int before = count("botania:spark");
+            useOn(cell, "botania:spark");
+            dbg("build " + build.name() + ": spark on the " + pl.item() + " at " + cell.toShortString()
+                    + " (" + before + " -> " + count("botania:spark") + " carried, standing=" + sparkOver(cell) + ")");
+            if (count("botania:spark") >= before && !sparkOver(cell) && ++sparkAttempts > 20) {
+                fail("the spark would not place on the " + pl.item());
+                return Status.FAILED;
+            }
+            return Status.RUNNING; // one spark a tick; the entity check above settles it
+        }
+        return Status.SUCCESS;
+    }
+
+    /**
+     * A generator blueprint finishes working, not just standing: charcoal into each generator,
+     * a capacitor into each Ender IO machine/generator, and charcoal drop-fed to a powered
+     * Ars layout's sourcelink or a powered Botania layout's endoflames, from what the build
+     * gathered. False (with the reason set) if a block refuses what it needs.
      */
     private boolean fitGeneratorExtras(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
@@ -3209,7 +3337,7 @@ final class EntityBody implements Body {
             if (dev.playertwo.core.blueprint.Blueprints.CAPACITOR_BLOCKS.contains(pl.item())
                     && !cellHolds(cell, pl.item(), "enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor")
                     && !installInto(cell, List.of(List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor",
-                            "enderio:octadic_capacitor")), pl.item(), true, false))
+                            "enderio:octadic_capacitor")), pl.item(), true, false, List.of(), false))
                 return false;
             if (dev.playertwo.core.blueprint.Blueprints.FUELLED_GENERATORS.contains(pl.item())
                     && !cellHolds(cell, pl.item(), "minecraft:coal", "minecraft:charcoal")) {
@@ -3227,7 +3355,32 @@ final class EntityBody implements Body {
                         + " with " + in + " charcoal, holds " + Platform.contents(level(), cell));
                 if (in == 0) { fail("the " + pl.item() + " took no charcoal"); return false; }
             }
+            // A powered layout's slow consumers burn fuel dropped beside them, one piece at a
+            // time: drop the gathered charcoal as single items they can take in turn, with the
+            // same pickup delay the refuel order uses so we don't collect it straight back.
+            // Once per site: this fit runs again on ticks where the build is still finishing
+            // (walking to place a spark), and the charcoal is already on the ground then.
+            int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build);
+            boolean consumer = pl.item().equals("ars_nouveau:volcanic_sourcelink")
+                    || pl.item().equals("botania:endoflame");
+            if (dropFed > 0 && consumer && !(buildAnchorKey + "@" + buildAnchor).equals(dropFedFor)) {
+                long consumers = build.placements().stream().filter(q ->
+                        q.item().equals("ars_nouveau:volcanic_sourcelink")
+                                || q.item().equals("botania:endoflame")).count();
+                int want = Math.min((int) (dropFed / Math.max(1, consumers)), count("minecraft:charcoal"));
+                for (int i = 0; i < want; i++) {
+                    ItemEntity ie = new ItemEntity(level(), cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5,
+                            new ItemStack(itemOf("minecraft:charcoal"), 1), 0, 0, 0);
+                    ie.setPickUpDelay(32000);
+                    level().addFreshEntity(ie);
+                }
+                removeItems("minecraft:charcoal", want);
+                dbg("build " + build.name() + ": drop-fed " + want + " charcoal to the " + pl.item()
+                        + " at " + cell.toShortString());
+                if (pl.item().equals("ars_nouveau:volcanic_sourcelink")) dropFedFor = buildAnchorKey + "@" + buildAnchor;
+            }
         }
+        if (dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build) > 0) dropFedFor = buildAnchorKey + "@" + buildAnchor;
         return true;
     }
 
@@ -3250,6 +3403,34 @@ final class EntityBody implements Body {
             if (dev.playertwo.core.blueprint.Blueprints.CAPACITOR_BLOCKS.contains(pl.item())
                     && !cellHolds(cell, pl.item(), "enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor"))
                 out.merge("enderio:basic_capacitor", 1, Integer::sum);
+            // A drive with no cell stores nothing: gather a 1k unless one is already fitted
+            // or any storage cell is carried to fit instead.
+            if (pl.item().equals("ae2:drive")
+                    && !cellHoldsAny(cell, "ae2:drive", id -> id.startsWith("ae2:") && id.contains("storage_cell"))
+                    && inventory().keySet().stream().noneMatch(id -> id.startsWith("ae2:") && id.contains("storage_cell")))
+                out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
+            // A dry separator makes no oxygen: gather its water bucket unless it already
+            // holds water (a bucket already carried is gathered-for by the count check).
+            if (pl.item().equals("mekanism:electrolytic_separator")
+                    && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
+                out.merge("minecraft:water_bucket", 1, Integer::sum);
+        }
+        // The charcoal a powered layout drop-feeds is gathered with the blocks too; it is
+        // spent at completion, so there is no standing cell to check — but once it is on the
+        // ground the build must not gather it again while it finishes (placing sparks).
+        int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build);
+        if (dropFed > 0 && !(buildAnchorKey + "@" + buildAnchor).equals(dropFedFor))
+            out.merge("minecraft:charcoal", dropFed, Integer::sum);
+        // A powered terra plate's sparks likewise, less any already hovering over the plate
+        // or its pool.
+        int sparks = dev.playertwo.core.blueprint.Blueprints.sparks(build);
+        if (sparks > 0) {
+            int standing = 0;
+            for (Goal.Placement pl : build.placements())
+                if ((pl.item().equals("botania:terra_plate") || pl.item().equals("botania:mana_pool"))
+                        && level().hasChunkAt(buildAnchor.offset(pl.x(), pl.y(), pl.z()))
+                        && sparkOver(buildAnchor.offset(pl.x(), pl.y(), pl.z()))) standing++;
+            if (sparks > standing) out.merge("botania:spark", sparks - standing, Integer::sum);
         }
         return buildRemainingCache = out;
     }
@@ -3315,8 +3496,30 @@ final class EntityBody implements Body {
                     me.getMoveControl().setWantedPosition(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 0.8);
                 return Status.RUNNING;
             }
-            fitStorageCell(build);
+            // Fuel first: a vibration chamber must burn before its controller can boot.
             if (!fitGeneratorExtras(build)) return Status.FAILED;
+            Status sparks = fitSparks(build);
+            if (sparks != Status.SUCCESS) return sparks;
+            // A controller network is not built until the controller comes online: it boots
+            // for some ticks after the last block lands, and unloading into it before then
+            // finds every container full. Wait for it, bounded, instead of reporting done.
+            for (Goal.Placement pl : build.placements()) {
+                if (!pl.item().equals("ae2:controller")) continue;
+                BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+                String state = null;
+                for (var prop : level().getBlockState(cell).getProperties())
+                    if (prop.getName().equals("state")) state = propName(level().getBlockState(cell), prop);
+                if (state != null && !state.equals("online")) {
+                    if (++buildFormAttempts > 200) {
+                        fail("the me controller didn't come online (" + state + ")");
+                        return Status.FAILED;
+                    }
+                    return Status.RUNNING;
+                }
+            }
+            fitStorageCell(build);
+            fitPatterns(build);
+            if (!fitSeparatorWater(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
@@ -3327,7 +3530,11 @@ final class EntityBody implements Body {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (!level().hasChunkAt(cell)) continue;
             Vec3 c = Vec3.atCenterOf(cell);
-            if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) continue;
+            // A sunk ring (a blood altar's tiers 4-5 sit three and four below the anchor)
+            // is worked from the surface above it, as the tier 3 ring two below already
+            // is: at arm's reach the companion would have to trench beside every rune.
+            double reachSq = pl.y() <= -3 ? 36.0 : REACH_SQ;
+            if (me.getEyePosition().distanceToSqr(c) > reachSq) continue;
             if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue; // not into our own feet
             me.getLookControl().setLookAt(c.x, c.y, c.z);
             BlockState st = level().getBlockState(cell);
@@ -3349,6 +3556,33 @@ final class EntityBody implements Body {
             }
             if (count(pl.item()) == 0) { fail("I need " + pl.item() + " to build the " + build.name()); return Status.FAILED; }
             if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
+            if (isAe2Cable(pl.item())) {
+                // A cable part is clicked onto a neighbouring block's face, as a player
+                // places it: find a solid neighbour (the controller, in the layout) and
+                // use the cable on the face that points into this cell.
+                BlockPos host = null; net.minecraft.core.Direction face = null;
+                for (var dir : new net.minecraft.core.Direction[] {
+                        net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST,
+                        net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
+                        net.minecraft.core.Direction.DOWN, net.minecraft.core.Direction.UP}) {
+                    BlockPos n = cell.relative(dir);
+                    // Wait for the controller to stand: it is the layout neighbour the
+                    // cable connects to (the floor click placed a part that left storage
+                    // unreachable, arena-proven).
+                    if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock())
+                            .toString().equals("ae2:controller")) {
+                        host = n; face = dir.getOpposite(); break;
+                    }
+                }
+                if (host == null) continue; // other cells place meanwhile
+                me.getNavigation().stop();
+                useOn(host, pl.item(), face); // takes the cable out of our inventory itself
+                dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell)
+                        + " (cable clicked onto " + host.toShortString() + ")");
+                nearbyUntil = 0;
+                buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
+                return Status.RUNNING;
+            }
             boolean pourWater = pl.item().equals("minecraft:water_bucket");
             Block block = pourWater ? net.minecraft.world.level.block.Blocks.WATER
                     : BuiltInRegistries.BLOCK.get(Compat.id(pl.item()));
@@ -4023,7 +4257,9 @@ final class EntityBody implements Body {
 
     /** Pick concrete items for each ingredient slot from the inventory, most plentiful alternative first. */
     private Map<String, Integer> chooseInputs(Recipe r, int runs) {
-        Map<String, Integer> inv = inventory(), use = new HashMap<>();
+        // Linked: inputs are inserted in recipe order (a combiner's main input before its
+        // extra, or the extra lands in the main slot and the main is then refused).
+        Map<String, Integer> inv = inventory(), use = new java.util.LinkedHashMap<>();
         for (Ingredient ing : r.inputs()) {
             List<String> alts = new ArrayList<>(ing.alternatives());
             if (ing.uneven()) {
@@ -4090,16 +4326,54 @@ final class EntityBody implements Body {
         keepOrDrop(stack);
     }
 
+    /**
+     * Take {@code n} of an item out of the inventory as the stacks they actually are, data
+     * and all: a filled Tech Reborn cell is the same item id as an empty one, and a machine
+     * fed a freshly minted plain stack would see an empty cell and never start. Distinct
+     * stacks stay distinct chunks, so two different filled cells land in two machine slots.
+     */
+    List<ItemStack> takeStacks(String id, int n) {
+        List<ItemStack> out = new ArrayList<>();
+        for (int i = 0; i < me.inventory.getContainerSize() && n > 0; i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || !idOf(s).equals(id)) continue;
+            int t = Math.min(n, s.getCount());
+            out.add(Compat.copyWithCount(s, t));
+            s.shrink(t);
+            n -= t;
+        }
+        while (n > 0) {
+            ItemStack got = me.inventory.takePacked(s -> idOf(s).equals(id), n);
+            if (got.isEmpty()) break;
+            out.add(got);
+            n -= got.getCount();
+        }
+        return out;
+    }
+
     /** Furnace, blast furnace and smoker: find or place one, load input and fuel, wait, collect. */
     private Status stationCraft(Recipe r, int runs, RecipeSupport sup) {
         lastStationTick = me.tickCount;
         if (station == null) KnowledgeLoader.LOG.debug("craft {} x{} via {} ({})", r.id(), runs, sup.station(), sup.mode());
         Block stationBlock = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
-        if (station != null && !level().getBlockState(station).is(stationBlock)) releaseStation(); // still holding a different one
+        if (station != null && !level().getBlockState(station).is(stationBlock)
+                && !sup.station().equals(KnowledgeLoader.ADAPTERS.stationAliases().get(
+                        BuiltInRegistries.BLOCK.getKey(level().getBlockState(station).getBlock()).toString())))
+            releaseStation(); // still holding a different one
         if (station == null) {
             if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
-            station = findBlock(stationBlock);
-            if (station != null) ensureSetup(r, sup, false);
+            station = findStation(stationBlock);
+            // The same station under another block id (an improved blast furnace standing
+            // where a blast furnace is wanted) counts, and is worked the same way.
+            if (station == null) for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet()) {
+                if (!alias.getValue().equals(sup.station())
+                        || !BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey()))) continue;
+                station = findStation(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())));
+                if (station != null) break;
+            }
+            // A standing station's gaps are filled from what is carried; a serving container
+            // the recipe names is not a gap that can be left: without it the meal never serves.
+            if (station != null && !ensureSetup(r, sup, false)) { releaseStation(); return Status.FAILED; }
             if (station == null) {
                 if (count(sup.station()) == 0) { fail("I need a " + sup.station()); return Status.FAILED; }
                 var setup = KnowledgeLoader.ADAPTERS.setup(r.type());
@@ -4107,7 +4381,7 @@ final class EntityBody implements Body {
                         : placeStationWithSetup(stationBlock, sup.station(), r, sup, setup);
                 if (station == null) return setupFailed ? Status.FAILED : makeRoom() ? Status.RUNNING : Status.FAILED;
             }
-            stationPhase = 0; stationWait = 0; produced = 0;
+            stationPhase = 0; stationWait = 0; produced = 0; stationTankSeen = 0;
             KnowledgeLoader.LOG.debug("station {} for {} at {}", sup.station(), r.id(), station);
         }
         // Menu-only stations (crafting table, stonecutter, smithing table) have no inventory to
@@ -4188,7 +4462,7 @@ final class EntityBody implements Body {
         BlockPos c = me.blockPosition(), best = null;
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
-            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString().equals(want[1])) continue;
+            if (!KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString()).equals(want[1])) continue;
             if ((want[0].equals("melt") ? smeltery().behind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
         }
         return best;
@@ -4274,7 +4548,7 @@ final class EntityBody implements Body {
 
     /** Inputs onto the pedestals around the station, the last one into the station, then wait for what comes of it. */
     private Status pedestalCraft(Recipe r, int runs, RecipeSupport sup) {
-        BlockPos at = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
+        BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
         if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
         station = at; lastStationTick = me.tickCount;
@@ -4518,9 +4792,32 @@ final class EntityBody implements Body {
             if (setup != null && setup.chargeSeconds() > 0 && !setupPlaced.isEmpty() && ++stationWait <= 20 * setup.chargeSeconds())
                 return Status.RUNNING;
             stationWait = 0;
+            // An alchemy table runs on the soul network its orb is bound to, at the orb's tier:
+            // an unbound or too-weak orb (or none) will never start, so say so at once instead
+            // of waiting out the station timeout with the inputs inside.
+            if (sup.station().equals("bloodmagic:alchemytable")) {
+                ItemStack orb = alchemyOrb();
+                if (orb.isEmpty()) { releaseStation(); fail("the alchemy table needs a blood orb in it"); return Status.FAILED; }
+                if (!orbBound(orb)) {
+                    releaseStation();
+                    fail("the blood orb isn't bound: right-click it yourself first, I can't bind it for you");
+                    return Status.FAILED;
+                }
+                if (r.heat() > 0 && orbTier(idOf(orb)) < r.heat()) {
+                    releaseStation();
+                    fail("that needs a tier " + r.heat() + " blood orb in the alchemy table, this one is tier " + orbTier(idOf(orb)));
+                    return Status.FAILED;
+                }
+                dbg("alchemy table orb " + idOf(orb) + " bound, tier " + orbTier(idOf(orb)) + " for " + r.id());
+            }
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
-            inserted = use;
+            // A bucket recipe (lava out of a superheated basin, creosote out of a coke oven)
+            // keeps its empty bucket in hand: the tank fills it once a bucket's worth stands
+            // there, and the item the runs also made comes out as a byproduct.
+            boolean bucketOut = r.output().endsWith("_bucket") && use.containsKey("minecraft:bucket");
+            inserted = new HashMap<>(use);
+            if (bucketOut) inserted.remove("minecraft:bucket");
             stationOutputBefore = count(r.output());
             // A blade-up saw with several cutting recipes for one input picks one at random
             // unless its filter names the wanted output; a carried sample sets that filter
@@ -4538,13 +4835,41 @@ final class EntityBody implements Body {
                     dbg("saw filter not set: " + e);
                 }
             }
-            for (var e : use.entrySet()) {
+            // A shaped station (the rolling machine) reads a 3x3 grid: one piece per cell
+            // in pattern order, a stack per cell for several runs. Offered as plain stacks
+            // the machine holds the right items in the wrong slots and never starts.
+            boolean gridDone = false;
+            if (!r.grid().isEmpty() && level().getBlockEntity(station) instanceof net.minecraft.world.Container box) {
+                gridDone = true;
+                for (int cell = 0; cell < r.grid().size() && cell < box.getContainerSize(); cell++) {
+                    int ing = r.grid().get(cell);
+                    if (ing < 0 || !box.getItem(cell).isEmpty()) continue;
+                    String pick = r.inputs().get(ing).alternatives().stream()
+                            .filter(a -> count(a) >= runs).findFirst().orElse(null);
+                    if (pick == null) { fail("I'm missing ingredients for the " + sup.station() + " grid"); releaseStation(); return Status.FAILED; }
+                    var chunks = takeStacks(pick, runs);
+                    if (chunks.isEmpty()) { fail("I'm missing ingredients for the " + sup.station() + " grid"); releaseStation(); return Status.FAILED; }
+                    box.setItem(cell, chunks.remove(0));
+                    chunks.forEach(this::keepOrDrop);
+                }
+                box.setChanged();
+            }
+            for (var e : gridDone ? java.util.Set.<Map.Entry<String, Integer>>of() : use.entrySet()) {
+                if (bucketOut && e.getKey().equals("minecraft:bucket")) continue; // held for the tank
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
-                if (in == 0 && !sup.station().equals("create:depot") && !sup.station().equals("create:basin")) in = insertStation(give);
                 if (in > 0) removeItems(e.getKey(), in);
+                else if (!sup.station().equals("create:depot") && !sup.station().equals("create:basin")) {
+                    // The carried stacks themselves go in, data and all (a filled cell is
+                    // not an empty one); whatever the station refuses comes back.
+                    for (ItemStack chunk : takeStacks(e.getKey(), e.getValue())) {
+                        int put = insertStation(chunk);
+                        in += put;
+                        if (put < chunk.getCount()) keepOrDrop(Compat.copyWithCount(chunk, chunk.getCount() - put));
+                    }
+                }
                 // A basin is loaded by throwing ingredients in, as a player does: offered through
                 // its item handler they can land in slots the machine above never reads, and a
                 // right-click with a block ingredient just places the block.
@@ -4582,34 +4907,200 @@ final class EntityBody implements Body {
             stationPhase = 1;
         }
         int want = r.outputCount() * runs - produced;
+        // Fill the held bucket from the station's tank once it holds a bucket's worth.
+        if (want > 0 && r.output().endsWith("_bucket") && count("minecraft:bucket") > 0) {
+            for (BlockPos part : stationParts()) {
+                ItemStack filled = Platform.fill(level(), part, new ItemStack(itemOf("minecraft:bucket")), false);
+                if (filled == null || filled.isEmpty() || !idOf(filled).equals(r.output())) continue;
+                removeItems("minecraft:bucket", 1);
+                giveItem(r.output(), filled.getCount());
+                produced += filled.getCount();
+                stationWait = 0;
+                dbg("filled " + r.output() + " at " + part.toShortString()
+                        + ", tank now " + Platform.tankContents(level(), part));
+                break;
+            }
+        }
+        // Fluid building up in the tank is progress too (a superheated basin makes lava
+        // 50 mB at a time toward a bucket): don't judge the station dead mid-fill.
+        if (r.output().endsWith("_bucket")) {
+            int tank = 0;
+            for (BlockPos part : stationParts())
+                for (int amount : Platform.tankContents(level(), part).values()) tank += amount;
+            if (tank > stationTankSeen) { stationTankSeen = tank; stationWait = 0; }
+        }
         ItemStack out = extractStation(r.output(), want);
-        if (!out.isEmpty()) { produced += out.getCount(); giveItem(r.output(), out.getCount()); stationWait = 0; }
+        // The stack as it came out, data and all: a filled cell out of a machine is not an empty one.
+        if (!out.isEmpty()) { produced += out.getCount(); keepOrDrop(out); stationWait = 0; }
         // Some stations eject the result as a drop instead of holding it (a campfire): picked up counts too.
         int carried = count(r.output()) - stationOutputBefore;
         if (carried > produced) { produced = Math.min(carried, r.outputCount() * runs); stationWait = 0; }
-        if (produced >= r.outputCount() * runs) {
-            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) giveItem(id, back.getCount()); });
-            // Byproducts (slag) come out too, or they fill the station and stop it.
-            for (String by : sup.byproducts()) {
-                ItemStack byOut = extractStation(by, 64);
-                if (!byOut.isEmpty()) giveItem(by, byOut.getCount());
+        // Each serving consumes its container, so a multi-run batch needs the next one put
+        // in once the last meal came out; without it the next meal waits in the pot unserved.
+        var heldNow = Platform.contents(level(), station);
+        boolean mealWaiting = heldNow != null && heldNow.stream().anyMatch(s -> !s.isEmpty() && idOf(s).equals(r.output()));
+        if (!r.container().isEmpty() && !mealWaiting && produced < r.outputCount() * runs && me.tickCount % 20 == 0) {
+            var setup = KnowledgeLoader.ADAPTERS.setup(r.type());
+            if (setup != null) for (var group : setup.install()) {
+                if (!group.contains("$container")) continue;
+                var evict = group.stream().filter(i -> !i.equals("$container") && !r.container().contains(i)).toList();
+                if (!installInto(station, List.of(r.container()), sup.station(), false, true, evict, true)) {
+                    releaseStation(); return Status.FAILED;
+                }
             }
+        }
+        if (produced >= r.outputCount() * runs) {
+            if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) keepOrDrop(back); });
+            // Byproducts (slag) come out too, or they fill the station and stop it. Drain
+            // each kind fully: a second output can sit in more than one slot.
+            for (String by : sup.byproducts())
+                for (int i = 0; i < 8; i++) {
+                    ItemStack byOut = extractStation(by, 64);
+                    if (byOut.isEmpty()) break;
+                    keepOrDrop(byOut);
+                }
             releaseStation(); return Status.SUCCESS;
         }
         // A minimal generator feeding a hungry machine is slow, not broken: give a built setup longer.
-        if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null)
+        // Top its fuel up from what is carried while waiting: the setup's first load covers a
+        // short run, and a long one (a blast furnace at 128/t) burns through it many times over.
+        if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null) {
             KnowledgeLoader.LOG.info("waiting on {} state {}", sup.station(),
                     Compat.savedTag(level().getBlockEntity(station)));
+            for (var place : KnowledgeLoader.ADAPTERS.setup(r.type()).place()) {
+                if (place.fuel().isEmpty()) continue;
+                for (var cell : place.at()) {
+                    BlockPos p = setupCell(station, cell);
+                    if (!setupPlaced.contains(p)) continue;
+                    String fuel = place.fuel().stream().filter(f -> count(f) > 0).findFirst().orElse(null);
+                    if (fuel != null) removeItems(fuel, Platform.insert(level(), p,
+                            new ItemStack(itemOf(fuel), Math.min(place.fuelCount(), count(fuel)))));
+                }
+            }
+        }
         int waitSeconds = KnowledgeLoader.ADAPTERS.setup(r.type()) != null ? Math.max(sup.waitSeconds(), 240) : sup.waitSeconds();
         if (++stationWait > 20 * waitSeconds) {
             dbg(sup.station() + " at " + station.toShortString() + " holds " + Platform.contents(level(), station)
                     + " be=" + Compat.saved(level().getBlockEntity(station))
                     + " above=" + level().getBlockState(station.above(2)) + " "
                     + Compat.saved(level().getBlockEntity(station.above(2))));
+            // A supplied station (oxygen tube, power cable) fails in its neighbours, not in
+            // itself: dump them too, so the cause is in the log instead of guessed at.
+            for (var dir : net.minecraft.core.Direction.values()) {
+                BlockPos n = station.relative(dir);
+                if (level().getBlockEntity(n) != null)
+                    dbg("neighbour " + dir + " " + n.toShortString() + " "
+                            + BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock())
+                            + " be=" + Compat.saved(level().getBlockEntity(n)));
+            }
             fail(sup.station() + " produced nothing in " + waitSeconds + " seconds: is it powered?");
             releaseStation(); return Status.FAILED;
         }
         return Status.RUNNING;
+    }
+
+    // ---- Botania mana: generation feeding a drop station --------------------------------
+    // A planner-built terra plate / alfheim portal / runic altar carries its own endoflames
+    // firing into a pool (Blueprints powered variants). Terrasteel and a portal opening are
+    // pool-scale mana (500,000 / 200,000) against 1,200 a charcoal, so the craft's job is to
+    // keep the flowers fed from carried charcoal and not throw inputs that would despawn
+    // long before the mana arrives. A station with no endoflames nearby (somebody else's
+    // setup, harness-filled pool) behaves exactly as before.
+
+    private String manaKey;
+    private long manaSeen = -1;
+    private int manaIdle, dropTotal;
+
+    /** Mana a block entity will admit to in its saved tag (pool, plate, altar), else -1. */
+    private long manaAt(BlockPos at) {
+        String tag = Compat.savedTag(level().getBlockEntity(at));
+        var m = java.util.regex.Pattern.compile("[{,]mana:(-?\\d+)").matcher(tag);
+        return m.find() ? Long.parseLong(m.group(1)) : -1;
+    }
+
+    /** Total mana in pools within r of the station (a spark reaches about eleven blocks). */
+    private long poolMana(BlockPos at, int r) {
+        long total = 0;
+        for (BlockPos q : BlockPos.betweenClosed(at.offset(-r, -3, -r), at.offset(r, 3, r)))
+            if (level().hasChunkAt(q) && BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock())
+                    .toString().equals("botania:mana_pool"))
+                total += Math.max(0, manaAt(q));
+        return total;
+    }
+
+    private List<BlockPos> endoflamesNear(BlockPos at) {
+        List<BlockPos> out = new ArrayList<>();
+        for (BlockPos q : BlockPos.betweenClosed(at.offset(-16, -3, -16), at.offset(16, 3, 16)))
+            if (level().hasChunkAt(q) && BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock())
+                    .toString().equals("botania:endoflame"))
+                out.add(q.immutable());
+        return out;
+    }
+
+    /** Drop one carried coal/charcoal on each flower, as the refuel order does. */
+    private void feedEndoflames(List<BlockPos> flowers) {
+        String fuel = count("minecraft:charcoal") > 0 ? "minecraft:charcoal"
+                : count("minecraft:coal") > 0 ? "minecraft:coal" : null;
+        if (fuel == null) return;
+        int fed = 0;
+        for (BlockPos f : flowers) {
+            if (count(fuel) == 0) break;
+            removeItems(fuel, 1);
+            ItemEntity ie = new ItemEntity(level(), f.getX() + 0.5, f.getY() + 0.5, f.getZ() + 0.5,
+                    new ItemStack(itemOf(fuel), 1), 0, 0, 0);
+            ie.setPickUpDelay(32000);
+            level().addFreshEntity(ie);
+            fed++;
+        }
+        if (fed > 0) dbg("mana feed: drop-fed " + fed + " " + fuel + " to endoflames, "
+                + count(fuel) + " carried left");
+    }
+
+    /**
+     * Before throwing terrasteel or elven-trade inputs: if this station has its own
+     * endoflames and the pools cannot yet pay (500,000 for the plate, 200,000 to open the
+     * portal, 500 a trade once open), wait and refuel instead — inputs thrown early despawn
+     * in five minutes with the mana they drew lost. Null when the craft may proceed.
+     */
+    private Status manaPreWait(Recipe r, RecipeSupport sup, BlockPos at) {
+        boolean terra = sup.station().equals("botania:terra_plate");
+        boolean alfheim = sup.station().equals("botania:alfheim_portal");
+        if (!terra && !alfheim) return null;
+        // Pool/flowers scans are thousands of blocks: once a second is plenty for mana.
+        if ((sup.station() + "|" + at.toShortString()).equals(manaKey) && me.tickCount % 20 != 0) {
+            station = at; lastStationTick = me.tickCount; patient();
+            return Status.RUNNING;
+        }
+        long need = terra ? 500_000 : portalOpen(at) ? 500 : 200_000;
+        long have = poolMana(at, terra ? 12 : 6);
+        if (have >= need) { manaKey = null; return null; }
+        List<BlockPos> flowers = endoflamesNear(at);
+        if (flowers.isEmpty()) return null; // somebody else's supply: throw as before
+        String key = sup.station() + "|" + at.toShortString();
+        if (!key.equals(manaKey)) { manaKey = key; manaSeen = -1; manaIdle = 0; }
+        station = at; lastStationTick = me.tickCount; patient();
+        if (have > manaSeen) { manaSeen = have; manaIdle = 0; } else { manaSeen = Math.min(manaSeen, have); manaIdle++; }
+        if (me.tickCount % 600 == 0) feedEndoflames(flowers);
+        if (manaIdle % 30 == 1)
+            dbg("mana wait " + r.id() + ": pools hold " + have + " of " + need + " mana, "
+                    + flowers.size() + " endoflames, " + (count("minecraft:charcoal") + count("minecraft:coal"))
+                    + " fuel carried");
+        if (manaIdle > 90) { // checks are a second apart
+            manaKey = null;
+            fail("the mana pools hold " + have + " of the " + need + " mana " + r.output()
+                    + " needs, and generation has stopped: carry more charcoal or refuel the endoflames");
+            return Status.FAILED;
+        }
+        return Status.RUNNING;
+    }
+
+    /** The alfheim portal already open (a trade then costs 500, not the 200,000 opening). */
+    private boolean portalOpen(BlockPos at) {
+        for (var prop : level().getBlockState(at).getProperties())
+            if (prop.getName().contains("open") && propName(level().getBlockState(at), prop).equals("true"))
+                return true;
+        String tag = Compat.savedTag(level().getBlockEntity(at));
+        return tag.contains("open:1b") || tag.contains("open:true");
     }
 
     private final List<ItemEntity> thrown = new ArrayList<>();
@@ -4620,9 +5111,18 @@ final class EntityBody implements Body {
     /** Throw the inputs onto the station one at a time, then wait for the result to appear. */
     private Status dropCraft(Recipe r, int runs, RecipeSupport sup) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
-        BlockPos at = findBlock(block);
-        if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
+        BlockPos at = findStation(block);
+        if (at == null) { dbg("drop craft: no " + sup.station() + " found from " + me.blockPosition().toShortString() + " skipped=" + skipUntil.size()); fail("I can't see a " + sup.station()); return Status.FAILED; }
+        // Wait on the pool from where the build left us if that is already near: walking to
+        // the station first can wedge the companion in the alfheim generation gap (pool rim
+        // underfoot, pylon at head height) with the wait never starting.
+        if (me.blockPosition().distSqr(at) <= 16 * 16) {
+            Status manaWait = manaPreWait(r, sup, at);
+            if (manaWait != null) return manaWait;
+        }
         if (!walkTo(at)) return Status.RUNNING;
+        Status manaWait = manaPreWait(r, sup, at);
+        if (manaWait != null) return manaWait;
         // Crushing wheels crush in the gap between the pair, not on top of either wheel:
         // inputs are thrown into the empty cell between two wheels two apart.
         BlockPos dropAt = at;
@@ -4643,13 +5143,13 @@ final class EntityBody implements Body {
             }
             Map<String, Integer> use = chooseInputs(r, 1);
             if (use == null) return Status.FAILED;
-            dropKey = key; dropWait = 0; produced = 0; thrown.clear(); toThrow.clear();
+            dropKey = key; dropWait = 0; dropTotal = 0; manaSeen = -1; produced = 0; thrown.clear(); toThrow.clear();
             // A petal apothecary only works filled with water.
             if (sup.station().contains("apothecary") && count("minecraft:water_bucket") > 0) useOn(at, "minecraft:water_bucket");
             // the adapter's extra inputs (listed last) must land last
             for (var in : r.inputs()) for (String a : in.alternatives()) if (use.getOrDefault(a, 0) > 0) { for (int i = 0; i < in.count(); i++) toThrow.add(a); break; }
         }
-        station = at; lastStationTick = me.tickCount; // waiting on a station isn't being stuck
+        station = at; lastStationTick = me.tickCount; patient(); // waiting on a station isn't being stuck
         boolean finisher = !sup.requires().isEmpty(); // a wand click ends it; its reagent goes in after a pause
         if (!toThrow.isEmpty()) {
             if (me.tickCount % 10 != 0 || finisher && toThrow.size() == 1 && ++dropWait < 20) return Status.RUNNING;
@@ -4675,7 +5175,18 @@ final class EntityBody implements Body {
             dropKey = null;
             return count(r.output()) >= r.outputCount() * runs ? Status.SUCCESS : Status.RUNNING; // next run
         }
-        if (++dropWait > 20 * 90) {
+        // A Botania station fed by its own endoflames is slow, not broken: keep the flowers
+        // fed from carried charcoal while waiting (a dear rune outlasts the build's drop-feed),
+        // and let mana actually arriving reset the no-progress clock. The absolute cap keeps
+        // a station that generates forever without crafting from waiting forever.
+        if (sup.station().startsWith("botania:")) {
+            if (me.tickCount % 600 == 0) feedEndoflames(endoflamesNear(at));
+            if (me.tickCount % 20 == 0) {
+                long mana = Math.max(0, manaAt(at)) + poolMana(at, 12);
+                if (mana > manaSeen) { manaSeen = mana; dropWait = 0; }
+            }
+        }
+        if (++dropWait > 20 * 90 || ++dropTotal > 20 * 3600) {
             dbg("drop craft " + r.id() + " at " + dropAt.toShortString() + " gap=" + level().getBlockState(dropAt)
                     + " be=" + Compat.saved(level().getBlockEntity(at))
                     + " west=" + Compat.saved(level().getBlockEntity(dropAt.west()))
@@ -4694,6 +5205,10 @@ final class EntityBody implements Body {
     void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
         ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
+        // Shift-click: an AE2 block's own use swallows a plain click before the held
+        // cable part is ever used (arena-proven on controller and interface faces);
+        // sneaking bypasses block use, as a player placing against a machine does.
+        fake.setShiftKeyDown(isAe2Cable(item));
         ItemStack hand = new ItemStack(itemOf(item));
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,
@@ -4701,6 +5216,7 @@ final class EntityBody implements Body {
         me.swing(InteractionHand.MAIN_HAND);
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        fake.setShiftKeyDown(false);
         if (!item.equals("minecraft:air") && (after.isEmpty() || !idOf(after).equals(item))) { removeItems(item, 1); if (!after.isEmpty()) giveItem(idOf(after), after.getCount()); }
     }
 
@@ -4709,7 +5225,7 @@ final class EntityBody implements Body {
 
     /** Set blocks down around the station, wait for them to change, take them back. */
     private Status transformCraft(Recipe r, int runs, RecipeSupport sup) {
-        BlockPos at = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
+        BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
         if (at == null) return Status.FAILED;
         if (!walkTo(at)) return Status.RUNNING;
         station = at; lastStationTick = me.tickCount;
@@ -4862,7 +5378,7 @@ final class EntityBody implements Body {
         if (!BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
             sacrificing = false; fail("there's no blood magic here"); return Status.FAILED;
         }
-        BlockPos altar = findBlock(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
+        BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
         if (altar == null) { sacrificing = false; fail("I can't see a blood altar"); return Status.FAILED; }
         if (!altar.equals(sacrificeAltar)) { sacrificeAltar = altar; sacrificeGained = 0; }
         Vec3 c = Vec3.atCenterOf(altar);
@@ -4982,6 +5498,145 @@ final class EntityBody implements Body {
                 + ", health " + healthBefore + " -> " + me.getHealth() + ", gained about " + sacrificeGained + "/" + lp);
         if (me.getHealth() < me.getMaxHealth() * 0.75) survivor.eatIfHurt();
         return Status.RUNNING;
+    }
+
+    /** Blood orb tiers by item id, highest first: the order installs and charging prefer. */
+    private static final List<String> BLOOD_ORBS = List.of(
+            "bloodmagic:archmagebloodorb", "bloodmagic:masterbloodorb", "bloodmagic:magicianbloodorb",
+            "bloodmagic:apprenticebloodorb", "bloodmagic:weakbloodorb");
+
+    private static int orbTier(String id) {
+        int i = BLOOD_ORBS.indexOf(id);
+        return i < 0 ? 0 : BLOOD_ORBS.size() - i;
+    }
+
+    /** Bound to a soul network: Blood Magic writes a "binding" compound (owner id and name) on the stack. */
+    private static boolean orbBound(ItemStack stack) { return Compat.boundOrb(stack); }
+
+    /** The orb in the current station's orb slot (an alchemy table's slot 6), or empty. */
+    private ItemStack alchemyOrb() {
+        for (BlockPos part : stationParts())
+            if (level().getBlockEntity(part) instanceof net.minecraft.world.Container box && box.getContainerSize() > 6) {
+                ItemStack orb = box.getItem(6);
+                if (!orb.isEmpty() && orbTier(idOf(orb)) > 0) return orb;
+            }
+        return ItemStack.EMPTY;
+    }
+
+    private BlockPos chargeAltar;
+    private String chargeOrbId;
+    private int chargePhase, chargeWait, chargeLpBefore, chargeLpSeen, chargeStill;
+
+    /**
+     * Charge the soul network a carried bound orb belongs to: orb into a nearby altar, the
+     * sacrifice order's LP in after it (the altar drains through the orb into its owner's
+     * network by itself), wait for the drain, orb back out. Binding is the owner's one
+     * right-click and cannot be done here: Blood Magic's binding handler and orb use both
+     * refuse fake players, and the companion is not a player with a network of its own.
+     */
+    @Override
+    public Status chargeOrb(int lp) {
+        markWork();
+        if (chargePhase == 0) {
+            if (!BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
+                fail("there's no blood magic here"); return Status.FAILED;
+            }
+            // Highest-tier bound orb carried; an unbound one is a reason, not a silent skip.
+            ItemStack orb = ItemStack.EMPTY;
+            boolean unbound = false;
+            for (String id : BLOOD_ORBS) {
+                for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+                    ItemStack s = me.inventory.getItem(i);
+                    if (s.isEmpty() || !idOf(s).equals(id)) continue;
+                    if (orbBound(s)) { orb = s; break; }
+                    unbound = true;
+                }
+                if (!orb.isEmpty()) break;
+            }
+            if (orb.isEmpty()) {
+                fail(unbound ? "the blood orb isn't bound: right-click it yourself first, I can't bind it for you"
+                        : "I need a bound blood orb to charge");
+                return Status.FAILED;
+            }
+            BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
+            if (altar == null) { fail("I can't see a blood altar"); return Status.FAILED; }
+            if (!walkTo(altar)) return Status.RUNNING;
+            chargeAltar = altar;
+            chargeOrbId = idOf(orb);
+            chargeLpBefore = Math.max(0, altarLp(altar));
+            var chunks = takeStacks(chargeOrbId, count(chargeOrbId));
+            // An unbound copy may sit ahead of the bound one; take them all, put the rest back.
+            ItemStack put = ItemStack.EMPTY;
+            for (ItemStack chunk : chunks) if (orbBound(chunk) && put.isEmpty()) put = chunk; else keepOrDrop(chunk);
+            if (put.isEmpty() || insertStationOrb(altar, put) == 0) {
+                if (!put.isEmpty()) keepOrDrop(put);
+                fail("the blood altar took no blood orb"); return Status.FAILED;
+            }
+            dbg("charge orb " + chargeOrbId + " into altar " + altar.toShortString() + ", altar lp " + chargeLpBefore);
+            chargePhase = 1; chargeWait = 0; chargeStill = 0; chargeLpSeen = -1;
+            return Status.RUNNING;
+        }
+        if (chargePhase == 1) {
+            Status st = sacrifice(lp);
+            if (st == Status.RUNNING) return Status.RUNNING;
+            if (st == Status.FAILED) { retrieveOrb(); chargePhase = 0; return Status.FAILED; }
+            chargePhase = 2; chargeWait = 0; chargeStill = 0; chargeLpSeen = altarLp(chargeAltar);
+            return Status.RUNNING;
+        }
+        // The altar drains through the orb at the orb's fill rate (a weak orb 2 LP a tick):
+        // done when it is back to what it held before, or stops dropping (network full).
+        int now = altarLp(chargeAltar);
+        // An emptied altar stops reporting a life-essence tank at all (-1): that is the
+        // drain finishing, not a reading to wait out, once LP was seen in there.
+        if (now < 0 && chargeLpSeen > 0) now = 0;
+        if (now >= 0 && now < chargeLpSeen) { chargeLpSeen = now; chargeStill = 0; }
+        else if (++chargeStill > 200) {
+            dbg("charge orb drain stopped at altar lp " + now + " (before " + chargeLpBefore + ")");
+            retrieveOrb(); chargePhase = 0;
+            say("Charged the blood orb's soul network with about " + lp + " LP.");
+            return Status.SUCCESS;
+        }
+        if (now >= 0 && now <= chargeLpBefore) {
+            // Sustained, not instant: sacrifice lands in the altar's buffer first and
+            // feeds the tank the orb drains, so the tank reading empty once can still
+            // leave LP behind in the buffer (arena-proven: a 1,000 LP charge retrieved
+            // on the first empty reading delivered under 1,000 to the network).
+            if (++chargeStill > 200) {
+                dbg("charge orb drained: altar lp back to " + now);
+                retrieveOrb(); chargePhase = 0;
+                say("Charged the blood orb's soul network with about " + lp + " LP.");
+                return Status.SUCCESS;
+            }
+        }
+        if (++chargeWait > 20 * 600) {
+            retrieveOrb(); chargePhase = 0;
+            fail("the blood orb stopped taking LP from the altar");
+            return Status.FAILED;
+        }
+        return Status.RUNNING;
+    }
+
+    /** Orb into the altar's single slot, stack and binding intact. */
+    private int insertStationOrb(BlockPos altar, ItemStack orb) {
+        int in = Platform.insert(level(), altar, Compat.copyWithCount(orb, 1));
+        if (in > 0) return in;
+        if (level().getBlockEntity(altar) instanceof net.minecraft.world.Container box && box.getContainerSize() > 0
+                && box.getItem(0).isEmpty()) {
+            box.setItem(0, orb); box.setChanged(); return 1;
+        }
+        return 0;
+    }
+
+    /** Take the charging orb back out of the altar, binding intact. */
+    private void retrieveOrb() {
+        if (chargeAltar == null || chargeOrbId == null) return;
+        ItemStack back = Platform.extract(level(), chargeAltar, itemOf(chargeOrbId), 1);
+        if (back.isEmpty() && level().getBlockEntity(chargeAltar) instanceof net.minecraft.world.Container box)
+            for (int i = 0; i < box.getContainerSize() && back.isEmpty(); i++)
+                if (idOf(box.getItem(i)).equals(chargeOrbId)) { back = box.removeItem(i, 1); box.setChanged(); }
+        if (!back.isEmpty()) keepOrDrop(back);
+        else dbg("charge orb " + chargeOrbId + " not retrieved from " + chargeAltar.toShortString());
+        chargeAltar = null; chargeOrbId = null;
     }
 
     /** Set the base block down, right-click it with the other input, pick the result back up. */
@@ -5357,15 +6012,34 @@ final class EntityBody implements Body {
      */
     void releaseStation() {
         if (station != null) for (String installed : setupInstalls) {
+            // The stack as it stands, data and all: a bound blood orb given back as a plain
+            // fresh orb would lose the binding the alchemy table was using.
             ItemStack back = Platform.extract(level(), station, itemOf(installed), 1);
-            if (!back.isEmpty()) giveItem(installed, back.getCount());
+            if (back.isEmpty() && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+                for (int i = 0; i < box.getContainerSize() && back.isEmpty(); i++)
+                    if (idOf(box.getItem(i)).equals(installed)) { back = box.removeItem(i, 1); box.setChanged(); }
+            if (!back.isEmpty()) {
+                if (orbTier(installed) > 0) dbg("released " + installed + (orbBound(back) ? " bound" : " unbound"));
+                keepOrDrop(back);
+            }
         }
         setupInstalls.clear();
         for (int i = setupPlaced.size() - 1; i >= 0; i--) pickupPlaced(setupPlaced.get(i));
         setupPlaced.clear();
         if (station != null) pickupPlaced(station);
         station = null;
+        // The invisible half of a paired station we placed (an alchemy table) goes with it;
+        // the mod usually deletes it on the neighbour change, this is the guarantee.
+        if (pairedCell != null) {
+            if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(pairedCell).getBlock()).toString()
+                    .equals("bloodmagic:alchemytable"))
+                level().destroyBlock(pairedCell, false);
+            pairedCell = null;
+        }
     }
+
+    /** The invisible second cell of a paired station we placed, if any. */
+    private BlockPos pairedCell;
 
     /** Take back one block we set down, making sure its item is in the inventory even if breaking it drops nothing. */
     private void pickupPlaced(BlockPos at) {
@@ -5425,6 +6099,9 @@ final class EntityBody implements Body {
         candidates.sort(Comparator.comparingInt((BlockPos c) -> c.getY()).thenComparingDouble(c -> c.distSqr(base)));
         for (BlockPos at : candidates) {
             if (!level().getBlockState(at).isAir() || !mayChange(at)) continue;
+            // Not into the companion itself either: the cell above its feet is its head,
+            // and a station placed there suffocates it (the sawmill did exactly that).
+            if (new net.minecraft.world.phys.AABB(at).intersects(me.getBoundingBox().inflate(0.05))) continue;
             boolean fits = true;
             int lowest = at.getY();
             for (var place : setup.place()) for (var cell : place.at()) {
@@ -5436,10 +6113,23 @@ final class EntityBody implements Body {
                 // feet suffocates it before it can step away.
                 if (new net.minecraft.world.phys.AABB(p).intersects(me.getBoundingBox().inflate(0.05)) || !mayChange(p)) fits = false;
             }
+            // An alchemy table is two blocks: the table and an invisible half in the direction
+            // it faces (north, as placed here), linked to each other. A lone table deletes
+            // itself on the next neighbour change, so the pair goes down together, un-notified
+            // until both halves know each other, as its item places them.
+            boolean paired = itemId.equals("bloodmagic:alchemytable");
+            BlockPos slave = at.north();
+            if (paired && (!level().getBlockState(slave).isAir() || !mayChange(slave)
+                    || new net.minecraft.world.phys.AABB(slave).intersects(me.getBoundingBox().inflate(0.05)))) continue;
             // The arrangement stands on something: the ground under its lowest block.
             if (!fits || !level().getBlockState(new BlockPos(at.getX(), lowest - 1, at.getZ())).isSolid()
                     && setup.place().stream().flatMap(pl -> pl.at().stream()).noneMatch(c -> c.y() < 0)) continue;
-            level().setBlock(at, block.defaultBlockState(), 3);
+            if (paired) {
+                level().setBlock(slave, withState(block.defaultBlockState(), "direction=north,invisible=true"), 2);
+                level().setBlock(at, withState(block.defaultBlockState(), "direction=north,invisible=false"), 2);
+                pairAlchemyTable(at, slave);
+                pairedCell = slave.immutable();
+            } else level().setBlock(at, block.defaultBlockState(), 3);
             removeItems(itemId, 1);
             placedStations.put(at, itemId);
             station = at;
@@ -5464,7 +6154,11 @@ final class EntityBody implements Body {
                 BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
                 if (place.blocks().contains(there)) continue;
-                String item = place.items().stream().filter(i -> count(i) > 0).findFirst().orElse(null);
+                // Tiered casing goes down hottest first, so the tier the planner gathered
+                // for this recipe's heat is the tier that ends up around the station even
+                // when a colder tier is also carried.
+                String item = place.items().stream().filter(i -> count(i) > 0)
+                        .max(Comparator.comparingInt(place::heatOf)).orElse(null);
                 if (item == null || !level().getBlockState(p).isAir() || !mayChange(p)) {
                     if (builtHere) { fail("I can't build the setup for the " + sup.station() + ": no room or no " + place.items().get(0)); return false; }
                     continue;
@@ -5499,10 +6193,19 @@ final class EntityBody implements Body {
                 BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
                 if (!place.blocks().contains(there)) continue;
-                if (!installInto(p, place.install(), there, builtHere, false)) return false;
+                if (!installInto(p, place.install(), there, builtHere, false, List.of(), false)) return false;
             }
         }
-        if (!installInto(station, setup.install(), sup.station(), builtHere, true)) return false;
+        for (var group : setup.install()) {
+            // "$container" resolves to this recipe's serving container (a pumpkin, a glass
+            // bottle) over the group's default (a bowl): a default already sitting in the
+            // serving slot is taken back out, or the right container has nowhere to go.
+            var resolved = dev.playertwo.core.adapter.AdapterRegistry.resolveInstall(group, r);
+            boolean serving = group.contains("$container") && !r.container().isEmpty();
+            var evict = serving ? group.stream().filter(i -> !i.equals("$container") && !resolved.contains(i)).toList()
+                    : List.<String>of();
+            if (!installInto(station, List.of(resolved), sup.station(), builtHere, true, evict, serving)) return false;
+        }
         for (String bucket : setup.pour()) {
             if (count(bucket) == 0 || !pour(bucket, 1)) {
                 if (builtHere) { fail("I couldn't fill the " + sup.station() + " from a " + bucket); return false; }
@@ -5511,38 +6214,95 @@ final class EntityBody implements Body {
         return true;
     }
 
-    /** Install each required item group (e.g. a capacitor or bowl) into {@code target}. */
-    private boolean installInto(BlockPos target, List<List<String>> groups, String label, boolean builtHere, boolean trackOnStation) {
+    /** Link an alchemy table's two halves, through its own setter (Blood Magic is not a compile dependency). */
+    private void pairAlchemyTable(BlockPos master, BlockPos slave) {
+        for (var e : List.of(Map.entry(master, slave), Map.entry(slave, master))) {
+            var be = level().getBlockEntity(e.getKey());
+            if (be == null) continue;
+            try {
+                be.getClass().getMethod("setInitialTableParameters",
+                        net.minecraft.core.Direction.class, boolean.class, BlockPos.class)
+                        .invoke(be, net.minecraft.core.Direction.NORTH, e.getKey().equals(slave), e.getValue());
+            } catch (ReflectiveOperationException | RuntimeException ex) {
+                dbg("alchemy table pairing failed at " + e.getKey().toShortString() + ": " + ex);
+            }
+        }
+    }
+
+    /** Install each required item group (e.g. a capacitor or bowl) into {@code target}.
+     *  {@code evict} items already inside are taken back out first (a bowl in the serving
+     *  slot a stuffed pumpkin needs for its pumpkin); a {@code required} group fails the
+     *  job when it cannot be installed, standing station or not. */
+    private boolean installInto(BlockPos target, List<List<String>> groups, String label, boolean builtHere, boolean trackOnStation,
+                                List<String> evict, boolean required) {
+        for (String wrong : evict) {
+            ItemStack back = Platform.extract(level(), target, itemOf(wrong), 64);
+            if (!back.isEmpty()) keepOrDrop(back);
+            if (level().getBlockEntity(target) instanceof net.minecraft.world.Container box)
+                for (int i = 0; i < box.getContainerSize(); i++)
+                    if (idOf(box.getItem(i)).equals(wrong)) { keepOrDrop(box.removeItem(i, 64)); box.setChanged(); }
+        }
         for (var group : groups) {
+            // Already fitted (a standing table with its orb in, a capacitor in the machine):
+            // installing a second copy would land it in an input or output slot instead.
+            var held = Platform.contents(level(), target);
+            if (held != null && held.stream().anyMatch(s -> !s.isEmpty() && group.contains(idOf(s)))) continue;
+            if (level().getBlockEntity(target) instanceof net.minecraft.world.Container box) {
+                boolean fitted = false;
+                for (int i = 0; i < box.getContainerSize(); i++)
+                    if (!box.getItem(i).isEmpty() && group.contains(idOf(box.getItem(i)))) fitted = true;
+                if (fitted) continue;
+            }
             String item = group.stream().filter(i -> count(i) > 0).findFirst().orElse(null);
+            // Among blood orbs a bound lower tier beats an unbound higher one: only a bound
+            // orb connects the table to a soul network at all.
+            if (group.stream().anyMatch(i -> orbTier(i) > 0))
+                for (String id : group) {
+                    boolean bound = false;
+                    for (int i = 0; i < me.inventory.getContainerSize() && !bound; i++) {
+                        ItemStack heldStack = me.inventory.getItem(i);
+                        bound = !heldStack.isEmpty() && idOf(heldStack).equals(id) && orbBound(heldStack);
+                    }
+                    if (bound) { item = id; break; }
+                }
             if (item == null) {
-                if (builtHere) { fail("I need a " + group.get(0) + " for the " + label); return false; }
+                if (builtHere || required) { fail("I need a " + group.get(0) + " for the " + label); return false; }
                 continue;
             }
+            // The carried stack itself, data and all: a bound blood orb installed as a plain
+            // fresh orb would arrive unbound and the alchemy table would refuse every recipe.
+            // An unbound copy may sit ahead of the bound one; take them all, put the rest back.
+            var chunks = takeStacks(item, orbTier(item) > 0 ? count(item) : 1);
+            if (chunks.isEmpty()) {
+                if (builtHere || required) { fail("I need a " + item + " for the " + label); return false; }
+                continue;
+            }
+            ItemStack stack = chunks.stream().filter(EntityBody::orbBound).findFirst().orElse(chunks.get(0));
+            for (ItemStack chunk : chunks) if (chunk != stack) keepOrDrop(chunk);
             int in = 0;
             for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
-                in = Platform.insertThrough(level(), target, new ItemStack(itemOf(item), 1), side);
+                in = Platform.insertThrough(level(), target, Compat.copyWithCount(stack, 1), side);
                 if (in > 0) break;
             }
-            if (in == 0) in = Platform.insert(level(), target, new ItemStack(itemOf(item), 1));
+            if (in == 0) in = Platform.insert(level(), target, Compat.copyWithCount(stack, 1));
             if (in == 0 && level().getBlockEntity(target) instanceof net.minecraft.world.Container box)
                 for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
-                    if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(item)))) {
-                        box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
+                    if (box.getItem(i).isEmpty() && box.canPlaceItem(i, stack)) {
+                        box.setItem(i, stack); box.setChanged(); in = 1;
                     }
             // Some install slots refuse every handler and canPlaceItem alike (an Ender IO
             // capacitor): as a last resort use the last empty slot directly, where it lives.
             if (in == 0 && level().getBlockEntity(target) instanceof net.minecraft.world.Container box)
                 for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
                     if (box.getItem(i).isEmpty()) {
-                        box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
+                        box.setItem(i, stack); box.setChanged(); in = 1;
                     }
             if (in == 0 && Compat.installSaved(level().getBlockEntity(target), item)) in = 1;
             if (in == 0) {
-                if (builtHere) { fail("the " + label + " took no " + item); return false; }
+                keepOrDrop(stack);
+                if (builtHere || required) { fail("the " + label + " took no " + item); return false; }
                 continue;
             }
-            removeItems(item, in);
             if (trackOnStation) setupInstalls.add(item);
         }
         return true;
@@ -5627,16 +6387,21 @@ final class EntityBody implements Body {
         Map<Block, String> stations = new HashMap<>();
         stations.put(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE, "minecraft:crafting_table");
         for (String id : KnowledgeLoader.ADAPTERS.stations()) if (!id.contains("|") && BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
+        for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet())
+            if (BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey())))
+                stations.put(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())), alias.getValue());
         Set<String> found = new HashSet<>();
         BlockPos c = me.blockPosition();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS / 2; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
             String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
-            if (id != null && !found.contains(id) && visible(m)) found.add(id);
+            // Close counts even occluded: a just-built machine's own drive hides its station
+            // block from where the builder ends up standing (crushing wheels behind gearboxes).
+            if (id != null && !found.contains(id) && (m.distSqr(c) <= 144 || visible(m))) found.add(id);
         }
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
-            String below = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString();
+            String below = KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString());
             for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
             if (smeltery().behind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
         }

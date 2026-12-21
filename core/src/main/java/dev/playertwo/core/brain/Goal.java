@@ -18,6 +18,14 @@ public sealed interface Goal {
      * it is too hurt and has nothing to eat.
      */
     record Sacrifice(int lp) implements Goal {}
+    /**
+     * Put about {@code lp} life essence into the soul network a carried blood orb is bound to:
+     * the orb goes into a nearby blood altar and the sacrifice order's LP drains through it into
+     * its owner's network, then the orb comes back out. The orb must already be bound by its
+     * owner (right-click): Blood Magic refuses fake players, so the companion cannot bind an
+     * orb or start a network of its own, and an unbound orb is refused with that reason.
+     */
+    record ChargeOrb(int lp) implements Goal {}
     /** Report on the smeltery nearby, or empty it into blocks, ingots and nuggets. */
     record Smeltery(boolean empty) implements Goal {}
     /** Harvest ripe crops nearby and replant them, until told otherwise. */
@@ -108,7 +116,7 @@ public sealed interface Goal {
 
     /** Goals that end by themselves; the others carry on until replaced, so nothing queued behind them would ever run. */
     default boolean finite() {
-        return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Sacrifice || this instanceof Smeltery || this instanceof Unload
+        return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Sacrifice || this instanceof ChargeOrb || this instanceof Smeltery || this instanceof Unload
                 || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof Build
                 || this instanceof DragonFight || this instanceof RespawnDragon
                 || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone

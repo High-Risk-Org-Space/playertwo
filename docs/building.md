@@ -50,58 +50,101 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
   interior over a seared-brick floor, controller north, fuel tank west, drains east and south
   with faucets over a casting table and basin, corners omitted. 9 blocks. It still needs lava
   in the tank and a cast before it makes anything; melt/cast work fetches both. The controller
-  itself is cast, not crafted, so a from-nothing build can stall on getting one — carried or
-  stored parts are used as they are.
+  itself is cast, not crafted (a brick block consumed in a basin under 360 mB of molten copper):
+  the planner casts one from a fed tank or a standing smeltery/foundry, but the first controller
+  from nothing still needs molten copper from somewhere it does not build (a seared melter).
+- **Foundry** (Tinkers' Construct): the same layout in scorched blocks with a foundry
+  controller (cast likewise, under molten obsidian), plus the corners and edges a foundry must
+  include where a smeltery may omit them (full 3×3 floor, four wall corners) — 21 blocks. Scorched table/basin run the same casting
+  recipes as seared ones, so melt/cast/report/empty/refuel work on a foundry as on a smeltery;
+  `check the foundry` and `empty the foundry` are understood too. A foundry does not alloy:
+  an alloy pour behind a foundry faucet fails with that said, rather than waiting.
 - **Coke oven** (Immersive Engineering): 27 coke bricks in a 3×3×3 cube, hammered on the centre
-  of the front face to form it. Coal in, coal coke out (90 s a run); creosote stays in the oven
-  (no bucket work yet), so a full creosote tank eventually stops it.
+  of the front face to form it. Coal in, coal coke out (90 s a run) and 500 mB of creosote a
+  run in its tank: "get a creosote bucket" runs two coal (or four logs) and fills a carried
+  empty bucket from the tank, taking the coal coke out with it. A run ordered for the coke
+  alone still leaves the creosote behind.
 - **Blast furnace** (Immersive Engineering, crude): 27 blast bricks in a cube, hammered the
   same way. Iron plus one coal coke per run makes steel (60 s); slag is taken out with the
   steel. The crude furnace takes no automated input, so it is loaded through its own
-  inventory slots, as a player loads it through its screen. The improved furnace (reinforced bricks, hopper, preheaters) is not built.
+  inventory slots, as a player loads it through its screen.
+- **Improved blast furnace** (Immersive Engineering): the same cube in reinforced blast
+  bricks with a hopper on top of the centre block, hammered on the front face's middle layer.
+  Standing, it counts as the blast-furnace station (the adapter pack aliases it), so a steel
+  order loads it through the top and takes steel and slag out; a plan that must build one
+  still raises the crude furnace, which needs no steel of its own. Preheaters are not fitted:
+  they need an LV supply to do anything, and none is built here.
+- **Alloy kiln** (Immersive Engineering): 8 kiln bricks in a 2×2×2 cube, hammered on the
+  front face's top block. Two metals over charcoal or coal fuel (modelled in the adapter
+  pack) alloy in about ten seconds; a plan needing one builds it, like the coke oven.
 
 ## Planner integration
 
-Three stations are buildable (`Blueprints.forStation`): the coke oven, the crude blast furnace
-and the smeltery behind a melt faucet. When a plan needs one and none is standing nearby, the
+Five stations are buildable (`Blueprints.forStation`): the coke oven, the crude blast furnace,
+the alloy kiln and the smeltery/foundry behind a melt faucet. When a plan needs one and none is standing nearby, the
 planner plans its materials and forming tool, then a `Step.Build`, then the recipe — building
 once is priced dearer than using a standing machine or a simpler route, so it only happens
 when the route needs it. Every other standing-only machine (anything needing power, rotation,
 mana, source or LP the companion cannot supply) is still refused without one standing. A bare
 casting table is not a smeltery and is never "built" into one.
 - **Terra plate** (Botania): 3×3 base sunk one block (livingrock centre/corners, lapis edges),
-  plate on top. No spark, no mana pool: a spark is an entity placed on the plate, not a block
-  a layout can put down, and half a pool of mana per terrasteel is generation, not building.
+  plate on top. The explicit layout is bare. The planner-built variant adds a mana pool four
+  blocks east with a generation line (spreader, four endoflames on sunk dirt) firing into it,
+  drop-fed 16 charcoal (~19,200 mana), and a spark placed on the plate and one on the pool —
+  a spark is an entity, so the body places it like a player as the build completes.
 - **Alfheim portal** (Botania): livingwood frame (8 logs, 3 glimmering) in the east–west plane,
   gateway core at the bottom centre, a natura pylon on a mana pool four blocks out on each
-  side. Pools go down empty; opening takes a wand click (the elven-trade adapter now carries
-  that requirement) and 200,000 mana from the pools.
+  side. Explicit pools go down empty; opening takes a wand click (the elven-trade adapter
+  carries that requirement) and 200,000 mana from the pools. The planner-built variant adds
+  the same generation line firing into the east pool, drop-fed 16 charcoal; the west pool is
+  not generated into.
 - **Runic altar** (Botania): altar, mana spreader two blocks east, mana pool east of the
   spreader. A freshly placed spreader fires west before any wand binding, so the altar is in
-  its line of fire; the pool goes down empty.
+  its line of fire. The explicit layout's pool goes down empty; the planner-built variant
+  adds a second spreader east of the pool with four endoflames firing into it, drop-fed 8
+  charcoal (~9,600 mana, an elemental rune is 5,200). No spark: the altar is fed by its
+  spreader drawing on the pool.
+  Terrasteel (500,000 mana, ~417 charcoal) and a portal opening (200,000, ~167) are not one
+  drop-feed: a craft at a station with its own endoflames waits on the pool, refuelling the
+  flowers from carried charcoal, and only throws its inputs once the pool can pay — thrown
+  early they despawn in five minutes with the mana drawn lost. When generation stops short
+  it fails saying how much mana the pools hold of how much is needed.
 - **Enchanting apparatus** (Ars Nouveau): arcane core sunk under the apparatus, eight arcane
   pedestals in a ring two blocks out, source jar three blocks south (source reach is ten).
 - **Imbuement chamber** (Ars Nouveau): eight pedestals in the blocks touching the chamber
   (it sees no further, unlike the apparatus), source jar two blocks south, because the
   chamber only draws source from within two.
-  Both Ars jars go down empty: filling one needs a sourcelink setup, which is source
-  generation, not building.
-- **Blood altar** (Blood Magic), tiers 1–3: bare altar; eight blank runes in a ring one block
-  below; twenty more runes two below and wider, four stone-brick pillars capped with
-  glowstone. "build a blood altar" means tier 2. Tiers 4–5 have no layout: their caps (large
-  bloodstone brick, beacons) come from the demon-realm loop. LP is not building: the altar
-  goes down empty and the `sacrifice` order fills it afterwards, from a mob by the altar or
-  the companion's own health (see `docs/power-supply.md`). A soul network to bind an orb to
-  stays the owner's.
+  Both explicit layouts' jars go down empty. The planner-built variants are powered: a
+  volcanic sourcelink two blocks east of the jar, drop-fed 16 charcoal (2,128 source —
+  a source gem is 500, an essence imbuement 2,000) as the build completes, so the recipe
+  the planner built the station for can actually run. The refuel order tops it up after.
+- **Infusion altar** (Mystical Agriculture): altar, eight infusion pedestals three blocks
+  out (axes and (2,2) diagonals) and a floor lever beside the altar to start the infusion.
+  The planner builds it when a seed route needs one, and a standing altar without its
+  pedestals no longer counts as usable — the ring is raised where the companion stands.
+- **Blood altar** (Blood Magic), tiers 1–5, as the mod checks them: bare altar; eight blank
+  runes in a ring one block below; twenty more runes two below and wider, four stone-brick
+  pillars capped with glowstone; twenty-eight more runes three below at five out, four
+  taller pillars capped with large bloodstone brick (56 runes in all); fifty-two more
+  runes four below at eight out with a hellforged block at each corner of that ring (108
+  runes; the corners are hellforged metal, not beacons). "build a blood altar" means
+  tier 2, and a plan that needs the altar builds the tier its recipe declares. The tier 4/5
+  caps come from the demon-realm loop, so they must be carried or got another way, and
+  the tier 5 ring needs four blocks of clearance under the anchor (not bedrock). LP is
+  not building: the altar goes down empty and the `sacrifice` order fills it afterwards,
+  from a mob by the altar or the companion's own health; `charge the blood orb` fills the
+  soul network of a bound orb seated in it (see `docs/power-supply.md`). Binding an orb
+  stays the owner's right-click.
 
 The planner uses the same layouts (`Blueprints.forStation`): a recipe whose station is one of
-these nine no longer needs the station standing — the plan gathers the structure materials,
+these eleven no longer needs the station standing — the plan gathers the structure materials,
 adds a `Step.Build` (hammering the IE cubes into form), then crafts on the result, priced as a detour so a standing station or a
 plainer route wins. Building must not recurse into itself (blank runes are made on the altar
-they upgrade), so a station being built cannot supply its own materials. Power stays unmodelled,
-exactly as for a station found standing: a built terra plate with no spark or mana, an alfheim
-portal with empty pools, an apparatus with an empty jar and a blood altar with no LP will all
-fail at use time with the station's own message, not silently succeed.
+they upgrade), so a station being built cannot supply its own materials. The Ars and Botania
+layouts carry their supply (above); a blood altar still goes down empty and wants a `sacrifice`
+order, and a station found standing is used as it stands — a standing plate, portal or altar
+with an empty pool wants a mana setup or refuel orders beside it, exactly as a standing Ars
+chamber with an empty jar wants a source setup.
 
 
 Build orders queue, persist across restarts (`GoalCodec`), and report done/failed like other
@@ -120,7 +163,8 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
 - **Create** (`build a create press|saw|mixer|compactor`, `build create crushing wheels`): depot +
   press, blade-up saw (its filter is set from a carried sample of the wanted output, since an
   input with several cutting recipes otherwise yields a random one), basin + mixer (driven by a
-  cogwheel beside it, geared up by a large cogwheel — the mixer has no shaft socket), basin +
+  cogwheel beside it, geared up by two large-cogwheel stages — the mixer has no shaft socket
+  and will not turn below 32 RPM, so a water wheel's 8 RPM needs both stages), basin +
   press for compacting, and a counter-rotating crushing-wheel pair (one wheel fed through a
   cogwheel pair, the extra mesh reversing it against the other)
   with the drop gap between them. The press, compactor and saw are geared up one cogwheel step
@@ -128,32 +172,62 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   water wheel's 8 RPM becomes 16 RPM at the machine — 128 of the wheel's 256 SU for a press, so
   one wheel is enough. A carried creative motor is used if there is one, and then no water
   channel is built; otherwise a water wheel is gathered and the layout builds its channel with
-  it: seven cobblestone walls containing a water source (poured from a carried bucket, the
-  empty bucket returned) one block above and beside the wheel, flowing down its face. The
-  mixer and crushing wheels have no channel of their own yet — a water wheel on those still
-  needs flowing water put to it by hand (and the crusher's source faces down, which a wheel
-  cannot do at all). The mixing basin stands on a carried blaze burner if there is one, else a
+  it: cobblestone walls containing a water source (poured from a carried bucket, the
+  empty bucket returned) one block above and beside the wheel, flowing down its face, with
+  the walls continuing to the ground as a pit around the outflow so it cannot flood the
+  machine or wash dropped items away. Every
+  layout's source sits on a horizontal shaft line a wheel can drive — the mixer's two gear
+  stages drop its drive to basin height before turning north, and the crusher's feed gears up
+  one cogwheel stage (at a wheel's raw 8 RPM the valid pair never pulls an item through; at
+  16 RPM it crushes, drawing exactly the wheel's 256 SU) before turning north through one
+  more gearbox — so mixer and crushing wheels get the same channel as the press. The
+  mixing basin stands on a carried blaze burner if there is one, else a
   cobblestone base, one block up so the burner can be fed: charcoal heats it for heated recipes
   at 80 s a piece (its furnace burn time), and only a blaze cake superheats it (160 s, then
   250 s of normal heat) — no amount of charcoal reaches superheated, and the refuel order feeds
+  a carried blaze cake before charcoal, so carrying both spends the cake first. Create's
+  superheated recipe is fluid out (cobblestone to lava, 50 mB a piece): the planner scales it
+  to a bucket's worth — 20 cobblestone plus an empty bucket — and the bucket is filled from
+  the basin's tank. Heat is not modelled by the planner, so chain the refuel first:
+  "build a create mixer then refuel then get a lava bucket".
   a carried blaze cake before charcoal, so carrying both spends the cake first.
-- **AE2** (`build an ae2 inscriber|charger`, `build an me network`): machine + power beside it
-  (carried creative cell, else a vibration chamber the refuel order feeds charcoal); the ME
-  network is an interface, a drive and power — no controller, an ad-hoc network carries those
-  two — and a storage cell carried at build time is fitted into the drive. Without a cell it
-  stands but stores nothing. A vibration chamber is a real supply at this scale: 5 AE per fuel
-  burn tick (one charcoal is 8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an
-  inscriber run and 1,600 AE for a charger run.
+- **AE2** (`build an ae2 inscriber|charger`, `build an me network`,
+  `build an me controller network`): machine + power beside it (carried creative cell, else a
+  vibration chamber the refuel order feeds charcoal); the ME network is an interface, a drive
+  and power — no controller, an ad-hoc network carries those two. The controller network adds
+  the controller with an interface west, a pattern provider north and 1k crafting storage
+  east, one fluix glass cable over the controller and the drive on top of the cable (the
+  drive touches nothing but the cable, so storage only works through the controller's
+  channels), and a molecular assembler over the provider. The cable is a part, not a block,
+  so it is shift-clicked onto the controller's top face like a player places it against a
+  machine — a plain click is swallowed by the controller's own use. Either network gathers a 1k storage cell with the build and fits it into the
+  drive — a cell already carried is fitted instead, with its contents intact, since the
+  actual carried stack is moved — and encoded patterns carried at build time are fitted into
+  the provider the same way; encoding a blank pattern is still the player's terminal work. A
+  vibration chamber is a real supply at this scale: 5 AE per fuel burn tick (one charcoal is
+  8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an inscriber run and
+  1,600 AE for a charger run.
 - **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
-  metallurgic infuser|osmium compressor`): machine facing north, a universal cable behind it and
-  the source behind the cable facing north, so a heat generator's output face points into the
-  cable (carried creative cell/cube, else a heat generator the refuel order feeds). One heat
-  generator runs one machine: burning fuel it settles at about 112 J/t against a basic
-  machine's 50 J/t, and its own buffer plus the machine's already cover the gaps, so neither a
-  second generator nor an energy-cube buffer is built. The earlier arena stall was total fuel,
-  not rate — a charcoal becomes 80 mB of lava worth only about 900 J, so one 10 kJ enrichment
-  or infusing run needs about a dozen charcoal; fed four coal it ran dry a third of the way
-  through. A full refuel load of 16 charcoal finishes with room to spare.
+  metallurgic infuser|osmium compressor|purification chamber`): machine facing north, a
+  universal cable behind it and the source behind the cable facing north, so a heat
+  generator's output face points into the cable (carried creative cell/cube, else a heat
+  generator the refuel order feeds). One heat generator runs one machine: burning fuel it
+  settles at about 112 J/t against a basic machine's 50 J/t, and its own buffer plus the
+  machine's already cover the gaps, so neither a second generator nor an energy-cube buffer
+  is built. The earlier arena stall was total fuel, not rate — a charcoal becomes 80 mB of
+  lava worth only about 900 J, so one 10 kJ enrichment or infusing run needs about a dozen
+  charcoal; fed four coal it ran dry a third of the way through. A full refuel load of 16
+  charcoal finishes with room to spare. The purification chamber is the gas chain: an
+  electrolytic separator east of it, basic pressurized tubes from the separator's oxygen
+  (west) face over the chamber into its top face, universal cables behind both machines and the
+  source behind the middle cable. A water bucket is gathered with the build and poured into
+  the separator as it completes (empty bucket back), about 500 mB of oxygen against the
+  roughly 200 mB a purification run spends, so a clump order builds the whole chain and runs
+  it with no flint carried. Power there is a carried creative cell/cube only: a heat
+  generator's ~112 J/t cannot run the separator and chamber together, so the layout says so
+  instead of building a setup that stalls. The hydrogen side fills its tank and stops the
+  separator once full, and refilling the water after the first bucket is the player's to
+  arrange; hydrogen chloride, the slurry chain and other gases are not modelled.
 
 These setups are static and semi-permanent: they stay standing where built (unlike the
 adapter-declared setups, which are packed back up), and refuelling them is the refuel order's
@@ -163,7 +237,7 @@ job from then on.
   power plant` for the thermal one): a machine with its charcoal generator beside it in the
   adapter setup's proven geometry — pulverizer + stirling dynamo facing it, SAG mill + stirling
   generator facing it, energizing orb + rod over a cable + furnator, grinder + solid fuel
-  generator, dissolution chamber + pitiful generator beside it (builds, fuels and stands, but arena-disproven as chamber power: 60 FE stored in 60 s beside, on top, facing, and cabled — no machine run is claimed for it). Unlike the adapter setups, which pack
+  generator, dissolution chamber + three pitiful generators around it (one was arena-disproven as chamber power — 60 FE stored in 60 s beside, on top, facing, and cabled — because 30 FE/t can never keep the chamber's work buffer ahead of its draw; three make 90 FE/t and run it). Unlike the adapter setups, which pack
   up after one recipe, these stay standing as a semi-permanent plant. The build also gathers
   and fits the extras (`Blueprints.extras`): 4 charcoal into the generator, and for Ender IO a
   basic capacitor into both mill and generator (neither runs without one); extras a standing
@@ -183,9 +257,10 @@ powered first.
 
 Mana and source generation are explicit build orders of their own, semi-permanent: built once
 east of where the companion stands, left standing (never picked back up), and fed by the refuel
-order whenever fuel is carried. The planner does not build one on its own — a recipe needing a
-pool or a jar still wants the station standing, so build the supply beside the machine it should
-feed first, then order the craft.
+order whenever fuel is carried. The planner builds a supply on its own for Ars and Botania, as
+part of the apparatus/imbuement and terra plate/alfheim/runic layouts above; a standing
+station with an empty jar or pool still wants the explicit setup built beside it (or refuel
+orders) before the craft is ordered.
 
 - **Mana setup** (`build a mana setup`, `build an endoflame setup`): mana pool, mana spreader
   two blocks east of it, and four endoflames on dirt sunk into the ground around the spreader
@@ -194,8 +269,8 @@ feed first, then order the craft.
   bursts land in the pool across the one-block gap. One refuel round drop-feeds each flower
   one coal or charcoal: about 1,200 mana per charcoal over 40 seconds, roughly 4,800 mana a
   round in the pool, which then pays for infusion directly or feeds whatever the player points
-  at it. It does not fill a terra plate on its own (half a pool per terrasteel is ~100 refuel
-  rounds; the spark network is still the player's to arrange).
+  at it. Beside a terra plate it fills a pool a spark network can draw on; half a pool per
+  terrasteel is still ~104 refuel rounds of four, whoever arranges the sparks.
 - **Source setup** (`build a source setup`, `build a volcanic sourcelink setup`): source jar
   with a volcanic sourcelink two blocks east, inside the five blocks a sourcelink pushes
   source into a jar. The sourcelink burns fuel dropped beside it; the refuel order drop-feeds
@@ -220,17 +295,24 @@ feed first, then order the craft.
   obsidian, portal frame mining its obsidian. Targeted shard:
   `[scenario:build a]`. The modded structures are build-then-use arenas in the same file:
   terra plate, alfheim portal and runic altar in the `botania` set (and `pack`), enchanting
-  apparatus, imbuement chamber and tier 3 blood altar in `pack`. Materials are carried; the
+  apparatus, imbuement chamber and tier 3, 4 and 5 blood altars in `pack`. Materials are carried; the
   harness supplies only the power the layout leaves empty, once the build reports done.
   The power supplies are the exception, in the same file: the mana setup (`botania` set and
   `pack`) and source setup (`pack`) get no harness power at all — the pool/jar numbers are
   polled into a scoreboard as evidence while a refuel round's charcoal generates the mana a
   manasteel infusion spends, and five refuels generate the source a source-gem imbuement
   drains back out of the jar. Targeted shard:
-  `[set:pack][scenario:generated (mana|source)]`.
+  `[set:pack][scenario:generated (mana|source)]`. The planner-powered Botania stations are
+  in the same file (`botania` set and `pack`): a water rune from generated mana with no
+  build order and no harness mana, and the powered terra plate / alfheim portal generating
+  into their pools (sparks placed on plate and pool) while the craft waits on the pool —
+  terrasteel-scale mana is not generated inside one scenario. Targeted shard:
+  `[set:botania][scenario:planner builds a powered]`.
 - Arena: `tools/ci/machine_scenarios.py` — build-then-use for the Create press, saw, mixer,
-  compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger and ME network, and
-  Mekanism enrichment chamber and metallurgic infuser on a creative cell (pack set).
+  compactor and crushing wheels (pack and Create sets), AE2 inscriber, charger, ME network and
+  controller network, and Mekanism enrichment chamber, metallurgic infuser, crusher, combiner,
+  precision sawmill, osmium compressor and purification chamber (oxygen piped, no flint) on a
+  creative cell (pack set).
   Targeted shard: `[set:pack][scenario:build and use]`.
 - Arena: `tools/ci/power_scenarios.py` — build-then-refuel-then-use for the thermal, Ender IO,
   Powah and pitiful plants (pack set) and the TechReborn plant (techreborn set), each proving

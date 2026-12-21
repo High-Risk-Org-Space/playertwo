@@ -80,6 +80,44 @@ def _blood_mob_sacrifice(ox):
         lambda y, inv, log: inv.get("bloodmagic:blankslate", 0) >= 1 and "sacrifice mob" in log
 
 
+def _blood_bound_orb_alchemy(ox):
+    # The bound-orb sub-case, end to end with no harness LP anywhere: the orb arrives
+    # already bound (the owner's one right-click, which Blood Magic refuses a fake
+    # player; here the binding NBT an owner's click would have written). The companion
+    # builds a tier 1 altar, sacrifices 1,500 LP into it with the orb seated so the
+    # altar drains into that soul network, then spends 500 LP a time at an alchemy
+    # table it places itself, twice over (so at least 1,000 LP must have landed; the
+    # altar's buffer keeps some of a charge back), and the orb comes back still bound.
+    bound = ('{Item:{id:"bloodmagic:weakbloodorb",Count:1b,'
+             'tag:{binding:{id:[I;0,0,0,1],name:"Arena"}}},PickupDelay:0}')
+    cmds = [f"summon minecraft:item {ox + 5}.5 -59.5 5.5 {bound}"]
+    gear = _gear("bloodmagic:altar 1", "bloodmagic:sacrificialdagger 1",
+                 "minecraft:bread 8", "bloodmagic:alchemytable 1",
+                 "minecraft:redstone 2", "minecraft:white_dye 2",
+                 "minecraft:gunpowder 2", "minecraft:coal 2")
+    return cmds, (ox + 5, -60, 5), gear, \
+        ("build a tier 1 blood altar then charge the blood orb 1500 lp "
+         "then get 2 bloodmagic:arcaneashes"), \
+        lambda y, inv, log: inv.get("bloodmagic:arcaneashes", 0) >= 2 \
+            and inv.get("bloodmagic:weakbloodorb", 0) >= 1 \
+            and inv.get("bloodmagic:alchemytable", 0) >= 1 \
+            and "charge orb bloodmagic:weakbloodorb into altar" in log \
+            and "alchemy table orb bloodmagic:weakbloodorb bound, tier 1" in log \
+            and "released bloodmagic:weakbloodorb bound" in log
+
+
+def _blood_unbound_orb_refused(ox):
+    # The other half: an unbound orb cannot be bound by the companion (Blood Magic
+    # refuses fake players), so charging refuses fast and says whose click it needs,
+    # instead of sacrificing into an altar that drains nowhere.
+    gear = _gear("bloodmagic:altar 1", "bloodmagic:sacrificialdagger 1",
+                 "bloodmagic:weakbloodorb 1", "minecraft:bread 8")
+    return [], (ox + 5, -60, 5), gear, \
+        "build a tier 1 blood altar then charge the blood orb 1000 lp", \
+        lambda y, inv, log: "the blood orb isn't bound" in log \
+            and inv.get("bloodmagic:weakbloodorb", 0) >= 1
+
+
 def _coke_oven_charcoal(ox):
     # A coke oven built from carried bricks, one log through it: charcoal with creosote,
     # the IE way, instead of a furnace.
@@ -148,6 +186,8 @@ def register_power_scenarios(scenarios, mod_scenarios, probe):
         charcoal,
         ("fill a blood altar by self-sacrifice and infuse a slate", 300, _blood_self_sacrifice),
         ("fill a blood altar by mob sacrifice and infuse a slate", 300, _blood_mob_sacrifice),
+        ("charge a bound blood orb by sacrifice and spend it at an alchemy table", 300, _blood_bound_orb_alchemy),
+        ("refuse to charge an unbound blood orb", 300, _blood_unbound_orb_refused),
         ("make charcoal in a built coke oven", 300, _coke_oven_charcoal),
         ("make steel in a blast furnace burning charcoal", 300, _blast_furnace_charcoal),
         ("bucket lava from a pool into the smeltery", 180, _smeltery_lava_pool(probe)),
@@ -173,14 +213,16 @@ def register_power_scenarios(scenarios, mod_scenarios, probe):
             "build a powah generator then refuel then get 1 powah:steel_energized",
             "powah:steel_energized", "powah:energizing_orb",
             "powah:energizing_orb", "powah:furnator_starter", generator_at=(5, 0, 0))),
-        # Pitiful only: build + refuel + standing. Running the chamber on it is arena-disproven
-        # (60 FE stored in 60 s beside, on top, facing, and cabled), so no product is claimed.
-        ("build a pitiful generator plant", 180, _plant(
+        # Three pitiful generators around the chamber (90 FE/t against its draw): one was
+        # arena-disproven (60 FE stored in 60 s beside, on top, facing, and cabled) because
+        # 30 FE/t can never keep the work buffer ahead. Product claimed now.
+        ("build and use a pitiful generator plant", 360, _plant(
             "pitiful generator",
-            ["industrialforegoing:dissolution_chamber 1", "industrialforegoing:pitiful_generator 1",
-             "minecraft:charcoal 8"],
-            "build a pitiful generator then refuel",
-            None, None,
+            ["industrialforegoing:dissolution_chamber 1", "industrialforegoing:pitiful_generator 3",
+             "minecraft:charcoal 24", "minecraft:white_dye 1", "minecraft:glass_pane 4",
+             "industrialforegoing:latex_bucket 1"],
+            "build a pitiful generator then refuel then get 1 industrialforegoing:laser_lens0",
+            "industrialforegoing:laser_lens0", "industrialforegoing:dissolution_chamber",
             "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator")),
         ("build a thermal generator plant gathering its charcoal", 480, _plant(
             "thermal generator",

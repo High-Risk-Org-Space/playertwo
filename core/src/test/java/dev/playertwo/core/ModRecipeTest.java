@@ -66,6 +66,38 @@ class ModRecipeTest {
         assertEquals("minecraft:diorite", diorite.output());
         var cast = parse("tconstruct:casting_table", "{\"cast\":{\"tag\":\"tconstruct:casts/multi_use/ingot\"},\"fluid\":{\"amount\":90,\"tag\":\"forge:molten_iron\"},\"result\":\"minecraft:iron_ingot\"}").orElseThrow();
         assertEquals(new RecipeJson.Fluid("#forge:molten_iron", 90), cast.fluid());
+        // Superheated mixing is fluid out: no item result, 50 mB of lava a cobblestone.
+        var lava = parse("create:mixing", "{\"heatRequirement\":\"superheated\",\"ingredients\":[{\"tag\":\"forge:cobblestone\"}],\"results\":[{\"amount\":50,\"fluid\":\"minecraft:lava\"}]}").orElseThrow();
+        assertNull(lava.output());
+        assertEquals(new RecipeJson.Fluid("minecraft:lava", 50), lava.fluidOutput());
+        // A coke oven leaves creosote beside its item result; the pack names the fluid.
+        var cokeCreosote = parse("immersiveengineering:coke_oven",
+                "{\"creosote\":500,\"input\":{\"item\":\"minecraft:coal\"},\"result\":{\"tag\":\"forge:coal_coke\"},\"time\":1800}").orElseThrow();
+        assertEquals("#forge:coal_coke", cokeCreosote.output());
+        assertEquals(new RecipeJson.Fluid("immersiveengineering:creosote", 500), cokeCreosote.fluidOutput());
+        // The alloy kiln burns furnace fuel, and an improved blast furnace counts as the
+        // blast-furnace station standing.
+        assertEquals(List.of("minecraft:charcoal", "minecraft:coal"),
+                packs().supportFor("immersiveengineering:alloy").fuel());
+        assertEquals("immersiveengineering:blast_furnace",
+                packs().stationAliases().get("immersiveengineering:advanced_blast_furnace"));
+        // Blood Magic states the station level each recipe needs as upgradeLevel: an altar
+        // recipe's is tier-1 (demonic slate: 3, so a tier 4 altar), an alchemy recipe's is
+        // the orb tier itself (arcane ashes: a tier 1 orb).
+        var demonic = parse("bloodmagic:altar",
+                "{\"input\":{\"item\":\"bloodmagic:infusedslate\"},\"output\":{\"item\":\"bloodmagic:demonslate\"},\"upgradeLevel\":3,\"altarSyphon\":15000}").orElseThrow();
+        assertEquals(4, demonic.level());
+        var ashes = parse("bloodmagic:alchemytable",
+                "{\"input\":[{\"item\":\"minecraft:redstone\"}],\"output\":{\"item\":\"bloodmagic:arcaneashes\"},\"upgradeLevel\":1,\"syphon\":500}").orElseThrow();
+        assertEquals(1, ashes.level());
+        // Thermal alloy recipes wrap each slot as {"value":[...],"count":n}: bronze is
+        // three copper and one tin for four ingots, and must read or the smelter has no alloys.
+        var bronze = parse("thermal:smelter", "{\"ingredients\":[{\"value\":[{\"tag\":\"forge:ingots/copper\"},{\"tag\":\"forge:dusts/copper\"}],\"count\":3},"
+                + "{\"value\":[{\"tag\":\"forge:ingots/tin\"},{\"tag\":\"forge:dusts/tin\"}],\"count\":1}],"
+                + "\"result\":[{\"item\":\"thermal:bronze_ingot\",\"count\":4}]}").orElseThrow();
+        assertEquals("thermal:bronze_ingot", bronze.output());
+        assertEquals(4, bronze.outputCount());
+        assertEquals(List.of(3, 1), bronze.inputs().stream().map(RecipeJson.Slot::count).toList());
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
     }
 

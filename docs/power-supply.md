@@ -1,4 +1,4 @@
-# Power supply: charcoal, LP and lava
+# Power supply: charcoal, mana, LP and lava
 
 What it does: the companion makes its own common fuel and fills a blood altar, instead of
 every supply being the player's job. Example: told "get 8 charcoal" next to two trees with
@@ -19,13 +19,29 @@ eats to recover, and infuses the slate.
   stock rule, topped up from trees when idle. Charcoal then feeds furnaces, generators the
   refuel order knows, and the blast furnace below.
 - **Coke oven** (Immersive Engineering): logs through a standing (or planner-built) coke
-  oven also make charcoal, with creosote left in the oven. The planner picks whichever
+  oven also make charcoal; the creosote those runs leave is bucketed out only by a creosote
+  bucket order (two coal or four logs a bucket), not by a charcoal or coal-coke order. The planner picks whichever
   route is cheaper here; a furnace is usually quicker, an oven already standing wins when
   no furnace route is to hand.
 - **Blast furnace** (IE): steel burns one coal coke **or four charcoal** per 60-second run
   (a charcoal covers 15 seconds). The adapter declares that as an uneven extra input
   (`immersiveengineering:coal_coke|minecraft:charcoal@4`); the planner gathers one kind at
-  its own count. The alloy kiln's fuel is still not modelled.
+  its own count. The alloy kiln burns charcoal or coal from its fuel slot, modelled as
+  ordinary furnace fuel in the adapter pack, and a plan needing the kiln builds it.
+
+## Mana
+
+- **Planner-built Botania stations generate their own**: a terra plate, alfheim portal or
+  runic altar the planner raises carries four endoflames firing into its pool, drop-fed
+  charcoal as the build completes (8 for the altar, ~9,600 mana against an elemental rune's
+  5,200; 16 for the plate/portal, ~19,200), and the plate gets a spark placed on it and one
+  on its pool. Explicit build orders stay bare; the mana setup is its own order, refuel-fed.
+- **Scale**: one charcoal is ~1,200 mana over 40 seconds in an endoflame. Terrasteel is
+  500,000 mana (~417 charcoal) and opening the alfheim portal 200,000 (~167), so those
+  crafts wait on the pool — refuelling the endoflames from carried charcoal — and throw
+  their inputs only once the pool can pay. Generation stopping short fails with the pool's
+  mana against what is needed, not a silent timeout. A standing station with an empty pool
+  is not supplied by the planner: build a mana setup beside it or refuel its flowers.
 
 ## Blood altar LP
 
@@ -47,9 +63,22 @@ eats to recover, and infuses the slate.
   stand-in: the companion pays the heart (or kills the mob by the altar, dagger in hand)
   and the LP is credited through the altar's own sacrifice entry point at the dagger's rate. Runes of sacrifice
   therefore don't raise the yield, and filling past the altar's capacity wastes hearts.
-- **Hard limit**: this fills the altar, not a soul network. The companion has no network of
-  its own to bind a blood orb to, so blood orbs, the alchemy table and everything paid from
-  a network stay the owner's. Altar tiers 4–5 still have no layout (demon-realm caps).
+- **Soul network, through a bound orb**: "charge the blood orb" (1,000 LP),
+  "charge the blood orb 5000 lp", "fill the soul network" — the companion seats the
+  highest-tier bound orb it carries in a nearby altar, sacrifices as above, waits while
+  the altar drains through the orb into the network it is bound to (a weak orb takes
+  2 LP a tick, so 1,000 LP is about half a minute of draining, plus a few seconds for
+  the altar's buffer to finish feeding the tank), then takes the orb back,
+  binding intact. The alchemy table spends that network the same way: a recipe order
+  places the table (both halves), installs the best bound orb carried, and refuses at
+  once — before any inputs go in — if the orb is unbound or below the recipe's orb tier.
+- **Hard limit**: binding is the owner's one right-click. Blood Magic's binding handler
+  and the orb's own use both refuse fake players, and the companion is not a player with
+  a network of its own, so it cannot bind an orb or start a network, and it will not
+  forge a binding. Hand it an orb you have bound and it can charge and spend your
+  network; an unbound orb is refused with that reason, not sacrificed into an altar that
+  drains nowhere. The network's exact LP is not read back: charging is judged by the
+  altar draining back to what it held before.
 
 ## Smeltery lava
 
@@ -61,13 +90,32 @@ eats to recover, and infuses the slate.
 - Blazing blood (the hotter fuel) is not supplied: it comes from a blaze melted in the
   smeltery, which is not work the companion does.
 
+## Pitiful generators and the dissolution chamber
+
+- A pitiful generator makes 30 FE/t. The dissolution chamber draws more than that per
+  tick, so one generator beside it starves: arena-measured at 60 FE stored in 60 s
+  beside, on top of, facing the chamber, and wired through a cable — adjacency and
+  facing were never the problem, the rate was. Three generators around the chamber
+  make 90 FE/t, at or above the draw, and run it; the adapter setup also pre-charges
+  the chamber for 20 s before inputs go in, so the work buffer starts ahead. The
+  latex processing unit draws 20 FE/t, which one pitiful generator sustains.
+- Charcoal is valid pitiful fuel and is inserted like any generator fuel; the refuel
+  order tops every standing pitiful generator up from carried charcoal.
+
 ## Tests
 
 - Core: `PowerSupplyTest` — charcoal planned from logs alone burning planks, blast-furnace
   fuel counts (four charcoal pass, three fail, one coal coke passes), coke-oven charcoal
-  standing and planner-built, lava bucket from a lava source, sacrifice parsing/codec.
+  standing and planner-built, lava bucket from a lava source, sacrifice and charge-orb
+  parsing/codec.
+- Arena: `tools/ci/build_scenarios.py` — planner builds a powered runic altar and makes a
+  water rune from generated mana; planner terra plate / alfheim portal generate into their
+  pools (sparks placed) while the craft waits. Targeted shard:
+  `[set:botania][scenario:planner builds a powered]`.
 - Arena: `tools/ci/power_scenarios.py` — charcoal stockpile from gathered logs (base and
   pack sets); pack: self-sacrifice and mob-sacrifice slate infusions with no harness LP,
+  a bound orb charged by sacrifice and spent twice at a placed alchemy table (the orb
+  arrives bound, as an owner's click leaves it; no harness LP), an unbound orb refused,
   charcoal in a built coke oven, steel in a blast furnace burning charcoal, lava bucketed
   from a pool into the smeltery. Targeted shard:
-  `[set:pack][scenario:charcoal|blood altar|blast furnace burning|bucket lava]`.
+  `[set:pack][scenario:charcoal|blood altar|blood orb|blast furnace burning|bucket lava]`.

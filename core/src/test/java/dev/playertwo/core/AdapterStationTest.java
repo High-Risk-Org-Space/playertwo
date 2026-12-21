@@ -16,11 +16,13 @@ import org.junit.jupiter.api.Test;
  * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
  * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST), unless the pack declares a setup
  * for it (generator, casing, heat), which the companion builds from materials (see MachineSetupTest).
- * Nine stations also have block layouts (Blueprints.forStation) the planner builds from gathered
- * materials before use, power still unmodelled: terra plate, alfheim portal, runic altar,
- * enchanting apparatus, imbuement chamber, blood altar, smeltery, coke oven and crude blast
- * furnace. Every other multiblock must already be standing, complete. In this test's knowledge
- * none of the nine layouts' materials can be got, so even they stay unplanned here; BuildTest
+ * Eleven stations also have block layouts (Blueprints.forStation) the planner builds from gathered
+ * materials before use (the Botania and Ars ones with their mana/source supply built in):
+ * terra plate, alfheim portal, runic altar,
+ * enchanting apparatus, imbuement chamber, blood altar, smeltery, foundry, coke oven, crude blast
+ * furnace and alloy kiln. Every other multiblock must already be standing, complete. In this
+ * test's knowledge none of the eleven layouts' materials can be got, so even they stay unplanned
+ * here; BuildTest
  * covers the carried case.
  * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
  */
@@ -75,6 +77,7 @@ class AdapterStationTest {
             "mekanism:sawing machine mekanism:precision_sawmill",
             "mekanism:metallurgic_infusing machine mekanism:metallurgic_infuser",
             "mekanism:compressing machine mekanism:osmium_compressor",
+            "mekanism:purifying machine mekanism:purification_chamber",
             "thermal:pulverizer machine thermal:machine_pulverizer",
             "thermal:sawmill machine thermal:machine_sawmill",
             "thermal:smelter machine thermal:machine_smelter",
@@ -90,6 +93,8 @@ class AdapterStationTest {
             "enderio:sag_milling machine enderio:sag_mill",
             "enderio:alloy_smelting machine enderio:alloy_smelter",
             "industrialforegoing:dissolution_chamber machine industrialforegoing:dissolution_chamber",
+            "industrialforegoing:latex_processing machine industrialforegoing:latex_processing_unit",
+            "industrialforegoing:fluid_extractor machine industrialforegoing:fluid_extractor",
             "mysticalagriculture:reprocessor machine mysticalagriculture:seed_reprocessor",
             "mysticalagriculture:infusion pedestal mysticalagriculture:infusion_altar",
             "ars_nouveau:glyph drop ars_nouveau:scribes_table",
@@ -98,7 +103,8 @@ class AdapterStationTest {
             "bloodmagic:altar machine bloodmagic:altar",
             "bloodmagic:alchemytable machine bloodmagic:alchemytable",
             "tconstruct:casting_table cast tconstruct:seared_table",
-            "tconstruct:casting_basin cast tconstruct:seared_basin"
+            "tconstruct:casting_basin cast tconstruct:seared_basin",
+            "tconstruct:retextured_casting_basin cast tconstruct:seared_basin"
     );
 
     /** Every block the refuel order knows how to feed, and how. */
@@ -157,7 +163,7 @@ class AdapterStationTest {
             }
             k.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
             // Even a station that is trivial to craft must not turn a standing-only type into a
-            // build job on its own: the nine layout stations also need every other material.
+            // build job on its own: the eleven layout stations also need every other material.
             if (sup.station() != null)
                 k.addRecipe(new Recipe("test:station", "minecraft:crafting", List.of(Ingredient.of(1, "test:stick")), sup.station(), 1));
             // A type with a declared setup is buildable, but only with its setup pieces to hand.
@@ -165,7 +171,7 @@ class AdapterStationTest {
             if (setup != null) {
                 List<String> pieces = new ArrayList<>();
                 for (var place : setup.place()) pieces.addAll(place.items());
-                for (var install : setup.install()) pieces.add(install.get(0));
+                for (var install : setup.install()) pieces.add(AdapterRegistry.resolveInstall(install, null).get(0));
                 pieces.addAll(setup.pour());
                 for (String piece : pieces) inv.put(piece, 64);
             }
@@ -177,7 +183,13 @@ class AdapterStationTest {
                 Map<String, Integer> carrying = new HashMap<>(inv);
                 carrying.put(sup.station(), 1);
                 assertFalse(planner.plan("test:output", 1, carrying).feasible(), type + ": carrying " + sup.station() + " does not power it");
-                assertTrue(planner.plan("test:output", 1, inv, Set.of(sup.station())).feasible(), type + ": usable where it stands");
+                // A pedestal station also needs its pedestals standing; the altar alone is not usable.
+                String pedestal = ad.pedestal(type);
+                if (pedestal != null)
+                    assertFalse(planner.plan("test:output", 1, inv, Set.of(sup.station())).feasible(),
+                            type + ": standing without pedestals must not plan");
+                Set<String> standing = pedestal == null ? Set.of(sup.station()) : Set.of(sup.station(), pedestal);
+                assertTrue(planner.plan("test:output", 1, inv, standing).feasible(), type + ": usable where it stands");
             } else {
                 Plan p = planner.plan("test:output", 1, inv);
                 assertTrue(p.feasible(), type + ": placeable station is planned");
@@ -194,12 +206,17 @@ class AdapterStationTest {
     }
 
     @Test
-    void onlyTheNineBlueprintStructuresAreBuildableStations() {
+    void onlyTheElevenBlueprintStructuresAreBuildableStations() {
         assertEquals("coke oven", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:coke_oven").orElseThrow().name());
         assertEquals("blast furnace", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:blast_furnace").orElseThrow().name());
+        assertEquals("alloy kiln", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:alloy_smelter").orElseThrow().name());
         assertEquals("smeltery", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:seared_table").orElseThrow().name());
         assertEquals("smeltery", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:seared_basin").orElseThrow().name());
+        assertEquals("foundry", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:scorched_table").orElseThrow().name());
+        assertEquals("foundry", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:scorched_basin").orElseThrow().name());
         assertEquals("terra plate", dev.playertwo.core.blueprint.Blueprints.forStation("botania:terra_plate").orElseThrow().name());
+        assertEquals("infusion altar", dev.playertwo.core.blueprint.Blueprints.forStation("mysticalagriculture:infusion_altar").orElseThrow().name(),
+                "the 8-pedestal ring and lever are plain blocks in fixed cells");
         // A bare casting table and a powered machine are not built.
         assertTrue(dev.playertwo.core.blueprint.Blueprints.forStation("tconstruct:seared_table").isEmpty());
         assertTrue(dev.playertwo.core.blueprint.Blueprints.forStation("create:millstone").isEmpty());
@@ -216,5 +233,10 @@ class AdapterStationTest {
         assertTrue(ad.supportFor(castType).standingOnly());
         assertEquals("melt|tconstruct:seared_table", AdapterRegistry.smelteryStation("tconstruct:seared_table"));
         assertEquals(Set.of("tconstruct:smeltery_controller", "tconstruct:foundry_controller"), ad.meltingControllers());
+        // Scorched casting stations run the same recipes, so they are known by the seared name:
+        // a foundry's table/basin is a cast/melt station without a second set of recipe types.
+        assertEquals("tconstruct:seared_table", ad.stationAlias("tconstruct:scorched_table"));
+        assertEquals("tconstruct:seared_basin", ad.stationAlias("tconstruct:scorched_basin"));
+        assertEquals("tconstruct:seared_table", ad.stationAlias("tconstruct:seared_table"));
     }
 }

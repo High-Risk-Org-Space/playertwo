@@ -65,17 +65,12 @@ final class CompanionCommand {
                         })))
                 .then(Commands.literal("give").requires(src -> src.hasPermission(2))
                         .then(Commands.argument("item", ResourceLocationArgument.id())
-                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 2304)).executes(c -> {
-                                    var src = c.getSource();
-                                    var id = ResourceLocationArgument.getId(c, "item");
-                                    var item = BuiltInRegistries.ITEM.get(id);
-                                    var target = nearest(src);
-                                    if (target == null || !BuiltInRegistries.ITEM.containsKey(id)) { src.sendFailure(Component.literal("No companion or unknown item.")); return 0; }
-                                    int n = IntegerArgumentType.getInteger(c, "count");
-                                    for (int left = n; left > 0; ) { int chunk = Math.min(left, new ItemStack(item).getMaxStackSize()); target.inventory.addItem(new ItemStack(item, chunk)); left -= chunk; }
-                                    src.sendSuccess(() -> Component.literal("Gave " + n + " x " + id), false);
-                                    return 1;
-                                }))))
+                                .then(Commands.argument("count", IntegerArgumentType.integer(1, 2304))
+                                        .executes(c -> give(c, null))
+                                        // A filled container (a Tech Reborn cell of oil) is the same
+                                        // item id as the empty one; the fluid says which.
+                                        .then(Commands.argument("fluid", com.mojang.brigadier.arguments.StringArgumentType.string())
+                                                .executes(c -> give(c, com.mojang.brigadier.arguments.StringArgumentType.getString(c, "fluid")))))))
                 .then(Commands.literal("xp").requires(src -> src.hasPermission(2))
                         .then(Commands.argument("levels", IntegerArgumentType.integer(-100, 100)).executes(c -> {
                             var target = nearest(c.getSource());
@@ -224,6 +219,24 @@ final class CompanionCommand {
     private static CompanionEntity nearest(CommandSourceStack src) {
         return src.getLevel().getEntities(CompanionEntity.TYPE, e -> true).stream().map(e -> (CompanionEntity) e)
                 .min(Comparator.comparingDouble(e -> e.position().distanceToSqr(src.getPosition()))).orElse(null);
+    }
+
+    private static int give(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c, String fluid) {
+        var src = c.getSource();
+        var id = ResourceLocationArgument.getId(c, "item");
+        var item = BuiltInRegistries.ITEM.get(id);
+        var target = nearest(src);
+        if (target == null || !BuiltInRegistries.ITEM.containsKey(id)) { src.sendFailure(Component.literal("No companion or unknown item.")); return 0; }
+        int n = IntegerArgumentType.getInteger(c, "count");
+        for (int left = n; left > 0; ) {
+            int chunk = Math.min(left, new ItemStack(item).getMaxStackSize());
+            ItemStack stack = new ItemStack(item, chunk);
+            if (fluid != null) stack = Compat.withFluid(stack, fluid, src.getServer());
+            target.inventory.addItem(stack);
+            left -= chunk;
+        }
+        src.sendSuccess(() -> Component.literal("Gave " + n + " x " + id + (fluid == null ? "" : " of " + fluid)), false);
+        return 1;
     }
 
     private static int plan(CommandSourceStack src, String item, int count) {

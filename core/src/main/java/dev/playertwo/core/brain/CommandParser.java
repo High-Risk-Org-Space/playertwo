@@ -80,6 +80,11 @@ public final class CommandParser {
         if (t.matches("(farm|harvest|tend( the)? (crops|farm)|farm for me|harvest( the)? crops)")) return Optional.of(new Goal.Farm());
         if (t.matches("(unload|unload (your )?(inventory|stuff|items)|drop (it )?off|drop off (your )?(stuff|items|inventory)|empty (out )?(your )?(inventory|backpack)|store (your )?(stuff|items)|put (your )?(stuff|things|items) away|stash (your )?(stuff|items))")) return Optional.of(new Goal.Unload());
         if (t.matches("(refuel|fuel( up)?|feed)( (the |your )?(generators?|machines?|burners?|endoflames?))?")) return Optional.of(new Goal.Refuel());
+        Matcher orb = Pattern.compile("^(?:charge|fill)(?: the| my| your)? (?:blood orb|soul network|orb)(?: (?:with )?(\\d+) ?(?:lp|life essence))?$").matcher(t);
+        if (orb.matches()) {
+            int lp = orb.group(1) == null ? 1000 : Math.max(200, Math.min(100000, Integer.parseInt(orb.group(1))));
+            return Optional.of(new Goal.ChargeOrb(lp));
+        }
         Matcher sac = Pattern.compile("^(?:sacrifice|give blood|fill (?:the )?blood altar|charge (?:the )?blood altar)(?: (?:with )?(\\d+) ?(?:lp|life essence))?$").matcher(t);
         if (sac.matches()) {
             int lp = sac.group(1) == null ? (t.startsWith("fill") || t.startsWith("charge") ? 10000 : 1000)
@@ -96,10 +101,16 @@ public final class CommandParser {
         if (machine.isPresent()) return machine;
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (tinkers'? )?smeltery( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.smeltery());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (tinkers'? )?foundry( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.foundry());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? coke oven( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.cokeOven());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (crude )?blast furnace( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.blastFurnace());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? improved blast furnace( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.improvedBlastFurnace());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? alloy kiln( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.alloyKiln());
         // Modded structures: the layout is gathered and placed like a shelter; powering it
         // (mana, source, LP) is not part of the build order. See docs/adapter-stations.md.
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (terra plate|terrestrial agglomeration plate)( here)?"))
@@ -112,6 +123,8 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.enchantingApparatus());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? imbuement chamber( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.imbuementChamber());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? infusion altar( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.infusionAltar());
         // Power supplies: semi-permanent generation the refuel order then feeds.
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (mana setup|endoflame setup|mana generation setup)( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.manaSetup());
@@ -120,8 +133,8 @@ public final class CommandParser {
         Matcher blood = Pattern.compile("^(?:build|make|put up)(?: me)?(?: a| an| the)?(?: tier (\\d))? blood altar(?: here)?$").matcher(t);
         if (blood.matches()) {
             int tier = blood.group(1) == null ? 2 : Integer.parseInt(blood.group(1));
-            if (tier >= 1 && tier <= 3) return Optional.of(dev.playertwo.core.blueprint.Blueprints.bloodAltar(tier));
-            return Optional.empty(); // tiers 4/5 have no layout; don't silently build a lesser altar
+            if (tier >= 1 && tier <= 5) return Optional.of(dev.playertwo.core.blueprint.Blueprints.bloodAltar(tier));
+            return Optional.empty(); // tier 6 has no survival caps; don't silently build a lesser altar
         }
         Matcher e = ENCHANT.matcher(t);
         if (e.matches()) {
@@ -192,6 +205,8 @@ public final class CommandParser {
             case "ae2_inscriber", "inscriber" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_inscriber").map(Goal.class::cast);
             case "ae2_charger", "charger" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_charger").map(Goal.class::cast);
             case "me_network", "ae2_network" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_network").map(Goal.class::cast);
+            case "me_controller_network", "ae2_controller_network", "full_me_network", "controller_network" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("ae2_controller_network").map(Goal.class::cast);
             case "thermal_generator", "thermal_power_plant", "stirling_dynamo", "power_plant", "generator" ->
                     dev.playertwo.core.blueprint.Blueprints.named("thermal_generator").map(Goal.class::cast);
             case "ender_io_generator", "enderio_generator", "ender_io_power_plant" ->
