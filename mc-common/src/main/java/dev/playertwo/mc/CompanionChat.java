@@ -122,6 +122,7 @@ public final class CompanionChat {
             if (!goals.isEmpty()) order = Optional.of(new CommandParser.Order(goals, false));
         }
         if (order.isEmpty()) { TelemetrySender.unrecognised(); return "<" + c.getName().getString() + "> I didn't understand that."; }
+        AreaKeeper.wakeHere(c); // the chunk may be unloaded; an order must wake it or it never runs
         var goals = order.get().goals();
         boolean queued = order.get().append();
         for (int i = 0; i < goals.size(); i++) {
@@ -143,7 +144,7 @@ public final class CompanionChat {
         var server = c.level().getServer();
         java.util.concurrent.CompletableFuture.supplyAsync(() -> client.interpret(command, context)).thenAccept(goal -> server.execute(() -> {
             String name = c.getName().getString();
-            if (goal.isPresent()) { c.brain().setGoal(goal.get()); later.accept("<" + name + "> " + describe(goal.get())); }
+            if (goal.isPresent()) { AreaKeeper.wakeHere(c); c.brain().setGoal(goal.get()); later.accept("<" + name + "> " + describe(goal.get())); }
             else { TelemetrySender.unrecognised(); later.accept("<" + name + "> I didn't understand that."); }
         }));
     }

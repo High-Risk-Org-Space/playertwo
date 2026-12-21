@@ -79,6 +79,15 @@ final class AreaKeeper {
      * than the slower busy-work beat: waiting out a portal cooldown beside the exit portal, far from
      * any player, is exactly when it must not freeze. Bounded by the trip, so no allowance check.
      */
+    /**
+     * An order just landed on a companion that may be standing in an unloaded chunk far from
+     * any player (between milestones it idles, its work ticket is released, the chunk unloads,
+     * and the entity stops ticking entirely): wake its chunk so the order can actually run.
+     * Diamond gear run 50747876313 froze this way at the surface for the whole 1080 s cap
+     * while the server spun empty ticks; entity tickCount never advanced past the order.
+     */
+    static void wakeHere(CompanionEntity c) { keepHere(c); }
+
     static void keepHere(CompanionEntity c) {
         ServerLevel level = (ServerLevel) c.level();
         ChunkPos at = c.chunkPosition();
