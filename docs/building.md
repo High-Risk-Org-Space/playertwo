@@ -106,6 +106,10 @@ casting table is not a smeltery and is never "built" into one.
   volcanic sourcelink two blocks east of the jar, drop-fed 16 charcoal (2,128 source —
   a source gem is 500, an essence imbuement 2,000) as the build completes, so the recipe
   the planner built the station for can actually run. The refuel order tops it up after.
+- **Infusion altar** (Mystical Agriculture): altar, eight infusion pedestals three blocks
+  out (axes and (2,2) diagonals) and a floor lever beside the altar to start the infusion.
+  The planner builds it when a seed route needs one, and a standing altar without its
+  pedestals no longer counts as usable — the ring is raised where the companion stands.
 - **Blood altar** (Blood Magic), tiers 1–3: bare altar; eight blank runes in a ring one block
   below; twenty more runes two below and wider, four stone-brick pillars capped with
   glowstone. "build a blood altar" means tier 2. Tiers 4–5 have no layout: their caps (large
@@ -214,7 +218,7 @@ job from then on.
   power plant` for the thermal one): a machine with its charcoal generator beside it in the
   adapter setup's proven geometry — pulverizer + stirling dynamo facing it, SAG mill + stirling
   generator facing it, energizing orb + rod over a cable + furnator, grinder + solid fuel
-  generator, dissolution chamber + pitiful generator beside it (builds, fuels and stands, but arena-disproven as chamber power: 60 FE stored in 60 s beside, on top, facing, and cabled — no machine run is claimed for it). Unlike the adapter setups, which pack
+  generator, dissolution chamber + three pitiful generators around it (one was arena-disproven as chamber power — 60 FE stored in 60 s beside, on top, facing, and cabled — because 30 FE/t can never keep the chamber's work buffer ahead of its draw; three make 90 FE/t and run it). Unlike the adapter setups, which pack
   up after one recipe, these stay standing as a semi-permanent plant. The build also gathers
   and fits the extras (`Blueprints.extras`): 4 charcoal into the generator, and for Ender IO a
   basic capacitor into both mill and generator (neither runs without one); extras a standing
