@@ -659,14 +659,15 @@ public final class KnowledgeLoader {
                                     "minecraft:diamond", "minecraft:emerald", "minecraft:redstone",
                                     "minecraft:lapis_lazuli", "minecraft:raw_iron", "minecraft:raw_gold",
                                     "minecraft:raw_copper", "minecraft:arrow").contains(e.getKey())
-                            && !(typeId.equals("minecraft:mooshroom") && e.getKey().equals("minecraft:beef")))
+                            && !(typeId.equals("minecraft:mooshroom") && e.getKey().equals("minecraft:beef"))
+                            && !(e.getKey().equals("minecraft:string") && !typeId.equals("minecraft:spider")))
                         KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost));
                         // A breedable animal is a ranch, not just prey: feathers/beef/wool come
                         // from breeding with its food and butchering the surplus, cheaper than
                         // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
                         if (entity instanceof net.minecraft.world.entity.animal.Animal animal) {
                             String food = breedingFood(animal);
-                            if (food != null) KNOWLEDGE.addSource(e.getKey(),
+                            if (food != null && !e.getKey().equals("minecraft:string")) KNOWLEDGE.addSource(e.getKey(),
                                     new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, food));
                         }
                 }
