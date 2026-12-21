@@ -200,13 +200,17 @@ public final class Planner {
             if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
             int runs = (int) Math.ceil(need / (double) r.outputCount());
-            // A pedestal station standing without its pedestals is not a working station:
-            // the altar alone plans fine and then fails at use time with no ring to set
-            // inputs on. Treat it as not standing, so the layout below builds the ring
-            // around it (or the route is refused where no layout is known).
+            // A pedestal station standing without its pedestals is not a working station
+            // for a recipe with pedestal inputs: the altar alone plans fine and then fails
+            // at use time with no ring to set inputs on. Treat it as not standing, so the
+            // layout below builds the ring around it (or the route is refused where no
+            // layout is known). A centre-only recipe (a source gem in an imbuement
+            // chamber: the amethyst goes in the chamber, nothing on pedestals) needs no
+            // ring, and refusing it left a built, fuelled source setup unused (#87).
             String pedestal = adapters.pedestal(r.type());
+            boolean ringNeeded = pedestal != null && r.inputs().size() > 1;
             boolean stationUsable = sup.station() != null && standingNow.contains(sup.station())
-                    && (pedestal == null || standingNow.contains(pedestal));
+                    && (!ringNeeded || standingNow.contains(pedestal));
             if (sup.station() != null && !stationUsable) {
                 // A machine with no declared setup must already stand powered unless it has a
                 // buildable blueprint layout. With a setup (generator, casing, heat, capacitor)
@@ -216,7 +220,7 @@ public final class Planner {
                     // s.stations holds a standing altar even with no ring around it, so
                     // "already have the station" is not "already built the structure":
                     // build unless this branch already raised it (s.building remembers).
-                    boolean ringMissing = pedestal != null && !standingNow.contains(pedestal);
+                    boolean ringMissing = ringNeeded && !standingNow.contains(pedestal);
                     if (!s.building.contains(sup.station())
                             && (!s.stations.contains(sup.station()) || ringMissing)) {
                         // A station whose structure is plain blocks in fixed cells can be built where
@@ -390,7 +394,7 @@ public final class Planner {
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
             String pedestal = adapters.pedestal(r.type());
             boolean usable = sup.station() != null && standing.contains(sup.station())
-                    && (pedestal == null || standing.contains(pedestal));
+                    && (pedestal == null || r.inputs().size() <= 1 || standing.contains(pedestal));
             if (sup.standingOnly() && adapters.setup(r.type()) == null && !usable)
                 return dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isPresent()
                         ? "it needs a working " + sup.station() + " nearby, or the materials to build one"
