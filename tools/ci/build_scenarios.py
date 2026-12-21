@@ -277,8 +277,10 @@ def register_modded_build_scenarios(mod_scenarios, send):
         state, poll = _stored("imbuement chamber", (0, 0, 2), "source", "JAR")
         def passed(y, inv, log):
             poll(log)
+            # The drop-fed log line is the deterministic evidence (run 50729096021: gem
+            # made, jar peak seen only 66 — generation and drain complete between polls).
             ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and \
-                (state["max"] >= 133 or "with minecraft:charcoal" in log)
+                (state["max"] >= 133 or "drop-fed" in log)
             if ok:
                 print(f"POWER EVIDENCE planner source: jar source peaked at {state['max']}, "
                       f"source gem imbued with no build order and no harness source")
