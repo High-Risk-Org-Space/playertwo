@@ -1325,7 +1325,11 @@ final class EntityBody implements Body {
             if (target == null && within != null) { endJob(); return Status.FAILED; }
             bestDist = Double.MAX_VALUE; noProgress = 0;
             if (target == null) {
-                if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
+                // Never reclaim prospecting infrastructure mid-prospect: this teardown mined
+                // the bridge landing digCells had just placed, so prospecting placed it
+                // again, forever, at -236,-25,-192 (diamond gear run 50737615481).
+                if (!scaffold.isEmpty() && !prospectActive && me.tickCount - lastProspectTick >= 400
+                        && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
@@ -1924,10 +1928,12 @@ final class EntityBody implements Body {
             }
             if (density.isEmpty()) return java.util.OptionalInt.empty();
             int floor = level().getMinBuildHeight() + 11; // above bedrock bumps and the lava-lake layer (diamond deaths at y=-54, run 50698482863)
-            // Branch in rock, not open air — and not a long climb above where we already are:
-            // a flat distribution (nether quartz) is as good near our level as at the roof.
-            int ceiling = Math.max(floor, Math.min(surfaceAround() - 6, me.getBlockY() + 24));
-            return OreDepth.bestLevel(density, floor, ceiling);
+            // Branch in rock, not open air. No cap near our current level: iron wanted from
+            // diamond depth must stair all the way up to its trapezoid peak (y~16), not
+            // branch at y=-25 where iron is sparse and every gather fails (run 50737615481).
+            // bestLevelNear keeps a flat distribution (nether quartz) at our level instead.
+            int ceiling = Math.max(floor, surfaceAround() - 6);
+            return OreDepth.bestLevelNear(density, floor, ceiling, me.getBlockY());
         } catch (RuntimeException e) {
             dbg("worldgen ore level for " + blockId + " unavailable: " + e);
             return java.util.OptionalInt.empty();
@@ -2152,7 +2158,7 @@ final class EntityBody implements Body {
                 String id = scaffoldItem();
                 if (id != null && level().getBlockState(dest.below()).canBeReplaced() && mayChange(dest.below())) {
                     event("nav", "digCells", "bridge-landing", dest.below(), "cave drop under landing, placing " + id);
-                    placeScaffold(dest.below(), id);
+                    if (!placeScaffold(dest.below(), id)) { blockedEvent(dest, "bridge landing placement refused"); return Dig.BLOCKED; }
                 } else {
                     boolean floor = false;
                     for (int dy = 1; dy <= 4; dy++) if (solid(dest.below(dy))) { floor = true; break; }

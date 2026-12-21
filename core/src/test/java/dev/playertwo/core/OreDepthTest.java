@@ -78,6 +78,27 @@ class OreDepthTest {
     }
 
     @Test
+    void ironFromDiamondDepthStillClimbsToItsPeak() {
+        // Regression run 50737615481: iron wanted at y=-45 for a replacement pickaxe.
+        // Capping the band near current Y branched at y=-25 (sparse trapezoid tail) and
+        // every iron gather failed; the level must be the y~16 peak however deep we stand.
+        Map<Integer, Double> density = OreDepth.histogram();
+        OreDepth.addSamples(density, trapezoid(-24, 56, 0, 40_000, 3), 10.0 / 40_000);
+        OreDepth.addSamples(density, uniform(-64, 72, 40_000, 4), 10.0 / 40_000);
+        int level = OreDepth.bestLevelNear(density, -59, 58, -45).orElseThrow();
+        assertTrue(level >= 8 && level <= 28, "iron peak from diamond depth, got y=" + level);
+    }
+
+    @Test
+    void flatDistributionIsMinedWhereWeStand() {
+        // Nether quartz style: uniform everywhere, so no climb to the roof.
+        Map<Integer, Double> density = OreDepth.histogram();
+        OreDepth.addSamples(density, uniform(0, 120, 40_000, 9), 16.0 / 40_000);
+        int level = OreDepth.bestLevelNear(density, 11, 114, 40).orElseThrow();
+        assertTrue(Math.abs(level - 40) <= 6, "flat ore near current level, got y=" + level);
+    }
+
+    @Test
     void noDistributionMeansNoLevelSoTheCallerFallsBack() {
         assertTrue(OreDepth.bestLevel(OreDepth.histogram(), -59, 58).isEmpty());
         Map<Integer, Double> density = OreDepth.histogram();

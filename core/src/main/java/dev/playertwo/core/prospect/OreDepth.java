@@ -34,6 +34,28 @@ public final class OreDepth {
         return OptionalInt.of(best);
     }
 
+    /**
+     * Like {@link #bestLevel}, but among levels within 95% of peak density the one closest
+     * to {@code currentY} wins. A flat distribution (nether quartz) is then mined where we
+     * stand instead of at the roof, while a peaked one (iron from diamond depth) still
+     * sends the staircase all the way to its peak: capping the band at currentY+24 left
+     * iron prospecting at y=-25, where the trapezoid is sparse, failing every gather
+     * (diamond gear run 50737615481).
+     */
+    public static OptionalInt bestLevelNear(Map<Integer, Double> densityByY, int minY, int maxY, int currentY) {
+        if (densityByY.isEmpty() || minY > maxY) return OptionalInt.empty();
+        double peak = 0;
+        for (int y = minY; y <= maxY; y++) peak = Math.max(peak, smoothed(densityByY, y));
+        if (peak <= 0) return OptionalInt.empty();
+        int best = Integer.MIN_VALUE;
+        for (int y = minY; y <= maxY; y++) {
+            if (smoothed(densityByY, y) < peak * 0.95) continue;
+            if (best == Integer.MIN_VALUE || Math.abs(y - currentY) < Math.abs(best - currentY)
+                    || Math.abs(y - currentY) == Math.abs(best - currentY) && y > best) best = y;
+        }
+        return OptionalInt.of(best);
+    }
+
     private static double smoothed(Map<Integer, Double> densityByY, int y) {
         double sum = 0;
         for (int d = -2; d <= 2; d++) sum += densityByY.getOrDefault(y + d, 0.0) * (3 - Math.abs(d));
