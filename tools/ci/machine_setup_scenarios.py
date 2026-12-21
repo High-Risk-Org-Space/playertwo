@@ -39,12 +39,13 @@ def register_machine_setup_scenarios(mod_scenarios):
                  "industrialforegoing:latex_bucket 1"],
                 "industrialforegoing:laser_lens0", "industrialforegoing:dissolution_chamber",
                 extra={"industrialforegoing:pitiful_generator": 3})),
-        # One pitiful generator sustains the latex unit's 20 FE/t: a latex bucket and five
-        # water buckets in, ten tiny dry rubber out (100 mB latex + 500 mB water each).
+        # One pitiful generator sustains the latex unit's 20 FE/t: a latex bucket and a
+        # water bucket in, one dry rubber out (750 mB latex + 500 mB water; arena-proven
+        # output, the bucket remainder stays in the tank).
         ("build setup: latex processing unit and pitiful generator from materials, process latex", 300,
          _built(["industrialforegoing:latex_processing_unit 1", "industrialforegoing:pitiful_generator 1",
-                 "minecraft:charcoal 4", "industrialforegoing:latex_bucket 1", "minecraft:water_bucket 5"],
-                "industrialforegoing:tinydryrubber", "industrialforegoing:latex_processing_unit", count=10)),
+                 "minecraft:charcoal 4", "industrialforegoing:latex_bucket 1", "minecraft:water_bucket 1"],
+                "industrialforegoing:dryrubber", "industrialforegoing:latex_processing_unit")),
         # Logs on every side (the front face is whichever way it was set down) and a pitiful
         # generator on top: the tank fills with latex until a bucket can be drawn from it.
         ("build setup: fluid extractor and logs from materials, extract a latex bucket", 420,

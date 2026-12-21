@@ -120,18 +120,17 @@
   },
   "recipes": [
     {
-      "id": "playertwo:latex_processing/tinydryrubber",
+      "id": "playertwo:latex_processing/dryrubber",
       "type": "industrialforegoing:latex_processing",
       "inputs": [
         [
           "industrialforegoing:latex_bucket"
         ],
         [
-          "minecraft:water_bucket@5"
+          "minecraft:water_bucket"
         ]
       ],
-      "output": "industrialforegoing:tinydryrubber",
-      "output_count": 10
+      "output": "industrialforegoing:dryrubber"
     },
     {
       "id": "playertwo:fluid_extractor/latex_bucket",
