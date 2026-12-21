@@ -3198,19 +3198,6 @@ final class EntityBody implements Body {
     BlockPos faucetFor(String station) {
         String[] want = station.split("\\|"); // cast|block|fluid, or melt|block
         BlockPos c = me.blockPosition(), best = null;
-        // Standing heat-tiered casing (a blast furnace): report the heat its casing
-        // actually reaches, so a too-cold furnace plans an in-place upgrade and a hot
-        // one plans no gathering at all.
-        for (var e : KnowledgeLoader.ADAPTERS.heatSetups().entrySet()) {
-            if (!found.contains(e.getKey()) || !BuiltInRegistries.BLOCK.containsKey(Compat.id(e.getKey()))) continue;
-            BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(e.getKey())));
-            if (at == null) continue;
-            BlockPos held = station;
-            station = at;
-            int heat = standingCasingHeat(e.getValue());
-            station = held;
-            if (heat >= 0) found.add(e.getKey() + "|heat=" + heat);
-        }
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             if (!KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString()).equals(want[1])) continue;
@@ -3740,13 +3727,26 @@ final class EntityBody implements Body {
                 }
             releaseStation(); return Status.SUCCESS;
         }
+        var active = activeSetup(r);
+        // A modelled power supply (a fusion ring's generator network) reports what it is
+        // actually delivering while the station charges: stored energy, the rate since the
+        // last reading, and the modelled rate, so a network that is not charging says so
+        // in numbers instead of timing out silently.
+        if (active != null && active.powerPerTick() > 0 && stationWait % 200 == 1) {
+            long energy = stationEnergy();
+            long rate = energy >= 0 && chargeSeenAt > 0 && me.tickCount > chargeSeenAt
+                    ? Math.max(0, (energy - chargeSeen) / (me.tickCount - chargeSeenAt)) : 0;
+            dbg(sup.station() + " charge energy=" + energy + " rate=" + rate + "/t modelled="
+                    + active.powerPerTick() + "/t waited=" + stationWait / 20 + "s");
+            if (energy >= 0) { chargeSeen = energy; chargeSeenAt = me.tickCount; }
+        }
         // A minimal generator feeding a hungry machine is slow, not broken: give a built setup longer.
         // Top its fuel up from what is carried while waiting: the setup's first load covers a
         // short run, and a long one (a blast furnace at 128/t) burns through it many times over.
-        if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null) {
+        if (stationWait % 600 == 1 && active != null) {
             KnowledgeLoader.LOG.info("waiting on {} state {}", sup.station(),
                     Compat.savedTag(level().getBlockEntity(station)));
-            for (var place : KnowledgeLoader.ADAPTERS.setup(r.type()).place()) {
+            for (var place : active.place()) {
                 if (place.fuel().isEmpty()) continue;
                 for (var cell : place.at()) {
                     BlockPos p = setupCell(station, cell);

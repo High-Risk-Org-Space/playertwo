@@ -551,8 +551,11 @@ class MachineSetupTest {
                 "techreborn:distillation_tower", 1, "techreborn:basic_machine_casing", 17,
                 "techreborn:industrial_machine_casing", 17, "techreborn:solid_fuel_generator", 1,
                 "minecraft:coal", 8, "techreborn:cell", 16, "techreborn:cell|techreborn:oil", 16));
-        assertTrue(planner.plan("techreborn:cell|techreborn:diesel", 16, carried).feasible(),
-                "diesel cells are an Obtain target");
+        var dieselPlan = planner.plan("techreborn:cell|techreborn:diesel", 16, carried);
+        assertTrue(dieselPlan.feasible(),
+                "diesel cells are an Obtain target: missing=" + dieselPlan.missing()
+                        + " steps=" + dieselPlan.steps() + " support=" + ad.supportFor("techreborn:distillation_tower")
+                        + " setup=" + ad.setup("techreborn:distillation_tower") + " carried=" + carried);
         assertTrue(planner.plan("techreborn:cell|techreborn:sulfuric_acid", 15, carried).feasible(),
                 "a further result is a target too, at its own yield");
         assertTrue(planner.plan("techreborn:cell|techreborn:glyceryl", 1, carried).feasible());
