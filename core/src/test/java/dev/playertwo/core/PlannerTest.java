@@ -121,6 +121,35 @@ class PlannerTest {
     }
 
     @Test
+    void createHeatIsPlannedAndMillstoneIsBuildable() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/create.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("brass", "create:mixing",
+                List.of(Ingredient.of(1, "minecraft:copper_ingot")), "create:brass_ingot", 2, 1));
+        k.addRecipe(new Recipe("lava", "create:mixing",
+                List.of(Ingredient.of(1, "minecraft:cobblestone")), "minecraft:lava_bucket", 1, 2));
+        k.addRecipe(new Recipe("mill", "create:milling", List.of(Ingredient.of(1, "minecraft:wheat")), "create:wheat_flour", 1));
+        var planner = new Planner(k, ad);
+        // Standing basin, nothing else: heated needs fuel gathered, superheated a blaze cake
+        // specifically — charcoal in hand does not satisfy it.
+        var heated = planner.plan("create:brass_ingot", 2, Map.of("minecraft:copper_ingot", 1), Set.of("create:basin"));
+        assertTrue(heated.feasible() && heated.steps().stream().anyMatch(
+                st -> st instanceof Step.Craft c && c.recipe().output().equals("minecraft:charcoal")),
+                "heated plan gathers its charcoal instead of assuming a prior refuel: " + heated.steps());
+        assertTrue(planner.plan("create:brass_ingot", 2,
+                Map.of("minecraft:copper_ingot", 1, "minecraft:charcoal", 1), Set.of("create:basin")).feasible());
+        assertFalse(planner.plan("minecraft:lava_bucket", 1,
+                Map.of("minecraft:cobblestone", 1, "minecraft:charcoal", 4), Set.of("create:basin")).feasible(),
+                "charcoal never superheats");
+        assertTrue(planner.plan("minecraft:lava_bucket", 1,
+                Map.of("minecraft:cobblestone", 1, "create:blaze_cake", 1), Set.of("create:basin")).feasible());
+        // Milling is no longer standing-only with no way up: the millstone setup is buildable.
+        assertEquals("create millstone",
+                dev.playertwo.core.blueprint.Blueprints.forRecipe("create:milling").orElseThrow().name());
+        assertTrue(planner.buildableStation("create:wheat_flour",
+                Map.of("minecraft:wheat", 1), Set.of(), Map.of(), Map.of()).isPresent());
+    }
+
+    @Test
     void pureDaisyAndRunicAltarComeFromThePack() throws IOException {
         try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
         ad.declaredRecipes().forEach(k::addRecipe);
@@ -806,6 +835,60 @@ class PlannerTest {
         // from the log (burning planks is penalised when charcoal is an option).
         assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c
                 && (c.recipe().id().equals("planks") || c.recipe().id().equals("coal_fuel_stub"))), p.steps().toString());
+    }
+
+    @Test
+    void bloodStandingTierCheckedAndOrbTierPlanned() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/bloodmagic.json"))) { ad.load(r); }
+        // Tier 3 altar recipe (heat = tier), tier 2 altar standing: plan builds the
+        // upgrade gathering only the shortfall (20 of 28 runes), not a second altar.
+        k.addRecipe(new Recipe("slate3", "bloodmagic:altar", List.of(Ingredient.of(1, "minecraft:oak_log")),
+                "bloodmagic:infusedslate", 1, 3));
+        var planner = new Planner(k, ad);
+        Map<String,Integer> inv = new HashMap<>(Map.of("minecraft:oak_log", 1, "bloodmagic:blankrune", 20,
+                "minecraft:stone_bricks", 8, "minecraft:glowstone", 4));
+        Plan up = planner.plan("bloodmagic:infusedslate", 1, inv, Set.of("bloodmagic:altar", "bloodmagic:altar@2"));
+        assertTrue(up.feasible(), up.steps().toString());
+        assertTrue(up.steps().stream().anyMatch(st -> st instanceof Step.Build b
+                && b.build().name().contains("blood altar")), up.steps().toString());
+        // Tier 3 standing: no build, craft where it stands.
+        Plan ok = planner.plan("bloodmagic:infusedslate", 1, Map.of("minecraft:oak_log", 1),
+                Set.of("bloodmagic:altar", "bloodmagic:altar@3"));
+        assertTrue(ok.feasible(), ok.steps().toString());
+        assertTrue(ok.steps().stream().noneMatch(st -> st instanceof Step.Build), ok.steps().toString());
+        // Orb tier: alchemy recipe declaring tier 3 gathers a magician-or-better orb,
+        // never the weak orb also carried.
+        k.addRecipe(new Recipe("alchemy3", "bloodmagic:alchemytable", List.of(Ingredient.of(1, "minecraft:oak_log")),
+                "bloodmagic:reagentx", 1, 3));
+        Plan orb = planner.plan("bloodmagic:reagentx", 1, Map.of("minecraft:oak_log", 1,
+                "bloodmagic:alchemytable", 1, "bloodmagic:weakbloodorb", 1, "bloodmagic:magicianbloodorb", 1));
+        assertTrue(orb.feasible(), orb.steps().toString());
+    }
+
+    @Test
+    void arsSourceCostGathersCharcoalAndScribeTableBuilds() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/ars_nouveau.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("gem", "ars_nouveau:imbuement", List.of(Ingredient.of(1, "minecraft:oak_log")),
+                "ars_nouveau:source_gem", 1, 500));
+        var planner = new Planner(k, ad);
+        Plan p = planner.plan("ars_nouveau:source_gem", 1, Map.of("minecraft:oak_log", 1),
+                Set.of("ars_nouveau:imbuement_chamber", "ars_nouveau:arcane_pedestal"));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:charcoal")), p.steps().toString());
+        // Glyph recipe: planner builds the scribe table from a carried one.
+        k.addRecipe(new Recipe("glyph", "ars_nouveau:glyph", List.of(Ingredient.of(1, "minecraft:oak_log")),
+                "ars_nouveau:glyph_x", 1));
+        Plan g = planner.plan("ars_nouveau:glyph_x", 1, Map.of("minecraft:oak_log", 1, "ars_nouveau:scribes_table", 1));
+        assertTrue(g.feasible(), g.steps().toString());
+        assertTrue(g.steps().stream().anyMatch(st -> st instanceof Step.Build b
+                && b.build().name().contains("scribe")), g.steps().toString());
+        // Relay + sourcelink kinds are named builds; relay extras gather the wand.
+        var relay = dev.playertwo.core.blueprint.Blueprints.named("source relay").orElseThrow();
+        assertEquals(3, relay.placements().size());
+        assertTrue(dev.playertwo.core.blueprint.Blueprints.extras(relay)
+                .containsKey("ars_nouveau:dominion_wand"));
+        assertTrue(dev.playertwo.core.blueprint.Blueprints.named("mycelial sourcelink setup").isPresent());
     }
 
     @Test

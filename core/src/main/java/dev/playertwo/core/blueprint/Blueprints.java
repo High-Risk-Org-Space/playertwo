@@ -74,6 +74,7 @@ public final class Blueprints {
             case "shelter" -> Optional.of(shelter());
             case "portal" -> Optional.of(portal());
             case "create_press" -> Optional.of(createPress());
+            case "create_millstone", "millstone" -> Optional.of(createMillstone());
             case "create_saw" -> Optional.of(createSaw());
             case "create_mixer" -> Optional.of(createMixer());
             case "create_compactor" -> Optional.of(createCompactor());
@@ -92,9 +93,16 @@ public final class Blueprints {
             case "alfheim portal", "elven gateway" -> Optional.of(alfheimPortal());
             case "runic altar" -> Optional.of(runicAltar());
             case "enchanting apparatus" -> Optional.of(enchantingApparatus());
+            case "enchanting ring", "enchanting_ring", "bookshelf ring", "enchanting setup" -> Optional.of(enchantingRing());
             case "imbuement chamber" -> Optional.of(imbuementChamber());
             case "mana_setup", "mana setup", "endoflame setup" -> Optional.of(manaSetup());
             case "source_setup", "source setup", "volcanic sourcelink setup" -> Optional.of(sourceSetup());
+            case "mycelial_source_setup", "mycelial sourcelink setup" -> Optional.of(sourceSetup("mycelial"));
+            case "agronomic_source_setup", "agronomic sourcelink setup" -> Optional.of(sourceSetup("agronomic"));
+            case "vitalic_source_setup", "vitalic sourcelink setup" -> Optional.of(sourceSetup("vitalic"));
+            case "alchemical_source_setup", "alchemical sourcelink setup" -> Optional.of(sourceSetup("alchemical"));
+            case "source_relay", "source relay" -> Optional.of(sourceRelay());
+            case "scribes_table", "scribe's table", "scribes table" -> Optional.of(scribesTable());
             case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
             case "infusion altar", "infusion_altar" -> Optional.of(infusionAltar());
             case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
@@ -104,6 +112,9 @@ public final class Blueprints {
             case "thermal_generator", "power_plant" -> Optional.of(thermalGenerator());
             case "enderio_generator" -> Optional.of(enderioGenerator());
             case "powah_generator" -> Optional.of(powahGenerator());
+            case "powah_generator_basic", "powah_generator_hardened", "powah_generator_blazing",
+                    "powah_generator_niotic", "powah_generator_spirited", "powah_generator_nitro" ->
+                    Optional.of(powahGenerator(name.substring("powah_generator_".length())));
             case "techreborn_generator" -> Optional.of(techrebornGenerator());
             case "industrialforegoing_generator" -> Optional.of(pitifulGenerator());
             default -> mekanismMachine(name.startsWith("mekanism_") ? name.substring("mekanism_".length()) : "");
@@ -117,6 +128,7 @@ public final class Blueprints {
      */
     public static Optional<Goal.Build> forRecipe(String recipeType) {
         return switch (recipeType) {
+            case "create:milling" -> Optional.of(createMillstone());
             case "create:pressing" -> Optional.of(createPress());
             case "create:cutting" -> Optional.of(createSaw());
             case "create:mixing" -> Optional.of(createMixer());
@@ -171,6 +183,7 @@ public final class Blueprints {
             case "botania:runic_altar" -> Optional.of(poweredRunicAltar());
             case "ars_nouveau:enchanting_apparatus" -> Optional.of(poweredArs(enchantingApparatus(), 2, 3));
             case "ars_nouveau:imbuement_chamber" -> Optional.of(poweredArs(imbuementChamber(), 2, 2));
+            case "ars_nouveau:scribes_table" -> Optional.of(scribesTable());
             // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
             // altar placed by the planner would silently fail every tier 2 recipe anyway.
             case "bloodmagic:altar" -> Optional.of(bloodAltar(Math.max(2, Math.min(5, level))));
@@ -390,6 +403,35 @@ public final class Blueprints {
                 exact(4, 0, 0, "ars_nouveau:volcanic_sourcelink")));
     }
 
+    /** Source setup with another sourcelink kind beside the jar (mycelial eats dropped
+     *  food, agronomic/vitalic/alchemical generate passively from growth, deaths and
+     *  potion jars nearby); the refuel order drop-feeds the kinds that eat. */
+    public static Goal.Build sourceSetup(String kind) {
+        if (!List.of("volcanic", "mycelial", "agronomic", "vitalic", "alchemical").contains(kind))
+            throw new IllegalArgumentException("sourcelink kind " + kind);
+        return new Goal.Build(kind + " source setup", List.of(
+                exact(2, 0, 0, "ars_nouveau:source_jar"),
+                exact(4, 0, 0, "ars_nouveau:" + kind + "_sourcelink")));
+    }
+
+    /**
+     * A source relay between two jars: west jar feeds the relay, the relay feeds the east
+     * jar, linked with a dominion wand as the build completes (extras gathers the wand;
+     * the body clicks jar -> relay -> jar). Relays move source up to 30 blocks, so the
+     * east jar can stand by a machine the sourcelinks are too far from.
+     */
+    public static Goal.Build sourceRelay() {
+        return new Goal.Build("source relay", List.of(
+                exact(2, 0, 0, "ars_nouveau:source_jar"),
+                exact(5, 0, 0, "ars_nouveau:relay"),
+                exact(8, 0, 0, "ars_nouveau:source_jar")));
+    }
+
+    /** A scribe's table set down east: glyph recipes pick on it, no power or ring needed. */
+    public static Goal.Build scribesTable() {
+        return new Goal.Build("scribe's table", List.of(exact(2, 0, 0, "ars_nouveau:scribes_table")));
+    }
+
     /** Arcane pedestals in a ring two blocks out: inside the apparatus's three-block reach. */
     private static List<Goal.Placement> pedestalRing() {
         List<Goal.Placement> out = new ArrayList<>();
@@ -406,6 +448,22 @@ public final class Blueprints {
      * inside the ten-block source reach. The bare layout's jar goes down empty; the planner-built variant adds the
      * sourcelink that fills it (see {@link #poweredArs}).
      */
+    /**
+     * Vanilla enchanting ring: table centred, fifteen bookshelves in the radius-two
+     * ring (the west cell left open as the doorway), air gap at radius one so every
+     * shelf counts. Fifteen shelves is the level-30 cap; more would not raise offers.
+     */
+    public static Goal.Build enchantingRing() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            if (Math.max(Math.abs(x), Math.abs(z)) != 2) continue;
+            if (x == -2 && z == 0) continue; // doorway
+            out.add(exact(x, 0, z, "minecraft:bookshelf"));
+        }
+        out.add(exact(0, 0, 0, "minecraft:enchanting_table"));
+        return new Goal.Build("enchanting ring", out);
+    }
+
     public static Goal.Build enchantingApparatus() {
         List<Goal.Placement> out = pedestalRing();
         out.add(exact(0, 0, 3, "ars_nouveau:source_jar"));
@@ -649,6 +707,24 @@ public final class Blueprints {
         return out;
     }
 
+    /**
+     * Millstone driven from below, as its socket demands: a vertical shaft under it into a
+     * gearbox (axis=x, so it connects up and north), a shaft north to the rotation source on
+     * the usual horizontal line, water channel east of a wheel (dropped for a creative
+     * motor). The millstone stands two up so the drive fits under it at ground level; inputs
+     * go in its top and flour comes out its side, both in reach from the ground.
+     */
+    public static Goal.Build createMillstone() {
+        List<Goal.Placement> out = new ArrayList<>(List.of(
+                exact(2, 0, 0, "create:gearbox", "axis=x"),
+                exact(2, 1, 0, "create:shaft", "axis=y"),
+                exact(2, 2, 0, "create:millstone"),
+                exact(2, 0, -1, "create:shaft", "axis=z"),
+                rotationSource(2, 0, -2)));
+        out.addAll(eastChannel(2, 0, -2));
+        return new Goal.Build("create millstone", out);
+    }
+
     /** Depot with a mechanical press two above it, geared up from its rotation source. */
     public static Goal.Build createPress() {
         return new Goal.Build("create press", pressDrive("create:depot"));
@@ -712,9 +788,22 @@ public final class Blueprints {
         return new Goal.Build("create mixer", out);
     }
 
-    /** Basin with a mechanical press two above it: the compacting setup (the press layout's depot swapped for a basin). */
+    /**
+     * Basin on a blaze burner (or cobblestone base) with a mechanical press two above it:
+     * the compacting setup, raised one block over the press layout so a heated compacting
+     * recipe has somewhere for its burner to stand, as the mixer does.
+     */
     public static Goal.Build createCompactor() {
-        return new Goal.Build("create compactor", pressDrive("create:basin"));
+        List<Goal.Placement> out = new ArrayList<>(List.of(
+                exact(2, 0, 0, BLAZE_BURNER_OR_BASE, "blaze=smouldering"),
+                exact(2, 1, 0, "create:basin"),
+                exact(2, 3, 0, "create:mechanical_press"),
+                exact(2, 3, -1, "create:cogwheel", "axis=z"),
+                exact(3, 4, -1, "create:large_cogwheel", "axis=z"),
+                exact(3, 4, -2, "create:shaft", "axis=z"),
+                rotationSource(3, 4, -3)));
+        out.addAll(eastChannel(3, 4, -3));
+        return new Goal.Build("create compactor", out);
     }
 
     /**
@@ -952,6 +1041,16 @@ public final class Blueprints {
     public static Goal.Build improvedBlastFurnace() {
         List<Goal.Placement> out = cube("immersiveengineering:blastbrick_reinforced");
         out.add(exact(0, 3, -3, "minecraft:hopper"));
+        // Preheaters on both side faces (the only faces they attach to), each with a
+        // stirling dynamo on top of it facing down into its power face: a preheater
+        // consumes 32 FE/t through its top, a dynamo makes about 40, and the build
+        // fuels each dynamo with charcoal (extras). That is the LV supply without an
+        // LV wire run: FE straight into the top, as an LV connector there would feed it.
+        // Placed after the cube: the hammer forms the furnace, then they attach.
+        out.add(exact(2, 1, -3, "immersiveengineering:blastfurnace_preheater", "facing=east"));
+        out.add(exact(-2, 1, -3, "immersiveengineering:blastfurnace_preheater", "facing=west"));
+        out.add(exact(2, 2, -3, "thermal:dynamo_stirling", "facing=down"));
+        out.add(exact(-2, 2, -3, "thermal:dynamo_stirling", "facing=down"));
         return new Goal.Build("improved blast furnace", out,
                 new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south",
                         "immersiveengineering:advanced_blast_furnace"));
@@ -996,12 +1095,21 @@ public final class Blueprints {
     }
 
     /** Energizing orb, its rod above a cable two east, and the furnator feeding the cable. */
-    public static Goal.Build powahGenerator() {
-        return new Goal.Build("powah generator", List.of(
+    public static Goal.Build powahGenerator() { return powahGenerator("starter"); }
+
+    /**
+     * The same energizing plant at a higher tier: rod, cable and furnator all of that tier,
+     * so a blazing/niotic crystal's 120k/300k FE is minutes, not the starter furnator's
+     * 20 FE/t hours. The adapter setup picks tiers the same way by recipe energy.
+     */
+    public static Goal.Build powahGenerator(String tier) {
+        if (!List.of("starter", "basic", "hardened", "blazing", "niotic", "spirited", "nitro").contains(tier))
+            throw new IllegalArgumentException("powah tier " + tier);
+        return new Goal.Build(tier.equals("starter") ? "powah generator" : "powah " + tier + " generator", List.of(
                 exact(2, 0, 0, "powah:energizing_orb"),
-                exact(4, 0, 0, "powah:energy_cable_starter"),
-                exact(5, 0, 0, "powah:furnator_starter"),
-                exact(4, 1, 0, "powah:energizing_rod_starter")));
+                exact(4, 0, 0, "powah:energy_cable_" + tier),
+                exact(5, 0, 0, "powah:furnator_" + tier),
+                exact(4, 1, 0, "powah:energizing_rod_" + tier)));
     }
 
     /** Grinder with a solid fuel generator beside it. */
@@ -1030,7 +1138,9 @@ public final class Blueprints {
 
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
     public static final Set<String> FUELLED_GENERATORS = Set.of(
-            "thermal:dynamo_stirling", "enderio:stirling_generator", "powah:furnator_starter",
+            "thermal:dynamo_stirling", "enderio:stirling_generator",
+            "powah:furnator_starter", "powah:furnator_basic", "powah:furnator_hardened",
+            "powah:furnator_blazing", "powah:furnator_niotic", "powah:furnator_spirited", "powah:furnator_nitro",
             "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator",
             // Resolved AE2 power: a controller network must come online during its build,
             // before any refuel order queued after it, so the chamber is fuelled as built.
@@ -1057,6 +1167,8 @@ public final class Blueprints {
             if (p.item().equals("ae2:drive")) out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
             if (p.item().equals("mekanism:electrolytic_separator")) out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
+        if (build.placements().stream().anyMatch(pl -> pl.item().equals("ars_nouveau:relay")))
+            out.merge("ars_nouveau:dominion_wand", 1, Integer::sum);
         if (dropFedCharcoal(build) > 0) out.merge("minecraft:charcoal", dropFedCharcoal(build), Integer::sum);
         if (sparks(build) > 0) out.merge("botania:spark", sparks(build), Integer::sum);
         return out;

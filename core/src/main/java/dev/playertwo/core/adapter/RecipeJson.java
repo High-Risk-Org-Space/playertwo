@@ -100,6 +100,56 @@ public final class RecipeJson {
 
     private static int heat(JsonObject r) { return r.has("temperature") ? r.get("temperature").getAsInt() : 0; }
 
+    /**
+     * Bucket arithmetic for a recipe-file fluid amount. Forge/NeoForge state millibuckets
+     * (1000 to a bucket); Fabric states droplets (81000 to a bucket, so {@code unit} is 81).
+     * Reading a Fabric amount as millibuckets made superheated mixing look like one
+     * cobblestone fills a lava bucket (4050 droplets a run) and compacting diorite look
+     * like it needs nine lava buckets (8100 droplets in) — nightly #114.
+     */
+    public static int runsToFillBucket(int amount, int unit) {
+        int mb = Math.max(1, amount / Math.max(1, unit));
+        return Math.max(1, (1000 + mb - 1) / mb);
+    }
+
+    /** Whole buckets to pour in for a recipe-file fluid amount; see {@link #runsToFillBucket}. */
+    public static int bucketsNeeded(int amount, int unit) {
+        int mb = Math.max(1, amount / Math.max(1, unit));
+        return (mb + 999) / 1000;
+    }
+
+    /**
+     * The nine cells of a shaped station recipe (the rolling machine's 3x3 grid), in pattern
+     * order, null where the pattern is blank; empty where the file declares no shaped grid.
+     * Newer files put pattern/key at the top level; Tech Reborn's 1.20.1 files nest them
+     * under "shaped" beside the result, and reading only the top level left the grid empty
+     * there -- the inputs then went in as plain stacks in the first slots and the machine
+     * never started (nightly #115).
+     */
+    public static List<Slot> shapedGrid(JsonObject recipe) {
+        try {
+            JsonObject shaped = recipe.has("shaped") && recipe.get("shaped").isJsonObject()
+                    ? recipe.getAsJsonObject("shaped") : recipe;
+            if (!shaped.has("pattern") || !shaped.has("key")) return List.of();
+            var key = shaped.getAsJsonObject("key");
+            List<Slot> cells = new ArrayList<>(Collections.nCopies(9, null));
+            var rows = shaped.getAsJsonArray("pattern");
+            for (int row = 0; row < Math.min(3, rows.size()); row++) {
+                String line = rows.get(row).getAsString();
+                for (int col = 0; col < Math.min(3, line.length()); col++) {
+                    char c = line.charAt(col);
+                    if (c == ' ') continue;
+                    if (!key.has(String.valueOf(c))) return List.of();
+                    cells.set(row * 3 + col, slot(key.get(String.valueOf(c))));
+                }
+            }
+            return cells;
+        } catch (No | IllegalStateException | NullPointerException | UnsupportedOperationException
+                | IndexOutOfBoundsException | NumberFormatException | ClassCastException e) {
+            return List.of();
+        }
+    }
+
     private static <T> Optional<T> read(JsonObject recipe, java.util.function.Function<JsonObject, T> how) {
         try {
             if (recipe.has("type") && recipe.get("type").getAsString().endsWith(":conditional"))
@@ -172,9 +222,21 @@ public final class RecipeJson {
                 if (amount > 0 && shape.fluidOutputId() != null)
                     fluidOutput = new Fluid(shape.fluidOutputId(), amount);
             }
-            int level = shape.levelField() != null && recipe.has(shape.levelField())
-                    && recipe.get(shape.levelField()).isJsonPrimitive()
-                    ? recipe.get(shape.levelField()).getAsInt() + shape.levelBase() : 0;
+            int level = 0;
+            // Create's heat field is "heatRequirement" in some versions, "heat_requirement"
+            // in others; accept either spelling when that is the declared field.
+            String levelField = shape.levelField();
+            if ("heatRequirement".equals(levelField) && !recipe.has(levelField) && recipe.has("heat_requirement"))
+                levelField = "heat_requirement";
+            if (levelField != null && recipe.has(levelField)
+                    && recipe.get(levelField).isJsonPrimitive()) {
+                var lv = recipe.get(levelField);
+                // Create states heat as a word: none / heated / superheated -> 0 / 1 / 2.
+                level = lv.getAsJsonPrimitive().isString()
+                        ? switch (lv.getAsString().toLowerCase(java.util.Locale.ROOT)) {
+                            case "heated" -> 1; case "superheated" -> 2; default -> 0; }
+                        : lv.getAsInt() + shape.levelBase();
+            }
             Slot container = shape.containerField() != null && recipe.has(shape.containerField())
                     ? slot(recipe.get(shape.containerField())) : null;
             return Optional.of(new Parsed(List.copyOf(in), output, count, fluid, fluidOutput, level, container));

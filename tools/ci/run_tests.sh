@@ -7,6 +7,8 @@ PARALLEL=$1; MINUTES=${2:-15}
 # "[parallel:<n>]" in the commit message: how many servers each VM runs at once
 more=$(printf '%s\n' "${HEAD_MESSAGE:-}" | sed -n 's/.*\[parallel:\([0-9]*\)\].*/\1/p' | head -1); PARALLEL=${more:-$PARALLEL}
 ROOT=$PWD; export ROOT MINUTES
+# Fail in seconds, not per-check, if a directly-run script lost its executable bit (#109/#111/#112/#116).
+python3 -I tools/ci/check_exec.py || exit 1
 mkdir -p ci-out slots
 echo "cpus: $(nproc)"; free -h
 
@@ -19,7 +21,7 @@ fi
 touch slots/known.txt
 
 # one task per line: name | inputs that decide the result | command
-SHARED="core/src core/build.gradle mc-common gradle gradlew settings.gradle build.gradle gradle.properties tools/ci/run_tests.sh"
+SHARED="core/src core/build.gradle mc-common gradle gradlew settings.gradle build.gradle gradle.properties tools/ci/run_tests.sh tools/ci/check_exec.py"
 # Grouped by kind, so that dealing them round-robin gives every VM a similar mix.
 MODULES="fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1"
 {
@@ -27,7 +29,7 @@ MODULES="fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1"
     for m in $MODULES; do
       flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge
       own="$SHARED compat-${m#*-} platform-${m%%-*} $m"
-      [ $kind = scenarios ] && echo "$m-scenarios|$own tools/ci/scenarios.py|tools/ci/scenarios.py $m $flags" \
+      [ $kind = scenarios ] && echo "$m-scenarios|$own tools/ci/scenarios.py|python3 tools/ci/scenarios.py $m $flags" \
         || echo "$m-live|$own tools/ci/live_test.sh|tools/ci/live_test.sh $m $MINUTES $flags"
     done
   done

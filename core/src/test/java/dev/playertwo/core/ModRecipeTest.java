@@ -70,6 +70,20 @@ class ModRecipeTest {
         var lava = parse("create:mixing", "{\"heatRequirement\":\"superheated\",\"ingredients\":[{\"tag\":\"forge:cobblestone\"}],\"results\":[{\"amount\":50,\"fluid\":\"minecraft:lava\"}]}").orElseThrow();
         assertNull(lava.output());
         assertEquals(new RecipeJson.Fluid("minecraft:lava", 50), lava.fluidOutput());
+        assertEquals(2, lava.level(), "superheated is heat level 2");
+        var brass = parse("create:mixing", "{\"heatRequirement\":\"heated\",\"ingredients\":[{\"item\":\"minecraft:copper_ingot\"},{\"item\":\"create:zinc_ingot\"}],\"results\":[{\"item\":\"create:brass_ingot\",\"count\":2}]}").orElseThrow();
+        assertEquals(1, brass.level(), "heated is heat level 1");
+        var alloy = parse("create:mixing", "{\"ingredients\":[{\"item\":\"minecraft:andesite\"},{\"item\":\"minecraft:iron_nugget\"}],\"results\":[{\"item\":\"create:andesite_alloy\"}]}").orElseThrow();
+        assertEquals(0, alloy.level(), "no heatRequirement is cold");
+        // Bucket arithmetic in both units: Forge millibuckets (unit 1) and Fabric droplets
+        // (unit 81) must agree — 20 cobblestone to a lava bucket, one lava bucket into
+        // diorite. Reading droplets as millibuckets gave 1 and 9 (nightly #114).
+        assertEquals(20, RecipeJson.runsToFillBucket(50, 1));
+        assertEquals(20, RecipeJson.runsToFillBucket(4050, 81));
+        assertEquals(1, RecipeJson.bucketsNeeded(100, 1));
+        assertEquals(1, RecipeJson.bucketsNeeded(8100, 81));
+        assertEquals(2, RecipeJson.runsToFillBucket(500, 1));
+        assertEquals(2, RecipeJson.bucketsNeeded(1500, 1));
         // A coke oven leaves creosote beside its item result; the pack names the fluid.
         var cokeCreosote = parse("immersiveengineering:coke_oven",
                 "{\"creosote\":500,\"input\":{\"item\":\"minecraft:coal\"},\"result\":{\"tag\":\"forge:coal_coke\"},\"time\":1800}").orElseThrow();
@@ -98,7 +112,28 @@ class ModRecipeTest {
         assertEquals("thermal:bronze_ingot", bronze.output());
         assertEquals(4, bronze.outputCount());
         assertEquals(List.of(3, 1), bronze.inputs().stream().map(RecipeJson.Slot::count).toList());
+        var blazing = parse("powah:energizing", "{\"ingredients\":[{\"item\":\"minecraft:blaze_rod\"}],\"result\":{\"item\":\"powah:crystal_blazing\"},\"energy\":120000}").orElseThrow();
+        assertEquals(120000, blazing.level(), "energizing energy lands as the recipe level for tier choice");
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
+    }
+
+    @Test
+    void shapedGridReadsNestedAndTopLevelLayouts() {
+        // Tech Reborn 1.20.1 nests pattern/key under "shaped"; 1.21.1 puts them at the top
+        // level. Reading only the top level left every 1.20.1 rolling recipe gridless, so
+        // the inputs went in as plain stacks and the machine never started (nightly #115).
+        String key = "\"key\":{\"N\":{\"tag\":\"c:nickel_ingots\"},\"C\":{\"item\":\"minecraft:copper_ingot\"}}";
+        String pattern = "\"pattern\":[\"NCN\",\"C C\",\"NCN\"]";
+        var nested = RecipeJson.shapedGrid(JsonParser.parseString(
+                "{\"type\":\"techreborn:rolling_machine\",\"shaped\":{" + pattern + "," + key + "}}").getAsJsonObject());
+        var top = RecipeJson.shapedGrid(JsonParser.parseString(
+                "{\"type\":\"techreborn:rolling_machine\"," + pattern + "," + key + "}").getAsJsonObject());
+        assertEquals(9, nested.size());
+        assertEquals(nested, top);
+        assertEquals(List.of("#c:nickel_ingots"), nested.get(0).alternatives());
+        assertEquals(List.of("minecraft:copper_ingot"), nested.get(1).alternatives());
+        assertNull(nested.get(4));
+        assertTrue(RecipeJson.shapedGrid(JsonParser.parseString("{\"ingredients\":[]}").getAsJsonObject()).isEmpty());
     }
 
     /** Against real mod jars: set PLAYERTWO_JARS to a folder of them to see how many recipes of each type can be read. */

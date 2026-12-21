@@ -48,7 +48,7 @@ final class Containers {
         List<ItemStack> slots = Platform.contents(level, p);
         if (slots == null) return null;
         Map<String, Integer> out = new TreeMap<>();
-        for (ItemStack s : slots) if (!s.isEmpty()) out.merge(BuiltInRegistries.ITEM.getKey(s.getItem()).toString(), s.getCount(), Integer::sum);
+        for (ItemStack s : slots) if (!s.isEmpty()) out.merge(EntityBody.qualifiedId(s), s.getCount(), Integer::sum); // filled cells by fluid, as carried
         return out;
     }
 
