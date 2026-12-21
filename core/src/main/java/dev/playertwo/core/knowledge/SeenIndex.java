@@ -70,7 +70,7 @@ public final class SeenIndex implements Availability {
         if (n >= 8) return 1.0;
         if (prior != null && n >= 2) return Math.min(prior, 1.15); // a prior is only the not-seen estimate; seeing some beats it
         // Seeing a few is never worse than seeing none: the unseen estimate is a ceiling.
-        if (n > 0) return Math.min(1.5, unseen);
+        if (n > 0) return Math.min(1.0, unseen);
         return unseen;
     }
 }
