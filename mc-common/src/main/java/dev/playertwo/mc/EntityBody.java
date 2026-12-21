@@ -2582,7 +2582,7 @@ final class EntityBody implements Body {
             me.inventory.removeItem(slot, 1);
             ItemStack out = fake.getItemInHand(InteractionHand.MAIN_HAND);
             fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            keepOrDrop(out.isEmpty() ? new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(item))) : out);
+            keepOrDrop(out.isEmpty() ? stackOf(item, 1) : out);
             return Status.RUNNING;
         }
         // Fluid source block: the block disappears, the container fills.
@@ -2615,7 +2615,7 @@ final class EntityBody implements Body {
         me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
         level().setBlock(target, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
         me.inventory.removeItem(slot, 1);
-        keepOrDrop(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(item))));
+        keepOrDrop(stackOf(item, 1));
         target = null;
         return Status.RUNNING;
     }
@@ -3059,13 +3059,15 @@ final class EntityBody implements Body {
         }
     }
 
-    void giveItem(String id, int n) {
-        Item item = BuiltInRegistries.ITEM.get(Compat.id(dev.playertwo.core.knowledge.Filled.base(id)));
-        ItemStack stack = new ItemStack(item, n);
+    /** A fresh stack of an identity, fluid and all: a qualified id (a diesel cell) is not a
+     *  registry id, and minting its base item alone would hand over an empty cell. */
+    ItemStack stackOf(String id, int n) {
+        ItemStack stack = new ItemStack(itemOf(id), n);
         String fluid = dev.playertwo.core.knowledge.Filled.fluid(id);
-        if (fluid != null) stack = Compat.withFluid(stack, fluid, level().getServer());
-        keepOrDrop(stack);
+        return fluid == null ? stack : Compat.withFluid(stack, fluid, level().getServer());
     }
+
+    void giveItem(String id, int n) { keepOrDrop(stackOf(id, n)); }
 
     /**
      * Take {@code n} of an item out of the inventory as the stacks they actually are, data
@@ -3151,7 +3153,7 @@ final class EntityBody implements Body {
             for (var e : use.entrySet()) {
                 removeItems(e.getKey(), e.getValue());
                 ItemStack cur = furnace.getItem(0);
-                furnace.setItem(0, cur.isEmpty() ? new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(e.getKey())), e.getValue())
+                furnace.setItem(0, cur.isEmpty() ? stackOf(e.getKey(), e.getValue())
                         : Compat.copyWithCount(cur, cur.getCount() + e.getValue()));
             }
             if (!loadFuel(furnace, runs, r.output())) { releaseStation(); fail("I've no fuel for the furnace"); return Status.FAILED; }
@@ -3226,7 +3228,9 @@ final class EntityBody implements Body {
     /** Waiting beside a station isn't being stuck. */
     void waitingAt(BlockPos p) { station = p; lastStationTick = me.tickCount; }
 
-    static Item item(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
+    static Item item(String id) {
+        return BuiltInRegistries.ITEM.get(Compat.id(dev.playertwo.core.knowledge.Filled.base(id)));
+    }
 
     private BlockPos casting;
     private int castWait, cast;
@@ -3354,7 +3358,10 @@ final class EntityBody implements Body {
         return false;
     }
 
-    private Item itemOf(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
+    /** The registry item behind an identity; a qualified id names its base item plus a fluid. */
+    private Item itemOf(String id) {
+        return BuiltInRegistries.ITEM.get(Compat.id(dev.playertwo.core.knowledge.Filled.base(id)));
+    }
 
     /**
      * The station and the same-block cells around it: a formed multiblock (a coke oven) is
@@ -3611,7 +3618,7 @@ final class EntityBody implements Body {
             for (var e : gridDone ? java.util.Set.<Map.Entry<String, Integer>>of() : use.entrySet()) {
                 if (bucketOut && e.getKey().equals("minecraft:bucket")) continue; // held for the tank
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
-                ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
+                ItemStack give = stackOf(e.getKey(), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
                 int in = KnowledgeLoader.isChemical(r.type(), e.getKey()) ? Platform.insertThrough(level(), station, give, net.minecraft.core.Direction.DOWN) : 0;
                 if (in > 0) removeItems(e.getKey(), in);
@@ -3630,7 +3637,7 @@ final class EntityBody implements Body {
                 if (in == 0 && sup.station().equals("create:basin")) {
                     for (int i = 0; i < e.getValue() && count(e.getKey()) > 0; i++) {
                         removeItems(e.getKey(), 1);
-                        ItemEntity ie = new ItemEntity(level(), station.getX() + 0.5, station.getY() + 1.1, station.getZ() + 0.5, new ItemStack(itemOf(e.getKey())), 0, 0, 0);
+                        ItemEntity ie = new ItemEntity(level(), station.getX() + 0.5, station.getY() + 1.1, station.getZ() + 0.5, stackOf(e.getKey(), 1), 0, 0, 0);
                         ie.setPickUpDelay(32000);
                         level().addFreshEntity(ie);
                         in++;
@@ -3935,7 +3942,7 @@ final class EntityBody implements Body {
             String id = toThrow.poll();
             if (count(id) == 0) { dropKey = null; return Status.FAILED; }
             removeItems(id, 1);
-            ItemEntity ie = new ItemEntity(level(), dropAt.getX() + 0.5, dropAt.getY() + 1.1, dropAt.getZ() + 0.5, new ItemStack(itemOf(id)), 0, 0, 0);
+            ItemEntity ie = new ItemEntity(level(), dropAt.getX() + 0.5, dropAt.getY() + 1.1, dropAt.getZ() + 0.5, stackOf(id, 1), 0, 0, 0);
             ie.setPickUpDelay(32000); // ours must not pick them straight back up
             level().addFreshEntity(ie);
             thrown.add(ie);
@@ -3988,7 +3995,7 @@ final class EntityBody implements Body {
         // cable part is ever used (arena-proven on controller and interface faces);
         // sneaking bypasses block use, as a player placing against a machine does.
         fake.setShiftKeyDown(isAe2Cable(item));
-        ItemStack hand = new ItemStack(itemOf(item));
+        ItemStack hand = stackOf(item, 1);
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,
                 new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(at).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5), face, at, false));
@@ -3996,7 +4003,7 @@ final class EntityBody implements Body {
         ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         fake.setShiftKeyDown(false);
-        if (!item.equals("minecraft:air") && (after.isEmpty() || !idOf(after).equals(item))) { removeItems(item, 1); if (!after.isEmpty()) giveItem(idOf(after), after.getCount()); }
+        if (!item.equals("minecraft:air") && (after.isEmpty() || !qualifiedId(after).equals(item))) { removeItems(item, 1); if (!after.isEmpty()) giveItem(qualifiedId(after), after.getCount()); }
     }
 
     private final List<BlockPos> transforming = new ArrayList<>();
@@ -4495,7 +4502,7 @@ final class EntityBody implements Body {
         var hit = new net.minecraft.world.phys.BlockHitResult(c.add(0, 0.5, 0), net.minecraft.core.Direction.UP, station, false);
         for (var e : use.entrySet()) {
             removeItems(e.getKey(), e.getValue());
-            ItemStack in = new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(e.getKey())), e.getValue());
+            ItemStack in = stackOf(e.getKey(), e.getValue());
             fake.setItemInHand(InteractionHand.MAIN_HAND, in);
             fake.gameMode.useItemOn(fake, level(), in, InteractionHand.MAIN_HAND, hit);
             if (!fake.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) giveItem(e.getKey(), fake.getItemInHand(InteractionHand.MAIN_HAND).getCount()); // board refused it

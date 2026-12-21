@@ -32,7 +32,9 @@ final class Logistics {
 
     private Storage storage() { return WorldData.get(body.level().getServer()).storage(me.ownerId()); }
     private Spot here() { return WorldData.spot(body.level(), me.blockPosition()); }
-    private static Item item(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
+    private static Item item(String id) {
+        return BuiltInRegistries.ITEM.get(Compat.id(dev.playertwo.core.knowledge.Filled.base(id)));
+    }
 
     /** Note the contents of every container around, without walking: what's in sight of home is known at a glance. */
     void glance() {
@@ -216,9 +218,12 @@ final class Logistics {
             if (owner == null) { body.fail("I can't find you"); deliveryKey = null; return Status.FAILED; }
             if (owner.level() != me.level()) { body.followOwner(2.0); return Status.RUNNING; } // through a portal, as following does
             if (me.distanceToSqr(owner) > 9) { body.followOwner(2.0); return Status.RUNNING; }
-            ItemStack stack = me.inventory.removeItemType(item(id), Math.min(give, new ItemStack(item(id)).getMaxStackSize()));
-            delivered += stack.getCount();
-            if (!owner.getInventory().add(stack)) owner.drop(stack, false);
+            // The carried stacks themselves, fluid and all: a diesel cell delivered as
+            // whichever cell the inventory hands over first is the wrong delivery.
+            for (ItemStack stack : body.takeStacks(id, give)) {
+                delivered += stack.getCount();
+                if (!owner.getInventory().add(stack)) owner.drop(stack, false);
+            }
             me.swing(InteractionHand.MAIN_HAND);
             return Status.RUNNING;
         }
@@ -233,9 +238,13 @@ final class Logistics {
         if (me.blockPosition().distSqr(centre) > 36) { body.travel(centre); return Status.RUNNING; }
         for (BlockPos p : Containers.around(body.level(), centre, 6, 4)) {
             if (!body.walkTo(p)) return Status.RUNNING;
-            int in = Platform.insert(body.level(), p, new ItemStack(item(id), Math.min(give, new ItemStack(item(id)).getMaxStackSize())));
+            int in = 0;
+            for (ItemStack chunk : body.takeStacks(id, give)) {
+                int put = Platform.insert(body.level(), p, chunk);
+                in += put;
+                if (put < chunk.getCount()) body.keepOrDrop(Compat.copyWithCount(chunk, chunk.getCount() - put));
+            }
             if (in == 0) continue;
-            me.inventory.removeItemType(item(id), in);
             delivered += in;
             Containers.observe(body.level(), p, me.ownerId());
             me.swing(InteractionHand.MAIN_HAND);
