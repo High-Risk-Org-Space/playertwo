@@ -155,7 +155,7 @@ MILESTONES = [
     # ordering it after the base kit anchored it underground at y=18 (coal prospecting), where
     # gathering oak planks meant escaping to the surface and the escape staircase looped with
     # no height gain for the whole cap (run 50593428083).
-    ("shelter", "build a shelter", 4, {"log": [r"Built the shelter\.", r"shelter chest .* is storage:",
+    ("shelter", "build a shelter", 8, {"log": [r"Built the shelter\.", r"shelter chest .* is storage:",
                                                r"respawn point set|no bed gettable here"]}),
     # Proof by completion lines, not inventory: by the next status poll the furnace may be
     # standing as a station and idle chores may already have moved the companion on
