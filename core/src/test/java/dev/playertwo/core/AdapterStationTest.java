@@ -183,11 +183,10 @@ class AdapterStationTest {
                 Map<String, Integer> carrying = new HashMap<>(inv);
                 carrying.put(sup.station(), 1);
                 assertFalse(planner.plan("test:output", 1, carrying).feasible(), type + ": carrying " + sup.station() + " does not power it");
-                // A pedestal station also needs its pedestals standing; the altar alone is not usable.
+                // A pedestal station also needs its pedestals standing for a recipe with
+                // pedestal inputs; the altar alone is not usable for those (see the
+                // centre-only case below).
                 String pedestal = ad.pedestal(type);
-                if (pedestal != null)
-                    assertFalse(planner.plan("test:output", 1, inv, Set.of(sup.station())).feasible(),
-                            type + ": standing without pedestals must not plan");
                 Set<String> standing = pedestal == null ? Set.of(sup.station()) : Set.of(sup.station(), pedestal);
                 assertTrue(planner.plan("test:output", 1, inv, standing).feasible(), type + ": usable where it stands");
             } else {
@@ -203,6 +202,31 @@ class AdapterStationTest {
                         type + ": a carried station is not crafted again");
             }
         }
+    }
+
+    @Test
+    void centreOnlyPedestalRecipeNeedsNoRing() throws IOException {
+        // A source gem in a standing imbuement chamber: the amethyst is the centre input
+        // and nothing sits on pedestals, so the chamber alone is a working station (#87:
+        // a built, fuelled source setup was refused for want of a pedestal ring).
+        AdapterRegistry ad = ModRecipeTest.packs();
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("test:gem", "ars_nouveau:imbuement",
+                List.of(Ingredient.of(1, "minecraft:amethyst_shard")), "ars_nouveau:source_gem", 1));
+        k.addRecipe(new Recipe("test:ringed", "ars_nouveau:imbuement",
+                List.of(Ingredient.of(1, "minecraft:gold_ingot"), Ingredient.of(1, "minecraft:amethyst_shard")),
+                "test:ringed_output", 1));
+        Planner planner = new Planner(k, ad);
+        Map<String, Integer> inv = Map.of("minecraft:amethyst_shard", 1, "minecraft:gold_ingot", 1);
+        assertTrue(planner.plan("ars_nouveau:source_gem", 1, inv,
+                Set.of("ars_nouveau:imbuement_chamber")).feasible(),
+                "centre-only imbuement plans at a bare standing chamber");
+        assertFalse(planner.plan("test:ringed_output", 1, inv,
+                Set.of("ars_nouveau:imbuement_chamber")).feasible(),
+                "a recipe with pedestal inputs still needs the ring standing");
+        assertTrue(planner.plan("test:ringed_output", 1, inv,
+                Set.of("ars_nouveau:imbuement_chamber", "ars_nouveau:arcane_pedestal")).feasible(),
+                "with the ring standing it plans");
     }
 
     @Test

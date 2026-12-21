@@ -39,7 +39,12 @@ final class Backpack extends SimpleContainer {
     // ---- carried backpacks -----------------------------------------------------------
 
     static boolean isBag(ItemStack s) {
-        return BuiltInRegistries.ITEM.getKey(s.getItem()).toString().matches("travelersbackpack:.*|[^:]+:.*(backpack|satchel|knapsack|pouch)");
+        // No regex: String.matches recompiles per call, and inventory() runs this for every
+        // stack on every brain tick (watchdog stack, diamond run 50618870219).
+        String id = BuiltInRegistries.ITEM.getKey(s.getItem()).toString();
+        if (id.startsWith("travelersbackpack:")) return true;
+        String path = id.substring(id.indexOf(':') + 1);
+        return path.contains("backpack") || path.contains("satchel") || path.contains("knapsack") || path.contains("pouch");
     }
 
     private List<Bag> bags() {
