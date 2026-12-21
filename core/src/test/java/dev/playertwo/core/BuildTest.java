@@ -342,6 +342,19 @@ class BuildTest {
             b.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
             assertEquals(b.placements().size(), cells.size(), b.name());
         }
+        // The planner-built Ars variants carry their source supply: a sourcelink two east of
+        // the jar and 16 charcoal to drop-feed it (2,128 source). The explicit builds above
+        // stay bare, and the explicit source setup gathers no charcoal (refuel orders feed it).
+        assertEquals(Map.of("ars_nouveau:arcane_core", 1, "ars_nouveau:enchanting_apparatus", 1,
+                        "ars_nouveau:arcane_pedestal", 8, "ars_nouveau:source_jar", 1,
+                        "ars_nouveau:volcanic_sourcelink", 1, "minecraft:charcoal", Blueprints.SOURCE_CHARCOAL),
+                Blueprints.materials(Blueprints.forStation("ars_nouveau:enchanting_apparatus").orElseThrow()));
+        assertEquals(Map.of("ars_nouveau:imbuement_chamber", 1, "ars_nouveau:arcane_pedestal", 8,
+                        "ars_nouveau:source_jar", 1, "ars_nouveau:volcanic_sourcelink", 1,
+                        "minecraft:charcoal", Blueprints.SOURCE_CHARCOAL),
+                Blueprints.materials(Blueprints.forStation("ars_nouveau:imbuement_chamber").orElseThrow()));
+        assertTrue(Blueprints.extras(Blueprints.imbuementChamber()).isEmpty(), "explicit build is bare");
+        assertTrue(Blueprints.extras(Blueprints.sourceSetup()).isEmpty(), "source setup is refuel-fed");
         // The planner's station map covers exactly the six buildable stations.
         for (String station : List.of("botania:terra_plate", "botania:alfheim_portal", "botania:runic_altar",
                 "ars_nouveau:enchanting_apparatus", "ars_nouveau:imbuement_chamber", "bloodmagic:altar"))
@@ -404,6 +417,39 @@ class BuildTest {
         for (int i = 0; i < 500 && c.goal() instanceof Goal.Obtain; i++) c.tick();
         assertEquals(10, f.placed.size(), "the whole terra plate structure was placed");
         assertEquals(1, f.inv.getOrDefault("botania:terrasteel_ingot", 0));
+    }
+
+    @Test
+    void plannerBuildsAPoweredImbuementChamberThenUsesIt() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/ars_nouveau.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("gem", "ars_nouveau:imbuement",
+                List.of(Ingredient.of(1, "minecraft:amethyst_shard")), "ars_nouveau:source_gem", 1));
+        Map<String, Integer> inv = new HashMap<>(Map.of("ars_nouveau:imbuement_chamber", 1,
+                "ars_nouveau:arcane_pedestal", 8, "ars_nouveau:source_jar", 1,
+                "ars_nouveau:volcanic_sourcelink", 1, "minecraft:charcoal", Blueprints.SOURCE_CHARCOAL,
+                "minecraft:amethyst_shard", 1));
+        Planner planner = new Planner(k, ad);
+        Plan p = planner.plan("ars_nouveau:source_gem", 1, inv);
+        assertTrue(p.feasible(), "materials in hand: build the powered chamber, then imbue: " + p.steps());
+        int buildAt = -1, craftAt = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Build b) {
+                buildAt = i;
+                assertTrue(b.build().placements().stream()
+                        .anyMatch(pl -> pl.item().equals("ars_nouveau:volcanic_sourcelink")),
+                        "the planner's chamber comes with its sourcelink: " + b.build());
+            }
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Craft) craftAt = i;
+        }
+        assertTrue(buildAt >= 0 && craftAt > buildAt, "structure before use: " + p.steps());
+        // Without the sourcelink there is no route: an empty jar would only fail the imbuement.
+        Map<String, Integer> bare = new HashMap<>(inv);
+        bare.remove("ars_nouveau:volcanic_sourcelink");
+        assertFalse(planner.plan("ars_nouveau:source_gem", 1, bare).feasible());
+        // Standing already: no build step, supply untouched.
+        Plan standing = planner.plan("ars_nouveau:source_gem", 1, inv, Set.of("ars_nouveau:imbuement_chamber"));
+        assertTrue(standing.feasible());
+        assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
     }
 
     @Test
