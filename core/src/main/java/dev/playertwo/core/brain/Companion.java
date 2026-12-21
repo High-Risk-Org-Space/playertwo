@@ -35,6 +35,8 @@ public final class Companion {
     private Deque<Step> steps = new ArrayDeque<>();
     private boolean planned;
     private int failures;
+    /** Mana resupply rounds for the current explicit order chain (bounded, see tickObtain). */
+    private int manaResupplies;
     /** Gather sources ("item|sourceId") that failed for the current goal; replans route around them. */
     private final Set<String> failedSources = new HashSet<>();
     /** Machine setups already built for the current explicit order chain, so a station that still
@@ -105,14 +107,14 @@ public final class Companion {
     public void setGoal(Goal g) {
         if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
         if (!(g instanceof Goal.Unload)) ended("cancelled", "");
-        queue.clear(); autoBuilt.clear();
+        queue.clear(); autoBuilt.clear(); manaResupplies = 0;
         if (g instanceof Goal.Unload) { start(g, false); return; }
         resume = new Goal.Follow(); start(g, false);
     }
 
     /** Do this after what's already been asked. Starts at once if there is nothing finite to wait for. */
     public boolean enqueue(Goal g) {
-        autoBuilt.clear();
+        autoBuilt.clear(); manaResupplies = 0;
         if (idleDriven || !goal.finite() && queue.isEmpty()) {
             if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
             start(g, false); return true;
@@ -387,6 +389,22 @@ public final class Companion {
                 finish("Got " + o.count() + " " + o.item() + ".");
             }
             case FAILED -> {
+                // A mana craft that stopped short of its pool's price is a fuel problem,
+                // not a dead end: gather a batch of charcoal, refuel the endoflames, and
+                // retry the order. Bounded rounds (8 x 64 charcoal covers a terrasteel's
+                // ~417 with room for waste); past that the failure stands as reported.
+                int manaShort = body.manaCharcoalNeeded();
+                if (!idleDriven && manaShort > 0 && manaResupplies < 8) {
+                    manaResupplies++;
+                    int batch = Math.min(manaShort, 64);
+                    int target = body.inventory().getOrDefault("minecraft:charcoal", 0) + batch;
+                    body.debug("mana short by about " + manaShort + " charcoal: gathering " + batch
+                            + ", refuelling, retrying " + o.item() + " (round " + manaResupplies + ")");
+                    queue.addFirst(o);
+                    queue.addFirst(new Goal.Refuel());
+                    start(new Goal.Obtain("minecraft:charcoal", target), false);
+                    return;
+                }
                 if (idleDriven) givenUp.put(o.item(), clock + 20 * 30);
                 recordProblem(planProblem);
                 ended("failed", lastProblem);

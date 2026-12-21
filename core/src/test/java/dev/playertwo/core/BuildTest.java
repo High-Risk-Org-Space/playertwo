@@ -422,9 +422,10 @@ class BuildTest {
                         "minecraft:dirt", 4, "minecraft:charcoal", Blueprints.MANA_CHARCOAL,
                         "botania:spark", 2),
                 Blueprints.materials(Blueprints.forStation("botania:terra_plate").orElseThrow()));
+        // Both pylon pools generated into: east and west lines, eight endoflames.
         assertEquals(Map.of("botania:livingwood_log", 8, "botania:glimmering_livingwood_log", 3,
                         "botania:alfheim_portal", 1, "botania:natura_pylon", 2, "botania:mana_pool", 2,
-                        "botania:mana_spreader", 1, "botania:endoflame", 4, "minecraft:dirt", 4,
+                        "botania:mana_spreader", 2, "botania:endoflame", 8, "minecraft:dirt", 8,
                         "minecraft:charcoal", Blueprints.MANA_CHARCOAL),
                 Blueprints.materials(Blueprints.forStation("botania:alfheim_portal").orElseThrow()));
         assertEquals(Map.of("botania:runic_altar", 1, "botania:mana_pool", 1, "botania:mana_spreader", 2,
@@ -498,7 +499,9 @@ class BuildTest {
                 // the powered variant's supply: pool, generation spreader, flowers, sparks, fuel
                 Map.entry("botania:mana_pool", 1), Map.entry("botania:mana_spreader", 1),
                 Map.entry("botania:endoflame", 4), Map.entry("minecraft:dirt", 4),
-                Map.entry("minecraft:charcoal", Blueprints.MANA_CHARCOAL), Map.entry("botania:spark", 2)));
+                // sustained fuel: 417 charcoal for 500,000 mana, not one 16-charcoal drop-feed
+                Map.entry("minecraft:charcoal", Blueprints.charcoalForMana(Blueprints.TERRASTEEL_MANA)),
+                Map.entry("botania:spark", 2)));
         Planner planner = new Planner(k, ad);
         Plan p = planner.plan("botania:terrasteel_ingot", 1, inv);
         assertTrue(p.feasible(), "materials in hand: build the powered plate, then use it: " + p.steps());
@@ -524,10 +527,25 @@ class BuildTest {
         bare.remove("botania:livingrock");
         assertFalse(planner.plan("botania:terrasteel_ingot", 1, bare).feasible());
         assertTrue(planner.explain("botania:terrasteel_ingot", bare, Set.of()).contains("materials to build one"));
-        // Standing already: no build step, materials untouched.
-        Plan standing = planner.plan("botania:terrasteel_ingot", 1, inv, Set.of("botania:terra_plate"));
-        assertTrue(standing.feasible());
+        // Standing and supplied already (endoflames by it): no build step.
+        Plan standing = planner.plan("botania:terrasteel_ingot", 1, inv,
+                Set.of("botania:terra_plate", "botania:endoflame"));
+        assertTrue(standing.feasible(), standing.steps().toString());
         assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
+        // Standing with an empty pool and no generation: the planner supplies the standing
+        // plate (pool, generation line, sparks) instead of planning a dry-pool craft.
+        Plan dry = planner.plan("botania:terrasteel_ingot", 1, inv, Set.of("botania:terra_plate"));
+        assertTrue(dry.feasible(), dry.steps().toString());
+        assertTrue(dry.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
+                        && b.build().name().equals("terra mana supply")),
+                "standing empty pool gets a supply line: " + dry.steps());
+        // Standing with pools reported charged: no supply, no charcoal gathering.
+        Map<String, Integer> noFuel = new HashMap<>(inv);
+        noFuel.remove("minecraft:charcoal");
+        Plan charged = planner.plan("botania:terrasteel_ingot", 1, noFuel,
+                Set.of("botania:terra_plate", "botania:mana_500k"));
+        assertTrue(charged.feasible(), charged.steps().toString());
+        assertTrue(charged.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
         // And the companion works the plan: places the structure, then crafts on it.
         Fake f = new Fake();
         f.inv.putAll(inv);
@@ -568,10 +586,84 @@ class BuildTest {
         Map<String, Integer> bare = new HashMap<>(inv);
         bare.remove("botania:endoflame");
         assertFalse(planner.plan("botania:rune_water", 1, bare).feasible());
-        // Standing already: no build step, supply untouched.
-        Plan standing = planner.plan("botania:rune_water", 1, inv, Set.of("botania:runic_altar"));
-        assertTrue(standing.feasible());
+        // Standing and supplied already: no build step.
+        Plan standing = planner.plan("botania:rune_water", 1, inv,
+                Set.of("botania:runic_altar", "botania:endoflame"));
+        assertTrue(standing.feasible(), standing.steps().toString());
         assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
+        // Standing with an empty pool: a supply line into the standing pool is planned.
+        Plan dry = planner.plan("botania:rune_water", 1, inv, Set.of("botania:runic_altar"));
+        assertTrue(dry.feasible(), dry.steps().toString());
+        assertTrue(dry.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
+                        && b.build().name().equals("mana supply")),
+                "standing empty pool gets a supply line: " + dry.steps());
+    }
+
+    @Test
+    void manaArithmeticAndSustainedCharcoalGathering() throws IOException {
+        // The honest scale, in numbers: 1,200 mana a charcoal over 40 s is 30 mana/s a
+        // flower; terrasteel is 417 charcoal and ~69 minutes at four flowers, a portal
+        // opening 167 charcoal and ~28 minutes at four, ~14 with both pools generated.
+        assertEquals(417, Blueprints.charcoalForMana(Blueprints.TERRASTEEL_MANA));
+        assertEquals(167, Blueprints.charcoalForMana(Blueprints.ALFHEIM_OPEN_MANA));
+        assertEquals(120, Blueprints.manaPerSecond(4));
+        assertEquals(240, Blueprints.manaPerSecond(8));
+        assertEquals(4167, Blueprints.manaSeconds(Blueprints.TERRASTEEL_MANA, 4));
+        assertEquals(1667, Blueprints.manaSeconds(Blueprints.ALFHEIM_OPEN_MANA, 4));
+        assertEquals(834, Blueprints.manaSeconds(Blueprints.ALFHEIM_OPEN_MANA, 8));
+
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("terrasteel", "botania:terra_plate",
+                List.of(Ingredient.of(1, "botania:manasteel_ingot")), "botania:terrasteel_ingot", 1));
+        k.addSource("minecraft:charcoal", new Source(Source.Kind.BLOCK, "minecraft:charcoal", 1, 1));
+        Map<String, Integer> inv = new HashMap<>(Map.ofEntries(
+                Map.entry("botania:livingrock", 5), Map.entry("minecraft:lapis_block", 4),
+                Map.entry("botania:terra_plate", 1), Map.entry("botania:manasteel_ingot", 1),
+                Map.entry("botania:mana_pool", 1), Map.entry("botania:mana_spreader", 1),
+                Map.entry("botania:endoflame", 4), Map.entry("minecraft:dirt", 4),
+                Map.entry("minecraft:charcoal", Blueprints.MANA_CHARCOAL), Map.entry("botania:spark", 2)));
+        Planner planner = new Planner(k, ad);
+        Plan p = planner.plan("botania:terrasteel_ingot", 1, inv);
+        assertTrue(p.feasible(), p.steps().toString());
+        // Beyond the build's 16-charcoal drop-feed, the plan gathers the sustained fuel:
+        // 417 total, so 401 more carried charcoal before the craft waits on the pool.
+        int gathered = p.steps().stream()
+                .filter(st -> st instanceof dev.playertwo.core.plan.Step.Gather g
+                        && g.item().equals("minecraft:charcoal"))
+                .mapToInt(st -> ((dev.playertwo.core.plan.Step.Gather) st).count()).sum();
+        assertEquals(401, gathered, "sustained charcoal gathered: " + p.steps());
+
+        // Alfheim: both pools generated into, 167 charcoal gathered/carried in total.
+        k.addRecipe(new Recipe("elementium", "botania:elven_trade",
+                List.of(Ingredient.of(2, "botania:manasteel_ingot")), "botania:elementium_ingot", 1));
+        Map<String, Integer> portal = new HashMap<>(Map.ofEntries(
+                Map.entry("botania:livingwood_log", 8), Map.entry("botania:glimmering_livingwood_log", 3),
+                Map.entry("botania:alfheim_portal", 1), Map.entry("botania:natura_pylon", 2),
+                Map.entry("botania:mana_pool", 2), Map.entry("botania:mana_spreader", 2),
+                Map.entry("botania:endoflame", 8), Map.entry("minecraft:dirt", 8),
+                Map.entry("botania:manasteel_ingot", 2), Map.entry("botania:twig_wand", 1),
+                Map.entry("minecraft:charcoal", Blueprints.MANA_CHARCOAL)));
+        Plan trade = planner.plan("botania:elementium_ingot", 1, portal);
+        assertTrue(trade.feasible(), trade.steps().toString());
+        var build = trade.steps().stream()
+                .filter(st -> st instanceof dev.playertwo.core.plan.Step.Build)
+                .map(st -> ((dev.playertwo.core.plan.Step.Build) st).build()).findFirst().orElseThrow();
+        assertTrue(build.placements().stream().anyMatch(pl -> pl.item().equals("botania:endoflame") && pl.x() < 0),
+                "west pool generated into: " + build.placements());
+        assertTrue(build.placements().stream().anyMatch(pl -> pl.item().equals("botania:endoflame") && pl.x() > 4),
+                "east pool generated into: " + build.placements());
+        int portalCharcoal = trade.steps().stream()
+                .filter(st -> st instanceof dev.playertwo.core.plan.Step.Gather g
+                        && g.item().equals("minecraft:charcoal"))
+                .mapToInt(st -> ((dev.playertwo.core.plan.Step.Gather) st).count()).sum();
+        // 167 for the opening + 1 for the 500-mana trade, less the 16 drop-fed.
+        assertEquals(152, portalCharcoal, "portal charcoal gathered: " + trade.steps());
+        // A standing portal supplied only on the east is supplied on both sides.
+        Plan dryPortal = planner.plan("botania:elementium_ingot", 1, portal,
+                Set.of("botania:alfheim_portal", "botania:endoflame"));
+        assertTrue(dryPortal.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
+                        && b.build().name().equals("alfheim mana supply")),
+                "east-only generation still gets the west line: " + dryPortal.steps());
     }
 
     @Test

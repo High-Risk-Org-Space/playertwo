@@ -27,6 +27,12 @@ public interface Body {
     default Status flatten() { return Status.FAILED; }
     /** One step of feeding nearby fuel burners; SUCCESS if at least one was fed. */
     default Status refuel() { return Status.FAILED; }
+    /**
+     * Charcoal a mana craft last failed short by (pools held less than the craft needs and
+     * generation had stopped), or 0. The brain gathers a batch and refuels, then retries,
+     * instead of leaving a pool-scale craft to fail on fuel nobody planned for.
+     */
+    default int manaCharcoalNeeded() { return 0; }
     /** One step of putting about {@code lp} life essence into a nearby blood altar; see {@link Goal.Sacrifice}. */
     default Status sacrifice(int lp) { return Status.FAILED; }
     /** One step of charging a carried bound blood orb's soul network at a nearby altar; see {@link Goal.ChargeOrb}. */

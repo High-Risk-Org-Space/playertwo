@@ -128,4 +128,40 @@ class PowerSupplyTest {
                 GoalCodec.fromJson(GoalCodec.toJson(new Goal.ChargeOrb(2000))).orElseThrow());
         assertTrue(new Goal.ChargeOrb(1000).finite());
     }
+
+    @Test
+    void manaShortCraftGathersCharcoalRefuelsAndRetries() throws IOException {
+        AdapterRegistry ad = packs("minecraft", "botania");
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("terrasteel", "botania:terra_plate",
+                List.of(Ingredient.of(1, "botania:manasteel_ingot")), "botania:terrasteel_ingot", 1));
+        k.addSource("minecraft:charcoal", new Source(Source.Kind.BLOCK, "minecraft:charcoal", 1, 1));
+        // A body whose first craft stops short of the pool's price (generation stopped),
+        // reporting the shortfall in charcoal; after a refuel the craft succeeds.
+        class ManaFake extends BuildTest.Fake {
+            int shortBy = 40, refuels;
+            @Override public int manaCharcoalNeeded() { return shortBy; }
+            @Override public Status refuel() { refuels++; return Status.SUCCESS; }
+            @Override public Set<String> nearbyStations() {
+                return Set.of("botania:terra_plate", "botania:endoflame");
+            }
+            @Override public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport sup) {
+                if (refuels == 0) { problem = "the mana pools hold 0 of the 500000 mana"; return Status.FAILED; }
+                shortBy = 0;
+                return super.craft(r, runs, sup);
+            }
+        }
+        ManaFake f = new ManaFake();
+        f.inv.put("botania:manasteel_ingot", 1);
+        f.inv.put("minecraft:charcoal", 417); // planner-gathered sustained fuel, spent/wasted
+        Companion c = new Companion(f, new Planner(k, ad));
+        var settings = new Settings(); settings.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(settings);
+        c.setGoal(new Goal.Obtain("botania:terrasteel_ingot", 1));
+        for (int i = 0; i < 500 && f.inv.getOrDefault("botania:terrasteel_ingot", 0) < 1; i++) c.tick();
+        assertEquals(1, f.inv.getOrDefault("botania:terrasteel_ingot", 0),
+                "resupply round recovered the craft: " + f.said);
+        assertEquals(1, f.refuels);
+        assertTrue(f.inv.getOrDefault("minecraft:charcoal", 0) >= 417 + 40,
+                "a 40-charcoal batch was gathered: " + f.inv);
+    }
 }
