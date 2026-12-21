@@ -1164,7 +1164,13 @@ def diamond_age(ox):
     cmds = outcome_arena(ox, [f"fill {ox+15} -60 3 {ox+16} -59 5 minecraft:diamond_ore",
                               f"fill {ox+15} -60 7 {ox+16} -59 8 minecraft:obsidian",
                               f"fill {ox+3} -61 13 {ox+5} -61 13 minecraft:water", f"fill {ox+3} -60 12 {ox+5} -58 12 minecraft:sugar_cane",
-                              f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12"])
+                              # Fenced pen: at unlimited tick rate unfenced cows wander hundreds of
+            # blocks away before the enchanting-table order reaches leather.
+            f"fill {ox+7} -60 11 {ox+11} -60 11 minecraft:oak_fence",
+            f"fill {ox+7} -60 14 {ox+11} -60 14 minecraft:oak_fence",
+            f"fill {ox+7} -60 12 {ox+7} -60 13 minecraft:oak_fence",
+            f"fill {ox+11} -60 12 {ox+11} -60 13 minecraft:oak_fence",
+            f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12"])
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
     return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)

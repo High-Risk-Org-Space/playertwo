@@ -802,7 +802,10 @@ class PlannerTest {
         Plan p = new Planner(k, ad).plan("minecraft:iron_ingot", 3,
                 Map.of("minecraft:furnace", 1, "minecraft:raw_iron", 3, "minecraft:oak_planks", 1, "minecraft:oak_log", 1));
         assertTrue(p.feasible());
-        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("planks")), p.steps().toString());
+        // Fuel scales with runs: either more planks are crafted or charcoal is made
+        // from the log (burning planks is penalised when charcoal is an option).
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c
+                && (c.recipe().id().equals("planks") || c.recipe().id().equals("coal_fuel_stub"))), p.steps().toString());
     }
 
     @Test
