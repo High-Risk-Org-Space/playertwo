@@ -328,8 +328,10 @@ public final class Blueprints {
     public static Optional<Goal.Build> manaSupplyFor(String station) {
         if (station == null) return Optional.empty();
         return switch (station) {
-            case "botania:mana_pool", "botania:runic_altar" ->
+            case "botania:mana_pool" ->
                     Optional.of(new Goal.Build("mana supply", manaGeneration(0)));
+            case "botania:runic_altar" ->
+                    Optional.of(new Goal.Build("runic mana supply", manaGeneration(0)));
             case "botania:terra_plate" -> {
                 List<Goal.Placement> out = new ArrayList<>();
                 out.add(exact(4, 0, 0, "botania:mana_pool"));
@@ -536,6 +538,7 @@ public final class Blueprints {
         if (sourcelink && arsStation) return SOURCE_CHARCOAL;
         boolean flowers = build.placements().stream().anyMatch(p -> p.item().equals("botania:endoflame"));
         if (!flowers) return 0;
+        if (build.name().equals("runic mana supply")) return RUNIC_CHARCOAL;
         if (build.name().endsWith("mana supply")) return MANA_CHARCOAL;
         if (build.placements().stream().anyMatch(p -> p.item().equals("botania:runic_altar")))
             return RUNIC_CHARCOAL;

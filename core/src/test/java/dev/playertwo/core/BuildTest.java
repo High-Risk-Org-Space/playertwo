@@ -595,7 +595,7 @@ class BuildTest {
         Plan dry = planner.plan("botania:rune_water", 1, inv, Set.of("botania:runic_altar"));
         assertTrue(dry.feasible(), dry.steps().toString());
         assertTrue(dry.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
-                        && b.build().name().equals("mana supply")),
+                        && b.build().name().equals("runic mana supply")),
                 "standing empty pool gets a supply line: " + dry.steps());
     }
 

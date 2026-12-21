@@ -2014,7 +2014,7 @@ final class EntityBody implements Body {
         // placements are offsets from that block), not where the companion stands:
         // generation built beside the companion would fire into no pool at all.
         String supplyAnchor = switch (build.name()) {
-            case "mana supply" -> "botania:mana_pool";
+            case "mana supply", "runic mana supply" -> "botania:mana_pool";
             case "terra mana supply" -> "botania:terra_plate";
             case "alfheim mana supply" -> "botania:alfheim_portal";
             default -> null;
