@@ -23,7 +23,6 @@ public final class AdapterRegistry {
     private final Set<String> naturalBlocks = new HashSet<>();
     private final Map<String, RecipeJson.Shape> shapes = new HashMap<>();
     private final Map<String, String> pedestals = new HashMap<>();
-    private final Map<String, String> stationAliases = new HashMap<>();
     private final Map<String, String> chosen = new HashMap<>();
     private final Map<String, Integer> fuelSlots = new HashMap<>();
     private final Set<String> switched = new HashSet<>();
