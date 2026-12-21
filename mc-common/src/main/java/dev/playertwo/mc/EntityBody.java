@@ -4277,6 +4277,7 @@ final class EntityBody implements Body {
         long bestKey = 0; double bestScore = 0; BlockPos best = null;
         for (var e : cells.entrySet()) {
             if (surveyed.contains(e.getKey()) || e.getValue()[0] < 2) continue;
+            if (!withinWanderBound(new BlockPos(e.getValue()[1] / e.getValue()[0], me0.getY(), e.getValue()[2] / e.getValue()[0]))) continue;
             int[] c = e.getValue();
             int x = c[1] / c[0], z = c[2] / c[0];
             double score = c[0] / (1.0 + Math.sqrt(me0.distSqr(new BlockPos(x, me0.getY(), z))) / 24.0);
@@ -4290,7 +4291,7 @@ final class EntityBody implements Body {
     }
 
     /** Wandering for a gather job stays within this many blocks of where the job started. */
-    private static final int WANDER_BOUND = 160;
+    private static final int WANDER_BOUND = 96;
 
     private boolean withinWanderBound(BlockPos p) {
         if (jobAnchor == null) return true;
