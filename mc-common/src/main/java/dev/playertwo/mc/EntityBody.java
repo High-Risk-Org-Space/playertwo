@@ -876,8 +876,8 @@ final class EntityBody implements Body {
                 + " gametime=" + level().getGameTime() + " daytime=" + level().getDayTime()
                 + " difficulty=" + level().getDifficulty() + " raining=" + level().isRaining() + " thundering=" + level().isThundering()
                 + " canSeeSky=" + level().canSeeSky(feet.above()) + " surfaceAround=" + surfaceAround());
-        out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=" + me.getFoodData().getFoodLevel()
-                + " air=" + me.getAirSupply() + "/" + me.getMaxAirSupply() + " xpLevel=" + me.experienceLevel
+        out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=?"
+                + " air=" + me.getAirSupply() + " xpLevel=" + me.experienceLevel
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
                 + " fall=" + me.fallDistance + " motion=" + me.getDeltaMovement() + " effects=" + me.getActiveEffects());
         out.add("snapshot: " + debugSnapshot());
