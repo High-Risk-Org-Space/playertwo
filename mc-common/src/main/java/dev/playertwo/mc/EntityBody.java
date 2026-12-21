@@ -3259,6 +3259,10 @@ final class EntityBody implements Body {
             }
             // what was melted is already in the smeltery; the rest is the cast
             for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - pour.melts().size())) {
+                // A cast left in the basin by a failed pour is already set: replanning the
+                // same cast must not fail trying to insert a second one.
+                var held = Platform.contents(level(), faucet.below());
+                if (held != null && held.stream().anyMatch(st -> !st.isEmpty() && in.alternatives().contains(idOf(st)))) continue;
                 String id = in.alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
                 if (id == null || Platform.insert(level(), faucet.below(), new ItemStack(itemOf(id))) == 0) { fail("I couldn't set the cast"); return Status.FAILED; }
                 removeItems(id, 1);
@@ -3280,7 +3284,12 @@ final class EntityBody implements Body {
             casting = null; releaseStation();
             return Status.SUCCESS; // one pour at a time; the brain asks again for the rest
         }
-        if (++castWait > 20 * 60) { casting = null; releaseStation(); fail("nothing was cast: is there enough fluid?"); return Status.FAILED; }
+        if (++castWait > 20 * 60) {
+            dbg("cast timed out at " + casting.toShortString() + " for " + r.id()
+                    + ", basin holds " + Platform.contents(level(), casting)
+                    + ", tanks " + Platform.tankContents(level(), casting));
+            casting = null; releaseStation(); fail("nothing was cast: is there enough fluid?"); return Status.FAILED;
+        }
         return Status.RUNNING;
     }
 

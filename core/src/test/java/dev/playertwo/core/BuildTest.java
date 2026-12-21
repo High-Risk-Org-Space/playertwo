@@ -227,6 +227,8 @@ class BuildTest {
         assertEquals("tconstruct:seared_melter", melterCells.get("0,1,-4").item());
         assertEquals("tconstruct:seared_basin", melterCells.get("0,0,-3").item(), "basin under the south faucet");
         assertEquals("tconstruct:seared_table", melterCells.get("1,0,-4").item(), "table under the east faucet");
+        assertEquals("facing=east", melterCells.get("1,1,-4").state(), "east faucet faces away from the melter");
+        assertEquals("facing=south", melterCells.get("0,1,-3").state(), "south faucet faces away from the melter");
         // Scorched alloyer on a lava tank, ingredient tanks west and north, basin east.
         Goal.Build alloyer = Blueprints.alloyer();
         assertEquals(8, alloyer.placements().size());
@@ -238,6 +240,8 @@ class BuildTest {
         assertEquals("tconstruct:scorched_fuel_tank", alloyerCells.get("0,0,-4").item(), "heat tank under the alloyer");
         assertEquals("tconstruct:scorched_alloyer", alloyerCells.get("0,1,-4").item());
         assertEquals("tconstruct:scorched_basin", alloyerCells.get("1,0,-4").item(), "basin under the east faucet");
+        assertEquals("facing=east", alloyerCells.get("1,1,-4").state(), "east faucet faces away from the alloyer");
+        assertEquals("facing=south", alloyerCells.get("0,1,-3").state(), "south faucet faces away from the alloyer");
         for (var build : List.of(melter, alloyer)) {
             assertTrue(build.placements().stream().allMatch(Goal.Placement::exact), build.name());
             assertNull(build.finish(), build.name() + " forms itself once complete");

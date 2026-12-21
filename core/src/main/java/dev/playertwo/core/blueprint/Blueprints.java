@@ -895,8 +895,8 @@ public final class Blueprints {
                 exact(1, 0, -4, "tconstruct:seared_table"),
                 exact(0, 0, -3, "tconstruct:seared_basin"),
                 exact(0, 1, -4, "tconstruct:seared_melter"),
-                exact(1, 1, -4, "tconstruct:seared_faucet", "east"),
-                exact(0, 1, -3, "tconstruct:seared_faucet", "south")));
+                exact(1, 1, -4, "tconstruct:seared_faucet", "facing=east"),
+                exact(0, 1, -3, "tconstruct:seared_faucet", "facing=south")));
     }
 
     /**
@@ -915,8 +915,8 @@ public final class Blueprints {
                 exact(0, 1, -4, "tconstruct:scorched_alloyer"),
                 exact(-1, 1, -4, "tconstruct:scorched_fuel_tank"),
                 exact(0, 1, -5, "tconstruct:scorched_fuel_tank"),
-                exact(1, 1, -4, "tconstruct:scorched_faucet", "east"),
-                exact(0, 1, -3, "tconstruct:scorched_faucet", "south")));
+                exact(1, 1, -4, "tconstruct:scorched_faucet", "facing=east"),
+                exact(0, 1, -3, "tconstruct:scorched_faucet", "facing=south")));
     }
 
     private static Goal.Build smelteryLike(String name, String prefix, String controller, boolean corners) {
