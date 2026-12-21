@@ -208,8 +208,9 @@ public final class Planner {
                 if (greedy && ++tried > MAX_ALTERNATIVES) break;
                 State s = in.copy();
                 int actions = (int) Math.ceil(need / Math.max(src.yield(), 0.01));
-                if (src.kind() == Source.Kind.INTERACT) {
-                    // The tool field names an item consumed by the interaction (bucket -> milk bucket).
+                if (src.kind() == Source.Kind.INTERACT || src.kind() == Source.Kind.RANCH) {
+                    // The tool field names an item consumed by the interaction (bucket -> milk
+                    // bucket; breeding food -> a grown surplus animal to butcher).
                     s = obtain(src.tool(), actions, s, stack, depth + 1);
                     if (s == null) continue;
                     s.have.merge(src.tool(), -actions, Integer::sum);

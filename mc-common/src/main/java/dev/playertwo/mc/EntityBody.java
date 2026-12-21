@@ -1383,6 +1383,7 @@ final class EntityBody implements Body {
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
             case MOB: return huntStep(source, item, count);
+            case RANCH: return ranchStep(source, item, count);
             case INTERACT: return interactStep(source, item);
             default:
                 if (warned.put(source.kind().name(), true) == null) say("I can't do " + source.kind().name().toLowerCase(Locale.ROOT) + " sources yet.");
@@ -3861,7 +3862,33 @@ final class EntityBody implements Body {
                 var st = level().getBlockState(m);
                 if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && cb.isMaxAge(st) && x * x + y * y + z * z < bestD) { bestD = x * x + y * y + z * z; cropTarget = m.immutable(); }
             }
-            return cropTarget == null ? Status.FAILED : Status.RUNNING;
+            if (cropTarget != null) return Status.RUNNING;
+            // Nothing ripe: grow it. Plant carried seeds on farmland (tilling waterside
+            // dirt/grass first) so wheat for breeding/food is farmed, not only found.
+            int seedSlot = me.inventory.find(st -> idOf(st).endsWith("_seeds")
+                    || idOf(st).equals("minecraft:carrot") || idOf(st).equals("minecraft:potato"));
+            if (seedSlot < 0) return Status.FAILED;
+            BlockPos plot = null;
+            for (int x = -8; x <= 8 && plot == null; x++) for (int z = -8; z <= 8; z++) for (int y = -2; y <= 2; y++) {
+                BlockPos q = c.offset(x, y, z);
+                var below = level().getBlockState(q);
+                if (!level().getBlockState(q.above()).isAir()) continue;
+                if (below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) { plot = q; break; }
+                if ((below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
+                        && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0
+                        && net.minecraft.world.level.block.FarmBlock.isNearWater(level(), q)) { plot = q; break; }
+            }
+            if (plot == null) return Status.FAILED;
+            if (me.blockPosition().distSqr(plot) > 9) { me.getNavigation().moveTo(plot.getX() + 0.5, plot.getY(), plot.getZ() + 0.5, 1.0); return Status.RUNNING; }
+            if (!level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
+                level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState(), 3);
+            var seedItem = me.inventory.getItem(seedSlot).getItem();
+            Block crop = net.minecraft.world.level.block.Block.byItem(seedItem);
+            if (crop == net.minecraft.world.level.block.Blocks.AIR) return Status.FAILED;
+            me.inventory.getItem(seedSlot).shrink(1);
+            level().setBlock(plot.above(), crop.defaultBlockState(), 3);
+            event("farm", "farm", "plant", plot.above(), idOf(new ItemStack(seedItem)));
+            return Status.RUNNING;
         }
         Vec3 center = Vec3.atCenterOf(cropTarget);
         if (me.getEyePosition().distanceToSqr(center) > REACH_SQ) {
@@ -4180,6 +4207,56 @@ final class EntityBody implements Body {
             me.getNavigation().moveTo(path, 1.2);
         }
         return true;
+    }
+
+    /**
+     * Ranching: breed the flock/herd with its food (planned and carried like any consumable),
+     * wait for the young to grow, butcher only the surplus over a breeding pair. Feathers and
+     * beef this way instead of hunting every wild chicken/cow in reach and then stalling.
+     */
+    private Status ranchStep(Source src, String item, int want) {
+        if (approachDrop(item, 20)) { jobTicks = 0; return Status.RUNNING; }
+        var herd = level().getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,
+                me.getBoundingBox().inflate(48), e -> e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
+                        && !(e instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame()) && !e.hasCustomName());
+        if (herd.isEmpty()) { wander(); return Status.RUNNING; }
+        var adults = herd.stream().filter(e -> !e.isBaby()).toList();
+        int needAnimals = (int) Math.ceil((want - count(item)) / Math.max(src.yield(), 0.01));
+        // Surplus adults beyond the breeding pair are the harvest.
+        if (adults.size() > 2 && (adults.size() - 2 >= needAnimals || herd.size() >= needAnimals + 2)) {
+            var prey = adults.stream().max(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
+            survivor.fight(prey);
+            return Status.RUNNING;
+        }
+        // Breed: feed a ready adult whose mate is also ready, seeds/wheat/carrot in hand.
+        int foodSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
+        var ready = adults.stream().filter(e -> e.getAge() == 0 && e.canFallInLove()).toList();
+        if (foodSlot >= 0 && ready.size() >= 2) {
+            var a = ready.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
+            if (me.distanceToSqr(a) > 4.0) { me.getNavigation().moveTo(a, 1.1); return Status.RUNNING; }
+            me.getNavigation().stop();
+            var fake = fakePlayer();
+            fake.setPos(me.getX(), me.getY(), me.getZ());
+            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                    Compat.copyWithCount(me.inventory.getItem(foodSlot), 1));
+            var result = a.interact(fake, net.minecraft.world.InteractionHand.MAIN_HAND);
+            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            if (result.consumesAction()) {
+                me.inventory.getItem(foodSlot).shrink(1);
+                event("ranch", "ranchStep", "breed", a.blockPosition(), src.id() + " herd=" + herd.size() + " want=" + want);
+                dbg("ranching " + src.id() + ": bred, herd " + herd.size() + ", need " + needAnimals + " more for " + item);
+            }
+            patient();
+            return Status.RUNNING;
+        }
+        if (foodSlot < 0 && herd.size() < needAnimals + 2) {
+            endJob(); fail("I need " + src.tool() + " to breed " + src.id()); return Status.FAILED;
+        }
+        // Young growing / breeding cooldown: stay with the herd, drops collected above.
+        patient();
+        var nearest = herd.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
+        if (me.distanceToSqr(nearest) > 64) me.getNavigation().moveTo(nearest, 1.0); else me.getNavigation().stop();
+        return Status.RUNNING;
     }
 
     private Status huntStep(Source src, String item, int want) {

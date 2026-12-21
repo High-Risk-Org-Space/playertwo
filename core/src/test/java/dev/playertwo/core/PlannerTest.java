@@ -361,6 +361,10 @@ class PlannerTest {
             public int ownerIdleTicks() { return 100000; }
             public void say(String m) {}
         };
+        // The fixture only knows a wooden pickaxe recipe; give it the rest of the tool
+        // progression so the tag wants have something feasible to plan, as in game.
+        for (String tool : List.of("wooden_axe", "wooden_shovel", "stone_pickaxe", "stone_axe", "stone_shovel"))
+            k.addRecipe(new Recipe(tool, "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_planks")), "minecraft:" + tool, 1));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         for (int i = 0; i < 12; i++) {
             c.tick();

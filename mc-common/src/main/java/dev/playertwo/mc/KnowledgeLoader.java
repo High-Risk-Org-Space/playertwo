@@ -597,6 +597,14 @@ public final class KnowledgeLoader {
                                     "minecraft:lapis_lazuli", "minecraft:raw_iron", "minecraft:raw_gold",
                                     "minecraft:raw_copper", "minecraft:arrow").contains(e.getKey()))
                         KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost));
+                        // A breedable animal is a ranch, not just prey: feathers/beef/wool come
+                        // from breeding with its food and butchering the surplus, cheaper than
+                        // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
+                        if (entity instanceof net.minecraft.world.entity.animal.Animal animal) {
+                            String food = breedingFood(animal);
+                            if (food != null) KNOWLEDGE.addSource(e.getKey(),
+                                    new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, food));
+                        }
                 }
                 mobs++;
             } catch (Exception ex) {
@@ -604,6 +612,18 @@ public final class KnowledgeLoader {
             }
         }
         LOG.debug("Sampled loot for {} mob types", mobs);
+    }
+
+    /** Cheapest breeding food the animal accepts, seeds/wheat/carrots before anything fancy. */
+    private static String breedingFood(net.minecraft.world.entity.animal.Animal animal) {
+        String best = null;
+        for (Item item : BuiltInRegistries.ITEM) {
+            if (!animal.isFood(new ItemStack(item))) continue;
+            String id = BuiltInRegistries.ITEM.getKey(item).toString();
+            if (id.endsWith("_seeds") || id.equals("minecraft:wheat") || id.equals("minecraft:carrot")) return id;
+            if (best == null) best = id;
+        }
+        return best;
     }
 
     /** Common-everywhere materials shouldn't look as hard to find as desert-only plants just because none are in view yet. */

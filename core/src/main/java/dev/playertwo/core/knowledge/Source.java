@@ -6,13 +6,15 @@ package dev.playertwo.core.knowledge;
  *   <li>BLOCK: break {@code id}; {@code tool} is a tool requirement like {@code pickaxe:stone} (kind:minimum tier).</li>
  *   <li>MOB: kill (or wait on) entity {@code id}; {@code tool} unused.</li>
  *   <li>INTERACT: use item {@code tool} on entity {@code id}, consuming it (bucket on a cow gives milk).</li>
+ *   <li>RANCH: breed entity {@code id} with food {@code tool}, grow the young, butcher the surplus
+ *       (feathers from a chicken flock, beef from a herd) instead of hunting the wild population out.</li>
  *   <li>CHEST: take from remembered storage.</li>
  *   <li>PEER: borrow a spare from a companion with the same owner.</li>
  * </ul>
  * {@code yield} is the expected item count per action; {@code cost} the relative effort of one action.
  */
 public record Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable) {
-    public enum Kind { BLOCK, MOB, INTERACT, FISHING, CHEST, PEER }
+    public enum Kind { BLOCK, MOB, INTERACT, RANCH, FISHING, CHEST, PEER }
     public Source(Kind kind, String id, double yield, double cost, String tool) { this(kind, id, yield, cost, tool, false); }
     public Source(Kind kind, String id, double yield, double cost) { this(kind, id, yield, cost, null, false); }
 }
