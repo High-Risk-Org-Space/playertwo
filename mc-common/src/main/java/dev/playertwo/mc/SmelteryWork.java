@@ -117,6 +117,9 @@ final class SmelteryWork {
     Status melt(BlockPos faucet, String recipeId, AdapterRegistry.Pour pour) {
         Smeltery s = behind(faucet);
         if (s == null) { stopMelting(); body.fail("the smeltery behind that faucet is gone"); return Status.FAILED; }
+        if (pour.fluids().size() > 1 && id(s.controller()).contains("foundry")) {
+            stopMelting(); body.fail("a foundry doesn't alloy; that needs a smeltery"); return Status.FAILED;
+        }
         var in = contents(s.drain());
         if (in.getOrDefault(pour.fluid(), 0) >= pour.amount()) {
             stopMelting();

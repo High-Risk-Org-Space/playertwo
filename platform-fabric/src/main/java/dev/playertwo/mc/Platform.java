@@ -81,6 +81,9 @@ final class Platform {
     static boolean isNetwork(ServerLevel level, BlockPos pos) { return false; }
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
 
+    /** Fabric recipe files state fluid amounts in droplets (81000 to a bucket); tank contents above are already millibuckets, so melting/casting amounts are divided by this to match. */
+    static int recipeFluidUnit() { return 81; }
+
     /** Millibuckets of each fluid in the tank at pos, in tank order. */
     static java.util.LinkedHashMap<String, Integer> tankContents(ServerLevel level, BlockPos pos) {
         var out = new java.util.LinkedHashMap<String, Integer>();

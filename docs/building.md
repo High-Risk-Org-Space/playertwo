@@ -50,8 +50,15 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
   interior over a seared-brick floor, controller north, fuel tank west, drains east and south
   with faucets over a casting table and basin, corners omitted. 9 blocks. It still needs lava
   in the tank and a cast before it makes anything; melt/cast work fetches both. The controller
-  itself is cast, not crafted, so a from-nothing build can stall on getting one — carried or
-  stored parts are used as they are.
+  itself is cast, not crafted (a brick block consumed in a basin under 360 mB of molten copper):
+  the planner casts one from a fed tank or a standing smeltery/foundry, but the first controller
+  from nothing still needs molten copper from somewhere it does not build (a seared melter).
+- **Foundry** (Tinkers' Construct): the same layout in scorched blocks with a foundry
+  controller (cast likewise, under molten obsidian), plus the corners and edges a foundry must
+  include where a smeltery may omit them (full 3×3 floor, four wall corners) — 21 blocks. Scorched table/basin run the same casting
+  recipes as seared ones, so melt/cast/report/empty/refuel work on a foundry as on a smeltery;
+  `check the foundry` and `empty the foundry` are understood too. A foundry does not alloy:
+  an alloy pour behind a foundry faucet fails with that said, rather than waiting.
 - **Coke oven** (Immersive Engineering): 27 coke bricks in a 3×3×3 cube, hammered on the centre
   of the front face to form it. Coal in, coal coke out (90 s a run); creosote stays in the oven
   (no bucket work yet), so a full creosote tank eventually stops it.
@@ -62,8 +69,8 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
 
 ## Planner integration
 
-Three stations are buildable (`Blueprints.forStation`): the coke oven, the crude blast furnace
-and the smeltery behind a melt faucet. When a plan needs one and none is standing nearby, the
+The buildable stations (`Blueprints.forStation`) include the coke oven, the crude blast furnace
+and the smeltery/foundry behind a melt faucet. When a plan needs one and none is standing nearby, the
 planner plans its materials and forming tool, then a `Step.Build`, then the recipe — building
 once is priced dearer than using a standing machine or a simpler route, so it only happens
 when the route needs it. Every other standing-only machine (anything needing power, rotation,
@@ -97,7 +104,7 @@ casting table is not a smeltery and is never "built" into one.
   stays the owner's.
 
 The planner uses the same layouts (`Blueprints.forStation`): a recipe whose station is one of
-these nine no longer needs the station standing — the plan gathers the structure materials,
+these ten no longer needs the station standing — the plan gathers the structure materials,
 adds a `Step.Build` (hammering the IE cubes into form), then crafts on the result, priced as a detour so a standing station or a
 plainer route wins. Building must not recurse into itself (blank runes are made on the altar
 they upgrade), so a station being built cannot supply its own materials. Power stays unmodelled,
