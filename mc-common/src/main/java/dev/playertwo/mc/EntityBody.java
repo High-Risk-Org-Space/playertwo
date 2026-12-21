@@ -1882,13 +1882,21 @@ final class EntityBody implements Body {
         return best;
     }
 
-    BlockPos findBlock(Block block) { return findBlock(Set.of(block)); }
+    BlockPos findBlock(Block block) { return findBlock(Set.of(block), false); }
+    BlockPos findBlock(Set<Block> blocks) { return findBlock(blocks, false); }
+
+    /**
+     * A station block to work at: close counts even occluded, as in nearbyStations — a
+     * just-built machine's own drive hides its station from where the builder stands
+     * (crushing wheels behind their gearboxes), and walkTo sorts out the approach.
+     */
+    BlockPos findStation(Block block) { return findBlock(Set.of(block), true); }
 
     /**
      * The best visible block of any of these. Ordinary things: nearest, low first. Trees: finish the one we're in. Ores: finish
      * the vein. Dirt, sand and stone: grow one tidy cut, two high from our feet, away from water.
      */
-    BlockPos findBlock(Set<Block> blocks) {
+    BlockPos findBlock(Set<Block> blocks, boolean closeCounts) {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -1909,7 +1917,7 @@ final class EntityBody implements Body {
                 if (logs && lastLog != null && m.distSqr(lastLog) < 49) d *= 0.05;
                 if (lastOre != null && isOre(s) && m.distSqr(lastOre) < 10) d *= 0.05;
             }
-            if (d < bestD && visible(m) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
+            if (d < bestD && (visible(m) || closeCounts && m.distSqr(c) <= 144) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
         }
         return best;
     }
@@ -2820,13 +2828,13 @@ final class EntityBody implements Body {
             releaseStation(); // still holding a different one
         if (station == null) {
             if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
-            station = findBlock(stationBlock);
+            station = findStation(stationBlock);
             // The same station under another block id (an improved blast furnace standing
             // where a blast furnace is wanted) counts, and is worked the same way.
             if (station == null) for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet()) {
                 if (!alias.getValue().equals(sup.station())
                         || !BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey()))) continue;
-                station = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())));
+                station = findStation(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())));
                 if (station != null) break;
             }
             if (station != null) ensureSetup(r, sup, false);
@@ -3001,7 +3009,7 @@ final class EntityBody implements Body {
 
     /** Inputs onto the pedestals around the station, the last one into the station, then wait for what comes of it. */
     private Status pedestalCraft(Recipe r, int runs, RecipeSupport sup) {
-        BlockPos at = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
+        BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
         if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
         station = at; lastStationTick = me.tickCount;
@@ -3367,7 +3375,7 @@ final class EntityBody implements Body {
     /** Throw the inputs onto the station one at a time, then wait for the result to appear. */
     private Status dropCraft(Recipe r, int runs, RecipeSupport sup) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
-        BlockPos at = findBlock(block);
+        BlockPos at = findStation(block);
         if (at == null) { fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
         // Crushing wheels crush in the gap between the pair, not on top of either wheel:
@@ -3456,7 +3464,7 @@ final class EntityBody implements Body {
 
     /** Set blocks down around the station, wait for them to change, take them back. */
     private Status transformCraft(Recipe r, int runs, RecipeSupport sup) {
-        BlockPos at = findBlock(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
+        BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(sup.station())));
         if (at == null) return Status.FAILED;
         if (!walkTo(at)) return Status.RUNNING;
         station = at; lastStationTick = me.tickCount;
@@ -3609,7 +3617,7 @@ final class EntityBody implements Body {
         if (!BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
             sacrificing = false; fail("there's no blood magic here"); return Status.FAILED;
         }
-        BlockPos altar = findBlock(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
+        BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
         if (altar == null) { sacrificing = false; fail("I can't see a blood altar"); return Status.FAILED; }
         if (!altar.equals(sacrificeAltar)) { sacrificeAltar = altar; sacrificeGained = 0; }
         Vec3 c = Vec3.atCenterOf(altar);
