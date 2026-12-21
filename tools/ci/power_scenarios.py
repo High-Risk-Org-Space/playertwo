@@ -84,10 +84,10 @@ def _blood_bound_orb_alchemy(ox):
     # The bound-orb sub-case, end to end with no harness LP anywhere: the orb arrives
     # already bound (the owner's one right-click, which Blood Magic refuses a fake
     # player; here the binding NBT an owner's click would have written). The companion
-    # builds a tier 1 altar, sacrifices 1,000 LP into it with the orb seated so the
+    # builds a tier 1 altar, sacrifices 1,500 LP into it with the orb seated so the
     # altar drains into that soul network, then spends 500 LP a time at an alchemy
-    # table it places itself, twice over (500 LP a run, so the full 1,000 must have
-    # landed), and the orb comes back still bound.
+    # table it places itself, twice over (so at least 1,000 LP must have landed; the
+    # altar's buffer keeps some of a charge back), and the orb comes back still bound.
     bound = ('{Item:{id:"bloodmagic:weakbloodorb",Count:1b,'
              'tag:{binding:{id:[I;0,0,0,1],name:"Arena"}}},PickupDelay:0}')
     cmds = [f"summon minecraft:item {ox + 5}.5 -59.5 5.5 {bound}"]
@@ -96,7 +96,7 @@ def _blood_bound_orb_alchemy(ox):
                  "minecraft:redstone 2", "minecraft:white_dye 2",
                  "minecraft:gunpowder 2", "minecraft:coal 2")
     return cmds, (ox + 5, -60, 5), gear, \
-        ("build a tier 1 blood altar then charge the blood orb 1000 lp "
+        ("build a tier 1 blood altar then charge the blood orb 1500 lp "
          "then get 2 bloodmagic:arcaneashes"), \
         lambda y, inv, log: inv.get("bloodmagic:arcaneashes", 0) >= 2 \
             and inv.get("bloodmagic:weakbloodorb", 0) >= 1 \
