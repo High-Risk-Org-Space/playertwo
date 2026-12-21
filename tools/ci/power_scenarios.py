@@ -86,8 +86,8 @@ def _blood_bound_orb_alchemy(ox):
     # player; here the binding NBT an owner's click would have written). The companion
     # builds a tier 1 altar, sacrifices 1,000 LP into it with the orb seated so the
     # altar drains into that soul network, then spends 500 LP a time at an alchemy
-    # table it places itself -- twice, so the orb's binding must survive being
-    # installed, released back to the pack, and installed again.
+    # table it places itself, twice over (500 LP a run, so the full 1,000 must have
+    # landed), and the orb comes back still bound.
     bound = ('{Item:{id:"bloodmagic:weakbloodorb",Count:1b,'
              'tag:{binding:{id:[I;0,0,0,1],name:"Arena"}}},PickupDelay:0}')
     cmds = [f"summon minecraft:item {ox + 5}.5 -59.5 5.5 {bound}"]
@@ -97,12 +97,13 @@ def _blood_bound_orb_alchemy(ox):
                  "minecraft:gunpowder 2", "minecraft:coal 2")
     return cmds, (ox + 5, -60, 5), gear, \
         ("build a tier 1 blood altar then charge the blood orb 1000 lp "
-         "then get 1 bloodmagic:arcaneashes then get 1 bloodmagic:arcaneashes"), \
+         "then get 2 bloodmagic:arcaneashes"), \
         lambda y, inv, log: inv.get("bloodmagic:arcaneashes", 0) >= 2 \
             and inv.get("bloodmagic:weakbloodorb", 0) >= 1 \
             and inv.get("bloodmagic:alchemytable", 0) >= 1 \
             and "charge orb bloodmagic:weakbloodorb into altar" in log \
-            and "alchemy table orb bloodmagic:weakbloodorb bound, tier 1" in log
+            and "alchemy table orb bloodmagic:weakbloodorb bound, tier 1" in log \
+            and "released bloodmagic:weakbloodorb bound" in log
 
 
 def _blood_unbound_orb_refused(ox):
@@ -185,7 +186,7 @@ def register_power_scenarios(scenarios, mod_scenarios, probe):
         charcoal,
         ("fill a blood altar by self-sacrifice and infuse a slate", 300, _blood_self_sacrifice),
         ("fill a blood altar by mob sacrifice and infuse a slate", 300, _blood_mob_sacrifice),
-        ("charge a bound blood orb by sacrifice and spend it at an alchemy table", 600, _blood_bound_orb_alchemy),
+        ("charge a bound blood orb by sacrifice and spend it at an alchemy table", 300, _blood_bound_orb_alchemy),
         ("refuse to charge an unbound blood orb", 300, _blood_unbound_orb_refused),
         ("make charcoal in a built coke oven", 300, _coke_oven_charcoal),
         ("make steel in a blast furnace burning charcoal", 300, _blast_furnace_charcoal),

@@ -2337,7 +2337,11 @@ final class EntityBody implements Body {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (!level().hasChunkAt(cell)) continue;
             Vec3 c = Vec3.atCenterOf(cell);
-            if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) continue;
+            // A sunk ring (a blood altar's tiers 4-5 sit three and four below the anchor)
+            // is worked from the surface above it, as the tier 3 ring two below already
+            // is: at arm's reach the companion would have to trench beside every rune.
+            double reachSq = pl.y() <= -3 ? 36.0 : REACH_SQ;
+            if (me.getEyePosition().distanceToSqr(c) > reachSq) continue;
             if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue; // not into our own feet
             me.getLookControl().setLookAt(c.x, c.y, c.z);
             BlockState st = level().getBlockState(cell);
@@ -2400,8 +2404,11 @@ final class EntityBody implements Body {
             buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
             return Status.RUNNING;
         }
-        // Nothing placeable from here: get to the first unfinished cell (or out of it).
-        Goal.Placement first = left.get(0);
+        // Nothing placeable from here: get to the nearest unfinished cell (or out of it).
+        // Layout order alone would walk past reachable cells to a far first cell, and for
+        // a sunk ring the first cell is under the companion's feet, unreachable by path.
+        Goal.Placement first = left.stream().min(java.util.Comparator.comparingDouble(pl ->
+                me.getEyePosition().distanceToSqr(Vec3.atCenterOf(buildAnchor.offset(pl.x(), pl.y(), pl.z()))))).orElseThrow();
         BlockPos cell = buildAnchor.offset(first.x(), first.y(), first.z());
         if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) {
             if (++buildIdleTicks > 200) { fail("I can't get out of the way to build the " + build.name()); return Status.FAILED; }
@@ -4086,6 +4093,9 @@ final class EntityBody implements Body {
         // The altar drains through the orb at the orb's fill rate (a weak orb 2 LP a tick):
         // done when it is back to what it held before, or stops dropping (network full).
         int now = altarLp(chargeAltar);
+        // An emptied altar stops reporting a life-essence tank at all (-1): that is the
+        // drain finishing, not a reading to wait out, once LP was seen in there.
+        if (now < 0 && chargeLpSeen > 0) now = 0;
         if (now >= 0 && now < chargeLpSeen) { chargeLpSeen = now; chargeStill = 0; }
         else if (++chargeStill > 200) {
             dbg("charge orb drain stopped at altar lp " + now + " (before " + chargeLpBefore + ")");
@@ -4510,7 +4520,10 @@ final class EntityBody implements Body {
             if (back.isEmpty() && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
                 for (int i = 0; i < box.getContainerSize() && back.isEmpty(); i++)
                     if (idOf(box.getItem(i)).equals(installed)) { back = box.removeItem(i, 1); box.setChanged(); }
-            if (!back.isEmpty()) keepOrDrop(back);
+            if (!back.isEmpty()) {
+                if (orbTier(installed) > 0) dbg("released " + installed + (orbBound(back) ? " bound" : " unbound"));
+                keepOrDrop(back);
+            }
         }
         setupInstalls.clear();
         for (int i = setupPlaced.size() - 1; i >= 0; i--) pickupPlaced(setupPlaced.get(i));
