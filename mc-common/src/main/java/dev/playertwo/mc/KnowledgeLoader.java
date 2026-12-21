@@ -31,7 +31,9 @@ public final class KnowledgeLoader {
     static final AdapterRegistry ADAPTERS = new AdapterRegistry();
     static final Set<String> SEEN_TYPES = new TreeSet<>();
     static final ToolCatalog TOOLS = new ToolCatalog();
+    /** Template only (priors + grown registrations); each companion plans from its own copy. */
     static final SeenIndex SEEN = new SeenIndex();
+    static SeenIndex newSeen() { return SEEN.copy(); }
     static final Set<String> ITEM_IDS = new TreeSet<>();
 
     private KnowledgeLoader() {}
@@ -449,6 +451,62 @@ public final class KnowledgeLoader {
         return out;
     }
 
+    private static final Map<String, Boolean> GENERATED_HERE = new HashMap<>();
+    static final java.util.Set<String> PROSPECTABLE_IDS = new java.util.HashSet<>();
+    private static final Map<String, java.util.Set<String>> DIMENSION_ORES = new HashMap<>();
+
+    /** Prospectable blocks that do not generate in this dimension, for planner blocking. */
+    static java.util.Set<String> blockedHere(net.minecraft.server.level.ServerLevel level) {
+        String dim = level.dimension().location().toString();
+        var generated = DIMENSION_ORES.get(dim);
+        if (generated == null) {
+            generated = new java.util.HashSet<>();
+            try {
+                for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes())
+                    for (var step : biome.value().getGenerationSettings().features())
+                        for (var placed : step)
+                            if (placed.value().feature().value().config()
+                                    instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)
+                                for (var target : ore.targetStates)
+                                    generated.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()).toString());
+            } catch (RuntimeException e) {
+                LOG.debug("dimension ore set unavailable for {}: {}", dim, e.toString());
+                return java.util.Set.of();
+            }
+            DIMENSION_ORES.put(dim, generated);
+        }
+        var out = new java.util.HashSet<>(PROSPECTABLE_IDS);
+        out.removeAll(generated);
+        return out;
+    }
+
+    /** Whether any biome in this dimension generates {@code blockId} as an ore feature.
+     *  Nether gold ore in the overworld (and vice versa) can never be prospected here,
+     *  however long the branch mine runs (issue #68 netherite outcome). */
+    static boolean generatesInDimension(net.minecraft.server.level.ServerLevel level, String blockId) {
+        String key = level.dimension().location() + "|" + blockId;
+        Boolean cached = GENERATED_HERE.get(key);
+        if (cached != null) return cached;
+        boolean found = false;
+        try {
+            var block = BuiltInRegistries.BLOCK.get(Compat.id(blockId));
+            for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes()) {
+                for (var step : biome.value().getGenerationSettings().features())
+                    for (var placed : step)
+                        if (placed.value().feature().value().config()
+                                instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)
+                            for (var target : ore.targetStates)
+                                if (target.state.getBlock() == block) { found = true; break; }
+                if (found) break;
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("dimension generation check unavailable for {}: {}", blockId, e.toString());
+            return true; // unknown: prospecting as before, bounded by the work area
+        }
+        GENERATED_HERE.put(key, found);
+        return found;
+    }
+
     private static void loadBlockSources(MinecraftServer server) {
         ServerLevel level = server.overworld();
         Set<String> generatedOres = generatedOreBlocks(server);
@@ -507,6 +565,8 @@ public final class KnowledgeLoader {
                     // bow plan died on cobweb tool (run 50771743158).
                     if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
+                    if (prospectable) PROSPECTABLE_IDS.add(blockId);
+                    if (placedForm) SEEN.seenOnly(blockId); // dismantling: only when one is in sight
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
@@ -637,7 +697,8 @@ public final class KnowledgeLoader {
             String id = BuiltInRegistries.BLOCK.getKey(b).toString();
             if (s.is(BlockTags.LOGS)) SEEN.prior(id, 1.3); // species vary by biome: favour the kind in view
             else if (s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.DIRT) || s.is(BlockTags.SAND)) SEEN.prior(id, 1.0);
-            else if (s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)) SEEN.prior(id, 1.5);
+            else if (s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
+                    || s.is(BlockTags.GOLD_ORES)) SEEN.prior(id, 1.5);
         }
     }
 

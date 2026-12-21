@@ -51,6 +51,8 @@ final class EntityBody implements Body {
     private int idleTicks, lastOwnerMove;
     private Vec3 lastOwnerPos = Vec3.ZERO;
     private int scanCooldown, seenCooldown, attackCooldown;
+    /** What this companion has seen nearby; never shared with other companions. */
+    final dev.playertwo.core.knowledge.SeenIndex seen = KnowledgeLoader.newSeen();
 
     /** Progress for the gather step currently running. */
     private String jobKey;
@@ -1187,7 +1189,7 @@ final class EntityBody implements Body {
     private void scanSeen() {
         Map<String, Integer> counts = new HashMap<>();
         BlockPos c = me.blockPosition();
-        int r = 12;
+        int r = SCAN_RADIUS; // same reach findBlock gathers from: planner must not call nearby ore/wheat unseen
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -r; x <= r; x++) for (int y = -r / 2; y <= r; y++) for (int z = -r; z <= r; z++) {
             BlockState s = level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z));
@@ -1196,7 +1198,8 @@ final class EntityBody implements Body {
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(24))) {
             if (e != me) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
         }
-        KnowledgeLoader.SEEN.replace(counts);
+        seen.replace(counts);
+        seen.setBlocked(KnowledgeLoader.blockedHere(level()));
     }
 
     // ---- Body -------------------------------------------------------------------
@@ -1383,6 +1386,18 @@ final class EntityBody implements Body {
     @Override
     public void anchorGoal() { jobAnchor = me.blockPosition(); wanderTo = null; }
 
+    @Override
+    public void anchorIdle() {
+        // Idle chores work around the owner (or the base POI), never wherever the
+        // previous job happened to end: chained chores walked 1000+ blocks into
+        // unloaded chunks after the base-kit outcome had already completed (#68).
+        var owner = me.ownerPlayer();
+        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        jobAnchor = owner != null && owner.level() == me.level() ? owner.blockPosition()
+                : base != null ? base : me.blockPosition();
+        wanderTo = null;
+    }
+
     // ---- shared POIs: work at the base/farm/ranch/mine, not wherever we stand ----
     void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) {
         var data = WorldData.get(level().getServer());
@@ -1460,6 +1475,27 @@ final class EntityBody implements Body {
         if (source.kind() == Source.Kind.BLOCK && source.tool() != null && KnowledgeLoader.TOOLS.acceptable(source.tool()).stream().noneMatch(t -> count(t) > 0)) {
             endJob(); fail("I don't have the right tool for " + source.id()); return Status.FAILED;
         }
+        // Prospecting is bounded to the work area like wandering: branch-mining for an
+        // ore that does not generate here (nether gold ore in the overworld) walked
+        // 338+ blocks from the arena, relocating forever (issue #68 netherite).
+        // Failing with this reason lets the brain exclude that source and replan
+        // through a route that exists here instead of relocating the same dig.
+        if (source.prospectable() && jobAnchor != null && !withinWanderBound(me.blockPosition())) {
+            String why = "prospecting for " + source.id() + " left the work area around "
+                    + jobAnchor.toShortString() + " without finding any";
+            event("prospect", "gather", "out-of-area", me.blockPosition(), why);
+            endJob(); fail(why); return Status.FAILED;
+        }
+        // An ore that does not generate in this dimension at all (nether gold ore in
+        // the overworld) will never be found by branch-mining, however bounded:
+        // fail with that reason so the brain excludes it and replans through a
+        // route that exists here (#68 netherite). One in sight is still gathered.
+        if (source.prospectable() && seen.count(source.id()) == 0
+                && !KnowledgeLoader.generatesInDimension(level(), source.id())) {
+            String why = source.id() + " does not generate here (" + level().dimension().location() + ")";
+            event("prospect", "gather", "wrong-dimension", me.blockPosition(), why);
+            endJob(); fail(why); return Status.FAILED;
+        }
         if (prospectActive || me.tickCount - lastProspectTick < 400) jobTicks = 0; // branch-mining is the search; its own wedge/advance caps bound it
         if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {
@@ -1509,6 +1545,14 @@ final class EntityBody implements Body {
                 // again, forever, at -236,-25,-192 (diamond gear run 50737615481).
                 if (!scaffold.isEmpty() && !prospectActive && me.tickCount - lastProspectTick >= 400
                         && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
+                // Ore counted in sight nearby but not visible from here (behind the stone
+                // pile): search the surface for it instead of digging away underground,
+                // where it will never become visible (coal for gold smelting, #68).
+                if (src.prospectable() && seen.count(src.id()) > 0 && !below(6) && !prospectActive) {
+                    dbg("seen " + src.id() + " nearby but not visible; searching the surface");
+                    wander(false);
+                    return Status.RUNNING;
+                }
                 if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
@@ -2069,6 +2113,11 @@ final class EntityBody implements Body {
                 // Ground is where we stand: the heightmap would count a tree trunk beside us as surface and put the branch level in the open air.
                 prospectY = lvl.isPresent() ? lvl.getAsInt() : Math.min(surface, me.getBlockY() + 1) - 7;
                 prospectY = Math.max(prospectY, level().getMinBuildHeight() + 5);
+                // Branch in rock below the surrounding surface, never above it: in a
+                // flat arena at y=-60 the worldgen floor clamp put iron's level at
+                // y=-53, so prospecting stair-upped into open air and wedged on the
+                // stone pile instead of gathering the ore placed beside it (#68).
+                prospectY = Math.min(prospectY, surfaceAround() - 2);
                 prospectCyc = 0; prospectK = 0; prospectAdvances = 0; prospectBlocked = 0; prospectCursor = null; prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
                 dbg("prospecting " + blockId + ": branch level y=" + prospectY + " from y=" + me.getBlockY()
                         + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
@@ -2387,10 +2436,16 @@ final class EntityBody implements Body {
                     }
                     if (!placeScaffold(dest.below(), id)) { blockedEvent(dest, "bridge landing placement refused"); return Dig.BLOCKED; }
                 } else {
-                    boolean floor = false;
-                    for (int dy = 1; dy <= 4; dy++) if (solid(dest.below(dy))) { floor = true; break; }
-                    if (!floor) { blockedEvent(dest, "no floor within safe drop, no scaffold to bridge"); return Dig.BLOCKED; }
-                    blockedEvent(dest, "drop into cave under landing, no scaffold to bridge"); return Dig.BLOCKED;
+                    // No scaffold carried: a floor 2..4 below the landing is a safe
+                    // 1..3-block drop onto it, not a wedge. Refusing it stranded the
+                    // companion on the arena stone pile stairing up to an ore level
+                    // above the flat surface, blocked in all headings with no scaffold
+                    // to bridge (issue #68 iron/diamond outcomes). Deeper than that
+                    // still turns instead of walking off a cave edge.
+                    int drop = 0;
+                    for (int dy = 2; dy <= 4; dy++) if (solid(dest.below(dy))) { drop = dy - 1; break; }
+                    if (drop == 0) { blockedEvent(dest, "no floor within safe drop, no scaffold to bridge"); return Dig.BLOCKED; }
+                    dest = dest.below(drop);
                 }
             }
         }
@@ -4325,6 +4380,10 @@ final class EntityBody implements Body {
                 double a = exploreBearing;
                 int x = (int) Math.floor(me.getX() + Math.cos(a) * 48), z = (int) Math.floor(me.getZ() + Math.sin(a) * 48);
                 BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+                // Exploring is still wandering for this job: a 48-block heading that
+                // ignores the bound, repeated per species/chore, walked companions
+                // 1000+ blocks into unloaded chunks (#68 base/iron outcomes).
+                if (!withinWanderBound(g)) { exploreBearing += Math.PI / 3; wanderCooldown = me.tickCount + 40; return false; }
                 var path = me.getNavigation().createPath(g, 1);
                 if (path != null && me.getNavigation().moveTo(path, 1.0)) {
                     wanderTo = g; wanderUntil = me.tickCount + 900;

@@ -1139,10 +1139,12 @@ def base_kit(ox):
     # A first base's kit from raw surroundings: storage, cooking, light, sleep, a weapon.
     order = "get 1 chest then get 1 furnace then get 8 torch then get 1 stone sword"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= n for i, n in
-                           (("chest",1),("furnace",1),("stone_sword",1)))
-    # At unlimited tick rate the torches are placed by the torch instinct before the next status poll,
-    # so the completed order in the log is the proof, not the inventory count.
-    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv) and "Got 8 minecraft:torch" in log
+                           (("furnace",1),("stone_sword",1)))
+    # At unlimited tick rate the torches are placed by the torch instinct and the chest is
+    # placed for storage by idle work before the next status poll, so the completed orders
+    # in the log are the proof for those two, not the inventory count (run 50790713105:
+    # all four orders completed in 1 s, then idle chores placed chest/torches).
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv) and "Got 1 minecraft:chest" in log and "Got 8 minecraft:torch" in log
 
 def farm_to_bread(ox):
     # Asked straight for bread with a ripe field in sight: harvest it, don't wander off looking for hay
@@ -1162,7 +1164,16 @@ def diamond_age(ox):
     cmds = outcome_arena(ox, [f"fill {ox+15} -60 3 {ox+16} -59 5 minecraft:diamond_ore",
                               f"fill {ox+15} -60 7 {ox+16} -59 8 minecraft:obsidian",
                               f"fill {ox+3} -61 13 {ox+5} -61 13 minecraft:water", f"fill {ox+3} -60 12 {ox+5} -58 12 minecraft:sugar_cane",
-                              f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12"])
+                              # Fenced pen: at unlimited tick rate unfenced cows wander hundreds of
+            # blocks away before the enchanting-table order reaches leather.
+            f"fill {ox+7} -60 11 {ox+11} -60 11 minecraft:oak_fence",
+            f"fill {ox+7} -60 14 {ox+11} -60 14 minecraft:oak_fence",
+            f"fill {ox+7} -60 12 {ox+7} -60 13 minecraft:oak_fence",
+            f"fill {ox+11} -60 12 {ox+11} -60 13 minecraft:oak_fence",
+            # Four cows: leather drops 0-2 per cow, two cows can yield none and the
+            # enchanting table then hunts leather species forever (run 50805931404).
+            f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12",
+            f"summon minecraft:cow {ox+8} -60 13", f"summon minecraft:cow {ox+10} -60 13"])
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
     return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
@@ -1286,12 +1297,22 @@ try:
             wait_generated((-128, -16, 0, 16, 143), (-128, -16, 0, 16, 143), dimension)
         send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
         wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
+        # Clear strays BEFORE building the arena: a previous companion's idle log
+        # chore harvests the new arena tree during the build commands at unlimited
+        # tick rate (netherite run 50804389276, tree gone before spawn).
+        here0 = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos
+        send(here0 + "kill @e[type=playertwo:companion,distance=..256]", 1)
         for c in cmds:
             if callable(c): c()
             else: send(c)
         mark = len(lines)
         here = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos  # companion commands act on the one nearest this arena
-        send(here + "companion spawn", 0.2)
+        # Strays from earlier scenarios survive in unloaded chunks and can steal the
+        # order (nearest-arena tell) or the arena resources: clear loaded companions
+        # around this arena, then spawn+stay with no wall-clock gap for idle chores
+        # to walk the new companion away at unlimited tick rate (bread run 50802000912).
+        send(here + "kill @e[type=playertwo:companion,distance=..256]", 1)
+        send(here + "companion spawn", 0)
         send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
         send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them
         for c in gear: send(here + c)

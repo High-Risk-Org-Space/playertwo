@@ -9,6 +9,8 @@ public final class SeenIndex implements Availability {
     private final double unseenBlock, unseenMob;
     private final Map<String, Double> priors = new HashMap<>();
     private final java.util.Set<String> grown = new java.util.HashSet<>();
+    private final java.util.Set<String> seenOnly = new java.util.HashSet<>();
+    private final java.util.Set<String> blocked = new java.util.HashSet<>();
 
     public SeenIndex(double unseenBlock, double unseenMob) { this.unseenBlock = unseenBlock; this.unseenMob = unseenMob; }
     // An unseen block with no common-everywhere prior is probably biome-specific (dead bush,
@@ -17,19 +19,46 @@ public final class SeenIndex implements Availability {
     public SeenIndex() { this(10.0, 2.0); }
 
     public void replace(Map<String, Integer> counts) { seen.clear(); seen.putAll(counts); }
+
+    /** A per-companion copy carrying the shared priors/grown registrations but no counts:
+     *  counts are where one companion stands, and a shared index let companions in other
+     *  arenas/areas overwrite each other's nearby wheat/ore, so the planner chose unseen
+     *  hay bales / nether gold over what was in front of it (issue #68 outcomes). */
+    public SeenIndex copy() {
+        SeenIndex out = new SeenIndex(unseenBlock, unseenMob);
+        out.priors.putAll(priors);
+        out.grown.addAll(grown);
+        out.seenOnly.addAll(seenOnly);
+        return out;
+    }
     /** Prior for sources that are common in the world even when none are in view (logs, stone). */
     public void prior(String sourceId, double factor) { priors.put(sourceId, factor); }
 
     /** A source that has to grow: only counted on while a ripe one is in sight, never waited for or gone looking for. */
     public void grows(String sourceId) { grown.add(sourceId); }
 
+    /** Dismantling a crafted block (hay bale -> wheat): only counted on when one is
+     *  actually in sight. Unseen, it must not send the companion wandering after a
+     *  village block instead of harvesting the field in front of it (issue #68). */
+    public void seenOnly(String sourceId) { seenOnly.add(sourceId); }
+
     public int count(String sourceId) { return seen.getOrDefault(sourceId, 0); }
+
+    /** Sources that do not generate in the companion's current dimension (blackstone
+     *  in the overworld): never planned unless actually in sight. Recomputed on
+     *  dimension change by the platform layer. */
+    public void setBlocked(java.util.Set<String> ids) { blocked.clear(); blocked.addAll(ids); }
+
+    @Override
+    public boolean seen(Source s) { return count(s.id()) > 0; }
 
     @Override
     public double factor(Source s) {
         int n = count(s.id()); // for things that grow, only ripe ones are counted
         // Ripe and in sight is the cheapest source there is; the crop cost penalty exists for the unseen case.
         if (grown.contains(s.id())) return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
+        if (seenOnly.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
+        if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
         // Abundance matters, not just presence: a shelter at spawn chose oak over the birch

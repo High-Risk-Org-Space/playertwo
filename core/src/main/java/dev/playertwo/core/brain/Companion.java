@@ -154,7 +154,7 @@ public final class Companion {
         // Wander bound anchors to the ordered goal, not each gather job or idle chore:
         // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
         // at a time into unloaded chunks (diamond segment run 50650680575).
-        if (!idle) body.anchorGoal();
+        if (idle) body.anchorIdle(); else body.anchorGoal();
         idleJobTicks = 0; retryAt = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
@@ -564,7 +564,9 @@ public final class Companion {
             // Generated ore: an empty branch or a wedged shaft relocates the dig, it does
             // not rule the ore out. Re-plan (resupplying tools/food as needed) and dig again
             // rather than refusing diamond etc. because none was visible at the surface.
-            if (!toolFailure && s instanceof Step.Gather g && g.source().prospectable()) {
+            if (!toolFailure && s instanceof Step.Gather g && g.source().prospectable()
+                    && !body.problem().contains("left the work area")
+                    && !body.problem().contains("does not generate here")) {
                 body.debug("ore gather failed (" + body.problem() + "); relocating prospecting for " + g.source().id());
                 failures = 0;
                 return PlanResult.RUNNING;

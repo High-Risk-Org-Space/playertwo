@@ -16,7 +16,7 @@ public final class OreDepth {
     /**
      * The branch level for a weighted Y histogram, restricted to the feasible band
      * [{@code minY}, {@code maxY}] (above the bedrock bumps, below the surface). The histogram
-     * is smoothed over ±2 levels first — a vein spreads blocks around its origin, a two-high
+     * is smoothed over ±6 levels first — a vein spreads blocks around its origin, a two-high
      * tunnel exposes the levels either side, and sampled bins are noisy. The best level is the
      * densest one, but among levels within 99% of the peak density the highest wins: nearly as
      * much ore for a shorter staircase down. That is what a player does — coal just under the
@@ -58,7 +58,10 @@ public final class OreDepth {
 
     private static double smoothed(Map<Integer, Double> densityByY, int y) {
         double sum = 0;
-        for (int d = -2; d <= 2; d++) sum += densityByY.getOrDefault(y + d, 0.0) * (3 - Math.abs(d));
+        // ±6 triangular: at ±2 the sampled bins are noisy enough that a flat band's
+        // "peak" is a noise spike and the 99% band around it excludes the shallow
+        // levels (coal test, gate run 50785634958).
+        for (int d = -6; d <= 6; d++) sum += densityByY.getOrDefault(y + d, 0.0) * (7 - Math.abs(d));
         return sum;
     }
 

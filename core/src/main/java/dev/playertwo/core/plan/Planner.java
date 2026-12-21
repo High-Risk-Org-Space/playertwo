@@ -70,11 +70,15 @@ public final class Planner {
         int have = items.stream().mapToInt(i -> inventory.getOrDefault(i, 0)).sum();
         if (have >= stock) return Optional.empty();
         AnyPlan best = null;
+        // planAny runs on the server tick (idle retargeting): a pathological member
+        // search must not hold the tick hostage (watchdog crash, run 50795844914).
+        long deadline = System.nanoTime() + 500_000_000L;
         for (String item : items.stream().filter(prefs::mayGather)
                 // Held first; otherwise tag order (tool catalog is weakest tier first).
                 // Preference rank must not break ties here: "stone" is a preferred material
                 // prefix, which made stone tools beat wooden ones in the first idle want.
                 .sorted(Comparator.<String>comparingInt(i -> -inventory.getOrDefault(i, 0))).limit(12).toList()) {
+            if (best != null && System.nanoTime() > deadline) break;
             Plan p = plan(item, inventory.getOrDefault(item, 0) + (stock - have), inventory, standing, stored, peerSpares);
             if (p.feasible() && (best == null || p.cost() < best.plan().cost() - 1e-9)) best = new AnyPlan(item, p);
         }
@@ -200,11 +204,18 @@ public final class Planner {
             int tried = 0;
             for (Source src : sources) {
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
-                // A generated ore is never refused because none was in sight at the surface or
-                // one branch came up empty: the route is dig to its worldgen level and branch
-                // mine, relocating as needed. Excluding diamond/deepslate diamond made the
-                // planner declare diamond unknowable (runs 50678094670, 50678982063).
-                if (!src.prospectable() && excluded.contains(item + "|" + src.kind() + "|" + src.id())) continue; // already failed here; try the next route
+                // A generated ore is not refused merely because none was in sight or one
+                // branch came up empty: dig to its worldgen level and branch mine,
+                // relocating as needed. But an exclusion earned by prospecting out of
+                // the work area (nether gold ore in the overworld, issue #68) must switch
+                // routes when another source exists; ignoring it replanned the same
+                // hopeless dig forever. Only when every source is excluded does the
+                // prospectable route stay available, so diamond is never unknowable
+                // (runs 50678094670, 50678982063).
+                boolean anyUnexcluded = sources.stream().anyMatch(o ->
+                        !excluded.contains(item + "|" + o.kind() + "|" + o.id()));
+                if (excluded.contains(item + "|" + src.kind() + "|" + src.id())
+                        && (!src.prospectable() || anyUnexcluded)) continue;
                 if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
                 double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src);
                 if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse
@@ -218,7 +229,7 @@ public final class Planner {
                     if (s == null) continue;
                     s.have.merge(src.tool(), -actions, Integer::sum);
                 } else if (src.tool() != null) {
-                    s = ensureTool(src.tool(), s, stack, depth + 1);
+                    s = ensureTool(src.tool(), s, stack, depth + 1, !availability.seen(src) && (src.prospectable() || availability.factor(src) > 1.5));
                     if (s == null) continue;
                 }
                 s.steps.add(new Step.Gather(item, need, src));
@@ -452,7 +463,7 @@ public final class Planner {
     }
 
     /** Make sure a tool meeting {@code requirement} (e.g. pickaxe:stone) is in inventory, crafting the cheapest one if not. */
-    private State ensureTool(String requirement, State in, Deque<String> stack, int depth) {
+    private State ensureTool(String requirement, State in, Deque<String> stack, int depth, boolean digging) {
         List<String> ok = tools.acceptable(requirement);
         if (ok.isEmpty()) return in; // "any" or unknown kind: bare hands
         State ready = null;
@@ -475,7 +486,10 @@ public final class Planner {
         // if the spares cannot be made here, the gather still goes ahead with what is held.
         String[] p = requirement.split(":");
         int minTier = p.length > 1 ? ToolCatalog.TIERS.indexOf(p[1]) : 0;
-        if (!p[0].equals("pickaxe") || minTier < 1) return ready;
+        // Spares are for digging to ore that is not in sight. Stocking eight stone
+        // pickaxes and 64 sticks before mining gold ore already in view made the
+        // iron-tier route lose to prospecting nether gold ore in the overworld (#68).
+        if (!digging || !p[0].equals("pickaxe") || minTier < 1) return ready;
         List<String> cheap = tools.atTier("pickaxe", 1);
         final State stocked = ready;
         int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
@@ -537,6 +551,7 @@ public final class Planner {
         if (ing.uneven()) {
             for (String a : alts) {
                 int need = ing.countFor(a) * runs;
+                if (a.endsWith("_planks") && alts.stream().anyMatch(x -> x.endsWith(":coal") || x.endsWith(":charcoal"))) continue;
                 if (in.have.getOrDefault(a, 0) >= need) {
                     State s = in.copy();
                     s.have.merge(a, -need, Integer::sum);
@@ -556,6 +571,11 @@ public final class Planner {
                 if (t == null) continue;
                 t = t.copy();
                 t.have.merge(a, -need, Integer::sum);
+                // Burning planks is burning building material: coal/charcoal in sight
+                // wins even though held planks look free, or the shield's wood goes
+                // up the furnace and the companion wanders after logs (#68 iron).
+                if (a.endsWith("_planks") && alts.stream().anyMatch(x -> x.endsWith(":coal") || x.endsWith(":charcoal")))
+                    t.cost += need * 3.0;
                 best = cheaper(best, t);
             }
             return best;

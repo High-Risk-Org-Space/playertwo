@@ -213,7 +213,7 @@ class PlannerTest {
         // staircase down through plain stone, then stone pickaxes broke branch-mining
         // iron until the sticks ran out underground.
         k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
-        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron"));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
         Plan p = new Planner(k, ad).plan("minecraft:diamond", 3,
                 Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 8));
         assertTrue(p.feasible(), p.steps().toString());
@@ -241,6 +241,23 @@ class PlannerTest {
         assertTrue(p.feasible(), p.steps().toString());
         assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
                 && g.item().equals("minecraft:diamond") && g.source().prospectable()), p.steps().toString());
+    }
+
+    @Test
+    void prospectableExclusionSwitchesRouteWhenAnotherSourceExists() {
+        // Nether gold ore prospected out of the work area in the overworld (#68):
+        // the exclusion must switch to gold ore, not replan the same hopeless dig.
+        k.addSource("minecraft:gold_nugget", new Source(Source.Kind.BLOCK, "minecraft:nether_gold_ore", 4, 1, "pickaxe:wood", true));
+        k.addSource("minecraft:gold_nugget", new Source(Source.Kind.BLOCK, "minecraft:gold_ore", 9, 4, "pickaxe:iron", true));
+        Plan p = new Planner(k, ad).plan("minecraft:gold_nugget", 9,
+                Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 32),
+                Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:gold_nugget|BLOCK|minecraft:nether_gold_ore"));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().id().equals("minecraft:gold_ore")), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.source().id().equals("minecraft:nether_gold_ore")), p.steps().toString());
     }
 
     @Test
@@ -785,7 +802,10 @@ class PlannerTest {
         Plan p = new Planner(k, ad).plan("minecraft:iron_ingot", 3,
                 Map.of("minecraft:furnace", 1, "minecraft:raw_iron", 3, "minecraft:oak_planks", 1, "minecraft:oak_log", 1));
         assertTrue(p.feasible());
-        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("planks")), p.steps().toString());
+        // Fuel scales with runs: either more planks are crafted or charcoal is made
+        // from the log (burning planks is penalised when charcoal is an option).
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c
+                && (c.recipe().id().equals("planks") || c.recipe().id().equals("coal_fuel_stub"))), p.steps().toString());
     }
 
     @Test
