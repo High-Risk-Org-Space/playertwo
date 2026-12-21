@@ -2919,6 +2919,7 @@ final class EntityBody implements Body {
     // ---- building -----------------------------------------------------------------------
 
     private BlockPos buildAnchor, buildTarget;
+    private final java.util.Set<BlockPos> badShelterAnchors = new java.util.HashSet<>();
     private String buildAnchorKey;
     private boolean buildUnderground, buildDeposited;
     private BlockPos buildPrepTarget;
@@ -2984,6 +2985,7 @@ final class EntityBody implements Body {
             int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             if (Math.abs(y - here.getY()) > 12) continue; // not ground level from here (a canopy, a cliff top, deep below)
             BlockPos candidate = new BlockPos(x, y, z);
+            if (badShelterAnchors.stream().anyMatch(b -> b.distSqr(candidate) <= 16)) continue;
             double score = shelterSiteScore(candidate, false);
             if (score >= 0 && score < bestScore) { bestScore = score; best = candidate; }
         }
@@ -3390,6 +3392,7 @@ final class EntityBody implements Body {
         // failed the shelter while still in the water under the cliff (run 50665843862).
         if (!me.isInWater() && me.blockPosition().distSqr(buildAnchor) <= 24 * 24 && ++buildNoPlaceTicks > 2400) {
             event("build", "build", "give-up", buildTarget, "no cell placed for 2400 ticks near anchor " + buildAnchor.toShortString());
+            if (build.name().equals("shelter")) badShelterAnchors.add(buildAnchor.immutable()); // retry re-sites, not same unreachable spot (run 50700834505)
             fail("I can't reach where the " + build.name() + " goes"
                     + (buildTarget == null ? "" : " at " + buildTarget.toShortString()));
             buildNoPlaceTicks = 0; buildIdleTicks = 0; buildTargetTicks = 0; // a brain retry gets a fresh bound
