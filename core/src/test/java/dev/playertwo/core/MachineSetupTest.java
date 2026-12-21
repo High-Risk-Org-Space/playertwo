@@ -81,9 +81,19 @@ class MachineSetupTest {
                 "seven channel walls plus the outflow pit walls down to the ground");
 
         var compactor = cells(Blueprints.createCompactor());
-        assertEquals("create:basin", compactor.get("2,0,0").item());
-        assertEquals("create:mechanical_press", compactor.get("2,2,0").item());
-        assertEquals(Blueprints.WATER, compactor.get("4,4,-3").item(), "the compactor shares the press drive and its channel");
+        assertEquals(Blueprints.BLAZE_BURNER_OR_BASE, compactor.get("2,0,0").item(),
+                "basin raised on a burner/base so heated compacting has a burner cell");
+        assertEquals("create:basin", compactor.get("2,1,0").item());
+        assertEquals("create:mechanical_press", compactor.get("2,3,0").item());
+        assertEquals(Blueprints.WATER, compactor.get("4,5,-3").item(), "channel east of the raised source");
+
+        var millstone = cells(Blueprints.createMillstone());
+        assertEquals("create:millstone", millstone.get("2,2,0").item());
+        assertEquals("create:shaft", millstone.get("2,1,0").item());
+        assertEquals("axis=y", millstone.get("2,1,0").state(), "driven from below through a vertical shaft");
+        assertEquals("create:gearbox", millstone.get("2,0,0").item());
+        assertEquals("axis=x", millstone.get("2,0,0").state(), "gearbox connects up to the millstone and north to the source");
+        assertEquals(Blueprints.ROTATION_SOURCE, millstone.get("2,0,-2").item());
 
         var crusher = cells(Blueprints.createCrusher());
         assertEquals("create:crushing_wheel", crusher.get("2,0,0").item());
@@ -112,7 +122,7 @@ class MachineSetupTest {
                 "channel plus outflow pit: uncontained outflow floods the wheels and washes items away");
 
         for (Goal.Build b : List.of(Blueprints.createPress(), Blueprints.createSaw(), Blueprints.createMixer(),
-                Blueprints.createCompactor(), Blueprints.createCrusher())) {
+                Blueprints.createCompactor(), Blueprints.createCrusher(), Blueprints.createMillstone())) {
             assertTrue(b.placements().stream().allMatch(Goal.Placement::exact), b.name());
             assertEquals(1, Blueprints.materials(b).get(Blueprints.ROTATION_SOURCE), b.name());
         }
