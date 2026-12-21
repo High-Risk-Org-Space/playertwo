@@ -397,6 +397,7 @@ class PlannerTest {
         prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         for (int i = 0; i < 100; i++) c.tick();
+        System.out.println("cooldown idle log gathers=" + gathers[0] + " goal=" + c.goal() + " problem=" + c.problem());
         assertTrue(gathers[0] > 0 && gathers[0] <= 8, "bounded fail-fast attempts, no wander loop: " + gathers[0]);
         assertTrue(c.goal() instanceof Goal.Follow && !c.idleDriven(), "chore given up, back to following: " + c.goal());
         assertTrue(c.problem().contains("wedged"), "blocked reason surfaced: " + c.problem());
