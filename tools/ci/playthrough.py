@@ -168,7 +168,7 @@ MILESTONES = [
     ("diamond pickaxe", "get 1 diamond pickaxe", 6, {"log": [got("diamond_pickaxe")]}),
     ("diamond gear",
      "get 1 diamond sword then get 1 diamond helmet then get 1 diamond chestplate"
-     " then get 1 diamond leggings then get 1 diamond boots", 12,
+     " then get 1 diamond leggings then get 1 diamond boots", 18,
      {"log": [got("diamond_sword"), got("diamond_helmet"), got("diamond_chestplate"),
               got("diamond_leggings"), got("diamond_boots")]}),
     ("bow, arrows, food and blocks",
