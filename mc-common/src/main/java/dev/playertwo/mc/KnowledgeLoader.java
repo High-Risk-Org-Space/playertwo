@@ -139,12 +139,13 @@ public final class KnowledgeLoader {
                 String route = type.equals("minecraft:crafting") && !recipe.canCraftInDimensions(2, 2) ? "playertwo:crafting_table" : type;
                 List<Ingredient> inputs = new ArrayList<>(merged.entrySet().stream().map(e -> new Ingredient(e.getKey(), e.getValue())).toList());
                 int heat = 0;
+                List<Integer> grid = new ArrayList<>();
                 if (!type.startsWith("minecraft:") && ADAPTERS.supportFor(type).supported()) {
-                    heat = applyRecipeFile(server, h.id(), inputs);
+                    heat = applyRecipeFile(server, h.id(), inputs, grid);
                     if (heat < 0) continue;
                 }
                 inputs.addAll(ADAPTERS.extraInputs(type));
-                KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, id(out), out.getCount(), heat));
+                KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, id(out), out.getCount(), heat, grid));
             } catch (Exception ex) {
                 LOG.debug("Skipped recipe {}: {}", h.id(), ex.toString());
             }
@@ -316,7 +317,8 @@ public final class KnowledgeLoader {
      * Tech Reborn cell) is an item like any other: carried filled, it goes in as it stands.
      * No file: leave as is.
      */
-    private static int applyRecipeFile(MinecraftServer server, String recipeId, List<Ingredient> inputs) {
+    private static int applyRecipeFile(MinecraftServer server, String recipeId, List<Ingredient> inputs,
+                                       List<Integer> grid) {
         int colon = recipeId.indexOf(':');
         String ns = recipeId.substring(0, colon), path = recipeId.substring(colon + 1);
         var file = server.getResourceManager().getResource(Compat.id(ns, "recipes/" + path + ".json"))
@@ -326,6 +328,31 @@ public final class KnowledgeLoader {
         try (Reader r = file.get().openAsReader()) {
             var json = com.google.gson.JsonParser.parseReader(r).getAsJsonObject();
             if (json.has("heat")) heat = json.get("heat").getAsInt();
+            // A shaped station recipe (the rolling machine's 3x3 grid) declares pattern/key
+            // instead of ingredients; the layout is what the machine reads, so keep it as
+            // nine cells naming the input that belongs in each.
+            if (json.has("pattern") && json.has("key")) {
+                var key = json.getAsJsonObject("key");
+                List<Integer> cells = new ArrayList<>();
+                for (int i = 0; i < 9; i++) cells.add(-1);
+                boolean mapped = true;
+                var rows = json.getAsJsonArray("pattern");
+                for (int row = 0; row < Math.min(3, rows.size()) && mapped; row++) {
+                    String line = rows.get(row).getAsString();
+                    for (int col = 0; col < Math.min(3, line.length()); col++) {
+                        char c = line.charAt(col);
+                        if (c == ' ') continue;
+                        if (!key.has(String.valueOf(c))) { mapped = false; break; }
+                        List<String> ids = ingredientIds(key.get(String.valueOf(c)));
+                        int slot = -1;
+                        for (int s = 0; s < inputs.size(); s++)
+                            if (inputs.get(s).alternatives().stream().anyMatch(ids::contains)) slot = s;
+                        if (slot < 0) { mapped = false; break; }
+                        cells.set(row * 3 + col, slot);
+                    }
+                }
+                if (mapped) grid.addAll(cells);
+            }
             if (!json.has("ingredients") || !json.get("ingredients").isJsonArray()) return heat;
             var list = json.getAsJsonArray("ingredients");
             for (int i = 0; i < list.size(); i++) {

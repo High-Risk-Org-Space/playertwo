@@ -3271,7 +3271,26 @@ final class EntityBody implements Body {
                     dbg("saw filter not set: " + e);
                 }
             }
-            for (var e : use.entrySet()) {
+            // A shaped station (the rolling machine) reads a 3x3 grid: one piece per cell
+            // in pattern order, a stack per cell for several runs. Offered as plain stacks
+            // the machine holds the right items in the wrong slots and never starts.
+            boolean gridDone = false;
+            if (!r.grid().isEmpty() && level().getBlockEntity(station) instanceof net.minecraft.world.Container box) {
+                gridDone = true;
+                for (int cell = 0; cell < r.grid().size() && cell < box.getContainerSize(); cell++) {
+                    int ing = r.grid().get(cell);
+                    if (ing < 0 || !box.getItem(cell).isEmpty()) continue;
+                    String pick = r.inputs().get(ing).alternatives().stream()
+                            .filter(a -> count(a) >= runs).findFirst().orElse(null);
+                    if (pick == null) { fail("I'm missing ingredients for the " + sup.station() + " grid"); releaseStation(); return Status.FAILED; }
+                    var chunks = takeStacks(pick, runs);
+                    if (chunks.isEmpty()) { fail("I'm missing ingredients for the " + sup.station() + " grid"); releaseStation(); return Status.FAILED; }
+                    box.setItem(cell, chunks.remove(0));
+                    chunks.forEach(this::keepOrDrop);
+                }
+                box.setChanged();
+            }
+            for (var e : gridDone ? java.util.Set.<Map.Entry<String, Integer>>of() : use.entrySet()) {
                 if (e.getKey().endsWith("_bucket") && pour(e.getKey(), e.getValue())) continue;
                 ItemStack give = new ItemStack(itemOf(e.getKey()), e.getValue());
                 // Mekanism takes the infusion from below; offered elsewhere first, redstone would be burnt as power.
@@ -4184,6 +4203,9 @@ final class EntityBody implements Body {
         candidates.sort(Comparator.comparingInt((BlockPos c) -> c.getY()).thenComparingDouble(c -> c.distSqr(base)));
         for (BlockPos at : candidates) {
             if (!level().getBlockState(at).isAir() || !mayChange(at)) continue;
+            // Not into the companion itself either: the cell above its feet is its head,
+            // and a station placed there suffocates it (the sawmill did exactly that).
+            if (new net.minecraft.world.phys.AABB(at).intersects(me.getBoundingBox().inflate(0.05))) continue;
             boolean fits = true;
             int lowest = at.getY();
             for (var place : setup.place()) for (var cell : place.at()) {
