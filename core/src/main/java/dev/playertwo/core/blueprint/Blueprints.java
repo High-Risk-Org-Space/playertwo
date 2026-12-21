@@ -140,18 +140,18 @@ public final class Blueprints {
      * The structure that makes a standing-only adapter station usable, for the stations whose
      * structure is plain blocks in fixed cells. The planner builds one of these (gathering its
      * materials first) instead of refusing the route outright; every other standing station
-     * still has to be built and powered by somebody else. The Ars layouts are the powered
-     * variants (a volcanic sourcelink beside the jar, drop-fed charcoal as it completes, see
-     * {@link #extras}): a planner-built apparatus or chamber whose jar goes down empty would
-     * only fail its first recipe. Mana and LP are not part of any planner layout yet (see
-     * docs/adapter-stations.md).
+     * still has to be built and powered by somebody else. The Ars and Botania layouts are the
+     * powered variants (a volcanic sourcelink beside the jar, endoflames firing into a pool,
+     * drop-fed charcoal as the build completes, see {@link #extras}): a planner-built station
+     * whose jar or pool goes down empty would only fail its first recipe. LP is not part of
+     * any planner layout yet (see docs/adapter-stations.md).
      */
     public static Optional<Goal.Build> forStation(String station) {
         if (station == null) return Optional.empty();
         return switch (station) {
-            case "botania:terra_plate" -> Optional.of(terraPlate());
-            case "botania:alfheim_portal" -> Optional.of(alfheimPortal());
-            case "botania:runic_altar" -> Optional.of(runicAltar());
+            case "botania:terra_plate" -> Optional.of(poweredTerraPlate());
+            case "botania:alfheim_portal" -> Optional.of(poweredAlfheimPortal());
+            case "botania:runic_altar" -> Optional.of(poweredRunicAltar());
             case "ars_nouveau:enchanting_apparatus" -> Optional.of(poweredArs(enchantingApparatus(), 2, 3));
             case "ars_nouveau:imbuement_chamber" -> Optional.of(poweredArs(imbuementChamber(), 2, 2));
             // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
@@ -186,8 +186,8 @@ public final class Blueprints {
     /**
      * Botania's Terrestrial Agglomeration Plate on its 3x3 base, sunk one block into the ground
      * the companion stands on: livingrock centre and corners, lapis blocks on the edges, plate
-     * on top last. No spark and no mana pool: a spark is an entity placed on the plate, not a
-     * block a layout can put down, so feeding the plate its half pool of mana stays outside.
+     * on top last. The bare layout has no spark and no mana pool; the planner-built variant
+     * adds both (see {@link #poweredTerraPlate}).
      */
     public static Goal.Build terraPlate() {
         List<Goal.Placement> out = new ArrayList<>();
@@ -204,9 +204,10 @@ public final class Blueprints {
      * Botania's Portal to Alfheim, east-west plane through the companion: livingwood frame with
      * glimmering livingwood at the sides' middle and the top centre, gateway core at the bottom
      * centre, and a natura pylon on a mana pool four blocks out on each side (the mod wants at
-     * least two such pylons within five blocks of the core). The pools go down empty; opening
-     * the portal takes a wand click and 200,000 mana from them, which the elven-trade adapter
-     * does once the pools hold it.
+     * least two such pylons within five blocks of the core). The bare layout's pools go down
+     * empty; opening the portal takes a wand click and 200,000 mana from them, which the
+     * elven-trade adapter does once the pools hold it. The planner-built variant generates
+     * into the east pool (see {@link #poweredAlfheimPortal}).
      */
     public static Goal.Build alfheimPortal() {
         List<Goal.Placement> out = new ArrayList<>();
@@ -230,7 +231,8 @@ public final class Blueprints {
      * spreader two blocks east of it and a mana pool east of the spreader, which the spreader
      * draws from. A freshly placed spreader fires west (its default rotation, before any wand
      * binding), so the altar sits in its line of fire with one block of air for the burst.
-     * The pool goes down empty; filling it is mana generation, not building.
+     * The bare layout's pool goes down empty; the planner-built variant fills it (see
+     * {@link #poweredRunicAltar}).
      */
     public static Goal.Build runicAltar() {
         return new Goal.Build("runic altar", List.of(
@@ -260,6 +262,89 @@ public final class Blueprints {
         for (int x : new int[]{3, 5}) for (int z : new int[]{-2, 2})
             out.add(exact(x, 0, z, "botania:endoflame"));
         return new Goal.Build("mana setup", out);
+    }
+
+    /**
+     * The mana generation half of a powered Botania station, east of the pool it fills: a
+     * mana spreader two blocks east of the pool firing west into it across the one-block gap,
+     * four endoflames on sunk dirt around the spreader — the mana setup's geometry, aimed at
+     * a station's own pool. Listed before the station's blocks so the spreader stands before
+     * the flowers do: a flower auto-binds to the nearest spreader when placed, and on the
+     * runic altar that must be this one, not the altar's own spreader west of the pool
+     * (the flowers sit nearer this spreader than that one either way).
+     */
+    private static List<Goal.Placement> manaGeneration(int poolX) {
+        List<Goal.Placement> out = new ArrayList<>();
+        out.add(exact(poolX + 2, 0, 0, "botania:mana_spreader"));
+        for (int x : new int[]{poolX + 1, poolX + 3}) for (int z : new int[]{-2, 2})
+            out.add(exact(x, -1, z, "minecraft:dirt"));
+        for (int x : new int[]{poolX + 1, poolX + 3}) for (int z : new int[]{-2, 2})
+            out.add(exact(x, 0, z, "botania:endoflame"));
+        return out;
+    }
+
+    /**
+     * The planner-built terra plate: the bare plate plus a mana pool four blocks east, its
+     * generation line, and two sparks gathered with the build and placed on the plate and the
+     * pool as it completes (a spark is an entity, not a layout block, so the body places it
+     * like a player would — see {@link #sparks}). The endoflames are drop-fed
+     * {@link #MANA_CHARCOAL} charcoal (about 19,200 mana): a start, not a terrasteel — half a
+     * pool is 500,000 mana, roughly 417 charcoal, so the craft waits on the pool and refuels
+     * the flowers from carried charcoal instead of throwing the inputs onto a plate that
+     * cannot finish before they despawn. Only the planner builds this variant; an explicit
+     * "build a terra plate" stays bare, with the mana setup its own order.
+     */
+    private static Goal.Build poweredTerraPlate() {
+        List<Goal.Placement> out = new ArrayList<>();
+        out.add(exact(4, 0, 0, "botania:mana_pool"));
+        out.addAll(manaGeneration(4));
+        out.addAll(terraPlate().placements());
+        return new Goal.Build("terra plate", out);
+    }
+
+    /**
+     * The planner-built alfheim portal: the bare portal plus a generation line firing into
+     * its east pylon pool, drop-fed {@link #MANA_CHARCOAL} charcoal. Opening the portal
+     * takes 200,000 mana from the pools (about 167 charcoal), so as with the plate the
+     * trade waits on the pools and refuels from carried charcoal; the west pool is not
+     * generated into. Explicit builds stay bare.
+     */
+    private static Goal.Build poweredAlfheimPortal() {
+        List<Goal.Placement> out = new ArrayList<>(manaGeneration(4));
+        out.addAll(alfheimPortal().placements());
+        return new Goal.Build("alfheim portal", out);
+    }
+
+    /**
+     * The planner-built runic altar: the bare altar, its spreader and pool, plus a second
+     * spreader east of the pool with four endoflames firing into the pool, drop-fed
+     * {@link #RUNIC_CHARCOAL} charcoal (about 9,600 mana — an elemental rune is 5,200, so
+     * the first rune runs on generated mana; dearer runes refuel while they wait). No spark:
+     * the altar is fed by its spreader drawing on the pool, sparks do not feed it. Explicit
+     * builds stay bare.
+     */
+    private static Goal.Build poweredRunicAltar() {
+        List<Goal.Placement> out = new ArrayList<>(manaGeneration(3));
+        out.addAll(runicAltar().placements());
+        return new Goal.Build("runic altar", out);
+    }
+
+    /** Charcoal drop-fed to a planner-built terra plate / alfheim portal's endoflames, four
+     *  a flower: about 19,200 mana, burned over 160 seconds so none of it despawns uneaten.
+     *  Terrasteel (500,000) and a portal opening (200,000) need far more; the craft refuels
+     *  the flowers from carried charcoal while it waits on the pool. */
+    public static final int MANA_CHARCOAL = 16;
+
+    /** Charcoal drop-fed to a planner-built runic altar's endoflames, two a flower: about
+     *  9,600 mana against an elemental rune's 5,200. */
+    public static final int RUNIC_CHARCOAL = 8;
+
+    /** Sparks a build gathers and places as it completes: the powered terra plate's plate
+     *  and pool sparks. Zero for every other layout, the bare plate included. */
+    public static int sparks(Goal.Build build) {
+        boolean plate = build.placements().stream().anyMatch(p -> p.item().equals("botania:terra_plate"));
+        boolean flowers = build.placements().stream().anyMatch(p -> p.item().equals("botania:endoflame"));
+        return plate && flowers ? 2 : 0;
     }
 
     /**
@@ -339,15 +424,24 @@ public final class Blueprints {
      *  next recipe. The refuel order tops it up after. */
     public static final int SOURCE_CHARCOAL = 16;
 
-    /** Charcoal a build drop-feeds its sourcelink as it completes: only the powered Ars station
-     *  layouts, not the explicit source setup (that one is fed by refuel orders). */
+    /** Charcoal a build drop-feeds as it completes: a powered Ars layout's sourcelink, or a
+     *  powered Botania layout's endoflames (split evenly over the flowers). Zero for the
+     *  explicit mana/source setups, which refuel orders feed. */
     public static int dropFedCharcoal(Goal.Build build) {
         boolean sourcelink = build.placements().stream()
                 .anyMatch(p -> p.item().equals("ars_nouveau:volcanic_sourcelink"));
-        boolean station = build.placements().stream().anyMatch(p ->
+        boolean arsStation = build.placements().stream().anyMatch(p ->
                 p.item().equals("ars_nouveau:enchanting_apparatus")
                         || p.item().equals("ars_nouveau:imbuement_chamber"));
-        return sourcelink && station ? SOURCE_CHARCOAL : 0;
+        if (sourcelink && arsStation) return SOURCE_CHARCOAL;
+        boolean flowers = build.placements().stream().anyMatch(p -> p.item().equals("botania:endoflame"));
+        if (!flowers) return 0;
+        if (build.placements().stream().anyMatch(p -> p.item().equals("botania:runic_altar")))
+            return RUNIC_CHARCOAL;
+        if (build.placements().stream().anyMatch(p ->
+                p.item().equals("botania:terra_plate") || p.item().equals("botania:alfheim_portal")))
+            return MANA_CHARCOAL;
+        return 0;
     }
 
     /**
@@ -870,8 +964,9 @@ public final class Blueprints {
     /**
      * Items a build gathers beyond its blocks and fits into them as it completes: charcoal for
      * each generator, a basic capacitor for each Ender IO machine/generator, a 1k storage cell
-     * for an ME drive, a water bucket for an electrolytic separator, and the charcoal
-     * a powered Ars layout drop-feeds its sourcelink. Empty for every other layout. The body
+     * for an ME drive, a water bucket for an electrolytic separator, the charcoal
+     * a powered Ars/Botania layout drop-feeds, and a powered terra plate's two sparks.
+     * Empty for every other layout. The body
      * skips an extra the standing block already holds, and a storage cell
      * already carried (any size) is fitted instead of gathering the 1k.
      */
@@ -884,6 +979,7 @@ public final class Blueprints {
             if (p.item().equals("mekanism:electrolytic_separator")) out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
         if (dropFedCharcoal(build) > 0) out.merge("minecraft:charcoal", dropFedCharcoal(build), Integer::sum);
+        if (sparks(build) > 0) out.merge("botania:spark", sparks(build), Integer::sum);
         return out;
     }
 

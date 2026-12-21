@@ -394,6 +394,48 @@ class BuildTest {
                 Blueprints.materials(Blueprints.forStation("ars_nouveau:imbuement_chamber").orElseThrow()));
         assertTrue(Blueprints.extras(Blueprints.imbuementChamber()).isEmpty(), "explicit build is bare");
         assertTrue(Blueprints.extras(Blueprints.sourceSetup()).isEmpty(), "source setup is refuel-fed");
+        // The planner-built Botania variants carry their mana supply: four endoflames on dirt
+        // around a second spreader firing west into the station's pool, charcoal drop-fed to
+        // the flowers, and two sparks for the terra plate (plate and pool). Explicit builds
+        // and the explicit mana setup stay bare/refuel-fed.
+        assertEquals(Map.of("botania:livingrock", 5, "minecraft:lapis_block", 4, "botania:terra_plate", 1,
+                        "botania:mana_pool", 1, "botania:mana_spreader", 1, "botania:endoflame", 4,
+                        "minecraft:dirt", 4, "minecraft:charcoal", Blueprints.MANA_CHARCOAL,
+                        "botania:spark", 2),
+                Blueprints.materials(Blueprints.forStation("botania:terra_plate").orElseThrow()));
+        assertEquals(Map.of("botania:livingwood_log", 8, "botania:glimmering_livingwood_log", 3,
+                        "botania:alfheim_portal", 1, "botania:natura_pylon", 2, "botania:mana_pool", 2,
+                        "botania:mana_spreader", 1, "botania:endoflame", 4, "minecraft:dirt", 4,
+                        "minecraft:charcoal", Blueprints.MANA_CHARCOAL),
+                Blueprints.materials(Blueprints.forStation("botania:alfheim_portal").orElseThrow()));
+        assertEquals(Map.of("botania:runic_altar", 1, "botania:mana_pool", 1, "botania:mana_spreader", 2,
+                        "botania:endoflame", 4, "minecraft:dirt", 4,
+                        "minecraft:charcoal", Blueprints.RUNIC_CHARCOAL),
+                Blueprints.materials(Blueprints.forStation("botania:runic_altar").orElseThrow()));
+        for (Goal.Build bare : List.of(Blueprints.terraPlate(), Blueprints.alfheimPortal(),
+                Blueprints.runicAltar(), Blueprints.manaSetup()))
+            assertTrue(Blueprints.extras(bare).isEmpty(), bare.name() + " gathers no supply extras");
+        // No powered layout puts two blocks in one cell, and each flower sits nearer the
+        // generation spreader than any other spreader, so auto-binding picks the right one.
+        for (String station : List.of("botania:terra_plate", "botania:alfheim_portal", "botania:runic_altar")) {
+            Goal.Build b = Blueprints.forStation(station).orElseThrow();
+            var cells = new HashSet<String>();
+            b.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
+            assertEquals(b.placements().size(), cells.size(), b.name());
+            var spreaders = b.placements().stream().filter(pl -> pl.item().equals("botania:mana_spreader")).toList();
+            for (Goal.Placement pl : b.placements()) {
+                if (!pl.item().equals("botania:endoflame")) continue;
+                assertTrue(cells.contains(pl.x() + ",-1," + pl.z()), "flower has soil: " + pl);
+                double nearest = spreaders.stream()
+                        .mapToDouble(sp -> Math.hypot(pl.x() - sp.x(), pl.z() - sp.z())).min().orElseThrow();
+                assertTrue(nearest <= 6, "flower auto-binds: " + pl);
+                if (spreaders.size() > 1) {
+                    double farthest = spreaders.stream()
+                            .mapToDouble(sp -> Math.hypot(pl.x() - sp.x(), pl.z() - sp.z())).max().orElseThrow();
+                    assertTrue(nearest < farthest, "flower binds the generation spreader: " + pl);
+                }
+            }
+        }
         // The planner's station map covers exactly the six buildable stations.
         for (String station : List.of("botania:terra_plate", "botania:alfheim_portal", "botania:runic_altar",
                 "ars_nouveau:enchanting_apparatus", "ars_nouveau:imbuement_chamber", "bloodmagic:altar"))
@@ -428,11 +470,20 @@ class BuildTest {
         k.addRecipe(new Recipe("terrasteel", "botania:terra_plate",
                 List.of(Ingredient.of(1, "botania:manasteel_ingot"), Ingredient.of(1, "botania:mana_diamond"),
                         Ingredient.of(1, "botania:mana_pearl")), "botania:terrasteel_ingot", 1));
-        Map<String, Integer> inv = new HashMap<>(Map.of("botania:livingrock", 5, "minecraft:lapis_block", 4,
-                "botania:terra_plate", 1, "botania:manasteel_ingot", 1, "botania:mana_diamond", 1, "botania:mana_pearl", 1));
+        Map<String, Integer> inv = new HashMap<>(Map.ofEntries(
+                Map.entry("botania:livingrock", 5), Map.entry("minecraft:lapis_block", 4),
+                Map.entry("botania:terra_plate", 1), Map.entry("botania:manasteel_ingot", 1),
+                Map.entry("botania:mana_diamond", 1), Map.entry("botania:mana_pearl", 1),
+                // the powered variant's supply: pool, generation spreader, flowers, sparks, fuel
+                Map.entry("botania:mana_pool", 1), Map.entry("botania:mana_spreader", 1),
+                Map.entry("botania:endoflame", 4), Map.entry("minecraft:dirt", 4),
+                Map.entry("minecraft:charcoal", Blueprints.MANA_CHARCOAL), Map.entry("botania:spark", 2)));
         Planner planner = new Planner(k, ad);
         Plan p = planner.plan("botania:terrasteel_ingot", 1, inv);
-        assertTrue(p.feasible(), "materials in hand: build the plate, then use it: " + p.steps());
+        assertTrue(p.feasible(), "materials in hand: build the powered plate, then use it: " + p.steps());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
+                        && b.build().placements().stream().anyMatch(pl -> pl.item().equals("botania:endoflame"))),
+                "the planner's plate comes with its mana generation: " + p.steps());
         int buildAt = -1, craftAt = -1;
         for (int i = 0; i < p.steps().size(); i++) {
             if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Build) buildAt = i;
@@ -440,6 +491,14 @@ class BuildTest {
         }
         assertTrue(buildAt >= 0 && craftAt > buildAt, "structure before use: " + p.steps());
         // Without the structure materials there is still no route, and the reason says so.
+        // Without the supply (endoflames, sparks) there is none either: a bare plate the
+        // planner raised would only fail its first terrasteel on an empty pool.
+        Map<String, Integer> noSupply = new HashMap<>(inv);
+        noSupply.remove("botania:endoflame");
+        assertFalse(planner.plan("botania:terrasteel_ingot", 1, noSupply).feasible());
+        noSupply.put("botania:endoflame", 4);
+        noSupply.remove("botania:spark");
+        assertFalse(planner.plan("botania:terrasteel_ingot", 1, noSupply).feasible());
         Map<String, Integer> bare = new HashMap<>(inv);
         bare.remove("botania:livingrock");
         assertFalse(planner.plan("botania:terrasteel_ingot", 1, bare).feasible());
@@ -454,8 +513,44 @@ class BuildTest {
         Companion c = companion(f);
         c.setGoal(new Goal.Obtain("botania:terrasteel_ingot", 1));
         for (int i = 0; i < 500 && c.goal() instanceof Goal.Obtain; i++) c.tick();
-        assertEquals(10, f.placed.size(), "the whole terra plate structure was placed");
+        assertEquals(20, f.placed.size(), "the whole powered terra plate structure was placed");
         assertEquals(1, f.inv.getOrDefault("botania:terrasteel_ingot", 0));
+    }
+
+    @Test
+    void plannerBuildsAPoweredRunicAltarThenUsesIt() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("rune", "botania:runic_altar",
+                List.of(Ingredient.of(1, "botania:mana_powder"), Ingredient.of(1, "botania:manasteel_ingot")),
+                "botania:rune_water", 1));
+        Map<String, Integer> inv = new HashMap<>(Map.ofEntries(
+                Map.entry("botania:runic_altar", 1), Map.entry("botania:mana_pool", 1),
+                Map.entry("botania:mana_spreader", 2), Map.entry("botania:endoflame", 4),
+                Map.entry("minecraft:dirt", 4), Map.entry("minecraft:charcoal", Blueprints.RUNIC_CHARCOAL),
+                Map.entry("botania:mana_powder", 1), Map.entry("botania:manasteel_ingot", 1),
+                Map.entry("botania:livingrock", 1), Map.entry("botania:twig_wand", 1)));
+        Planner planner = new Planner(k, ad);
+        Plan p = planner.plan("botania:rune_water", 1, inv);
+        assertTrue(p.feasible(), "materials in hand: build the powered altar, then make the rune: " + p.steps());
+        int buildAt = -1, craftAt = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Build b) {
+                buildAt = i;
+                assertTrue(b.build().placements().stream()
+                                .anyMatch(pl -> pl.item().equals("botania:endoflame")),
+                        "the planner's altar comes with its endoflames: " + b.build());
+            }
+            if (p.steps().get(i) instanceof dev.playertwo.core.plan.Step.Craft) craftAt = i;
+        }
+        assertTrue(buildAt >= 0 && craftAt > buildAt, "structure before use: " + p.steps());
+        // Without the flowers there is no route: an empty pool would only fail the rune.
+        Map<String, Integer> bare = new HashMap<>(inv);
+        bare.remove("botania:endoflame");
+        assertFalse(planner.plan("botania:rune_water", 1, bare).feasible());
+        // Standing already: no build step, supply untouched.
+        Plan standing = planner.plan("botania:rune_water", 1, inv, Set.of("botania:runic_altar"));
+        assertTrue(standing.feasible());
+        assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
     }
 
     @Test

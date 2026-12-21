@@ -2013,6 +2013,7 @@ final class EntityBody implements Body {
         buildAnchorKey = buildKey(build);
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildFormAttempts = 0; buildBestDist = Double.MAX_VALUE;
         buildRemainingCache = Map.of();
+        sparkAttempts = 0;
         dbg("build " + build.name() + " anchored at " + buildAnchor.toShortString() + " (" + build.placements().size() + " blocks)");
     }
 
@@ -2179,11 +2180,50 @@ final class EntityBody implements Body {
         return false;
     }
 
+    /** Build site whose drop-fed charcoal is already on the ground (fit runs on later ticks too). */
+    private String dropFedFor;
+    private int sparkAttempts;
+
+    /** A spark entity already hovering over this cell (the plate's or pool's spark). */
+    private boolean sparkOver(BlockPos cell) {
+        return !level().getEntitiesOfClass(net.minecraft.world.entity.Entity.class,
+                new net.minecraft.world.phys.AABB(cell).inflate(1.5),
+                e -> e.isAlive() && BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString()
+                        .equals("botania:spark")).isEmpty();
+    }
+
+    /**
+     * A powered terra plate finishes fed, not just standing: a spark placed on the plate and
+     * one on its pool, like a player right-clicking each with a spark item — a spark is an
+     * entity, so no layout cell can hold it. RUNNING while walking to a cell that still
+     * needs its spark; FAILED (reason set) if a spark will not place.
+     */
+    private Status fitSparks(Goal.Build build) {
+        if (dev.playertwo.core.blueprint.Blueprints.sparks(build) == 0) return Status.SUCCESS;
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("botania:terra_plate") && !pl.item().equals("botania:mana_pool")) continue;
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (sparkOver(cell)) continue;
+            if (count("botania:spark") == 0) { fail("I need a spark for the " + pl.item()); return Status.FAILED; }
+            if (!walkTo(cell)) return Status.RUNNING;
+            int before = count("botania:spark");
+            useOn(cell, "botania:spark");
+            dbg("build " + build.name() + ": spark on the " + pl.item() + " at " + cell.toShortString()
+                    + " (" + before + " -> " + count("botania:spark") + " carried, standing=" + sparkOver(cell) + ")");
+            if (count("botania:spark") >= before && !sparkOver(cell) && ++sparkAttempts > 20) {
+                fail("the spark would not place on the " + pl.item());
+                return Status.FAILED;
+            }
+            return Status.RUNNING; // one spark a tick; the entity check above settles it
+        }
+        return Status.SUCCESS;
+    }
+
     /**
      * A generator blueprint finishes working, not just standing: charcoal into each generator,
-     * a capacitor into each Ender IO machine/generator, and charcoal drop-fed to a powered Ars
-     * layout's sourcelink, from what the build gathered. False (with the reason set) if a block
-     * refuses what it needs.
+     * a capacitor into each Ender IO machine/generator, and charcoal drop-fed to a powered
+     * Ars layout's sourcelink or a powered Botania layout's endoflames, from what the build
+     * gathered. False (with the reason set) if a block refuses what it needs.
      */
     private boolean fitGeneratorExtras(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
@@ -2209,12 +2249,19 @@ final class EntityBody implements Body {
                         + " with " + in + " charcoal, holds " + Platform.contents(level(), cell));
                 if (in == 0) { fail("the " + pl.item() + " took no charcoal"); return false; }
             }
-            // A powered Ars layout's sourcelink burns fuel dropped beside it, one piece at a
-            // time: drop the gathered charcoal as single items it can take in turn, with the
+            // A powered layout's slow consumers burn fuel dropped beside them, one piece at a
+            // time: drop the gathered charcoal as single items they can take in turn, with the
             // same pickup delay the refuel order uses so we don't collect it straight back.
+            // Once per site: this fit runs again on ticks where the build is still finishing
+            // (walking to place a spark), and the charcoal is already on the ground then.
             int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build);
-            if (dropFed > 0 && pl.item().equals("ars_nouveau:volcanic_sourcelink")) {
-                int want = Math.min(dropFed, count("minecraft:charcoal"));
+            boolean consumer = pl.item().equals("ars_nouveau:volcanic_sourcelink")
+                    || pl.item().equals("botania:endoflame");
+            if (dropFed > 0 && consumer && !(buildAnchorKey + "@" + buildAnchor).equals(dropFedFor)) {
+                long consumers = build.placements().stream().filter(q ->
+                        q.item().equals("ars_nouveau:volcanic_sourcelink")
+                                || q.item().equals("botania:endoflame")).count();
+                int want = Math.min((int) (dropFed / Math.max(1, consumers)), count("minecraft:charcoal"));
                 for (int i = 0; i < want; i++) {
                     ItemEntity ie = new ItemEntity(level(), cell.getX() + 0.5, cell.getY() + 0.5, cell.getZ() + 0.5,
                             new ItemStack(itemOf("minecraft:charcoal"), 1), 0, 0, 0);
@@ -2222,10 +2269,12 @@ final class EntityBody implements Body {
                     level().addFreshEntity(ie);
                 }
                 removeItems("minecraft:charcoal", want);
-                dbg("build " + build.name() + ": drop-fed " + want + " charcoal to the volcanic sourcelink at "
-                        + cell.toShortString());
+                dbg("build " + build.name() + ": drop-fed " + want + " charcoal to the " + pl.item()
+                        + " at " + cell.toShortString());
+                if (pl.item().equals("ars_nouveau:volcanic_sourcelink")) dropFedFor = buildAnchorKey + "@" + buildAnchor;
             }
         }
+        if (dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build) > 0) dropFedFor = buildAnchorKey + "@" + buildAnchor;
         return true;
     }
 
@@ -2260,10 +2309,23 @@ final class EntityBody implements Body {
                     && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
                 out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
-        // The charcoal a powered Ars layout drop-feeds its sourcelink is gathered with the
-        // blocks too; it is spent at completion, so there is no standing cell to check.
+        // The charcoal a powered layout drop-feeds is gathered with the blocks too; it is
+        // spent at completion, so there is no standing cell to check — but once it is on the
+        // ground the build must not gather it again while it finishes (placing sparks).
         int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build);
-        if (dropFed > 0) out.merge("minecraft:charcoal", dropFed, Integer::sum);
+        if (dropFed > 0 && !(buildAnchorKey + "@" + buildAnchor).equals(dropFedFor))
+            out.merge("minecraft:charcoal", dropFed, Integer::sum);
+        // A powered terra plate's sparks likewise, less any already hovering over the plate
+        // or its pool.
+        int sparks = dev.playertwo.core.blueprint.Blueprints.sparks(build);
+        if (sparks > 0) {
+            int standing = 0;
+            for (Goal.Placement pl : build.placements())
+                if ((pl.item().equals("botania:terra_plate") || pl.item().equals("botania:mana_pool"))
+                        && level().hasChunkAt(buildAnchor.offset(pl.x(), pl.y(), pl.z()))
+                        && sparkOver(buildAnchor.offset(pl.x(), pl.y(), pl.z()))) standing++;
+            if (sparks > standing) out.merge("botania:spark", sparks - standing, Integer::sum);
+        }
         return buildRemainingCache = out;
     }
 
@@ -2307,6 +2369,8 @@ final class EntityBody implements Body {
             }
             // Fuel first: a vibration chamber must burn before its controller can boot.
             if (!fitGeneratorExtras(build)) return Status.FAILED;
+            Status sparks = fitSparks(build);
+            if (sparks != Status.SUCCESS) return sparks;
             // A controller network is not built until the controller comes online: it boots
             // for some ticks after the last block lands, and unloading into it before then
             // finds every container full. Wait for it, bounded, instead of reporting done.
@@ -3605,6 +3669,110 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
+    // ---- Botania mana: generation feeding a drop station --------------------------------
+    // A planner-built terra plate / alfheim portal / runic altar carries its own endoflames
+    // firing into a pool (Blueprints powered variants). Terrasteel and a portal opening are
+    // pool-scale mana (500,000 / 200,000) against 1,200 a charcoal, so the craft's job is to
+    // keep the flowers fed from carried charcoal and not throw inputs that would despawn
+    // long before the mana arrives. A station with no endoflames nearby (somebody else's
+    // setup, harness-filled pool) behaves exactly as before.
+
+    private String manaKey;
+    private long manaSeen = -1;
+    private int manaIdle, dropTotal;
+
+    /** Mana a block entity will admit to in its saved tag (pool, plate, altar), else -1. */
+    private long manaAt(BlockPos at) {
+        String tag = Compat.savedTag(level().getBlockEntity(at));
+        var m = java.util.regex.Pattern.compile("[{,]mana:(-?\\d+)").matcher(tag);
+        return m.find() ? Long.parseLong(m.group(1)) : -1;
+    }
+
+    /** Total mana in pools within r of the station (a spark reaches about eleven blocks). */
+    private long poolMana(BlockPos at, int r) {
+        long total = 0;
+        for (BlockPos q : BlockPos.betweenClosed(at.offset(-r, -3, -r), at.offset(r, 3, r)))
+            if (level().hasChunkAt(q) && BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock())
+                    .toString().equals("botania:mana_pool"))
+                total += Math.max(0, manaAt(q));
+        return total;
+    }
+
+    private List<BlockPos> endoflamesNear(BlockPos at) {
+        List<BlockPos> out = new ArrayList<>();
+        for (BlockPos q : BlockPos.betweenClosed(at.offset(-16, -3, -16), at.offset(16, 3, 16)))
+            if (level().hasChunkAt(q) && BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock())
+                    .toString().equals("botania:endoflame"))
+                out.add(q.immutable());
+        return out;
+    }
+
+    /** Drop one carried coal/charcoal on each flower, as the refuel order does. */
+    private void feedEndoflames(List<BlockPos> flowers) {
+        String fuel = count("minecraft:charcoal") > 0 ? "minecraft:charcoal"
+                : count("minecraft:coal") > 0 ? "minecraft:coal" : null;
+        if (fuel == null) return;
+        int fed = 0;
+        for (BlockPos f : flowers) {
+            if (count(fuel) == 0) break;
+            removeItems(fuel, 1);
+            ItemEntity ie = new ItemEntity(level(), f.getX() + 0.5, f.getY() + 0.5, f.getZ() + 0.5,
+                    new ItemStack(itemOf(fuel), 1), 0, 0, 0);
+            ie.setPickUpDelay(32000);
+            level().addFreshEntity(ie);
+            fed++;
+        }
+        if (fed > 0) dbg("mana feed: drop-fed " + fed + " " + fuel + " to endoflames, "
+                + count(fuel) + " carried left");
+    }
+
+    /**
+     * Before throwing terrasteel or elven-trade inputs: if this station has its own
+     * endoflames and the pools cannot yet pay (500,000 for the plate, 200,000 to open the
+     * portal, 500 a trade once open), wait and refuel instead — inputs thrown early despawn
+     * in five minutes with the mana they drew lost. Null when the craft may proceed.
+     */
+    private Status manaPreWait(Recipe r, RecipeSupport sup, BlockPos at) {
+        boolean terra = sup.station().equals("botania:terra_plate");
+        boolean alfheim = sup.station().equals("botania:alfheim_portal");
+        if (!terra && !alfheim) return null;
+        // Pool/flowers scans are thousands of blocks: once a second is plenty for mana.
+        if ((sup.station() + "|" + at.toShortString()).equals(manaKey) && me.tickCount % 20 != 0) {
+            station = at; lastStationTick = me.tickCount; patient();
+            return Status.RUNNING;
+        }
+        long need = terra ? 500_000 : portalOpen(at) ? 500 : 200_000;
+        long have = poolMana(at, terra ? 12 : 6);
+        if (have >= need) { manaKey = null; return null; }
+        List<BlockPos> flowers = endoflamesNear(at);
+        if (flowers.isEmpty()) return null; // somebody else's supply: throw as before
+        String key = sup.station() + "|" + at.toShortString();
+        if (!key.equals(manaKey)) { manaKey = key; manaSeen = -1; manaIdle = 0; }
+        station = at; lastStationTick = me.tickCount; patient();
+        if (have > manaSeen) { manaSeen = have; manaIdle = 0; } else { manaSeen = Math.min(manaSeen, have); manaIdle++; }
+        if (me.tickCount % 600 == 0) feedEndoflames(flowers);
+        if (manaIdle % 30 == 1)
+            dbg("mana wait " + r.id() + ": pools hold " + have + " of " + need + " mana, "
+                    + flowers.size() + " endoflames, " + (count("minecraft:charcoal") + count("minecraft:coal"))
+                    + " fuel carried");
+        if (manaIdle > 90) { // checks are a second apart
+            manaKey = null;
+            fail("the mana pools hold " + have + " of the " + need + " mana " + r.output()
+                    + " needs, and generation has stopped: carry more charcoal or refuel the endoflames");
+            return Status.FAILED;
+        }
+        return Status.RUNNING;
+    }
+
+    /** The alfheim portal already open (a trade then costs 500, not the 200,000 opening). */
+    private boolean portalOpen(BlockPos at) {
+        for (var prop : level().getBlockState(at).getProperties())
+            if (prop.getName().contains("open") && propName(level().getBlockState(at), prop).equals("true"))
+                return true;
+        String tag = Compat.savedTag(level().getBlockEntity(at));
+        return tag.contains("open:1b") || tag.contains("open:true");
+    }
+
     private final List<ItemEntity> thrown = new ArrayList<>();
     private final Deque<String> toThrow = new ArrayDeque<>();
     private String dropKey;
@@ -3616,6 +3784,8 @@ final class EntityBody implements Body {
         BlockPos at = findStation(block);
         if (at == null) { dbg("drop craft: no " + sup.station() + " found from " + me.blockPosition().toShortString() + " skipped=" + skipUntil.size()); fail("I can't see a " + sup.station()); return Status.FAILED; }
         if (!walkTo(at)) return Status.RUNNING;
+        Status manaWait = manaPreWait(r, sup, at);
+        if (manaWait != null) return manaWait;
         // Crushing wheels crush in the gap between the pair, not on top of either wheel:
         // inputs are thrown into the empty cell between two wheels two apart.
         BlockPos dropAt = at;
@@ -3636,7 +3806,7 @@ final class EntityBody implements Body {
             }
             Map<String, Integer> use = chooseInputs(r, 1);
             if (use == null) return Status.FAILED;
-            dropKey = key; dropWait = 0; produced = 0; thrown.clear(); toThrow.clear();
+            dropKey = key; dropWait = 0; dropTotal = 0; manaSeen = -1; produced = 0; thrown.clear(); toThrow.clear();
             // A petal apothecary only works filled with water.
             if (sup.station().contains("apothecary") && count("minecraft:water_bucket") > 0) useOn(at, "minecraft:water_bucket");
             // the adapter's extra inputs (listed last) must land last
@@ -3668,7 +3838,18 @@ final class EntityBody implements Body {
             dropKey = null;
             return count(r.output()) >= r.outputCount() * runs ? Status.SUCCESS : Status.RUNNING; // next run
         }
-        if (++dropWait > 20 * 90) {
+        // A Botania station fed by its own endoflames is slow, not broken: keep the flowers
+        // fed from carried charcoal while waiting (a dear rune outlasts the build's drop-feed),
+        // and let mana actually arriving reset the no-progress clock. The absolute cap keeps
+        // a station that generates forever without crafting from waiting forever.
+        if (sup.station().startsWith("botania:")) {
+            if (me.tickCount % 600 == 0) feedEndoflames(endoflamesNear(at));
+            if (me.tickCount % 20 == 0) {
+                long mana = Math.max(0, manaAt(at)) + poolMana(at, 12);
+                if (mana > manaSeen) { manaSeen = mana; dropWait = 0; }
+            }
+        }
+        if (++dropWait > 20 * 90 || ++dropTotal > 20 * 3600) {
             dbg("drop craft " + r.id() + " at " + dropAt.toShortString() + " gap=" + level().getBlockState(dropAt)
                     + " be=" + Compat.saved(level().getBlockEntity(at))
                     + " west=" + Compat.saved(level().getBlockEntity(dropAt.west()))
