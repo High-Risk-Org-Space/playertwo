@@ -572,9 +572,9 @@
             "block": "techreborn:solid_fuel_generator",
             "at": [
               [
-                2,
+                1,
                 0,
-                2
+                0
               ]
             ],
             "fuel": [
@@ -926,9 +926,9 @@
             "block": "techreborn:solid_fuel_generator",
             "at": [
               [
-                2,
+                1,
                 0,
-                2
+                0
               ]
             ],
             "fuel": [
@@ -1099,9 +1099,9 @@
             "block": "techreborn:solid_fuel_generator",
             "at": [
               [
-                2,
+                1,
                 0,
-                2
+                0
               ]
             ],
             "fuel": [
