@@ -1777,7 +1777,19 @@ final class EntityBody implements Body {
         if (!solid(floor) && level().getBlockState(floor).canBeReplaced()) {
             String id = scaffoldItem();
             if (id == null) { placementNeeded(work); return; }
+            // Standing at the edge of the previous cell, our body overlaps the floor cell and
+            // placeScaffold's own-body guard refuses it -- silently, every tick, so the step
+            // wedged, replanned the same route, and the job timed out into the same replan
+            // (7-log tree: exact x=3.80, floor at 4,-60,5, top two logs never reached).
+            // Step back to the previous node's centre, then place.
+            if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(floor))) {
+                event("approach", "followApproach", "step-back", floor, "body overlaps scaffold floor cell");
+                me.getNavigation().stop();
+                me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
+                return;
+            }
             if (placeScaffold(floor, id)) noteProgress();
+            else skipApproach(work, "scaffold placement refused at " + floor.toShortString());
             return;
         }
         if (clearFalling(nextPos)) return; // never step under a gravel/sand column
