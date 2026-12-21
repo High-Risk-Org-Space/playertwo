@@ -1137,6 +1137,7 @@ final class EntityBody implements Body {
     }
 
     private void pickUpItems() {
+        if (!me.isAlive()) return; // a corpse must not re-collect its own death drops
         // Orbs it walks through are its, as they would be a player's (a thrown bottle feeds it too).
         int points = 0;
         for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class,

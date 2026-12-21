@@ -290,6 +290,11 @@ public class CompanionEntity extends CompanionBase {
     public void aiStep() {
         super.aiStep();
         if (level().isClientSide) return;
+        // A dying companion is still in the world for its death animation, but it must not
+        // act: its brain kept working and pickUpItems re-collected the things it had just
+        // dropped, which then vanished with the corpse -- the respawned companion retrieved
+        // "(nothing there)" (seed 777 run 50753140740; scenario run 50769468965).
+        if (dead || getHealth() <= 0) return;
         ensureBrain();
         body.tickServer();
         if (rosterDirty) {
