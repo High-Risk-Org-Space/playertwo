@@ -485,10 +485,16 @@ class BuildTest {
         Map<String, Integer> bare = new HashMap<>(inv);
         bare.remove("ars_nouveau:volcanic_sourcelink");
         assertFalse(planner.plan("ars_nouveau:source_gem", 1, bare).feasible());
-        // Standing already: no build step, supply untouched.
-        Plan standing = planner.plan("ars_nouveau:source_gem", 1, inv, Set.of("ars_nouveau:imbuement_chamber"));
+        // Standing already, pedestals and all: no build step, supply untouched.
+        Plan standing = planner.plan("ars_nouveau:source_gem", 1, inv,
+                Set.of("ars_nouveau:imbuement_chamber", "ars_nouveau:arcane_pedestal"));
         assertTrue(standing.feasible());
         assertTrue(standing.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
+        // A chamber standing without its pedestals is not usable: the ring is built first.
+        Plan ringless = planner.plan("ars_nouveau:source_gem", 1, inv, Set.of("ars_nouveau:imbuement_chamber"));
+        assertTrue(ringless.feasible());
+        assertTrue(ringless.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build),
+                "standing without pedestals builds the ring: " + ringless.steps());
     }
 
     @Test

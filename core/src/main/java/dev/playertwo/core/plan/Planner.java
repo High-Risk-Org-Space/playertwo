@@ -380,7 +380,7 @@ public final class Planner {
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
             String pedestal = adapters.pedestal(r.type());
-            boolean usable = standing.contains(sup.station())
+            boolean usable = sup.station() != null && standing.contains(sup.station())
                     && (pedestal == null || standing.contains(pedestal));
             if (sup.standingOnly() && adapters.setup(r.type()) == null && !usable)
                 return dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isPresent()
