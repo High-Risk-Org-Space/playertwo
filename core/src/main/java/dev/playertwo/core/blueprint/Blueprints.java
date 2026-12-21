@@ -90,6 +90,7 @@ public final class Blueprints {
             case "mana_setup", "mana setup", "endoflame setup" -> Optional.of(manaSetup());
             case "source_setup", "source setup", "volcanic sourcelink setup" -> Optional.of(sourceSetup());
             case "blood altar", "tier 2 blood altar" -> Optional.of(bloodAltar(2));
+            case "infusion altar", "infusion_altar" -> Optional.of(infusionAltar());
             case "tier 1 blood altar" -> Optional.of(bloodAltar(1));
             case "tier 3 blood altar" -> Optional.of(bloodAltar(3));
             case "tier 4 blood altar" -> Optional.of(bloodAltar(4));
@@ -167,6 +168,9 @@ public final class Blueprints {
             // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
             // altar placed by the planner would silently fail every tier 2 recipe anyway.
             case "bloodmagic:altar" -> Optional.of(bloodAltar(Math.max(2, Math.min(5, level))));
+            // The ring is plain blocks in fixed cells and needs no power: altar, eight
+            // pedestals and the lever that starts it, so a seed order can raise its own.
+            case "mysticalagriculture:infusion_altar" -> Optional.of(infusionAltar());
             // These three work once built, needing no power network; the IE cubes are
             // hammered into form (Goal.Build.finish). A bare casting table is not a
             // smeltery; the melt station behind a faucet is the one this builds.
@@ -358,6 +362,21 @@ public final class Blueprints {
                 p.item().equals("ars_nouveau:enchanting_apparatus")
                         || p.item().equals("ars_nouveau:imbuement_chamber"));
         return sourcelink && station ? SOURCE_CHARCOAL : 0;
+    }
+
+    /**
+     * Mystical Agriculture's infusion altar with its full ring: eight infusion pedestals
+     * three blocks out on the axes and (2,2) on the diagonals (the geometry the harness
+     * ring proved), and a floor lever beside the altar, which is what starts an infusion.
+     * No power or fluid supply is part of it; the essence is the recipe's own input.
+     */
+    public static Goal.Build infusionAltar() {
+        List<Goal.Placement> out = new ArrayList<>();
+        for (int[] d : new int[][]{{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {2, 2}, {2, -2}, {-2, 2}, {-2, -2}})
+            out.add(exact(d[0], 0, d[1], "mysticalagriculture:infusion_pedestal"));
+        out.add(exact(1, 0, 0, "minecraft:lever", "face=floor,facing=east"));
+        out.add(exact(0, 0, 0, "mysticalagriculture:infusion_altar"));
+        return new Goal.Build("infusion altar", out);
     }
 
     /**
@@ -880,16 +899,20 @@ public final class Blueprints {
     }
 
     /**
-     * Dissolution chamber with a pitiful generator beside it. Arena-proven to build, fuel and
-     * stay standing, but not to run the chamber: beside, on top of, facing it, and wired
-     * through a Powah cable, the chamber stored 60 FE in 60 s every time and produced
-     * nothing. The plant stands as a charcoal generator for other loads; powering this
-     * chamber is not claimed.
+     * Dissolution chamber with three pitiful generators around it. One generator was
+     * arena-disproven as chamber power (60 FE stored in 60 s beside, on top of, facing
+     * it, and cabled): a pitiful generator makes 30 FE/t and the chamber draws more
+     * than that per tick, so a single one can never keep its work buffer ahead of the
+     * draw and the run starves where it stands. Three make 90 FE/t, at or above the
+     * draw, which is the same arrangement the adapter setup builds (and pre-charges
+     * for 20 s before inputs go in). The generators stay standing; refuel tops them up.
      */
     public static Goal.Build pitifulGenerator() {
         return new Goal.Build("pitiful generator", List.of(
                 exact(2, 0, 0, "industrialforegoing:dissolution_chamber"),
-                exact(3, 0, 0, "industrialforegoing:pitiful_generator")));
+                exact(3, 0, 0, "industrialforegoing:pitiful_generator"),
+                exact(1, 0, 0, "industrialforegoing:pitiful_generator"),
+                exact(2, 0, 1, "industrialforegoing:pitiful_generator")));
     }
 
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */

@@ -11,9 +11,136 @@
         ],
         "output": "output",
         "fluid": "inputFluid"
+      },
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ],
+        "charge_seconds": 20
+      }
+    },
+    "industrialforegoing:latex_processing": {
+      "mode": "machine",
+      "station": "industrialforegoing:latex_processing_unit",
+      "cost": 6,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:fluid_extractor": {
+      "mode": "machine",
+      "station": "industrialforegoing:fluid_extractor",
+      "cost": 6,
+      "wait": 300,
+      "setup": {
+        "place": [
+          {
+            "block": "minecraft:oak_log",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                1
+              ],
+              [
+                0,
+                0,
+                -1
+              ]
+            ]
+          },
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                0,
+                1,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
       }
     }
   },
+  "recipes": [
+    {
+      "id": "playertwo:latex_processing/dryrubber",
+      "type": "industrialforegoing:latex_processing",
+      "inputs": [
+        [
+          "industrialforegoing:latex_bucket"
+        ],
+        [
+          "minecraft:water_bucket"
+        ]
+      ],
+      "output": "industrialforegoing:dryrubber"
+    },
+    {
+      "id": "playertwo:fluid_extractor/latex_bucket",
+      "type": "industrialforegoing:fluid_extractor",
+      "input": [
+        "minecraft:bucket"
+      ],
+      "output": "industrialforegoing:latex_bucket"
+    }
+  ],
   "refuel": [
     {
       "block": "industrialforegoing:pitiful_generator",

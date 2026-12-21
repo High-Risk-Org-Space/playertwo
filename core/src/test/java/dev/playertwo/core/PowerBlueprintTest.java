@@ -47,16 +47,25 @@ class PowerBlueprintTest {
 
         var pitiful = cells(Blueprints.pitifulGenerator());
         assertEquals("industrialforegoing:dissolution_chamber", pitiful.get("2,0,0").item());
+        // Three generators at 30 FE/t each: one was arena-disproven against the chamber's
+        // draw (60 FE stored in 60 s), three reach 90 FE/t and keep the buffer ahead.
+        assertEquals(3, Blueprints.materials(Blueprints.pitifulGenerator())
+                .get("industrialforegoing:pitiful_generator"));
         assertEquals("industrialforegoing:pitiful_generator", pitiful.get("3,0,0").item());
+        assertEquals("industrialforegoing:pitiful_generator", pitiful.get("1,0,0").item());
+        assertEquals("industrialforegoing:pitiful_generator", pitiful.get("2,0,1").item());
     }
 
     @Test
     void buildsGatherCharcoalAndCapacitorsAsExtras() {
         for (Goal.Build b : List.of(Blueprints.thermalGenerator(), Blueprints.powahGenerator(),
-                Blueprints.techrebornGenerator(), Blueprints.pitifulGenerator())) {
+                Blueprints.techrebornGenerator())) {
             assertEquals(Map.of("minecraft:charcoal", Blueprints.GENERATOR_CHARCOAL), Blueprints.extras(b), b.name());
             assertEquals(Blueprints.GENERATOR_CHARCOAL, Blueprints.materials(b).get("minecraft:charcoal"), b.name());
         }
+        // Each of the pitiful plant's three generators is fuelled at build time.
+        assertEquals(Map.of("minecraft:charcoal", 3 * Blueprints.GENERATOR_CHARCOAL),
+                Blueprints.extras(Blueprints.pitifulGenerator()));
         assertEquals(Map.of("minecraft:charcoal", Blueprints.GENERATOR_CHARCOAL, "enderio:basic_capacitor", 2),
                 Blueprints.extras(Blueprints.enderioGenerator()), "a capacitor in the mill and one in the generator");
         assertTrue(Blueprints.extras(Blueprints.createPress()).isEmpty(), "no extras on layouts without a generator");

@@ -301,6 +301,8 @@ class MachineSetupTest {
             "thermal:pulverizer", "thermal:sawmill", "thermal:smelter", "thermal:furnace", "thermal:centrifuge",
             "enderio:sag_milling", "enderio:alloy_smelting",
             "powah:energizing",
+            "industrialforegoing:dissolution_chamber", "industrialforegoing:latex_processing",
+            "industrialforegoing:fluid_extractor", "mysticalagriculture:reprocessor",
             "techreborn:grinder", "techreborn:compressor", "techreborn:extractor", "techreborn:assembling_machine",
             "techreborn:blast_furnace", "techreborn:centrifuge", "techreborn:chemical_reactor",
             "techreborn:distillation_tower", "techreborn:implosion_compressor", "techreborn:industrial_electrolyzer",
@@ -317,7 +319,11 @@ class MachineSetupTest {
         // or an item installed into it (the alchemy table's blood orb).
         for (String type : SETUP_TYPES) {
             var setup = ad.setup(type);
-            assertTrue(!setup.place().isEmpty() || !setup.install().isEmpty(), type);
+            // The seed reprocessor burns coal in its own fuel slot, so its setup is empty:
+            // placing the machine is the whole arrangement. The alchemy table's setup is
+            // its installed orb. Every other setup places blocks.
+            if (!type.equals("mysticalagriculture:reprocessor"))
+                assertTrue(!setup.place().isEmpty() || !setup.install().isEmpty(), type);
             for (var place : setup.place()) {
                 assertFalse(place.blocks().isEmpty(), type);
                 assertFalse(place.at().isEmpty(), type);
@@ -408,8 +414,9 @@ class MachineSetupTest {
             bare.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
             assertFalse(new Planner(bare, ad).plan("test:output", 1, Map.of("test:input", 4, sup.station(), 1)).feasible(),
                     type + ": carrying the bare station is not a working setup");
-            assertTrue(new Planner(bare, ad).plan("test:output", 1, Map.of("test:input", 4), Set.of(sup.station())).feasible(),
-                    type + ": a standing station needs no setup gathered");
+            assertTrue(new Planner(bare, ad).plan("test:output", 1,
+                    Map.of("test:input", 4, "minecraft:coal", 4), Set.of(sup.station())).feasible(),
+                    type + ": a standing station needs no setup gathered (its own fuel still burns)");
         }
     }
 
