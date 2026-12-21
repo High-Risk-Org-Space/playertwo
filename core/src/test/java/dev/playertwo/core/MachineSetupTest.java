@@ -109,6 +109,23 @@ class MachineSetupTest {
         assertEquals("ae2:interface", network.get("2,0,0").item());
         assertEquals("ae2:drive", network.get("3,0,0").item());
         assertEquals(Blueprints.AE2_POWER, network.get("2,0,-1").item());
+        assertEquals(Map.of("ae2:item_storage_cell_1k", 1), Blueprints.extras(Blueprints.ae2Network()),
+                "a drive with no cell stores nothing, so the build gathers one");
+
+        var full = cells(Blueprints.ae2ControllerNetwork());
+        assertEquals("ae2:controller", full.get("4,0,0").item());
+        assertEquals("ae2:fluix_glass_cable", full.get("3,0,0").item(), "one cable between interface and controller");
+        assertEquals("ae2:interface", full.get("2,0,0").item());
+        assertEquals("ae2:drive", full.get("3,0,1").item(), "drive touches only the cable");
+        assertEquals("ae2:pattern_provider", full.get("3,0,-1").item(), "provider touches only the cable");
+        assertEquals("ae2:molecular_assembler", full.get("3,1,-1").item(), "assembler over the provider");
+        assertEquals("ae2:1k_crafting_storage", full.get("4,0,-1").item());
+        assertEquals(Blueprints.AE2_POWER, full.get("2,0,-1").item());
+        assertEquals("ae2:controller", Blueprints.ae2ControllerNetwork().placements().get(0).item(),
+                "controller first: the cable part is clicked onto its face");
+        assertEquals("ae2:fluix_glass_cable", Blueprints.ae2ControllerNetwork().placements().get(1).item(),
+                "cable second, before the drive and provider enclose its cell");
+        assertEquals(Map.of("ae2:item_storage_cell_1k", 1), Blueprints.extras(Blueprints.ae2ControllerNetwork()));
 
         for (String machine : Blueprints.MEKANISM_MACHINES) {
             Goal.Build b = Blueprints.mekanismMachine(machine).orElseThrow();
@@ -120,6 +137,22 @@ class MachineSetupTest {
             assertEquals("facing=north", c.get("2,0,2").state());
         }
         assertTrue(Blueprints.mekanismMachine("fusion_reactor").isEmpty());
+
+        // The purification chamber is not the bare machine: its oxygen supply is built with it.
+        var purify = cells(Blueprints.mekanismMachine("purification_chamber").orElseThrow());
+        assertEquals("mekanism:electrolytic_separator", purify.get("2,0,0").item());
+        assertEquals("facing=north", purify.get("2,0,0").state(), "oxygen tank on the east face, into the tube");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("3,0,0").item());
+        assertEquals("mekanism:purification_chamber", purify.get("4,0,0").item());
+        assertEquals("mekanism:basic_universal_cable", purify.get("2,0,1").item(), "power behind the separator");
+        assertEquals("mekanism:basic_universal_cable", purify.get("4,0,1").item(), "power behind the chamber");
+        assertEquals(Blueprints.MEKANISM_GAS_POWER, purify.get("3,0,2").item());
+        assertEquals(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube"),
+                Blueprints.GROUPS.get(Blueprints.MEKANISM_GAS_POWER).get(0),
+                "no heat generator: ~112 J/t cannot run the separator and chamber together");
+        assertEquals(Map.of("minecraft:water_bucket", 1),
+                Blueprints.extras(Blueprints.mekanismPurification()),
+                "a dry separator makes no oxygen, so the build gathers its water");
     }
 
     @Test
@@ -133,6 +166,10 @@ class MachineSetupTest {
         assertEquals("ae2 inscriber", Blueprints.forRecipe("ae2:inscriber").orElseThrow().name());
         assertEquals("mekanism enrichment chamber", Blueprints.forRecipe("mekanism:enriching").orElseThrow().name());
         assertEquals("mekanism metallurgic infuser", Blueprints.forRecipe("mekanism:metallurgic_infusing").orElseThrow().name());
+        assertEquals("mekanism purification chamber", Blueprints.forRecipe("mekanism:purifying").orElseThrow().name(),
+                "a clump order builds the chamber with its oxygen supply, not the bare chamber");
+        for (String type : List.of("mekanism:crushing", "mekanism:combining", "mekanism:sawing", "mekanism:compressing"))
+            assertTrue(Blueprints.forRecipe(type).isPresent(), type);
         assertTrue(Blueprints.forRecipe("botania:mana_infusion").isEmpty(), "no layout, no auto-build");
     }
 
@@ -146,6 +183,10 @@ class MachineSetupTest {
         assertEquals(Blueprints.createCrusher(), parser.parse("build create crushing wheels").orElseThrow());
         assertEquals(Blueprints.ae2Inscriber(), parser.parse("build an ae2 inscriber").orElseThrow());
         assertEquals(Blueprints.ae2Network(), parser.parse("build an me network").orElseThrow());
+        assertEquals(Blueprints.ae2ControllerNetwork(), parser.parse("build an me controller network").orElseThrow());
+        assertEquals(Blueprints.ae2ControllerNetwork(), parser.parse("build a full me network").orElseThrow());
+        assertEquals(Blueprints.mekanismPurification(),
+                parser.parse("build a mekanism purification chamber").orElseThrow());
         assertEquals(Blueprints.mekanismMachine("enrichment_chamber").orElseThrow(),
                 parser.parse("build a mekanism enrichment chamber").orElseThrow());
         assertEquals(Blueprints.mekanismMachine("precision_sawmill").orElseThrow(),
@@ -306,6 +347,23 @@ class MachineSetupTest {
             assertTrue(new Planner(bare, ad).plan("test:output", 1, Map.of("test:input", 4), Set.of(sup.station())).feasible(),
                     type + ": a standing station needs no setup gathered");
         }
+    }
+
+    @Test
+    void purifyingRecipesPlanWithoutAnOxygenItem() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        var shape = ad.shape("mekanism:purifying").orElseThrow();
+        // The iron clump recipe as Mekanism 10.4 ships it: oxygen is a chemical input with no
+        // item stand-in, supplied by the separator-and-tube setup the layout builds.
+        var parsed = dev.playertwo.core.adapter.RecipeJson.parse(
+                com.google.gson.JsonParser.parseString("{\"type\":\"mekanism:purifying\","
+                        + "\"chemicalInput\":{\"amount\":1,\"gas\":\"mekanism:oxygen\"},"
+                        + "\"itemInput\":{\"ingredient\":{\"tag\":\"forge:ores/iron\"}},"
+                        + "\"output\":{\"count\":3,\"item\":\"mekanism:clump_iron\"}}").getAsJsonObject(), shape).orElseThrow();
+        assertEquals("mekanism:clump_iron", parsed.output());
+        assertEquals(3, parsed.outputCount());
+        assertEquals(1, parsed.inputs().size(), "the ore only: oxygen is piped, not carried");
+        assertEquals(List.of("#forge:ores/iron"), parsed.inputs().get(0).alternatives());
     }
 
     @Test

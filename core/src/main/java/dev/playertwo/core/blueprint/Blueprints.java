@@ -29,6 +29,13 @@ public final class Blueprints {
     public static final String AE2_POWER = "playertwo:ae2_power";
     /** Mekanism power behind the cable: a carried creative cell/cube, else a heat generator to feed. */
     public static final String MEKANISM_POWER = "playertwo:mekanism_power";
+    /**
+     * Power for the oxygen setup: a carried creative cell/cube only. A heat generator's ~112 J/t
+     * cannot run an electrolytic separator and a purification chamber together, and charcoal
+     * through it costs about 900 J a piece against the pair's draw, so offering one would build
+     * a setup that stalls instead of saying what it needs.
+     */
+    public static final String MEKANISM_GAS_POWER = "playertwo:mekanism_gas_power";
     /** A water source block, poured from a carried bucket (the empty bucket comes back). */
     public static final String WATER = "playertwo:water";
     /** Channel walling for the water beside a wheel: cobblestone, so it survives the flow. */
@@ -50,6 +57,7 @@ public final class Blueprints {
             ROTATION_SOURCE, List.of(List.of("create:creative_motor", "create:water_wheel")),
             AE2_POWER, List.of(List.of("ae2:creative_energy_cell", "ae2:vibration_chamber")),
             MEKANISM_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube", "mekanismgenerators:heat_generator")),
+            MEKANISM_GAS_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube")),
             WATER, List.of(List.of("minecraft:water_bucket")),
             CHANNEL, List.of(List.of("minecraft:cobblestone")),
             BLAZE_BURNER_OR_BASE, List.of(List.of("create:blaze_burner", "minecraft:cobblestone")));
@@ -67,6 +75,7 @@ public final class Blueprints {
             case "ae2_inscriber" -> Optional.of(ae2Inscriber());
             case "ae2_charger" -> Optional.of(ae2Charger());
             case "ae2_network" -> Optional.of(ae2Network());
+            case "ae2_controller_network", "me_controller_network", "full_me_network" -> Optional.of(ae2ControllerNetwork());
             case "smeltery" -> Optional.of(smeltery());
             case "coke_oven", "coke oven" -> Optional.of(cokeOven());
             case "blast_furnace", "blast furnace" -> Optional.of(blastFurnace());
@@ -116,11 +125,13 @@ public final class Blueprints {
             "mekanism:combining", "combiner",
             "mekanism:sawing", "precision_sawmill",
             "mekanism:metallurgic_infusing", "metallurgic_infuser",
-            "mekanism:compressing", "osmium_compressor");
+            "mekanism:compressing", "osmium_compressor",
+            "mekanism:purifying", "purification_chamber");
 
     /** The Mekanism machines with a layout, by block path. */
     public static final List<String> MEKANISM_MACHINES = List.of(
-            "enrichment_chamber", "crusher", "combiner", "precision_sawmill", "metallurgic_infuser", "osmium_compressor");
+            "enrichment_chamber", "crusher", "combiner", "precision_sawmill", "metallurgic_infuser", "osmium_compressor",
+            "purification_chamber");
 
     /**
      * The structure that makes a standing-only adapter station usable, for the stations whose
@@ -506,13 +517,38 @@ public final class Blueprints {
     /**
      * The smallest usable ME network: an interface (where the companion puts things in and takes
      * them out), a drive beside it and power behind the interface. No controller — an ad-hoc
-     * network carries these two. A storage cell carried at build time is fitted into the drive;
-     * without one the network stands but stores nothing.
+     * network carries these two. A 1k storage cell is gathered with the build (a cell already
+     * carried is used instead) and fitted into the drive, so the network stores from the start.
      */
     public static Goal.Build ae2Network() {
         return new Goal.Build("me network", List.of(
                 exact(2, 0, 0, "ae2:interface"),
                 exact(3, 0, 0, "ae2:drive"),
+                exact(2, 0, -1, AE2_POWER)));
+    }
+
+    /**
+     * A controller ME network with room to grow: an interface west, one fluix glass cable, the
+     * controller east of the cable, a drive south of the cable and a pattern provider north of
+     * it, a molecular assembler over the provider and 1k crafting storage beside the provider,
+     * power north of the interface. The drive and the provider touch nothing but the cable, so
+     * storage and autocrafting only work if the cable part really connects them to the
+     * controller's channels — an ad-hoc network cannot carry this many devices. The cable is a
+     * part, not a block: the body clicks it onto the controller's west face like a player
+     * (placed second, before the drive and provider enclose its cell). A 1k storage cell is
+     * gathered and fitted into the drive as on the small network, and encoded patterns carried
+     * at build time are fitted into the provider with their encoding intact; encoding a blank
+     * pattern is still the player's terminal work.
+     */
+    public static Goal.Build ae2ControllerNetwork() {
+        return new Goal.Build("me controller network", List.of(
+                exact(4, 0, 0, "ae2:controller"),
+                exact(3, 0, 0, "ae2:fluix_glass_cable"),
+                exact(2, 0, 0, "ae2:interface"),
+                exact(3, 0, 1, "ae2:drive"),
+                exact(3, 0, -1, "ae2:pattern_provider"),
+                exact(3, 1, -1, "ae2:molecular_assembler"),
+                exact(4, 0, -1, "ae2:1k_crafting_storage"),
                 exact(2, 0, -1, AE2_POWER)));
     }
 
@@ -532,10 +568,35 @@ public final class Blueprints {
      */
     public static Optional<Goal.Build> mekanismMachine(String machine) {
         if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
+        if (machine.equals("purification_chamber")) return Optional.of(mekanismPurification());
         return Optional.of(new Goal.Build("mekanism " + machine.replace('_', ' '), List.of(
                 exact(2, 0, 0, "mekanism:" + machine, "facing=north"),
                 exact(2, 0, 1, "mekanism:basic_universal_cable"),
                 exact(2, 0, 2, MEKANISM_POWER, "facing=north"))));
+    }
+
+    /**
+     * A purification chamber with its oxygen supply built in, the first Mekanism gas chain:
+     * an electrolytic separator west, a basic pressurized tube east of it into the chamber's
+     * west face, universal cables behind both machines and the power source behind the middle
+     * cable. The separator faces north, so its right-hand (oxygen) tank ejects east into the
+     * tube; the hydrogen tank fills on its west side and stops the separator once full, which
+     * is long after one purification run has its oxygen. A water bucket is gathered with the
+     * build and poured into the separator as it completes (the empty bucket comes back), worth
+     * about 500 mB of oxygen against the roughly 200 mB a run spends; refilling it and dumping
+     * or using the hydrogen are the player's to arrange after that. Power is a carried creative
+     * cell/cube only (see {@link #MEKANISM_GAS_POWER}): no charcoal generator the companion
+     * builds runs this pair.
+     */
+    public static Goal.Build mekanismPurification() {
+        return new Goal.Build("mekanism purification chamber", List.of(
+                exact(2, 0, 0, "mekanism:electrolytic_separator", "facing=north"),
+                exact(3, 0, 0, "mekanism:basic_pressurized_tube"),
+                exact(4, 0, 0, "mekanism:purification_chamber", "facing=north"),
+                exact(2, 0, 1, "mekanism:basic_universal_cable"),
+                exact(3, 0, 1, "mekanism:basic_universal_cable"),
+                exact(4, 0, 1, "mekanism:basic_universal_cable"),
+                exact(3, 0, 2, MEKANISM_GAS_POWER, "facing=north")));
     }
 
     /**
@@ -653,14 +714,18 @@ public final class Blueprints {
 
     /**
      * Items a build gathers beyond its blocks and fits into them as it completes: charcoal for
-     * each generator, a basic capacitor for each Ender IO machine/generator. Empty for every
-     * other layout. The body skips an extra the standing block already holds.
+     * each generator, a basic capacitor for each Ender IO machine/generator, a 1k storage cell
+     * for an ME drive, and a water bucket for an electrolytic separator. Empty for every other
+     * layout. The body skips an extra the standing block already holds, and a storage cell
+     * already carried (any size) is fitted instead of gathering the 1k.
      */
     public static Map<String, Integer> extras(Goal.Build build) {
         Map<String, Integer> out = new TreeMap<>();
         for (Goal.Placement p : build.placements()) {
             if (FUELLED_GENERATORS.contains(p.item())) out.merge("minecraft:charcoal", GENERATOR_CHARCOAL, Integer::sum);
             if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
+            if (p.item().equals("ae2:drive")) out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
+            if (p.item().equals("mekanism:electrolytic_separator")) out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
         return out;
     }

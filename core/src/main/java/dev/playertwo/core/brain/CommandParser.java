@@ -186,6 +186,8 @@ public final class CommandParser {
             case "ae2_inscriber", "inscriber" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_inscriber").map(Goal.class::cast);
             case "ae2_charger", "charger" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_charger").map(Goal.class::cast);
             case "me_network", "ae2_network" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_network").map(Goal.class::cast);
+            case "me_controller_network", "ae2_controller_network", "full_me_network", "controller_network" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("ae2_controller_network").map(Goal.class::cast);
             case "thermal_generator", "thermal_power_plant", "stirling_dynamo", "power_plant", "generator" ->
                     dev.playertwo.core.blueprint.Blueprints.named("thermal_generator").map(Goal.class::cast);
             case "ender_io_generator", "enderio_generator", "ender_io_power_plant" ->

@@ -75,6 +75,7 @@ class AdapterStationTest {
             "mekanism:sawing machine mekanism:precision_sawmill",
             "mekanism:metallurgic_infusing machine mekanism:metallurgic_infuser",
             "mekanism:compressing machine mekanism:osmium_compressor",
+            "mekanism:purifying machine mekanism:purification_chamber",
             "thermal:pulverizer machine thermal:machine_pulverizer",
             "thermal:sawmill machine thermal:machine_sawmill",
             "thermal:smelter machine thermal:machine_smelter",
