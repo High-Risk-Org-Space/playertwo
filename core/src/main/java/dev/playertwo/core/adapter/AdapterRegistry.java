@@ -61,7 +61,10 @@ public final class AdapterRegistry {
      * container where it declares one, the rest of the group being the default otherwise),
      * and buckets poured into it (a tank of water). {@code chargeSeconds}
      * lets a minimal generator fill the machine's buffer before inputs go in, for machines
-     * whose per-tick draw far outruns the generator (a blast furnace). {@code heatBonus} is
+     * whose per-tick draw far outruns the generator (a blast furnace); where the buffer
+     * must reach a stated level first, {@code chargeEnergy} ends the wait as soon as the
+     * station holds that much (a fusion controller ignites the moment its start energy is
+     * met and then takes no more input, so loading it early strands the run). {@code heatBonus} is
      * heat the arrangement adds beyond its placed tiers (the lava in a blast furnace's core:
      * 500). A type with a setup is buildable from materials; without one a machine must
      * already stand, powered. {@code powerPerTick} is the supply the arrangement models
@@ -73,18 +76,18 @@ public final class AdapterRegistry {
      * already standing, and neither pretends the other was built.
      */
     public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus,
-                        int powerPerTick, List<Setup> alternatives) {
+                        int powerPerTick, long chargeEnergy, List<Setup> alternatives) {
         public Setup {
             alternatives = alternatives == null ? List.of() : List.copyOf(alternatives);
         }
         public Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus) {
-            this(place, install, pour, chargeSeconds, heatBonus, 0, List.of());
+            this(place, install, pour, chargeSeconds, heatBonus, 0, 0, List.of());
         }
         /** This arrangement and its alternatives, this one first. */
         public List<Setup> variants() {
             if (alternatives.isEmpty()) return List.of(this);
             List<Setup> out = new ArrayList<>();
-            out.add(new Setup(place, install, pour, chargeSeconds, heatBonus, powerPerTick, List.of()));
+            out.add(new Setup(place, install, pour, chargeSeconds, heatBonus, powerPerTick, chargeEnergy, List.of()));
             out.addAll(alternatives);
             return List.copyOf(out);
         }
@@ -295,6 +298,7 @@ public final class AdapterRegistry {
                 o.has("charge_seconds") ? o.get("charge_seconds").getAsInt() : 0,
                 o.has("heat_bonus") ? o.get("heat_bonus").getAsInt() : 0,
                 o.has("power_per_tick") ? o.get("power_per_tick").getAsInt() : 0,
+                o.has("charge_energy") ? o.get("charge_energy").getAsLong() : 0,
                 List.copyOf(alternatives));
     }
 

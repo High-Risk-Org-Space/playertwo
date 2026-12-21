@@ -355,6 +355,15 @@ class MachineSetupTest {
         assertEquals(1, fusion.variants().get(1).place().stream()
                 .filter(pl -> pl.blocks().contains("techreborn:creative_solar_panel"))
                 .mapToInt(pl -> pl.at().size()).sum());
+        // The controller ignites as soon as its 80M start energy is met, consumes it, and
+        // then takes no input while the run draws 2048/t for 1024t: inputs loaded before
+        // the buffer holds start + run (82.1M) strand the run at tick 1 (nightly #115).
+        // Whichever arrangement supplies it, the setup pre-charges to 85M before loading:
+        // the creative panel at 8192/t needs 519 s of the 620 s cap; the survival network
+        // meets that rate only at solar peak, so its cap is daylight-scale.
+        for (var variant : fusion.variants()) assertEquals(85_000_000, variant.chargeEnergy());
+        assertEquals(620, fusion.variants().get(1).chargeSeconds());
+        assertTrue(fusion.chargeSeconds() >= 520);
         // The distillation tower pre-charges: 20/t for 400t against a 10/t generator.
         assertEquals(240, ad.setup("techreborn:distillation_tower").chargeSeconds());
         // Blast furnace casing tiers and the lava bonus: 34 cells at 40/68/95 plus 500

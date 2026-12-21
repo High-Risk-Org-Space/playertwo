@@ -3548,8 +3548,21 @@ final class EntityBody implements Body {
         if (!walkToStation()) return Status.RUNNING;
         if (stationPhase == 0) {
             var setup = activeSetup(r);
-            if (setup != null && setup.chargeSeconds() > 0 && !setupPlaced.isEmpty() && ++stationWait <= 20 * setup.chargeSeconds())
-                return Status.RUNNING;
+            if (setup != null && setup.chargeSeconds() > 0 && !setupPlaced.isEmpty()) {
+                // Pre-charge before inputs go in. Where the setup states an energy level,
+                // the wait ends when the station holds it -- a supply that fills the
+                // buffer outright (a 1.21.1 creative panel) is not made to sit out the
+                // whole charge time a slow one needs (8192/t on 1.20.1).
+                long energy = setup.chargeEnergy() > 0 ? stationEnergy() : -1;
+                if (++stationWait <= 20 * setup.chargeSeconds()
+                        && (setup.chargeEnergy() <= 0 || energy < setup.chargeEnergy())) {
+                    logCharge(sup, setup);
+                    return Status.RUNNING;
+                }
+                dbg("pre-charge for " + sup.station() + " done after " + stationWait / 20
+                        + "s, station energy " + energy
+                        + (setup.chargeEnergy() > 0 ? " of " + setup.chargeEnergy() + " wanted" : ""));
+            }
             stationWait = 0;
             // An alchemy table runs on the soul network its orb is bound to, at the orb's tier:
             // an unbound or too-weak orb (or none) will never start, so say so at once instead
@@ -3735,18 +3748,7 @@ final class EntityBody implements Body {
             releaseStation(); return Status.SUCCESS;
         }
         var active = activeSetup(r);
-        // A modelled power supply (a fusion ring's generator network) reports what it is
-        // actually delivering while the station charges: stored energy, the rate since the
-        // last reading, and the modelled rate, so a network that is not charging says so
-        // in numbers instead of timing out silently.
-        if (active != null && active.powerPerTick() > 0 && stationWait % 200 == 1) {
-            long energy = stationEnergy();
-            long rate = energy >= 0 && chargeSeenAt > 0 && me.tickCount > chargeSeenAt
-                    ? Math.max(0, (energy - chargeSeen) / (me.tickCount - chargeSeenAt)) : 0;
-            dbg(sup.station() + " charge energy=" + energy + " rate=" + rate + "/t modelled="
-                    + active.powerPerTick() + "/t waited=" + stationWait / 20 + "s");
-            if (energy >= 0) { chargeSeen = energy; chargeSeenAt = me.tickCount; }
-        }
+        logCharge(sup, active);
         // A minimal generator feeding a hungry machine is slow, not broken: give a built setup longer.
         // Top its fuel up from what is carried while waiting: the setup's first load covers a
         // short run, and a long one (a blast furnace at 128/t) burns through it many times over.
@@ -4857,6 +4859,22 @@ final class EntityBody implements Body {
     /** The arrangement in use for this recipe: the variant ensureSetup chose, else the pack's first. */
     private dev.playertwo.core.adapter.AdapterRegistry.Setup activeSetup(Recipe r) {
         return chosenSetup != null ? chosenSetup : KnowledgeLoader.ADAPTERS.setup(r.type());
+    }
+
+    /**
+     * A modelled power supply (a fusion ring's generator network) reports what it is
+     * actually delivering while the station charges, pre-charge included: stored energy,
+     * the rate since the last reading, and the modelled rate, so a network that is not
+     * charging says so in numbers instead of timing out silently.
+     */
+    private void logCharge(RecipeSupport sup, dev.playertwo.core.adapter.AdapterRegistry.Setup setup) {
+        if (setup == null || setup.powerPerTick() <= 0 || stationWait % 200 != 1) return;
+        long energy = stationEnergy();
+        long rate = energy >= 0 && chargeSeenAt > 0 && me.tickCount > chargeSeenAt
+                ? Math.max(0, (energy - chargeSeen) / (me.tickCount - chargeSeenAt)) : 0;
+        dbg(sup.station() + " charge energy=" + energy + " rate=" + rate + "/t modelled="
+                + setup.powerPerTick() + "/t waited=" + stationWait / 20 + "s");
+        if (energy >= 0) { chargeSeen = energy; chargeSeenAt = me.tickCount; }
     }
 
     /** Stored energy the station admits to in its saved tag, or -1 where it admits none. */

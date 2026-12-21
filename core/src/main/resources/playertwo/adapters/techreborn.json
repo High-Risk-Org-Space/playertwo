@@ -1718,9 +1718,13 @@
                 ]
               }
             ],
-            "power_per_tick": 8192
+            "power_per_tick": 8192,
+            "charge_seconds": 620,
+            "charge_energy": 85000000
           }
-        ]
+        ],
+        "charge_seconds": 3600,
+        "charge_energy": 85000000
       }
     },
     "techreborn:alloy_smelter": {

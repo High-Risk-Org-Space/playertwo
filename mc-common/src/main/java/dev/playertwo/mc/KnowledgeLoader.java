@@ -404,26 +404,20 @@ public final class KnowledgeLoader {
             }
             // A shaped station recipe (the rolling machine's 3x3 grid) declares pattern/key
             // instead of ingredients; the layout is what the machine reads, so keep it as
-            // nine cells naming the input that belongs in each.
-            if (json.has("pattern") && json.has("key")) {
-                var key = json.getAsJsonObject("key");
+            // nine cells naming the input that belongs in each. The pattern may sit at the
+            // top level or nested under "shaped" (Tech Reborn 1.20.1): RecipeJson reads both.
+            var shapedCells = dev.playertwo.core.adapter.RecipeJson.shapedGrid(json);
+            if (!shapedCells.isEmpty()) {
                 List<Integer> cells = new ArrayList<>();
-                for (int i = 0; i < 9; i++) cells.add(-1);
                 boolean mapped = true;
-                var rows = json.getAsJsonArray("pattern");
-                for (int row = 0; row < Math.min(3, rows.size()) && mapped; row++) {
-                    String line = rows.get(row).getAsString();
-                    for (int col = 0; col < Math.min(3, line.length()); col++) {
-                        char c = line.charAt(col);
-                        if (c == ' ') continue;
-                        if (!key.has(String.valueOf(c))) { mapped = false; break; }
-                        List<String> ids = ingredientIds(key.get(String.valueOf(c)));
-                        int slot = -1;
-                        for (int s = 0; s < inputs.size(); s++)
-                            if (inputs.get(s).alternatives().stream().anyMatch(ids::contains)) slot = s;
-                        if (slot < 0) { mapped = false; break; }
-                        cells.set(row * 3 + col, slot);
-                    }
+                for (var cell : shapedCells) {
+                    if (cell == null) { cells.add(-1); continue; }
+                    List<String> ids = expand(cell.alternatives());
+                    int slot = -1;
+                    for (int s = 0; s < inputs.size(); s++)
+                        if (inputs.get(s).alternatives().stream().anyMatch(ids::contains)) slot = s;
+                    if (slot < 0) { mapped = false; break; }
+                    cells.add(slot);
                 }
                 if (mapped) grid.addAll(cells);
             }
