@@ -106,7 +106,8 @@ class MachineSetupTest {
         assertEquals(Blueprints.ROTATION_SOURCE, crusher.get("3,3,-7").item(),
                 "the source faces south on a horizontal line, never down: a water wheel cannot face down");
         assertEquals("facing=south,axis=z", crusher.get("3,3,-7").state());
-        assertEquals(Blueprints.WATER, crusher.get("4,4,-7").item());
+        assertEquals(Blueprints.WATER, crusher.get("2,4,-7").item(),
+                "channel on the wheel's west face: east-face flow turns the valid pair the way that never pulls items down");
         assertEquals(16, Blueprints.materials(Blueprints.createCrusher()).get(Blueprints.CHANNEL),
                 "channel plus outflow pit: uncontained outflow floods the wheels and washes items away");
 
@@ -216,12 +217,12 @@ class MachineSetupTest {
         Fake f = new Fake();
         f.inv.putAll(Map.of("create:depot", 1, "create:mechanical_press", 1, "create:cogwheel", 1,
                 "create:large_cogwheel", 1, "create:shaft", 1, "create:water_wheel", 1,
-                "minecraft:cobblestone", 7, "minecraft:water_bucket", 1));
+                "minecraft:cobblestone", 16, "minecraft:water_bucket", 1));
         Companion c = companion(f, new Knowledge(), new AdapterRegistry());
         c.setGoal(Blueprints.createPress());
         for (int i = 0; i < 200 && c.goal() instanceof Goal.Build; i++) c.tick();
         assertEquals(List.of("Built the create press."), f.said);
-        assertEquals(14, f.placed.size(), "machine, geared drive, channel and water");
+        assertEquals(23, f.placed.size(), "machine, geared drive, channel with outflow pit and water");
         assertEquals(0, f.inv.getOrDefault("minecraft:water_bucket", 0), "the bucket was poured");
 
         // Creative source: no channel materials are gathered or placed.

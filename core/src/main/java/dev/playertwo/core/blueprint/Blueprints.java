@@ -408,6 +408,22 @@ public final class Blueprints {
         return out;
     }
 
+    /** The same channel mirrored to the wheel's west face: flow there turns the wheel the other way. */
+    private static List<Goal.Placement> westChannel(int x, int y, int z) {
+        List<Goal.Placement> out = new ArrayList<>(List.of(
+                exact(x - 2, y + 1, z, CHANNEL), exact(x - 1, y + 1, z + 1, CHANNEL),
+                exact(x - 1, y + 1, z - 1, CHANNEL), exact(x, y + 1, z, CHANNEL),
+                exact(x - 2, y, z, CHANNEL), exact(x - 1, y, z + 1, CHANNEL),
+                exact(x - 1, y, z - 1, CHANNEL),
+                exact(x - 1, y + 1, z, WATER)));
+        for (int yy = y - 1; yy >= 0; yy--) {
+            out.add(exact(x - 2, yy, z, CHANNEL));
+            out.add(exact(x - 1, yy, z + 1, CHANNEL));
+            out.add(exact(x - 1, yy, z - 1, CHANNEL));
+        }
+        return out;
+    }
+
     private static List<Goal.Placement> pressDrive(String under) {
         List<Goal.Placement> out = new ArrayList<>(List.of(
                 exact(2, 0, 0, under),
@@ -501,8 +517,11 @@ public final class Blueprints {
      * 8 RPM the pair is valid but never pulls an item through; geared up to 16 RPM it crushes
      * in seconds, drawing exactly the wheel's 256 SU (two wheels at 8 SU per RPM). The source
      * itself sits on a horizontal north shaft line through the top gearbox: a creative motor
-     * can face down, a water wheel cannot, so the horizontal line is what lets a wheel (with
-     * its east channel, dropped for a carried motor) drive the pair at all.
+     * can face down, a water wheel cannot, so the horizontal line is what lets a wheel drive
+     * the pair at all. Its channel is on the wheel's west face, not the east one the other
+     * layouts use: the pair is direction-sensitive (valid and counter-rotating either way,
+     * but only one way pulls items down through the gap), and east-face flow turns the source
+     * against the direction a creative motor on the same line gives. Dropped for a motor.
      */
     public static Goal.Build createCrusher() {
         List<Goal.Placement> out = new ArrayList<>(List.of(
@@ -524,7 +543,7 @@ public final class Blueprints {
                 exact(4, 0, -3, "create:shaft", "axis=z"),
                 exact(4, 0, -2, "create:shaft", "axis=z"),
                 exact(4, 0, -1, "create:shaft", "axis=z")));
-        out.addAll(eastChannel(3, 3, -7));
+        out.addAll(westChannel(3, 3, -7));
         return new Goal.Build("create crushing wheels", out);
     }
 
