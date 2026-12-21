@@ -125,7 +125,8 @@ class AdapterStationTest {
             "powah:furnator_nitro insert",
             "enderio:stirling_generator insert",
             "industrialforegoing:pitiful_generator insert",
-            "ars_nouveau:volcanic_sourcelink drop"
+            "ars_nouveau:volcanic_sourcelink drop",
+            "ars_nouveau:mycelial_sourcelink drop"
     );
 
     @Test
@@ -178,6 +179,13 @@ class AdapterStationTest {
             Planner planner = new Planner(k, ad);
             if (sup.station() == null) {
                 assertTrue(planner.plan("test:output", 1, inv).feasible(), type + ": no station needed");
+            } else if (sup.standingOnly() && setup == null
+                    && sup.station().equals("ars_nouveau:scribes_table")) {
+                // The one single-block blueprint station: planner builds it from the
+                // crafted/carried table, like the multi-block structures below.
+                Plan p = planner.plan("test:output", 1, inv);
+                assertTrue(p.feasible(), type + ": scribe table is built");
+                assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Build), p.steps().toString());
             } else if (sup.standingOnly() && setup == null) {
                 assertFalse(planner.plan("test:output", 1, inv).feasible(), type + ": must not plan to build " + sup.station());
                 Map<String, Integer> carrying = new HashMap<>(inv);

@@ -132,6 +132,14 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.manaSetup());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (source setup|volcanic sourcelink setup|sourcelink setup|source generation setup)( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.sourceSetup());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? source relay( here)?"))
+            return dev.playertwo.core.blueprint.Blueprints.named("source relay").map(Goal.class::cast);
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? scribe'?s? table( here)?"))
+            return dev.playertwo.core.blueprint.Blueprints.named("scribes table").map(Goal.class::cast);
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (mycelial|agronomic|vitalic|alchemical) (source|sourcelink) setup( here)?")) {
+            String kind = t.replaceAll(".*(mycelial|agronomic|vitalic|alchemical).*", "$1");
+            return dev.playertwo.core.blueprint.Blueprints.named(kind + " sourcelink setup").map(Goal.class::cast);
+        }
         Matcher blood = Pattern.compile("^(?:build|make|put up)(?: me)?(?: a| an| the)?(?: tier (\\d))? blood altar(?: here)?$").matcher(t);
         if (blood.matches()) {
             int tier = blood.group(1) == null ? 2 : Integer.parseInt(blood.group(1));

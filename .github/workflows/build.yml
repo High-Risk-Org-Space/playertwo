@@ -49,6 +49,7 @@ jobs:
         run: |
           failed=0
           python3 -I tools/ci/check_exec.py || failed=1
+          python3 -I tools/ci/check_scenarios.py || failed=1
           sh ./gradlew --no-daemon --console=plain :core:test || failed=1
           node --test tools/telemetry/test/worker.test.mjs || failed=1
           mkdir out

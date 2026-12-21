@@ -453,6 +453,72 @@ def register_modded_build_scenarios(mod_scenarios, send):
         return [], (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
             "get 1 mysticalagriculture:dirt_seeds", passed
 
+    def ars_standing_empty_jar(ox):
+        # Chamber, pedestals and an EMPTY jar stand; no sourcelink anywhere. The order
+        # alone must place the carried volcanic sourcelink by the jar, drop-feed it
+        # charcoal, wait for 500 source, then imbue — no refuel order, no harness source.
+        cmds = [f"setblock {ox + 7} -60 5 ars_nouveau:imbuement_chamber",
+                f"setblock {ox + 7} -60 7 ars_nouveau:source_jar"]
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                if dx or dz:
+                    cmds.append(f"setblock {ox + 7 + dx} -60 {5 + dz} ars_nouveau:arcane_pedestal")
+        gear = ["ars_nouveau:volcanic_sourcelink 1", "minecraft:charcoal 16",
+                "minecraft:amethyst_shard 1"]
+        def passed(y, inv, log):
+            return inv.get("ars_nouveau:source_gem", 0) >= 1 and "ars supply:" in log
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 ars_nouveau:source_gem", passed
+
+    def ars_source_relay(ox):
+        # A filled jar stands where the relay layout's west jar lands; build order
+        # gathers the wand, links jar -> relay -> jar.
+        cmds = [f"setblock {ox + 7} -60 5 ars_nouveau:source_jar",
+                f"data merge block {ox + 7} -60 5 {{source:10000}}"]
+        gear = ["ars_nouveau:source_jar 2", "ars_nouveau:relay 1",
+                "ars_nouveau:dominion_wand 1"]
+        def passed(y, inv, log):
+            return "source relay linked" in log and "Built the source relay." in log
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "build a source relay", passed
+
+    def ars_scribe_table(ox):
+        gear = ["ars_nouveau:scribes_table 1"]
+        return [], (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "build a scribe table", \
+            lambda y, inv, log: "Built the scribe's table." in log
+
+    def blood_standing_tier_upgrade(ox):
+        # Tier 2 altar stands (altar + 8 blank runes a block below); a tier 3 recipe
+        # must check the tier, build the upgrade ring around the standing altar
+        # gathering only the shortfall, then infuse.
+        cmds = [f"setblock {ox + 9} -60 5 bloodmagic:altar"]
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                if dx or dz:
+                    cmds.append(f"setblock {ox + 9 + dx} -61 {5 + dz} bloodmagic:blankrune")
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:20000}}'
+        cmds.append(f"data merge block {ox + 9} -60 5 {lp}")
+        gear = ["bloodmagic:blankrune 20", "minecraft:stone_bricks 8",
+                "minecraft:glowstone 4", "bloodmagic:reinforcedslate 1"]
+        def passed(y, inv, log):
+            return inv.get("bloodmagic:infusedslate", 0) >= 1 and \
+                "anchoring on standing bloodmagic:altar" in log
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 bloodmagic:infusedslate", passed
+
+    def mystical_standing_altar(ox):
+        # Infusion altar stands alone, no pedestals: ring it in place, then infuse.
+        cmds = [f"setblock {ox + 9} -60 5 mysticalagriculture:infusion_altar"]
+        gear = ["mysticalagriculture:infusion_pedestal 8", "minecraft:lever 1",
+                "mysticalagriculture:prosperity_seed_base 1",
+                "mysticalagriculture:inferium_essence 4", "minecraft:dirt 4"]
+        def passed(y, inv, log):
+            return inv.get("mysticalagriculture:dirt_seeds", 0) >= 1 and \
+                "anchoring on standing mysticalagriculture:infusion_altar" in log
+        return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 mysticalagriculture:dirt_seeds", passed
+
     botania = [
         ("build a terra plate and make terrasteel on it", 300, terra_plate),
         ("build an alfheim portal and trade through it", 300, alfheim_portal),
@@ -473,4 +539,9 @@ def register_modded_build_scenarios(mod_scenarios, send):
         ("build a source setup and imbue a source gem from generated source", 240, source_setup),
         ("planner builds a powered imbuement chamber and imbues a source gem from generated source", 300, planner_source),
         ("planner builds an infusion altar ring and infuses dirt seeds", 300, infusion_altar),
+        ("ars standing empty jar is supplied and imbues a source gem", 300, ars_standing_empty_jar),
+        ("build an ars source relay and link it with a dominion wand", 240, ars_source_relay),
+        ("build an ars scribe table", 180, ars_scribe_table),
+        ("blood standing tier 2 altar upgrades in place for a tier 3 slate", 420, blood_standing_tier_upgrade),
+        ("mystical standing infusion altar is ringed in place and infuses dirt seeds", 300, mystical_standing_altar),
     ]
