@@ -2041,6 +2041,10 @@ final class EntityBody implements Body {
             int bestCrowd = Integer.MAX_VALUE;
             for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) {
                 BlockPos candidate = me.blockPosition().offset(dx, 0, dz);
+                // Layouts build north of the anchor: an anchor north of the companion means
+                // walking past the structure just used to reach it, which wedges pathing
+                // against it. Shift sideways (or south) instead.
+                if (dz < -1) continue;
                 if (!level().hasChunkAt(candidate) || blockedCells(build, candidate) > 0) continue;
                 if (level().getBlockState(candidate.below()).isAir()) continue;
                 // The anchor and its southern approach must be standable: layouts build
