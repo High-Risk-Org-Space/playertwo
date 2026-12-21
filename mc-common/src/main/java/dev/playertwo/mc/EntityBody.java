@@ -257,7 +257,9 @@ final class EntityBody implements Body {
     @Override public Status dragonFight() { markWork(); return dragon.fight(); }
     @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
 
-    private int retrieveTicks;
+    private int retrieveTicks, retrieveLeft, retrieveStall;
+    private boolean retrieveTook;
+    private double retrieveBest;
     private String retrieveKey;
     /**
      * Go back to the death spot and take the things back: item entities on the ground, or
@@ -267,7 +269,7 @@ final class EntityBody implements Body {
     @Override public Status retrieve(Goal.Retrieve r) {
         markWork();
         String key = r.dim() + r.x() + "," + r.y() + "," + r.z();
-        if (!key.equals(retrieveKey)) { retrieveKey = key; retrieveTicks = 0; }
+        if (!key.equals(retrieveKey)) { retrieveKey = key; retrieveTicks = 0; retrieveLeft = -1; retrieveStall = 0; retrieveBest = Double.MAX_VALUE; retrieveTook = false; }
         if (!level().dimension().location().toString().equals(r.dim())) {
             fail("my things are in " + r.dim());
             return Status.FAILED;
@@ -275,10 +277,9 @@ final class EntityBody implements Body {
         BlockPos spot = new BlockPos(r.x(), r.y(), r.z());
         if (++retrieveTicks > 12000) { fail("couldn't reach my things at " + spot.toShortString()); return Status.FAILED; }
         double d2 = me.blockPosition().distSqr(spot);
-        if (d2 > 36) { travel(spot); return Status.RUNNING; }
+        if (d2 > 36 && retrieveLeft < 0) { travel(spot); return Status.RUNNING; }
         // Grave container first (a grave mod's block), then anything dropped on the ground.
-        boolean took = false;
-        for (BlockPos p : BlockPos.betweenClosed(spot.offset(-2, -2, -2), spot.offset(2, 2, 2))) {
+        if (d2 <= 36) for (BlockPos p : BlockPos.betweenClosed(spot.offset(-2, -2, -2), spot.offset(2, 2, 2))) {
             String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
             if (!(id.contains("tombstone") || id.contains("grave"))) continue;
             if (level().getBlockEntity(p) instanceof net.minecraft.world.Container box) {
@@ -287,25 +288,39 @@ final class EntityBody implements Body {
                     if (in.isEmpty()) continue;
                     ItemStack rest = me.inventory.stow(in.copy());
                     box.setItem(i, rest);
-                    took = true;
+                    retrieveTook = true;
                 }
             }
         }
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(spot).inflate(6),
+        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class,
+                new net.minecraft.world.phys.AABB(me.blockPosition()).inflate(6),
                 e -> e.isAlive() && !e.hasPickUpDelay())) {
             ItemStack rest = me.inventory.stow(ie.getItem().copy());
             if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
-            took = true;
+            retrieveTook = true;
         }
-        boolean left = !level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(spot).inflate(6),
-                e -> e.isAlive()).isEmpty();
-        if (left && retrieveTicks < 600) {
-            // Walk over what is left; pickup delay / scatter settles in a few seconds.
-            var drops = level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(spot).inflate(6), e -> e.isAlive());
-            if (!drops.isEmpty()) travel(drops.get(0).blockPosition());
+        // A fall death scatters its drops and water/slopes carry them well past the spot:
+        // seed 777 run 50753140740 declared "nothing there" with the whole diamond kit still
+        // on the ground nearby (only incidental diorite was picked up later). Search wide,
+        // walk to the nearest remaining drop, and only call it retrieved when none are left
+        // in that area. No progress toward the remaining drops for 600 ticks fails instead,
+        // so the interrupted order resumes rather than waiting on an unreachable drop.
+        var left = level().getEntitiesOfClass(ItemEntity.class,
+                new net.minecraft.world.phys.AABB(spot).inflate(24, 16, 24), e -> e.isAlive());
+        if (!left.isEmpty()) {
+            left.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(me)));
+            double nearest = left.get(0).distanceToSqr(me);
+            if (retrieveLeft < 0 || left.size() < retrieveLeft || nearest < retrieveBest - 4) {
+                retrieveLeft = left.size(); retrieveBest = nearest; retrieveStall = 0;
+            } else if (++retrieveStall > 600) {
+                fail("couldn't reach my things at " + spot.toShortString());
+                return Status.FAILED;
+            }
+            travel(left.get(0).blockPosition());
             return Status.RUNNING;
         }
-        dbg("retrieved things from " + spot.toShortString() + (took ? "" : " (nothing there)"));
+        if (d2 > 36) { travel(spot); return Status.RUNNING; }
+        dbg("retrieved things from " + spot.toShortString() + (retrieveTook ? "" : " (nothing there)"));
         return Status.SUCCESS;
     }
     void noteFought(LivingEntity enemy) { lastFought = enemy; }

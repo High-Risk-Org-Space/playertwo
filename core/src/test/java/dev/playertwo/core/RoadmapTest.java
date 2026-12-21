@@ -93,6 +93,36 @@ class RoadmapTest {
     }
 
     @Test
+    void orderedObtainThatKeepsFailingIsRetriedNotDroppedToFollow() {
+        // Seed 777 run 50753140740: after death the resumed cooked_beef order exhausted its
+        // routes, fell back to Follow/idle chores, and unloaded (dim=None) for the rest of
+        // the milestone. An explicit order rests and replans instead; the queue waits.
+        Knowledge k = new Knowledge();
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3));
+        boolean[] reachable = {false};
+        Fake f = new Fake() {
+            @Override public Status gather(String item, int count, Source source) {
+                if (!reachable[0]) { problem = "I couldn't find or reach enough " + item; return Status.FAILED; }
+                inv.merge(item, count, Integer::sum);
+                return Status.SUCCESS;
+            }
+        };
+        var c = new Companion(f, new Planner(k, new AdapterRegistry()));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.enqueue(new Goal.Obtain("minecraft:oak_log", 4));
+        c.enqueue(new Goal.Flatten());
+        for (int i = 0; i < 4000; i++) c.tick(); // failure cycles plus the rests between them
+        assertInstanceOf(Goal.Obtain.class, c.goal(), "ordered goal must persist, not drop to Follow");
+        assertTrue(c.busy(), "persisting order keeps its chunks loaded");
+        assertEquals(1, c.queued().size(), "queued order waits behind the persisting one");
+        assertTrue(f.said.stream().anyMatch(m -> m.contains("I'll keep trying")), f.said.toString());
+        reachable[0] = true;
+        for (int i = 0; i < 4000 && !(c.goal() instanceof Goal.Follow); i++) c.tick();
+        assertEquals(4, f.inv.getOrDefault("minecraft:oak_log", 0));
+        assertInstanceOf(Goal.Follow.class, c.goal(), "queue runs once the order is done");
+    }
+
+    @Test
     void staleProblemClearsOnNewTaskSuccessOrExpiry() {
         Fake f = new Fake();
         f.refuel = Status.FAILED; f.problem = "I've no coal";
