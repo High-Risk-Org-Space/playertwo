@@ -198,16 +198,18 @@ class BuildTest {
     @Test
     void foundryIsTheSmelteryLayoutInScorchedBlocks() {
         Goal.Build foundry = Blueprints.foundry();
-        assertEquals(9, foundry.placements().size());
-        assertEquals(Map.of("tconstruct:scorched_basin", 1, "tconstruct:scorched_bricks", 1, "tconstruct:scorched_drain", 2,
+        assertEquals(13, foundry.placements().size(), "a foundry must include its corners");
+        assertEquals(Map.of("tconstruct:scorched_basin", 1, "tconstruct:scorched_bricks", 5, "tconstruct:scorched_drain", 2,
                 "tconstruct:scorched_faucet", 2, "tconstruct:scorched_fuel_tank", 1, "tconstruct:scorched_table", 1,
                 "tconstruct:foundry_controller", 1), Blueprints.materials(foundry));
         assertTrue(foundry.placements().stream().allMatch(Goal.Placement::exact));
         assertNull(foundry.finish(), "a foundry forms itself once complete");
         var cells = new HashSet<String>();
         foundry.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
-        assertEquals(9, cells.size(), "no cell twice");
+        assertEquals(13, cells.size(), "no cell twice");
         assertFalse(cells.contains("0,1,-4"), "the interior stays hollow");
+        for (String corner : List.of("-1,1,-5", "1,1,-5", "-1,1,-3", "1,1,-3"))
+            assertTrue(cells.contains(corner), "foundry corner " + corner);
     }
 
     @Test

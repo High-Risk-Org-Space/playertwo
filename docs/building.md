@@ -53,10 +53,12 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
   itself is cast, not crafted (a brick block consumed in a basin under 360 mB of molten copper):
   the planner casts one from a fed tank or a standing smeltery/foundry, but the first controller
   from nothing still needs molten copper from somewhere it does not build (a seared melter).
-- **Foundry** (Tinkers' Construct): the same 9-block layout in scorched blocks with a foundry
-  controller (cast likewise, under molten obsidian). Scorched table/basin run the same casting
-  recipes as seared ones, so melt/cast/report/empty/refuel work on a foundry exactly as on a
-  smeltery; `check the foundry` and `empty the foundry` are understood too.
+- **Foundry** (Tinkers' Construct): the same layout in scorched blocks with a foundry
+  controller (cast likewise, under molten obsidian), plus the four corners a foundry must
+  include where a smeltery may omit them — 13 blocks. Scorched table/basin run the same casting
+  recipes as seared ones, so melt/cast/report/empty/refuel work on a foundry as on a smeltery;
+  `check the foundry` and `empty the foundry` are understood too. A foundry does not alloy:
+  an alloy pour behind a foundry faucet fails with that said, rather than waiting.
 - **Coke oven** (Immersive Engineering): 27 coke bricks in a 3×3×3 cube, hammered on the centre
   of the front face to form it. Coal in, coal coke out (90 s a run); creosote stays in the oven
   (no bucket work yet), so a full creosote tank eventually stops it.

@@ -549,16 +549,18 @@ public final class Blueprints {
      * It still needs lava in the tank and a cast on the table before it makes anything; the
      * melt/cast work already knows how to fetch both. 9 blocks.
      */
-    public static Goal.Build smeltery() { return smelteryLike("smeltery", "seared", "smeltery_controller"); }
+    public static Goal.Build smeltery() { return smelteryLike("smeltery", "seared", "smeltery_controller", false); }
 
     /**
-     * The same smallest layout in scorched blocks with a foundry controller: a foundry melts
-     * like a smeltery (ore byproducts aside) and its scorched table/basin run the same casting
-     * recipes, so the melt/cast work treats the two alike. 9 blocks.
+     * The same smallest layout in scorched blocks with a foundry controller, except a foundry
+     * must include its corners where a smeltery may omit them, so four scorched-brick corners
+     * join the walls. A foundry melts like a smeltery (ore byproducts aside, and it does not
+     * alloy) and its scorched table/basin run the same casting recipes, so the melt/cast work
+     * treats the two alike. 13 blocks.
      */
-    public static Goal.Build foundry() { return smelteryLike("foundry", "scorched", "foundry_controller"); }
+    public static Goal.Build foundry() { return smelteryLike("foundry", "scorched", "foundry_controller", true); }
 
-    private static Goal.Build smelteryLike(String name, String prefix, String controller) {
+    private static Goal.Build smelteryLike(String name, String prefix, String controller, boolean corners) {
         List<Goal.Placement> out = new ArrayList<>();
         // Floor and the two casting stations first, then the walls, then the faucets on them.
         out.add(new Goal.Placement(0, 0, -4, "tconstruct:" + prefix + "_bricks", true));
@@ -570,6 +572,8 @@ public final class Blueprints {
         out.add(new Goal.Placement(0, 1, -3, "tconstruct:" + prefix + "_drain", "south"));
         out.add(new Goal.Placement(2, 1, -4, "tconstruct:" + prefix + "_faucet", "east"));
         out.add(new Goal.Placement(0, 1, -2, "tconstruct:" + prefix + "_faucet", "south"));
+        if (corners) for (int cx : new int[]{-1, 1}) for (int cz : new int[]{-5, -3})
+            out.add(new Goal.Placement(cx, 1, cz, "tconstruct:" + prefix + "_bricks", true));
         return new Goal.Build(name, out);
     }
 
