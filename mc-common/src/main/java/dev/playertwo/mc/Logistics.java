@@ -129,7 +129,14 @@ final class Logistics {
         me.swing(InteractionHand.MAIN_HAND);
         int need = count - (body.count(id) - baseline);
         while (need > 0) {
-            ItemStack out = Platform.extract(body.level(), at, item(id), Math.min(need, new ItemStack(item(id)).getMaxStackSize()));
+            // A qualified identity withdraws that fluid only, not any cell in the chest.
+            String base = dev.playertwo.core.knowledge.Filled.base(id);
+            ItemStack out = dev.playertwo.core.knowledge.Filled.isQualified(id)
+                    ? Platform.extractMatching(body.level(), at,
+                            Compat.withFluid(new ItemStack(item(base)),
+                                    dev.playertwo.core.knowledge.Filled.fluid(id), body.level().getServer()),
+                            Math.min(need, new ItemStack(item(base)).getMaxStackSize()))
+                    : Platform.extract(body.level(), at, item(id), Math.min(need, new ItemStack(item(id)).getMaxStackSize()));
             if (out.isEmpty()) { body.debug("withdraw " + id + " from " + at.toShortString() + " extracted nothing; contents=" + Containers.counts(body.level(), at) + " pos=" + me.blockPosition().toShortString()); break; }
             need -= out.getCount();
             ItemStack rest = me.inventory.stow(out);

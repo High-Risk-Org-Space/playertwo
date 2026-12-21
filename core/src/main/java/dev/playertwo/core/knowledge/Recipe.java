@@ -20,9 +20,21 @@ import java.util.List;
  * machine is a 3x3 crafting grid): nine cells row-major, each the index into
  * {@code inputs} that belongs there or -1 for empty; empty where the station is shapeless.
  * A stack of four in the first slot is not the pattern, and such a machine never starts.
+ * {@code extraOutputs} are the further results a run leaves beside {@code output} (the
+ * distillation tower's sulfuric acid and glyceryl cells beside its diesel): each is an
+ * {@link Ingredient} naming one item (a filled cell qualified by its fluid, see
+ * {@link Filled}) and how many a run makes. They are taken out with the result and count
+ * toward what the companion then holds, so a later step can spend them.
  */
 public record Recipe(String id, String type, List<Ingredient> inputs, String output, int outputCount, int heat,
-                     List<Integer> grid, List<String> container) {
+                     List<Integer> grid, List<String> container, List<Ingredient> extraOutputs) {
+    public Recipe {
+        extraOutputs = extraOutputs == null ? List.of() : List.copyOf(extraOutputs);
+    }
+    public Recipe(String id, String type, List<Ingredient> inputs, String output, int outputCount, int heat,
+                  List<Integer> grid, List<String> container) {
+        this(id, type, inputs, output, outputCount, heat, grid, container, List.of());
+    }
     public Recipe(String id, String type, List<Ingredient> inputs, String output, int outputCount, int heat,
                   List<Integer> grid) {
         this(id, type, inputs, output, outputCount, heat, grid, List.of());
