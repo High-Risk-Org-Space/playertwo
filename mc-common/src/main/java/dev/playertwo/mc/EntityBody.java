@@ -1444,8 +1444,14 @@ final class EntityBody implements Body {
         if (escaping && source.kind() != Source.Kind.MOB && source.kind() != Source.Kind.RANCH
                 && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; }
         // Generated ore is dug for, not refused: a watchdog abort relocates the branch
-        // pattern instead of failing the gather back to a planner exclusion.
-        if (source.prospectable() && pendingAbort) { pendingAbort = false; relocateProspect("watchdog abort"); }
+        // pattern instead of failing the gather back to a planner exclusion. Only an
+        // actually-running prospect has a pattern to relocate: converting every abort
+        // to a heading rotation while the seen-ore surface search wandered in water
+        // looped diamond gear at one shoreline cell for the whole cap (run 50902929627,
+        // stuck level 52150, target none, nav idle). Otherwise let stuckAbort fail it.
+        if (source.prospectable() && pendingAbort && (prospectActive || me.tickCount - lastProspectTick < 400)) {
+            pendingAbort = false; relocateProspect("watchdog abort");
+        }
         if (stuckAbort()) { fail(below(6) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
@@ -1562,9 +1568,30 @@ final class EntityBody implements Body {
                 // pile): search the surface for it instead of digging away underground,
                 // where it will never become visible (coal for gold smelting, #68).
                 if (src.prospectable() && seen.count(src.id()) > 0 && !below(6) && !prospectActive) {
+                    // Searching the surface only works dry and moving. In water at a
+                    // shoreline wander() found no path and this returned RUNNING
+                    // forever, never reaching prospect()'s dry-ground escape or its
+                    // staircase to the seen ore below (diamond gear run 50902929627:
+                    // iron ore 9 below at the bank, companion bobbing in water,
+                    // movement x260747 ticks standing by). Get dry first, as
+                    // prospecting does; if wandering cannot move, dig instead.
+                    if (me.isInWater()) {
+                        BlockPos dry = nearestDrySpot();
+                        if (dry != null && ++prospectDryTicks <= 1200) {
+                            noteProgress();
+                            event("gather", "mineStep", "seen-surface-dry", dry,
+                                    src.id() + " seen=" + seen.count(src.id()) + " dryTicks=" + prospectDryTicks);
+                            if (prospectDryTicks > 260 && escapePool(dry)) return Status.RUNNING;
+                            me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
+                            if (me.horizontalCollision) me.getJumpControl().jump();
+                            return Status.RUNNING;
+                        }
+                    } else if (me.onGround()) prospectDryTicks = 0;
                     dbg("seen " + src.id() + " nearby but not visible; searching the surface");
-                    wander(false);
-                    return Status.RUNNING;
+                    if (wander(false)) return Status.RUNNING;
+                    event("gather", "mineStep", "seen-surface-wander-failed", null,
+                            src.id() + " seen=" + seen.count(src.id()) + " inWater=" + me.isInWater()
+                                    + " pos=" + me.blockPosition().toShortString() + "; prospecting instead");
                 }
                 if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;

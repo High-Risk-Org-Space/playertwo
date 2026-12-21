@@ -589,6 +589,20 @@ def stair_pillar_over_cave(ox):
     return cmds, (ox + 5, -39, 5), gear, "get 1 diamond", \
         lambda y, inv, log: y is not None and y <= -45 and "STAIR BLOCKED ALL DIRECTIONS" not in log
 
+def shoreline_seen_ore(ox):
+    """Diamond gear run 50902929627 geometry: companion bobbing in water at a dirt
+    bank, iron ore seen nearby below the bank but not visible/reachable from the
+    water. The seen-ore surface search wandered in place for the whole cap instead
+    of getting dry and digging to it."""
+    cmds = [f"fill {ox} -61 0 {ox+4} -59 10 minecraft:water",
+            f"fill {ox+5} -61 0 {ox+12} -56 10 minecraft:dirt",
+            f"fill {ox+7} -63 4 {ox+9} -63 6 minecraft:iron_ore",
+            f"fill {ox+5} -62 0 {ox+12} -62 10 minecraft:dirt"]
+    gear = ["companion give minecraft:stone_pickaxe 4", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:stick 64", "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 4, -59, 5), gear, "get 3 raw_iron", \
+        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -659,7 +673,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("place a carried grindstone and strip an enchanted sword", 120, grindstone_placed),
              ("place a carried brewing stand and load it", 120, brewing_placed),
              ("earn experience from mining, a furnace and a kill", 240, experience),
-             ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave)]
+             ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave),
+             ("get dry from a shoreline and dig to seen iron ore below the bank", 300, shoreline_seen_ore)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
