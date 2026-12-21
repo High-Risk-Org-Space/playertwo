@@ -505,7 +505,7 @@ public final class KnowledgeLoader {
                     if (item.equals("minecraft:stick")) continue;
                     // String comes from spiders, not cobwebs (needs shears/sword, mineshaft-only):
                     // bow plan died on cobweb tool (run 50771743158).
-                    if (item.equals("minecraft:string") && blockId.equals("minecraft:cobweb")) continue;
+                    if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
                     if (grows(block)) SEEN.grows(blockId);
                 }
