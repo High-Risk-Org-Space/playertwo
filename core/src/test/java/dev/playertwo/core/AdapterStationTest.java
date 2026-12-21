@@ -290,13 +290,14 @@ class AdapterStationTest {
         Knowledge k = new Knowledge();
         k.addRecipe(melterRecipe);
         k.addRecipe(alloyerRecipe);
-        Map<String, Integer> carried = Map.of(
-                "tconstruct:seared_heater", 1, "tconstruct:seared_melter", 1, "tconstruct:seared_table", 1,
-                "tconstruct:seared_basin", 1, "tconstruct:seared_faucet", 2, "tconstruct:seared_bricks", 1,
-                "minecraft:charcoal", 4, "minecraft:raw_copper", 4,
-                "tconstruct:scorched_alloyer", 1, "tconstruct:scorched_basin", 1, "tconstruct:scorched_table", 1,
-                "tconstruct:scorched_faucet", 2, "tconstruct:scorched_fuel_tank", 3, "tconstruct:scorched_bricks", 1,
-                "minecraft:lava_bucket", 2, "minecraft:water_bucket", 1);
+        Map<String, Integer> carried = new HashMap<>();
+        carried.putAll(Map.of("tconstruct:seared_heater", 1, "tconstruct:seared_melter", 1,
+                "tconstruct:seared_table", 1, "tconstruct:seared_basin", 1, "tconstruct:seared_faucet", 2,
+                "tconstruct:seared_bricks", 1, "minecraft:charcoal", 4, "minecraft:raw_copper", 4));
+        carried.putAll(Map.of("tconstruct:scorched_alloyer", 1, "tconstruct:scorched_basin", 1,
+                "tconstruct:scorched_table", 1, "tconstruct:scorched_faucet", 2,
+                "tconstruct:scorched_fuel_tank", 3, "tconstruct:scorched_bricks", 1,
+                "minecraft:lava_bucket", 2, "minecraft:water_bucket", 1));
         var planner = new Planner(k, ad);
         Plan first = planner.plan("tconstruct:smeltery_controller", 1, carried);
         assertTrue(first.feasible(), "first smeltery controller plans via the melter");
