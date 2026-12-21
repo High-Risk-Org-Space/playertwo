@@ -18,7 +18,7 @@ public final class OreDepth {
      * [{@code minY}, {@code maxY}] (above the bedrock bumps, below the surface). The histogram
      * is smoothed over ±2 levels first — a vein spreads blocks around its origin, a two-high
      * tunnel exposes the levels either side, and sampled bins are noisy. The best level is the
-     * densest one, but among levels within 95% of the peak density the highest wins: nearly as
+     * densest one, but among levels within 99% of the peak density the highest wins: nearly as
      * much ore for a shorter staircase down. That is what a player does — coal just under the
      * surface where it is everywhere, iron near its trapezoid peak, diamond low but not in the
      * bedrock.
@@ -30,12 +30,12 @@ public final class OreDepth {
         if (peak <= 0) return OptionalInt.empty();
         int best = minY;
         for (int y = minY; y <= maxY; y++)
-            if (smoothed(densityByY, y) >= peak * 0.95) best = y;
+            if (smoothed(densityByY, y) >= peak * 0.99) best = y;
         return OptionalInt.of(best);
     }
 
     /**
-     * Like {@link #bestLevel}, but among levels within 95% of peak density the one closest
+     * Like {@link #bestLevel}, but among levels within 99% of peak density the one closest
      * to {@code currentY} wins. A flat distribution (nether quartz) is then mined where we
      * stand instead of at the roof, while a peaked one (iron from diamond depth) still
      * sends the staircase all the way to its peak: capping the band at currentY+24 left
@@ -49,7 +49,7 @@ public final class OreDepth {
         if (peak <= 0) return OptionalInt.empty();
         int best = Integer.MIN_VALUE;
         for (int y = minY; y <= maxY; y++) {
-            if (smoothed(densityByY, y) < peak * 0.95) continue;
+            if (smoothed(densityByY, y) < peak * 0.99) continue;
             if (best == Integer.MIN_VALUE || Math.abs(y - currentY) < Math.abs(best - currentY)
                     || Math.abs(y - currentY) == Math.abs(best - currentY) && y > best) best = y;
         }
