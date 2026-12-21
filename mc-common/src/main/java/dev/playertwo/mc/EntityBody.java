@@ -3585,14 +3585,24 @@ final class EntityBody implements Body {
      * were taken, or -1 when no oxidizer stands nearby.
      */
     private int feedOxidizer(String item, int n) {
-        BlockPos oxidizer = nearbyBlock("mekanism:chemical_oxidizer", 12);
-        if (oxidizer == null) return -1;
-        int in = Platform.insert(level(), oxidizer, new ItemStack(itemOf(item), Math.min(n, 64)));
-        if (in > 0) {
-            removeItems(item, in);
-            dbg("fed " + in + " " + item + " to the chemical oxidizer at " + oxidizer.toShortString());
+        // Every oxidizer standing nearby, a stack each: the injection chain runs two in
+        // parallel because one oxidizes a salt in about five seconds.
+        int total = 0;
+        boolean any = false;
+        for (BlockPos q : BlockPos.betweenClosed(station.offset(-12, -2, -12), station.offset(12, 2, 12))) {
+            if (!level().hasChunkAt(q)) continue;
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString()
+                    .equals("mekanism:chemical_oxidizer")) continue;
+            any = true;
+            if (total >= n) continue;
+            int in = Platform.insert(level(), q, new ItemStack(itemOf(item), Math.min(n - total, 64)));
+            if (in > 0) {
+                removeItems(item, in);
+                total += in;
+                dbg("fed " + in + " " + item + " to the chemical oxidizer at " + q.toShortString());
+            }
         }
-        return in;
+        return any ? total : -1;
     }
 
     /**
@@ -3617,11 +3627,17 @@ final class EntityBody implements Body {
             }
         }
         if (r.type().equals("mekanism:injecting") && count("mekanism:salt") > 0) {
-            BlockPos oxidizer = nearbyBlock("mekanism:chemical_oxidizer", 12);
-            var contents = oxidizer == null ? null : Platform.contents(level(), oxidizer);
-            int held = contents == null ? 0 : contents.stream()
-                    .filter(st -> !st.isEmpty() && idOf(st).equals("mekanism:salt")).mapToInt(ItemStack::getCount).sum();
-            if (oxidizer != null && held < 16) feedOxidizer("mekanism:salt", count("mekanism:salt"));
+            boolean low = false;
+            for (BlockPos q : BlockPos.betweenClosed(station.offset(-12, -2, -12), station.offset(12, 2, 12))) {
+                if (!level().hasChunkAt(q)) continue;
+                if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString()
+                        .equals("mekanism:chemical_oxidizer")) continue;
+                var contents = Platform.contents(level(), q);
+                int held = contents == null ? 0 : contents.stream()
+                        .filter(st -> !st.isEmpty() && idOf(st).equals("mekanism:salt")).mapToInt(ItemStack::getCount).sum();
+                if (held < 16) low = true;
+            }
+            if (low) feedOxidizer("mekanism:salt", count("mekanism:salt"));
         }
     }
 
@@ -3819,6 +3835,17 @@ final class EntityBody implements Body {
         // Top its fuel up from what is carried while waiting: the setup's first load covers a
         // short run, and a long one (a blast furnace at 128/t) burns through it many times over.
         if (stationWait % 200 == 1 && !KnowledgeLoader.ADAPTERS.supply(r.type()).isEmpty()) topUpGasSupply(r);
+        // A gas chain fails in its supply machines, not in the station: dump their tanks
+        // while waiting so a stall names the empty link instead of being guessed at.
+        if (stationWait % 600 == 1 && !KnowledgeLoader.ADAPTERS.supply(r.type()).isEmpty()) {
+            dbg("waiting on " + sup.station() + " at " + station.toShortString() + " holds "
+                    + Platform.contents(level(), station) + " be=" + Compat.saved(level().getBlockEntity(station)));
+            for (String supply : KnowledgeLoader.ADAPTERS.supply(r.type())) {
+                BlockPos at = nearbyBlock(supply, 12);
+                if (at != null) dbg("supply " + supply + " at " + at.toShortString()
+                        + " be=" + Compat.saved(level().getBlockEntity(at)));
+            }
+        }
         if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null) {
             KnowledgeLoader.LOG.info("waiting on {} state {}", sup.station(),
                     Compat.savedTag(level().getBlockEntity(station)));

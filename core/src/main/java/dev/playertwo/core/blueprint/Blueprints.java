@@ -908,7 +908,11 @@ public final class Blueprints {
                 exact(-1, 0, 3, "mekanism:electrolytic_separator", "facing=north"),
                 exact(5, 0, 6, "mekanism:electrolytic_separator", "facing=south"),
                 exact(8, 0, 3, "mekanism:rotary_condensentrator", "facing=north"),
-                exact(11, 0, 3, "mekanism:chemical_oxidizer", "facing=south")));
+                exact(11, 0, 3, "mekanism:chemical_oxidizer", "facing=south"),
+                // A second oxidizer: one oxidizes a salt in about five seconds, so a
+                // run's 140 salt through one machine is twelve minutes of brine making
+                // before the chamber can finish; two halve that.
+                exact(11, 0, 6, "mekanism:chemical_oxidizer", "facing=west")));
         // Hydrogen chloride: infuser front, up and north over the chamber.
         out.add(exact(2, 0, 2, "mekanism:basic_pressurized_tube"));
         out.add(exact(2, 1, 2, "mekanism:basic_pressurized_tube"));
@@ -919,8 +923,12 @@ public final class Blueprints {
         // Chlorine: brine separator east face, north and west into the infuser's east input.
         out.addAll(tubeRun(6, 6, 6, 3, 0));
         out.addAll(tubeRun(5, 3, 3, 3, 0));
-        // Gaseous brine: oxidizer west output into the condensentrator's east face.
+        // Gaseous brine: oxidizer west output into the condensentrator's east face, and
+        // the second oxidizer's north output joining the same tube run.
         out.addAll(tubeRun(10, 3, 9, 3, 0));
+        out.add(exact(11, 0, 5, "mekanism:basic_pressurized_tube"));
+        out.add(exact(10, 0, 5, "mekanism:basic_pressurized_tube"));
+        out.add(exact(10, 0, 4, "mekanism:basic_pressurized_tube"));
         // Liquid brine: condensentrator west face, up, south and west over the brine
         // separator's top, in a mechanical pipe (a fluid, not a gas).
         out.add(exact(7, 0, 3, "mekanism:basic_mechanical_pipe"));
@@ -940,6 +948,8 @@ public final class Blueprints {
         out.add(exact(12, 0, 2, "mekanism:basic_universal_cable"));
         out.add(exact(12, 0, 3, "mekanism:basic_universal_cable"));
         out.add(exact(12, 0, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(12, 0, 5, "mekanism:basic_universal_cable"));
+        out.add(exact(12, 0, 6, "mekanism:basic_universal_cable"));
         out.add(exact(5, 0, 5, "mekanism:basic_universal_cable"));
         out.add(exact(11, 0, 2, "mekanism:basic_universal_cable"));
         out.add(exact(4, 0, 2, MEKANISM_GAS_POWER, "facing=north"));
