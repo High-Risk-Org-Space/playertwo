@@ -213,7 +213,7 @@ class PlannerTest {
         // staircase down through plain stone, then stone pickaxes broke branch-mining
         // iron until the sticks ran out underground.
         k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
-        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron"));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
         Plan p = new Planner(k, ad).plan("minecraft:diamond", 3,
                 Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 8));
         assertTrue(p.feasible(), p.steps().toString());

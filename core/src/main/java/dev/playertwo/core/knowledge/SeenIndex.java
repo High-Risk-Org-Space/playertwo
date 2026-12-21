@@ -44,6 +44,9 @@ public final class SeenIndex implements Availability {
     public int count(String sourceId) { return seen.getOrDefault(sourceId, 0); }
 
     @Override
+    public boolean seen(Source s) { return count(s.id()) > 0; }
+
+    @Override
     public double factor(Source s) {
         int n = count(s.id()); // for things that grow, only ripe ones are counted
         // Ripe and in sight is the cheapest source there is; the crop cost penalty exists for the unseen case.

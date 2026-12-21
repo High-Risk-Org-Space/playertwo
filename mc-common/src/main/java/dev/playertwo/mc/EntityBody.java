@@ -1544,6 +1544,14 @@ final class EntityBody implements Body {
                 // again, forever, at -236,-25,-192 (diamond gear run 50737615481).
                 if (!scaffold.isEmpty() && !prospectActive && me.tickCount - lastProspectTick >= 400
                         && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
+                // Ore counted in sight nearby but not visible from here (behind the stone
+                // pile): search the surface for it instead of digging away underground,
+                // where it will never become visible (coal for gold smelting, #68).
+                if (src.prospectable() && seen.count(src.id()) > 0 && !below(6) && !prospectActive) {
+                    dbg("seen " + src.id() + " nearby but not visible; searching the surface");
+                    wander(false);
+                    return Status.RUNNING;
+                }
                 if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
