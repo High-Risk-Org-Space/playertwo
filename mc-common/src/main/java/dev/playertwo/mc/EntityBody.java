@@ -2401,7 +2401,11 @@ final class EntityBody implements Body {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (!level().hasChunkAt(cell)) continue;
             Vec3 c = Vec3.atCenterOf(cell);
-            if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) continue;
+            // A sunk ring (a blood altar's tiers 4-5 sit three and four below the anchor)
+            // is worked from the surface above it, as the tier 3 ring two below already
+            // is: at arm's reach the companion would have to trench beside every rune.
+            double reachSq = pl.y() <= -3 ? 36.0 : REACH_SQ;
+            if (me.getEyePosition().distanceToSqr(c) > reachSq) continue;
             if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue; // not into our own feet
             me.getLookControl().setLookAt(c.x, c.y, c.z);
             BlockState st = level().getBlockState(cell);
@@ -2464,8 +2468,11 @@ final class EntityBody implements Body {
             buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
             return Status.RUNNING;
         }
-        // Nothing placeable from here: get to the first unfinished cell (or out of it).
-        Goal.Placement first = left.get(0);
+        // Nothing placeable from here: get to the nearest unfinished cell (or out of it).
+        // Layout order alone would walk past reachable cells to a far first cell, and for
+        // a sunk ring the first cell is under the companion's feet, unreachable by path.
+        Goal.Placement first = left.stream().min(java.util.Comparator.comparingDouble(pl ->
+                me.getEyePosition().distanceToSqr(Vec3.atCenterOf(buildAnchor.offset(pl.x(), pl.y(), pl.z()))))).orElseThrow();
         BlockPos cell = buildAnchor.offset(first.x(), first.y(), first.z());
         if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) {
             if (++buildIdleTicks > 200) { fail("I can't get out of the way to build the " + build.name()); return Status.FAILED; }
@@ -3494,6 +3501,24 @@ final class EntityBody implements Body {
             if (setup != null && setup.chargeSeconds() > 0 && !setupPlaced.isEmpty() && ++stationWait <= 20 * setup.chargeSeconds())
                 return Status.RUNNING;
             stationWait = 0;
+            // An alchemy table runs on the soul network its orb is bound to, at the orb's tier:
+            // an unbound or too-weak orb (or none) will never start, so say so at once instead
+            // of waiting out the station timeout with the inputs inside.
+            if (sup.station().equals("bloodmagic:alchemytable")) {
+                ItemStack orb = alchemyOrb();
+                if (orb.isEmpty()) { releaseStation(); fail("the alchemy table needs a blood orb in it"); return Status.FAILED; }
+                if (!orbBound(orb)) {
+                    releaseStation();
+                    fail("the blood orb isn't bound: right-click it yourself first, I can't bind it for you");
+                    return Status.FAILED;
+                }
+                if (r.heat() > 0 && orbTier(idOf(orb)) < r.heat()) {
+                    releaseStation();
+                    fail("that needs a tier " + r.heat() + " blood orb in the alchemy table, this one is tier " + orbTier(idOf(orb)));
+                    return Status.FAILED;
+                }
+                dbg("alchemy table orb " + idOf(orb) + " bound, tier " + orbTier(idOf(orb)) + " for " + r.id());
+            }
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
             // A bucket recipe (lava out of a superheated basin, creosote out of a coke oven)
@@ -4170,6 +4195,145 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
+    /** Blood orb tiers by item id, highest first: the order installs and charging prefer. */
+    private static final List<String> BLOOD_ORBS = List.of(
+            "bloodmagic:archmagebloodorb", "bloodmagic:masterbloodorb", "bloodmagic:magicianbloodorb",
+            "bloodmagic:apprenticebloodorb", "bloodmagic:weakbloodorb");
+
+    private static int orbTier(String id) {
+        int i = BLOOD_ORBS.indexOf(id);
+        return i < 0 ? 0 : BLOOD_ORBS.size() - i;
+    }
+
+    /** Bound to a soul network: Blood Magic writes a "binding" compound (owner id and name) on the stack. */
+    private static boolean orbBound(ItemStack stack) { return Compat.boundOrb(stack); }
+
+    /** The orb in the current station's orb slot (an alchemy table's slot 6), or empty. */
+    private ItemStack alchemyOrb() {
+        for (BlockPos part : stationParts())
+            if (level().getBlockEntity(part) instanceof net.minecraft.world.Container box && box.getContainerSize() > 6) {
+                ItemStack orb = box.getItem(6);
+                if (!orb.isEmpty() && orbTier(idOf(orb)) > 0) return orb;
+            }
+        return ItemStack.EMPTY;
+    }
+
+    private BlockPos chargeAltar;
+    private String chargeOrbId;
+    private int chargePhase, chargeWait, chargeLpBefore, chargeLpSeen, chargeStill;
+
+    /**
+     * Charge the soul network a carried bound orb belongs to: orb into a nearby altar, the
+     * sacrifice order's LP in after it (the altar drains through the orb into its owner's
+     * network by itself), wait for the drain, orb back out. Binding is the owner's one
+     * right-click and cannot be done here: Blood Magic's binding handler and orb use both
+     * refuse fake players, and the companion is not a player with a network of its own.
+     */
+    @Override
+    public Status chargeOrb(int lp) {
+        markWork();
+        if (chargePhase == 0) {
+            if (!BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
+                fail("there's no blood magic here"); return Status.FAILED;
+            }
+            // Highest-tier bound orb carried; an unbound one is a reason, not a silent skip.
+            ItemStack orb = ItemStack.EMPTY;
+            boolean unbound = false;
+            for (String id : BLOOD_ORBS) {
+                for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+                    ItemStack s = me.inventory.getItem(i);
+                    if (s.isEmpty() || !idOf(s).equals(id)) continue;
+                    if (orbBound(s)) { orb = s; break; }
+                    unbound = true;
+                }
+                if (!orb.isEmpty()) break;
+            }
+            if (orb.isEmpty()) {
+                fail(unbound ? "the blood orb isn't bound: right-click it yourself first, I can't bind it for you"
+                        : "I need a bound blood orb to charge");
+                return Status.FAILED;
+            }
+            BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
+            if (altar == null) { fail("I can't see a blood altar"); return Status.FAILED; }
+            if (!walkTo(altar)) return Status.RUNNING;
+            chargeAltar = altar;
+            chargeOrbId = idOf(orb);
+            chargeLpBefore = Math.max(0, altarLp(altar));
+            var chunks = takeStacks(chargeOrbId, count(chargeOrbId));
+            // An unbound copy may sit ahead of the bound one; take them all, put the rest back.
+            ItemStack put = ItemStack.EMPTY;
+            for (ItemStack chunk : chunks) if (orbBound(chunk) && put.isEmpty()) put = chunk; else keepOrDrop(chunk);
+            if (put.isEmpty() || insertStationOrb(altar, put) == 0) {
+                if (!put.isEmpty()) keepOrDrop(put);
+                fail("the blood altar took no blood orb"); return Status.FAILED;
+            }
+            dbg("charge orb " + chargeOrbId + " into altar " + altar.toShortString() + ", altar lp " + chargeLpBefore);
+            chargePhase = 1; chargeWait = 0; chargeStill = 0; chargeLpSeen = -1;
+            return Status.RUNNING;
+        }
+        if (chargePhase == 1) {
+            Status st = sacrifice(lp);
+            if (st == Status.RUNNING) return Status.RUNNING;
+            if (st == Status.FAILED) { retrieveOrb(); chargePhase = 0; return Status.FAILED; }
+            chargePhase = 2; chargeWait = 0; chargeStill = 0; chargeLpSeen = altarLp(chargeAltar);
+            return Status.RUNNING;
+        }
+        // The altar drains through the orb at the orb's fill rate (a weak orb 2 LP a tick):
+        // done when it is back to what it held before, or stops dropping (network full).
+        int now = altarLp(chargeAltar);
+        // An emptied altar stops reporting a life-essence tank at all (-1): that is the
+        // drain finishing, not a reading to wait out, once LP was seen in there.
+        if (now < 0 && chargeLpSeen > 0) now = 0;
+        if (now >= 0 && now < chargeLpSeen) { chargeLpSeen = now; chargeStill = 0; }
+        else if (++chargeStill > 200) {
+            dbg("charge orb drain stopped at altar lp " + now + " (before " + chargeLpBefore + ")");
+            retrieveOrb(); chargePhase = 0;
+            say("Charged the blood orb's soul network with about " + lp + " LP.");
+            return Status.SUCCESS;
+        }
+        if (now >= 0 && now <= chargeLpBefore) {
+            // Sustained, not instant: sacrifice lands in the altar's buffer first and
+            // feeds the tank the orb drains, so the tank reading empty once can still
+            // leave LP behind in the buffer (arena-proven: a 1,000 LP charge retrieved
+            // on the first empty reading delivered under 1,000 to the network).
+            if (++chargeStill > 200) {
+                dbg("charge orb drained: altar lp back to " + now);
+                retrieveOrb(); chargePhase = 0;
+                say("Charged the blood orb's soul network with about " + lp + " LP.");
+                return Status.SUCCESS;
+            }
+        }
+        if (++chargeWait > 20 * 600) {
+            retrieveOrb(); chargePhase = 0;
+            fail("the blood orb stopped taking LP from the altar");
+            return Status.FAILED;
+        }
+        return Status.RUNNING;
+    }
+
+    /** Orb into the altar's single slot, stack and binding intact. */
+    private int insertStationOrb(BlockPos altar, ItemStack orb) {
+        int in = Platform.insert(level(), altar, Compat.copyWithCount(orb, 1));
+        if (in > 0) return in;
+        if (level().getBlockEntity(altar) instanceof net.minecraft.world.Container box && box.getContainerSize() > 0
+                && box.getItem(0).isEmpty()) {
+            box.setItem(0, orb); box.setChanged(); return 1;
+        }
+        return 0;
+    }
+
+    /** Take the charging orb back out of the altar, binding intact. */
+    private void retrieveOrb() {
+        if (chargeAltar == null || chargeOrbId == null) return;
+        ItemStack back = Platform.extract(level(), chargeAltar, itemOf(chargeOrbId), 1);
+        if (back.isEmpty() && level().getBlockEntity(chargeAltar) instanceof net.minecraft.world.Container box)
+            for (int i = 0; i < box.getContainerSize() && back.isEmpty(); i++)
+                if (idOf(box.getItem(i)).equals(chargeOrbId)) { back = box.removeItem(i, 1); box.setChanged(); }
+        if (!back.isEmpty()) keepOrDrop(back);
+        else dbg("charge orb " + chargeOrbId + " not retrieved from " + chargeAltar.toShortString());
+        chargeAltar = null; chargeOrbId = null;
+    }
+
     /** Set the base block down, right-click it with the other input, pick the result back up. */
     private Status applyCraft(Recipe r, int runs) {
         if (r.inputs().size() != 2) return Status.FAILED;
@@ -4544,15 +4708,34 @@ final class EntityBody implements Body {
      */
     void releaseStation() {
         if (station != null) for (String installed : setupInstalls) {
+            // The stack as it stands, data and all: a bound blood orb given back as a plain
+            // fresh orb would lose the binding the alchemy table was using.
             ItemStack back = Platform.extract(level(), station, itemOf(installed), 1);
-            if (!back.isEmpty()) giveItem(installed, back.getCount());
+            if (back.isEmpty() && level().getBlockEntity(station) instanceof net.minecraft.world.Container box)
+                for (int i = 0; i < box.getContainerSize() && back.isEmpty(); i++)
+                    if (idOf(box.getItem(i)).equals(installed)) { back = box.removeItem(i, 1); box.setChanged(); }
+            if (!back.isEmpty()) {
+                if (orbTier(installed) > 0) dbg("released " + installed + (orbBound(back) ? " bound" : " unbound"));
+                keepOrDrop(back);
+            }
         }
         setupInstalls.clear();
         for (int i = setupPlaced.size() - 1; i >= 0; i--) pickupPlaced(setupPlaced.get(i));
         setupPlaced.clear();
         if (station != null) pickupPlaced(station);
         station = null;
+        // The invisible half of a paired station we placed (an alchemy table) goes with it;
+        // the mod usually deletes it on the neighbour change, this is the guarantee.
+        if (pairedCell != null) {
+            if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(pairedCell).getBlock()).toString()
+                    .equals("bloodmagic:alchemytable"))
+                level().destroyBlock(pairedCell, false);
+            pairedCell = null;
+        }
     }
+
+    /** The invisible second cell of a paired station we placed, if any. */
+    private BlockPos pairedCell;
 
     /** Take back one block we set down, making sure its item is in the inventory even if breaking it drops nothing. */
     private void pickupPlaced(BlockPos at) {
@@ -4626,10 +4809,23 @@ final class EntityBody implements Body {
                 // feet suffocates it before it can step away.
                 if (new net.minecraft.world.phys.AABB(p).intersects(me.getBoundingBox().inflate(0.05)) || !mayChange(p)) fits = false;
             }
+            // An alchemy table is two blocks: the table and an invisible half in the direction
+            // it faces (north, as placed here), linked to each other. A lone table deletes
+            // itself on the next neighbour change, so the pair goes down together, un-notified
+            // until both halves know each other, as its item places them.
+            boolean paired = itemId.equals("bloodmagic:alchemytable");
+            BlockPos slave = at.north();
+            if (paired && (!level().getBlockState(slave).isAir() || !mayChange(slave)
+                    || new net.minecraft.world.phys.AABB(slave).intersects(me.getBoundingBox().inflate(0.05)))) continue;
             // The arrangement stands on something: the ground under its lowest block.
             if (!fits || !level().getBlockState(new BlockPos(at.getX(), lowest - 1, at.getZ())).isSolid()
                     && setup.place().stream().flatMap(pl -> pl.at().stream()).noneMatch(c -> c.y() < 0)) continue;
-            level().setBlock(at, block.defaultBlockState(), 3);
+            if (paired) {
+                level().setBlock(slave, withState(block.defaultBlockState(), "direction=north,invisible=true"), 2);
+                level().setBlock(at, withState(block.defaultBlockState(), "direction=north,invisible=false"), 2);
+                pairAlchemyTable(at, slave);
+                pairedCell = slave.immutable();
+            } else level().setBlock(at, block.defaultBlockState(), 3);
             removeItems(itemId, 1);
             placedStations.put(at, itemId);
             station = at;
@@ -4705,38 +4901,84 @@ final class EntityBody implements Body {
         return true;
     }
 
+    /** Link an alchemy table's two halves, through its own setter (Blood Magic is not a compile dependency). */
+    private void pairAlchemyTable(BlockPos master, BlockPos slave) {
+        for (var e : List.of(Map.entry(master, slave), Map.entry(slave, master))) {
+            var be = level().getBlockEntity(e.getKey());
+            if (be == null) continue;
+            try {
+                be.getClass().getMethod("setInitialTableParameters",
+                        net.minecraft.core.Direction.class, boolean.class, BlockPos.class)
+                        .invoke(be, net.minecraft.core.Direction.NORTH, e.getKey().equals(slave), e.getValue());
+            } catch (ReflectiveOperationException | RuntimeException ex) {
+                dbg("alchemy table pairing failed at " + e.getKey().toShortString() + ": " + ex);
+            }
+        }
+    }
+
     /** Install each required item group (e.g. a capacitor or bowl) into {@code target}. */
     private boolean installInto(BlockPos target, List<List<String>> groups, String label, boolean builtHere, boolean trackOnStation) {
         for (var group : groups) {
+            // Already fitted (a standing table with its orb in, a capacitor in the machine):
+            // installing a second copy would land it in an input or output slot instead.
+            var held = Platform.contents(level(), target);
+            if (held != null && held.stream().anyMatch(s -> !s.isEmpty() && group.contains(idOf(s)))) continue;
+            if (level().getBlockEntity(target) instanceof net.minecraft.world.Container box) {
+                boolean fitted = false;
+                for (int i = 0; i < box.getContainerSize(); i++)
+                    if (!box.getItem(i).isEmpty() && group.contains(idOf(box.getItem(i)))) fitted = true;
+                if (fitted) continue;
+            }
             String item = group.stream().filter(i -> count(i) > 0).findFirst().orElse(null);
+            // Among blood orbs a bound lower tier beats an unbound higher one: only a bound
+            // orb connects the table to a soul network at all.
+            if (group.stream().anyMatch(i -> orbTier(i) > 0))
+                for (String id : group) {
+                    boolean bound = false;
+                    for (int i = 0; i < me.inventory.getContainerSize() && !bound; i++) {
+                        ItemStack heldStack = me.inventory.getItem(i);
+                        bound = !heldStack.isEmpty() && idOf(heldStack).equals(id) && orbBound(heldStack);
+                    }
+                    if (bound) { item = id; break; }
+                }
             if (item == null) {
                 if (builtHere) { fail("I need a " + group.get(0) + " for the " + label); return false; }
                 continue;
             }
+            // The carried stack itself, data and all: a bound blood orb installed as a plain
+            // fresh orb would arrive unbound and the alchemy table would refuse every recipe.
+            // An unbound copy may sit ahead of the bound one; take them all, put the rest back.
+            var chunks = takeStacks(item, orbTier(item) > 0 ? count(item) : 1);
+            if (chunks.isEmpty()) {
+                if (builtHere) { fail("I need a " + item + " for the " + label); return false; }
+                continue;
+            }
+            ItemStack stack = chunks.stream().filter(EntityBody::orbBound).findFirst().orElse(chunks.get(0));
+            for (ItemStack chunk : chunks) if (chunk != stack) keepOrDrop(chunk);
             int in = 0;
             for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
-                in = Platform.insertThrough(level(), target, new ItemStack(itemOf(item), 1), side);
+                in = Platform.insertThrough(level(), target, Compat.copyWithCount(stack, 1), side);
                 if (in > 0) break;
             }
-            if (in == 0) in = Platform.insert(level(), target, new ItemStack(itemOf(item), 1));
+            if (in == 0) in = Platform.insert(level(), target, Compat.copyWithCount(stack, 1));
             if (in == 0 && level().getBlockEntity(target) instanceof net.minecraft.world.Container box)
                 for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
-                    if (box.getItem(i).isEmpty() && box.canPlaceItem(i, new ItemStack(itemOf(item)))) {
-                        box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
+                    if (box.getItem(i).isEmpty() && box.canPlaceItem(i, stack)) {
+                        box.setItem(i, stack); box.setChanged(); in = 1;
                     }
             // Some install slots refuse every handler and canPlaceItem alike (an Ender IO
             // capacitor): as a last resort use the last empty slot directly, where it lives.
             if (in == 0 && level().getBlockEntity(target) instanceof net.minecraft.world.Container box)
                 for (int i = box.getContainerSize() - 1; i >= 0 && in == 0; i--)
                     if (box.getItem(i).isEmpty()) {
-                        box.setItem(i, new ItemStack(itemOf(item))); box.setChanged(); in = 1;
+                        box.setItem(i, stack); box.setChanged(); in = 1;
                     }
             if (in == 0 && Compat.installSaved(level().getBlockEntity(target), item)) in = 1;
             if (in == 0) {
+                keepOrDrop(stack);
                 if (builtHere) { fail("the " + label + " took no " + item); return false; }
                 continue;
             }
-            removeItems(item, in);
             if (trackOnStation) setupInstalls.add(item);
         }
         return true;

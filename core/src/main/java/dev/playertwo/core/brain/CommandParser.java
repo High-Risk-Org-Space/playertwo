@@ -80,6 +80,11 @@ public final class CommandParser {
         if (t.matches("(farm|harvest|tend( the)? (crops|farm)|farm for me|harvest( the)? crops)")) return Optional.of(new Goal.Farm());
         if (t.matches("(unload|unload (your )?(inventory|stuff|items)|drop (it )?off|drop off (your )?(stuff|items|inventory)|empty (out )?(your )?(inventory|backpack)|store (your )?(stuff|items)|put (your )?(stuff|things|items) away|stash (your )?(stuff|items))")) return Optional.of(new Goal.Unload());
         if (t.matches("(refuel|fuel( up)?|feed)( (the |your )?(generators?|machines?|burners?|endoflames?))?")) return Optional.of(new Goal.Refuel());
+        Matcher orb = Pattern.compile("^(?:charge|fill)(?: the| my| your)? (?:blood orb|soul network|orb)(?: (?:with )?(\\d+) ?(?:lp|life essence))?$").matcher(t);
+        if (orb.matches()) {
+            int lp = orb.group(1) == null ? 1000 : Math.max(200, Math.min(100000, Integer.parseInt(orb.group(1))));
+            return Optional.of(new Goal.ChargeOrb(lp));
+        }
         Matcher sac = Pattern.compile("^(?:sacrifice|give blood|fill (?:the )?blood altar|charge (?:the )?blood altar)(?: (?:with )?(\\d+) ?(?:lp|life essence))?$").matcher(t);
         if (sac.matches()) {
             int lp = sac.group(1) == null ? (t.startsWith("fill") || t.startsWith("charge") ? 10000 : 1000)
@@ -128,8 +133,8 @@ public final class CommandParser {
         Matcher blood = Pattern.compile("^(?:build|make|put up)(?: me)?(?: a| an| the)?(?: tier (\\d))? blood altar(?: here)?$").matcher(t);
         if (blood.matches()) {
             int tier = blood.group(1) == null ? 2 : Integer.parseInt(blood.group(1));
-            if (tier >= 1 && tier <= 3) return Optional.of(dev.playertwo.core.blueprint.Blueprints.bloodAltar(tier));
-            return Optional.empty(); // tiers 4/5 have no layout; don't silently build a lesser altar
+            if (tier >= 1 && tier <= 5) return Optional.of(dev.playertwo.core.blueprint.Blueprints.bloodAltar(tier));
+            return Optional.empty(); // tier 6 has no survival caps; don't silently build a lesser altar
         }
         Matcher e = ENCHANT.matcher(t);
         if (e.matches()) {

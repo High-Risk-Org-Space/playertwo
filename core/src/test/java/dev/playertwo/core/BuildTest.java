@@ -345,14 +345,32 @@ class BuildTest {
             for (Goal.Placement pl : b.placements())
                 if (pl.item().endsWith("arcane_pedestal"))
                     assertTrue(Math.abs(pl.x()) <= 2 && Math.abs(pl.z()) <= 2, "pedestal within reach: " + pl);
-        // Blood altar tiers: bare, 8 runes below, then 28 runes and glowstone-capped pillars.
+        // Blood altar tiers, as Blood Magic 3.3.8 checks them: bare; 8 runes below; 28 runes
+        // and glowstone-capped pillars; 56 runes and large-bloodstone-capped taller pillars;
+        // 108 runes with a hellforged block at each outer corner.
         assertEquals(Map.of("bloodmagic:altar", 1), Blueprints.materials(Blueprints.bloodAltar(1)));
         assertEquals(Map.of("bloodmagic:altar", 1, "bloodmagic:blankrune", 8),
                 Blueprints.materials(Blueprints.bloodAltar(2)));
         assertEquals(Map.of("bloodmagic:altar", 1, "bloodmagic:blankrune", 28,
                         "minecraft:stone_bricks", 8, "minecraft:glowstone", 4),
                 Blueprints.materials(Blueprints.bloodAltar(3)));
-        assertThrows(IllegalArgumentException.class, () -> Blueprints.bloodAltar(4));
+        assertEquals(Map.of("bloodmagic:altar", 1, "bloodmagic:blankrune", 56,
+                        "minecraft:stone_bricks", 24, "minecraft:glowstone", 4,
+                        "bloodmagic:largebloodstonebrick", 4),
+                Blueprints.materials(Blueprints.bloodAltar(4)));
+        assertEquals(Map.of("bloodmagic:altar", 1, "bloodmagic:blankrune", 108,
+                        "minecraft:stone_bricks", 24, "minecraft:glowstone", 4,
+                        "bloodmagic:largebloodstonebrick", 4, "bloodmagic:dungeon_metal", 4),
+                Blueprints.materials(Blueprints.bloodAltar(5)));
+        assertThrows(IllegalArgumentException.class, () -> Blueprints.bloodAltar(6));
+        // The exact cap cells: tier 4 caps two above the altar at five out, tier 5 corners
+        // four below at eight out (hellforged, not beacons).
+        var t5 = new HashSet<String>();
+        Blueprints.bloodAltar(5).placements().forEach(pl -> t5.add(pl.x() + "," + pl.y() + "," + pl.z() + "=" + pl.item()));
+        assertTrue(t5.contains("5,2,5=bloodmagic:largebloodstonebrick") && t5.contains("-5,2,-5=bloodmagic:largebloodstonebrick"), t5.toString());
+        assertTrue(t5.contains("8,-4,8=bloodmagic:dungeon_metal") && t5.contains("-8,-4,-8=bloodmagic:dungeon_metal"), t5.toString());
+        assertTrue(t5.contains("8,-4,6=bloodmagic:blankrune") && t5.contains("5,-3,3=bloodmagic:blankrune"), t5.toString());
+        assertFalse(t5.stream().anyMatch(c -> c.contains("beacon")), "tier 5 caps are hellforged blocks");
         // Mana setup: pool west of the spreader (its default west burst line, one block of
         // air between), four endoflames on sunk dirt around the spreader, inside the six
         // blocks a generating flower auto-binds over, none in the burst line.
@@ -376,7 +394,8 @@ class BuildTest {
         for (Goal.Build b : List.of(Blueprints.terraPlate(), Blueprints.alfheimPortal(), Blueprints.runicAltar(),
                 Blueprints.enchantingApparatus(), Blueprints.imbuementChamber(),
                 Blueprints.manaSetup(), Blueprints.sourceSetup(),
-                Blueprints.bloodAltar(1), Blueprints.bloodAltar(2), Blueprints.bloodAltar(3))) {
+                Blueprints.bloodAltar(1), Blueprints.bloodAltar(2), Blueprints.bloodAltar(3),
+                Blueprints.bloodAltar(4), Blueprints.bloodAltar(5))) {
             var cells = new HashSet<String>();
             b.placements().forEach(pl -> cells.add(pl.x() + "," + pl.y() + "," + pl.z()));
             assertEquals(b.placements().size(), cells.size(), b.name());
@@ -460,7 +479,9 @@ class BuildTest {
         assertEquals(Blueprints.sourceSetup(), Blueprints.named("source_setup").orElseThrow());
         assertEquals(Blueprints.bloodAltar(2), parser.parse("build a blood altar").orElseThrow());
         assertEquals(Blueprints.bloodAltar(3), parser.parse("build a tier 3 blood altar").orElseThrow());
-        assertTrue(parser.parse("build a tier 4 blood altar").isEmpty(), "no tier 4 layout, no silent lesser altar");
+        assertEquals(Blueprints.bloodAltar(4), parser.parse("build a tier 4 blood altar").orElseThrow());
+        assertEquals(Blueprints.bloodAltar(5), parser.parse("build a tier 5 blood altar").orElseThrow());
+        assertTrue(parser.parse("build a tier 6 blood altar").isEmpty(), "no tier 6 layout, no silent lesser altar");
         assertEquals(Blueprints.terraPlate(), GoalCodec.fromJson(GoalCodec.toJson(Blueprints.terraPlate())).orElseThrow());
     }
 
@@ -607,5 +628,21 @@ class BuildTest {
         Map<String, Integer> noRunes = Map.of("bloodmagic:altar", 1, "minecraft:stone", 9);
         assertFalse(planner.plan("bloodmagic:blankslate", 1, noRunes).feasible(),
                 "runes cannot come from the altar being built");
+        // A recipe declaring its altar tier (heat) builds that tier, not the tier 2 default:
+        // a demonic slate (tier 4) with every cap carried plans a tier 4 build step.
+        k.addRecipe(new Recipe("demonic", "bloodmagic:altar", List.of(Ingredient.of(1, "bloodmagic:infusedslate")),
+                "bloodmagic:demonslate", 1, 4));
+        Map<String, Integer> t4 = new HashMap<>(Map.of("bloodmagic:altar", 1, "bloodmagic:blankrune", 56,
+                "minecraft:stone_bricks", 24, "minecraft:glowstone", 4,
+                "bloodmagic:largebloodstonebrick", 4, "bloodmagic:infusedslate", 1));
+        var p4 = planner.plan("bloodmagic:demonslate", 1, t4);
+        assertTrue(p4.feasible(), "tier 4 materials carried: " + p4);
+        assertTrue(p4.steps().stream().anyMatch(s -> s instanceof dev.playertwo.core.plan.Step.Build b
+                && b.build().name().equals("tier 4 blood altar")), p4.steps().toString());
+        // Without the bloodstone caps there is no route: a tier 2 altar would never run it.
+        Map<String, Integer> noCaps = new HashMap<>(t4);
+        noCaps.remove("bloodmagic:largebloodstonebrick");
+        assertFalse(planner.plan("bloodmagic:demonslate", 1, noCaps).feasible(),
+                "caps cannot come from the altar being built either");
     }
 }

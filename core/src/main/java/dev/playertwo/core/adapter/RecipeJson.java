@@ -25,11 +25,15 @@ public final class RecipeJson {
      * @param fluidOutputField a numeric field naming how much fluid a run leaves in the station
      *                         beside its item result (a coke oven's {@code "creosote": 500}), or null
      * @param fluidOutputId    that fluid's id, as the pack names it (the file gives only the amount)
+     * @param levelField       a numeric field naming the station level the recipe needs (Blood
+     *                         Magic's "upgradeLevel"), or null; the level lands in Recipe.heat
+     * @param levelBase        added to that field: an altar recipe states tier-1, so base 1
+     *                         makes the level the tier; an alchemy recipe states the orb tier
      */
     public record Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame,
-                        String fluidOutputField, String fluidOutputId) {
+                        String fluidOutputField, String fluidOutputId, String levelField, int levelBase) {
         public Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame) {
-            this(inputs, centre, output, chemical, chemicals, fluid, askTheGame, null, null);
+            this(inputs, centre, output, chemical, chemicals, fluid, askTheGame, null, null, null, 0);
         }
     }
 
@@ -46,7 +50,10 @@ public final class RecipeJson {
      *                    beside the item result (creosote beside coal coke) — or null. Either
      *                    way it comes out by filling an empty bucket at the station.
      */
-    public record Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid, Fluid fluidOutput) {
+    public record Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid, Fluid fluidOutput, int level) {
+        public Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid, Fluid fluidOutput) {
+            this(inputs, output, outputCount, fluid, fluidOutput, 0);
+        }
         public Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid) { this(inputs, output, outputCount, fluid, null); }
         public Parsed(List<Slot> inputs, String output, int outputCount) { this(inputs, output, outputCount, null, null); }
     }
@@ -154,7 +161,10 @@ public final class RecipeJson {
                 if (amount > 0 && shape.fluidOutputId() != null)
                     fluidOutput = new Fluid(shape.fluidOutputId(), amount);
             }
-            return Optional.of(new Parsed(List.copyOf(in), output, count, fluid, fluidOutput));
+            int level = shape.levelField() != null && recipe.has(shape.levelField())
+                    && recipe.get(shape.levelField()).isJsonPrimitive()
+                    ? recipe.get(shape.levelField()).getAsInt() + shape.levelBase() : 0;
+            return Optional.of(new Parsed(List.copyOf(in), output, count, fluid, fluidOutput, level));
         } catch (No | IllegalStateException | NullPointerException | UnsupportedOperationException | IndexOutOfBoundsException | NumberFormatException | ClassCastException e) {
             return Optional.empty();
         }

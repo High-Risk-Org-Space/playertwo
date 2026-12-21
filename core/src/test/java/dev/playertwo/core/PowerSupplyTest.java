@@ -121,5 +121,11 @@ class PowerSupplyTest {
         assertEquals(new Goal.Sacrifice(3000),
                 GoalCodec.fromJson(GoalCodec.toJson(new Goal.Sacrifice(3000))).orElseThrow());
         assertTrue(new Goal.Sacrifice(1000).finite());
+        // Charging a bound orb's soul network is its own order, not filling the altar.
+        assertEquals(new Goal.ChargeOrb(1000), parser.parse("charge the blood orb").orElseThrow());
+        assertEquals(new Goal.ChargeOrb(5000), parser.parse("fill the soul network with 5000 lp").orElseThrow());
+        assertEquals(new Goal.ChargeOrb(2000),
+                GoalCodec.fromJson(GoalCodec.toJson(new Goal.ChargeOrb(2000))).orElseThrow());
+        assertTrue(new Goal.ChargeOrb(1000).finite());
     }
 }

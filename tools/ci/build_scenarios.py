@@ -82,17 +82,20 @@ def register_build_scenarios(scenarios, probe):
 _send = None  # scenarios.py's command sender, handed in at registration
 
 
-def _build_then_use(name, gear, order, want, supply, cmds=()):
+def _build_then_use(name, gear, order, want, supply, cmds=(), pos=None, refill=False):
     """Build a modded structure from carried materials, then use it in the same order chain.
 
     Power is the harness's, as with every standing-station scenario: `supply(anchor)` runs once
     the build reports done and fills what the layout deliberately leaves empty (a spark over the
-    terra plate, mana in the alfheim pools, source in the jar, LP in the altar). What is under
-    test is that the companion raises a structure the mod itself accepts, then works it.
+    terra plate, mana in the alfheim pools, source in the jar, LP in the altar). With
+    `refill` it runs on every poll instead: a demonic slate needs 15,000 LP through an
+    altar that holds 10,000, so the supply has to keep arriving while it infuses, as a
+    player's sacrifices would. What is under test is that the companion raises a
+    structure the mod itself accepts, then works it.
     """
     state = {}
     def passed(y, inv, log):
-        if "supplied" not in state and f"Built the {name}." in log:
+        if f"Built the {name}." in log and (refill or "supplied" not in state):
             m = re.search(rf"build {re.escape(name)} anchored at (-?\d+), (-?\d+), (-?\d+)", log)
             if m:
                 state["supplied"] = True
@@ -100,7 +103,7 @@ def _build_then_use(name, gear, order, want, supply, cmds=()):
                     _send(cmd)
         return inv.get(want, 0) >= 1
     def build(ox):
-        return list(cmds(ox) if callable(cmds) else cmds), (ox + 5, -60, 5), \
+        return list(cmds(ox) if callable(cmds) else cmds), pos(ox) if pos else (ox + 5, -60, 5), \
             [f"companion give {g}" for g in gear], order, passed
     return build
 
@@ -207,6 +210,38 @@ def register_modded_build_scenarios(mod_scenarios, send):
                                "build a tier 3 blood altar then get 1 bloodmagic:infusedslate",
                                "bloodmagic:infusedslate",
                                lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"])(ox)
+
+    def blood_altar_tier4(ox):
+        # Tier 4 structure, tier 4 recipe: infused slate in, demonic slate out, 15,000 LP.
+        # The large bloodstone caps are carried, as they must be: they come from the
+        # demon-realm loop, not from anything the companion can gather here.
+        gear = ["bloodmagic:altar 1", "bloodmagic:blankrune 56",
+                "minecraft:stone_bricks 24", "minecraft:glowstone 4",
+                "bloodmagic:largebloodstonebrick 4", "bloodmagic:infusedslate 1"]
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:40000}}'
+        return _build_then_use("tier 4 blood altar", gear,
+                               "build a tier 4 blood altar then get 1 bloodmagic:demonslate",
+                               "bloodmagic:demonslate",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"],
+                               refill=True)(ox)
+
+    def blood_altar_tier5(ox):
+        # Tier 5: demonic slate in, ethereal slate out, 30,000 LP. The outer corners are
+        # hellforged blocks (dungeon metal), not beacons, carried like the tier 4 caps.
+        gear = ["bloodmagic:altar 1", "bloodmagic:blankrune 108",
+                "minecraft:stone_bricks 24", "minecraft:glowstone 4",
+                "bloodmagic:largebloodstonebrick 4", "bloodmagic:dungeon_metal 4",
+                "bloodmagic:demonslate 1"]
+        lp = '{bloodAltar:{FluidName:"bloodmagic:life_essence_fluid",Amount:80000}}'
+        # The outer ring sits four below the anchor: at the usual arena height that is
+        # the bedrock layer, so this arena stands on a stone platform one block up.
+        platform = lambda ox: [f"fill {ox - 4} -60 -4 {ox + 14} -60 14 minecraft:stone"]
+        return _build_then_use("tier 5 blood altar", gear,
+                               "build a tier 5 blood altar then get 1 bloodmagic:etherealslate",
+                               "bloodmagic:etherealslate",
+                               lambda a: [f"data merge block {a[0]} {a[1]} {a[2]} {lp}"],
+                               cmds=platform, pos=lambda ox: (ox + 5, -59, 5),
+                               refill=True)(ox)
 
     def mana_setup(ox):
         # No harness mana: the pool starts empty, one refuel round drop-feeds a charcoal to
@@ -387,6 +422,8 @@ def register_modded_build_scenarios(mod_scenarios, send):
         ("build an enchanting apparatus and make a wand on it", 300, enchanting_apparatus),
         ("build an imbuement chamber and imbue air essence in it", 300, imbuement_chamber),
         ("build a tier 3 blood altar and infuse a slate on it", 420, blood_altar),
+        ("build a tier 4 blood altar and infuse a demonic slate on it", 600, blood_altar_tier4),
+        ("build a tier 5 blood altar and infuse an ethereal slate on it", 900, blood_altar_tier5),
         ("build a source setup and imbue a source gem from generated source", 240, source_setup),
         ("planner builds a powered imbuement chamber and imbues a source gem from generated source", 300, planner_source),
         ("planner builds an infusion altar ring and infuses dirt seeds", 300, infusion_altar),

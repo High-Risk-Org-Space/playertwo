@@ -110,6 +110,9 @@ public final class Compat {
     public static boolean sameItem(ItemStack a, ItemStack b) { return ItemStack.isSameItemSameTags(a, b); }
     public static int useDuration(ItemStack s, net.minecraft.world.entity.LivingEntity user) { return s.getUseDuration(); }
 
+    /** A blood orb bound to a soul network: Blood Magic writes a "binding" compound on the stack. */
+    public static boolean boundOrb(ItemStack s) { return s.hasTag() && s.getTag().contains("binding", 10); }
+
     public static ItemStack copyWithCount(ItemStack s, int n) { ItemStack c = s.copy(); c.setCount(n); return c; }
     /** The same stack as a filled container of {@code fluid} (a Tech Reborn cell), for /companion give. */
     public static ItemStack withFluid(ItemStack s, String fluid, MinecraftServer server) {
