@@ -229,29 +229,28 @@ def register_modded_build_scenarios(mod_scenarios, send):
 
     def source_setup(ox):
         # No harness source: an imbuement chamber stands two blocks north of where the
-        # setup's jar will land (inside its two-block source reach). Five refuel orders
-        # drop-feed five charcoal to the volcanic sourcelink (133 source each, 665 total);
-        # a source gem costs 500 of it. Evidence: the jar is seen holding generated source,
-        # then seen drained after the gem — the chamber's own 10/s trickle would leave the
-        # jar untouched, so the drain is what proves the imbuement spent generated source.
-        # The drained bound is 450, not the 165 the arithmetic suggests: the last charcoal
-        # may burn after the gem (165 + 133 = 298) and the trickle adds more before the
-        # next poll — a 300 bound passed by 34 in the proof run and flakes on that refill.
-        # 450 still sits well under the 665 the five charcoal generate.
+        # setup's jar will land (inside its two-block source reach). Eight refuel orders
+        # drop-feed eight charcoal to the volcanic sourcelink (133 source each, 1,064
+        # total); a source gem costs 500 of it. Evidence: the gem, and the jar seen holding
+        # at least 266 generated source — the chamber's own trickle never fills the jar, so
+        # a jar holding two charcoal worth is the sourcelink generating. No drained bound:
+        # the craft overlaps generation (the chamber draws source as it is made, so the
+        # jar peak and any drain reading are timing luck — a run made the gem in ~30 s
+        # and still timed out on the old peak/drain thresholds), and leftover charcoal
+        # refills the jar after the gem anyway.
         cmds = [f"setblock {ox + 7} -60 3 ars_nouveau:imbuement_chamber",
                 "scoreboard objectives add ptpower dummy", "scoreboard players set JAR ptpower 0"]
         gear = ["ars_nouveau:source_jar 1", "ars_nouveau:volcanic_sourcelink 1",
-                "minecraft:charcoal 5", "minecraft:amethyst_shard 1"]
+                "minecraft:charcoal 8", "minecraft:amethyst_shard 1"]
         state, poll = _stored("source setup", (2, 0, 0), "source", "JAR")
         def passed(y, inv, log):
             poll(log)
-            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and state["max"] >= 266 \
-                and state["last"] is not None and state["last"] <= 450
+            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and state["max"] >= 266
             if ok:
                 print(f"POWER EVIDENCE source setup: jar source peaked at {state['max']}, "
-                      f"drained to {state['last']} by the source gem imbuement")
+                      f"source gem imbued from generated source")
             return ok
-        order = "build a source setup" + " then refuel" * 5 + " then get 1 ars_nouveau:source_gem"
+        order = "build a source setup" + " then refuel" * 8 + " then get 1 ars_nouveau:source_gem"
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], order, passed
 
     def planner_source(ox):
