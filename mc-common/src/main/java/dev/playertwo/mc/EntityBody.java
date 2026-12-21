@@ -318,7 +318,7 @@ final class EntityBody implements Body {
             double nearest = left.get(0).distanceToSqr(me);
             if (retrieveLeft < 0 || left.size() < retrieveLeft || nearest < retrieveBest - 4) {
                 retrieveLeft = left.size(); retrieveBest = nearest; retrieveStall = 0;
-            } else if (++retrieveStall > 600) {
+            } else if (++retrieveStall > 6000) {
                 fail("couldn't reach my things at " + spot.toShortString());
                 return Status.FAILED;
             }
