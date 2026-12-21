@@ -221,6 +221,21 @@ public final class CommandParser {
     public Optional<String> resolve(String name) {
         String n = name.trim().replace(' ', '_');
         if (knownItems.contains(n)) return Optional.of(n);
+        // A filled cell is named by its fluid: "diesel cell", "cell of sulfuric acid", or
+        // the qualified id itself. The fluid's namespace is the cell's own unless it is a
+        // vanilla fluid (a water cell), so the order targets that fluid and no other.
+        if (knownItems.contains("techreborn:cell")) {
+            String fluid = null;
+            if (n.startsWith("techreborn:cell|")) fluid = n.substring("techreborn:cell|".length());
+            else if (n.endsWith("_cell") && !n.equals("cell")) fluid = n.substring(0, n.length() - 5);
+            else if (n.startsWith("cell_of_")) fluid = n.substring("cell_of_".length());
+            if (fluid != null && !fluid.isEmpty() && !fluid.equals("empty")) {
+                if (!fluid.contains(":"))
+                    fluid = (fluid.equals("water") || fluid.equals("lava") ? "minecraft:" : "techreborn:") + fluid;
+                return Optional.of(dev.playertwo.core.knowledge.Filled.qualify("techreborn:cell", fluid));
+            }
+            if (n.equals("empty_cell")) return Optional.of("techreborn:cell");
+        }
         List<String> variants = new ArrayList<>(List.of(n));
         if (n.endsWith("s")) variants.add(n.substring(0, n.length() - 1));
         if (n.endsWith("es")) variants.add(n.substring(0, n.length() - 2));
