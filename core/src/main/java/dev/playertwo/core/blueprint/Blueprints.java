@@ -1201,7 +1201,7 @@ public final class Blueprints {
             // One bucket a build, not a separator: the injection chain's second separator
             // splits brine piped in from the condensentrator and must start dry, or it
             // splits the poured water instead and makes no chlorine.
-            if (p.item().equals("mekanism:electrolytic_separator")) out.putIfAbsent("minecraft:water_bucket", 1);
+
             // A washer rinses one ore's slurry in 5,000 mB of water: five buckets.
             if (p.item().equals("mekanism:chemical_washer")) out.merge("minecraft:water_bucket", 5, Integer::sum);
             // The slurry chain's condensentrator turns a poured bucket of water into the
@@ -1211,6 +1211,8 @@ public final class Blueprints {
                     && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:chemical_dissolution_chamber")))
                 out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
+        if (build.placements().stream().anyMatch(p -> p.item().equals("mekanism:electrolytic_separator")))
+            out.merge("minecraft:water_bucket", 1, Integer::sum);
         if (dropFedCharcoal(build) > 0) out.merge("minecraft:charcoal", dropFedCharcoal(build), Integer::sum);
         if (sparks(build) > 0) out.merge("botania:spark", sparks(build), Integer::sum);
         return out;
