@@ -2834,6 +2834,7 @@ final class EntityBody implements Body {
         }
         if (tidyTicks++ > 20 * 90) { tree.clear(); veinAnchor = null; scaffold.clear(); tidyTicks = 0; return Status.SUCCESS; }
         if (!tree.isEmpty() && finishTree() == Status.RUNNING) return Status.RUNNING;
+        if (treeFoot != null && replantTree()) return Status.RUNNING;
         if (veinAnchor != null) {
             BlockPos next = nextOfVein();
             if (next != null) {
@@ -2854,6 +2855,8 @@ final class EntityBody implements Body {
     /** Logs still standing of the tree being felled. It isn't done until this is empty. */
     private final Set<BlockPos> tree = new LinkedHashSet<>();
     private BlockPos chopping;
+    private BlockPos treeFoot;
+    private String treeSpecies;
     private int treeRetries;
     private boolean treeModIdle;
 
@@ -2896,7 +2899,40 @@ final class EntityBody implements Body {
             tree.clear(); tree.addAll(found); treeRetries = 0; treeModIdle = false;
         }
         BlockPos foot = footOfTree();
-        if (foot != null) target = foot;
+        if (foot != null) {
+            target = foot;
+            if (treeFoot == null || foot.getY() <= treeFoot.getY()) {
+                treeFoot = foot;
+                treeSpecies = BuiltInRegistries.BLOCK.getKey(level().getBlockState(foot).getBlock()).getPath()
+                        .replace("_log", "").replace("_stem", "").replace("stripped_", "");
+            }
+        }
+    }
+
+    /**
+     * Default after felling: put a sapling back where the tree stood (same species if
+     * carried or dropped by the leaves, else any sapling), so the forest regrows.
+     */
+    private boolean replantTree() {
+        BlockPos foot = treeFoot;
+        treeFoot = null;
+        if (foot == null || !level().getBlockState(foot).isAir()) return false;
+        var ground = level().getBlockState(foot.below());
+        if (!ground.is(BlockTags.DIRT)) return false;
+        absorbFresh(new net.minecraft.world.phys.AABB(foot).inflate(4.0));
+        int slot = me.inventory.find(st -> idOf(st).contains(treeSpecies == null ? "" : treeSpecies)
+                && (idOf(st).endsWith("_sapling") || idOf(st).endsWith("_propagule")));
+        if (slot < 0) slot = me.inventory.find(st -> idOf(st).endsWith("_sapling") || idOf(st).endsWith("_propagule"));
+        if (slot < 0) return false;
+        var sapling = me.inventory.getItem(slot).getItem();
+        Block block = Block.byItem(sapling);
+        if (block == net.minecraft.world.level.block.Blocks.AIR) return false;
+        me.inventory.getItem(slot).shrink(1);
+        level().setBlock(foot, block.defaultBlockState(), 3);
+        registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "trees", foot, 32, idOf(new ItemStack(sapling)));
+        event("farm", "replantTree", "plant", foot, idOf(new ItemStack(sapling)));
+        dbg("replanted " + idOf(new ItemStack(sapling)) + " at " + foot.toShortString());
+        return false; // planted in one tick; tidying continues
     }
 
     private BlockPos footOfTree() {
@@ -4050,6 +4086,7 @@ final class EntityBody implements Body {
 
     private BlockPos wanderTo;
     private int wanderUntil, wanderCooldown;
+    private double exploreBearing;
 
     /** Walk somewhere new and keep going until we get there; a destination we can't path to is skipped rather than re-rolled every tick. */
     private void wander() { wander(false); }
@@ -4127,6 +4164,21 @@ final class EntityBody implements Body {
         }
         if (forLogs) {
             BlockPos h = forestHeading();
+            if (h == null) {
+                // No trees in sight in this biome: explore outward in one bearing (rotating
+                // when blocked) instead of giving up inside the wander bound.
+                double a = exploreBearing;
+                int x = (int) Math.floor(me.getX() + Math.cos(a) * 48), z = (int) Math.floor(me.getZ() + Math.sin(a) * 48);
+                BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+                var path = me.getNavigation().createPath(g, 1);
+                if (path != null && me.getNavigation().moveTo(path, 1.0)) {
+                    wanderTo = g; wanderUntil = me.tickCount + 900;
+                    dbg("no trees in sight; exploring for a forest toward " + g.toShortString());
+                    event("explore", "wander", "forest", g, "no trees in sight");
+                    return true;
+                }
+                exploreBearing += Math.PI / 3;
+            }
             if (h != null && withinWanderBound(h)) {
                 var path = me.getNavigation().createPath(h, 1);
                 if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = h; wanderUntil = me.tickCount + 600; return true; }
@@ -4251,13 +4303,6 @@ final class EntityBody implements Body {
      * wait for the young to grow, butcher only the surplus over a breeding pair. Feathers and
      * beef this way instead of hunting every wild chicken/cow in reach and then stalling.
      */
-    private boolean nearWater(BlockPos q) {
-        for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++)
-            if (level().getBlockState(q.offset(dx, 0, dz)).is(net.minecraft.world.level.block.Blocks.WATER)
-                    || level().getBlockState(q.offset(dx, 1, dz)).is(net.minecraft.world.level.block.Blocks.WATER)) return true;
-        return false;
-    }
-
     private Status ranchStep(Source src, String item, int want) {
         if (approachDrop(item, 20)) { jobTicks = 0; return Status.RUNNING; }
         var herd = level().getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,

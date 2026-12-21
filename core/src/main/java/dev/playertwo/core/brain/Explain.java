@@ -33,7 +33,7 @@ public final class Explain {
             if (remaining.size() > AHEAD + 1) b.append(", and ").append(remaining.size() - AHEAD - 1).append(" more");
             b.append('.');
         }
-        if (!problem.isEmpty()) b.append("\nThe trouble: ").append(problem.replaceAll("[a-z0-9_.-]+:(?=[a-z])", "").replace('_', ' ').replaceAll("\\.$", "")).append('.');
+        if (!problem.isEmpty()) b.append("\nThe trouble: ").append(plain(problem)).append('.');
         return b.toString();
     }
 
@@ -105,6 +105,19 @@ public final class Explain {
             if (c.support().requires().contains(made) || c.recipe().inputs().stream().anyMatch(i -> i.alternatives().contains(made))) return "so I can make " + product;
         }
         return "";
+    }
+
+    /** A failure in plain words: what it means, not just the internal reason. */
+    public static String plain(String problem) {
+        String p = problem.replaceAll("[a-z0-9_.-]+:(?=[a-z])", "").replace('_', ' ').replaceAll("\\.$", "");
+        if (p.contains("couldn't find or reach enough")) return p + " — none was found nearby, or it could not be reached safely";
+        if (p.contains("can't get to")) return p + " — the way there was blocked";
+        if (p.contains("missing ingredients")) return p + " — the materials for it were not in hand";
+        if (p.contains("don't know how to get")) return p + " — no known recipe or source for it here";
+        if (p.contains("right tool")) return p + " — a better tool is needed first";
+        if (p.contains("can't get out from underground")) return p + " — it was trapped below ground";
+        if (p.contains("stuck on")) return p + " — it kept failing and gave up for now";
+        return p;
     }
 
     private static String urgent(Instinct.Reflex r) {
