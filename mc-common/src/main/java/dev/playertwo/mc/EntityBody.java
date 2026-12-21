@@ -2007,9 +2007,40 @@ final class EntityBody implements Body {
         return k.toString();
     }
 
+    /** Exact cells of this layout that something else already occupies at an anchor. */
+    private int blockedCells(Goal.Build build, BlockPos anchor) {
+        int blocked = 0;
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.exact()) continue;
+            BlockPos cell = anchor.offset(pl.x(), pl.y(), pl.z());
+            if (!level().hasChunkAt(cell)) continue;
+            BlockState st = level().getBlockState(cell);
+            if (!st.isAir() && !st.canBeReplaced()
+                    && !BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item())) blocked++;
+        }
+        return blocked;
+    }
+
     @Override
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
+        // A chained build anchors where the companion stands, which may be inside the
+        // structure it just used (a smeltery ordered after casting its controller in the
+        // melter beside it): shift to the nearest clear ground instead of failing on the
+        // first occupied cell. Only when the standing spot is actually blocked.
+        if (blockedCells(build, buildAnchor) > 0) {
+            BlockPos best = null;
+            for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) {
+                BlockPos candidate = me.blockPosition().offset(dx, 0, dz);
+                if (!level().hasChunkAt(candidate) || blockedCells(build, candidate) > 0) continue;
+                if (level().getBlockState(candidate.below()).isAir()) continue;
+                if (best == null || candidate.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition())) best = candidate;
+            }
+            if (best != null) {
+                dbg("build " + build.name() + ": standing spot blocked, anchoring at clear ground " + best.toShortString());
+                buildAnchor = best.immutable();
+            }
+        }
         buildAnchorKey = buildKey(build);
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildFormAttempts = 0; buildBestDist = Double.MAX_VALUE;
         buildRemainingCache = Map.of();
