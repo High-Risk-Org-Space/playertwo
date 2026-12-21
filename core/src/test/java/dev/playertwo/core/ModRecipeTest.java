@@ -90,6 +90,14 @@ class ModRecipeTest {
         var ashes = parse("bloodmagic:alchemytable",
                 "{\"input\":[{\"item\":\"minecraft:redstone\"}],\"output\":{\"item\":\"bloodmagic:arcaneashes\"},\"upgradeLevel\":1,\"syphon\":500}").orElseThrow();
         assertEquals(1, ashes.level());
+        // Thermal alloy recipes wrap each slot as {"value":[...],"count":n}: bronze is
+        // three copper and one tin for four ingots, and must read or the smelter has no alloys.
+        var bronze = parse("thermal:smelter", "{\"ingredients\":[{\"value\":[{\"tag\":\"forge:ingots/copper\"},{\"tag\":\"forge:dusts/copper\"}],\"count\":3},"
+                + "{\"value\":[{\"tag\":\"forge:ingots/tin\"},{\"tag\":\"forge:dusts/tin\"}],\"count\":1}],"
+                + "\"result\":[{\"item\":\"thermal:bronze_ingot\",\"count\":4}]}").orElseThrow();
+        assertEquals("thermal:bronze_ingot", bronze.output());
+        assertEquals(4, bronze.outputCount());
+        assertEquals(List.of(3, 1), bronze.inputs().stream().map(RecipeJson.Slot::count).toList());
         assertTrue(parse("thermal:pulverizer", "{\"ingredient\":{\"item\":\"a:b\"},\"inputFluid\":{},\"result\":{\"item\":\"a:c\"}}").isEmpty());
     }
 

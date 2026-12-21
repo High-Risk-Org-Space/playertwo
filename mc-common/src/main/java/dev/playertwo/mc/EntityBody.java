@@ -2231,7 +2231,7 @@ final class EntityBody implements Body {
             if (dev.playertwo.core.blueprint.Blueprints.CAPACITOR_BLOCKS.contains(pl.item())
                     && !cellHolds(cell, pl.item(), "enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor")
                     && !installInto(cell, List.of(List.of("enderio:basic_capacitor", "enderio:double_layer_capacitor",
-                            "enderio:octadic_capacitor")), pl.item(), true, false))
+                            "enderio:octadic_capacitor")), pl.item(), true, false, List.of(), false))
                 return false;
             if (dev.playertwo.core.blueprint.Blueprints.FUELLED_GENERATORS.contains(pl.item())
                     && !cellHolds(cell, pl.item(), "minecraft:coal", "minecraft:charcoal")) {
@@ -3093,7 +3093,9 @@ final class EntityBody implements Body {
                 station = findStation(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())));
                 if (station != null) break;
             }
-            if (station != null) ensureSetup(r, sup, false);
+            // A standing station's gaps are filled from what is carried; a serving container
+            // the recipe names is not a gap that can be left: without it the meal never serves.
+            if (station != null && !ensureSetup(r, sup, false)) { releaseStation(); return Status.FAILED; }
             if (station == null) {
                 if (count(sup.station()) == 0) { fail("I need a " + sup.station()); return Status.FAILED; }
                 var setup = KnowledgeLoader.ADAPTERS.setup(r.type());
@@ -3644,6 +3646,20 @@ final class EntityBody implements Body {
         // Some stations eject the result as a drop instead of holding it (a campfire): picked up counts too.
         int carried = count(r.output()) - stationOutputBefore;
         if (carried > produced) { produced = Math.min(carried, r.outputCount() * runs); stationWait = 0; }
+        // Each serving consumes its container, so a multi-run batch needs the next one put
+        // in once the last meal came out; without it the next meal waits in the pot unserved.
+        var heldNow = Platform.contents(level(), station);
+        boolean mealWaiting = heldNow != null && heldNow.stream().anyMatch(s -> !s.isEmpty() && idOf(s).equals(r.output()));
+        if (!r.container().isEmpty() && !mealWaiting && produced < r.outputCount() * runs && me.tickCount % 20 == 0) {
+            var setup = KnowledgeLoader.ADAPTERS.setup(r.type());
+            if (setup != null) for (var group : setup.install()) {
+                if (!group.contains("$container")) continue;
+                var evict = group.stream().filter(i -> !i.equals("$container") && !r.container().contains(i)).toList();
+                if (!installInto(station, List.of(r.container()), sup.station(), false, true, evict, true)) {
+                    releaseStation(); return Status.FAILED;
+                }
+            }
+        }
         if (produced >= r.outputCount() * runs) {
             if (sup.mode() == RecipeSupport.Mode.MACHINE) inserted.forEach((id, n) -> { ItemStack back = extractStation(id, n); if (!back.isEmpty()) keepOrDrop(back); });
             // Byproducts (slag) come out too, or they fill the station and stop it. Drain
@@ -4889,10 +4905,19 @@ final class EntityBody implements Body {
                 BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
                 if (!place.blocks().contains(there)) continue;
-                if (!installInto(p, place.install(), there, builtHere, false)) return false;
+                if (!installInto(p, place.install(), there, builtHere, false, List.of(), false)) return false;
             }
         }
-        if (!installInto(station, setup.install(), sup.station(), builtHere, true)) return false;
+        for (var group : setup.install()) {
+            // "$container" resolves to this recipe's serving container (a pumpkin, a glass
+            // bottle) over the group's default (a bowl): a default already sitting in the
+            // serving slot is taken back out, or the right container has nowhere to go.
+            var resolved = dev.playertwo.core.adapter.AdapterRegistry.resolveInstall(group, r);
+            boolean serving = group.contains("$container") && !r.container().isEmpty();
+            var evict = serving ? group.stream().filter(i -> !i.equals("$container") && !resolved.contains(i)).toList()
+                    : List.<String>of();
+            if (!installInto(station, List.of(resolved), sup.station(), builtHere, true, evict, serving)) return false;
+        }
         for (String bucket : setup.pour()) {
             if (count(bucket) == 0 || !pour(bucket, 1)) {
                 if (builtHere) { fail("I couldn't fill the " + sup.station() + " from a " + bucket); return false; }
@@ -4916,8 +4941,19 @@ final class EntityBody implements Body {
         }
     }
 
-    /** Install each required item group (e.g. a capacitor or bowl) into {@code target}. */
-    private boolean installInto(BlockPos target, List<List<String>> groups, String label, boolean builtHere, boolean trackOnStation) {
+    /** Install each required item group (e.g. a capacitor or bowl) into {@code target}.
+     *  {@code evict} items already inside are taken back out first (a bowl in the serving
+     *  slot a stuffed pumpkin needs for its pumpkin); a {@code required} group fails the
+     *  job when it cannot be installed, standing station or not. */
+    private boolean installInto(BlockPos target, List<List<String>> groups, String label, boolean builtHere, boolean trackOnStation,
+                                List<String> evict, boolean required) {
+        for (String wrong : evict) {
+            ItemStack back = Platform.extract(level(), target, itemOf(wrong), 64);
+            if (!back.isEmpty()) keepOrDrop(back);
+            if (level().getBlockEntity(target) instanceof net.minecraft.world.Container box)
+                for (int i = 0; i < box.getContainerSize(); i++)
+                    if (idOf(box.getItem(i)).equals(wrong)) { keepOrDrop(box.removeItem(i, 64)); box.setChanged(); }
+        }
         for (var group : groups) {
             // Already fitted (a standing table with its orb in, a capacitor in the machine):
             // installing a second copy would land it in an input or output slot instead.
@@ -4942,7 +4978,7 @@ final class EntityBody implements Body {
                     if (bound) { item = id; break; }
                 }
             if (item == null) {
-                if (builtHere) { fail("I need a " + group.get(0) + " for the " + label); return false; }
+                if (builtHere || required) { fail("I need a " + group.get(0) + " for the " + label); return false; }
                 continue;
             }
             // The carried stack itself, data and all: a bound blood orb installed as a plain
@@ -4950,7 +4986,7 @@ final class EntityBody implements Body {
             // An unbound copy may sit ahead of the bound one; take them all, put the rest back.
             var chunks = takeStacks(item, orbTier(item) > 0 ? count(item) : 1);
             if (chunks.isEmpty()) {
-                if (builtHere) { fail("I need a " + item + " for the " + label); return false; }
+                if (builtHere || required) { fail("I need a " + item + " for the " + label); return false; }
                 continue;
             }
             ItemStack stack = chunks.stream().filter(EntityBody::orbBound).findFirst().orElse(chunks.get(0));
@@ -4976,7 +5012,7 @@ final class EntityBody implements Body {
             if (in == 0 && Compat.installSaved(level().getBlockEntity(target), item)) in = 1;
             if (in == 0) {
                 keepOrDrop(stack);
-                if (builtHere) { fail("the " + label + " took no " + item); return false; }
+                if (builtHere || required) { fail("the " + label + " took no " + item); return false; }
                 continue;
             }
             if (trackOnStation) setupInstalls.add(item);

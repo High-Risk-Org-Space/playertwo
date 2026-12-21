@@ -259,7 +259,11 @@ public final class Planner {
                             s.cost += place.at().size() * 0.2;
                         }
                         if (s != null) for (var install : setup.install()) {
-                            s = obtainAny(new Ingredient(install, 1), 1, s, stack, depth + 1);
+                            // A "$container" group is the recipe's serving container, gathered
+                            // per run below (it is consumed, unlike a fitted capacitor);
+                            // only its default (a bowl) is a one-off setup piece.
+                            if (install.contains("$container") && !r.container().isEmpty()) continue;
+                            s = obtainAny(new Ingredient(AdapterRegistry.resolveInstall(install, r), 1), 1, s, stack, depth + 1);
                             if (s == null) break;
                         }
                         if (s != null) for (String bucket : setup.pour()) {
@@ -271,6 +275,11 @@ public final class Planner {
                     }
                 }
             }
+            // The serving container is consumed a run (a pumpkin a stuffed pumpkin, a bowl a
+            // soup), so it is gathered like an input whether the station stands or is built:
+            // a standing pot with no pumpkin to hand would cook a meal it cannot serve.
+            if (s != null && !r.container().isEmpty())
+                s = obtainAny(new Ingredient(r.container(), 1), runs, s, stack, depth + 1);
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
             if (s == null) continue;

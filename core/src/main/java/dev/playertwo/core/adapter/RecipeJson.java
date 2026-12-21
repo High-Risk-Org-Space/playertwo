@@ -29,11 +29,18 @@ public final class RecipeJson {
      *                         Magic's "upgradeLevel"), or null; the level lands in Recipe.heat
      * @param levelBase        added to that field: an altar recipe states tier-1, so base 1
      *                         makes the level the tier; an alchemy recipe states the orb tier
+     * @param containerField   a field naming what the result is served into (a cooking pot
+     *                         recipe's {@code "container"}), or null; where the file omits it
+     *                         the result's own crafting remainder is the container instead
      */
     public record Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame,
-                        String fluidOutputField, String fluidOutputId, String levelField, int levelBase) {
+                        String fluidOutputField, String fluidOutputId, String levelField, int levelBase, String containerField) {
+        public Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame,
+                     String fluidOutputField, String fluidOutputId, String levelField, int levelBase) {
+            this(inputs, centre, output, chemical, chemicals, fluid, askTheGame, fluidOutputField, fluidOutputId, levelField, levelBase, null);
+        }
         public Shape(List<String> inputs, String centre, String output, String chemical, Map<String, Chemical> chemicals, String fluid, boolean askTheGame) {
-            this(inputs, centre, output, chemical, chemicals, fluid, askTheGame, null, null, null, 0);
+            this(inputs, centre, output, chemical, chemicals, fluid, askTheGame, null, null, null, 0, null);
         }
     }
 
@@ -50,9 +57,13 @@ public final class RecipeJson {
      *                    beside the item result (creosote beside coal coke) — or null. Either
      *                    way it comes out by filling an empty bucket at the station.
      */
-    public record Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid, Fluid fluidOutput, int level) {
+    /** {@code container} is the serving slot's item where the file declares one, else null. */
+    public record Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid, Fluid fluidOutput, int level, Slot container) {
+        public Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid, Fluid fluidOutput, int level) {
+            this(inputs, output, outputCount, fluid, fluidOutput, level, null);
+        }
         public Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid, Fluid fluidOutput) {
-            this(inputs, output, outputCount, fluid, fluidOutput, 0);
+            this(inputs, output, outputCount, fluid, fluidOutput, 0, null);
         }
         public Parsed(List<Slot> inputs, String output, int outputCount, Fluid fluid) { this(inputs, output, outputCount, fluid, null); }
         public Parsed(List<Slot> inputs, String output, int outputCount) { this(inputs, output, outputCount, null, null); }
@@ -164,7 +175,9 @@ public final class RecipeJson {
             int level = shape.levelField() != null && recipe.has(shape.levelField())
                     && recipe.get(shape.levelField()).isJsonPrimitive()
                     ? recipe.get(shape.levelField()).getAsInt() + shape.levelBase() : 0;
-            return Optional.of(new Parsed(List.copyOf(in), output, count, fluid, fluidOutput, level));
+            Slot container = shape.containerField() != null && recipe.has(shape.containerField())
+                    ? slot(recipe.get(shape.containerField())) : null;
+            return Optional.of(new Parsed(List.copyOf(in), output, count, fluid, fluidOutput, level, container));
         } catch (No | IllegalStateException | NullPointerException | UnsupportedOperationException | IndexOutOfBoundsException | NumberFormatException | ClassCastException e) {
             return Optional.empty();
         }
@@ -223,7 +236,7 @@ public final class RecipeJson {
         JsonObject o = e.getAsJsonObject();
         if (o.has("fluid") || o.has("fluidTag") || o.has("gas") || o.has("type") && o.get("type").getAsString().matches(".*(fluid|crop_component).*")) throw new No();
         Integer count = o.has("count") ? o.get("count").getAsInt() : null;
-        for (String wrapper : new String[] {"ingredient", "base_ingredient"}) {
+        for (String wrapper : new String[] {"ingredient", "base_ingredient", "value"}) {
             if (!o.has(wrapper)) continue;
             Slot s = slot(o.get(wrapper));
             return new Slot(s.alternatives(), count == null ? s.count() : count);

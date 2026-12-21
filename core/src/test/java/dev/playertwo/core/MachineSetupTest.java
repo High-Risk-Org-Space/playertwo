@@ -447,5 +447,44 @@ class MachineSetupTest {
                         + "\"result\":{\"item\":\"farmersdelight:vegetable_soup\"}}").getAsJsonObject(), shape).orElseThrow();
         assertEquals("farmersdelight:vegetable_soup", soup.output());
         assertEquals(2, soup.inputs().size());
+        assertNull(soup.container(), "no container declared: the result's remainder (a bowl) serves it");
+        // A stuffed pumpkin declares its container in the file: a whole pumpkin, not a bowl.
+        var stuffed = dev.playertwo.core.adapter.RecipeJson.parse(
+                com.google.gson.JsonParser.parseString("{\"type\":\"farmersdelight:cooking\","
+                        + "\"container\":{\"item\":\"minecraft:pumpkin\"},\"ingredients\":[{\"tag\":\"forge:crops/rice\"}],"
+                        + "\"result\":{\"item\":\"farmersdelight:stuffed_pumpkin_block\"}}").getAsJsonObject(), shape).orElseThrow();
+        assertEquals(List.of("minecraft:pumpkin"), stuffed.container().alternatives());
+        // The setup's install group resolves to the recipe's container over its bowl default.
+        var group = ad.setup("farmersdelight:cooking").install().get(0);
+        var recipe = new Recipe("farmersdelight:cooking/stuffed_pumpkin_block", "farmersdelight:cooking",
+                List.of(Ingredient.of(1, "test:input")), "farmersdelight:stuffed_pumpkin_block", 1, 0, List.of(),
+                List.of("minecraft:pumpkin"));
+        assertEquals(List.of("minecraft:pumpkin"), AdapterRegistry.resolveInstall(group, recipe));
+        assertEquals(List.of("minecraft:bowl"), AdapterRegistry.resolveInstall(group,
+                new Recipe("test:soup", "farmersdelight:cooking", List.of(), "test:soup", 1)));
+    }
+
+    @Test
+    void plannerGathersTheServingContainerPerRun() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("farmersdelight:cooking/stuffed_pumpkin_block", "farmersdelight:cooking",
+                List.of(Ingredient.of(1, "test:input")), "farmersdelight:stuffed_pumpkin_block", 1, 0, List.of(),
+                List.of("minecraft:pumpkin")));
+        Planner planner = new Planner(k, ad);
+        Map<String, Integer> carried = Map.of("farmersdelight:cooking_pot", 1, "minecraft:campfire", 1,
+                "test:input", 2, "minecraft:pumpkin", 2);
+        assertTrue(planner.plan("farmersdelight:stuffed_pumpkin_block", 2, carried).feasible(),
+                "built pot: a pumpkin a run, no bowl wanted");
+        assertFalse(planner.plan("farmersdelight:stuffed_pumpkin_block", 2,
+                Map.of("farmersdelight:cooking_pot", 1, "minecraft:campfire", 1, "test:input", 2,
+                        "minecraft:pumpkin", 1, "minecraft:bowl", 2)).feasible(),
+                "one pumpkin and bowls do not serve two stuffed pumpkins");
+        assertTrue(planner.plan("farmersdelight:stuffed_pumpkin_block", 1,
+                Map.of("test:input", 1, "minecraft:pumpkin", 1), Set.of("farmersdelight:cooking_pot")).feasible(),
+                "standing pot: the pumpkin is still gathered");
+        assertFalse(planner.plan("farmersdelight:stuffed_pumpkin_block", 1,
+                Map.of("test:input", 1, "minecraft:bowl", 1), Set.of("farmersdelight:cooking_pot")).feasible(),
+                "standing pot with only a bowl: the meal would never serve");
     }
 }

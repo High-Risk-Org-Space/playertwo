@@ -280,7 +280,19 @@ public final class KnowledgeLoader {
         List<String> out = expand(List.of(parsed.get().output()));
         if (out.isEmpty()) return;
         String output = out.stream().filter(i -> i.startsWith("minecraft:")).findFirst().orElse(out.get(0));
-        if (fluid == null) { KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount(), parsed.get().level())); return; }
+        // What the result is served into: the file's declared container where it states one
+        // (a stuffed pumpkin's pumpkin), else the result's own crafting remainder (a soup's
+        // bowl, a cider's glass bottle), where the pack says this station serves at all.
+        List<String> container = List.of();
+        if (shape.containerField() != null) {
+            if (parsed.get().container() != null) container = expand(parsed.get().container().alternatives());
+            else {
+                var item = BuiltInRegistries.ITEM.get(Compat.id(output));
+                if (item.hasCraftingRemainingItem())
+                    container = List.of(BuiltInRegistries.ITEM.getKey(item.getCraftingRemainingItem()).toString());
+            }
+        }
+        if (fluid == null) { KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount(), parsed.get().level(), List.of(), container)); return; }
         if (support.mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.CAST) {
             // The fluid comes from whatever the faucet is fed with, so it is part of the station, not something to fetch.
             int made = parsed.get().outputCount();
@@ -302,7 +314,7 @@ public final class KnowledgeLoader {
         }
         if (buckets.isEmpty()) return;
         add(inputs, new Ingredient(buckets, (fluid.amount() + 999) / 1000), false);
-        KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount(), parsed.get().level()));
+        KNOWLEDGE.addRecipe(new Recipe(recipeId, type, inputs, output, parsed.get().outputCount(), parsed.get().level(), List.of(), container));
     }
 
     /** Pedestal recipes keep their order (the last goes in the middle); elsewhere identical slots collapse. */

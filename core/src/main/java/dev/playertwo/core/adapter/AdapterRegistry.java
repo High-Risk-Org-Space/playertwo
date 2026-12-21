@@ -57,7 +57,9 @@ public final class AdapterRegistry {
     /**
      * Everything besides the station itself that a recipe type needs standing before it runs:
      * blocks placed around it, items installed into it (a capacitor, a serving bowl; each inner
-     * list is any-one-of), and buckets poured into it (a tank of water). {@code chargeSeconds}
+     * list is any-one-of, and {@code "$container"} in a group means the recipe's own serving
+     * container where it declares one, the rest of the group being the default otherwise),
+     * and buckets poured into it (a tank of water). {@code chargeSeconds}
      * lets a minimal generator fill the machine's buffer before inputs go in, for machines
      * whose per-tick draw far outruns the generator (a blast furnace). {@code heatBonus} is
      * heat the arrangement adds beyond its placed tiers (the lava in a blast furnace's core:
@@ -265,6 +267,15 @@ public final class AdapterRegistry {
     /** What must be built around (and put into) this type's station before it runs, or null if it must already stand working. */
     public Setup setup(String recipeType) { return setups.get(recipeType); }
 
+    /** An install group with {@code "$container"} resolved against the recipe being run:
+     *  its declared serving container (a pumpkin, a glass bottle) replaces the group's
+     *  defaults (a bowl); without one the defaults stand. */
+    public static List<String> resolveInstall(List<String> group, dev.playertwo.core.knowledge.Recipe recipe) {
+        if (!group.contains("$container")) return group;
+        if (recipe != null && !recipe.container().isEmpty()) return recipe.container();
+        return group.stream().filter(i -> !i.equals("$container")).toList();
+    }
+
     /** Every recipe type whose station the companion can build from materials, setup included. */
     public Set<String> setupTypes() { return Collections.unmodifiableSet(setups.keySet()); }
 
@@ -310,7 +321,8 @@ public final class AdapterRegistry {
                 s.has("output") ? s.get("output").getAsString() : "output", s.has("chemical") ? s.get("chemical").getAsString() : null, chemicals,
                 s.has("fluid") ? s.get("fluid").getAsString() : null, s.has("centre_first_fallback"), fluidField, fluidId,
                 s.has("level") ? s.get("level").getAsString() : null,
-                s.has("level_base") ? s.get("level_base").getAsInt() : 0);
+                s.has("level_base") ? s.get("level_base").getAsInt() : 0,
+                s.has("container") ? s.get("container").getAsString() : null);
     }
 
     /** Where to find the inputs and result in this recipe type's data files, if the pack says to read them there. */
