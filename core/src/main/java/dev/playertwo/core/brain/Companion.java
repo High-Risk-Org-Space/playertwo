@@ -423,7 +423,7 @@ public final class Companion {
             finish("Got " + o.count() + " " + o.item() + ".");
             return;
         }
-        if (idleDriven && (!planned || ++retargetTick % 100 == 0)) { o = retargetIdle(o); }
+        if (idleDriven && (!planned || ++retargetTick % 600 == 0)) { o = retargetIdle(o); }
         // An ordered goal resting between retry cycles stays the goal (and stays busy, so its
         // chunks stay loaded): it is not dropped to Follow/idle chores.
         if (!idleDriven && clock < retryAt) return;

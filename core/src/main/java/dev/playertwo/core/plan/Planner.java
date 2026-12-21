@@ -70,11 +70,15 @@ public final class Planner {
         int have = items.stream().mapToInt(i -> inventory.getOrDefault(i, 0)).sum();
         if (have >= stock) return Optional.empty();
         AnyPlan best = null;
+        // planAny runs on the server tick (idle retargeting): a pathological member
+        // search must not hold the tick hostage (watchdog crash, run 50795844914).
+        long deadline = System.nanoTime() + 50_000_000L;
         for (String item : items.stream().filter(prefs::mayGather)
                 // Held first; otherwise tag order (tool catalog is weakest tier first).
                 // Preference rank must not break ties here: "stone" is a preferred material
                 // prefix, which made stone tools beat wooden ones in the first idle want.
                 .sorted(Comparator.<String>comparingInt(i -> -inventory.getOrDefault(i, 0))).limit(12).toList()) {
+            if (best != null && System.nanoTime() > deadline) break;
             Plan p = plan(item, inventory.getOrDefault(item, 0) + (stock - have), inventory, standing, stored, peerSpares);
             if (p.feasible() && (best == null || p.cost() < best.plan().cost() - 1e-9)) best = new AnyPlan(item, p);
         }
