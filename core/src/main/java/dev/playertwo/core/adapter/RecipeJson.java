@@ -190,9 +190,15 @@ public final class RecipeJson {
                 if (amount > 0 && shape.fluidOutputId() != null)
                     fluidOutput = new Fluid(shape.fluidOutputId(), amount);
             }
-            int level = shape.levelField() != null && recipe.has(shape.levelField())
-                    && recipe.get(shape.levelField()).isJsonPrimitive()
-                    ? recipe.get(shape.levelField()).getAsInt() + shape.levelBase() : 0;
+            int level = 0;
+            if (shape.levelField() != null && recipe.has(shape.levelField())
+                    && recipe.get(shape.levelField()).isJsonPrimitive()) {
+                var lv = recipe.get(shape.levelField());
+                // Create states heat as a word: none / heated / superheated -> 0 / 1 / 2.
+                level = lv.getAsJsonPrimitive().isString()
+                        ? switch (lv.getAsString()) { case "heated" -> 1; case "superheated" -> 2; default -> 0; }
+                        : lv.getAsInt() + shape.levelBase();
+            }
             Slot container = shape.containerField() != null && recipe.has(shape.containerField())
                     ? slot(recipe.get(shape.containerField())) : null;
             return Optional.of(new Parsed(List.copyOf(in), output, count, fluid, fluidOutput, level, container));

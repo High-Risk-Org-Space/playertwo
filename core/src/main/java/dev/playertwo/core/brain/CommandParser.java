@@ -191,6 +191,7 @@ public final class CommandParser {
         if (!m.matches()) return Optional.empty();
         String what = m.group(1).replace(' ', '_');
         return switch (what) {
+            case "create_millstone", "millstone" -> dev.playertwo.core.blueprint.Blueprints.named("create_millstone").map(Goal.class::cast);
             case "create_press", "mechanical_press" -> dev.playertwo.core.blueprint.Blueprints.named("create_press").map(Goal.class::cast);
             case "create_saw", "mechanical_saw" -> dev.playertwo.core.blueprint.Blueprints.named("create_saw").map(Goal.class::cast);
             case "create_mixer", "mechanical_mixer" -> dev.playertwo.core.blueprint.Blueprints.named("create_mixer").map(Goal.class::cast);
