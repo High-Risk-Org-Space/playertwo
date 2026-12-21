@@ -36,11 +36,22 @@ final class Estimates {
 
     private void lower(Recipe r, Deque<String> changed) {
         double now = of(r);
-        Double before = cost.get(r.output());
+        if (now == Double.POSITIVE_INFINITY) return;
+        // A run's further results are priced too, at their own yield: a sulfuric acid
+        // cell beside the distillation tower's diesel is obtainable the same way, and
+        // unpriced it read as unreachable however much oil was carried.
+        lower(r.output(), now, changed);
+        for (Ingredient extra : r.extraOutputs())
+            for (String made : extra.alternatives())
+                lower(made, now * r.outputCount() / Math.max(1, extra.count()), changed);
+    }
+
+    private void lower(String item, double now, Deque<String> changed) {
+        Double before = cost.get(item);
         // A real improvement only, so that recipe loops settle.
-        if (now == Double.POSITIVE_INFINITY || before != null && now > before * 0.999 - 1e-6) return;
-        cost.put(r.output(), now);
-        changed.add(r.output());
+        if (before != null && now > before * 0.999 - 1e-6) return;
+        cost.put(item, now);
+        changed.add(item);
     }
 
     double of(String item) { return cost.getOrDefault(item, Double.POSITIVE_INFINITY); }
@@ -63,10 +74,15 @@ final class Estimates {
         for (String h : held) if (!cost.containsKey(h) && extra.add(h)) next.add(h);
         while (!next.isEmpty()) {
             for (Recipe r : users.getOrDefault(next.poll(), List.of())) {
-                if (cost.containsKey(r.output()) || extra.contains(r.output())) continue;
                 boolean all = true;
                 for (Ingredient ing : r.inputs()) all &= ing.alternatives().stream().anyMatch(a -> cost.containsKey(a) || extra.contains(a));
-                if (all) { extra.add(r.output()); next.add(r.output()); }
+                if (!all) continue;
+                // Every result of the run unlocks, not just the first: the tower's
+                // sulfuric acid and glyceryl exist because the diesel run does.
+                if (!cost.containsKey(r.output()) && extra.add(r.output())) next.add(r.output());
+                for (Ingredient made : r.extraOutputs())
+                    for (String item : made.alternatives())
+                        if (!cost.containsKey(item) && extra.add(item)) next.add(item);
             }
         }
         return extra;

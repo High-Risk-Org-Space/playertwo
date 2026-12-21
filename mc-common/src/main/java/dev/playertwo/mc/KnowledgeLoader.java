@@ -144,12 +144,21 @@ public final class KnowledgeLoader {
                 List<Ingredient> inputs = new ArrayList<>(merged.entrySet().stream().map(e -> new Ingredient(e.getKey(), e.getValue())).toList());
                 int heat = 0;
                 List<Integer> grid = new ArrayList<>();
+                String output = id(out);
+                int outputCount = out.getCount();
+                List<Ingredient> extraOutputs = List.of();
                 if (!type.startsWith("minecraft:") && ADAPTERS.supportFor(type).supported()) {
-                    heat = applyRecipeFile(server, h.id(), inputs, grid);
-                    if (heat < 0) continue;
+                    var file = applyRecipeFile(server, h.id(), inputs, grid);
+                    if (file.heat() < 0) continue;
+                    heat = file.heat();
+                    // The file names what a filled container holds and every result a run
+                    // leaves; the vanilla interface says only "a cell", which planned the
+                    // wrong fluid as the right one and hid the tower's diesel entirely.
+                    if (file.output() != null) { output = file.output(); outputCount = file.outputCount(); }
+                    extraOutputs = file.extraOutputs();
                 }
                 inputs.addAll(ADAPTERS.extraInputs(type));
-                KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, id(out), out.getCount(), heat, grid));
+                KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, output, outputCount, heat, grid, List.of(), extraOutputs));
             } catch (Exception ex) {
                 LOG.debug("Skipped recipe {}: {}", h.id(), ex.toString());
             }
@@ -348,56 +357,112 @@ public final class KnowledgeLoader {
         KNOWLEDGE.addRecipe(new Recipe(recipeId, type, all, id(out), out.getCount()));
     }
 
+    /** What a recipe file adds to the vanilla view: heat, the qualified first result, further results. */
+    private record FileInfo(int heat, String output, int outputCount, List<Ingredient> extraOutputs) {}
+
     /**
      * Mod recipe objects rarely expose stack sizes, fluids or heat through the vanilla interface, but their data files say.
-     * Takes counts from the file and returns its declared heat (0 where none); -1 if the recipe
+     * Takes counts from the file and returns its declared heat (0 where none); heat -1 if the recipe
      * needs a bare fluid, which the companion can't handle. A fluid in a holder item (a filled
-     * Tech Reborn cell) is an item like any other: carried filled, it goes in as it stands.
-     * No file: leave as is.
+     * Tech Reborn cell) is planned by its contents ({@link Filled}): the file's fluid component
+     * qualifies the input and the result, so carrying oil no longer plans as carrying diesel,
+     * and every entry of an "outputs" list is kept, not just the first. No file: leave as is.
      */
-    private static int applyRecipeFile(MinecraftServer server, String recipeId, List<Ingredient> inputs,
+    private static FileInfo applyRecipeFile(MinecraftServer server, String recipeId, List<Ingredient> inputs,
                                        List<Integer> grid) {
         int colon = recipeId.indexOf(':');
         String ns = recipeId.substring(0, colon), path = recipeId.substring(colon + 1);
         var file = server.getResourceManager().getResource(Compat.id(ns, "recipes/" + path + ".json"))
                 .or(() -> server.getResourceManager().getResource(Compat.id(ns, "recipe/" + path + ".json")));
-        if (file.isEmpty()) return 0;
+        if (file.isEmpty()) return new FileInfo(0, null, 0, List.of());
         int heat = 0;
+        String output = null;
+        int outputCount = 0;
+        List<Ingredient> extraOutputs = new ArrayList<>();
         try (Reader r = file.get().openAsReader()) {
             var json = com.google.gson.JsonParser.parseReader(r).getAsJsonObject();
             if (json.has("heat")) heat = json.get("heat").getAsInt();
+            // Every result the file lists: the first is the recipe's output, the rest are
+            // extra outputs a run also leaves (diesel, then sulfuric acid and glyceryl).
+            for (String key : List.of("outputs", "results", "output", "result")) {
+                if (!json.has(key)) continue;
+                var el = json.get(key);
+                List<com.google.gson.JsonElement> results = new ArrayList<>();
+                if (el.isJsonArray()) el.getAsJsonArray().forEach(results::add); else results.add(el);
+                for (var result : results) {
+                    if (!result.isJsonObject()) continue;
+                    var o = result.getAsJsonObject();
+                    String item = o.has("id") ? o.get("id").getAsString()
+                            : o.has("item") && o.get("item").isJsonPrimitive() ? o.get("item").getAsString() : null;
+                    if (item == null || !ITEM_IDS.contains(item)) continue;
+                    int n = o.has("count") ? o.get("count").getAsInt() : 1;
+                    String qualified = Filled.qualify(item, fluidComponent(o));
+                    if (output == null) { output = qualified; outputCount = n; }
+                    else extraOutputs.add(Ingredient.of(n, qualified));
+                }
+                if (output != null) break;
+            }
             // A shaped station recipe (the rolling machine's 3x3 grid) declares pattern/key
             // instead of ingredients; the layout is what the machine reads, so keep it as
-            // nine cells naming the input that belongs in each.
-            if (json.has("pattern") && json.has("key")) {
-                var key = json.getAsJsonObject("key");
+            // nine cells naming the input that belongs in each. The pattern may sit at the
+            // top level or nested under "shaped" (Tech Reborn 1.20.1): RecipeJson reads both.
+            var shapedCells = dev.playertwo.core.adapter.RecipeJson.shapedGrid(json);
+            if (!shapedCells.isEmpty()) {
                 List<Integer> cells = new ArrayList<>();
-                for (int i = 0; i < 9; i++) cells.add(-1);
                 boolean mapped = true;
-                var rows = json.getAsJsonArray("pattern");
-                for (int row = 0; row < Math.min(3, rows.size()) && mapped; row++) {
-                    String line = rows.get(row).getAsString();
-                    for (int col = 0; col < Math.min(3, line.length()); col++) {
-                        char c = line.charAt(col);
-                        if (c == ' ') continue;
-                        if (!key.has(String.valueOf(c))) { mapped = false; break; }
-                        List<String> ids = ingredientIds(key.get(String.valueOf(c)));
-                        int slot = -1;
-                        for (int s = 0; s < inputs.size(); s++)
-                            if (inputs.get(s).alternatives().stream().anyMatch(ids::contains)) slot = s;
-                        if (slot < 0) { mapped = false; break; }
-                        cells.set(row * 3 + col, slot);
-                    }
+                for (var cell : shapedCells) {
+                    if (cell == null) { cells.add(-1); continue; }
+                    List<String> ids = expand(cell.alternatives());
+                    int slot = -1;
+                    for (int s = 0; s < inputs.size(); s++)
+                        if (inputs.get(s).alternatives().stream().anyMatch(ids::contains)) slot = s;
+                    if (slot < 0) { mapped = false; break; }
+                    cells.add(slot);
                 }
                 if (mapped) grid.addAll(cells);
             }
-            if (!json.has("ingredients") || !json.get("ingredients").isJsonArray()) return heat;
+            if (!json.has("ingredients") || !json.get("ingredients").isJsonArray())
+                return new FileInfo(heat, output, outputCount, List.copyOf(extraOutputs));
             var list = json.getAsJsonArray("ingredients");
+            // Where any ingredient names a contained fluid, the file's list is the truth
+            // whole: the vanilla view merged 16 empty cells and 16 oil cells into 32 plain
+            // cells, and no count fix can unmerge them. Rebuild the slots from the file.
+            boolean qualified = false;
+            for (int i = 0; i < list.size() && !qualified; i++)
+                qualified = list.get(i).isJsonObject() && fluidComponent(list.get(i).getAsJsonObject()) != null;
+            if (qualified) {
+                List<Ingredient> rebuilt = new ArrayList<>();
+                for (int i = 0; i < list.size(); i++) {
+                    var el = list.get(i);
+                    if (!el.isJsonObject()) return new FileInfo(-1, null, 0, List.of());
+                    var o = el.getAsJsonObject();
+                    if ((o.has("fluid") && !o.has("holder") && fluidComponent(o) == null) || o.has("fluidTag"))
+                        return new FileInfo(-1, null, 0, List.of());
+                    // 1.20.1 writes a filled cell as {"fluid": ..., "holder": "techreborn:cell"}.
+                    List<String> ids = o.has("holder") && o.get("holder").isJsonPrimitive()
+                            ? expand(List.of(o.get("holder").getAsString()))
+                            : ingredientIds(o.has("base") ? o.get("base") : el);
+                    if (ids.isEmpty()) return new FileInfo(-1, null, 0, List.of());
+                    String fluid = fluidComponent(o);
+                    if (fluid != null) ids = ids.stream().map(id -> Filled.qualify(id, fluid)).toList();
+                    int n = o.has("count") ? o.get("count").getAsInt() : 1;
+                    boolean mergedSlot = false;
+                    for (int s = 0; s < rebuilt.size(); s++)
+                        if (rebuilt.get(s).alternatives().equals(ids)) {
+                            rebuilt.set(s, new Ingredient(ids, rebuilt.get(s).count() + n));
+                            mergedSlot = true;
+                        }
+                    if (!mergedSlot) rebuilt.add(new Ingredient(ids, n));
+                }
+                inputs.clear();
+                inputs.addAll(rebuilt);
+                return new FileInfo(heat, output, outputCount, List.copyOf(extraOutputs));
+            }
             for (int i = 0; i < list.size(); i++) {
                 if (!list.get(i).isJsonObject()) continue;
                 var o = list.get(i).getAsJsonObject();
                 if ((o.has("fluid") && !o.has("holder")) || o.has("fluidTag")
-                        || o.has("type") && o.get("type").getAsString().contains("fluid")) return -1;
+                        || o.has("type") && o.get("type").getAsString().contains("fluid")) return new FileInfo(-1, null, 0, List.of());
                 int n = o.has("count") ? o.get("count").getAsInt() : 1;
                 if (n <= 1) continue;
                 int slot = -1;
@@ -406,7 +471,35 @@ public final class KnowledgeLoader {
                 if (slot >= 0) inputs.set(slot, new Ingredient(inputs.get(slot).alternatives(), n));
             }
         } catch (Exception e) { LOG.debug("Unreadable recipe file for {}: {}", recipeId, e.toString()); }
-        return heat;
+        return new FileInfo(heat, output, outputCount, List.copyOf(extraOutputs));
+    }
+
+    /**
+     * The fluid a recipe-file entry's holder contains, or null: a "techreborn:fluid"
+     * component (1.21), a "fluid" tag string on the stack (1.20.1), or an NBT fluid name.
+     * "minecraft:empty" is a deliberately empty cell and qualifies as plain (see Filled).
+     */
+    private static String fluidComponent(com.google.gson.JsonObject o) {
+        if (o.has("fluid") && o.has("holder") && o.get("fluid").isJsonPrimitive())
+            return o.get("fluid").getAsString();
+        if (o.has("components") && o.get("components").isJsonObject()) {
+            var c = o.getAsJsonObject("components");
+            for (var e : c.entrySet())
+                if (e.getKey().endsWith(":fluid") && e.getValue().isJsonPrimitive())
+                    return e.getValue().getAsString();
+        }
+        if (o.has("nbt") && o.get("nbt").isJsonObject()) {
+            var nbt = o.getAsJsonObject("nbt");
+            if (nbt.has("fluid") && nbt.get("fluid").isJsonPrimitive()) return nbt.get("fluid").getAsString();
+            if (nbt.has("Fluid") && nbt.get("Fluid").isJsonObject()
+                    && nbt.getAsJsonObject("Fluid").has("FluidName"))
+                return nbt.getAsJsonObject("Fluid").get("FluidName").getAsString();
+        }
+        if (o.has("tag") && o.get("tag").isJsonObject()) {
+            var tag = o.getAsJsonObject("tag");
+            if (tag.has("fluid") && tag.get("fluid").isJsonPrimitive()) return tag.get("fluid").getAsString();
+        }
+        return null;
     }
 
     private static final int SAMPLES = 48;

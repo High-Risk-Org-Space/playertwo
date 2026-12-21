@@ -56,6 +56,27 @@ final class Platform {
         return ItemStack.EMPTY;
     }
 
+    /** Extract only stacks holding the same fluid as {@code template} (a diesel cell, not any cell). */
+    static ItemStack extractMatching(ServerLevel level, BlockPos pos, ItemStack template, int max) {
+        if (max <= 0) return ItemStack.EMPTY;
+        String fluid = heldFluid(template);
+        for (Direction side : SIDES) {
+            var storage = ItemStorage.SIDED.find(level, pos, side);
+            if (storage == null) continue;
+            for (var v : storage) {
+                if (v.isResourceBlank() || v.getAmount() <= 0) continue;
+                ItemVariant kind = v.getResource();
+                ItemStack one = kind.toStack(1);
+                if (!one.is(template.getItem()) || !java.util.Objects.equals(heldFluid(one), fluid)) continue;
+                try (Transaction t = Transaction.openOuter()) {
+                    long n = v.extract(kind, max, t);
+                    if (n > 0) { t.commit(); return kind.toStack((int) n); }
+                }
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
     /** Ask land-claim and protection mods whether this player may change the block here. */
     static boolean mayChange(ServerLevel level, BlockPos pos, ServerPlayer player) {
         return level.mayInteract(player, pos) && net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.invoker()
