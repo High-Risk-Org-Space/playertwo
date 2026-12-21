@@ -82,13 +82,12 @@ def register_machine_setup_scenarios(mod_scenarios):
          _built(["techreborn:industrial_grinder 1", "techreborn:basic_machine_casing 26",
                  gen, "minecraft:coal 8", "minecraft:water_bucket 2", "techreborn:bauxite_ore 1"],
                 "techreborn:bauxite_dust", "techreborn:industrial_grinder", count=4)),
-        # Planks alone would not prove the sawmill ran (a log hand-crafts into four);
-        # the saw dust byproduct only comes out of the machine.
-        ("build setup: industrial sawmill casing and water from materials, saw a log", 300,
+        # Saw dust, not planks: a log hand-crafts into four planks and the planner
+        # rightly prefers that, so planks would never prove the sawmill ran.
+        ("build setup: industrial sawmill casing and water from materials, saw planks into saw dust", 300,
          _built(["techreborn:industrial_sawmill 1", "techreborn:basic_machine_casing 26",
-                 gen, "minecraft:coal 8", "minecraft:water_bucket 2", "minecraft:oak_log 1"],
-                "minecraft:oak_planks", "techreborn:industrial_sawmill", count=4,
-                extra={"techreborn:saw_dust": 3})),
+                 gen, "minecraft:coal 8", "minecraft:water_bucket 2", "minecraft:oak_planks 1"],
+                "techreborn:saw_dust", "techreborn:industrial_sawmill", count=8)),
         ("build setup: industrial electrolyzer and generator from materials, electrolyze sapphire dust", 300,
          _built(["techreborn:industrial_electrolyzer 1", gen, "minecraft:coal 8",
                  "techreborn:sapphire_dust 8", "techreborn:cell 3"],
