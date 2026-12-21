@@ -15,7 +15,8 @@ public sealed interface Step {
      * Build a modded structure (smeltery, coke oven, terra plate, blood altar) whose materials
      * and any forming tool earlier steps gathered, so a standing-only station stands where the
      * companion is. Only layouts in {@code Blueprints.forStation} are planned this way; powering
-     * the structure (mana, source, LP) is not modelled, exactly as for a station found standing.
+     * the structure is not modelled beyond the Ars sourcelink layout, exactly as for a station
+     * found standing (mana and LP supplies stay explicit orders).
      */
     record Build(Goal.Build build) implements Step {}
 }

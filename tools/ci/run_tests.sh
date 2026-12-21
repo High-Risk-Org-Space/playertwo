@@ -32,7 +32,7 @@ MODULES="fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1"
     done
   done
   BAGS="travelersbackpack sophisticated-backpacks-unoffical-fabric-port"
-  for t in "1.20.1 create-fabric" "1.20.1 botania" "1.20.1 techreborn" "1.21.1 techreborn" "1.20.1 inmis $BAGS" "1.21.1 inmis $BAGS"; do
+  for t in "1.20.1 create-fabric" "1.20.1 botania" "1.20.1 hephaestus" "1.20.1 techreborn" "1.21.1 techreborn" "1.20.1 inmis $BAGS" "1.21.1 inmis $BAGS"; do
     set -- $t
     echo "mods-$1-$2|$SHARED compat-$1 platform-fabric fabric-$1 tools/dev tools/ci/mods_test.sh tools/ci/scenarios.py|tools/ci/mods_test.sh $t"
   done
