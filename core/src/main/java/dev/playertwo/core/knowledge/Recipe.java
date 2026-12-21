@@ -12,15 +12,24 @@ import java.util.List;
  * carries a declared station level where that is what the file states instead (a blood altar
  * recipe's tier, an alchemy table recipe's orb tier, from the pack's shape "level"): the
  * planner then builds the altar layout at that tier, and execution refuses a weaker orb.
- * {@code grid} is the shaped layout where the station reads one (Tech Reborn's rolling
+ * {@code container} is what each run is served into where the station works that way (a
+ * cooking pot's bowl, glass bottle, or the whole pumpkin a stuffed pumpkin is served in):
+ * consumed per run and installed into the station's serving slot, not an ingredient; empty
+ * where the station serves nothing. {@code grid} is the shaped layout where the station
+ * reads one (Tech Reborn's rolling
  * machine is a 3x3 crafting grid): nine cells row-major, each the index into
  * {@code inputs} that belongs there or -1 for empty; empty where the station is shapeless.
  * A stack of four in the first slot is not the pattern, and such a machine never starts.
  */
 public record Recipe(String id, String type, List<Ingredient> inputs, String output, int outputCount, int heat,
-                     List<Integer> grid) {
+                     List<Integer> grid, List<String> container) {
+    public Recipe(String id, String type, List<Ingredient> inputs, String output, int outputCount, int heat,
+                  List<Integer> grid) {
+        this(id, type, inputs, output, outputCount, heat, grid, List.of());
+    }
+
     public Recipe(String id, String type, List<Ingredient> inputs, String output, int outputCount, int heat) {
-        this(id, type, inputs, output, outputCount, heat, List.of());
+        this(id, type, inputs, output, outputCount, heat, List.of(), List.of());
     }
 
     public Recipe(String id, String type, List<Ingredient> inputs, String output, int outputCount) {

@@ -20,6 +20,23 @@ def register_machine_setup_scenarios(mod_scenarios):
         ("build setup: pulverizer and dynamo from materials, pulverize iron", 180,
          _built(["thermal:machine_pulverizer 1", "thermal:dynamo_stirling 1", "minecraft:coal 4",
                  "minecraft:iron_ingot 1"], "thermal:iron_dust", "thermal:machine_pulverizer")),
+        # Six planks from one log: hand-crafting the same log gives four, so only the sawmill proves it.
+        ("build setup: thermal sawmill and dynamo from materials, saw a log into six planks", 180,
+         _built(["thermal:machine_sawmill 1", "thermal:dynamo_stirling 1", "minecraft:coal 4",
+                 "minecraft:oak_log 1"], "minecraft:oak_planks", "thermal:machine_sawmill", count=6)),
+        # Bronze alloy: three copper and one tin for four ingots (the {"value":[...]} slots).
+        ("build setup: thermal smelter and dynamo from materials, alloy bronze", 240,
+         _built(["thermal:machine_smelter 1", "thermal:dynamo_stirling 1", "minecraft:coal 4",
+                 "minecraft:copper_ingot 3", "thermal:tin_ingot 1"],
+                "thermal:bronze_ingot", "thermal:machine_smelter", count=4)),
+        # The redstone furnace's own recipe: four rotten flesh to a leather.
+        ("build setup: thermal furnace and dynamo from materials, render rotten flesh to leather", 240,
+         _built(["thermal:machine_furnace 1", "thermal:dynamo_stirling 1", "minecraft:coal 4",
+                 "minecraft:rotten_flesh 4"], "minecraft:leather", "thermal:machine_furnace")),
+        # Three yellow dye from one dandelion: hand-crafting gives one.
+        ("build setup: thermal centrifuge and dynamo from materials, centrifuge a dandelion", 180,
+         _built(["thermal:machine_centrifuge 1", "thermal:dynamo_stirling 1", "minecraft:coal 4",
+                 "minecraft:dandelion 1"], "minecraft:yellow_dye", "thermal:machine_centrifuge", count=3)),
         ("build setup: sag mill, generator and capacitor from materials, mill quartz", 180,
          _built(["enderio:sag_mill 1", "enderio:stirling_generator 1", "enderio:basic_capacitor 2",
                  "minecraft:coal 4", "minecraft:quartz 1"], "enderio:powdered_quartz", "enderio:sag_mill")),
@@ -61,6 +78,13 @@ def register_machine_setup_scenarios(mod_scenarios):
          _built(["farmersdelight:cooking_pot 1", "minecraft:campfire 1", "minecraft:bowl 1",
                  "minecraft:carrot 1", "minecraft:potato 1", "minecraft:beetroot 1",
                  "farmersdelight:cabbage_leaf 1"], "farmersdelight:vegetable_soup", "farmersdelight:cooking_pot")),
+        # Served into a whole pumpkin, not a bowl: no bowl is carried, so only the recipe's
+        # declared container can serve it (rice, onion, mushroom, potato, berries, vegetable).
+        ("build setup: cooking pot over a campfire from materials, cook a stuffed pumpkin", 240,
+         _built(["farmersdelight:cooking_pot 1", "minecraft:campfire 1", "minecraft:pumpkin 1",
+                 "farmersdelight:rice 1", "farmersdelight:onion 1", "minecraft:brown_mushroom 1",
+                 "minecraft:potato 1", "minecraft:sweet_berries 1", "minecraft:carrot 1"],
+                "farmersdelight:stuffed_pumpkin_block", "farmersdelight:cooking_pot")),
     ]
     # Tech Reborn: every machine type with a setup gets a build-from-materials scenario
     # except the distillation tower, whose only recipe turns 32 cells into 32 cells of
