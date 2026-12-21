@@ -79,13 +79,13 @@ def register_machine_setup_scenarios(mod_scenarios):
                  gen, "minecraft:coal 8", "minecraft:packed_ice 4"],
                 "minecraft:blue_ice", "techreborn:vacuum_freezer")),
         ("build setup: industrial grinder casing and water from materials, grind bauxite ore", 300,
-         _built(["techreborn:industrial_grinder 1", "techreborn:basic_machine_casing 26",
+         _built(["techreborn:industrial_grinder 1", "techreborn:basic_machine_casing 18", "techreborn:advanced_machine_casing 8",
                  gen, "minecraft:coal 8", "minecraft:water_bucket 2", "techreborn:bauxite_ore 1"],
                 "techreborn:bauxite_dust", "techreborn:industrial_grinder", count=4)),
         # Saw dust, not planks: a log hand-crafts into four planks and the planner
         # rightly prefers that, so planks would never prove the sawmill ran.
         ("build setup: industrial sawmill casing and water from materials, saw planks into saw dust", 300,
-         _built(["techreborn:industrial_sawmill 1", "techreborn:basic_machine_casing 26",
+         _built(["techreborn:industrial_sawmill 1", "techreborn:basic_machine_casing 18", "techreborn:advanced_machine_casing 8",
                  gen, "minecraft:coal 8", "minecraft:water_bucket 2", "minecraft:oak_planks 1"],
                 "techreborn:saw_dust", "techreborn:industrial_sawmill", count=8)),
         ("build setup: industrial electrolyzer and generator from materials, electrolyze sapphire dust", 300,

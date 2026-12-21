@@ -262,7 +262,10 @@ class MachineSetupTest {
         assertEquals(18, cells(ad, "techreborn:vacuum_freezer", "techreborn:advanced_machine_casing"));
         assertEquals(8, cells(ad, "techreborn:vacuum_freezer", "techreborn:industrial_machine_casing"));
         assertEquals(26, cells(ad, "techreborn:implosion_compressor", "techreborn:advanced_machine_casing"));
-        assertEquals(26, cells(ad, "techreborn:industrial_grinder", "techreborn:basic_machine_casing"));
+        assertEquals(18, cells(ad, "techreborn:industrial_grinder", "techreborn:basic_machine_casing"));
+        assertEquals(8, cells(ad, "techreborn:industrial_grinder", "techreborn:advanced_machine_casing"));
+        assertEquals(18, cells(ad, "techreborn:industrial_sawmill", "techreborn:basic_machine_casing"));
+        assertEquals(8, cells(ad, "techreborn:industrial_sawmill", "techreborn:advanced_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:basic_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:industrial_machine_casing"));
         // The fusion ring at the controller's default size 6 is 16 coils, radius 3.
