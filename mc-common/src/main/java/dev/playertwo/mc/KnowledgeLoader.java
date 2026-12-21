@@ -528,7 +528,7 @@ public final class KnowledgeLoader {
                 }
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
-                boolean prospectable = !blockId.equals("minecraft:coal_ore") && !blockId.equals("minecraft:deepslate_coal_ore")
+                boolean prospectable = !blockId.equals("minecraft:coal_ore") && !blockId.equals("minecraft:deepslate_coal_ore") && !blockId.equals("minecraft:deepslate_iron_ore")
                         && (generatedOres.contains(blockId) || isWorldgenMaterial(sample) && isOreBlock(sample)
                         || ADAPTERS.oreLevel(blockId).isPresent());
                 // A planted crop is somebody's field, not something to count on finding: making the item from what's held beats it.
