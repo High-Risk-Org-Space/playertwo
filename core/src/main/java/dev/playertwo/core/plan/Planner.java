@@ -38,7 +38,7 @@ public final class Planner {
     }
 
     private Estimates estimates; // as of the plan being made
-    private Set<String> excluded = Set.of(); // "item|sourceId" pairs ruled out for the plan being made
+    private Set<String> excluded = Set.of(); // "item|kind|sourceId" pairs ruled out for the plan being made
     private Set<String> standingNow = Set.of(); // stations already standing for the plan being made
     private Set<String> unlocked = Set.of();
     private int searched, limit;
@@ -124,7 +124,7 @@ public final class Planner {
     }
 
     /**
-     * {@code excludedSources}: "item|sourceId" pairs that already failed in the world for this goal
+     * {@code excludedSources}: "item|kind|sourceId" pairs that already failed in the world for this goal
      * (a dead bush route to sticks where no dead bush is): plan around them instead of retrying the
      * same cheapest-on-paper source until the goal is abandoned.
      */
@@ -165,7 +165,7 @@ public final class Planner {
         stack.push(item);
 
         int borrow = Math.min(need, in.peerSpares.getOrDefault(item, 0));
-        if (borrow > 0 && prefs.allowed(item) && !excluded.contains(item + "|" + PEER)) { // a peer fetch that failed here is ruled out like any source
+        if (borrow > 0 && prefs.allowed(item) && !excluded.contains(item + "|PEER|" + PEER)) { // a peer fetch that failed here is ruled out like any source
             State s = in.copy();
             s.peerSpares.merge(item, -borrow, Integer::sum);
             s.steps.add(new Step.Gather(item, borrow, new Source(Source.Kind.PEER, PEER, 1, PEER_COST)));
@@ -178,7 +178,7 @@ public final class Planner {
         }
 
         int fetch = Math.min(need, in.stored.getOrDefault(item, 0));
-        if (fetch > 0 && prefs.allowed(item) && !excluded.contains(item + "|" + STORAGE)) { // storage unreachable from here (underground): gather instead of retrying the chest forever
+        if (fetch > 0 && prefs.allowed(item) && !excluded.contains(item + "|CHEST|" + STORAGE)) { // storage unreachable from here (underground): gather instead of retrying the chest forever
             State s = in.copy();
             s.stored.merge(item, -fetch, Integer::sum);
             s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, FETCH_COST)));
@@ -204,7 +204,7 @@ public final class Planner {
                 // one branch came up empty: the route is dig to its worldgen level and branch
                 // mine, relocating as needed. Excluding diamond/deepslate diamond made the
                 // planner declare diamond unknowable (runs 50678094670, 50678982063).
-                if (!src.prospectable() && excluded.contains(item + "|" + src.id())) continue; // already failed here; try the next route
+                if (!src.prospectable() && excluded.contains(item + "|" + src.kind() + "|" + src.id())) continue; // already failed here; try the next route
                 if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
                 double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src);
                 if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse

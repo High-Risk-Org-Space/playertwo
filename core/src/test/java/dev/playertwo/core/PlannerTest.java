@@ -53,7 +53,7 @@ class PlannerTest {
         // re-choosing the storage fetch because fetch/peer ignored excluded sources.
         var planner = new Planner(k, ad);
         Plan p = planner.plan("minecraft:oak_log", 1, Map.of(), Set.of(),
-                Map.of("minecraft:oak_log", 5), Map.of(), Set.of("minecraft:oak_log|" + Planner.STORAGE));
+                Map.of("minecraft:oak_log", 5), Map.of(), Set.of("minecraft:oak_log|CHEST|" + Planner.STORAGE));
         assertTrue(p.feasible());
         assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.CHEST),
                 "no chest fetch once excluded: " + p.steps());
@@ -237,7 +237,7 @@ class PlannerTest {
         Plan p = new Planner(k, ad).plan("minecraft:diamond", 3,
                 Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 32),
                 Set.of(), Map.of(), Map.of(),
-                Set.of("minecraft:diamond|minecraft:diamond_ore", "minecraft:diamond|minecraft:deepslate_diamond_ore"));
+                Set.of("minecraft:diamond|BLOCK|minecraft:diamond_ore", "minecraft:diamond|BLOCK|minecraft:deepslate_diamond_ore"));
         assertTrue(p.feasible(), p.steps().toString());
         assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
                 && g.item().equals("minecraft:diamond") && g.source().prospectable()), p.steps().toString());
@@ -299,9 +299,75 @@ class PlannerTest {
         k.addSource("minecraft:stick", new Source(Source.Kind.BLOCK, "minecraft:dead_bush", 1, 1));
         var planner = new Planner(k, ad);
         Plan p = planner.plan("minecraft:stick", 4, Map.of(), Set.of(), Map.of(), Map.of(),
-                Set.of("minecraft:stick|minecraft:dead_bush"));
+                Set.of("minecraft:stick|BLOCK|minecraft:dead_bush"));
         assertTrue(p.feasible());
         assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:dead_bush")));
+    }
+
+    @Test
+    void followEscapesUndergroundInsteadOfIdling() {
+        // Seed 42: a food order collapsed underground and Follow then stood in the cave
+        // (escapeIfUnderground existed but had no callers). With no order queued, the
+        // escape owns the tick: no following, no idle chore, still Follow afterwards.
+        boolean[] underground = {true};
+        int[] escapes = {0}, follows = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return Map.of(); }
+            public Status gather(String item, int n, Source s) { return Status.SUCCESS; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { follows[0]++; return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public boolean escapeIfUnderground() { if (underground[0]) escapes[0]++; return underground[0]; }
+            public int ownerIdleTicks() { return 100000; }
+            public void say(String m) {}
+        };
+        var c = new Companion(body, new Planner(k, ad));
+        c.tick();
+        assertEquals(1, escapes[0]);
+        assertEquals(0, follows[0], "escape pre-empts following/idle chores underground");
+        assertTrue(c.goal() instanceof Goal.Follow && !c.idleDriven());
+        underground[0] = false; // reached the surface / owner is down there too
+        c.tick();
+        assertEquals(1, follows[0], "ordinary Follow resumes once not escaping");
+    }
+
+    @Test
+    void ranchFailureStillPlansWildHuntForSameAnimal() {
+        // RANCH cow and MOB cow share the entity id: excluding the failed ranch route
+        // by item|id alone also ruled out hunting wild cows, so cooked beef went
+        // terminal underground. Exclusions are kind-aware now.
+        k.addSource("minecraft:beef", new Source(Source.Kind.RANCH, "minecraft:cow", 2, 1, "minecraft:wheat"));
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 2, 4));
+        var planner = new Planner(k, ad);
+        Plan p = planner.plan("minecraft:beef", 2, Map.of("minecraft:wheat", 4), Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:beef|RANCH|minecraft:cow"));
+        assertTrue(p.feasible(), "wild hunt remains plannable after ranch failure: " + p.steps());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.MOB && g.source().id().equals("minecraft:cow")), "" + p.steps());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.RANCH), "" + p.steps());
+
+        // And through the brain: ranch gather fails in the world, the replan hunts.
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:wheat", 4));
+        List<Source.Kind> gathered = new ArrayList<>();
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) {
+                gathered.add(s.kind());
+                if (s.kind() == Source.Kind.RANCH) return Status.FAILED;
+                inv.merge(item, n, Integer::sum);
+                return Status.SUCCESS;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var c = new Companion(body, new Planner(k, ad));
+        c.setGoal(new Goal.Obtain("minecraft:beef", 2));
+        for (int i = 0; i < 30 && inv.getOrDefault("minecraft:beef", 0) < 2; i++) c.tick();
+        assertEquals(2, inv.getOrDefault("minecraft:beef", 0), "gathered=" + gathered);
+        assertEquals(List.of(Source.Kind.RANCH, Source.Kind.MOB), gathered);
     }
 
     @Test

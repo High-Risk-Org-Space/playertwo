@@ -36,7 +36,7 @@ public final class Companion {
     private boolean planned;
     private int failures;
     private int failureLimit = 20;
-    /** Gather sources ("item|sourceId") that failed for the current goal; replans route around them. */
+    /** Gather sources ("item|kind|sourceId") that failed for the current goal; replans route around them. */
     private final Set<String> failedSources = new HashSet<>();
     /** Times the excluded-source list has been cleared and the plan retried for this goal. */
     private int planRetries;
@@ -158,6 +158,11 @@ public final class Companion {
         // Java 17 target (1.20.1): no pattern-matching switch.
         if (goal instanceof Goal.Follow) {
             if (!queue.isEmpty()) { next(); return; }
+            // No order queued and stranded underground (seed 42: a food order collapsed
+            // below ground, then Follow stood at y=47): head for the surface instead of
+            // following/idling in the cave. The body refuses when the owner is nearby
+            // underground too, so this never abandons an owner who is down there.
+            if (body.escapeIfUnderground()) return;
             body.followOwner(4.0);
             if (settings.autonomy == Settings.Autonomy.COMMANDED_ONLY) return;
             if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.unfinished() && body.tidyUp() == Status.RUNNING) return;
@@ -504,7 +509,7 @@ public final class Companion {
                 failures = 0;
                 return PlanResult.RUNNING;
             }
-            boolean newRoute = !toolFailure && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
+            boolean newRoute = !toolFailure && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().kind() + "|" + g.source().id());
             if (!toolFailure && s instanceof Step.Gather g) {
                 // No oak here means no oak in any form: without this, charcoal for torches
                 // re-planned through oak_wood, stripped_oak_log and stripped_oak_wood, each a
@@ -514,7 +519,7 @@ public final class Companion {
                 if (m.matches()) for (String form : List.of("_log", "_wood"))
                     for (String pre : List.of("", "stripped_")) {
                         String formItem = m.group(1) + ":" + pre + m.group(2) + form;
-                        newRoute |= failedSources.add(formItem + "|" + formItem);
+                        newRoute |= failedSources.add(formItem + "|BLOCK|" + formItem);
                     }
             }
             if (newRoute) body.debug("gather source failed, replanning without " + ((Step.Gather) s).source().id() + " for " + ((Step.Gather) s).item());
