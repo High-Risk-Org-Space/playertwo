@@ -90,7 +90,11 @@ public final class KnowledgeLoader {
             KNOWLEDGE.addRecipe(r);
         }
         for (RecipeEntry h : Compat.recipes(server)) {
-            if ("botania:pure_daisy".equals(String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(h.recipe().getType())))) continue; // declared by the pack instead
+            String gameType = String.valueOf(BuiltInRegistries.RECIPE_TYPE.getKey(h.recipe().getType()));
+            // Declared by the pack instead: pure daisy transforms, and the fluid extractor's
+            // log-to-latex process (its game recipes name a block and a fluid, no item result
+            // a planner could target; the pack declares the bucket the companion fills).
+            if (gameType.equals("botania:pure_daisy") || gameType.equals("industrialforegoing:fluid_extractor")) continue;
             try {
                 var recipe = h.recipe();
                 var typeId = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());

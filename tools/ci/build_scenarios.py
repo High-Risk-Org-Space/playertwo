@@ -358,6 +358,18 @@ def register_modded_build_scenarios(mod_scenarios, send):
             return ok
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
             "get 1 botania:elementium_ingot", passed
+    def infusion_altar(ox):
+        # No build order and no harness ring: "get dirt seeds" alone. The planner must
+        # raise the altar, its eight pedestals and the lever from carried materials
+        # (a standing altar without pedestals no longer plans as usable), then infuse.
+        gear = ["mysticalagriculture:infusion_altar 1", "mysticalagriculture:infusion_pedestal 8",
+                "minecraft:lever 1", "mysticalagriculture:prosperity_seed_base 1",
+                "mysticalagriculture:inferium_essence 4", "minecraft:dirt 4"]
+        def passed(y, inv, log):
+            return inv.get("mysticalagriculture:dirt_seeds", 0) >= 1 and \
+                "build infusion altar anchored at" in log
+        return [], (ox + 5, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 1 mysticalagriculture:dirt_seeds", passed
 
     botania = [
         ("build a terra plate and make terrasteel on it", 300, terra_plate),
@@ -375,4 +387,5 @@ def register_modded_build_scenarios(mod_scenarios, send):
         ("build a tier 3 blood altar and infuse a slate on it", 420, blood_altar),
         ("build a source setup and imbue a source gem from generated source", 240, source_setup),
         ("planner builds a powered imbuement chamber and imbues a source gem from generated source", 300, planner_source),
+        ("planner builds an infusion altar ring and infuses dirt seeds", 300, infusion_altar),
     ]

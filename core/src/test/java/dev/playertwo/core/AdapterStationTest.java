@@ -93,6 +93,8 @@ class AdapterStationTest {
             "enderio:sag_milling machine enderio:sag_mill",
             "enderio:alloy_smelting machine enderio:alloy_smelter",
             "industrialforegoing:dissolution_chamber machine industrialforegoing:dissolution_chamber",
+            "industrialforegoing:latex_processing machine industrialforegoing:latex_processing_unit",
+            "industrialforegoing:fluid_extractor machine industrialforegoing:fluid_extractor",
             "mysticalagriculture:reprocessor machine mysticalagriculture:seed_reprocessor",
             "mysticalagriculture:infusion pedestal mysticalagriculture:infusion_altar",
             "ars_nouveau:glyph drop ars_nouveau:scribes_table",
@@ -181,7 +183,13 @@ class AdapterStationTest {
                 Map<String, Integer> carrying = new HashMap<>(inv);
                 carrying.put(sup.station(), 1);
                 assertFalse(planner.plan("test:output", 1, carrying).feasible(), type + ": carrying " + sup.station() + " does not power it");
-                assertTrue(planner.plan("test:output", 1, inv, Set.of(sup.station())).feasible(), type + ": usable where it stands");
+                // A pedestal station also needs its pedestals standing; the altar alone is not usable.
+                String pedestal = ad.pedestal(type);
+                if (pedestal != null)
+                    assertFalse(planner.plan("test:output", 1, inv, Set.of(sup.station())).feasible(),
+                            type + ": standing without pedestals must not plan");
+                Set<String> standing = pedestal == null ? Set.of(sup.station()) : Set.of(sup.station(), pedestal);
+                assertTrue(planner.plan("test:output", 1, inv, standing).feasible(), type + ": usable where it stands");
             } else {
                 Plan p = planner.plan("test:output", 1, inv);
                 assertTrue(p.feasible(), type + ": placeable station is planned");
@@ -207,6 +215,8 @@ class AdapterStationTest {
         assertEquals("foundry", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:scorched_table").orElseThrow().name());
         assertEquals("foundry", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:scorched_basin").orElseThrow().name());
         assertEquals("terra plate", dev.playertwo.core.blueprint.Blueprints.forStation("botania:terra_plate").orElseThrow().name());
+        assertEquals("infusion altar", dev.playertwo.core.blueprint.Blueprints.forStation("mysticalagriculture:infusion_altar").orElseThrow().name(),
+                "the 8-pedestal ring and lever are plain blocks in fixed cells");
         // A bare casting table and a powered machine are not built.
         assertTrue(dev.playertwo.core.blueprint.Blueprints.forStation("tconstruct:seared_table").isEmpty());
         assertTrue(dev.playertwo.core.blueprint.Blueprints.forStation("create:millstone").isEmpty());

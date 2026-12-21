@@ -14,7 +14,10 @@
       "fuel": [
         "minecraft:coal",
         "minecraft:charcoal"
-      ]
+      ],
+      "setup": {
+        "place": []
+      }
     },
     "mysticalagriculture:infusion": {
       "mode": "pedestal",

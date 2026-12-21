@@ -77,6 +77,18 @@ eats to recover, and infuses the slate.
 - Blazing blood (the hotter fuel) is not supplied: it comes from a blaze melted in the
   smeltery, which is not work the companion does.
 
+## Pitiful generators and the dissolution chamber
+
+- A pitiful generator makes 30 FE/t. The dissolution chamber draws more than that per
+  tick, so one generator beside it starves: arena-measured at 60 FE stored in 60 s
+  beside, on top of, facing the chamber, and wired through a cable — adjacency and
+  facing were never the problem, the rate was. Three generators around the chamber
+  make 90 FE/t, at or above the draw, and run it; the adapter setup also pre-charges
+  the chamber for 20 s before inputs go in, so the work buffer starts ahead. The
+  latex processing unit draws 20 FE/t, which one pitiful generator sustains.
+- Charcoal is valid pitiful fuel and is inserted like any generator fuel; the refuel
+  order tops every standing pitiful generator up from carried charcoal.
+
 ## Tests
 
 - Core: `PowerSupplyTest` — charcoal planned from logs alone burning planks, blast-furnace

@@ -173,14 +173,16 @@ def register_power_scenarios(scenarios, mod_scenarios, probe):
             "build a powah generator then refuel then get 1 powah:steel_energized",
             "powah:steel_energized", "powah:energizing_orb",
             "powah:energizing_orb", "powah:furnator_starter", generator_at=(5, 0, 0))),
-        # Pitiful only: build + refuel + standing. Running the chamber on it is arena-disproven
-        # (60 FE stored in 60 s beside, on top, facing, and cabled), so no product is claimed.
-        ("build a pitiful generator plant", 180, _plant(
+        # Three pitiful generators around the chamber (90 FE/t against its draw): one was
+        # arena-disproven (60 FE stored in 60 s beside, on top, facing, and cabled) because
+        # 30 FE/t can never keep the work buffer ahead. Product claimed now.
+        ("build and use a pitiful generator plant", 360, _plant(
             "pitiful generator",
-            ["industrialforegoing:dissolution_chamber 1", "industrialforegoing:pitiful_generator 1",
-             "minecraft:charcoal 8"],
-            "build a pitiful generator then refuel",
-            None, None,
+            ["industrialforegoing:dissolution_chamber 1", "industrialforegoing:pitiful_generator 3",
+             "minecraft:charcoal 24", "minecraft:white_dye 1", "minecraft:glass_pane 4",
+             "industrialforegoing:latex_bucket 1"],
+            "build a pitiful generator then refuel then get 1 industrialforegoing:laser_lens0",
+            "industrialforegoing:laser_lens0", "industrialforegoing:dissolution_chamber",
             "industrialforegoing:dissolution_chamber", "industrialforegoing:pitiful_generator")),
         ("build a thermal generator plant gathering its charcoal", 480, _plant(
             "thermal generator",
