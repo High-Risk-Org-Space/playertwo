@@ -262,8 +262,8 @@ try:
     send("tick rate 20", 1)
     if checkpoint:
         # The companion is an entity in the saved world; forceload where it was left so it loads.
-        cx, cy, cz = checkpoint["pos"]
-        send(f"execute in {checkpoint['dim']} run forceload add {cx-32} {cz-32} {cx+32} {cz+32}", 2)
+        cx, cy, cz = checkpoint["pos"] or [0, 64, 0]
+        send(f"execute in {checkpoint['dim'] or 'minecraft:overworld'} run forceload add {cx-32} {cz-32} {cx+32} {cz+32}", 2)
         for _ in range(45):
             g1, dim, goal, inv, pos = status()
             if dim is not None: break
