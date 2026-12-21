@@ -116,8 +116,10 @@ class PlannerTest {
         var planner = new Planner(k, ad);
         // Standing basin, nothing else: heated needs fuel gathered, superheated a blaze cake
         // specifically — charcoal in hand does not satisfy it.
-        assertFalse(planner.plan("create:brass_ingot", 2, Map.of("minecraft:copper_ingot", 1), Set.of("create:basin")).feasible(),
-                "no fuel route, no heated plan");
+        var heated = planner.plan("create:brass_ingot", 2, Map.of("minecraft:copper_ingot", 1), Set.of("create:basin"));
+        assertTrue(heated.feasible() && heated.steps().stream().anyMatch(
+                st -> st instanceof Step.Craft c && c.recipe().output().equals("minecraft:charcoal")),
+                "heated plan gathers its charcoal instead of assuming a prior refuel: " + heated.steps());
         assertTrue(planner.plan("create:brass_ingot", 2,
                 Map.of("minecraft:copper_ingot", 1, "minecraft:charcoal", 1), Set.of("create:basin")).feasible());
         assertFalse(planner.plan("minecraft:lava_bucket", 1,
