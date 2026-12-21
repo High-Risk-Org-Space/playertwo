@@ -248,7 +248,7 @@ def proved(proof, dim, inv, log):
 results = []
 try:
     if not wait_for(r"Done \(", 1500): sys.exit("server never started")
-    send("forceload add -112 -112 112 112", 1)
+    send("forceload add -512 -512 512 512", 1)
     ready = "execute" + "".join(f" if loaded {x} -60 {z}" for x in range(-112, 113, 32) for z in range(-112, 113, 32)) + " run say WORLD READY"
     for _ in range(300):
         mark = len(lines); send(ready, 3)
