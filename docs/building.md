@@ -54,8 +54,8 @@ Layouts (`core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java`):
   the planner casts one from a fed tank or a standing smeltery/foundry, but the first controller
   from nothing still needs molten copper from somewhere it does not build (a seared melter).
 - **Foundry** (Tinkers' Construct): the same layout in scorched blocks with a foundry
-  controller (cast likewise, under molten obsidian), plus the four corners a foundry must
-  include where a smeltery may omit them — 13 blocks. Scorched table/basin run the same casting
+  controller (cast likewise, under molten obsidian), plus the corners and edges a foundry must
+  include where a smeltery may omit them (full 3×3 floor, four wall corners) — 21 blocks. Scorched table/basin run the same casting
   recipes as seared ones, so melt/cast/report/empty/refuel work on a foundry as on a smeltery;
   `check the foundry` and `empty the foundry` are understood too. A foundry does not alloy:
   an alloy pour behind a foundry faucet fails with that said, rather than waiting.

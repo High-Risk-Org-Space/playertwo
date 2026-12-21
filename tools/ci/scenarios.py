@@ -655,7 +655,8 @@ def foundry_melting(ox):
             f'setblock {x-1} -59 {z} tconstruct:scorched_fuel_tank{{tank:{{FluidName:"minecraft:lava",Amount:4000}}}}',
             f"setblock {x} -59 {z+1} tconstruct:scorched_bricks", f"setblock {x+2} -60 {z} tconstruct:scorched_table",
             f"setblock {x+2} -59 {z} tconstruct:scorched_faucet[facing=east]", f"setblock {x} -59 {z-1} tconstruct:foundry_controller[facing=north]"] \
-        + [f"setblock {x+dx} -59 {z+dz} tconstruct:scorched_bricks" for dx in (-1, 1) for dz in (-1, 1)]  # a foundry must include its corners
+        + [f"setblock {x+dx} -59 {z+dz} tconstruct:scorched_bricks" for dx in (-1, 1) for dz in (-1, 1)] \
+        + [f"setblock {x+dx} -60 {z+dz} tconstruct:scorched_bricks" for dx in (-1, 0, 1) for dz in (-1, 0, 1) if dx or dz]  # corners and edges, full floor
     return cmds, (x + 2, -60, z + 3), ["companion give tconstruct:ingot_cast 1", "companion give minecraft:raw_iron 1"], "get 1 iron ingot", \
         lambda y, inv, log: inv.get("minecraft:iron_ingot", 0) >= 1
 
@@ -674,7 +675,7 @@ def build_smeltery_like(prefix, controller, name):
     """Build-from-parts arena that runs on any loader (no tank NBT): parts, a cast, raw iron and
     a lava bucket; the companion raises the structure, fuels it and melts."""
     def build(ox):
-        gear = [f"companion give tconstruct:{prefix}_bricks {5 if prefix == 'scorched' else 1}", f"companion give tconstruct:{controller} 1",
+        gear = [f"companion give tconstruct:{prefix}_bricks {14 if prefix == 'scorched' else 1}", f"companion give tconstruct:{controller} 1",
                 f"companion give tconstruct:{prefix}_fuel_tank 1", f"companion give tconstruct:{prefix}_drain 2",
                 f"companion give tconstruct:{prefix}_faucet 2", f"companion give tconstruct:{prefix}_table 1",
                 f"companion give tconstruct:{prefix}_basin 1", "companion give tconstruct:ingot_cast 1",
