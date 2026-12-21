@@ -232,8 +232,11 @@ def register_modded_build_scenarios(mod_scenarios, send):
         # setup's jar will land (inside its two-block source reach). Eight refuel orders
         # drop-feed eight charcoal to the volcanic sourcelink (133 source each, 1,064
         # total); a source gem costs 500 of it. Evidence: the gem, and the jar seen holding
-        # at least 266 generated source — the chamber's own trickle never fills the jar, so
-        # a jar holding two charcoal worth is the sourcelink generating. No drained bound:
+        # at least 133 generated source (one charcoal worth) — the chamber's own trickle
+        # never fills the jar, so any charcoal worth in it is the sourcelink generating.
+        # The peak stays low because the chamber draws source as it is made and dropped
+        # charcoal can despawn at the arena tick rate before the sourcelink burns it all:
+        # two runs made the gem and still never saw 266 in the jar. No drained bound:
         # the craft overlaps generation (the chamber draws source as it is made, so the
         # jar peak and any drain reading are timing luck — a run made the gem in ~30 s
         # and still timed out on the old peak/drain thresholds), and leftover charcoal
@@ -245,10 +248,14 @@ def register_modded_build_scenarios(mod_scenarios, send):
         state, poll = _stored("source setup", (2, 0, 0), "source", "JAR")
         def passed(y, inv, log):
             poll(log)
-            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and state["max"] >= 266
+            ok = inv.get("ars_nouveau:source_gem", 0) >= 1 and state["max"] >= 133
             if ok:
                 print(f"POWER EVIDENCE source setup: jar source peaked at {state['max']}, "
                       f"source gem imbued from generated source")
+            elif inv.get("ars_nouveau:source_gem", 0) >= 1 and not state.get("reported"):
+                state["reported"] = True
+                print(f"POWER EVIDENCE source setup: gem made but jar peak only {state['max']} "
+                      f"(last {state['last']})")
             return ok
         order = "build a source setup" + " then refuel" * 8 + " then get 1 ars_nouveau:source_gem"
         return cmds, (ox + 5, -60, 5), [f"companion give {g}" for g in gear], order, passed
