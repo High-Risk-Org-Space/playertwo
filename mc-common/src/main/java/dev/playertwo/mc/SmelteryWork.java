@@ -67,8 +67,17 @@ final class SmelteryWork {
     }
 
     private List<BlockPos> fuelTanks(Smeltery s) {
+        // Only tanks the structure itself claims: a neighbouring alloyer's lava tank is
+        // not this foundry's fuel, and counting it left the foundry unfuelled and waiting.
         List<BlockPos> out = new ArrayList<>();
-        for (BlockPos p : around(s.controller(), CONTROLLER_REACH, 6)) if (KnowledgeLoader.ADAPTERS.fuelTanks().contains(id(p))) out.add(p.immutable());
+        for (BlockPos p : around(s.controller(), CONTROLLER_REACH, 6)) {
+            if (!KnowledgeLoader.ADAPTERS.fuelTanks().contains(id(p))) continue;
+            var st = body.level().getBlockState(p);
+            boolean claimed = st.getProperties().stream().noneMatch(pr -> pr.getName().equals("in_structure"))
+                    || st.getProperties().stream().anyMatch(pr -> pr.getName().equals("in_structure")
+                            && st.getValue(pr).toString().equals("true"));
+            if (claimed) out.add(p.immutable());
+        }
         return out;
     }
 
@@ -167,6 +176,8 @@ final class SmelteryWork {
             String item = toMelt.peek().alternatives().stream().filter(a -> body.count(a) > 0).findFirst().orElse(null);
             if (item != null && Platform.insert(body.level(), s.controller(), new ItemStack(EntityBody.item(item))) > 0) {
                 body.removeItems(item, 1); toMelt.poll(); meltWait = 0;
+                body.dbg("smeltery: put " + item + " in at " + s.controller().toShortString()
+                        + ", fuel " + hottestFuel(s) + " degrees, holds " + contents(s.drain()));
                 return Status.RUNNING;
             }
         }
