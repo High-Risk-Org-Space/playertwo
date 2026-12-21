@@ -292,11 +292,18 @@ def brewing(ox):
     return cmds, (ox + 3, -60, 5), gear, None, probe(f"execute if data block {stand} Items[{{id:\"minecraft:nether_wart\"}}]", f"BREWING {ox}")
 
 def death_and_revival(ox):
-    # Player-like death: drops its things, respawns at world spawn (no bed set here),
-    # walks back and retrieves them. No paid revival, no grave holding the items.
-    gear = ["companion give minecraft:diamond 5", "kill @e[type=playertwo:companion,distance=..24]"]
-    return [], (ox + 5, -60, 5), gear, None, lambda y, inv, log: "respawned at" in log \
-        and "retrieved things from" in log and inv.get("minecraft:diamond", 0) >= 5
+    # Player-like death during an active chained order: drops its things, respawns at
+    # world spawn (no bed set here), walks back, retrieves them, then resumes the order
+    # it was on (seed 777 run 50753140740 lost the kit and then the order). No paid
+    # revival, no grave holding the items.
+    gear = ["companion give minecraft:diamond 5",
+            "companion tell get 64 cobblestone then get 5 diamond",
+            "kill @e[type=playertwo:companion,distance=..24]"]
+    def passed(y, inv, log):
+        at = log.find("retrieved things from")
+        return "respawned at" in log and at >= 0 and inv.get("minecraft:diamond", 0) >= 5 \
+            and "goal Obtain[item=minecraft:cobblestone" in log[at:]
+    return [], (ox + 5, -60, 5), gear, None, passed
 
 def archery(ox):
     cmds = [f"summon minecraft:husk {ox+11} -60 5 {{NoAI:1b,PersistenceRequired:1b}}"]
@@ -543,7 +550,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("keep a chest stocked", 90, keeping),
              ("keep to a stock rule", 90, stock_rule),
              ("load a brewing stand", 90, brewing),
-             ("die, respawn at spawn and retrieve its things", 300, death_and_revival),
+             ("die mid-order, respawn at spawn, retrieve its things and resume the order", 300, death_and_revival),
              ("shoot a husk with a bow", 120, archery),
              ("thin a herd", 120, butchering),
              ("pick cocoa", 90, cocoa),

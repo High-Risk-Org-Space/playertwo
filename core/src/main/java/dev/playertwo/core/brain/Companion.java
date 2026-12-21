@@ -48,6 +48,8 @@ public final class Companion {
      *  does not register as standing is not rebuilt forever. Cleared by the next explicit order. */
     private final Set<String> autoBuilt = new HashSet<>();
     private int idleJobTicks;
+    /** Ordered Obtain that exhausted its routes: when (in {@link #clock}) to replan it from scratch. */
+    private long retryAt;
     private Step lastStep;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
     private final Map<String, Long> givenUp = new HashMap<>();
@@ -153,7 +155,7 @@ public final class Companion {
         // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
         // at a time into unloaded chunks (diamond segment run 50650680575).
         if (!idle) body.anchorGoal();
-        idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
+        idleJobTicks = 0; retryAt = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
 
@@ -422,6 +424,9 @@ public final class Companion {
             return;
         }
         if (idleDriven && (!planned || ++retargetTick % 100 == 0)) { o = retargetIdle(o); }
+        // An ordered goal resting between retry cycles stays the goal (and stays busy, so its
+        // chunks stay loaded): it is not dropped to Follow/idle chores.
+        if (!idleDriven && clock < retryAt) return;
         switch (executePlan(o.item(), o.count())) {
             case DONE -> {
                 if (!idleDriven) kept.merge(o.item(), o.count(), Math::max);
@@ -429,10 +434,25 @@ public final class Companion {
                 finish("Got " + o.count() + " " + o.item() + ".");
             }
             case FAILED -> {
-                if (idleDriven) givenUp.put(o.item(), clock + 20 * 30);
                 recordProblem(planProblem);
-                ended("failed", lastProblem);
-                finish(lastProblem + ".");
+                if (idleDriven) {
+                    givenUp.put(o.item(), clock + 20 * 30);
+                    ended("failed", lastProblem);
+                    finish(lastProblem + ".");
+                } else {
+                    // An explicit order is not abandoned because every route failed here and
+                    // now: death can strip its tools, a hunt can find no prey in reach, and
+                    // falling back to Follow left it idle in an unloaded chunk for the rest
+                    // of the milestone (seed 777 run 50753140740: cooked_beef failed, the
+                    // queued cobblestone finished, then Follow/idle until dim=None). Report
+                    // the trouble, rest, then replan the same goal through the ordinary
+                    // planner with the excluded routes cleared. The owner can still cancel
+                    // or skip it; the queue behind it waits its turn.
+                    body.debug("ordered " + o.item() + " failed (" + planProblem + "); resting, then replanning it");
+                    body.say("I'm stuck on " + o.item() + " for now; I'll keep trying.");
+                    failedSources.clear(); planRetries = 0; planned = false; failures = 0;
+                    retryAt = clock + 20 * 60;
+                }
             }
             case RUNNING -> {}
         }
