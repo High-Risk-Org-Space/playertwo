@@ -342,15 +342,30 @@ class MachineSetupTest {
         assertEquals(8, cells(ad, "techreborn:industrial_sawmill", "techreborn:advanced_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:basic_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:industrial_machine_casing"));
-        // The fusion ring at the controller's default size 6 is 16 coils, radius 3.
+        // The fusion ring at the controller's default size 6 is 16 coils, radius 3. Its
+        // survival power network is sixteen quantum solar panels (512/t peak each, the
+        // controller's 8192/t input cap between them) on a glassfiber cable spine; one
+        // creative panel inside the ring is the alternative arrangement, not the model.
         assertEquals(16, cells(ad, "techreborn:fusion_reactor", "techreborn:fusion_coil"));
-        assertEquals(1, cells(ad, "techreborn:fusion_reactor", "techreborn:creative_solar_panel"));
+        assertEquals(16, cells(ad, "techreborn:fusion_reactor", "techreborn:quantum_solar_panel"));
+        assertEquals(13, cells(ad, "techreborn:fusion_reactor", "techreborn:glassfiber_cable"));
+        var fusion = ad.setup("techreborn:fusion_reactor");
+        assertEquals(8192, fusion.powerPerTick(), "16 x 512/t meets the 8192/t input cap");
+        assertEquals(2, fusion.variants().size());
+        assertEquals(1, fusion.variants().get(1).place().stream()
+                .filter(pl -> pl.blocks().contains("techreborn:creative_solar_panel"))
+                .mapToInt(pl -> pl.at().size()).sum());
         // The controller ignites as soon as its 80M start energy is met, consumes it, and
         // then takes no input while the run draws 2048/t for 1024t: inputs loaded before
         // the buffer holds start + run (82.1M) strand the run at tick 1 (nightly #115).
-        // The setup pre-charges to 85M before loading, however long the supply takes.
-        assertEquals(85_000_000, ad.setup("techreborn:fusion_reactor").chargeEnergy());
-        assertTrue(ad.setup("techreborn:fusion_reactor").chargeSeconds() >= 520);
+        // Whichever arrangement supplies it, the setup pre-charges to 85M before loading:
+        // the creative panel at 8192/t needs 519 s of the 620 s cap; the survival network
+        // meets that rate only at solar peak, so its cap is daylight-scale.
+        for (var variant : fusion.variants()) assertEquals(85_000_000, variant.chargeEnergy());
+        assertEquals(620, fusion.variants().get(1).chargeSeconds());
+        assertTrue(fusion.chargeSeconds() >= 520);
+        // The distillation tower pre-charges: 20/t for 400t against a 10/t generator.
+        assertEquals(240, ad.setup("techreborn:distillation_tower").chargeSeconds());
         // Blast furnace casing tiers and the lava bonus: 34 cells at 40/68/95 plus 500
         // reaches 1860/2812/3730, against recipe heats of 1000 to 3000.
         var casing = ad.setup("techreborn:blast_furnace").place().get(0);
@@ -492,5 +507,101 @@ class MachineSetupTest {
         assertFalse(planner.plan("farmersdelight:stuffed_pumpkin_block", 1,
                 Map.of("test:input", 1, "minecraft:bowl", 1), Set.of("farmersdelight:cooking_pot")).feasible(),
                 "standing pot with only a bowl: the meal would never serve");
+    }
+
+    @Test
+    void fusionPlansSurvivalNetworkOrCreativePanelWhicheverIsCarried() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("techreborn:fusion_reactor/platinum_dust", "techreborn:fusion_reactor",
+                List.of(Ingredient.of(1, "techreborn:cell|techreborn:wolframium"),
+                        Ingredient.of(1, "techreborn:cell|techreborn:beryllium")),
+                "techreborn:platinum_dust", 1));
+        Planner planner = new Planner(k, ad);
+        Map<String, Integer> cells = Map.of("techreborn:cell|techreborn:wolframium", 1,
+                "techreborn:cell|techreborn:beryllium", 1);
+        // Survival: controller, ring, sixteen quantum panels and the cable spine.
+        Map<String, Integer> survival = new HashMap<>(cells);
+        survival.putAll(Map.of("techreborn:fusion_control_computer", 1, "techreborn:fusion_coil", 16,
+                "techreborn:quantum_solar_panel", 16, "techreborn:glassfiber_cable", 13));
+        assertTrue(planner.plan("techreborn:platinum_dust", 1, survival).feasible(),
+                "survival network plans without any creative panel");
+        // Fifteen panels is below the modelled network and there is no other supply.
+        Map<String, Integer> short15 = new HashMap<>(survival);
+        short15.put("techreborn:quantum_solar_panel", 15);
+        assertFalse(planner.plan("techreborn:platinum_dust", 1, short15).feasible());
+        // Creative alternative: one panel inside the ring, no network demanded.
+        Map<String, Integer> creative = new HashMap<>(cells);
+        creative.putAll(Map.of("techreborn:fusion_control_computer", 1, "techreborn:fusion_coil", 16,
+                "techreborn:creative_solar_panel", 1));
+        assertTrue(planner.plan("techreborn:platinum_dust", 1, creative).feasible());
+        // Wrong fluids in the cells do not plan as the right ones.
+        Map<String, Integer> wrong = new HashMap<>(survival);
+        wrong.remove("techreborn:cell|techreborn:wolframium");
+        wrong.put("techreborn:cell|techreborn:oil", 1);
+        wrong.put("techreborn:cell", 1);
+        assertFalse(planner.plan("techreborn:platinum_dust", 1, wrong).feasible(),
+                "an oil cell and an empty cell are not a wolframium cell");
+    }
+
+    @Test
+    void distillationTowerTargetsDieselAndFurtherResultsByFluid() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        Knowledge k = new Knowledge();
+        // The tower's only recipe, as its data file states it.
+        k.addRecipe(new Recipe("techreborn:distillation_tower/cell", "techreborn:distillation_tower",
+                List.of(Ingredient.of(16, "techreborn:cell"),
+                        Ingredient.of(16, "techreborn:cell|techreborn:oil")),
+                "techreborn:cell|techreborn:diesel", 16, 0, List.of(), List.of(),
+                List.of(Ingredient.of(15, "techreborn:cell|techreborn:sulfuric_acid"),
+                        Ingredient.of(1, "techreborn:cell|techreborn:glyceryl"))));
+        Planner planner = new Planner(k, ad);
+        Map<String, Integer> carried = new HashMap<>(Map.of(
+                "techreborn:distillation_tower", 1, "techreborn:basic_machine_casing", 17,
+                "techreborn:industrial_machine_casing", 17, "techreborn:solid_fuel_generator", 1,
+                "minecraft:coal", 8, "techreborn:cell", 16, "techreborn:cell|techreborn:oil", 16));
+        var dieselPlan = planner.plan("techreborn:cell|techreborn:diesel", 16, carried);
+        assertTrue(dieselPlan.feasible(),
+                "diesel cells are an Obtain target: missing=" + dieselPlan.missing()
+                        + " steps=" + dieselPlan.steps() + " support=" + ad.supportFor("techreborn:distillation_tower")
+                        + " setup=" + ad.setup("techreborn:distillation_tower") + " carried=" + carried);
+        assertTrue(planner.plan("techreborn:cell|techreborn:sulfuric_acid", 15, carried).feasible(),
+                "a further result is a target too, at its own yield");
+        assertTrue(planner.plan("techreborn:cell|techreborn:glyceryl", 1, carried).feasible());
+        // Sixteen plain cells and sixteen water cells are not the recipe.
+        Map<String, Integer> wrong = new HashMap<>(carried);
+        wrong.remove("techreborn:cell|techreborn:oil");
+        wrong.put("techreborn:cell|minecraft:water", 16);
+        assertFalse(planner.plan("techreborn:cell|techreborn:diesel", 16, wrong).feasible());
+        // The order names the fluid.
+        var parser = new CommandParser(List.of("techreborn:cell"));
+        assertEquals(Optional.of(new Goal.Obtain("techreborn:cell|techreborn:diesel", 16)),
+                parser.parse("get 16 diesel cell"));
+        assertEquals(Optional.of(new Goal.Obtain("techreborn:cell|techreborn:sulfuric_acid", 15)),
+                parser.parse("get 15 cell of sulfuric acid"));
+        assertEquals("techreborn:cell", Filled.qualify("techreborn:cell", "minecraft:empty"));
+    }
+
+    @Test
+    void standingColdCasingPlansAnUpgradeAndHotCasingPlansNone() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("test:blast", "techreborn:blast_furnace",
+                List.of(Ingredient.of(1, "test:input")), "test:output", 1, 3000));
+        Planner planner = new Planner(k, ad);
+        Set<String> cold = Set.of("techreborn:industrial_blast_furnace",
+                "techreborn:industrial_blast_furnace|heat=1860");
+        Map<String, Integer> carried = Map.of("test:input", 1, "techreborn:industrial_machine_casing", 34);
+        assertTrue(planner.plan("test:output", 1, carried, cold).feasible(),
+                "standing cold furnace + hotter casing carried: upgrade in place");
+        assertFalse(planner.plan("test:output", 1, Map.of("test:input", 1), cold).feasible(),
+                "standing cold furnace with no hotter casing does not plan as usable");
+        assertFalse(planner.plan("test:output", 1,
+                Map.of("test:input", 1, "techreborn:basic_machine_casing", 34), cold).feasible(),
+                "more of the cold tier is not an upgrade");
+        Set<String> hot = Set.of("techreborn:industrial_blast_furnace",
+                "techreborn:industrial_blast_furnace|heat=3730");
+        assertTrue(planner.plan("test:output", 1, Map.of("test:input", 1), hot).feasible(),
+                "standing hot furnace needs nothing gathered");
     }
 }

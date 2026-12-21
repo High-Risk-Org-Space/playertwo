@@ -127,7 +127,17 @@ final class WorkRunner {
 
     private net.minecraft.server.level.ServerLevel level() { return body.level(); }
     private static String idOf(BlockState s) { return BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(); }
-    private static Item item(String id) { return BuiltInRegistries.ITEM.get(Compat.id(id)); }
+    private static Item item(String id) {
+        return BuiltInRegistries.ITEM.get(Compat.id(dev.playertwo.core.knowledge.Filled.base(id)));
+    }
+
+    /** Extract an identity from a container: a qualified id (a diesel cell) takes that
+     *  fluid only, a plain id keeps the plain route. */
+    private ItemStack extractId(BlockPos at, String id, int want) {
+        return dev.playertwo.core.knowledge.Filled.isQualified(id)
+                ? Platform.extractMatching(level(), at, body.stackOf(id, 1), want)
+                : Platform.extract(level(), at, item(id), want);
+    }
     private Status nothing(String why) { if (!why.isEmpty()) body.fail(why); return Status.FAILED; }
 
     private AABB area(Order o) {
@@ -541,10 +551,10 @@ final class WorkRunner {
                     for (BlockPos sink : sinks) missing = Math.max(missing, keepAt - held(sink, id));
                     want = Math.min(want, missing - body.count(id));
                 } else if (sinks.stream().noneMatch(sink -> Platform.contents(level(), sink).stream().anyMatch(s -> s.isEmpty()
-                        || EntityBody.idOf(s).equals(id) && s.getCount() < s.getMaxStackSize()))) continue;
+                        || EntityBody.qualifiedId(s).equals(id) && s.getCount() < s.getMaxStackSize()))) continue;
                 if (want <= 0) continue;
                 if (!body.walkTo(source)) return Status.RUNNING;
-                ItemStack out = Platform.extract(level(), source, item(id), want);
+                ItemStack out = extractId(source, id, want);
                 if (out.isEmpty()) continue;
                 body.keepOrDrop(out);
                 me.swing(InteractionHand.MAIN_HAND);
@@ -580,8 +590,13 @@ final class WorkRunner {
         List<BlockPos> boxes = containersAt(o.at(), o.radius());
         if (sortItem != null && body.count(sortItem) > 0 && boxes.contains(sortTo)) {
             if (!body.walkTo(sortTo)) return Status.RUNNING;
-            int in = Platform.insert(level(), sortTo, new ItemStack(item(sortItem), Math.min(body.count(sortItem), new ItemStack(item(sortItem)).getMaxStackSize())));
-            if (in > 0) { me.inventory.removeItemType(item(sortItem), in); me.gain("haul", 1); Containers.observe(level(), sortTo, me.ownerId()); }
+            int in = 0;
+            for (ItemStack chunk : body.takeStacks(sortItem, Math.min(body.count(sortItem), new ItemStack(item(sortItem)).getMaxStackSize()))) {
+                int put = Platform.insert(level(), sortTo, chunk);
+                in += put;
+                if (put < chunk.getCount()) body.keepOrDrop(Compat.copyWithCount(chunk, chunk.getCount() - put));
+            }
+            if (in > 0) { me.gain("haul", 1); Containers.observe(level(), sortTo, me.ownerId()); }
             sortItem = null;
             return Status.RUNNING;
         }
@@ -598,9 +613,9 @@ final class WorkRunner {
                     int theirs = there.getOrDefault(id, 0), max = new ItemStack(item(id)).getMaxStackSize();
                     if (!o.allows(id) || body.count(id) > 0 || theirs == 0 || theirs < e.getValue() || theirs == e.getValue() && to > from) continue;
                     var slots = Platform.contents(level(), boxes.get(to));
-                    if (slots.stream().noneMatch(s -> s.isEmpty() || EntityBody.idOf(s).equals(id) && s.getCount() < s.getMaxStackSize())) continue;
+                    if (slots.stream().noneMatch(s -> s.isEmpty() || EntityBody.qualifiedId(s).equals(id) && s.getCount() < s.getMaxStackSize())) continue;
                     if (!body.walkTo(boxes.get(from))) return Status.RUNNING;
-                    ItemStack out = Platform.extract(level(), boxes.get(from), item(id), Math.min(e.getValue(), max));
+                    ItemStack out = extractId(boxes.get(from), id, Math.min(e.getValue(), max));
                     if (out.isEmpty()) continue;
                     body.keepOrDrop(out);
                     Containers.observe(level(), boxes.get(from), me.ownerId());
@@ -620,14 +635,19 @@ final class WorkRunner {
         List<BlockPos> sinks = containersAt(o.at(), o.radius()).stream().sorted(Comparator.comparing((BlockPos p) -> !Platform.isNetwork(level(), p))).toList();
         if (sinks.isEmpty()) return nothing("there's no container there");
         for (String id : o.filter()) {
-            if (!BuiltInRegistries.ITEM.containsKey(Compat.id(id))) continue;
+            if (!BuiltInRegistries.ITEM.containsKey(Compat.id(dev.playertwo.core.knowledge.Filled.base(id)))) continue;
             for (BlockPos sink : sinks) {
                 int missing = o.count() - held(sink, id);
                 if (missing <= 0) continue;
                 if (body.count(id) > 0) {
                     if (!body.walkTo(sink)) return Status.RUNNING;
-                    int in = Platform.insert(level(), sink, new ItemStack(item(id), Math.min(Math.min(missing, body.count(id)), new ItemStack(item(id)).getMaxStackSize())));
-                    if (in > 0) { me.inventory.removeItemType(item(id), in); me.gain("keep", 1); Containers.observe(level(), sink, me.ownerId()); return Status.RUNNING; }
+                    int in = 0;
+                    for (ItemStack chunk : body.takeStacks(id, Math.min(Math.min(missing, body.count(id)), new ItemStack(item(id)).getMaxStackSize()))) {
+                        int put = Platform.insert(level(), sink, chunk);
+                        in += put;
+                        if (put < chunk.getCount()) body.keepOrDrop(Compat.copyWithCount(chunk, chunk.getCount() - put));
+                    }
+                    if (in > 0) { me.gain("keep", 1); Containers.observe(level(), sink, me.ownerId()); return Status.RUNNING; }
                     continue;
                 }
                 var elsewhere = WorldData.get(level().getServer()).storage(me.ownerId()).holding(id, WorldData.spot(level(), me.blockPosition()), Logistics.RANGE)
@@ -638,7 +658,7 @@ final class WorkRunner {
                     body.fail("I've run out of " + id); continue;
                 }
                 if (!body.walkTo(elsewhere.get())) return Status.RUNNING;
-                ItemStack out = Platform.extract(level(), elsewhere.get(), item(id), Math.min(missing, new ItemStack(item(id)).getMaxStackSize()));
+                ItemStack out = extractId(elsewhere.get(), id, Math.min(missing, new ItemStack(item(id)).getMaxStackSize()));
                 Containers.observe(level(), elsewhere.get(), me.ownerId());
                 if (out.isEmpty()) continue;
                 body.keepOrDrop(out);
@@ -657,7 +677,9 @@ final class WorkRunner {
         if (target == null) {
             boolean looking = me.tickCount >= scanAt;
             target = find(o, stand);
-            if (target == null) return looking ? nothing("there's no brewing stand here") : Status.RUNNING;
+            if (target == null && body.count("minecraft:brewing_stand") > 0)
+                target = body.placeStation(Blocks.BREWING_STAND, "minecraft:brewing_stand");
+            if (target == null) return looking ? nothing("there's no brewing stand here and I'm not carrying one") : Status.RUNNING;
         }
         targetSince = me.tickCount;
         if (!body.walkTo(target)) return Status.RUNNING;
@@ -679,7 +701,9 @@ final class WorkRunner {
         if (brewStage < o.filter().size()) {
             String id = o.filter().get(brewStage);
             if (body.count(id) == 0) return fetch(id, "I need " + id);
-            be.setItem(3, me.inventory.removeItemType(item(id), 1));
+            var ingredient = body.takeStacks(id, 1);
+            be.setItem(3, ingredient.isEmpty() ? ItemStack.EMPTY : ingredient.remove(0));
+            ingredient.forEach(body::keepOrDrop);
             be.setChanged();
             brewStage++;
             me.swing(InteractionHand.MAIN_HAND);

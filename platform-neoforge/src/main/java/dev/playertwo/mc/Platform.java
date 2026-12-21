@@ -51,6 +51,22 @@ final class Platform {
         return ItemStack.EMPTY;
     }
 
+    /** Extract only stacks holding the same fluid as {@code template} (a diesel cell, not any cell). */
+    static ItemStack extractMatching(ServerLevel level, BlockPos pos, ItemStack template, int max) {
+        String fluid = heldFluid(template);
+        for (Direction side : SIDES) {
+            IItemHandler h = handler(level, pos, side);
+            if (h == null || max <= 0) continue;
+            for (int i = 0; i < h.getSlots(); i++) {
+                ItemStack inSlot = h.getStackInSlot(i);
+                if (!inSlot.is(template.getItem()) || !java.util.Objects.equals(heldFluid(inSlot), fluid)) continue;
+                ItemStack out = h.extractItem(i, max, false);
+                if (!out.isEmpty()) return out;
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
     /** Ask land-claim and protection mods whether this player may change the block here. */
     static boolean mayChange(ServerLevel level, BlockPos pos, ServerPlayer player) {
         return level.mayInteract(player, pos) && !net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(

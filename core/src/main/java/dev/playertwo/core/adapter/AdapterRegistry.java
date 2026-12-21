@@ -67,9 +67,38 @@ public final class AdapterRegistry {
      * met and then takes no more input, so loading it early strands the run). {@code heatBonus} is
      * heat the arrangement adds beyond its placed tiers (the lava in a blast furnace's core:
      * 500). A type with a setup is buildable from materials; without one a machine must
-     * already stand, powered.
+     * already stand, powered. {@code powerPerTick} is the supply the arrangement models
+     * where that is the point of it (a fusion ring's generator network: sixteen quantum
+     * solar panels at 512/t peak meet the controller's 8192/t input cap), 0 where the
+     * arrangement is not a power supply. {@code alternatives} are other whole arrangements
+     * that run the same station (that network, or one creative panel inside the ring):
+     * the planner gathers whichever it can, execution builds whichever is carried or
+     * already standing, and neither pretends the other was built.
      */
-    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus, long chargeEnergy) {}
+    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus,
+                        int powerPerTick, long chargeEnergy, List<Setup> alternatives) {
+        public Setup {
+            alternatives = alternatives == null ? List.of() : List.copyOf(alternatives);
+        }
+        public Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus) {
+            this(place, install, pour, chargeSeconds, heatBonus, 0, 0, List.of());
+        }
+        /** This arrangement and its alternatives, this one first. */
+        public List<Setup> variants() {
+            if (alternatives.isEmpty()) return List.of(this);
+            List<Setup> out = new ArrayList<>();
+            out.add(new Setup(place, install, pour, chargeSeconds, heatBonus, powerPerTick, chargeEnergy, List.of()));
+            out.addAll(alternatives);
+            return List.copyOf(out);
+        }
+        /** Heat this arrangement's placed tiers reach at their hottest, bonus included; 0 where no tier declares heat. */
+        public int maxHeat() {
+            int best = 0;
+            for (Place pl : place) if (!pl.heat().isEmpty())
+                best = Math.max(best, pl.heat().stream().mapToInt(Integer::intValue).max().orElse(0) * pl.at().size() + heatBonus);
+            return best;
+        }
+    }
 
     /** A block that burns fuel, and how it takes it: {@code insert} into its storage, {@code use} (right-click) or {@code drop} nearby. */
     public record Refuel(String block, String how, List<String> fuel) {}
@@ -262,10 +291,15 @@ public final class AdapterRegistry {
         }
         List<List<String>> install = new ArrayList<>();
         if (o.has("install")) for (JsonElement el : o.getAsJsonArray("install")) install.add(strings(el));
+        List<Setup> alternatives = new ArrayList<>();
+        if (o.has("alternatives")) for (JsonElement el : o.getAsJsonArray("alternatives"))
+            alternatives.add(setup(el.getAsJsonObject()));
         return new Setup(List.copyOf(place), List.copyOf(install), o.has("pour") ? strings(o.get("pour")) : List.of(),
                 o.has("charge_seconds") ? o.get("charge_seconds").getAsInt() : 0,
                 o.has("heat_bonus") ? o.get("heat_bonus").getAsInt() : 0,
-                o.has("charge_energy") ? o.get("charge_energy").getAsLong() : 0);
+                o.has("power_per_tick") ? o.get("power_per_tick").getAsInt() : 0,
+                o.has("charge_energy") ? o.get("charge_energy").getAsLong() : 0,
+                List.copyOf(alternatives));
     }
 
     /** What must be built around (and put into) this type's station before it runs, or null if it must already stand working. */
@@ -282,6 +316,19 @@ public final class AdapterRegistry {
 
     /** Every recipe type whose station the companion can build from materials, setup included. */
     public Set<String> setupTypes() { return Collections.unmodifiableSet(setups.keySet()); }
+
+    /** Stations whose setup casing declares heat tiers, by station block: the world scan
+     *  reports the heat actually standing around one ("station|heat=1860") so the planner
+     *  can tell a furnace that will fire from one whose casing needs upgrading in place. */
+    public Map<String, Setup> heatSetups() {
+        Map<String, Setup> out = new HashMap<>();
+        for (var e : setups.entrySet()) {
+            RecipeSupport sup = types.get(e.getKey());
+            if (sup != null && sup.station() != null && e.getValue().maxHeat() > 0)
+                out.put(sup.station(), e.getValue());
+        }
+        return out;
+    }
 
     /** Inputs the process needs that the game's recipe object doesn't list (the seed dropped into an apothecary). */
     public List<Ingredient> extraInputs(String recipeType) { return extraInputs.getOrDefault(recipeType, List.of()); }
