@@ -1230,7 +1230,7 @@ from power_scenarios import register_power_scenarios
 register_power_scenarios(SCENARIOS, MOD_SCENARIOS, probe)
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
-if SUFFIX == "base": SUFFIX = ""  # explicit base set: overrides a PR-body [set:playthrough] marker
+if SUFFIX in ("base", "segments"): SUFFIX = ""  # base set; "segments" is the playthrough workflow marker, not a scenario set
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
 picked = re.search(r"\[scenario:([^\]]*)\]", os.environ.get("HEAD_MESSAGE", ""))
