@@ -115,6 +115,27 @@ def _me_network(probe, gear, order):
     return _case(gear, order, passed)
 
 
+def _me_controller_network(probe, gear, order):
+    """Controller network: the drive touches only the cable over the controller, so the diamond
+    reaching the fitted cell proves the cable part connected it to the controller."""
+    def passed(y, inv, log):
+        if "Built the me controller network." not in log or "Unloaded." not in log:
+            return False
+        m = re.search(r"build me controller network anchored at (-?\d+), (-?\d+), (-?\d+)", log)
+        if not m:
+            return False
+        ax, ay, az = (int(m[i]) for i in (1, 2, 3))
+        drive = f"{ax + 3} {ay + 2} {az}"
+        checks = [
+            (f"execute if block {ax + 3} {ay} {az} ae2:controller", "ME CONTROLLER"),
+            (f"execute if block {ax + 3} {ay + 1} {az} ae2:cable_bus", "ME CABLE"),
+            (f"execute if block {ax + 3} {ay} {az - 1} ae2:pattern_provider", "ME PROVIDER"),
+            (f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:diamond"}}]', "ME CELL"),
+        ]
+        return all(probe(cmd, f"{tag} {drive}")(y, inv, log) for cmd, tag in checks)
+    return _case(gear, order, passed)
+
+
 def register_machine_scenarios(mod_scenarios, probe):
     pack = CREATE + [
         ("build and use an ae2 inscriber", 150, _case(
@@ -143,6 +164,17 @@ def register_machine_scenarios(mod_scenarios, probe):
             ["ae2:interface 1", "ae2:drive 1", "ae2:vibration_chamber 1", "ae2:item_storage_cell_1k 1",
              "minecraft:charcoal 16", "minecraft:diamond 1"],
             "build an me network then refuel then unload")),
+        ("build and use an me controller network", 300, _me_controller_network(probe,
+            ["ae2:controller 1", "ae2:fluix_glass_cable 1", "ae2:interface 1", "ae2:drive 1",
+             "ae2:pattern_provider 1", "ae2:molecular_assembler 1", "ae2:1k_crafting_storage 1",
+             "ae2:creative_energy_cell 1", "ae2:item_storage_cell_1k 1", "minecraft:diamond 1"],
+            "build an me controller network then unload")),
+        ("build and use an me controller network on generated power", 300, _me_controller_network(probe,
+            ["ae2:controller 1", "ae2:fluix_glass_cable 1", "ae2:interface 1", "ae2:drive 1",
+             "ae2:pattern_provider 1", "ae2:molecular_assembler 1", "ae2:1k_crafting_storage 1",
+             "ae2:vibration_chamber 1", "ae2:item_storage_cell_1k 1", "minecraft:charcoal 16",
+             "minecraft:diamond 1"],
+            "build an me controller network then refuel then unload")),
         ("build and use a mekanism enrichment chamber", 180, _case(
             ["mekanism:enrichment_chamber 1", "mekanism:basic_universal_cable 1", "powah:energy_cell_creative 1", "minecraft:iron_ore 1"],
             "build a mekanism enrichment chamber then get 1 mekanism:dust_iron",
@@ -169,6 +201,39 @@ def register_machine_scenarios(mod_scenarios, probe):
             "build a mekanism metallurgic infuser then refuel then get 1 mekanism:alloy_infused",
             _use("infuser", "Built the mekanism metallurgic infuser.", "mekanism:alloy_infused",
                  "mekanism:metallurgic_infuser"))),
+        # The remaining single machines share the proven machine/cable/power layout; what is
+        # machine-specific is the recipe slots, so these run on creative power only.
+        ("build and use a mekanism crusher", 180, _case(
+            ["mekanism:crusher 1", "mekanism:basic_universal_cable 1", "powah:energy_cell_creative 1",
+             "minecraft:cobblestone 1"],
+            "build a mekanism crusher then get 1 minecraft:gravel",
+            _use("crusher", "Built the mekanism crusher.", "minecraft:gravel", "mekanism:crusher"))),
+        ("build and use a mekanism combiner", 180, _case(
+            ["mekanism:combiner 1", "mekanism:basic_universal_cable 1", "powah:energy_cell_creative 1",
+             "minecraft:blue_dye 1", "minecraft:green_dye 1"],
+            "build a mekanism combiner then get 4 minecraft:cyan_dye",
+            _use("combiner", "Built the mekanism combiner.", "minecraft:cyan_dye", "mekanism:combiner"))),
+        ("build and use a mekanism precision sawmill", 180, _case(
+            ["mekanism:precision_sawmill 1", "mekanism:basic_universal_cable 1", "powah:energy_cell_creative 1",
+             "minecraft:oak_log 1"],
+            "build a mekanism precision sawmill then get 6 minecraft:oak_planks",
+            _use("sawmill", "Built the mekanism precision sawmill.", "minecraft:oak_planks",
+                 "mekanism:precision_sawmill"))),
+        ("build and use a mekanism osmium compressor", 180, _case(
+            ["mekanism:osmium_compressor 1", "mekanism:basic_universal_cable 1", "powah:energy_cell_creative 1",
+             "mekanism:dust_refined_obsidian 1", "mekanism:ingot_osmium 1"],
+            "build a mekanism osmium compressor then get 1 mekanism:ingot_refined_obsidian",
+            _use("compressor", "Built the mekanism osmium compressor.", "mekanism:ingot_refined_obsidian",
+                 "mekanism:osmium_compressor"))),
+        # The gas chain: separator splits the poured water, oxygen runs through the tube into
+        # the chamber, iron ore purifies to clumps. No flint carried: the oxygen is piped.
+        ("build and use a mekanism purification chamber", 240, _case(
+            ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
+             "mekanism:basic_pressurized_tube 3", "mekanism:basic_universal_cable 3",
+             "powah:energy_cell_creative 1", "minecraft:water_bucket 1", "minecraft:iron_ore 1"],
+            "build a mekanism purification chamber then get 3 mekanism:clump_iron",
+            _use("purification", "Built the mekanism purification chamber.", "mekanism:clump_iron",
+                 "mekanism:purification_chamber"))),
     ]
     mod_scenarios["create"] += CREATE
     mod_scenarios["pack"] += pack

@@ -11,9 +11,9 @@
 Put these in the commit message **or** the PR title/body (a squash merge looks the PR up, so the marker survives):
 - `[scenario:<regex>]` matches scenario names in `tools/ci/scenarios.py`; several markers are OR-ed. A regex that matches nothing fails.
 - `[module:<name>]` optional; default `fabric-1.21.1`. Use `forge-1.20.1`, `neoforge-1.21.1` or `fabric-1.20.1` only for loader-specific behaviour.
-- `[set:<name>]` optional scenario set (e.g. `water`; `dragon` is the seeded End arena fight/respawn/fight, run at high tick rate like `outcomes`). The mod sets `pack`, `create`, `botania` and `techreborn` run with their mods installed, the way the nightly installs them (pack = production Forge server with all target mods; the named sets = Fabric dev servers).
+- `[set:<name>]` optional scenario set (e.g. `water`; `dragon` is the seeded End arena fight/respawn/fight, run at high tick rate like `outcomes`). The mod sets `pack`, `create`, `botania`, `techreborn` and `tinkers` (Hephaestus on Fabric 1.20.1) run with their mods installed, the way the nightly installs them (pack = production Forge server with all target mods; the named sets = Fabric dev servers).
 A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Other mod-specific sets (backpacks, trees, ...) are only covered nightly.
-Adapter station/building coverage per mod is in `docs/adapter-stations.md`; `AdapterStationTest` pins all 72 adapter recipe types in the basic gate.
+Adapter station/building coverage per mod is in `docs/adapter-stations.md`; `AdapterStationTest` pins all 73 adapter recipe types in the basic gate.
 
 ## Publishing (dev only)
 - Only `dev` publishes. Other branches build and test only. A newer push to a branch cancels its older gate/scenario run.
@@ -65,6 +65,12 @@ Checks that still need a real Minecraft client rather than headless scenarios.
 - Verify VeinMiner and Polymorph integration outside NeoForge 1.21.1 (Fabric 1.20.1, Fabric 1.21.1, Forge 1.20.1).
 - Test FTB Ultimine and other vein-mining mods against ore veins and multi-block targets.
 
-## Tinkers' Construct smeltery
-- Building a smeltery from scratch (the pack arena builds one on Forge), making/fetching casts, and running smeltery tasks on Fabric and NeoForge builds.
-- Temporary station pickup after smeltery and casting work finishes.
+## Tinkers' Construct smeltery and foundry
+- Automated: pack set (Forge 1.20.1) builds a smeltery and a foundry from parts, melts in a standing
+  scorched foundry, and casts both controllers from fed tanks; `tinkers` set (Hephaestus, Fabric
+  1.20.1) builds both from parts and melts iron. Upstream Tinkers' Construct is Forge/NeoForge
+  1.20.1 only (Modrinth, checked 2026-12-21): no NeoForge 1.21.1 build exists to test against, and
+  the Fabric proof is the Hephaestus port, not upstream.
+- Still manual: making/fetching casts from scratch, a from-nothing first controller (needs molten
+  copper from a seared melter or fed tank), and temporary station pickup after smeltery/casting
+  work finishes.

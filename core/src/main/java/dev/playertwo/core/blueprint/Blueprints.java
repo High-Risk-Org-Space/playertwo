@@ -29,6 +29,13 @@ public final class Blueprints {
     public static final String AE2_POWER = "playertwo:ae2_power";
     /** Mekanism power behind the cable: a carried creative cell/cube, else a heat generator to feed. */
     public static final String MEKANISM_POWER = "playertwo:mekanism_power";
+    /**
+     * Power for the oxygen setup: a carried creative cell/cube only. A heat generator's ~112 J/t
+     * cannot run an electrolytic separator and a purification chamber together, and charcoal
+     * through it costs about 900 J a piece against the pair's draw, so offering one would build
+     * a setup that stalls instead of saying what it needs.
+     */
+    public static final String MEKANISM_GAS_POWER = "playertwo:mekanism_gas_power";
     /** A water source block, poured from a carried bucket (the empty bucket comes back). */
     public static final String WATER = "playertwo:water";
     /** Channel walling for the water beside a wheel: cobblestone, so it survives the flow. */
@@ -50,6 +57,7 @@ public final class Blueprints {
             ROTATION_SOURCE, List.of(List.of("create:creative_motor", "create:water_wheel")),
             AE2_POWER, List.of(List.of("ae2:creative_energy_cell", "ae2:vibration_chamber")),
             MEKANISM_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube", "mekanismgenerators:heat_generator")),
+            MEKANISM_GAS_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube")),
             WATER, List.of(List.of("minecraft:water_bucket")),
             CHANNEL, List.of(List.of("minecraft:cobblestone")),
             BLAZE_BURNER_OR_BASE, List.of(List.of("create:blaze_burner", "minecraft:cobblestone")));
@@ -67,7 +75,9 @@ public final class Blueprints {
             case "ae2_inscriber" -> Optional.of(ae2Inscriber());
             case "ae2_charger" -> Optional.of(ae2Charger());
             case "ae2_network" -> Optional.of(ae2Network());
+            case "ae2_controller_network", "me_controller_network", "full_me_network" -> Optional.of(ae2ControllerNetwork());
             case "smeltery" -> Optional.of(smeltery());
+            case "foundry" -> Optional.of(foundry());
             case "coke_oven", "coke oven" -> Optional.of(cokeOven());
             case "blast_furnace", "blast furnace" -> Optional.of(blastFurnace());
             case "improved_blast_furnace", "improved blast furnace" -> Optional.of(improvedBlastFurnace());
@@ -118,19 +128,23 @@ public final class Blueprints {
             "mekanism:combining", "combiner",
             "mekanism:sawing", "precision_sawmill",
             "mekanism:metallurgic_infusing", "metallurgic_infuser",
-            "mekanism:compressing", "osmium_compressor");
+            "mekanism:compressing", "osmium_compressor",
+            "mekanism:purifying", "purification_chamber");
 
     /** The Mekanism machines with a layout, by block path. */
     public static final List<String> MEKANISM_MACHINES = List.of(
-            "enrichment_chamber", "crusher", "combiner", "precision_sawmill", "metallurgic_infuser", "osmium_compressor");
+            "enrichment_chamber", "crusher", "combiner", "precision_sawmill", "metallurgic_infuser", "osmium_compressor",
+            "purification_chamber");
 
     /**
      * The structure that makes a standing-only adapter station usable, for the stations whose
      * structure is plain blocks in fixed cells. The planner builds one of these (gathering its
      * materials first) instead of refusing the route outright; every other standing station
-     * still has to be built and powered by somebody else. Power is not part of any planner
-     * layout: mana and source supplies are their own explicit build orders (the mana and
-     * source setups above), and LP has none (see docs/adapter-stations.md).
+     * still has to be built and powered by somebody else. The Ars layouts are the powered
+     * variants (a volcanic sourcelink beside the jar, drop-fed charcoal as it completes, see
+     * {@link #extras}): a planner-built apparatus or chamber whose jar goes down empty would
+     * only fail its first recipe. Mana and LP are not part of any planner layout yet (see
+     * docs/adapter-stations.md).
      */
     public static Optional<Goal.Build> forStation(String station) {
         if (station == null) return Optional.empty();
@@ -138,8 +152,8 @@ public final class Blueprints {
             case "botania:terra_plate" -> Optional.of(terraPlate());
             case "botania:alfheim_portal" -> Optional.of(alfheimPortal());
             case "botania:runic_altar" -> Optional.of(runicAltar());
-            case "ars_nouveau:enchanting_apparatus" -> Optional.of(enchantingApparatus());
-            case "ars_nouveau:imbuement_chamber" -> Optional.of(imbuementChamber());
+            case "ars_nouveau:enchanting_apparatus" -> Optional.of(poweredArs(enchantingApparatus(), 2, 3));
+            case "ars_nouveau:imbuement_chamber" -> Optional.of(poweredArs(imbuementChamber(), 2, 2));
             // Tier 2, not the bare altar: the runes are what make it a structure, and a tier 1
             // altar placed by the planner would silently fail every tier 2 recipe anyway.
             case "bloodmagic:altar" -> Optional.of(bloodAltar(2));
@@ -152,6 +166,7 @@ public final class Blueprints {
             // its own slot (the adapter pack models that), so a plan may raise one.
             case "immersiveengineering:alloy_smelter" -> Optional.of(alloyKiln());
             case "melt|tconstruct:seared_table", "melt|tconstruct:seared_basin" -> Optional.of(smeltery());
+            case "melt|tconstruct:scorched_table", "melt|tconstruct:scorched_basin" -> Optional.of(foundry());
             default -> Optional.empty();
         };
     }
@@ -278,8 +293,8 @@ public final class Blueprints {
     /**
      * Ars Nouveau's enchanting apparatus: arcane core sunk under it, eight arcane pedestals in
      * a ring two blocks out (the most any recipe asks for), and a source jar three blocks south,
-     * inside the ten-block source reach. The jar goes down empty; filling it needs a sourcelink
-     * setup, which is source generation, not building.
+     * inside the ten-block source reach. The bare layout's jar goes down empty; the planner-built variant adds the
+     * sourcelink that fills it (see {@link #poweredArs}).
      */
     public static Goal.Build enchantingApparatus() {
         List<Goal.Placement> out = pedestalRing();
@@ -293,7 +308,7 @@ public final class Blueprints {
      * Ars Nouveau's imbuement chamber with eight arcane pedestals directly around it: unlike
      * the apparatus, the chamber only sees pedestals in the blocks touching it, so the ring is
      * one block out, not two. The source jar sits two blocks south, inside the two-block
-     * source reach. The jar goes down empty, as with the apparatus.
+     * source reach. The bare layout's jar goes down empty, as with the apparatus.
      */
     public static Goal.Build imbuementChamber() {
         List<Goal.Placement> out = new ArrayList<>();
@@ -304,6 +319,35 @@ public final class Blueprints {
         out.add(exact(0, 0, 2, "ars_nouveau:source_jar"));
         out.add(exact(0, 0, 0, "ars_nouveau:imbuement_chamber"));
         return new Goal.Build("imbuement chamber", out);
+    }
+
+    /**
+     * An Ars station layout with its source supply built in: a volcanic sourcelink two blocks
+     * east of the jar (inside the five blocks it pushes source into a jar), drop-fed
+     * {@link #SOURCE_CHARCOAL} charcoal as the build completes (see {@link #extras}). Only the
+     * planner builds this variant; an explicit "build an imbuement chamber" stays the bare
+     * structure, with the source setup its own order.
+     */
+    private static Goal.Build poweredArs(Goal.Build bare, int x, int z) {
+        List<Goal.Placement> out = new ArrayList<>(bare.placements());
+        out.add(exact(x, 0, z, "ars_nouveau:volcanic_sourcelink"));
+        return new Goal.Build(bare.name(), out);
+    }
+
+    /** Charcoal drop-fed to a planner-built Ars station's sourcelink: 16 x 133 = 2,128 source,
+     *  enough for a source gem (500) or an essence imbuement (2,000), left in the jar for the
+     *  next recipe. The refuel order tops it up after. */
+    public static final int SOURCE_CHARCOAL = 16;
+
+    /** Charcoal a build drop-feeds its sourcelink as it completes: only the powered Ars station
+     *  layouts, not the explicit source setup (that one is fed by refuel orders). */
+    public static int dropFedCharcoal(Goal.Build build) {
+        boolean sourcelink = build.placements().stream()
+                .anyMatch(p -> p.item().equals("ars_nouveau:volcanic_sourcelink"));
+        boolean station = build.placements().stream().anyMatch(p ->
+                p.item().equals("ars_nouveau:enchanting_apparatus")
+                        || p.item().equals("ars_nouveau:imbuement_chamber"));
+        return sourcelink && station ? SOURCE_CHARCOAL : 0;
     }
 
     /**
@@ -570,13 +614,38 @@ public final class Blueprints {
     /**
      * The smallest usable ME network: an interface (where the companion puts things in and takes
      * them out), a drive beside it and power behind the interface. No controller — an ad-hoc
-     * network carries these two. A storage cell carried at build time is fitted into the drive;
-     * without one the network stands but stores nothing.
+     * network carries these two. A 1k storage cell is gathered with the build (a cell already
+     * carried is used instead) and fitted into the drive, so the network stores from the start.
      */
     public static Goal.Build ae2Network() {
         return new Goal.Build("me network", List.of(
                 exact(2, 0, 0, "ae2:interface"),
                 exact(3, 0, 0, "ae2:drive"),
+                exact(2, 0, -1, AE2_POWER)));
+    }
+
+    /**
+     * A controller ME network with room to grow: the controller with an interface west, a
+     * pattern provider north (molecular assembler over it) and 1k crafting storage east, power
+     * north of the interface, and one fluix glass cable over the controller with the drive on
+     * top of the cable. The drive touches nothing but the cable, so storage only works if the
+     * cable part really connects it to the controller's channels — an ad-hoc network cannot
+     * carry this many devices. The cable is a part, not a block: the body clicks it onto the
+     * controller's top face like a player (shift-click: a plain click is swallowed by the
+     * controller's own use, arena-proven). A 1k storage cell is
+     * gathered and fitted into the drive as on the small network, and encoded patterns carried
+     * at build time are fitted into the provider with their encoding intact; encoding a blank
+     * pattern is still the player's terminal work.
+     */
+    public static Goal.Build ae2ControllerNetwork() {
+        return new Goal.Build("me controller network", List.of(
+                exact(3, 0, 0, "ae2:controller"),
+                exact(3, 1, 0, "ae2:fluix_glass_cable"),
+                exact(3, 2, 0, "ae2:drive"),
+                exact(2, 0, 0, "ae2:interface"),
+                exact(3, 0, -1, "ae2:pattern_provider"),
+                exact(3, 1, -1, "ae2:molecular_assembler"),
+                exact(4, 0, 0, "ae2:1k_crafting_storage"),
                 exact(2, 0, -1, AE2_POWER)));
     }
 
@@ -596,10 +665,39 @@ public final class Blueprints {
      */
     public static Optional<Goal.Build> mekanismMachine(String machine) {
         if (!MEKANISM_MACHINES.contains(machine)) return Optional.empty();
+        if (machine.equals("purification_chamber")) return Optional.of(mekanismPurification());
         return Optional.of(new Goal.Build("mekanism " + machine.replace('_', ' '), List.of(
                 exact(2, 0, 0, "mekanism:" + machine, "facing=north"),
                 exact(2, 0, 1, "mekanism:basic_universal_cable"),
                 exact(2, 0, 2, MEKANISM_POWER, "facing=north"))));
+    }
+
+    /**
+     * A purification chamber with its oxygen supply built in, the first Mekanism gas chain:
+     * an electrolytic separator east, basic pressurized tubes west of it, up and over the
+     * chamber so oxygen enters its top face, universal cables behind both machines and the
+     * power source behind the middle cable. The separator faces north, so its oxygen tank
+     * ejects west into the tube (arena-proven: the east face ejects hydrogen, which filled
+     * the tube and starved the chamber); the hydrogen tank fills on its east side and stops
+     * the separator once full, which
+     * is long after one purification run has its oxygen. A water bucket is gathered with the
+     * build and poured into the separator as it completes (the empty bucket comes back), worth
+     * about 500 mB of oxygen against the roughly 200 mB a run spends; refilling it and dumping
+     * or using the hydrogen are the player's to arrange after that. Power is a carried creative
+     * cell/cube only (see {@link #MEKANISM_GAS_POWER}): no charcoal generator the companion
+     * builds runs this pair.
+     */
+    public static Goal.Build mekanismPurification() {
+        return new Goal.Build("mekanism purification chamber", List.of(
+                exact(4, 0, 0, "mekanism:electrolytic_separator", "facing=north"),
+                exact(3, 0, 0, "mekanism:basic_pressurized_tube"),
+                exact(3, 1, 0, "mekanism:basic_pressurized_tube"),
+                exact(2, 1, 0, "mekanism:basic_pressurized_tube"),
+                exact(2, 0, 0, "mekanism:purification_chamber", "facing=north"),
+                exact(2, 0, 1, "mekanism:basic_universal_cable"),
+                exact(3, 0, 1, "mekanism:basic_universal_cable"),
+                exact(4, 0, 1, "mekanism:basic_universal_cable"),
+                exact(3, 0, 2, MEKANISM_GAS_POWER, "facing=north")));
     }
 
     /**
@@ -611,19 +709,36 @@ public final class Blueprints {
      * It still needs lava in the tank and a cast on the table before it makes anything; the
      * melt/cast work already knows how to fetch both. 9 blocks.
      */
-    public static Goal.Build smeltery() {
+    public static Goal.Build smeltery() { return smelteryLike("smeltery", "seared", "smeltery_controller", false); }
+
+    /**
+     * The same smallest layout in scorched blocks with a foundry controller, except a foundry
+     * must include its corners and edges where a smeltery may omit them, so the floor is a full
+     * 3x3 of scorched bricks and four scorched-brick corners join the walls. A foundry melts
+     * like a smeltery (ore byproducts aside, and it does not alloy) and its scorched table/basin
+     * run the same casting recipes, so the melt/cast work treats the two alike. 21 blocks.
+     */
+    public static Goal.Build foundry() { return smelteryLike("foundry", "scorched", "foundry_controller", true); }
+
+    private static Goal.Build smelteryLike(String name, String prefix, String controller, boolean corners) {
         List<Goal.Placement> out = new ArrayList<>();
         // Floor and the two casting stations first, then the walls, then the faucets on them.
-        out.add(new Goal.Placement(0, 0, -4, "tconstruct:seared_bricks", true));
-        out.add(new Goal.Placement(2, 0, -4, "tconstruct:seared_table", true));
-        out.add(new Goal.Placement(0, 0, -2, "tconstruct:seared_basin", true));
-        out.add(new Goal.Placement(0, 1, -5, "tconstruct:smeltery_controller", "north"));
-        out.add(new Goal.Placement(-1, 1, -4, "tconstruct:seared_fuel_tank", true));
-        out.add(new Goal.Placement(1, 1, -4, "tconstruct:seared_drain", "east"));
-        out.add(new Goal.Placement(0, 1, -3, "tconstruct:seared_drain", "south"));
-        out.add(new Goal.Placement(2, 1, -4, "tconstruct:seared_faucet", "east"));
-        out.add(new Goal.Placement(0, 1, -2, "tconstruct:seared_faucet", "south"));
-        return new Goal.Build("smeltery", out);
+        out.add(new Goal.Placement(0, 0, -4, "tconstruct:" + prefix + "_bricks", true));
+        out.add(new Goal.Placement(2, 0, -4, "tconstruct:" + prefix + "_table", true));
+        out.add(new Goal.Placement(0, 0, -2, "tconstruct:" + prefix + "_basin", true));
+        out.add(new Goal.Placement(0, 1, -5, "tconstruct:" + controller, "north"));
+        out.add(new Goal.Placement(-1, 1, -4, "tconstruct:" + prefix + "_fuel_tank", true));
+        out.add(new Goal.Placement(1, 1, -4, "tconstruct:" + prefix + "_drain", "east"));
+        out.add(new Goal.Placement(0, 1, -3, "tconstruct:" + prefix + "_drain", "south"));
+        out.add(new Goal.Placement(2, 1, -4, "tconstruct:" + prefix + "_faucet", "east"));
+        out.add(new Goal.Placement(0, 1, -2, "tconstruct:" + prefix + "_faucet", "south"));
+        if (corners) {
+            for (int cx : new int[]{-1, 1}) for (int cz : new int[]{-5, -3})
+                out.add(new Goal.Placement(cx, 1, cz, "tconstruct:" + prefix + "_bricks", true));
+            for (int fx = -1; fx <= 1; fx++) for (int fz = -5; fz <= -3; fz++)
+                if (fx != 0 || fz != -4) out.add(new Goal.Placement(fx, 0, fz, "tconstruct:" + prefix + "_bricks", true));
+        }
+        return new Goal.Build(name, out);
     }
 
     /** A solid 3x3x3 cube of one brick, front face two blocks north of the companion. */
@@ -743,7 +858,10 @@ public final class Blueprints {
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
     public static final Set<String> FUELLED_GENERATORS = Set.of(
             "thermal:dynamo_stirling", "enderio:stirling_generator", "powah:furnator_starter",
-            "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator");
+            "techreborn:solid_fuel_generator", "industrialforegoing:pitiful_generator",
+            // Resolved AE2 power: a controller network must come online during its build,
+            // before any refuel order queued after it, so the chamber is fuelled as built.
+            "ae2:vibration_chamber");
     /** Charcoal fitted into each generator at build time; the refuel order tops it up after. */
     public static final int GENERATOR_CHARCOAL = 4;
     /** Ender IO blocks that will not run until a capacitor is fitted inside them. */
@@ -751,15 +869,21 @@ public final class Blueprints {
 
     /**
      * Items a build gathers beyond its blocks and fits into them as it completes: charcoal for
-     * each generator, a basic capacitor for each Ender IO machine/generator. Empty for every
-     * other layout. The body skips an extra the standing block already holds.
+     * each generator, a basic capacitor for each Ender IO machine/generator, a 1k storage cell
+     * for an ME drive, a water bucket for an electrolytic separator, and the charcoal
+     * a powered Ars layout drop-feeds its sourcelink. Empty for every other layout. The body
+     * skips an extra the standing block already holds, and a storage cell
+     * already carried (any size) is fitted instead of gathering the 1k.
      */
     public static Map<String, Integer> extras(Goal.Build build) {
         Map<String, Integer> out = new TreeMap<>();
         for (Goal.Placement p : build.placements()) {
             if (FUELLED_GENERATORS.contains(p.item())) out.merge("minecraft:charcoal", GENERATOR_CHARCOAL, Integer::sum);
             if (CAPACITOR_BLOCKS.contains(p.item())) out.merge("enderio:basic_capacitor", 1, Integer::sum);
+            if (p.item().equals("ae2:drive")) out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
+            if (p.item().equals("mekanism:electrolytic_separator")) out.merge("minecraft:water_bucket", 1, Integer::sum);
         }
+        if (dropFedCharcoal(build) > 0) out.merge("minecraft:charcoal", dropFedCharcoal(build), Integer::sum);
         return out;
     }
 

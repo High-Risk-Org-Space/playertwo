@@ -11,7 +11,7 @@ import java.util.*;
 public final class RecipeJson {
     private RecipeJson() {}
 
-    /** A gas or infusion type and the item that provides it, {@code per} units each. */
+    /** A gas or infusion type and the item that provides it, {@code per} units each; a null item means the station's setup supplies it. */
     public record Chemical(String item, int per) {}
 
     /**
@@ -126,8 +126,10 @@ public final class RecipeJson {
                         : c.has("infuse_type") ? c.get("infuse_type").getAsString() : "";
                 Chemical known = shape.chemicals().get(kind);
                 if (known == null) return Optional.empty();
-                int amount = c.has("amount") ? c.get("amount").getAsInt() : 1;
-                in.add(new Slot(List.of(known.item()), (amount + known.per() - 1) / known.per()));
+                if (known.item() != null) {
+                    int amount = c.has("amount") ? c.get("amount").getAsInt() : 1;
+                    in.add(new Slot(List.of(known.item()), (amount + known.per() - 1) / known.per()));
+                }
             }
             if (shape.centre() != null) {
                 JsonElement e = at(recipe, shape.centre());

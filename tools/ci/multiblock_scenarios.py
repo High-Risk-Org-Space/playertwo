@@ -23,6 +23,17 @@ def _smeltery(ox):
         lambda y, inv, log: "Built the smeltery." in log and inv.get("minecraft:iron_ingot", 0) >= 1
 
 
+def _foundry(ox):
+    gear = _gear(
+        "tconstruct:scorched_bricks 13", "tconstruct:foundry_controller 1",
+        "tconstruct:scorched_fuel_tank 1", "tconstruct:scorched_drain 2",
+        "tconstruct:scorched_faucet 2", "tconstruct:scorched_table 1",
+        "tconstruct:scorched_basin 1", "tconstruct:ingot_cast 1",
+        "minecraft:raw_iron 1", "minecraft:lava_bucket 1")
+    return [], (ox + 5, -60, 5), gear, "build a foundry then get 1 iron ingot", \
+        lambda y, inv, log: "Built the foundry." in log and inv.get("minecraft:iron_ingot", 0) >= 1
+
+
 def _coke_oven_planned(ox):
     # No build order: getting coal coke with no oven standing must plan building one from
     # the carried coke bricks and hammer, form it, then run coal through it (90 s a run).
@@ -82,6 +93,7 @@ def _creosote(ox):
 def register_multiblock_scenarios(mod_scenarios):
     mod_scenarios["pack"] += [
         ("build a smeltery from its parts and melt iron in it", 180, _smeltery),
+        ("build a foundry from its parts and melt iron in it", 180, _foundry),
         ("build a coke oven because the coal coke plan needs one", 240, _coke_oven_planned),
         ("build a blast furnace from blast bricks and make steel in it", 240, _blast_furnace),
         ("build an alloy kiln from kiln bricks and alloy constantan in it", 240, _alloy_kiln),

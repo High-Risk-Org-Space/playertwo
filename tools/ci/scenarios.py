@@ -647,6 +647,50 @@ def alloying(ox):
     return cmds, (x + 3, -60, z + 3), ["companion give tconstruct:ingot_cast 1",
             "companion give minecraft:raw_copper 1", "companion give minecraft:raw_gold 1"], "get 1 tconstruct:rose_gold_ingot", lambda y, inv, log: inv.get("tconstruct:rose_gold_ingot", 0) >= 1
 
+def foundry_melting(ox):
+    """The 1x1 foundry in scorched blocks: foundry controller, scorched drain/fuel tank, and a
+    scorched faucet over a scorched table. Melting and casting must work exactly as in a smeltery."""
+    x, z = ox + 4, 5
+    cmds = [f"setblock {x} -60 {z} tconstruct:scorched_bricks", f"setblock {x+1} -59 {z} tconstruct:scorched_drain[facing=east]",
+            f'setblock {x-1} -59 {z} tconstruct:scorched_fuel_tank{{tank:{{FluidName:"minecraft:lava",Amount:4000}}}}',
+            f"setblock {x} -59 {z+1} tconstruct:scorched_bricks", f"setblock {x+2} -60 {z} tconstruct:scorched_table",
+            f"setblock {x+2} -59 {z} tconstruct:scorched_faucet[facing=east]", f"setblock {x} -59 {z-1} tconstruct:foundry_controller[facing=north]"] \
+        + [f"setblock {x+dx} -59 {z+dz} tconstruct:scorched_bricks" for dx in (-1, 1) for dz in (-1, 1)] \
+        + [f"setblock {x+dx} -60 {z+dz} tconstruct:scorched_bricks" for dx in (-1, 0, 1) for dz in (-1, 0, 1) if dx or dz]  # corners and edges, full floor
+    return cmds, (x + 2, -60, z + 3), ["companion give tconstruct:ingot_cast 1", "companion give minecraft:raw_iron 1"], "get 1 iron ingot", \
+        lambda y, inv, log: inv.get("minecraft:iron_ingot", 0) >= 1
+
+def controller_cast(fluid, basin, bricks, controller):
+    """A controller is cast, not crafted: a tank of the fluid beside a faucet over a basin, and
+    one brick block as the consumed cast. No smeltery standing, so only the fed-tank route works."""
+    def build(ox):
+        tank = f'tconstruct:seared_fuel_tank{{tank:{{FluidName:"{fluid}",Amount:4000}}}}'
+        cmds = [f"setblock {ox+4} -59 5 {tank}", f"setblock {ox+6} -59 5 {tank}", f"setblock {ox+5} -60 5 {basin}",
+                f"setblock {ox+5} -59 5 tconstruct:seared_faucet[facing=east]"]
+        return cmds, (ox + 5, -60, 8), [f"companion give {bricks} 1"], f"get 1 {controller}", \
+            lambda y, inv, log: inv.get(controller, 0) >= 1
+    return build
+
+def build_smeltery_like(prefix, controller, name):
+    """Build-from-parts arena that runs on any loader (no tank NBT): parts, a cast, raw iron and
+    a lava bucket; the companion raises the structure, fuels it and melts."""
+    def build(ox):
+        gear = [f"companion give tconstruct:{prefix}_bricks {13 if prefix == 'scorched' else 1}", f"companion give tconstruct:{controller} 1",
+                f"companion give tconstruct:{prefix}_fuel_tank 1", f"companion give tconstruct:{prefix}_drain 2",
+                f"companion give tconstruct:{prefix}_faucet 2", f"companion give tconstruct:{prefix}_table 1",
+                f"companion give tconstruct:{prefix}_basin 1", "companion give tconstruct:ingot_cast 1",
+                "companion give minecraft:raw_iron 1", "companion give minecraft:lava_bucket 1"]
+        return [], (ox + 5, -60, 5), gear, f"build a {name} then get 1 iron ingot", \
+            lambda y, inv, log: f"Built the {name}." in log and inv.get("minecraft:iron_ingot", 0) >= 1
+    return build
+
+# Fabric (Hephaestus, the Fabric port of Tinkers' Construct; mods_test.sh hephaestus): the same
+# build-then-melt arenas, which is where droplet fluid amounts would break the melt wait.
+MOD_SCENARIOS["tinkers"] = [
+    ("build a smeltery from its parts and melt iron in it", 240, build_smeltery_like("seared", "smeltery_controller", "smeltery")),
+    ("build a foundry from its parts and melt iron in it", 240, build_smeltery_like("scorched", "foundry_controller", "foundry")),
+]
+
 def smeltery_fuel(ox):
     """An empty fuel tank, lava standing in another tank, and one bucket."""
     (x, z), cmds = smeltery(ox, fuelled=False)
@@ -764,6 +808,11 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("cast the smeltery out into a block and ingots", 200, emptying),
     ("alloy rose gold in the smeltery", 240, alloying),
     ("carry lava from a tank into the smeltery", 150, smeltery_fuel),
+    ("melt raw iron in a foundry and cast it", 200, foundry_melting),
+    ("cast a smeltery controller from a fed tank", 180,
+     controller_cast("tconstruct:molten_copper", "tconstruct:seared_basin", "tconstruct:seared_bricks", "tconstruct:smeltery_controller")),
+    ("cast a foundry controller from a fed tank", 180,
+     controller_cast("tconstruct:molten_obsidian", "tconstruct:scorched_basin", "tconstruct:scorched_bricks", "tconstruct:foundry_controller")),
     ("dissolve a laser lens in latex", 180, dissolving),
     ("infuse an alloy with redstone", 180, metal_infusing),
     ("infuse seeds on a pedestal altar", 180, seed_infusing),

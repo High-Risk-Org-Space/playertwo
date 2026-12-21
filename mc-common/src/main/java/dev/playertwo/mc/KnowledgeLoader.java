@@ -138,9 +138,14 @@ public final class KnowledgeLoader {
                 // Anything bigger than the 2x2 inventory grid needs a crafting table, as it does for a player.
                 String route = type.equals("minecraft:crafting") && !recipe.canCraftInDimensions(2, 2) ? "playertwo:crafting_table" : type;
                 List<Ingredient> inputs = new ArrayList<>(merged.entrySet().stream().map(e -> new Ingredient(e.getKey(), e.getValue())).toList());
-                if (!type.startsWith("minecraft:") && ADAPTERS.supportFor(type).supported() && !applyRecipeFile(server, h.id(), inputs)) continue;
+                int heat = 0;
+                List<Integer> grid = new ArrayList<>();
+                if (!type.startsWith("minecraft:") && ADAPTERS.supportFor(type).supported()) {
+                    heat = applyRecipeFile(server, h.id(), inputs, grid);
+                    if (heat < 0) continue;
+                }
                 inputs.addAll(ADAPTERS.extraInputs(type));
-                KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, id(out), out.getCount()));
+                KNOWLEDGE.addRecipe(new Recipe(h.id(), route, inputs, id(out), out.getCount(), heat, grid));
             } catch (Exception ex) {
                 LOG.debug("Skipped recipe {}: {}", h.id(), ex.toString());
             }
@@ -152,17 +157,18 @@ public final class KnowledgeLoader {
     private static void smelteryData(MinecraftServer server, String type, String recipeId) {
         var json = recipeFile(server, recipeId);
         if (json == null) return;
+        int unit = Platform.recipeFluidUnit(); // Fabric states these amounts in droplets, tanks in millibuckets
         if (ADAPTERS.meltingTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.melting(json).ifPresent(m -> {
-            for (String f : fluids(m.result().name())) MELTING.add(f, m.result().amount(), expand(m.items()), m.temperature());
+            for (String f : fluids(m.result().name())) MELTING.add(f, Math.max(1, m.result().amount() / unit), expand(m.items()), m.temperature());
         });
         else if (ADAPTERS.alloyTypes().contains(type)) dev.playertwo.core.adapter.RecipeJson.alloy(json).ifPresent(a -> {
             List<dev.playertwo.core.adapter.Melting.Part> in = new ArrayList<>();
             for (var part : a.inputs()) {
                 List<String> f = fluids(part.name());
                 if (f.isEmpty()) return;
-                in.add(new dev.playertwo.core.adapter.Melting.Part(f.get(0), part.amount()));
+                in.add(new dev.playertwo.core.adapter.Melting.Part(f.get(0), Math.max(1, part.amount() / unit)));
             }
-            for (String f : fluids(a.result().name())) MELTING.alloy(in, new dev.playertwo.core.adapter.Melting.Part(f, a.result().amount()), a.temperature());
+            for (String f : fluids(a.result().name())) MELTING.alloy(in, new dev.playertwo.core.adapter.Melting.Part(f, Math.max(1, a.result().amount() / unit)), a.temperature());
         });
         else dev.playertwo.core.adapter.RecipeJson.fuel(json).ifPresent(f -> {
             for (String id : fluids(f.fluid().name())) MELTING.fuel(id, f.temperature());
@@ -199,7 +205,7 @@ public final class KnowledgeLoader {
     static boolean isChemical(String recipeType, String item) {
         var shape = ADAPTERS.shape(recipeType);
         return shape.isPresent() && shape.get().chemicals() != null
-                && shape.get().chemicals().values().stream().anyMatch(c -> expand(List.of(c.item())).contains(item));
+                && shape.get().chemicals().values().stream().anyMatch(c -> c.item() != null && expand(List.of(c.item())).contains(item));
     }
 
     /** Item ids from a recipe-file ingredient: {"item": ...}, {"tag": ...}, or a list of those. */
@@ -274,12 +280,13 @@ public final class KnowledgeLoader {
         if (support.mode() == dev.playertwo.core.adapter.RecipeSupport.Mode.CAST) {
             // The fluid comes from whatever the faucet is fed with, so it is part of the station, not something to fetch.
             int made = parsed.get().outputCount();
+            int amount = Math.max(1, fluid.amount() / Platform.recipeFluidUnit());
             for (String f : fluids(fluid.name())) {
                 Recipe cast = new Recipe(recipeId + "/" + f, ADAPTERS.casting(type, f), inputs, output, made);
                 KNOWLEDGE.addRecipe(cast);
-                FORMS.add(new Form(cast, f, fluid.amount()));
-                CASTS.add(() -> MELTING.forPour(f, fluid.amount(), output).forEach(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
-                        new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, fluid.amount(), p.melts(), p.fluids(), p.temperature())))));
+                FORMS.add(new Form(cast, f, amount));
+                CASTS.add(() -> MELTING.forPour(f, amount, output).forEach(p -> KNOWLEDGE.addRecipe(ADAPTERS.melted(recipeId, type, inputs, output, made,
+                        new dev.playertwo.core.adapter.AdapterRegistry.Pour(f, amount, p.melts(), p.fluids(), p.temperature())))));
             }
             return;
         }
@@ -326,23 +333,55 @@ public final class KnowledgeLoader {
     }
 
     /**
-     * Mod recipe objects rarely expose stack sizes or fluids through the vanilla interface, but their data files say.
-     * Takes counts from the file; false if the recipe needs a fluid, which the companion can't handle. No file: leave as is.
+     * Mod recipe objects rarely expose stack sizes, fluids or heat through the vanilla interface, but their data files say.
+     * Takes counts from the file and returns its declared heat (0 where none); -1 if the recipe
+     * needs a bare fluid, which the companion can't handle. A fluid in a holder item (a filled
+     * Tech Reborn cell) is an item like any other: carried filled, it goes in as it stands.
+     * No file: leave as is.
      */
-    private static boolean applyRecipeFile(MinecraftServer server, String recipeId, List<Ingredient> inputs) {
+    private static int applyRecipeFile(MinecraftServer server, String recipeId, List<Ingredient> inputs,
+                                       List<Integer> grid) {
         int colon = recipeId.indexOf(':');
         String ns = recipeId.substring(0, colon), path = recipeId.substring(colon + 1);
         var file = server.getResourceManager().getResource(Compat.id(ns, "recipes/" + path + ".json"))
                 .or(() -> server.getResourceManager().getResource(Compat.id(ns, "recipe/" + path + ".json")));
-        if (file.isEmpty()) return true;
+        if (file.isEmpty()) return 0;
+        int heat = 0;
         try (Reader r = file.get().openAsReader()) {
             var json = com.google.gson.JsonParser.parseReader(r).getAsJsonObject();
-            if (!json.has("ingredients") || !json.get("ingredients").isJsonArray()) return true;
+            if (json.has("heat")) heat = json.get("heat").getAsInt();
+            // A shaped station recipe (the rolling machine's 3x3 grid) declares pattern/key
+            // instead of ingredients; the layout is what the machine reads, so keep it as
+            // nine cells naming the input that belongs in each.
+            if (json.has("pattern") && json.has("key")) {
+                var key = json.getAsJsonObject("key");
+                List<Integer> cells = new ArrayList<>();
+                for (int i = 0; i < 9; i++) cells.add(-1);
+                boolean mapped = true;
+                var rows = json.getAsJsonArray("pattern");
+                for (int row = 0; row < Math.min(3, rows.size()) && mapped; row++) {
+                    String line = rows.get(row).getAsString();
+                    for (int col = 0; col < Math.min(3, line.length()); col++) {
+                        char c = line.charAt(col);
+                        if (c == ' ') continue;
+                        if (!key.has(String.valueOf(c))) { mapped = false; break; }
+                        List<String> ids = ingredientIds(key.get(String.valueOf(c)));
+                        int slot = -1;
+                        for (int s = 0; s < inputs.size(); s++)
+                            if (inputs.get(s).alternatives().stream().anyMatch(ids::contains)) slot = s;
+                        if (slot < 0) { mapped = false; break; }
+                        cells.set(row * 3 + col, slot);
+                    }
+                }
+                if (mapped) grid.addAll(cells);
+            }
+            if (!json.has("ingredients") || !json.get("ingredients").isJsonArray()) return heat;
             var list = json.getAsJsonArray("ingredients");
             for (int i = 0; i < list.size(); i++) {
                 if (!list.get(i).isJsonObject()) continue;
                 var o = list.get(i).getAsJsonObject();
-                if (o.has("fluid") || o.has("fluidTag") || o.has("type") && o.get("type").getAsString().contains("fluid")) return false;
+                if ((o.has("fluid") && !o.has("holder")) || o.has("fluidTag")
+                        || o.has("type") && o.get("type").getAsString().contains("fluid")) return -1;
                 int n = o.has("count") ? o.get("count").getAsInt() : 1;
                 if (n <= 1) continue;
                 int slot = -1;
@@ -351,7 +390,7 @@ public final class KnowledgeLoader {
                 if (slot >= 0) inputs.set(slot, new Ingredient(inputs.get(slot).alternatives(), n));
             }
         } catch (Exception e) { LOG.debug("Unreadable recipe file for {}: {}", recipeId, e.toString()); }
-        return true;
+        return heat;
     }
 
     private static final int SAMPLES = 48;

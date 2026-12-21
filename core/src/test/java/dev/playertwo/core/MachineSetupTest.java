@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
  * an Obtain blocked only by a missing station builds the setup first, then uses it). Through
  * adapter-declared setups: Thermal and Ender IO machines with a generator beside them (and a
  * capacitor in the Ender IO ones), Powah energizing with a rod and furnator, a Farmer's Delight
- * cooking pot over heat with a bowl, and Tech Reborn's single-block and casing multiblocks.
- * Tech Reborn's fusion reactor deliberately has none. The in-game halves are
+ * cooking pot over heat with a bowl, and Tech Reborn's single-block machines, casing
+ * multiblocks (tiered by the recipe's heat) and fusion coil ring. The in-game halves are
  * tools/ci/machine_scenarios.py and tools/ci/machine_setup_scenarios.py.
  */
 class MachineSetupTest {
@@ -131,8 +131,26 @@ class MachineSetupTest {
         assertEquals("ae2:interface", network.get("2,0,0").item());
         assertEquals("ae2:drive", network.get("3,0,0").item());
         assertEquals(Blueprints.AE2_POWER, network.get("2,0,-1").item());
+        assertEquals(Map.of("ae2:item_storage_cell_1k", 1), Blueprints.extras(Blueprints.ae2Network()),
+                "a drive with no cell stores nothing, so the build gathers one");
+
+        var full = cells(Blueprints.ae2ControllerNetwork());
+        assertEquals("ae2:controller", full.get("3,0,0").item());
+        assertEquals("ae2:fluix_glass_cable", full.get("3,1,0").item(), "one cable over the controller");
+        assertEquals("ae2:interface", full.get("2,0,0").item());
+        assertEquals("ae2:drive", full.get("3,2,0").item(), "drive touches only the cable");
+        assertEquals("ae2:pattern_provider", full.get("3,0,-1").item());
+        assertEquals("ae2:molecular_assembler", full.get("3,1,-1").item(), "assembler over the provider");
+        assertEquals("ae2:1k_crafting_storage", full.get("4,0,0").item());
+        assertEquals(Blueprints.AE2_POWER, full.get("2,0,-1").item());
+        assertEquals("ae2:controller", Blueprints.ae2ControllerNetwork().placements().get(0).item(),
+                "controller first: the cable part is clicked onto its face");
+        assertEquals("ae2:fluix_glass_cable", Blueprints.ae2ControllerNetwork().placements().get(1).item(),
+                "cable second, clicked onto the controller top face");
+        assertEquals(Map.of("ae2:item_storage_cell_1k", 1), Blueprints.extras(Blueprints.ae2ControllerNetwork()));
 
         for (String machine : Blueprints.MEKANISM_MACHINES) {
+            if (machine.equals("purification_chamber")) continue; // gas layout asserted below
             Goal.Build b = Blueprints.mekanismMachine(machine).orElseThrow();
             var c = cells(b);
             assertEquals("mekanism:" + machine, c.get("2,0,0").item());
@@ -142,6 +160,24 @@ class MachineSetupTest {
             assertEquals("facing=north", c.get("2,0,2").state());
         }
         assertTrue(Blueprints.mekanismMachine("fusion_reactor").isEmpty());
+
+        // The purification chamber is not the bare machine: its oxygen supply is built with it.
+        var purify = cells(Blueprints.mekanismMachine("purification_chamber").orElseThrow());
+        assertEquals("mekanism:electrolytic_separator", purify.get("4,0,0").item());
+        assertEquals("facing=north", purify.get("4,0,0").state(), "oxygen tank on the west face, into the tube");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("3,0,0").item());
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("3,1,0").item());
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("2,1,0").item(), "tube over the chamber, oxygen in its top face");
+        assertEquals("mekanism:purification_chamber", purify.get("2,0,0").item());
+        assertEquals("mekanism:basic_universal_cable", purify.get("4,0,1").item(), "power behind the separator");
+        assertEquals("mekanism:basic_universal_cable", purify.get("2,0,1").item(), "power behind the chamber");
+        assertEquals(Blueprints.MEKANISM_GAS_POWER, purify.get("3,0,2").item());
+        assertEquals(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube"),
+                Blueprints.GROUPS.get(Blueprints.MEKANISM_GAS_POWER).get(0),
+                "no heat generator: ~112 J/t cannot run the separator and chamber together");
+        assertEquals(Map.of("minecraft:water_bucket", 1),
+                Blueprints.extras(Blueprints.mekanismPurification()),
+                "a dry separator makes no oxygen, so the build gathers its water");
     }
 
     @Test
@@ -155,6 +191,10 @@ class MachineSetupTest {
         assertEquals("ae2 inscriber", Blueprints.forRecipe("ae2:inscriber").orElseThrow().name());
         assertEquals("mekanism enrichment chamber", Blueprints.forRecipe("mekanism:enriching").orElseThrow().name());
         assertEquals("mekanism metallurgic infuser", Blueprints.forRecipe("mekanism:metallurgic_infusing").orElseThrow().name());
+        assertEquals("mekanism purification chamber", Blueprints.forRecipe("mekanism:purifying").orElseThrow().name(),
+                "a clump order builds the chamber with its oxygen supply, not the bare chamber");
+        for (String type : List.of("mekanism:crushing", "mekanism:combining", "mekanism:sawing", "mekanism:compressing"))
+            assertTrue(Blueprints.forRecipe(type).isPresent(), type);
         assertTrue(Blueprints.forRecipe("botania:mana_infusion").isEmpty(), "no layout, no auto-build");
     }
 
@@ -168,6 +208,10 @@ class MachineSetupTest {
         assertEquals(Blueprints.createCrusher(), parser.parse("build create crushing wheels").orElseThrow());
         assertEquals(Blueprints.ae2Inscriber(), parser.parse("build an ae2 inscriber").orElseThrow());
         assertEquals(Blueprints.ae2Network(), parser.parse("build an me network").orElseThrow());
+        assertEquals(Blueprints.ae2ControllerNetwork(), parser.parse("build an me controller network").orElseThrow());
+        assertEquals(Blueprints.ae2ControllerNetwork(), parser.parse("build a full me network").orElseThrow());
+        assertEquals(Blueprints.mekanismPurification(),
+                parser.parse("build a mekanism purification chamber").orElseThrow());
         assertEquals(Blueprints.mekanismMachine("enrichment_chamber").orElseThrow(),
                 parser.parse("build a mekanism enrichment chamber").orElseThrow());
         assertEquals(Blueprints.mekanismMachine("precision_sawmill").orElseThrow(),
@@ -261,13 +305,13 @@ class MachineSetupTest {
             "techreborn:blast_furnace", "techreborn:centrifuge", "techreborn:chemical_reactor",
             "techreborn:distillation_tower", "techreborn:implosion_compressor", "techreborn:industrial_electrolyzer",
             "techreborn:industrial_grinder", "techreborn:industrial_sawmill", "techreborn:rolling_machine",
-            "techreborn:solid_canning_machine", "techreborn:vacuum_freezer", "techreborn:wire_mill");
+            "techreborn:solid_canning_machine", "techreborn:vacuum_freezer", "techreborn:wire_mill",
+            "techreborn:fusion_reactor");
 
     @Test
     void exactlyTheseTypesAreBuildable() throws IOException {
         AdapterRegistry ad = ModRecipeTest.packs();
         assertEquals(new TreeSet<>(SETUP_TYPES), new TreeSet<>(ad.setupTypes()));
-        assertNull(ad.setup("techreborn:fusion_reactor"), "fusion needs a coil ring and a start charge, not a minimal setup");
         // Every setup is a real arrangement: blocks around the station, never on top of it.
         for (String type : SETUP_TYPES) {
             var setup = ad.setup(type);
@@ -284,9 +328,41 @@ class MachineSetupTest {
         assertEquals(18, cells(ad, "techreborn:vacuum_freezer", "techreborn:advanced_machine_casing"));
         assertEquals(8, cells(ad, "techreborn:vacuum_freezer", "techreborn:industrial_machine_casing"));
         assertEquals(26, cells(ad, "techreborn:implosion_compressor", "techreborn:advanced_machine_casing"));
-        assertEquals(26, cells(ad, "techreborn:industrial_grinder", "techreborn:basic_machine_casing"));
+        assertEquals(18, cells(ad, "techreborn:industrial_grinder", "techreborn:basic_machine_casing"));
+        assertEquals(8, cells(ad, "techreborn:industrial_grinder", "techreborn:advanced_machine_casing"));
+        assertEquals(18, cells(ad, "techreborn:industrial_sawmill", "techreborn:basic_machine_casing"));
+        assertEquals(8, cells(ad, "techreborn:industrial_sawmill", "techreborn:advanced_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:basic_machine_casing"));
         assertEquals(17, cells(ad, "techreborn:distillation_tower", "techreborn:industrial_machine_casing"));
+        // The fusion ring at the controller's default size 6 is 16 coils, radius 3.
+        assertEquals(16, cells(ad, "techreborn:fusion_reactor", "techreborn:fusion_coil"));
+        assertEquals(1, cells(ad, "techreborn:fusion_reactor", "techreborn:creative_solar_panel"));
+        // Blast furnace casing tiers and the lava bonus: 34 cells at 40/68/95 plus 500
+        // reaches 1860/2812/3730, against recipe heats of 1000 to 3000.
+        var casing = ad.setup("techreborn:blast_furnace").place().get(0);
+        assertEquals(List.of(40, 68, 95), casing.heat());
+        assertEquals(500, ad.setup("techreborn:blast_furnace").heatBonus());
+    }
+
+    @Test
+    void blastFurnaceCasingTierFollowsRecipeHeat() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        // Everything a blast furnace setup needs carried, with one casing tier.
+        java.util.function.Function<String, Map<String, Integer>> carried = tier -> Map.of(
+                "techreborn:industrial_blast_furnace", 1, tier, 34,
+                "techreborn:solid_fuel_generator", 1, "minecraft:coal", 8,
+                "minecraft:lava_bucket", 2, "techreborn:copper_cable", 1, "test:input", 1);
+        for (int[] c : new int[][]{{1000, 0}, {1700, 0}, {2000, 1}, {2500, 1}, {3000, 2}}) {
+            Knowledge k = new Knowledge();
+            k.addRecipe(new Recipe("test:blast", "techreborn:blast_furnace",
+                    List.of(Ingredient.of(1, "test:input")), "test:output", 1, c[0]));
+            Planner planner = new Planner(k, ad);
+            List<String> tiers = List.of("techreborn:basic_machine_casing",
+                    "techreborn:advanced_machine_casing", "techreborn:industrial_machine_casing");
+            for (int i = 0; i < tiers.size(); i++)
+                assertEquals(i >= c[1], planner.plan("test:output", 1, carried.apply(tiers.get(i))).feasible(),
+                        "heat " + c[0] + " with " + tiers.get(i));
+        }
     }
 
     private static int cells(AdapterRegistry ad, String type, String block) {
@@ -328,6 +404,23 @@ class MachineSetupTest {
             assertTrue(new Planner(bare, ad).plan("test:output", 1, Map.of("test:input", 4), Set.of(sup.station())).feasible(),
                     type + ": a standing station needs no setup gathered");
         }
+    }
+
+    @Test
+    void purifyingRecipesPlanWithoutAnOxygenItem() throws IOException {
+        AdapterRegistry ad = ModRecipeTest.packs();
+        var shape = ad.shape("mekanism:purifying").orElseThrow();
+        // The iron clump recipe as Mekanism 10.4 ships it: oxygen is a chemical input with no
+        // item stand-in, supplied by the separator-and-tube setup the layout builds.
+        var parsed = dev.playertwo.core.adapter.RecipeJson.parse(
+                com.google.gson.JsonParser.parseString("{\"type\":\"mekanism:purifying\","
+                        + "\"chemicalInput\":{\"amount\":1,\"gas\":\"mekanism:oxygen\"},"
+                        + "\"itemInput\":{\"ingredient\":{\"tag\":\"forge:ores/iron\"}},"
+                        + "\"output\":{\"count\":3,\"item\":\"mekanism:clump_iron\"}}").getAsJsonObject(), shape).orElseThrow();
+        assertEquals("mekanism:clump_iron", parsed.output());
+        assertEquals(3, parsed.outputCount());
+        assertEquals(1, parsed.inputs().size(), "the ore only: oxygen is piped, not carried");
+        assertEquals(List.of("#forge:ores/iron"), parsed.inputs().get(0).alternatives());
     }
 
     @Test

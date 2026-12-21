@@ -8,6 +8,10 @@
     "alloys": ["tconstruct:alloying"],
     "fuels": ["tconstruct:fuel"]
   },
+  "station_aliases": {
+    "tconstruct:scorched_table": "tconstruct:seared_table",
+    "tconstruct:scorched_basin": "tconstruct:seared_basin"
+  },
   "recipe_types": {
     "tconstruct:casting_table": {
       "mode": "cast",
@@ -22,6 +26,18 @@
       }
     },
     "tconstruct:casting_basin": {
+      "mode": "cast",
+      "station": "tconstruct:seared_basin",
+      "cost": 6,
+      "shape": {
+        "inputs": [
+          "cast"
+        ],
+        "output": "result",
+        "fluid": "fluid"
+      }
+    },
+    "tconstruct:retextured_casting_basin": {
       "mode": "cast",
       "station": "tconstruct:seared_basin",
       "cost": 6,
