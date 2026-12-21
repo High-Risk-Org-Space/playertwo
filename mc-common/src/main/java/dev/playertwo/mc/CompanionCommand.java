@@ -161,6 +161,20 @@ final class CompanionCommand {
                             }
                             return 1;
                         }))
+                        .then(Commands.literal("dump").executes(c -> {
+                            var src = c.getSource();
+                            var companions = visibleCompanions(src);
+                            if (companions.isEmpty()) {
+                                src.sendSuccess(() -> Component.literal("No companions in this level."), false);
+                                return 0;
+                            }
+                            for (var e : companions) {
+                                src.sendSuccess(() -> Component.literal(e.getName().getString() + " failure dump:"), false);
+                                e.body().failureDumpLines().forEach(l ->
+                                        src.sendSuccess(() -> Component.literal(l), false));
+                            }
+                            return 1;
+                        }))
                         .then(Commands.literal("snapshot").executes(c -> {
                             var src = c.getSource();
                             var companions = visibleCompanions(src);

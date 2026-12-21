@@ -59,6 +59,8 @@ final class EntityBody implements Body {
     private float mining;
     /** Detailed recent actions for failure dumps: who touched mining/nav/escape state, and why it stopped. */
     private final EventRing events = new EventRing(300);
+    /** Movement history for failure dumps: sampled every game second, last 3 game-minutes. */
+    private final java.util.ArrayDeque<String> movement = new java.util.ArrayDeque<>();
     /** Mining progress per cell, so alternating between two cells (escape staircase vs safety
      *  reflex, detour vs target) resumes each where it left off instead of resetting both
      *  forever -- the escape wedge frozen at one tick's increment (iron run 50623611546). */
@@ -858,6 +860,91 @@ final class EntityBody implements Body {
                 + " drop=" + (lastDropAt == null ? "none" : lastDropAt.toShortString()) + " inv=" + inventory();
     }
 
+
+    /**
+     * Everything available about this companion, for every test failure dump (not only stair
+     * blocks): state/telemetry fields, inventory/tools, prospect/job state, per-direction
+     * dig reasons, a 3x3 block map by layer plus a 5x5 symbol map, movement history and
+     * the event ring. Read-only: evaluating directions never digs or places.
+     */
+    List<String> failureDumpLines() {
+        List<String> out = new ArrayList<>();
+        BlockPos feet = me.blockPosition();
+        out.add("state: dim=" + level().dimension().location() + " pos=" + feet.toShortString()
+                + " exact=" + String.format(Locale.ROOT, "%.2f,%.2f,%.2f", me.getX(), me.getY(), me.getZ())
+                + " biome=" + level().getBiome(feet).unwrapKey().map(k -> k.location().toString()).orElse("?")
+                + " gametime=" + level().getGameTime() + " daytime=" + level().getDayTime()
+                + " difficulty=" + level().getDifficulty() + " raining=" + level().isRaining() + " thundering=" + level().isThundering()
+                + " canSeeSky=" + level().canSeeSky(feet.above()) + " surfaceAround=" + surfaceAround());
+        out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=" + me.getFoodData().getFoodLevel()
+                + " air=" + me.getAirSupply() + "/" + me.getMaxAirSupply() + " xpLevel=" + me.experienceLevel
+                + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
+                + " fall=" + me.fallDistance + " motion=" + me.getDeltaMovement() + " effects=" + me.getActiveEffects());
+        out.add("snapshot: " + debugSnapshot());
+        out.add("activity: " + activity() + " problem=" + problem + " stuckLevel=" + stuckLevel + " escaping=" + escaping);
+        out.add("job: key=" + jobKey + " ticks=" + jobTicks + "/" + jobTotalTicks + " anchor=" + jobAnchor
+                + " target=" + target + " detour=" + detour + " station=" + station + " restocking=" + restocking
+                + " scaffold=" + scaffold + " skipUntil=" + skipUntil);
+        out.add("prospect: id=" + prospectId + " active=" + prospectActive + " y=" + prospectY + " heading=" + pdir
+                + " cursor=" + prospectCursor + " cyc=" + prospectCyc + " k=" + prospectK
+                + " advances=" + prospectAdvances + " blocked=" + prospectBlocked + " lastTick=" + lastProspectTick);
+        out.add("mining: progress=" + mining + " at=" + miningAt + " perCell=" + cellProgress);
+        out.add("inventory: " + inventory());
+        out.add("tools: " + toolDurability() + " hand=" + me.getMainHandItem() + " offhand=" + me.getOffhandItem());
+        out.add("per-direction dig evaluation (tunnel / stair-down / stair-up cells, read-only):");
+        for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos a = feet.relative(dir);
+            out.add("  " + dir + " tunnel dest=" + a.toShortString() + " " + digReason(java.util.List.of(a, a.above()), a)
+                    + " | stair-down dest=" + a.below().toShortString() + " " + digReason(java.util.List.of(a.above(), a, a.below()), a.below())
+                    + " | stair-up dest=" + a.above().toShortString() + " " + digReason(java.util.List.of(a.above(), a.above(2)), a.above()));
+        }
+        out.add("block map 3x3 by layer (rows z-1..z+1, cols x-1..x+1, @ = companion feet/head):");
+        for (int dy = 2; dy >= -5; dy--) {
+            StringBuilder layer = new StringBuilder("  y=" + (feet.getY() + dy) + ":");
+            for (int dz = -1; dz <= 1; dz++) {
+                layer.append(" [");
+                for (int dx = -1; dx <= 1; dx++) {
+                    if (dx > -1) layer.append(", ");
+                    layer.append(dx == 0 && dz == 0 && (dy == 0 || dy == 1) ? "@" : blockName(feet.offset(dx, dy, dz)));
+                }
+                layer.append(']');
+            }
+            out.add(layer.toString());
+        }
+        StringBuilder sym = new StringBuilder("symbol map 5x5 (~ water, ! lava, # solid, + passable, . air, @ itself):");
+        for (int dy = 2; dy >= -1; dy--) {
+            sym.append("  y").append(dy >= 0 ? "+" : "").append(dy).append('=');
+            for (int dz = -2; dz <= 2; dz++) {
+                if (dz > -2) sym.append('/');
+                for (int dx = -2; dx <= 2; dx++) sym.append(dx == 0 && dz == 0 && (dy == 0 || dy == 1) ? '@' : symbol(feet.offset(dx, dy, dz)));
+            }
+        }
+        out.add(sym.toString());
+        out.add("movement history (every game second, last " + movement.size() + "):");
+        out.addAll(movement);
+        out.add("recent events (subsystem/caller/target/mining/nav/pos/reason):");
+        recentEvents(120).forEach(l -> out.add("event " + l));
+        return out;
+    }
+
+    /** Why digCells would block on these cells/dest, evaluated without changing the world. */
+    private String digReason(java.util.List<BlockPos> cells, BlockPos dest) {
+        for (BlockPos cell : cells) {
+            BlockState st = level().getBlockState(cell);
+            if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
+            if (lavaUnsafe(cell)) return "BLOCKED lava beside " + cell.toShortString() + "=" + blockName(cell);
+            if (st.getDestroySpeed(level(), cell) < 0) return "BLOCKED unbreakable " + cell.toShortString() + "=" + blockName(cell);
+            if (cell.equals(me.blockPosition().below())) return "BLOCKED own floor (never dig straight down)";
+            return "dig " + cell.toShortString() + "=" + blockName(cell);
+        }
+        if (lavaUnsafe(dest)) return "BLOCKED lava beside dest=" + blockName(dest);
+        if (!level().getFluidState(dest.below()).isEmpty()) return "BLOCKED fluid under landing=" + blockName(dest.below());
+        if (!solid(dest.below()))
+            return scaffoldItem() != null ? "bridge landing with " + scaffoldItem() + " at " + dest.below().toShortString()
+                    : "BLOCKED cave drop under landing, no scaffold";
+        return "step to " + dest.toShortString() + "=" + blockName(dest) + " floor=" + blockName(dest.below());
+    }
+
     // ---- the record kept while in danger ----------------------------------------------------
 
     private float diagHealth;
@@ -986,6 +1073,13 @@ final class EntityBody implements Body {
         // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
         if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
         dragon.abandon(); // a dropped dragon order must not leave its stand-in player in the End
+        if (me.tickCount % 20 == 0) {
+            movement.addLast("t=" + me.tickCount + " pos=" + String.format(Locale.ROOT, "%.2f,%.2f,%.2f", me.getX(), me.getY(), me.getZ())
+                    + " health=" + me.getHealth() + " fall=" + String.format(Locale.ROOT, "%.1f", me.fallDistance)
+                    + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " mining=" + String.format(Locale.ROOT, "%.3f", mining)
+                    + " miningAt=" + miningAt + " target=" + target + " activity=" + activity());
+            while (movement.size() > 180) movement.removeFirst();
+        }
         safetyReflex();
         watchdog();
         diagnose();

@@ -56,7 +56,10 @@ def failure_dump(name, limit, secs, pos, order, mark):
     position/goal/inventory (status, every dimension), the companion's own "why" (goal, current plan
     step, what comes next, the trouble), a debug snapshot, the debug trace tail, and this scenario's
     recent plan/step/problem debug lines. Printed, appended to the summary, and saved in ci-out/."""
-    out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else 'EXITED'})"]
+    import os as _os
+    out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else 'EXITED'})",
+           f"inputs: module={_os.environ.get('MODULE', '?')} set={_os.environ.get('SCENARIO_SET', '?')} seed={_os.environ.get('SEED', 'flat-arena')} "
+           f"sha={_os.environ.get('GITHUB_SHA', '?')} run={_os.environ.get('GITHUB_RUN_ID', '?')} difficulty=easy level=flat tick=unlimited"]
     nearest = None  # (dist2, dim, x, y, z)
     if proc.poll() is None:
         for dim in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"):
@@ -75,12 +78,14 @@ def failure_dump(name, limit, secs, pos, order, mark):
         for label, cmd in (("why (goal, plan step, next, trouble)", f"execute in {dim} positioned {x} {y} {z} run companion tell why"),
                            ("debug snapshot", f"execute in {dim} positioned {x} {y} {z} run companion debug snapshot"),
                            ("debug trace (last 25)", "companion debug trace"),
-                           ("recent events (subsystem/caller/target/mining/nav/pos/reason)", "companion debug events")):
+                           ("recent events (subsystem/caller/target/mining/nav/pos/reason)", "companion debug events"),
+                           ("failure dump (state/inventory/tools/directions/block map/movement/events)",
+                            f"execute in {dim} positioned {x} {y} {z} run companion debug dump")):
             m0 = len(lines)
             try: send(cmd, 1.0)
             except (BrokenPipeError, OSError): break
             seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
-            out += [f"{label}:"] + (seg[-70:] or ["  (no reply)"])
+            out += [f"{label}:"] + (seg[-400:] or ["  (no reply)"])  # dump is long; never truncate evidence
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
             "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel")
     recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
@@ -92,6 +97,8 @@ def failure_dump(name, limit, secs, pos, order, mark):
     dumps.append(text)
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80]
     (OUT / f"failure-{slug}.txt").write_text(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f: f.write("\n```\n" + text + "```\n")
     print(text, flush=True)
 
 # Each arena starts at x=ox. Flat ground: the top block is y=-61, so a companion on it stands at y=-60.

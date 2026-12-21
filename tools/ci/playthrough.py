@@ -113,7 +113,9 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
     """Evidence for a stalled milestone, captured while the companion is still where it stalled:
     status in every dimension, its `why`, a debug snapshot, the trace tail, and recent debug lines."""
     out = [f"FAILURE DUMP: playthrough milestone {name!r} ({secs}s of {cap}s cap, order={order!r}, "
-           f"dimension={dim}, pos={pos}, server={'alive' if proc.poll() is None else 'EXITED'})"]
+           f"dimension={dim}, pos={pos}, server={'alive' if proc.poll() is None else 'EXITED'})",
+           f"inputs: seed={SEED} segment={SEGMENT} module={MOD} checkpoint={checkpoint} sha={os.environ.get('GITHUB_SHA', '?')} "
+           f"run={os.environ.get('GITHUB_RUN_ID', '?')} difficulty=normal tick=10000 order={order!r}"]
     if proc.poll() is None:
         for d in DIMS:
             m0 = len(lines)
@@ -125,12 +127,13 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
         for label, cmd in (("why (goal, plan step, next, trouble)", at + "companion tell p2 why"),
                            ("debug snapshot", at + "companion debug snapshot"),
                            ("debug trace (last 25)", "companion debug trace"),
-                           ("recent events (subsystem/caller/target/mining/nav/pos/reason)", "companion debug events")):
+                           ("recent events (subsystem/caller/target/mining/nav/pos/reason)", "companion debug events"),
+                           ("failure dump (state/inventory/tools/directions/block map/movement/events)", at + "companion debug dump")):
             m0 = len(lines)
             try: send(cmd, 1.0)
             except (BrokenPipeError, OSError): break
             seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
-            out += [f"{label}:"] + (seg[-70:] or ["  (no reply)"])
+            out += [f"{label}:"] + (seg[-400:] or ["  (no reply)"])  # dump is long; never truncate evidence
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag", "farming", "farmed",
             "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold",
             "lost track", "explore", "end:", "build ", "fall clutch", "health=", "died", "fell", "tool broke", "tools=", "respawned", "retrieved", "escape")
