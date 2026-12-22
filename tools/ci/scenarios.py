@@ -1322,28 +1322,32 @@ register_power_scenarios(SCENARIOS, MOD_SCENARIOS, probe)
 # stone tools, dirt/cobble scaffold, 2 water buckets. Pass = companion within
 # 2 blocks of the exact target cell. fabric-1.20.1 only (Automatone's only target).
 def automatone_goto(kind):
+    # Arenas on a y=63 platform (companion stands y=64): at superflat y=-60
+    # Automatone's MovementFall throws NegativeArraySizeException: -58
+    # (run 51177410076), which is an arena artifact, not a nav verdict.
     def build(ox):
         gear = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
                 "companion give minecraft:stone_shovel 1", "companion give minecraft:dirt 64",
                 "companion give minecraft:cobblestone 64", "companion give minecraft:water_bucket 2"]
-        if kind == "wall":  # 4-high stone wall across the arena: dig through or pillar over
-            cmds = [f"fill {ox+8} -60 -4 {ox+8} -57 14 minecraft:stone"]
-            target = (ox + 14, -60, 5)
-        elif kind == "cliff":  # target on top of a 6-high plateau: pillar/stair up
-            cmds = [f"fill {ox+10} -60 -4 {ox+20} -55 14 minecraft:stone"]
-            target = (ox + 15, -54, 5)
-        elif kind == "water":  # 8-wide, 3-deep pool: swim or bridge
-            cmds = [f"fill {ox+8} -63 -4 {ox+15} -61 14 minecraft:stone",
-                    f"fill {ox+8} -60 -4 {ox+15} -58 14 minecraft:water"]
-            target = (ox + 19, -60, 5)
-        else:  # traverse: 40 blocks over flat ground with a ditch and a ridge
-            cmds = [f"fill {ox+12} -62 -4 {ox+13} -61 14 minecraft:air",
-                    f"fill {ox+24} -60 -4 {ox+24} -58 14 minecraft:dirt"]
-            target = (ox + 42, -60, 5)
+        cmds = [f"fill {ox-4} 63 -8 {ox+48} 63 18 minecraft:stone"]
+        if kind == "wall":
+            cmds.append(f"fill {ox+8} 64 -4 {ox+8} 67 14 minecraft:stone")
+            target = (ox + 14, 64, 5)
+        elif kind == "cliff":
+            cmds.append(f"fill {ox+10} 64 -4 {ox+20} 69 14 minecraft:stone")
+            target = (ox + 15, 70, 5)
+        elif kind == "water":
+            cmds += [f"fill {ox+8} 61 -4 {ox+15} 63 14 minecraft:stone",
+                     f"fill {ox+8} 64 -4 {ox+15} 66 14 minecraft:water"]
+            target = (ox + 19, 64, 5)
+        else:
+            cmds += [f"fill {ox+12} 62 -4 {ox+13} 63 14 minecraft:air",
+                     f"fill {ox+24} 64 -4 {ox+24} 66 14 minecraft:dirt"]
+            target = (ox + 42, 64, 5)
         gear.append(f"automatone goto {target[0]} {target[1]} {target[2]}")
         passed = probe(f"execute positioned {target[0]} {target[1]} {target[2]} if entity @e[type=playertwo:companion,distance=..2]",
                        f"AUTOMATONE ARRIVED {kind} {ox}")
-        return cmds, (ox + 2, -60, 5), gear, None, passed
+        return cmds, (ox + 2, 64, 5), gear, None, passed
     return build
 SCENARIOS += [(f"automatone goto {kind}", 180, automatone_goto(kind)) for kind in ("wall", "cliff", "water", "traverse")]
 
