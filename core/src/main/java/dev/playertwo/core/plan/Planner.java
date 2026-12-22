@@ -228,9 +228,22 @@ public final class Planner {
                     s = obtain(src.tool(), actions, s, stack, depth + 1);
                     if (s == null) continue;
                     s.have.merge(src.tool(), -actions, Integer::sum);
-                } else if (src.tool() != null) {
-                    s = ensureTool(src.tool(), s, stack, depth + 1, !availability.seen(src) && (src.prospectable() || availability.factor(src) > 1.5));
-                    if (s == null) continue;
+                } else if (src.kind() == Source.Kind.BLOCK && (src.tool() != null || src.prospectable())) {
+                    // Equipment adequacy is about the method, not only the drop: a
+                    // prospectable gather searches by branch-mining host rock, which
+                    // needs a pickaxe even when the block itself (gravel for flint)
+                    // drops by hand. Without this the arrow plan sent the companion
+                    // to hand-dig deepslate at y=2 for a whole milestone with no
+                    // pickaxe at all (segment run 51159226906).
+                    boolean digging = !availability.seen(src) && (src.prospectable() || availability.factor(src) > 1.5);
+                    if (src.prospectable() && (src.tool() == null || !src.tool().startsWith("pickaxe"))) {
+                        s = ensureTool("pickaxe:stone", s, stack, depth + 1, digging);
+                        if (s == null) continue;
+                    }
+                    if (src.tool() != null) {
+                        s = ensureTool(src.tool(), s, stack, depth + 1, digging);
+                        if (s == null) continue;
+                    }
                 }
                 s.steps.add(new Step.Gather(item, need, src));
                 s.cost += actions * src.cost() * availability.factor(src);

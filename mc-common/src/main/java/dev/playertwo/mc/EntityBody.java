@@ -2263,6 +2263,11 @@ final class EntityBody implements Body {
         // is dug to its worldgen level and branch-mined; only non-ore surface things are
         // found by walking instead of digging.
         if (!prospectable && !stoneLike && !isBulk(def) && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false; // bulk veins (gravel/dirt/clay) branch-dig like ore when none in sight: player digs down, no x-ray
+        // Branch-mining host rock by hand is never the method: with no pickaxe the
+        // search belongs on the surface (wander), and the planner re-plans with a
+        // pickaxe. Hand-digging deepslate for gravel burned a whole milestone
+        // (segment run 51159226906, tools swords/bow/shield only).
+        if (inventory().keySet().stream().noneMatch(id -> id.endsWith("_pickaxe"))) { prospectActive = false; return false; }
         // No feasible branch band here: the level must sit above the bedrock floor and
         // below the surface, and in a flat world (surface y=-60, bedrock y=-64) that band
         // is empty. The clamp below used to produce y=-68, under the bedrock, and the

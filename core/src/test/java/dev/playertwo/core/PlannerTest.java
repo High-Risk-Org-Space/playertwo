@@ -276,6 +276,23 @@ class PlannerTest {
     }
 
     @Test
+    void prospectableGatherWithHandDropStillEnsuresPickaxe() {
+        // Segment 51159226906: flint from gravel (hand drop, tool=null) but the
+        // search is branch-mining host rock; with no pickaxe carried the plan
+        // must craft one before the gather, not hand-dig deepslate.
+        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addSource("minecraft:flint", new Source(Source.Kind.BLOCK, "minecraft:gravel", 0.0833, 1.6, null, true));
+        Plan p = new Planner(k, ad).plan("minecraft:flint", 16, Map.of());
+        assertTrue(p.feasible(), p.steps().toString());
+        int pick = -1, gather = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof Step.Craft c && c.recipe().output().equals("minecraft:stone_pickaxe") && pick < 0) pick = i;
+            if (p.steps().get(i) instanceof Step.Gather g && g.item().equals("minecraft:flint")) gather = i;
+        }
+        assertTrue(pick >= 0 && gather > pick, "stone pickaxe crafted before gravel gather: " + p.steps());
+    }
+
+    @Test
     void generatedOreIsNeverRefusedForBeingOutOfSight() {
         // Diamond at the surface: both ore variants "failed" (none in sight / empty branch)
         // and were excluded, so the planner declared diamond unknowable. A generated ore

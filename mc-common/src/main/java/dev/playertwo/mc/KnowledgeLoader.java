@@ -653,9 +653,16 @@ public final class KnowledgeLoader {
                 }
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
+                // Bulk worldgen material (gravel/dirt/sand/base stone) is prospectable
+                // too: the body branch-digs for it when none is in sight, so the source
+                // must say so or planner equipment-adequacy never ensures the pickaxe
+                // that search method needs (segment run 51159226906, gravel by hand).
+                boolean bulk = sample.is(BlockTags.DIRT) || sample.is(BlockTags.SAND)
+                        || sample.is(BlockTags.BASE_STONE_OVERWORLD) || sample.is(BlockTags.BASE_STONE_NETHER)
+                        || sample.is(net.minecraft.world.level.block.Blocks.GRAVEL);
                 boolean prospectable = !blockId.equals("minecraft:coal_ore") && !blockId.equals("minecraft:deepslate_coal_ore") && !blockId.equals("minecraft:deepslate_iron_ore")
                         && (generatedOres.contains(blockId) || isWorldgenMaterial(sample) && isOreBlock(sample)
-                        || ADAPTERS.oreLevel(blockId).isPresent());
+                        || ADAPTERS.oreLevel(blockId).isPresent() || bulk);
                 // A planted crop is somebody's field, not something to count on finding: making the item from what's held beats it.
                 double cost = 1.0 + sample.getDestroySpeed(level, origin) + (block instanceof net.minecraft.world.level.block.CropBlock ? 15 : 0);
                 Set<String> grown = new HashSet<>();
