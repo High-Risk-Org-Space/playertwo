@@ -149,8 +149,19 @@ public final class MachineConnections {
         }
     }
 
-    /** A conduit link between two machines' connections. Links sharing a need are one network. */
-    public record Link(String fromMachine, String fromNeed, String toMachine, String toNeed) {}
+    /** A conduit link between two machines' connections. Links sharing a need are one network.
+     *  {@code network} names what the conduit carries ("oxygen", "power", ...), so an existing
+     *  pipeline can be reused only by a link carrying the same thing. */
+    public record Link(String fromMachine, String fromNeed, String toMachine, String toNeed, String network) {
+        public Link(String fromMachine, String fromNeed, String toMachine, String toNeed) {
+            this(fromMachine, fromNeed, toMachine, toNeed, null);
+        }
+    }
+
+    /** A conduit pipeline already standing where a layout is built: its conduit block, what it
+     *  carries, and its cells. A link carrying the same thing may join it instead of laying a
+     *  parallel run; every other conduit keeps clear of it. */
+    public record ExistingPipeline(String conduit, String network, Set<Cell> cells) {}
 
     /** A power source on the cable network; the cable touches its north face. */
     public record Source(Cell at, String item, String state) {}
@@ -179,6 +190,17 @@ public final class MachineConnections {
      * a layout that cannot work fails in tests rather than in the world.
      */
     public static Layout generate(List<Machine> machines, List<Link> links, List<Source> sources) {
+        return generate(machines, links, sources, List.of());
+    }
+
+    public static Layout generate(List<Machine> machines, List<Link> links, List<Source> sources,
+                                  List<ExistingPipeline> existing) {
+        return generate(machines, links, sources, existing, 500);
+    }
+
+    /** Generate with a bounded routing search, for placement search inside a server tick. */
+    public static Layout generate(List<Machine> machines, List<Link> links, List<Source> sources,
+                                  List<ExistingPipeline> existing, int maxRouteAttempts) {
         Map<String, Machine> byId = new LinkedHashMap<>();
         for (Machine m : machines) byId.put(m.id(), m);
         Map<Cell, String> nodeCells = new HashMap<>();
@@ -207,6 +229,17 @@ public final class MachineConnections {
             peers.computeIfAbsent(l.toMachine() + "." + l.toNeed(), k -> new HashSet<>()).add(l.fromMachine());
         }
 
+        Map<String, String> networkName = new HashMap<>();
+        for (Link l : links) if (l.network() != null) {
+            networkName.put(l.fromMachine() + "." + l.fromNeed(), l.network());
+            networkName.put(l.toMachine() + "." + l.toNeed(), l.network());
+        }
+        Map<Cell, ExistingPipeline> existingCells = new HashMap<>();
+        for (ExistingPipeline e : existing) for (Cell c : e.cells()) existingCells.put(c, e);
+        for (Cell c : nodeCells.keySet())
+            if (existingCells.containsKey(c))
+                throw new IllegalStateException("machine/source cell " + c + " is an existing conduit");
+
         // Assign each need its kind's side. The endpoint cell beside the machine must be
         // free, clear of other machines (a tube there would touch their faces), and claimed
         // by no other connection unless it is the same network or the shared cable network.
@@ -223,6 +256,12 @@ public final class MachineConnections {
                 Cell endpoint = m.at().plus(side);
                 if (nodeCells.containsKey(endpoint))
                     throw new IllegalStateException(m.id() + "." + need.id() + " endpoint " + endpoint + " is occupied");
+                ExistingPipeline standing = existingCells.get(endpoint);
+                if (standing != null && !(standing.conduit().equals(need.kind().conduit)
+                        && (need.kind() == Kind.POWER
+                            || standing.network().equals(networkName.get(m.id() + "." + need.id())))))
+                    throw new IllegalStateException(m.id() + "." + need.id() + " endpoint " + endpoint
+                            + " is an existing " + standing.network() + " pipeline");
                 for (Cell n : endpoint.neighbours()) {
                     String other = nodeCells.get(n);
                     if (other != null && !n.equals(m.at()) && !other.equals("source")
@@ -233,11 +272,11 @@ public final class MachineConnections {
                 Integer net = networkOf.get(m.id() + "." + need.id());
                 String claim = need.kind().conduit + "@" + (net != null ? net
                         : need.kind() == Kind.POWER ? "power" : "unlinked:" + m.id() + "." + need.id());
-                String existing = claims.putIfAbsent(endpoint, claim);
-                if (existing != null && !existing.equals(claim)
-                        && !(need.kind() == Kind.POWER && existing.startsWith("mekanism:basic_universal_cable@")))
+                String priorClaim = claims.putIfAbsent(endpoint, claim);
+                if (priorClaim != null && !priorClaim.equals(claim)
+                        && !(need.kind() == Kind.POWER && priorClaim.startsWith("mekanism:basic_universal_cable@")))
                     throw new IllegalStateException(m.id() + "." + need.id() + " endpoint " + endpoint
-                            + " already claimed by " + existing);
+                            + " already claimed by " + priorClaim);
                 Assignment a = new Assignment(m, need, side, endpoint);
                 assignments.add(a);
                 assigned.put(m.id() + "." + need.id(), a);
@@ -267,17 +306,30 @@ public final class MachineConnections {
                 .comparingInt((Link l) -> byId.get(l.fromMachine()).need(l.fromNeed()).kind().priority())
                 .thenComparingInt(l -> -manhattan(assigned.get(l.fromMachine() + "." + l.fromNeed()).endpoint(),
                         assigned.get(l.toMachine() + "." + l.toNeed()).endpoint())));
-        Bounds bounds = Bounds.around(nodeCells.keySet());
+        Set<Cell> boundCells = new HashSet<>(nodeCells.keySet());
+        boundCells.addAll(existingCells.keySet());
+        Bounds bounds = Bounds.around(boundCells);
         Map<Cell, String> occupied = null;
         List<Goal.Placement> conduits = null;
         List<Network> conduitNetworks = List.of();
         Random rng = new Random(42);
-        for (int attempt = 0; attempt <= 500 && conduits == null; attempt++) {
+        for (int attempt = 0; attempt <= maxRouteAttempts && conduits == null; attempt++) {
             List<Link> order = new ArrayList<>(base);
             if (attempt > 0) Collections.shuffle(order, rng);
             Map<Cell, String> occ = new HashMap<>(nodeCells);
+            existingCells.forEach((c, e) -> occ.put(c, e.conduit()));
             Map<Integer, Set<Cell>> networks = new HashMap<>();
             Map<Integer, String> networkConduit = new HashMap<>();
+            int existingId = -1;
+            for (ExistingPipeline e : existing) {
+                if (e.conduit().equals(Kind.POWER.conduit)) continue;
+                Integer joinNet = null;
+                for (Link l : links)
+                    if (e.network().equals(l.network())) { joinNet = networkOf.get(l.fromMachine() + "." + l.fromNeed()); break; }
+                int id = joinNet != null ? joinNet : existingId--;
+                networks.computeIfAbsent(id, k -> new HashSet<>()).addAll(e.cells());
+                networkConduit.put(id, e.conduit());
+            }
             List<Goal.Placement> placed = new ArrayList<>();
             boolean ok = true;
             for (Link l : order) {
@@ -310,6 +362,8 @@ public final class MachineConnections {
         // Power last: each machine's cable cell routes to a source's north cell, reusing
         // cable already laid, so the network is one run of cable rather than a run per machine.
         Set<Cell> cableCells = new HashSet<>();
+        for (ExistingPipeline e : existing)
+            if (e.conduit().equals(Kind.POWER.conduit)) cableCells.addAll(e.cells());
         for (Machine m : machines) {
             Assignment power = assigned.get(m.id() + ".power");
             if (power == null) continue;

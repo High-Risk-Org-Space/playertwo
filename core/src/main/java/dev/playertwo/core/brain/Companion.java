@@ -460,6 +460,10 @@ public final class Companion {
             return PlanResult.DONE;
         }
         if (!planned) {
+            // Carried first, then nearby chests/storage, then gathering: refresh what
+            // nearby containers hold before planning, or the planner gathers materials
+            // that are sitting in a chest beside the companion.
+            body.glanceStorage();
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
             if (!p.feasible()) {
                 if (tryAutoBuildStation(item)) return PlanResult.RUNNING;
