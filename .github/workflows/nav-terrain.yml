@@ -1,6 +1,9 @@
 name: nav-terrain
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/whole-chain-playthrough]
+    paths: ['tools/ci/scenarios.py', 'mc-common/src/main/java/dev/playertwo/mc/EntityBody.java', '.github/workflows/nav-terrain.yml']
 permissions: { contents: read }
 jobs:
   nav:
