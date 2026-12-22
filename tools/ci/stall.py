@@ -52,7 +52,7 @@ class StallDetector:
                 self.since, self.lines = now, Counter()
                 return None
             n = _norm(line)
-            if n and ("debug" in line or "Player Two" in line):
+            if n and "debug" in line and "Player Two @" not in line:
                 self.lines[n] += 1
         held = now - self.since
         top, repeats = (self.lines.most_common(1) or [("", 0)])[0]
