@@ -92,14 +92,14 @@ class MachineGroupLayoutTest {
 
     @Test
     void differentChemicalPipelineIsNotJoined() {
-        // A standing hydrogen tube near the group must not be joined by the oxygen link:
+        // A standing chlorine tube near the group must not be joined:
         // placement routes around it, never merges the chemicals.
         var existing = List.of(new MachineConnections.ExistingPipeline(
-                "mekanism:basic_pressurized_tube", "hydrogen",
+                "mekanism:basic_pressurized_tube", "chlorine",
                 Set.of(new MachineConnections.Cell(1, 0, -2), new MachineConnections.Cell(0, 0, -2))));
         var result = MachineGroupLayout.place(purificationSpecs(), purificationLinks(),
                 List.of(new MachineGroupLayout.SourceSpec(Blueprints.MEKANISM_GAS_POWER, "facing=north")),
                 existing);
-        assertEquals(0, result.reusedCells(), "hydrogen pipeline not reused for oxygen");
+        assertEquals(0, result.reusedCells(), "chlorine pipeline not reused");
     }
 }
