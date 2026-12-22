@@ -1953,7 +1953,7 @@ final class EntityBody implements Body {
                 absorbFresh(new net.minecraft.world.phys.AABB(above).inflate(3.0));
             }
         }
-        if (me.tickCount - plantedTick > 20 * 7200) {
+        if (me.tickCount - plantedTick > 20 * 1800) {
             dbg("replanted sapling at " + replantAt.toShortString() + " still not grown: state=" + level().getBlockState(replantAt)
                     + " light=" + level().getMaxLocalRawBrightness(replantAt) + " below=" + level().getBlockState(replantAt.below())
                     + " gameTime=" + level().getGameTime() + " waitedTicks=" + (me.tickCount - plantedTick));
