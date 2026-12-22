@@ -105,6 +105,20 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
+      # Third-party mod jars + Modrinth metadata for the mod sets below, restored
+      # before any download and saved after (tools/ci/mod_cache.py). Keyed by the
+      # pack manifest scripts' hash plus scenario set/module (loader+version);
+      # jars live only in this CI cache, never in the repo. A partial restore
+      # still helps: entries are per version id and hash-verified.
+      - if: steps.marker.outputs.regex != ''
+        id: mod-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/playertwo/mod-jars
+          key: mod-jars-v1-${{ runner.os }}-${{ steps.marker.outputs.set }}-${{ steps.marker.outputs.module }}-${{ hashFiles('tools/ci/forge_pack.sh', 'tools/ci/pack_mods.py', 'tools/ci/mods_test.sh', 'tools/ci/mod_cache.py', 'tools/dev/resolve_mods.py') }}
+          restore-keys: |
+            mod-jars-v1-${{ runner.os }}-${{ steps.marker.outputs.set }}-${{ steps.marker.outputs.module }}-
+            mod-jars-v1-${{ runner.os }}-
       - name: Run the matching scenarios only
         if: steps.marker.outputs.regex != ''
         env:
@@ -116,6 +130,7 @@ jobs:
         run: |
           flags=; [ "$MODULE" = forge-1.20.1 ] && flags=-PwithForge
           echo "scenario regex: $REGEX on $MODULE ${SCENARIO_SET:+(set $SCENARIO_SET)}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "mod-jar cache: exact-hit=${{ steps.mod-cache.outputs.cache-hit }} restored-key=${{ steps.mod-cache.outputs.cache-matched-key }}" | tee -a "$GITHUB_STEP_SUMMARY"
           # Mod sets need their mods installed, the way the nightly installs them: the pack set is
           # the production Forge server, the named sets are Fabric dev servers with that mod.
           case "$SCENARIO_SET" in
