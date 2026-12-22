@@ -1,5 +1,5 @@
 name: nav-terrain
-on:
+'on':
   workflow_dispatch:
   push:
     branches: [feat/whole-chain-playthrough]
@@ -7,7 +7,7 @@ on:
 permissions: { contents: read }
 jobs:
   nav:
-    runs-on: ubuntu-latest
+    runs-'on': ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "25" }
+        with: { distributi'on': temurin, java-versi'on': "25" }
       - uses: actions/cache@v4
         with:
           path: |
@@ -25,7 +25,7 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
-      - name: Nav terrain seed ${{ matrix.seed }}
+      - name: Nav terrain seed
         env:
           TICK_RATE: "10000"
         run: HEAD_MESSAGE="[scenario:nav terrain seed ${{ matrix.seed }}]" python3 tools/ci/scenarios.py fabric-1.21.1
