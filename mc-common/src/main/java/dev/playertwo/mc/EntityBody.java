@@ -257,7 +257,9 @@ final class EntityBody implements Body {
             // Directly below target: pillar up (nav seeds 2,3,4,6 looped north here).
             if (scaffoldItem() == null) return;
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
+            me.getMoveControl().setWantedPosition(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, 1.0);
             if (pillarBase == null) { if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); } }
+            else if (me.onGround() && me.getY() < pillarBase.getY() + 1.0) me.getJumpControl().jump();
             else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
                 if (placeScaffold(pillarBase, scaffoldItem())) noteProgress();
                 pillarBase = null;
@@ -402,6 +404,7 @@ final class EntityBody implements Body {
         var cm = java.util.regex.Pattern.compile("^(-?\\d+) (-?\\d+) (-?\\d+)$").matcher(place);
         if (cm.matches()) {
             BlockPos to = new BlockPos(Integer.parseInt(cm.group(1)), Integer.parseInt(cm.group(2)), Integer.parseInt(cm.group(3)));
+            escaping = false; // exact nav goal owns movement; escape must not override it
             if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"exact target reached"); say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
             travelNav(to);
             return Status.RUNNING;

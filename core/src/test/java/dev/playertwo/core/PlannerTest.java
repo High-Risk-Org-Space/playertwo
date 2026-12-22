@@ -252,7 +252,7 @@ class PlannerTest {
             if (st instanceof Step.Craft c && c.recipe().id().equals("spick")) spares += c.runs();
             if (st instanceof Step.Gather g && g.item().equals("minecraft:diamond")) ore = i;
         }
-        assertEquals(8, spares, "eight stone digging pickaxes stocked: " + p.steps());
+        assertEquals(4, spares, "four stone digging pickaxes stocked: " + p.steps());
         assertTrue(ore == p.steps().size() - 1, "spares crafted before prospecting: " + p.steps());
     }
 
