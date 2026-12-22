@@ -221,7 +221,6 @@ public final class Planner {
             boolean supplyMissing = !standingNow.containsAll(adapters.supply(r.type()));
             boolean stationUsable = sup.station() != null && standingNow.contains(sup.station())
                     && (!ringNeeded || standingNow.contains(pedestal)) && !supplyMissing;
-                    && (!ringNeeded || standingNow.contains(pedestal));
             // A standing blood altar's tier is checked, not assumed: the scan reports
             // "bloodmagic:altar@<tier>" from its rune rings, and a recipe declaring a
             // higher tier builds the upgrade layout around the standing altar instead
