@@ -32,23 +32,6 @@ repositories {
 // compile classpath (run 51163977331). Spike workaround, still dependency-only:
 // fetch the upstream jar, inject a fabric.mod.json at build time so Loom treats
 // it as a Fabric mod and remaps intermediary -> Mojang mappings. No source vendored.
-configurations { spikeAutomatone }
-dependencies { spikeAutomatone('io.github.ladysnake:automatone:0.11.0') { transitive = false } }
-// Loom checksums modImplementation files at configuration time, so the
-// repackaged jar must exist before configuration finishes: build it eagerly.
-def automatoneFabricJar = layout.buildDirectory.file('spike/automatone-fabric.jar').get().asFile
-if (!automatoneFabricJar.exists()) {
-    automatoneFabricJar.parentFile.mkdirs()
-    def src = new java.util.zip.ZipFile(configurations.spikeAutomatone.singleFile)
-    def out = new java.util.zip.ZipOutputStream(new FileOutputStream(automatoneFabricJar))
-    src.entries().each { e ->
-        if (e.name == 'quilt.mod.json') return
-        out.putNextEntry(new java.util.zip.ZipEntry(e.name))
-        if (!e.directory) out.write(src.getInputStream(e).readAllBytes())
-        out.closeEntry()
-    }
-    out.putNextEntry(new java.util.zip.ZipEntry('fabric.mod.json'))
-    out.write(file('src/spike/automatone-fabric.mod.json').bytes)
-    out.closeEntry(); out.close(); src.close()
-}
-dependencies { modImplementation files(automatoneFabricJar) }
+// Jar prepared by tools/ci/spike_automatone.py before Gradle runs (Loom
+// checksums modImplementation files at configuration time).
+dependencies { modImplementation files(layout.buildDirectory.file('spike/automatone-fabric.jar')) }

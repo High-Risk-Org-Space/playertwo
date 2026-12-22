@@ -45,6 +45,8 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
+      - name: Spike automatone jar (benchmark branch only)
+        run: python3 tools/ci/spike_automatone.py
       - name: Basic gate
         run: |
           failed=0
@@ -119,6 +121,8 @@ jobs:
           restore-keys: |
             mod-jars-v1-${{ runner.os }}-${{ steps.marker.outputs.set }}-${{ steps.marker.outputs.module }}-
             mod-jars-v1-${{ runner.os }}-
+      - name: Spike automatone jar (benchmark branch only)
+        run: python3 tools/ci/spike_automatone.py
       - name: Run the matching scenarios only
         if: steps.marker.outputs.regex != ''
         env:
