@@ -602,6 +602,10 @@ public final class KnowledgeLoader {
         }
         var out = new java.util.HashSet<>(PROSPECTABLE_IDS);
         out.removeAll(generated);
+        // Bulk terrain (gravel/stone/dirt/sand) is prospectable but generates as
+        // terrain, not an ore feature: blocking it when unseen made flint-from-
+        // gravel infeasible and arrows unknowable (segments run 51187920511).
+        out.removeIf(id -> generatesInDimension(level, id));
         return out;
     }
 
