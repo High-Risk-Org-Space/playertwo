@@ -261,11 +261,14 @@ final class EntityBody implements Body {
                 event("nav", "travelNav", "swim-up", to, "swim up toward exact target from " + p.toShortString());
                 return;
             }
-            // Below/near target: reuse climbToward's centring, headroom and fail-count.
+            // Below/near target with open headroom: reuse climbToward's centring and
+            // fail-count. Enclosed/under terrain must stair-dig below instead:
+            // climbToward pathfinding to the foot starved that and regressed nav
+            // to 28/48 (seeds 2,3,6,9,18,19,24,43 standing hdist2-3 under target).
             // The duplicate pillar here bobbed -56/-55 on nav seed 19: off-centre jump
             // clipped the north column, then solid headroom switched to north dig and
             // it fell back, alternating pillar x202 / north x101 to the cap.
-            if (!me.isInWater() && climbToward(to)) {
+            if (!me.isInWater() && !solid(p.above(2)) && headroomBlocker() == null && climbToward(to)) {
                 event("nav", "travelNav", "pillar", to, "pillar up toward exact target from " + p.toShortString());
                 return;
             }
