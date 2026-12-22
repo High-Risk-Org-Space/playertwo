@@ -3076,6 +3076,17 @@ final class EntityBody implements Body {
                 me.getNavigation().stop(); patient();
                 return Status.RUNNING;
             }
+            // A chase can end far from where the farm started (an enderman teleports, the kill
+            // lands tens of blocks out): head back to the anchor first, where the next one is
+            // likeliest to be found, instead of wandering further away until the gather step
+            // gives up (forge enderman farm, exact run 50920703766: kill 1, no pearl, then
+            // 60 s wandering south while the replacement stood at the arena). Bounded by the
+            // same minute the gather step allows, so a genuinely empty anchor still searches.
+            if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 64
+                    && me.tickCount - huntWaitSince <= 20 * 60) {
+                travel(huntAnchor);
+                return Status.RUNNING;
+            }
             wander(); // endermen, ghasts that drifted out of sight, and the rest are searched for
             return Status.RUNNING;
         }
