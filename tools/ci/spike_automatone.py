@@ -5,7 +5,8 @@ import pathlib, urllib.request, zipfile
 url = "https://maven.ladysnake.org/releases/io/github/ladysnake/automatone/0.11.0/automatone-0.11.0.jar"
 out = pathlib.Path("fabric-1.20.1/build/spike/automatone-fabric.jar")
 out.parent.mkdir(parents=True, exist_ok=True)
-data = urllib.request.urlopen(url).read()
+req = urllib.request.Request(url, headers={"User-Agent": "playertwo-spike/1.0"})
+data = urllib.request.urlopen(req).read()
 src = pathlib.Path("/tmp/automatone-0.11.0.jar"); src.write_bytes(data)
 meta = pathlib.Path("fabric-1.20.1/src/spike/automatone-fabric.mod.json").read_bytes()
 with zipfile.ZipFile(src) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
