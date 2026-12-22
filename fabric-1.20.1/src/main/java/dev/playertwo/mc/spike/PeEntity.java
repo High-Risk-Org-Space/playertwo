@@ -130,7 +130,7 @@ public class PeEntity extends LivingEntity implements IAutomatone, IInventoryPro
     void order(String line) {
         ensureController();
         System.out.println("[pespike] order: " + line);
-        System.out.println("[pespike] commands=" + controller.getCommandExecutor().commandNames());
+        System.out.println("[pespike] commands=" + controller.getCommandExecutor().allCommands());
         controller.getCommandExecutor().execute(line,
                 () -> System.out.println("[pespike] order done: " + line),
                 ex -> System.out.println("[pespike] order error: " + line + " -> " + ex.getMessage()));
