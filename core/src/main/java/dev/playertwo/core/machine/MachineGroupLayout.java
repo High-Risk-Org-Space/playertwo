@@ -68,8 +68,20 @@ public final class MachineGroupLayout {
         return place(specs, links, sources, List.of());
     }
 
+    private static final Map<String, Result> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+
     public static Result place(List<Spec> specs, List<Link> links, List<SourceSpec> sources,
                                List<ExistingPipeline> existing) {
+        String key = specs + "|" + links + "|" + sources + "|" + existing;
+        Result cached = CACHE.get(key);
+        if (cached != null) return cached;
+        Result result = search(specs, links, sources, existing);
+        CACHE.put(key, result);
+        return result;
+    }
+
+    private static Result search(List<Spec> specs, List<Link> links, List<SourceSpec> sources,
+                                 List<ExistingPipeline> existing) {
         int nodes = specs.size() + sources.size();
         // Candidates also seed from standing pipelines: a machine cell whose assigned
         // endpoint is a standing conduit cell, so joining it is one move away in search.
@@ -98,6 +110,12 @@ public final class MachineGroupLayout {
                     if (i < specs.size() && specs.get(i).pinned() != null) continue;
                     for (Cell candidate : candidates) {
                         if (cells.contains(candidate)) continue;
+                        // Nearby moves only: placement runs inside a server tick when the
+                        // order is parsed, so search must stay well under a tick budget.
+                        Cell currentCell = cells.get(i);
+                        boolean seeded = !CANDIDATES.contains(candidate);
+                        if (!seeded && Math.abs(candidate.x() - currentCell.x())
+                                + Math.abs(candidate.z() - currentCell.z()) > 6) continue;
                         List<Cell> trial = new ArrayList<>(cells);
                         trial.set(i, candidate);
                         Result scored = evaluate(specs, links, sources, existing, trial);
