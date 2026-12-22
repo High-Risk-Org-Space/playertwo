@@ -1160,7 +1160,7 @@ public final class Blueprints {
         return switch (block) {
             case "mekanism:purification_chamber", "mekanism:chemical_injection_chamber" -> List.of(
                     need("power", MachineConnections.Kind.POWER),
-                    need("gas_in", MachineConnections.Kind.GAS_IN)), 8, 3);
+                    need("gas_in", MachineConnections.Kind.GAS_IN));
             case "mekanism:chemical_dissolution_chamber" -> List.of(
                     need("power", MachineConnections.Kind.POWER),
                     need("gas_in", MachineConnections.Kind.GAS_IN),
@@ -1185,7 +1185,7 @@ public final class Blueprints {
                     need("power", MachineConnections.Kind.POWER),
                     need("fluid_in", MachineConnections.Kind.FLUID_IN),
                     need("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
-                    need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)), 5, 6);
+                    need("gas_out_2", MachineConnections.Kind.GAS_OUT_2));
             case "mekanism:rotary_condensentrator" -> List.of(
                     need("power", MachineConnections.Kind.POWER),
                     need("fluid_in", MachineConnections.Kind.FLUID_IN),
@@ -1352,11 +1352,11 @@ public final class Blueprints {
                                 need("power", MachineConnections.Kind.POWER),
                                 need("fluid_in", MachineConnections.Kind.FLUID_IN),
                                 inactive("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
-                                need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)),
+                                need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)), 5, 6),
                         at(spec("condensentrator", "mekanism:rotary_condensentrator",
                                 need("power", MachineConnections.Kind.POWER),
                                 need("fluid_out", MachineConnections.Kind.FLUID_OUT),
-                                need("gas_in", MachineConnections.Kind.GAS_IN)),
+                                need("gas_in", MachineConnections.Kind.GAS_IN)), 8, 3),
                         at(spec("oxidizer_1", "mekanism:chemical_oxidizer",
                                 needsOf("mekanism:chemical_oxidizer")), 11, 3),
                         at(spec("oxidizer_2", "mekanism:chemical_oxidizer",
