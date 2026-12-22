@@ -94,7 +94,6 @@ public final class MachineGroupLayout {
                 }
         List<List<Cell>> starts = new ArrayList<>();
         starts.add(naiveRow(specs, sources));
-        starts.add(snake(specs, sources));
         starts.add(compact(specs, sources));
         Result best = null;
         int naiveConduits = -1;
@@ -115,7 +114,7 @@ public final class MachineGroupLayout {
                         Cell currentCell = cells.get(i);
                         boolean seeded = !CANDIDATES.contains(candidate);
                         if (!seeded && Math.abs(candidate.x() - currentCell.x())
-                                + Math.abs(candidate.z() - currentCell.z()) > 6) continue;
+                                + Math.abs(candidate.z() - currentCell.z()) > 4) continue;
                         List<Cell> trial = new ArrayList<>(cells);
                         trial.set(i, candidate);
                         Result scored = evaluate(specs, links, sources, existing, trial);
@@ -182,7 +181,7 @@ public final class MachineGroupLayout {
             placedSources.add(new Source(cells.get(specs.size() + i), sources.get(i).item(), sources.get(i).state()));
         Layout layout;
         try {
-            layout = MachineConnections.generate(machines, links, placedSources, existing);
+            layout = MachineConnections.generate(machines, links, placedSources, existing, 12);
         } catch (IllegalStateException e) {
             return null;
         }

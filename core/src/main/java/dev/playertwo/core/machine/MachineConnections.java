@@ -195,6 +195,12 @@ public final class MachineConnections {
 
     public static Layout generate(List<Machine> machines, List<Link> links, List<Source> sources,
                                   List<ExistingPipeline> existing) {
+        return generate(machines, links, sources, existing, 500);
+    }
+
+    /** Generate with a bounded routing search, for placement search inside a server tick. */
+    public static Layout generate(List<Machine> machines, List<Link> links, List<Source> sources,
+                                  List<ExistingPipeline> existing, int maxRouteAttempts) {
         Map<String, Machine> byId = new LinkedHashMap<>();
         for (Machine m : machines) byId.put(m.id(), m);
         Map<Cell, String> nodeCells = new HashMap<>();
@@ -307,7 +313,7 @@ public final class MachineConnections {
         List<Goal.Placement> conduits = null;
         List<Network> conduitNetworks = List.of();
         Random rng = new Random(42);
-        for (int attempt = 0; attempt <= 500 && conduits == null; attempt++) {
+        for (int attempt = 0; attempt <= maxRouteAttempts && conduits == null; attempt++) {
             List<Link> order = new ArrayList<>(base);
             if (attempt > 0) Collections.shuffle(order, rng);
             Map<Cell, String> occ = new HashMap<>(nodeCells);
