@@ -5238,7 +5238,7 @@ final class EntityBody implements Body {
                 travel(huntAnchor);
                 return Status.RUNNING;
             }
-            if (!wander()) {
+            if (!wander(false)) {
                 // Nowhere reachable by pathing (1-wide hole at surface edge, bow run
                 // 50957419523): dig out sideways like a player instead of standing
                 // until the watchdog aborts and the brain replans the same hunt.
