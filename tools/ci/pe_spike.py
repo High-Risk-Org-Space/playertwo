@@ -51,6 +51,7 @@ def gametime():
 results = []
 def task(name, ox, setup, gear, order, check, limit_secs):
     send("kill @e[type=playertwo:pe_companion]", 1)
+    send(f"forceload add {ox-16} -16 {ox+32} 16", 1)
     for c in setup: send(c, 0.3)
     send(f"pespike spawn {ox+1} -60 5", 2)
     for g in gear: send(g, 0.3)
@@ -80,7 +81,7 @@ task("goto-past-wall", 0,
      ["fill 10 -60 0 10 -58 10 minecraft:dirt"],
      ["pespike give minecraft:dirt 32"],
      "goto 20 -60 5",
-     lambda pos, inv: abs(pos[0] - 20) <= 2 and abs(pos[2] - 5) <= 2, 180)
+     lambda pos, inv: abs(pos[0] - 20) <= 2 and abs(pos[2] - 5) <= 2, 150)
 
 # B mine/collect: one oak tree, get its logs
 task("get-oak-logs", 100,
@@ -88,7 +89,7 @@ task("get-oak-logs", 100,
       "fill 105 -60 5 105 -54 5 minecraft:oak_log"],
      ["pespike give minecraft:dirt 12"],
      "get oak_log 7",
-     lambda pos, inv: inv.get("minecraft:oak_log", 0) >= 7, 240)
+     lambda pos, inv: inv.get("minecraft:oak_log", 0) >= 7, 150)
 
 # C crafting chain: wooden pickaxe from a tree (planks, sticks, table, craft)
 task("get-wooden-pickaxe", 200,
@@ -96,28 +97,28 @@ task("get-wooden-pickaxe", 200,
       "fill 205 -60 5 205 -54 5 minecraft:oak_log"],
      ["pespike give minecraft:dirt 12"],
      "get wooden_pickaxe 1",
-     lambda pos, inv: inv.get("minecraft:wooden_pickaxe", 0) >= 1, 300)
+     lambda pos, inv: inv.get("minecraft:wooden_pickaxe", 0) >= 1, 180)
 
 # D mine stone with a given wooden pickaxe
 task("get-cobblestone", 300,
      ["fill 305 -60 3 307 -58 7 minecraft:stone"],
      ["pespike give minecraft:wooden_pickaxe 1", "pespike give minecraft:dirt 12"],
      "get cobblestone 8",
-     lambda pos, inv: inv.get("minecraft:cobblestone", 0) >= 8, 240)
+     lambda pos, inv: inv.get("minecraft:cobblestone", 0) >= 8, 150)
 
 # E combat: kill a zombie with a given sword
 task("attack-zombie", 400,
      ["summon minecraft:zombie 406 -60 5 {PersistenceRequired:1b}"],
      ["pespike give minecraft:iron_sword 1", "pespike give minecraft:cooked_beef 4"],
      "attack zombie 1",
-     lambda pos, inv: inv.get("minecraft:rotten_flesh", 0) >= 1, 180)
+     lambda pos, inv: inv.get("minecraft:rotten_flesh", 0) >= 1, 150)
 
 # F inventory/deposit: chest nearby, deposit everything
 task("deposit-to-chest", 500,
      ["setblock 503 -60 5 minecraft:chest"],
      ["pespike give minecraft:dirt 64", "pespike give minecraft:cobblestone 32"],
      "deposit",
-     lambda pos, inv: inv.get("minecraft:dirt", 0) == 0 and inv.get("minecraft:cobblestone", 0) == 0, 180)
+     lambda pos, inv: inv.get("minecraft:dirt", 0) == 0 and inv.get("minecraft:cobblestone", 0) == 0, 150)
 
 # G farm: mature wheat patch
 task("farm-wheat", 600,
@@ -125,7 +126,7 @@ task("farm-wheat", 600,
       "fill 603 -60 3 607 -60 7 minecraft:wheat[age=7]"],
      [],
      "farm 10",
-     lambda pos, inv: inv.get("minecraft:wheat", 0) >= 5, 240)
+     lambda pos, inv: inv.get("minecraft:wheat", 0) >= 5, 150)
 
 print("PE-SPIKE SUMMARY")
 for name, ok, dt, dg, pos, inv in results:

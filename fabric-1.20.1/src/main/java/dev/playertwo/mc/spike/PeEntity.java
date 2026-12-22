@@ -130,9 +130,28 @@ public class PeEntity extends LivingEntity implements IAutomatone, IInventoryPro
     void order(String line) {
         ensureController();
         System.out.println("[pespike] order: " + line);
+        System.out.println("[pespike] commands=" + controller.getCommandExecutor().commandNames());
         controller.getCommandExecutor().execute(line,
                 () -> System.out.println("[pespike] order done: " + line),
                 ex -> System.out.println("[pespike] order error: " + line + " -> " + ex.getMessage()));
+        System.out.println("[pespike] after order taskRunner=" + reflect(controller, "taskRunner")
+                + " userTaskChain=" + reflect(controller, "userTaskChain"));
+    }
+
+    private static String reflect(Object o, String field) {
+        try {
+            var f = o.getClass().getDeclaredField(field); f.setAccessible(true);
+            Object v = f.get(o);
+            StringBuilder sb = new StringBuilder(String.valueOf(v));
+            if (v != null) for (var g : v.getClass().getDeclaredFields()) {
+                g.setAccessible(true);
+                Object gv = g.get(v);
+                if (gv != null && (gv.toString().contains("Task") || g.getName().toLowerCase().contains("task")
+                        || g.getName().toLowerCase().contains("chain") || g.getName().toLowerCase().contains("active")))
+                    sb.append(" ").append(g.getName()).append("=").append(gv);
+            }
+            return sb.toString();
+        } catch (Exception e) { return "reflect-failed:" + e; }
     }
 
     void give(String itemId, int count) {

@@ -53,11 +53,11 @@ public final class PeSpike {
                                             return 1;
                                         })))
                         .then(Commands.literal("give")
-                                .then(Commands.argument("item", StringArgumentType.string())
+                                .then(Commands.argument("item", net.minecraft.commands.arguments.ResourceLocationArgument.id())
                                 .then(Commands.argument("count", IntegerArgumentType.integer())
                                         .executes(c -> {
                                             PeEntity e = nearest(c.getSource().getLevel());
-                                            if (e != null) e.give(StringArgumentType.getString(c, "item"),
+                                            if (e != null) e.give(net.minecraft.commands.arguments.ResourceLocationArgument.getId(c, "item").toString(),
                                                     IntegerArgumentType.getInteger(c, "count"));
                                             return 1;
                                         }))))
