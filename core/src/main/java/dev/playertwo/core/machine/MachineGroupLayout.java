@@ -205,6 +205,9 @@ public final class MachineGroupLayout {
             occupied.add(cell);
             boolean conduit = p.item().contains("cable") || p.item().contains("pipe") || p.item().contains("tube");
             if (conduit && !existingCells.contains(cell)) newConduits++;
+            // Elevated conduits sit on machine tops and connect where no side was assigned;
+            // grouped layouts route at ground level unless nothing else works.
+            if (conduit && cell.y() > 0) newConduits += 25;
         }
         Set<Cell> reusable = new HashSet<>();
         for (ExistingPipeline e : existing)
