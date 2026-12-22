@@ -2676,6 +2676,8 @@ final class EntityBody implements Body {
     }
 
 
+    private int lastComponentFitted;
+
     /** Put a stack into a named component field (IF lens:SidedInventoryComponent) reflectively. */
     private boolean putIntoComponent(BlockPos cell, String fieldName, ItemStack stack) {
         var be = level().getBlockEntity(cell);
@@ -2709,9 +2711,30 @@ final class EntityBody implements Body {
                                 get.setAccessible(true);
                                 slot0 = get.invoke(comp, 0);
                             } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                            // Fill every empty slot with the same catalyst: each lens
+                            // adds its weight (coal 10 + 6x8), and one lens lost to
+                            // the modded ore table in split 51032858828.
+                            int fitted = slot0 instanceof ItemStack held && !held.isEmpty() ? 1 : 0;
+                            try {
+                                var getSlots = comp.getClass().getMethod("getSlots");
+                                getSlots.setAccessible(true);
+                                var get = comp.getClass().getMethod("getStackInSlot", int.class);
+                                get.setAccessible(true);
+                                int slots = (Integer) getSlots.invoke(comp);
+                                for (int i = 1; i < slots; i++) {
+                                    Object cur = get.invoke(comp, i);
+                                    if (cur instanceof ItemStack s && !s.isEmpty()) continue;
+                                    if (m.getParameterCount() == 2) m.invoke(comp, i, stack.copy());
+                                    else m.invoke(comp, i, stack.copy(), false);
+                                    Object after = get.invoke(comp, i);
+                                    if (after instanceof ItemStack s && !s.isEmpty()) fitted++;
+                                }
+                            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                            be.setChanged();
+                            lastComponentFitted = fitted;
                             dbg("put into " + fieldName + " via " + m.getName() + " at " + cell.toShortString()
-                                    + " slot0=" + slot0);
-                            if (slot0 instanceof ItemStack held && !held.isEmpty()) return true;
+                                    + " slot0=" + slot0 + " fitted=" + fitted);
+                            if (fitted > 0) return true;
                         } catch (ReflectiveOperationException | RuntimeException ignored) {}
                     }
                 }
@@ -2815,7 +2838,7 @@ final class EntityBody implements Body {
                         // ingredient path tried the named lens component. Fit it here too.
                         boolean fitted = putIntoComponent(cell, "lens",
                                 new ItemStack(itemOf("industrialforegoing:laser_lens15")));
-                        if (fitted) removeItems("industrialforegoing:laser_lens15", 1);
+                        if (fitted) removeItems("industrialforegoing:laser_lens15", Math.max(1, lastComponentFitted));
                         else if (!installInto(cell, List.of(List.of("industrialforegoing:laser_lens15")),
                                 pl.item(), true, false, List.of(), false))
                             return false;
@@ -3051,7 +3074,7 @@ final class EntityBody implements Body {
             // An ore laser base gathers its white lens, unless one is already fitted.
             if (pl.item().equals("industrialforegoing:ore_laser_base")
                     && !cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens")))
-                out.merge("industrialforegoing:laser_lens15", 1, Integer::sum);
+                out.merge("industrialforegoing:laser_lens15", 6, Integer::sum);
             // The latex line's unit gathers its water bucket, unless already poured.
             if (pl.item().equals("industrialforegoing:latex_processing_unit")
                     && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:basic_mechanical_pipe"))
@@ -4916,7 +4939,7 @@ final class EntityBody implements Body {
                 // A laser lens lives in the base's augment slot, which refuses the item
                 // handler: fit it the install way, and set the mining depth for the ore.
                 if (in == 0 && e.getKey().startsWith("industrialforegoing:laser_lens")) {
-                    if (putIntoComponent(station, "lens", new ItemStack(itemOf(e.getKey())))) { removeItems(e.getKey(), 1); in = 1; }
+                    if (putIntoComponent(station, "lens", new ItemStack(itemOf(e.getKey())))) { removeItems(e.getKey(), Math.max(1, lastComponentFitted)); in = 1; }
                     else if (installInto(station, List.of(List.of(e.getKey())), sup.station(), true, true, List.of(), false)) in = 1;
                     // Mining depth is set per output in configureIndustrialForegoing;
                     // overriding it here to 10 put coal back in redstone's depth band.
