@@ -106,7 +106,13 @@ public final class KnowledgeLoader {
             // Declared by the pack instead: pure daisy transforms, and the fluid extractor's
             // log-to-latex process (its game recipes name a block and a fluid, no item result
             // a planner could target; the pack declares the bucket the companion fills).
-            if (gameType.equals("botania:pure_daisy") || gameType.equals("industrialforegoing:fluid_extractor")) continue;
+            // Laser drill recipes are weighted by biome and depth: read as ordinary recipes
+            // they would promise a named ore for a lens alone, so the pack declares the
+            // ore routes at a dear cost with the lens and depth that bias them, and no
+            // fluid route at all (lava is nether-biome gated, ether gas wants a wither).
+            if (gameType.equals("botania:pure_daisy") || gameType.equals("industrialforegoing:fluid_extractor")
+                    || gameType.equals("industrialforegoing:laser_drill_ore")
+                    || gameType.equals("industrialforegoing:laser_drill_fluid")) continue;
             try {
                 var recipe = h.recipe();
                 var typeId = BuiltInRegistries.RECIPE_TYPE.getKey(recipe.getType());

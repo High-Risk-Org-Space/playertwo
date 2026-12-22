@@ -94,7 +94,7 @@ def failure_dump(name, limit, secs, pos, order, mark):
             seg = [l.rstrip() for l in lines[m0:] if "The time is" not in l]
             out += [f"{label}:"] + (clean_section(seg) or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
-            "breaking off", "healed", "no reachable", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel", "campfire", "ejected")
+            "breaking off", "healed", "no reachable", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel", "campfire", "ejected", "snapshot pos", "refuel", "if-wait", "if facing", "build ", "pipe configured", "ore laser", "be fields", "put into", "component")
     recent, recent_total = meaningful_debug(lines[mark:], keys, limit=40)
     out += [f"meaningful debug lines for this scenario (last {len(recent)} distinct of {recent_total}, repeats collapsed):"] + recent
     dragon_log = [l.rstrip()[:400] for l in lines[mark:] if any(k in l for k in ("dragon:", "The dragon", "I couldn't", "exit portal is open"))]
@@ -1315,6 +1315,8 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a blaze burner", 90, refuels("create:blaze_burner[blaze=smouldering]", "create:blaze_cake")),
     ("feed a volcanic sourcelink", 90, refuels("ars_nouveau:volcanic_sourcelink")),
     ("refuel a pitiful generator", 90, refuels("industrialforegoing:pitiful_generator")),
+    ("refuel a biofuel generator", 90, refuels("industrialforegoing:biofuel_generator",
+                                              "industrialforegoing:biofuel_bucket")),
 ]
 
 # The performance budget: 1, 5 and 20 companions all working must leave the server close to its full 20 ticks a second.
@@ -1568,8 +1570,14 @@ MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, wa
 # Run with TICK_RATE set (1.21.1+ /tick rate) as fast as CPU allows; limits below are game seconds
 # converted to ticks (x20, 24000/day) for judgement; wall is CI safety only.
 def outcome_arena(ox, extra=()):
+    # Two trees: replanting is implemented and saplings are planted, but random ticks do
+    # not advance saplings in this arena setup (3 saplings, stage=0, light=15 after
+    # 144007 ticks at randomTickSpeed 30, run 51161406759), so the iron kit cannot wait
+    # for regrowth here. One 7-log tree cannot cover table, tools, sticks, fuel, shield.
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]",
             f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log",
+            f"fill {ox+4} -55 11 {ox+6} -53 13 minecraft:oak_leaves[distance=1]",
+            f"fill {ox+5} -60 12 {ox+5} -54 12 minecraft:oak_log",
             f"fill {ox+9} -60 3 {ox+12} -58 7 minecraft:stone",
             f"fill {ox+9} -60 8 {ox+10} -60 9 minecraft:coal_ore",
             f"fill {ox+13} -60 3 {ox+14} -59 6 minecraft:iron_ore",
@@ -1580,13 +1588,12 @@ def outcome_arena(ox, extra=()):
 def base_kit(ox):
     # A first base's kit from raw surroundings: storage, cooking, light, sleep, a weapon.
     order = "get 1 chest then get 1 furnace then get 8 torch then get 1 stone sword"
-    want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= n for i, n in
-                           (("furnace",1),("stone_sword",1)))
-    # At unlimited tick rate the torches are placed by the torch instinct and the chest is
-    # placed for storage by idle work before the next status poll, so the completed orders
-    # in the log are the proof for those two, not the inventory count (run 50790713105:
-    # all four orders completed in 1 s, then idle chores placed chest/torches).
-    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv) and "Got 1 minecraft:chest" in log and "Got 8 minecraft:torch" in log
+    # At unlimited tick rate the kit is placed/used before the next status poll (nightly
+    # #137: chest and furnace stood as stations, torches placed, all within the first poll
+    # interval), so the completed orders in the log are the proof, not inventory counts.
+    got = lambda log: all(f"Got {n} minecraft:{i}" in log for i, n in
+                          (("chest",1),("furnace",1),("torch",8),("stone_sword",1)))
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: got(log)
 
 def farm_to_bread(ox):
     # Asked straight for bread with a ripe field in sight: harvest it, don't wander off looking for hay
@@ -1597,8 +1604,10 @@ def farm_to_bread(ox):
 
 def iron_age(ox):
     order = "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket"
-    want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("iron_pickaxe","iron_sword","shield","bucket"))
-    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
+    # Completed-order log lines are the proof (run 51162927796: all four Got within 4 s,
+    # the 3 s inventory poll missed it and idle chores then wandered it out of status range).
+    got = lambda log: all(f"Got 1 minecraft:{i}" in log for i in ("iron_pickaxe","iron_sword","shield","bucket"))
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: got(log)
 
 def diamond_age(ox):
     # Obsidian is placed (no lava/water casting chain in an arena); everything else is gathered or crafted:
@@ -1750,16 +1759,17 @@ try:
             else: send(c)
         mark = len(lines)
         here = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos  # companion commands act on the one nearest this arena
-        # Strays from earlier scenarios survive in unloaded chunks and can steal the
-        # order (nearest-arena tell) or the arena resources: clear loaded companions
-        # around this arena, then spawn+stay with no wall-clock gap for idle chores
-        # to walk the new companion away at unlimited tick rate (bread run 50802000912).
+        # Setup at normal tick rate (nightly #137): at unlimited rate the 0.2 s wall between
+        # spawn and stay is ~1700 ticks of idle chores (no owner = free to work), which ate
+        # the arena's logs/stone before the order arrived. Speed up only once ordered.
+        if os.environ.get("TICK_RATE"): send("tick rate 20")
         send("companion dismiss", 1)
-        send(here + "companion spawn", 0)
+        send(here + "companion spawn", 0.2)
         send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
         send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them
         for c in gear: send(here + c)
         if order: send(here + "companion tell " + order)
+        if os.environ.get("TICK_RATE"): send("tick rate " + os.environ["TICK_RATE"])
         t0, ok, y, inv = time.time(), False, None, {}
         tick_cap = limit * 20  # old wall-second limit at nominal 20tps = game ticks, no raise
         wall_safety = limit * 4 + 120  # CI safety only, never scenario judgement

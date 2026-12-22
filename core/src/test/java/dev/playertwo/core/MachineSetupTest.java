@@ -518,13 +518,54 @@ assertEquals(1, countItem(purify, "mekanism:basic_chemical_tank"), "hydrogen tub
                 "the input is missing too, so the station is not the only blocker");
     }
 
+    @Test
+    void fittedLaserLensSatisfiesCoalOreRecipe() throws IOException {
+        // Run 51145586092: building the laser drill fitted all six lenses, then
+        // "get 1 minecraft:coal_ore" found no route because the recipe declares
+        // the lens as a carried input. A fitted lens is the catalyst: credit it.
+        AdapterRegistry ad = new AdapterRegistry();
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/industrialforegoing.json"))) { ad.load(r); }
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("playertwo:laser_drill_ore/coal_ore", "industrialforegoing:laser_drill_ore",
+                List.of(Ingredient.of(1, "industrialforegoing:laser_lens15")), "minecraft:coal_ore", 1));
+        k.addSource("industrialforegoing:laser_lens15",
+                new Source(Source.Kind.BLOCK, "industrialforegoing:laser_lens15", 1, 50));
+        Planner planner = new Planner(k, ad);
+        var fitted = planner.plan("minecraft:coal_ore", 1, Map.of(),
+                Set.of("industrialforegoing:ore_laser_base",
+                        "industrialforegoing:ore_laser_base|lens=industrialforegoing:laser_lens15"),
+                Map.of());
+        assertTrue(fitted.feasible(), "fitted lens15 credits the coal recipe");
+        assertTrue(fitted.steps().stream().noneMatch(s -> s instanceof Step.Gather g
+                && g.item().equals("industrialforegoing:laser_lens15")),
+                "fitted lens: no spare lens gathered");
+        var unfitted = planner.plan("minecraft:coal_ore", 1, Map.of(),
+                Set.of("industrialforegoing:ore_laser_base"), Map.of());
+        assertTrue(unfitted.steps().stream().anyMatch(s -> s instanceof Step.Gather g
+                && g.item().equals("industrialforegoing:laser_lens15")),
+                "no lens fitted: a lens is gathered");
+        var wrongLens = planner.plan("minecraft:coal_ore", 1, Map.of(),
+                Set.of("industrialforegoing:ore_laser_base",
+                        "industrialforegoing:ore_laser_base|lens=industrialforegoing:laser_lens3"),
+                Map.of());
+        assertTrue(wrongLens.steps().stream().anyMatch(s -> s instanceof Step.Gather g
+                && g.item().equals("industrialforegoing:laser_lens15")),
+                "a diamond lens does not credit the coal recipe");
+    }
+
     static final List<String> SETUP_TYPES = List.of(
             "farmersdelight:cooking",
             "thermal:pulverizer", "thermal:sawmill", "thermal:smelter", "thermal:furnace", "thermal:centrifuge",
             "enderio:sag_milling", "enderio:alloy_smelting",
             "powah:energizing",
             "industrialforegoing:dissolution_chamber", "industrialforegoing:latex_processing",
-            "industrialforegoing:fluid_extractor", "mysticalagriculture:reprocessor",
+            "industrialforegoing:fluid_extractor", "industrialforegoing:latex_line",
+            "industrialforegoing:stonework_generate", "industrialforegoing:crusher",
+            "industrialforegoing:laser_drill_ore", "industrialforegoing:laser_drill_fluid",
+            "industrialforegoing:bioreactor", "industrialforegoing:sewage_composter",
+            "industrialforegoing:spores_recreator", "industrialforegoing:dye_mixer",
+            "industrialforegoing:resourceful_furnace", "industrialforegoing:water_condensator",
+            "mysticalagriculture:reprocessor",
             "techreborn:grinder", "techreborn:compressor", "techreborn:extractor", "techreborn:assembling_machine",
             "techreborn:blast_furnace", "techreborn:centrifuge", "techreborn:chemical_reactor",
             "techreborn:distillation_tower", "techreborn:implosion_compressor", "techreborn:industrial_electrolyzer",

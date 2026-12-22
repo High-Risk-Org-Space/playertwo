@@ -49,7 +49,7 @@ public final class AdapterRegistry {
      * standard 40, advanced 68, industrial 95), so a recipe that declares a heat is built
      * from a tier that reaches it instead of the cheapest tier that does not.
      */
-    public record Place(List<String> blocks, List<Cell> at, List<String> fuel, int fuelCount, boolean faceStation, String item, List<List<String>> install, List<Integer> heat) {
+    public record Place(List<String> blocks, List<Cell> at, List<String> fuel, int fuelCount, boolean faceStation, String item, List<List<String>> install, List<Integer> heat, String state) {
         /** The inventory item each placed block costs (a water block costs a bucket). */
         public List<String> items() { return item != null ? List.of(item) : blocks; }
         /** Heat one cell of {@code block} contributes, 0 where tiers are not declared. */
@@ -363,7 +363,8 @@ public final class AdapterRegistry {
                     x.has("fuel_count") ? x.get("fuel_count").getAsInt() : 0,
                     x.has("face") && x.get("face").getAsString().equals("station"),
                     x.has("item") ? x.get("item").getAsString() : null,
-                    List.copyOf(placeInstall), List.copyOf(heat)));
+                    List.copyOf(placeInstall), List.copyOf(heat),
+                    x.has("state") ? x.get("state").getAsString() : null));
         }
         List<List<String>> install = new ArrayList<>();
         if (o.has("install")) for (JsonElement el : o.getAsJsonArray("install")) install.add(strings(el));

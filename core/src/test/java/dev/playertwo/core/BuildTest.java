@@ -716,6 +716,17 @@ class BuildTest {
         assertTrue(dry.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
                         && b.build().name().equals("runic mana supply")),
                 "standing empty pool gets a supply line: " + dry.steps());
+        // Standing with an empty pool and no supply materials to be had (nightly #138: altar
+        // just built from carried parts, pool filled a moment later): plan the craft at the
+        // standing altar instead of refusing the route outright.
+        Map<String, Integer> carried = new HashMap<>(Map.of(
+                "botania:mana_powder", 1, "botania:manasteel_ingot", 1,
+                "minecraft:bone_meal", 1, "minecraft:sugar_cane", 1,
+                "minecraft:fishing_rod", 1, "botania:livingrock", 1, "botania:twig_wand", 1));
+        Plan waiting = planner.plan("botania:rune_water", 1, carried, Set.of("botania:runic_altar"));
+        assertTrue(waiting.feasible(), "standing altar, empty pool, no supply materials: " + waiting.steps());
+        assertTrue(waiting.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build),
+                "no supply build is planned from materials that are not there: " + waiting.steps());
     }
 
     @Test

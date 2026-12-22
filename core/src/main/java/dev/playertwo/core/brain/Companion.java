@@ -79,7 +79,11 @@ public final class Companion {
 
     public void watch(Watcher w) { watcher = w; }
 
+    private int idleHoldUntil;
     private void ended(String result, String problem) {
+        // A failed order is not instantly buried under idle chores: the owner (and any
+        // failure dump) gets a minute where the companion is visibly done, not wandering.
+        if (result.equals("failed") && !idleDriven) idleHoldUntil = ticks + 1200;
         if (told || idleDriven || !(goal.finite() || goal instanceof Goal.GoTo || goal instanceof Goal.Farm) || goal instanceof Goal.Scan) return;
         told = true;
         int total = goal instanceof Goal.Obtain && planned ? planSize : 0;
@@ -179,7 +183,7 @@ public final class Companion {
             if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.unfinished() && body.tidyUp() == Status.RUNNING) return;
             Optional<Goal> tool = quickTick++ % 20 == 0 ? freeTool() : Optional.empty();
             if (tool.isPresent()) { start(tool.get(), true); quickCraft = true; }
-            else if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS) pickIdleChore().ifPresent(g -> start(g, true));
+            else if (ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS) pickIdleChore().ifPresent(g -> start(g, true));
         }
         else if (goal instanceof Goal.Unload) {
             Status st = body.unload();

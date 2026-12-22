@@ -128,9 +128,9 @@ final class SmelteryWork {
 
     private String meltingFor;
     private final Deque<Ingredient> toMelt = new ArrayDeque<>();
-    private int meltWait;
+    private int meltWait, fuelWait;
 
-    private void stopMelting() { meltingFor = null; toMelt.clear(); }
+    private void stopMelting() { meltingFor = null; toMelt.clear(); fuelWait = 0; }
 
     /** Feed the smeltery until its drain can pour. RUNNING until then. */
     Status melt(BlockPos faucet, String recipeId, AdapterRegistry.Pour pour) {
@@ -166,11 +166,27 @@ final class SmelteryWork {
             Status fuelled = topUp(fuelTanks(s), pour.temperature());
             if (fuelled == Status.RUNNING) return Status.RUNNING;
             if (hottestFuel(s) < pour.temperature()) {
+                // Nightly run 51089567794 (#140): melt ran the same tick the foundry finished
+                // building, before the structure claimed its fuel tank (in_structure still
+                // false), so no tank counted and the ordered goal failed within a second with
+                // a lava bucket still carried. A structure still forming is a wait, not a
+                // refusal: hold for a bounded spell while carried fuel exists or no tank is
+                // claimed yet, saying what was seen so the next dump can tell the two apart.
+                boolean carriedFuel = body.inventory().keySet().stream()
+                        .anyMatch(i -> fuel(Platform.heldFluid(new ItemStack(EntityBody.item(i))), pour.temperature()));
+                if (++fuelWait <= 200 && (carriedFuel || fuelTanks(s).isEmpty())) {
+                    if (fuelWait == 1) body.dbg("smeltery fuel: waiting to fuel " + s.controller().toShortString()
+                            + " tanks=" + fuelTanks(s) + " hottest=" + hottestFuel(s)
+                            + " need=" + pour.temperature() + " carriedFuel=" + carriedFuel);
+                    body.waitingAt(faucet.below());
+                    return Status.RUNNING;
+                }
                 stopMelting();
                 body.fail("melting that needs fuel of " + pour.temperature() + " degrees, and I can't get any into the smeltery");
                 return Status.FAILED;
             }
         }
+        fuelWait = 0;
         body.waitingAt(faucet.below());
         if (!toMelt.isEmpty()) { // a small smeltery has few slots, so they go in as room appears
             String item = toMelt.peek().alternatives().stream().filter(a -> body.count(a) > 0).findFirst().orElse(null);
