@@ -1151,8 +1151,8 @@ public final class Blueprints {
         return layout == null ? List.of() : layout.links();
     }
 
-    /** The routed conduit networks behind a Mekanism build, for tests: one set of cells per chemical. */
-    public static List<Set<MachineConnections.Cell>> mekanismNetworks(Goal.Build build) {
+    /** The routed conduit networks behind a Mekanism build, for tests: one network per chemical. */
+    public static List<MachineConnections.Network> mekanismNetworks(Goal.Build build) {
         sideConfigs(build);
         var layout = MEKANISM_LAYOUTS.get(build.name());
         return layout == null ? List.of() : layout.conduitNetworks();

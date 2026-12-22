@@ -302,20 +302,23 @@ class MachineSetupTest {
                         build.name() + " link " + link.fromMachine() + "." + link.fromNeed()
                                 + " -> " + link.toMachine() + "." + link.toNeed() + " connects");
             }
-            // Conduit networks carrying different chemicals never touch: touching tubes merge.
+            // Conduit networks of one conduit kind carrying different chemicals never touch:
+            // touching pressurized tubes (or mechanical pipes) merge into one network. A pipe
+            // against a tube is a different transmitter and connects to nothing.
             var networks = Blueprints.mekanismNetworks(build);
             for (int i = 0; i < networks.size(); i++) for (int j = i + 1; j < networks.size(); j++) {
-                assertTrue(Collections.disjoint(networks.get(i), networks.get(j)), build.name());
-                for (var cell : networks.get(i))
+                assertTrue(Collections.disjoint(networks.get(i).cells(), networks.get(j).cells()), build.name());
+                if (!networks.get(i).conduit().equals(networks.get(j).conduit())) continue;
+                for (var cell : networks.get(i).cells())
                     for (var side : dev.playertwo.core.machine.MachineConnections.Side.values())
-                        assertFalse(networks.get(j).contains(cell.plus(side)),
+                        assertFalse(networks.get(j).cells().contains(cell.plus(side)),
                                 build.name() + ": conduit networks touch at " + cell);
             }
             // Each link's endpoints lie in one routed network.
             for (var link : Blueprints.mekanismLinks(build)) {
                 var from = byNeed.get(link.fromMachine() + "." + link.fromNeed());
                 var to = byNeed.get(link.toMachine() + "." + link.toNeed());
-                assertTrue(networks.stream().anyMatch(n -> n.contains(from.endpoint()) && n.contains(to.endpoint())),
+                assertTrue(networks.stream().anyMatch(n -> n.cells().contains(from.endpoint()) && n.cells().contains(to.endpoint())),
                         build.name() + " link " + link.fromMachine() + "." + link.fromNeed() + " in one network");
             }
             // The configuration applied at build completion matches the assignments.

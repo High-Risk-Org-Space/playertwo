@@ -165,9 +165,12 @@ public final class MachineConnections {
     public record SideConfig(Cell at, String block, String transmission, Map<Side, String> dataBySide) {}
 
     /** A generated layout: placements to build, assignments made, configurations to apply. */
+    /** One routed conduit network: its conduit block and the cells it occupies. */
+    public record Network(String conduit, Set<Cell> cells) {}
+
     public record Layout(List<Goal.Placement> placements, List<Assignment> assignments,
                          List<SideConfig> sideConfigs, List<Link> links,
-                         List<Set<Cell>> conduitNetworks) {}
+                         List<Network> conduitNetworks) {}
 
     /**
      * Generate a layout from its declaration. Machines face north (the facing is then
@@ -267,13 +270,14 @@ public final class MachineConnections {
         Bounds bounds = Bounds.around(nodeCells.keySet());
         Map<Cell, String> occupied = null;
         List<Goal.Placement> conduits = null;
-        List<Set<Cell>> conduitNetworks = List.of();
+        List<Network> conduitNetworks = List.of();
         Random rng = new Random(42);
         for (int attempt = 0; attempt <= 500 && conduits == null; attempt++) {
             List<Link> order = new ArrayList<>(base);
             if (attempt > 0) Collections.shuffle(order, rng);
             Map<Cell, String> occ = new HashMap<>(nodeCells);
             Map<Integer, Set<Cell>> networks = new HashMap<>();
+            Map<Integer, String> networkConduit = new HashMap<>();
             List<Goal.Placement> placed = new ArrayList<>();
             boolean ok = true;
             for (Link l : order) {
@@ -287,6 +291,7 @@ public final class MachineConnections {
                 Set<Cell> cells = new HashSet<>(join);
                 cells.addAll(path);
                 networks.put(net, cells);
+                networkConduit.put(net, from.need().kind().conduit);
                 for (Cell c : path)
                     if (!occ.containsKey(c)) {
                         occ.put(c, from.need().kind().conduit);
@@ -296,7 +301,8 @@ public final class MachineConnections {
             if (ok) {
                 occupied = occ;
                 conduits = placed;
-                conduitNetworks = networks.values().stream().map(Set::copyOf).toList();
+                conduitNetworks = networks.entrySet().stream()
+                        .map(e -> new Network(networkConduit.get(e.getKey()), Set.copyOf(e.getValue()))).toList();
             }
         }
         if (conduits == null) throw new IllegalStateException("no routing order connects every link");
