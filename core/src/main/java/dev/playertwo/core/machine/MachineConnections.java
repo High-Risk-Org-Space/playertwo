@@ -266,11 +266,11 @@ public final class MachineConnections {
                 Integer net = networkOf.get(m.id() + "." + need.id());
                 String claim = need.kind().conduit + "@" + (net != null ? net
                         : need.kind() == Kind.POWER ? "power" : "unlinked:" + m.id() + "." + need.id());
-                String existing = claims.putIfAbsent(endpoint, claim);
-                if (existing != null && !existing.equals(claim)
-                        && !(need.kind() == Kind.POWER && existing.startsWith("mekanism:basic_universal_cable@")))
+                String priorClaim = claims.putIfAbsent(endpoint, claim);
+                if (priorClaim != null && !priorClaim.equals(claim)
+                        && !(need.kind() == Kind.POWER && priorClaim.startsWith("mekanism:basic_universal_cable@")))
                     throw new IllegalStateException(m.id() + "." + need.id() + " endpoint " + endpoint
-                            + " already claimed by " + existing);
+                            + " already claimed by " + priorClaim);
                 Assignment a = new Assignment(m, need, side, endpoint);
                 assignments.add(a);
                 assigned.put(m.id() + "." + need.id(), a);
