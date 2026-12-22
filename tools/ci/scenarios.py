@@ -783,6 +783,31 @@ def lava_headroom_escape(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
         lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
 
+def diamond_chestplate_full_pack(ox):
+    """Segment 51054301613 diamond gear: 4 diamonds held, 2 iron + 2 stone
+    pickaxes carried, pack full of multi-stack junk (lapis 127, raw copper
+    154, amethyst 43, coal 46, redstone 40, smooth basalt 51), cobble 11,
+    sticks 15, table 1. Plan inserted spare stone-pickaxe/stick chain and
+    wandered after birch logs x168 instead of mining the remaining diamonds;
+    spoil toss swapped x49. Arena: same pack (27 open slots filled), diamond
+    ore in sight east, no trees. Must mine 4 diamonds and craft the
+    chestplate with no log/stick chain."""
+    cmds = [f"fill {ox+7} -60 4 {ox+8} -59 6 minecraft:diamond_ore"]
+    gear = ["companion give minecraft:iron_pickaxe 2", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:diamond 4", "companion give minecraft:cobblestone 11",
+            "companion give minecraft:stick 15", "companion give minecraft:crafting_table 1",
+            "companion give minecraft:lapis_lazuli 127", "companion give minecraft:raw_copper 154",
+            "companion give minecraft:amethyst_block 43", "companion give minecraft:coal 46",
+            "companion give minecraft:redstone 40", "companion give minecraft:smooth_basalt 51",
+            "companion give minecraft:big_dripleaf 5", "companion give minecraft:rotten_flesh 5",
+            "companion give minecraft:bone 20", "companion give minecraft:leather 20",
+            "companion give minecraft:white_wool 20", "companion give minecraft:paper 20",
+            "companion give minecraft:feather 20", "companion give minecraft:sugar_cane 20",
+            "companion give minecraft:bamboo 20", "companion give minecraft:wheat_seeds 20"]
+    return cmds, (ox + 2, -60, 5), gear, "get 1 diamond chestplate", \
+        lambda y, inv, log: inv.get("minecraft:diamond_chestplate", 0) >= 1 \
+            and "birch_log" not in log and "no reachable" not in log
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -867,6 +892,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
+             ("diamond chestplate with full junk pack and four pickaxes", 300, diamond_chestplate_full_pack),
              ("nav terrain seed 1 cave gravel to target", 300, nav_terrain(1)),
              ("nav terrain seed 2 water shoreline to target", 300, nav_terrain(2)),
              ("nav terrain seed 3 lava canopy to target", 300, nav_terrain(3)),
