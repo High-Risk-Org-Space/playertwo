@@ -31,6 +31,21 @@ class ModRecipeTest {
     void readsEachModsRecipeShapes() throws IOException {
         var steel = parse("mekanism:metallurgic_infusing", "{\"chemicalInput\":{\"amount\":10,\"tag\":\"mekanism:carbon\"},\"itemInput\":{\"ingredient\":{\"tag\":\"forge:ingots/iron\"}},\"output\":{\"item\":\"mekanism:enriched_iron\"}}").orElseThrow();
         assertEquals(List.of(new RecipeJson.Slot(List.of("#forge:ingots/iron"), 1), new RecipeJson.Slot(List.of("minecraft:coal"), 1)), steel.inputs());
+        // Injecting spends ~200 mB of hydrogen chloride a run (the file states 1 mB/tick),
+        // made from salt through the supply chain: 140 salt a run, not one. Water vapour
+        // injecting is supplied by the chain and gathers nothing.
+        var shard = parse("mekanism:injecting", "{\"chemicalInput\":{\"amount\":1,\"gas\":\"mekanism:hydrogen_chloride\"},\"itemInput\":{\"ingredient\":{\"tag\":\"forge:ores/iron\"}},\"output\":{\"count\":4,\"item\":\"mekanism:shard_iron\"}}").orElseThrow();
+        assertEquals(List.of(new RecipeJson.Slot(List.of("#forge:ores/iron"), 1), new RecipeJson.Slot(List.of("mekanism:salt"), 140)), shard.inputs());
+        assertEquals(4, shard.outputCount());
+        var concrete = parse("mekanism:injecting", "{\"chemicalInput\":{\"amount\":1,\"tag\":\"mekanism:water_vapor\"},\"itemInput\":{\"ingredient\":{\"item\":\"minecraft:white_concrete_powder\"}},\"output\":{\"item\":\"minecraft:white_concrete\"}}").orElseThrow();
+        assertEquals(List.of(new RecipeJson.Slot(List.of("minecraft:white_concrete_powder"), 1)), concrete.inputs());
+        // The slurry chain is declared whole: ore and a sulfur dust in, five crystals out.
+        var slurry = packs().declaredRecipes().stream()
+                .filter(r -> r.type().equals("mekanism:slurry_chain")).toList();
+        assertEquals(7, slurry.size());
+        assertTrue(slurry.stream().allMatch(r -> r.outputCount() == 5
+                && r.inputs().get(1).alternatives().equals(List.of("mekanism:dust_sulfur"))));
+        assertEquals(List.of("mekanism:electrolytic_separator"), packs().supply("mekanism:purifying"));
         var saw = parse("thermal:sawmill", "{\"ingredient\":{\"tag\":\"minecraft:cherry_logs\"},\"result\":[{\"item\":\"minecraft:cherry_planks\",\"count\":6},{\"item\":\"thermal:sawdust\",\"chance\":1.25}]}").orElseThrow();
         assertEquals("minecraft:cherry_planks", saw.output());
         assertEquals(6, saw.outputCount());

@@ -160,7 +160,9 @@ class MachineSetupTest {
         assertEquals(Map.of("ae2:item_storage_cell_1k", 1), Blueprints.extras(Blueprints.ae2ControllerNetwork()));
 
         for (String machine : Blueprints.MEKANISM_MACHINES) {
-            if (machine.equals("purification_chamber")) continue; // gas layout asserted below
+            // Gas layouts and the storage tank are asserted below, not the bare machine.
+            if (List.of("purification_chamber", "chemical_injection_chamber", "chemical_dissolution_chamber",
+                    "basic_chemical_tank").contains(machine)) continue;
             Goal.Build b = Blueprints.mekanismMachine(machine).orElseThrow();
             var c = cells(b);
             assertEquals("mekanism:" + machine, c.get("2,0,0").item());
@@ -188,6 +190,48 @@ class MachineSetupTest {
         assertEquals(Map.of("minecraft:water_bucket", 1),
                 Blueprints.extras(Blueprints.mekanismPurification()),
                 "a dry separator makes no oxygen, so the build gathers its water");
+        assertEquals("mekanism:basic_chemical_tank", purify.get("6,0,0").item(),
+                "hydrogen ejects east into a tank, or it fills the separator and stops it");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("5,0,0").item());
+
+        // The injection chamber is not the bare machine either: its hydrogen chloride
+        // chain stands south of it (oxidizer, condensentrator, two separators, infuser).
+        var inject = cells(Blueprints.mekanismMachine("chemical_injection_chamber").orElseThrow());
+        assertEquals("mekanism:chemical_injection_chamber", inject.get("2,0,0").item());
+        assertEquals("mekanism:basic_pressurized_tube", inject.get("2,1,0").item(), "acid tube over the chamber");
+        assertEquals("mekanism:chemical_infuser", inject.get("2,0,3").item());
+        assertEquals("mekanism:electrolytic_separator", inject.get("-1,0,3").item(), "water separator, hydrogen east");
+        assertEquals("mekanism:electrolytic_separator", inject.get("5,0,6").item(), "brine separator");
+        assertEquals("facing=south", inject.get("5,0,6").state(), "chlorine ejects east facing south");
+        assertEquals("mekanism:rotary_condensentrator", inject.get("8,0,3").item());
+        assertEquals("mekanism:chemical_oxidizer", inject.get("11,0,3").item());
+        assertEquals("facing=north", inject.get("11,0,3").state(), "oxidizer output west");
+        assertEquals("mekanism:basic_mechanical_pipe", inject.get("5,1,6").item(), "liquid brine over the separator");
+        assertEquals(Blueprints.MEKANISM_GAS_POWER, inject.get("4,0,2").item());
+        assertEquals(Map.of("minecraft:water_bucket", 1), Blueprints.extras(Blueprints.mekanismInjection()),
+                "only the water separator starts with a bucket; brine is made, not poured");
+
+        // The slurry chain: dissolution, washer, crystallizer east along the row, the
+        // sulfuric acid chain south of them.
+        var slurry = cells(Blueprints.mekanismMachine("chemical_dissolution_chamber").orElseThrow());
+        assertEquals("mekanism:chemical_dissolution_chamber", slurry.get("2,0,0").item());
+        assertEquals("mekanism:chemical_washer", slurry.get("4,0,0").item());
+        assertEquals("mekanism:chemical_crystallizer", slurry.get("6,0,0").item());
+        assertEquals("mekanism:basic_pressurized_tube", slurry.get("3,0,0").item(), "dirty slurry east");
+        assertEquals("mekanism:basic_pressurized_tube", slurry.get("5,0,0").item(), "clean slurry east");
+        assertEquals("mekanism:basic_pressurized_tube", slurry.get("2,1,0").item(), "acid tube over the chamber");
+        assertEquals("mekanism:chemical_infuser", slurry.get("2,0,3").item(), "sulfuric acid infuser");
+        assertEquals("mekanism:chemical_infuser", slurry.get("6,0,3").item(), "sulfur trioxide infuser");
+        assertEquals("mekanism:rotary_condensentrator", slurry.get("0,0,3").item(), "water vapour");
+        assertEquals("mekanism:chemical_oxidizer", slurry.get("9,0,3").item(), "sulfur dioxide");
+        assertEquals("mekanism:electrolytic_separator", slurry.get("4,0,6").item(), "oxygen");
+        assertEquals(Map.of("minecraft:water_bucket", 7), Blueprints.extras(Blueprints.mekanismSlurry()),
+                "separator, washer (five) and condensentrator water");
+
+        // Gas storage on its own: just the tank, no cable or power.
+        var tank = cells(Blueprints.mekanismMachine("basic_chemical_tank").orElseThrow());
+        assertEquals(Map.of("2,0,0", tank.get("2,0,0")), tank);
+        assertEquals("mekanism:basic_chemical_tank", tank.get("2,0,0").item());
     }
 
     @Test
@@ -205,6 +249,10 @@ class MachineSetupTest {
                 "a clump order builds the chamber with its oxygen supply, not the bare chamber");
         for (String type : List.of("mekanism:crushing", "mekanism:combining", "mekanism:sawing", "mekanism:compressing"))
             assertTrue(Blueprints.forRecipe(type).isPresent(), type);
+        assertEquals("mekanism chemical injection chamber", Blueprints.forRecipe("mekanism:injecting").orElseThrow().name(),
+                "a shard order builds the chamber with its hydrogen chloride chain");
+        assertEquals("mekanism chemical dissolution chamber", Blueprints.forRecipe("mekanism:slurry_chain").orElseThrow().name(),
+                "a crystal order builds the slurry chain with its acid supply");
         assertTrue(Blueprints.forRecipe("botania:mana_infusion").isEmpty(), "no layout, no auto-build");
     }
 
@@ -226,6 +274,16 @@ class MachineSetupTest {
                 parser.parse("build a mekanism enrichment chamber").orElseThrow());
         assertEquals(Blueprints.mekanismMachine("precision_sawmill").orElseThrow(),
                 parser.parse("build a mekanism precision sawmill").orElseThrow());
+        assertEquals(Blueprints.mekanismInjection(),
+                parser.parse("build a mekanism chemical injection chamber").orElseThrow());
+        assertEquals(Blueprints.mekanismSlurry(),
+                parser.parse("build a mekanism chemical dissolution chamber").orElseThrow());
+        assertEquals(Blueprints.mekanismMachine("chemical_oxidizer").orElseThrow(),
+                parser.parse("build a mekanism chemical oxidizer").orElseThrow());
+        assertEquals(Blueprints.mekanismMachine("chemical_infuser").orElseThrow(),
+                parser.parse("build a mekanism chemical infuser").orElseThrow());
+        assertEquals(Blueprints.mekanismMachine("basic_chemical_tank").orElseThrow(),
+                parser.parse("build a mekanism basic chemical tank").orElseThrow());
         assertTrue(parser.parse("build a mekanism fusion reactor").isEmpty());
         // Orientation survives the codec; old saves without state still load.
         assertEquals(Blueprints.createCrusher(), GoalCodec.fromJson(GoalCodec.toJson(Blueprints.createCrusher())).orElseThrow());

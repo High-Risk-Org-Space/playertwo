@@ -147,6 +147,22 @@ def _me_controller_network(probe, gear, order):
     return _case(gear, order, passed)
 
 
+def _standing_purification():
+    gear = ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
+            "mekanism:basic_pressurized_tube 4", "mekanism:basic_chemical_tank 1",
+            "mekanism:basic_universal_cable 3", "powah:energy_cell_creative 1",
+            "minecraft:water_bucket 1", "minecraft:iron_ore 1"]
+    def build(ox):
+        # A bare chamber stands south-east of the companion, powered by nothing and fed
+        # no oxygen. The clump order must build the supply chain, not use this chamber.
+        cmds = [f"setblock {ox + 8} -60 10 mekanism:purification_chamber[facing=north]"]
+        return cmds, (ox + 2, -60, 5), [f"companion give {g}" for g in gear], \
+            "get 3 mekanism:clump_iron", \
+            _use("purification", "Built the mekanism purification chamber.", "mekanism:clump_iron",
+                 "mekanism:purification_chamber")
+    return build
+
+
 def register_machine_scenarios(mod_scenarios, probe):
     pack = CREATE + [
         ("build and use an ae2 inscriber", 150, _case(
@@ -240,11 +256,54 @@ def register_machine_scenarios(mod_scenarios, probe):
         # the chamber, iron ore purifies to clumps. No flint carried: the oxygen is piped.
         ("build and use a mekanism purification chamber", 240, _case(
             ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
-             "mekanism:basic_pressurized_tube 3", "mekanism:basic_universal_cable 3",
+             "mekanism:basic_pressurized_tube 4", "mekanism:basic_chemical_tank 1",
+             "mekanism:basic_universal_cable 3",
              "powah:energy_cell_creative 1", "minecraft:water_bucket 1", "minecraft:iron_ore 1"],
             "build a mekanism purification chamber then get 3 mekanism:clump_iron",
             _use("purification", "Built the mekanism purification chamber.", "mekanism:clump_iron",
                  "mekanism:purification_chamber"))),
+        # Thirteen ores spend about 2,600 mB of oxygen: more than the first bucket's
+        # 500, so the separator must be topped up from carried buckets while the batch
+        # waits, and the 5,200 mB of hydrogen made alongside must go into the chemical
+        # tank instead of filling the separator and stopping it.
+        ("build and use a mekanism purification chamber on refills", 600, _case(
+            ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
+             "mekanism:basic_pressurized_tube 4", "mekanism:basic_chemical_tank 1",
+             "mekanism:basic_universal_cable 3",
+             "powah:energy_cell_creative 1", "minecraft:water_bucket 6", "minecraft:iron_ore 13"],
+            "build a mekanism purification chamber then get 39 mekanism:clump_iron",
+            _use("purification", "Built the mekanism purification chamber.", "mekanism:clump_iron",
+                 "mekanism:purification_chamber"))),
+        # A purification chamber standing alone has no oxygen: the order must build the
+        # supply chain instead of planning against the bare chamber and failing at use.
+        ("purify beside a standing chamber with no oxygen supply", 300, _standing_purification()),
+        # Hydrogen chloride: salt through the oxidizer and condensentrator to brine, a
+        # separator's chlorine and another's hydrogen into the chemical infuser, acid
+        # gas into the injection chamber. 140 salt is one run's worth with margin.
+        ("build and use a mekanism chemical injection chamber", 600, _case(
+            ["mekanism:chemical_injection_chamber 1", "mekanism:chemical_infuser 1",
+             "mekanism:electrolytic_separator 2", "mekanism:rotary_condensentrator 1",
+             "mekanism:chemical_oxidizer 2", "mekanism:basic_pressurized_tube 18",
+             "mekanism:basic_mechanical_pipe 7", "mekanism:basic_universal_cable 38",
+             "powah:energy_cell_creative 2", "minecraft:water_bucket 1",
+             "mekanism:salt 140", "minecraft:iron_ore 1"],
+            "build a mekanism chemical injection chamber then get 4 mekanism:shard_iron",
+            _use("injection", "Built the mekanism chemical injection chamber.", "mekanism:shard_iron",
+                 "mekanism:chemical_injection_chamber"))),
+        # The slurry chain: sulfuric acid from one sulfur dust (oxidizer, two infusers,
+        # separator oxygen, condensentrator water vapour) dissolves the ore, the washer
+        # rinses it in five buckets of water, the crystallizer makes five crystals.
+        ("build and use a mekanism chemical dissolution chamber", 600, _case(
+            ["mekanism:chemical_dissolution_chamber 1", "mekanism:chemical_washer 1",
+             "mekanism:chemical_crystallizer 1", "mekanism:chemical_infuser 2",
+             "mekanism:rotary_condensentrator 1", "mekanism:chemical_oxidizer 1",
+             "mekanism:electrolytic_separator 1", "mekanism:basic_pressurized_tube 22",
+             "mekanism:basic_universal_cable 23",
+             "powah:energy_cell_creative 2", "minecraft:water_bucket 7",
+             "mekanism:dust_sulfur 1", "minecraft:iron_ore 1"],
+            "build a mekanism chemical dissolution chamber then get 5 mekanism:crystal_iron",
+            _use("slurry", "Built the mekanism chemical dissolution chamber.", "mekanism:crystal_iron",
+                 "mekanism:chemical_dissolution_chamber"))),
     ]
     mod_scenarios["create"] += CREATE
     mod_scenarios["pack"] += pack

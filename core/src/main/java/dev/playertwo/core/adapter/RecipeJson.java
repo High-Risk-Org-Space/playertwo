@@ -11,8 +11,14 @@ import java.util.*;
 public final class RecipeJson {
     private RecipeJson() {}
 
-    /** A gas or infusion type and the item that provides it, {@code per} units each; a null item means the station's setup supplies it. */
-    public record Chemical(String item, int per) {}
+    /**
+     * A gas or infusion type and the item that provides it, {@code per} units each; a null
+     * item means the station's setup supplies it. {@code count} overrides the per-unit
+     * arithmetic with a fixed item count a run, for a chemical the file states per tick.
+     */
+    public record Chemical(String item, int per, int count) {
+        public Chemical(String item, int per) { this(item, per, 0); }
+    }
 
     /**
      * @param inputs    dotted paths; a trailing {@code []} means every element of the array is a separate input
@@ -197,12 +203,14 @@ public final class RecipeJson {
             if (shape.chemical() != null) {
                 JsonObject c = at(recipe, shape.chemical()).getAsJsonObject();
                 String kind = c.has("tag") ? c.get("tag").getAsString() : c.has("gas") ? c.get("gas").getAsString()
+                        : c.has("slurry") ? c.get("slurry").getAsString()
                         : c.has("infuse_type") ? c.get("infuse_type").getAsString() : "";
                 Chemical known = shape.chemicals().get(kind);
                 if (known == null) return Optional.empty();
                 if (known.item() != null) {
                     int amount = c.has("amount") ? c.get("amount").getAsInt() : 1;
-                    in.add(new Slot(List.of(known.item()), (amount + known.per() - 1) / known.per()));
+                    in.add(new Slot(List.of(known.item()),
+                            known.count() > 0 ? known.count() : (amount + known.per() - 1) / known.per()));
                 }
             }
             if (shape.centre() != null) {
