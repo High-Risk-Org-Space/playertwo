@@ -1711,7 +1711,7 @@ final class EntityBody implements Body {
             if (target == null && within != null) { endJob(); return Status.FAILED; }
             bestDist = Double.MAX_VALUE; noProgress = 0;
             if (target == null) {
-                if (block.defaultBlockState().is(BlockTags.LOGS) && waitingForTree()) { jobTicks = 0; return Status.RUNNING; }
+                if (block.defaultBlockState().is(BlockTags.LOGS) && waitingForTree(block)) { jobTicks = 0; return Status.RUNNING; }
                 // Never reclaim prospecting infrastructure mid-prospect: this teardown mined
                 // the bridge landing digCells had just placed, so prospecting placed it
                 // again, forever, at -236,-25,-192 (diamond gear run 50737615481).
@@ -3468,7 +3468,14 @@ final class EntityBody implements Body {
     }
 
     /** No log in sight, but our replanted sapling is growing: wait for it, bounded, instead of wandering off. */
-    private boolean waitingForTree() {
+    private boolean waitingForTree(Block wantedLog) {
+        // Only wait for a tree that can satisfy this job: waiting on a replanted
+        // birch for an oak_log gather stood in place 14249 ticks in a birch forest
+        // while the shelter cap burned (build run 51176672608). A different
+        // species means search/fail/replan to the species that is actually here.
+        if (replantLog == null) return false;
+        Block replantBlock = BuiltInRegistries.BLOCK.get(Compat.id(replantLog));
+        if (!replantBlock.equals(wantedLog) && !wanted.contains(replantBlock)) return false;
         if (!tryReplant()) return false;
         patient(); pendingAbort = false; // standing by a growing tree is the work
         if (plantedTick < 0) plantedTick = me.tickCount;
