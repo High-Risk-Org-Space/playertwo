@@ -2660,6 +2660,19 @@ final class EntityBody implements Body {
                     out.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
         }
         dbg(label + " be fields " + be.getClass().getName() + " " + out);
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass())
+            for (var f : c.getDeclaredFields()) if (f.getName().equals("transmitter")) {
+                try {
+                    f.setAccessible(true); Object tr = f.get(be);
+                    if (tr == null) continue;
+                    StringBuilder tm = new StringBuilder();
+                    for (Class<?> c2 = tr.getClass(); c2 != null; c2 = c2.getSuperclass()) {
+                        for (var f2 : c2.getDeclaredFields()) tm.append(f2.getName()).append(':').append(f2.getType().getSimpleName()).append(' ');
+                        for (var m : c2.getDeclaredMethods()) tm.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+                    }
+                    dbg(label + " transmitter " + tr.getClass().getName() + " " + tm);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
     }
 
 
@@ -2784,12 +2797,12 @@ final class EntityBody implements Body {
                     if (!cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens"))) {
                         // Split run 51001071679: build failed before the ingredient path
                         // ("couldn't build the laser drill: ore_laser_base took no
-                        // laser_lens15", zero "put into" lines) because only the
+                        // laser_lens0", zero "put into" lines) because only the
                         // ingredient path tried the named lens component. Fit it here too.
                         boolean fitted = putIntoComponent(cell, "lens",
-                                new ItemStack(itemOf("industrialforegoing:laser_lens15")));
-                        if (fitted) removeItems("industrialforegoing:laser_lens15", 1);
-                        else if (!installInto(cell, List.of(List.of("industrialforegoing:laser_lens15")),
+                                new ItemStack(itemOf("industrialforegoing:laser_lens0")));
+                        if (fitted) removeItems("industrialforegoing:laser_lens0", 1);
+                        else if (!installInto(cell, List.of(List.of("industrialforegoing:laser_lens0")),
                                 pl.item(), true, false, List.of(), false))
                             return false;
                     }
@@ -3024,7 +3037,7 @@ final class EntityBody implements Body {
             // An ore laser base gathers its white lens, unless one is already fitted.
             if (pl.item().equals("industrialforegoing:ore_laser_base")
                     && !cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens")))
-                out.merge("industrialforegoing:laser_lens15", 1, Integer::sum);
+                out.merge("industrialforegoing:laser_lens0", 1, Integer::sum);
             // The latex line's unit gathers its water bucket, unless already poured.
             if (pl.item().equals("industrialforegoing:latex_processing_unit")
                     && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:basic_mechanical_pipe"))
