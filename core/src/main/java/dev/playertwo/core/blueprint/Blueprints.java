@@ -888,8 +888,9 @@ public final class Blueprints {
 
     /**
      * A chemical injection chamber with its hydrogen chloride supply built in: the whole
-     * chain south of the chamber. Salt in a chemical oxidizer (facing south, so its output
-     * face points west) becomes gaseous brine, a rotary condensentrator condenses it to
+     * chain south of the chamber. Salt in a chemical oxidizer (facing north, so its
+     * output face points west — scenario dumps showed the gas retained facing south)
+     * becomes gaseous brine, a rotary condensentrator condenses it to
      * liquid brine piped over into a separator, which splits it into chlorine (east face
      * when facing south, tubed west into the chemical infuser's east input) and sodium,
      * which fills its tank harmlessly at this scale. A second separator splits the poured
@@ -908,11 +909,11 @@ public final class Blueprints {
                 exact(-1, 0, 3, "mekanism:electrolytic_separator", "facing=north"),
                 exact(5, 0, 6, "mekanism:electrolytic_separator", "facing=south"),
                 exact(8, 0, 3, "mekanism:rotary_condensentrator", "facing=north"),
-                exact(11, 0, 3, "mekanism:chemical_oxidizer", "facing=south"),
+                exact(11, 0, 3, "mekanism:chemical_oxidizer", "facing=north"),
                 // A second oxidizer: one oxidizes a salt in about five seconds, so a
                 // run's 140 salt through one machine is twelve minutes of brine making
                 // before the chamber can finish; two halve that.
-                exact(11, 0, 6, "mekanism:chemical_oxidizer", "facing=west")));
+                exact(11, 0, 6, "mekanism:chemical_oxidizer", "facing=east")));
         // Hydrogen chloride: infuser front, up and north over the chamber.
         out.add(exact(2, 0, 2, "mekanism:basic_pressurized_tube"));
         out.add(exact(2, 1, 2, "mekanism:basic_pressurized_tube"));
@@ -971,7 +972,7 @@ public final class Blueprints {
      * The 5x slurry chain with its sulfuric acid supply built in. East along the chamber
      * row: dissolution chamber, chemical washer and chemical crystallizer, slurry leaving
      * each machine's east face into the next one's west face. South of them the acid
-     * chain: a sulfur dust in the oxidizer (facing south, output west) makes 100 mB of
+     * chain: a sulfur dust in the oxidizer (facing north, output west) makes 100 mB of
      * sulfur dioxide for the first chemical infuser's east input; a separator's oxygen
      * (east face facing south, tubed north then west) takes its west input, and sulfur
      * trioxide leaves its front, up and west at height two into the second infuser's east
@@ -992,7 +993,7 @@ public final class Blueprints {
                 exact(2, 0, 3, "mekanism:chemical_infuser", "facing=north"),
                 exact(6, 0, 3, "mekanism:chemical_infuser", "facing=north"),
                 exact(0, 0, 3, "mekanism:rotary_condensentrator", "facing=north"),
-                exact(9, 0, 3, "mekanism:chemical_oxidizer", "facing=south"),
+                exact(9, 0, 3, "mekanism:chemical_oxidizer", "facing=north"),
                 exact(4, 0, 6, "mekanism:electrolytic_separator", "facing=south")));
         // Dirty slurry east into the washer, clean slurry east into the crystallizer.
         out.add(exact(3, 0, 0, "mekanism:basic_pressurized_tube"));
