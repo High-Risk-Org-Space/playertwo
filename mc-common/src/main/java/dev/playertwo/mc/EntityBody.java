@@ -2678,6 +2678,27 @@ final class EntityBody implements Body {
 
     private int lastComponentFitted;
 
+    /** The laser lens fitted in an ore laser base's lens component, or null. */
+    private String fittedLens(BlockPos cell) {
+        if (cell == null || !level().hasChunkAt(cell)) return null;
+        var be = level().getBlockEntity(cell);
+        if (be == null) return null;
+        try {
+            Object comp = null;
+            for (Class<?> c = be.getClass(); c != null && comp == null; c = c.getSuperclass())
+                for (var f : c.getDeclaredFields()) if (f.getName().equals("lens")) {
+                    f.setAccessible(true); comp = f.get(be);
+                }
+            if (comp == null) return null;
+            var get = comp.getClass().getMethod("getStackInSlot", int.class);
+            get.setAccessible(true);
+            Object slot0 = get.invoke(comp, 0);
+            return slot0 instanceof ItemStack held && !held.isEmpty() ? idOf(held) : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Put a stack into a named component field (IF lens:SidedInventoryComponent) reflectively. */
     private boolean putIntoComponent(BlockPos cell, String fieldName, ItemStack stack) {
         var be = level().getBlockEntity(cell);
@@ -3844,6 +3865,11 @@ final class EntityBody implements Body {
         // extra, or the extra lands in the main slot and the main is then refused).
         Map<String, Integer> inv = inventory(), use = new java.util.LinkedHashMap<>();
         for (Ingredient ing : r.inputs()) {
+            // A lens already fitted in the standing ore laser base is the catalyst
+            // this recipe wants; it is not carried and not consumed (run 51145586092:
+            // the build fitted all six, then coal ore had no feasible plan).
+            String fitted = fittedLens(station);
+            if (fitted != null && ing.alternatives().contains(fitted)) continue;
             List<String> alts = new ArrayList<>(ing.alternatives());
             if (ing.uneven()) {
                 // One kind alone, at its own count (one coal coke or four charcoal): the
@@ -6731,6 +6757,14 @@ final class EntityBody implements Body {
         if (found.contains("bloodmagic:altar") && BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
             BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
             if (altar != null) found.add("bloodmagic:altar@" + bloodAltarTier(altar));
+        }
+        // A standing ore laser base's fitted lens, so the planner credits it as the
+        // recipe's catalyst instead of demanding a carried spare (run 51145586092).
+        if (found.contains("industrialforegoing:ore_laser_base")
+                && BuiltInRegistries.BLOCK.containsKey(Compat.id("industrialforegoing:ore_laser_base"))) {
+            BlockPos base = findStation(BuiltInRegistries.BLOCK.get(Compat.id("industrialforegoing:ore_laser_base")));
+            String lens = fittedLens(base);
+            if (lens != null) found.add("industrialforegoing:ore_laser_base|lens=" + lens);
         }
         // Standing heat-tiered casing (a blast furnace): report the heat its casing
         // actually reaches, so a too-cold furnace plans an in-place upgrade and a hot

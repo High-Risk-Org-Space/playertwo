@@ -518,6 +518,30 @@ assertEquals(1, countItem(purify, "mekanism:basic_chemical_tank"), "hydrogen tub
                 "the input is missing too, so the station is not the only blocker");
     }
 
+    @Test
+    void fittedLaserLensSatisfiesCoalOreRecipe() throws IOException {
+        // Run 51145586092: building the laser drill fitted all six lenses, then
+        // "get 1 minecraft:coal_ore" found no route because the recipe declares
+        // the lens as a carried input. A fitted lens is the catalyst: credit it.
+        AdapterRegistry ad = new AdapterRegistry();
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/industrialforegoing.json"))) { ad.load(r); }
+        Knowledge k = new Knowledge();
+        k.addRecipe(new Recipe("playertwo:laser_drill_ore/coal_ore", "industrialforegoing:laser_drill_ore",
+                List.of(Ingredient.of(1, "industrialforegoing:laser_lens15")), "minecraft:coal_ore", 1));
+        Planner planner = new Planner(k, ad);
+        assertTrue(planner.plan("minecraft:coal_ore", 1, Map.of(),
+                Set.of("industrialforegoing:ore_laser_base",
+                        "industrialforegoing:ore_laser_base|lens=industrialforegoing:laser_lens15"),
+                Map.of()).feasible(), "fitted lens15 credits the coal recipe");
+        assertFalse(planner.plan("minecraft:coal_ore", 1, Map.of(),
+                Set.of("industrialforegoing:ore_laser_base"), Map.of()).feasible(),
+                "no lens fitted or carried: no route");
+        assertFalse(planner.plan("minecraft:coal_ore", 1, Map.of(),
+                Set.of("industrialforegoing:ore_laser_base",
+                        "industrialforegoing:ore_laser_base|lens=industrialforegoing:laser_lens3"),
+                Map.of()).feasible(), "a diamond lens does not credit the coal recipe");
+    }
+
     static final List<String> SETUP_TYPES = List.of(
             "farmersdelight:cooking",
             "thermal:pulverizer", "thermal:sawmill", "thermal:smelter", "thermal:furnace", "thermal:centrifuge",
