@@ -3582,7 +3582,11 @@ final class EntityBody implements Body {
 
     private boolean startEscape(String why) {
         if (escaping) { ascend(); return true; }
-        if (escapeCoolingDown() || !undergroundHere()) return false;
+        // Enclosed at surface height counts too: bow milestone run 50924648863 hunted
+        // spiders inside a dark-oak canopy at y=70 (surfaceAround=70, so below(4) was
+        // false), wander oscillated between three leaf cells, and every watchdog abort
+        // replanned the same spider hunt for the 1560s cap with zero string.
+        if (escapeCoolingDown() || !(undergroundHere() || enclosedHere())) return false;
         escaping = true;
         event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
         ascend();
