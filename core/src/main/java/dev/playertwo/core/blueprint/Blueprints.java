@@ -1019,8 +1019,9 @@ public final class Blueprints {
      * the controller (32 channels, where a glass cable carries 8 and an ad-hoc network 8 in
      * total), a drive on top of the spine and a second drive east of it, two interfaces, two
      * pattern providers each with a molecular assembler, 1k and 4k crafting storage, and an ME
-     * terminal and a pattern encoding terminal fitted as parts on the spine's south faces for
-     * the player. Every device beyond the controller's own faces reaches the controller only
+     * terminal and a pattern encoding terminal fitted as parts on glass-cable branches south
+     * of the spine for the player (parts cannot attach to a dense cable; full-block devices
+     * branch off it directly). Every device beyond the controller's own faces reaches the controller only
      * through a cable cell, so the network working at all proves the cable run connects: each
      * cable is shift-clicked onto the AE2 block or cable bus below it, and each terminal part
      * onto its cable bus's south face, as a player places parts. A 1k storage cell per drive is
@@ -1038,8 +1039,10 @@ public final class Blueprints {
                 exact(3, 0, 0, "ae2:controller"),
                 exact(3, 1, 0, "ae2:fluix_smart_dense_cable"),
                 exact(3, 2, 0, "ae2:fluix_smart_dense_cable"),
-                exact(3, 1, 0, "ae2:terminal", "facing=south"),
-                exact(3, 2, 0, "ae2:pattern_encoding_terminal", "facing=south"),
+                exact(3, 1, 1, "ae2:fluix_glass_cable"),
+                exact(3, 2, 1, "ae2:fluix_glass_cable"),
+                exact(3, 1, 1, "ae2:terminal", "facing=south"),
+                exact(3, 2, 1, "ae2:pattern_encoding_terminal", "facing=south"),
                 exact(2, 0, 0, "ae2:interface"),
                 exact(3, 0, -1, "ae2:pattern_provider"),
                 exact(3, 1, -1, "ae2:molecular_assembler"),

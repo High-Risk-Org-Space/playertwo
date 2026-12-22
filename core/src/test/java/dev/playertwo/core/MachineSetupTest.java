@@ -171,10 +171,12 @@ class MachineSetupTest {
         assertEquals(2, large.placements().stream().filter(pl -> pl.item().equals("ae2:pattern_provider")).count());
         assertEquals(2, large.placements().stream().filter(pl -> pl.item().equals("ae2:molecular_assembler")).count());
         assertEquals(2, large.placements().stream().filter(pl -> pl.item().equals("ae2:interface")).count());
+        assertEquals(2, large.placements().stream().filter(pl -> pl.item().equals("ae2:fluix_glass_cable")).count(),
+                "glass branches south of the spine: parts cannot attach to a dense cable");
         assertTrue(large.placements().stream().anyMatch(pl -> pl.item().equals("ae2:pattern_encoding_terminal")
-                && pl.state().equals("facing=south")), "encoding terminal part on the spine's south face");
+                && pl.state().equals("facing=south")), "encoding terminal part on a glass branch's south face");
         assertTrue(large.placements().stream().anyMatch(pl -> pl.item().equals("ae2:terminal")
-                && pl.state().equals("facing=south")), "ME terminal part on the spine's south face");
+                && pl.state().equals("facing=south")), "ME terminal part on a glass branch's south face");
         assertEquals(Map.of("ae2:item_storage_cell_1k", 2), Blueprints.extras(large),
                 "one storage cell gathered per drive");
         assertEquals(large, GoalCodec.fromJson(GoalCodec.toJson(large)).orElseThrow(),

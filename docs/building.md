@@ -221,7 +221,7 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   fluix smart dense spine over the controller (32 channels where glass carries 8) with a
   drive on top, a second drive, interface, pattern provider and assembler branching off the
   spine, 1k and 4k crafting storage, and an ME terminal and a pattern encoding terminal
-  fitted as parts on the spine's south faces. Cables and terminals are parts, not blocks, so
+  fitted as parts on glass-cable branches south of the spine (parts cannot attach to a dense cable). Cables and terminals are parts, not blocks, so
   each is shift-clicked onto the AE2 block or cable bus it connects to, like a player places
   parts against a machine — a plain click is swallowed by the block's own use — and a part
   cell counts as done only where the bus there actually holds that part. Any network gathers
