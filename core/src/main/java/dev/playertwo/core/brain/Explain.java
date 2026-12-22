@@ -62,6 +62,7 @@ public final class Explain {
                 + (e.enchantment().isEmpty() ? "" : " with " + e.enchantment().replace('_', ' '));
         if (g instanceof Goal.Anvil a) return "I'm trying to " + (a.combine() ? "combine " : "repair ")
                 + (a.item().isEmpty() ? "my gear" : name(a.item())) + " on an anvil";
+        if (g instanceof Goal.EncodePattern e) return "I'm trying to encode an AE2 pattern for " + name(e.item()) + " and fit it into a pattern provider";
         if (g instanceof Goal.Grindstone gr) return "I'm trying to grind the enchantments off "
                 + (gr.item().isEmpty() ? "my gear" : name(gr.item()));
         if (g instanceof Goal.Explore e) return e.kind().equals("stronghold") ? "I'm trying to find the stronghold by throwing eyes of ender"
