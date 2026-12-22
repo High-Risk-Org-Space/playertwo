@@ -665,14 +665,14 @@ def nav_terrain(seed):
         cmds = []
         heights = []
         h = -60
-        for i in range(49):
+        for i in range(25):
             h = max(-62, min(-48, h + rng.choice([-2,-1,-1,0,0,1,1,2,3])))
             heights.append(h)
             cmds.append(f"fill {ox+i} -64 0 {ox+i} {h-1} 10 minecraft:stone")
             cmds.append(f"fill {ox+i} {h} 0 {ox+i} {h} 10 minecraft:grass_block")
         # features by seed
         f = seed % 6
-        mid = 24; mh = heights[mid]
+        mid = 12; mh = heights[mid]
         if f == 0:  # cliff + overhang
             cmds += [f"fill {ox+mid} {mh+1} 0 {ox+mid+2} {mh+6} 10 minecraft:stone",
                      f"fill {ox+mid-2} {mh+5} 0 {ox+mid+2} {mh+5} 10 minecraft:stone"]
@@ -692,7 +692,7 @@ def nav_terrain(seed):
         else:  # underground pocket under path + steep heights
             cmds += [f"fill {ox+mid} {mh-4} 2 {ox+mid+8} {mh-2} 8 minecraft:air",
                      f"fill {ox+mid+10} {mh+1} 0 {ox+mid+12} {mh+8} 10 minecraft:stone"]
-        tx = ox + 44; ty = heights[44] + 1
+        tx = ox + 20; ty = heights[20] + 1  # visible marker within scan radius: navigation, not search
         cmds.append(f"setblock {tx} {ty} 5 minecraft:wet_sponge")
         gear = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
                 "companion give minecraft:stone_shovel 1", "companion give minecraft:dirt 64",
