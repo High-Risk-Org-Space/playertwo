@@ -871,7 +871,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("nav terrain seed 21 lava canopy to target", 300, nav_terrain(21)),
              ("nav terrain seed 22 trees sand to target", 300, nav_terrain(22)),
              ("nav terrain seed 23 underground pocket to target", 300, nav_terrain(23)),
-             ("nav terrain seed 24 cliff overhang to target", 300, nav_terrain(24)))]
+             ("nav terrain seed 24 cliff overhang to target", 300, nav_terrain(24))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
