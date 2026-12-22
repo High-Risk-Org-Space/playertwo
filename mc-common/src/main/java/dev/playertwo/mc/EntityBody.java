@@ -2506,9 +2506,17 @@ final class EntityBody implements Body {
                 return true;
             }
         }
-        // More above, with air under it down to headroom: it is about to fall through; wait beside it.
-        return level().getBlockState(dest.above(3)).getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                && open(dest.above(2));
+        // More above, with air under it down to headroom: it is about to fall through.
+        // Waiting beside it forever looped escape at 25,50,56 (iron run 50984888260,
+        // stuck level 84, tunnel cells open all directions): dig the falling block
+        // itself from beside the step, like a player clearing a gravel pocket.
+        if (level().getBlockState(dest.above(3)).getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+                && open(dest.above(2))) {
+            event("escape", "clearFalling", "dig-overhead", dest.above(3), "falling block over step, digging it");
+            mineCell(dest.above(3));
+            return true;
+        }
+        return false;
     }
 
     /**
