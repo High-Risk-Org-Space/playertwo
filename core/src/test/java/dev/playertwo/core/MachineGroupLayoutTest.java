@@ -66,16 +66,16 @@ class MachineGroupLayoutTest {
     void existingPipelinesAreReusedNotDuplicated() {
         var source = List.of(new MachineGroupLayout.SourceSpec(Blueprints.MEKANISM_GAS_POWER, "facing=north"));
         var greenfield = MachineGroupLayout.place(purificationSpecs(), purificationLinks(), source);
-        // A standing power cable south of where the group wants to be, and a standing oxygen
-        // tube west of the chamber: the group joins both instead of laying parallel runs.
+        // A standing power cable row and oxygen tube where the group wants to be: the group
+        // joins both instead of laying parallel runs.
         var existing = List.of(
                 new MachineConnections.ExistingPipeline("mekanism:basic_universal_cable", "power",
-                        Set.of(new MachineConnections.Cell(2, 0, 1), new MachineConnections.Cell(3, 0, 1),
-                                new MachineConnections.Cell(4, 0, 1), new MachineConnections.Cell(5, 0, 1),
-                                new MachineConnections.Cell(5, 0, 2))),
+                        Set.of(new MachineConnections.Cell(-2, 0, 1), new MachineConnections.Cell(-1, 0, 1),
+                                new MachineConnections.Cell(0, 0, 1), new MachineConnections.Cell(1, 0, 1),
+                                new MachineConnections.Cell(2, 0, 1), new MachineConnections.Cell(3, 0, 1))),
                 new MachineConnections.ExistingPipeline("mekanism:basic_pressurized_tube", "oxygen",
-                        Set.of(new MachineConnections.Cell(1, 0, 0), new MachineConnections.Cell(0, 0, 0),
-                                new MachineConnections.Cell(0, 0, 1), new MachineConnections.Cell(0, 0, 2))));
+                        Set.of(new MachineConnections.Cell(-1, 0, 0), new MachineConnections.Cell(0, 0, 0),
+                                new MachineConnections.Cell(1, 0, 0))));
         var reused = MachineGroupLayout.place(purificationSpecs(), purificationLinks(), source, existing);
         assertTrue(reused.reusedCells() > 0, "standing pipeline cells joined");
         assertTrue(reused.newConduitCells() < greenfield.newConduitCells(),
