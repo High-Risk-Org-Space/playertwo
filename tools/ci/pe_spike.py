@@ -127,7 +127,7 @@ task("farm-wheat", 600,
      ["fill 603 -61 3 607 -61 7 minecraft:farmland[moisture=7]",
       "fill 603 -60 3 607 -60 7 minecraft:wheat[age=7]"],
      [],
-     "farm 10",
+     "harvest_farm",
      lambda pos, inv: inv.get("minecraft:wheat", 0) >= 5, 150)
 
 print("PE-SPIKE SUMMARY")

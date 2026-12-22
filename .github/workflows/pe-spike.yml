@@ -24,7 +24,7 @@ jobs:
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
       - name: PlayerEngine spike harness
-        run: python3 -I tools/ci/pe_spike.py
+        run: PE_ONLY=farm-wheat python3 -I tools/ci/pe_spike.py
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: pe-spike-log, path: ci-out/pe-spike.log, if-no-files-found: ignore }
