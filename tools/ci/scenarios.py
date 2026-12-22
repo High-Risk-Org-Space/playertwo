@@ -1190,8 +1190,10 @@ MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, wa
 # It must chain gathering/crafting/smelting itself, including the tools and stations each step needs.
 # Run with TICK_RATE set (1.21.1+ /tick rate) as fast as the CPU allows; limits are wall seconds.
 def outcome_arena(ox, extra=()):
-    # Two trees: one 7-log tree cannot cover table, tools, sticks, furnace fuel and a
-    # shield's six planks (nightly #137 iron kit felled it bare and had 1 plank left).
+    # Two trees: replanting is implemented and saplings are planted, but random ticks do
+    # not advance saplings in this arena setup (3 saplings, stage=0, light=15 after
+    # 144007 ticks at randomTickSpeed 30, run 51161406759), so the iron kit cannot wait
+    # for regrowth here. One 7-log tree cannot cover table, tools, sticks, fuel, shield.
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]",
             f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log",
             f"fill {ox+4} -55 11 {ox+6} -53 13 minecraft:oak_leaves[distance=1]",
@@ -1222,8 +1224,10 @@ def farm_to_bread(ox):
 
 def iron_age(ox):
     order = "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket"
-    want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("iron_pickaxe","iron_sword","shield","bucket"))
-    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
+    # Completed-order log lines are the proof (run 51162927796: all four Got within 4 s,
+    # the 3 s inventory poll missed it and idle chores then wandered it out of status range).
+    got = lambda log: all(f"Got 1 minecraft:{i}" in log for i in ("iron_pickaxe","iron_sword","shield","bucket"))
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: got(log)
 
 def diamond_age(ox):
     # Obsidian is placed (no lava/water casting chain in an arena); everything else is gathered or crafted:

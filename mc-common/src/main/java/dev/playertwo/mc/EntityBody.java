@@ -989,6 +989,8 @@ final class EntityBody implements Body {
     public Status gather(String item, int count, Source source) {
         if (source.kind() == Source.Kind.MOB) escaping = false;
         if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
+        if (source.kind() == Source.Kind.BLOCK && replantAt != null
+                && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) pendingAbort = false; // waiting on our tree is progress, not stuck
         if (stuckAbort()) { fail("I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
@@ -1052,6 +1054,7 @@ final class EntityBody implements Body {
             if (target == null && within != null) { endJob(); return Status.FAILED; }
             bestDist = Double.MAX_VALUE; noProgress = 0; bridging = 0;
             if (target == null) {
+                if (block.defaultBlockState().is(BlockTags.LOGS) && waitingForTree()) { jobTicks = 0; return Status.RUNNING; }
                 if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
                 if (prospect(block, src.id())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
@@ -1779,6 +1782,9 @@ final class EntityBody implements Body {
     /** Logs still standing of the tree being felled. It isn't done until this is empty. */
     private final Set<BlockPos> tree = new LinkedHashSet<>();
     private BlockPos chopping;
+    private BlockPos replantAt;
+    private String replantLog;
+    private int plantedTick = -1;
     private int treeRetries;
     private boolean treeModIdle;
 
@@ -1819,6 +1825,8 @@ final class EntityBody implements Body {
             Set<BlockPos> found = grownTree(target);
             if (found.isEmpty()) return;
             tree.clear(); tree.addAll(found); treeRetries = 0; treeModIdle = false;
+            BlockPos foot0 = footOfTree();
+            if (foot0 != null) { replantAt = foot0; replantLog = BuiltInRegistries.BLOCK.getKey(level().getBlockState(foot0).getBlock()).toString(); plantedTick = -1; }
         }
         BlockPos foot = footOfTree();
         if (foot != null) target = foot;
@@ -1868,7 +1876,7 @@ final class EntityBody implements Body {
     /** Whatever is left of the tree, log by log. RUNNING until it is all down or truly out of reach. */
     private Status finishTree() {
         tree.removeIf(p -> !level().getBlockState(p).is(BlockTags.LOGS) && !p.equals(chopping));
-        if (tree.isEmpty()) return Status.SUCCESS;
+        if (tree.isEmpty()) { tryReplant(); return Status.SUCCESS; }
         BlockPos next = footOfTree();
         if (next == null) {
             if (treeRetries < 1 && !scaffold.isEmpty()) return tearDownScaffold(); // try again from the ground, from another side
@@ -1881,6 +1889,77 @@ final class EntityBody implements Body {
         String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(next).getBlock()).toString();
         if (mineStep(new Source(Source.Kind.BLOCK, id, 1, 1, null)) == Status.FAILED) tree.clear();
         return Status.RUNNING;
+    }
+
+    /**
+     * A felled tree is a renewable supply, not a one-off: collect the saplings its leaves
+     * drop and replant at the foot, the way a player does. Returns true while a planted
+     * sapling is growing there. Leaves decay after the logs go, so this is retried on
+     * later log gathers, not only at fell time.
+     */
+    private boolean tryReplant() {
+        if (replantAt == null || replantLog == null) return false;
+        String wood = replantLog.replace("_log", "").replace("_wood", "").replace("_stem", "");
+        for (String id : List.of(wood + "_sapling", wood + "_propagule")) {
+            var block = BuiltInRegistries.BLOCK.get(Compat.id(id));
+            if (!block.defaultBlockState().isAir() && level().getBlockState(replantAt).is(block)) return true; // already planted, growing
+        }
+        if (!level().getBlockState(replantAt).isAir()) return false;
+        // Break the remaining canopy ourselves: its leaves drop the saplings, and waiting
+        // for decay loses them to despawn at high tick rates.
+        for (BlockPos q : BlockPos.betweenClosed(replantAt.offset(-3, 1, -3), replantAt.offset(3, 9, 3))) {
+            if (level().getBlockState(q).is(BlockTags.LEAVES) && mayChange(q)) {
+                fakePlayer().gameMode.destroyBlock(q);
+                absorbFresh(new net.minecraft.world.phys.AABB(q).inflate(3.0));
+            }
+        }
+        // Saplings the decaying leaves dropped near the foot, however old.
+        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(replantAt).inflate(6.0, 4.0, 6.0),
+                e -> e.isAlive() && (idOf(e.getItem()).endsWith("_sapling") || idOf(e.getItem()).endsWith("_propagule")))) {
+            ItemStack rest = me.inventory.stow(ie.getItem().copy());
+            if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
+        }
+        // Plant every sapling the canopy dropped, spaced around the foot: whichever grows
+        // first is the next tree, and the rest are the stand after it.
+        boolean planted = false;
+        for (String id : List.of(wood + "_sapling", wood + "_propagule")) {
+            var item = BuiltInRegistries.ITEM.get(Compat.id(id));
+            if (!(item instanceof net.minecraft.world.item.BlockItem bi)) continue;
+            BlockState sapling = bi.getBlock().defaultBlockState();
+            for (BlockPos at : List.of(replantAt, replantAt.offset(2, 0, 0), replantAt.offset(-2, 0, 0),
+                    replantAt.offset(0, 0, 2), replantAt.offset(0, 0, -2), replantAt.offset(2, 0, 2))) {
+                if (count(id) == 0) break;
+                if (!level().getBlockState(at).isAir() || !sapling.canSurvive(level(), at) || !mayChange(at)) continue;
+                level().setBlock(at, sapling, 3);
+                removeItems(id, 1);
+                planted = true;
+                dbg("replanted " + id + " at " + at.toShortString());
+            }
+        }
+        if (planted && plantedTick < 0) plantedTick = me.tickCount;
+        return planted;
+    }
+
+    /** No log in sight, but our replanted sapling is growing: wait for it, bounded, instead of wandering off. */
+    private boolean waitingForTree() {
+        if (!tryReplant()) return false;
+        patient(); pendingAbort = false; // standing by a growing tree is the work
+        if (plantedTick < 0) plantedTick = me.tickCount;
+        // Clear the old canopy over the sapling: shade stops growth, and its leaves drop more saplings.
+        for (int y = 1; y <= 8; y++) {
+            BlockPos above = replantAt.above(y);
+            if (level().getBlockState(above).is(BlockTags.LEAVES) && mayChange(above)) {
+                fakePlayer().gameMode.destroyBlock(above);
+                absorbFresh(new net.minecraft.world.phys.AABB(above).inflate(3.0));
+            }
+        }
+        if (me.tickCount - plantedTick > 20 * 1800) {
+            dbg("replanted sapling at " + replantAt.toShortString() + " still not grown: state=" + level().getBlockState(replantAt)
+                    + " light=" + level().getMaxLocalRawBrightness(replantAt) + " below=" + level().getBlockState(replantAt.below())
+                    + " gameTime=" + level().getGameTime() + " waitedTicks=" + (me.tickCount - plantedTick));
+            replantAt = null; plantedTick = -1; return false;
+        }
+        return true;
     }
 
     /** The nearest block of the same ore touching the vein we're on that we haven't given up on. */
