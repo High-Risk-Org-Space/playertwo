@@ -1928,7 +1928,19 @@ final class EntityBody implements Body {
     private boolean waitingForTree() {
         if (!tryReplant()) return false;
         if (plantedTick < 0) plantedTick = me.tickCount;
-        if (me.tickCount - plantedTick > 20 * 600) { dbg("replanted sapling at " + replantAt.toShortString() + " still not grown; giving up on it"); replantAt = null; plantedTick = -1; return false; }
+        // Clear the old canopy over the sapling: shade stops growth, and its leaves drop more saplings.
+        for (int y = 1; y <= 8; y++) {
+            BlockPos above = replantAt.above(y);
+            if (level().getBlockState(above).is(BlockTags.LEAVES) && mayChange(above)) {
+                fakePlayer().gameMode.destroyBlock(above);
+                absorbFresh(new net.minecraft.world.phys.AABB(above).inflate(3.0));
+            }
+        }
+        if (me.tickCount - plantedTick > 20 * 600) {
+            dbg("replanted sapling at " + replantAt.toShortString() + " still not grown: state=" + level().getBlockState(replantAt)
+                    + " light=" + level().getMaxLocalRawBrightness(replantAt) + " below=" + level().getBlockState(replantAt.below()));
+            replantAt = null; plantedTick = -1; return false;
+        }
         return true;
     }
 
