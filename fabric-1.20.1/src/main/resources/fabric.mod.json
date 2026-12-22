@@ -11,6 +11,5 @@
     "cardinal-components-entity": ["dev.playertwo.mc.AutomatoneSpike"],
     "cardinal-components-world": ["dev.playertwo.mc.AutomatoneSpike"]
   },
-  "mixins": ["mixins.automatone.json"],
   "depends": { "fabricloader": ">=0.15.0", "minecraft": "${mcRange}", "java": ">=${javaVer}", "fabric-api": "*" }
 }
