@@ -178,9 +178,14 @@ public final class MachineGroupLayout {
             boolean conduit = p.item().contains("cable") || p.item().contains("pipe") || p.item().contains("tube");
             if (conduit && !existingCells.contains(cell)) newConduits++;
         }
+        Set<Cell> reusable = new HashSet<>();
+        for (ExistingPipeline e : existing)
+            if (e.conduit().equals(Kind.POWER.conduit)
+                    || links.stream().anyMatch(l -> e.network().equals(l.network())))
+                reusable.addAll(e.cells());
         int reused = 0;
         for (Network network : layout.conduitNetworks())
-            for (Cell cell : network.cells()) if (existingCells.contains(cell)) reused++;
+            for (Cell cell : network.cells()) if (reusable.contains(cell)) reused++;
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (Cell cell : occupied) {
             minX = Math.min(minX, cell.x()); maxX = Math.max(maxX, cell.x());

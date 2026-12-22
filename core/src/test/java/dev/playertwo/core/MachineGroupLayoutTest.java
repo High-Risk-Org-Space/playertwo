@@ -80,7 +80,8 @@ class MachineGroupLayoutTest {
         assertTrue(reused.reusedCells() > 0, "standing pipeline cells joined");
         assertTrue(reused.newConduitCells() < greenfield.newConduitCells(),
                 "reuse lays " + reused.newConduitCells() + " new conduit cells, greenfield "
-                        + greenfield.newConduitCells());
+                        + greenfield.newConduitCells() + " greenfield=" + greenfield.layout().placements()
+                        + " reused=" + reused.layout().placements());
         // No placement duplicates a standing conduit cell.
         Set<MachineConnections.Cell> standing = new HashSet<>();
         existing.forEach(e -> standing.addAll(e.cells()));
