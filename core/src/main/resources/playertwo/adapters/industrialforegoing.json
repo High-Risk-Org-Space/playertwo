@@ -292,6 +292,7 @@
         "place": [
           {
             "block": "industrialforegoing:laser_drill",
+            "state": "facing=north",
             "at": [
               [
                 0,
@@ -332,6 +333,7 @@
         "place": [
           {
             "block": "industrialforegoing:laser_drill",
+            "state": "facing=north",
             "at": [
               [
                 0,

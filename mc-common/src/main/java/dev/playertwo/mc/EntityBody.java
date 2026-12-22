@@ -6438,7 +6438,14 @@ final class EntityBody implements Body {
             for (var cell : place.at()) {
                 BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
-                if (place.blocks().contains(there)) continue;
+                if (place.blocks().contains(there)) {
+                    // Standing but turned wrong (laser drill facing=down works the area
+                    // above itself, never the base): turn it to the declared state.
+                    if (place.state() != null && !stateMatches(level().getBlockState(p), place.state())
+                            && mayChange(p))
+                        level().setBlock(p, withState(level().getBlockState(p), place.state()), 3);
+                    continue;
+                }
                 // Tiered casing goes down hottest first, so the tier the planner gathered
                 // for this recipe's heat is the tier that ends up around the station even
                 // when a colder tier is also carried.
@@ -6450,6 +6457,7 @@ final class EntityBody implements Body {
                 }
                 String blockId = place.item() != null ? place.blocks().get(0) : item;
                 BlockState state = BuiltInRegistries.BLOCK.get(Compat.id(blockId)).defaultBlockState();
+                if (place.state() != null) state = withState(state, place.state());
                 if (place.faceStation()) state = facingToward(state, p, station);
                 level().setBlock(p, state, 3);
                 removeItems(item, 1);
