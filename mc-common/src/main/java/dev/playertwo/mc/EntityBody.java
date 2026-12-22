@@ -2691,16 +2691,17 @@ final class EntityBody implements Body {
             for (Class<?> c = comp.getClass(); c != null; c = c.getSuperclass()) {
                 for (var m : c.getDeclaredMethods()) {
                     methods.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
-                    if (m.getParameterCount() >= 1 && m.getParameterTypes()[m.getParameterCount() - 1] == ItemStack.class
-                            && (m.getName().toLowerCase().contains("set") || m.getName().toLowerCase().contains("insert")
-                            || m.getName().toLowerCase().contains("put") || m.getName().toLowerCase().contains("add"))) {
+                    // Split 51015742685: a loose "set" name match hit the render-only
+                    // setSlotToItemStackRender and reported success with slot0=air.
+                    // Only real inventory setters count, and slot0 must hold the stack.
+                    if ((m.getName().equals("setStackInSlot") && m.getParameterCount() == 2
+                            && m.getParameterTypes()[1] == ItemStack.class)
+                            || (m.getName().equals("insertItem") && m.getParameterCount() == 3
+                            && m.getParameterTypes()[1] == ItemStack.class)) {
                         try {
                             m.setAccessible(true);
-                            Object[] args = new Object[m.getParameterCount()];
-                            for (int i = 0; i < args.length - 1; i++)
-                                args[i] = m.getParameterTypes()[i] == int.class ? 0 : null;
-                            args[args.length - 1] = stack;
-                            m.invoke(comp, args);
+                            if (m.getParameterCount() == 2) m.invoke(comp, 0, stack);
+                            else m.invoke(comp, 0, stack, false);
                             be.setChanged();
                             Object slot0 = null;
                             try {
@@ -2710,7 +2711,7 @@ final class EntityBody implements Body {
                             } catch (ReflectiveOperationException | RuntimeException ignored) {}
                             dbg("put into " + fieldName + " via " + m.getName() + " at " + cell.toShortString()
                                     + " slot0=" + slot0);
-                            return true;
+                            if (slot0 instanceof ItemStack held && !held.isEmpty()) return true;
                         } catch (ReflectiveOperationException | RuntimeException ignored) {}
                     }
                 }
