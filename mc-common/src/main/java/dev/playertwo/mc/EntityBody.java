@@ -4778,6 +4778,17 @@ final class EntityBody implements Body {
                         if (count(e.getKey()) < before) in++;
                     }
                 }
+                // A laser lens lives in the base's augment slot, which refuses the item
+                // handler: fit it the install way, and set the mining depth for the ore.
+                if (in == 0 && e.getKey().startsWith("industrialforegoing:laser_lens")) {
+                    if (installInto(station, List.of(List.of(e.getKey())), sup.station(), true, true, List.of(), false)) in = 1;
+                    try { setField(level().getBlockEntity(station), "miningDepth", 10); }
+                    catch (ReflectiveOperationException | RuntimeException ex) {
+                        dbg("ore laser depth not set: " + ex);
+                    }
+                    dbg("ore laser base at " + station.toShortString() + " holds "
+                            + Platform.contents(level(), station) + " tag=" + Compat.savedTag(level().getBlockEntity(station)));
+                }
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }
             for (String fuel : sup.fuel()) {

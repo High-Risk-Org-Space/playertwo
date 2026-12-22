@@ -72,6 +72,11 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/playertwo-pack
+          key: pack-mods-forge-1.20.1-${{ hashFiles('tools/ci/forge_pack.sh', 'tools/ci/pack_mods.py', 'tools/ci/mods_test.sh') }}
+          restore-keys: pack-mods-
       - name: Build every loader (the checks run from this checkout)
         run: |
           failed=0

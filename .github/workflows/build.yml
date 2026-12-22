@@ -105,6 +105,12 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
+      - if: steps.marker.outputs.regex != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/playertwo-pack
+          key: pack-mods-forge-1.20.1-${{ hashFiles('tools/ci/forge_pack.sh', 'tools/ci/pack_mods.py', 'tools/ci/mods_test.sh') }}
+          restore-keys: pack-mods-
       - name: Run the matching scenarios only
         if: steps.marker.outputs.regex != ''
         env:
