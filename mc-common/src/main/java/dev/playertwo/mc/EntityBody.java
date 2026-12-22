@@ -1376,6 +1376,7 @@ final class EntityBody implements Body {
     boolean solid(BlockPos p) { return !level().getBlockState(p).getCollisionShape(level(), p).isEmpty(); }
 
     private boolean canDigPoolBlock(BlockPos p) {
+        if (scaffold.contains(p)) return false; // own platform/step: mining it loops place/mine (run 50947769846)
         BlockState st = level().getBlockState(p);
         return st.getDestroySpeed(level(), p) >= 0 && !st.hasBlockEntity() && !unsafe(p)
                 && mayChange(p) && (within == null || within.test(p));
@@ -2663,7 +2664,15 @@ final class EntityBody implements Body {
         // branch run 50701169575, event ring escape/ascend stop in water).
         if (me.isInWater() && level().canSeeSky(me.blockPosition().above())) { escaping = false; escapeStair = false; pillarBase = null; detour = null; event("escape", "ascend", "stop", null, "in water under sky: swimming out instead"); dbg("in water under sky: swimming out instead of escaping up"); return false; }
         int surface = surfaceAround();
-        if (p.getY() >= surface) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
+        if (p.getY() >= surface && !enclosedHere()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
+        if (p.getY() >= surface && enclosedHere()) {
+            // At surface height but roofed in (canopy/riverbank overhang, bow run
+            // 50947131134): ascend declared surface, hunt re-entered escape, loop
+            // x200 at one spot. Dig the roof out overhead like a player would.
+            BlockPos roof = p.above(2);
+            if (!level().getBlockState(roof).isAir() && mayChange(roof)) { noteProgress(); mineCell(roof); return true; }
+            if (!level().canSeeSky(p.above()) && wanderLocal()) return true;
+        }
         if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; escapeRotations = 0; }
         else if (me.tickCount - escapeProgressTick > 2400 && escapeRotations < 4) {
             // One staircase direction wedged (blocked headroom, lava, a cave drop): turn and dig
@@ -7769,6 +7778,16 @@ final class EntityBody implements Body {
                 // dry ground: a scaffold platform at the surface to stand and set
                 // the station on, the way a player bridges a cave pool.
                 if (roomTries > 260 && scaffoldItem() != null) {
+                    // Platform already beside us: climb onto it and set the station
+                    // down from dry feet, instead of placing/mining more dirt.
+                    for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                        BlockPos side = me.blockPosition().relative(d);
+                        if (scaffold.contains(side) && solid(side) && open(side.above())) {
+                            me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY() + 1, side.getZ() + 0.5, 1.0);
+                            if (me.horizontalCollision || me.getY() < side.getY() + 0.9) me.getJumpControl().jump();
+                            return true;
+                        }
+                    }
                     BlockPos side = me.blockPosition().relative(pdir);
                     if (level().getBlockState(side).canBeReplaced() && mayChange(side)) {
                         event("craft", "makeRoom", "platform", side, "unreachable dry spot " + dry.toShortString());

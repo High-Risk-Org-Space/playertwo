@@ -630,8 +630,12 @@ def farm_plant(ox):
 def pool_craft(ox):
     """Diamond gear run 50939837490 geometry: companion in a cave pool, dry
     ground unreachable, crafting a stone pickaxe needs a station platform."""
-    cmds = [f"fill {ox+2} -62 2 {ox+10} -57 10 minecraft:stone",
-            f"fill {ox+3} -61 3 {ox+9} -58 9 minecraft:water"]
+    # Run 50947769846 geometry: deep lush-cave pool, only dry spot 7 blocks up
+    # a sheer wall; platform dirt must not be mined back by escapePool.
+    cmds = [f"fill {ox+2} -62 2 {ox+10} -50 10 minecraft:stone",
+            f"fill {ox+3} -61 3 {ox+9} -50 9 minecraft:air",
+            f"fill {ox+3} -61 3 {ox+9} -58 9 minecraft:water",
+            f"setblock {ox+2} -53 6 minecraft:stone"]
     gear = ["companion give minecraft:crafting_table 1", "companion give minecraft:cobblestone 64",
             "companion give minecraft:stick 64", "companion give minecraft:dirt 64"]
     return cmds, (ox + 6, -59, 6), gear, "get 1 stone pickaxe", \
