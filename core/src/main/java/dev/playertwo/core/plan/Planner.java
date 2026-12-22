@@ -199,7 +199,12 @@ public final class Planner {
             if (greedy && best != null && estimates.of(r) * need >= best.cost - in.cost) continue; // optimistic estimate already loses
             if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
-            int runs = (int) Math.ceil(need / (double) r.outputCount());
+            // A run may make the wanted item beside its main result (sulfuric acid cells
+            // beside the distillation tower's diesel): runs follow that yield, not the main one.
+            int perRun = r.output().equals(item) ? r.outputCount()
+                    : r.extraOutputs().stream().filter(e -> e.alternatives().contains(item))
+                            .mapToInt(Ingredient::count).findFirst().orElse(r.outputCount());
+            int runs = (int) Math.ceil(need / (double) Math.max(1, perRun));
             // A pedestal station standing without its pedestals is not a working station
             // for a recipe with pedestal inputs: the altar alone plans fine and then fails
             // at use time with no ring to set inputs on. Treat it as not standing, so the
@@ -216,7 +221,31 @@ public final class Planner {
             boolean supplyMissing = !standingNow.containsAll(adapters.supply(r.type()));
             boolean stationUsable = sup.station() != null && standingNow.contains(sup.station())
                     && (!ringNeeded || standingNow.contains(pedestal)) && !supplyMissing;
-            if (sup.station() != null && !stationUsable) {
+                    && (!ringNeeded || standingNow.contains(pedestal));
+            // A standing blood altar's tier is checked, not assumed: the scan reports
+            // "bloodmagic:altar@<tier>" from its rune rings, and a recipe declaring a
+            // higher tier builds the upgrade layout around the standing altar instead
+            // of planning a craft that fails at the altar. No tier report (older scan)
+            // keeps the old behaviour.
+            int standingTier = standingNow.stream()
+                    .filter(x -> x.startsWith("bloodmagic:altar@"))
+                    .mapToInt(x -> { try { return Integer.parseInt(x.substring("bloodmagic:altar@".length())); }
+                                     catch (NumberFormatException e) { return 0; } })
+                    .max().orElse(0);
+            boolean tierShort = "bloodmagic:altar".equals(sup.station()) && standingTier > 0 && r.heat() > standingTier;
+            if (tierShort) stationUsable = false;
+            // A Botania station standing with an empty pool is not a working station: the
+            // planner supplies it (a generation line into its pool, both pools for the
+            // portal) instead of planning a craft that throws its inputs at a dry pool.
+            // Supplied already means endoflames standing by it (both sides of a portal),
+            // or pools the body reports charged enough for the craft (synthetic standing
+            // entries from the world scan: botania:mana_200k / botania:mana_500k).
+            if (stationUsable && dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(sup.station()).isPresent()
+                    && !manaSupplied(sup.station())
+                    && s.setups.add("botania:mana_supply:" + sup.station())) {
+                s = buildManaSupply(sup.station(), s, stack, depth + 1);
+                if (s == null) continue;
+            } else if (sup.station() != null && !stationUsable) {
                 // A machine with no declared setup must already stand powered unless it has a
                 // buildable blueprint layout. With a setup (generator, casing, heat, capacitor)
                 // the companion builds the whole working arrangement from materials instead.
@@ -227,7 +256,7 @@ public final class Planner {
                     // build unless this branch already raised it (s.building remembers).
                     boolean ringMissing = ringNeeded && !standingNow.contains(pedestal);
                     if (!s.building.contains(sup.station())
-                            && (!s.stations.contains(sup.station()) || ringMissing || supplyMissing)) {
+                            && (!s.stations.contains(sup.station()) || ringMissing || supplyMissing || tierShort)) {
                         // A station whose structure is plain blocks in fixed cells can be built where
                         // the companion stands, materials and any forming tool planned like any other
                         // inputs. The rest stay standing-only: an unpowered machine we put down would
@@ -242,46 +271,47 @@ public final class Planner {
                         s.stations.add(sup.station());
                     }
                     if (setup != null && s.setups.add(sup.station())) {
-                        for (var place : setup.place()) {
-                            // Tiered casing: only tiers whose cells plus the arrangement's bonus
-                            // reach this recipe's heat are gathered. Standard casing around a
-                            // blast furnace reaches 1860, so a 3000-heat recipe planned with it
-                            // would build a furnace that never fires; industrial reaches 3730.
-                            List<String> items = place.items();
-                            if (r.heat() > 0 && !place.heat().isEmpty()) {
-                                items = items.stream()
-                                        .filter(i -> place.heatOf(i) * place.at().size() + setup.heatBonus() >= r.heat())
-                                        .toList();
-                                if (items.isEmpty()) { s = null; break; }
-                            }
-                            s = obtainAny(new Ingredient(items, place.at().size()), 1, s, stack, depth + 1);
-                            if (s == null) break;
-                            if (!place.fuel().isEmpty() && place.fuelCount() > 0) {
-                                s = obtainAny(new Ingredient(place.fuel(), place.fuelCount()), 1, s, stack, depth + 1);
-                                if (s == null) break;
-                            }
-                            for (var install : place.install()) {
-                                s = obtainAny(new Ingredient(install, place.at().size()), 1, s, stack, depth + 1);
-                                if (s == null) break;
-                            }
-                            if (s == null) break;
-                            s.cost += place.at().size() * 0.2;
+                        // Whole alternative arrangements (a fusion ring's survival generator
+                        // network, or one creative panel): gather whichever can be gathered,
+                        // cheapest first in effect -- a carried creative panel must not make
+                        // the planner demand sixteen quantum panels, nor the reverse.
+                        State gathered = null;
+                        for (var variant : setup.variants()) {
+                            State t = gatherSetup(variant, r, s.copy(), stack, depth);
+                            if (t != null) gathered = cheaper(gathered, t);
+                            if (goodEnough(gathered)) break;
                         }
-                        if (s != null) for (var install : setup.install()) {
-                            // A "$container" group is the recipe's serving container, gathered
-                            // per run below (it is consumed, unlike a fitted capacitor);
-                            // only its default (a bowl) is a one-off setup piece.
-                            if (install.contains("$container") && !r.container().isEmpty()) continue;
-                            s = obtainAny(new Ingredient(AdapterRegistry.resolveInstall(install, r), 1), 1, s, stack, depth + 1);
-                            if (s == null) break;
-                        }
-                        if (s != null) for (String bucket : setup.pour()) {
-                            s = obtain(bucket, 1, s, stack, depth + 1);
-                            if (s == null) break;
-                        }
-                        if (s == null) continue;
-                        s.cost += 2;
+                        if (gathered == null) continue;
+                        s = gathered;
                     }
+                }
+            }
+            // A standing station in too cold a casing is upgraded in place, not used as it
+            // stands and not rebuilt: gather a tier whose cells reach this recipe's heat
+            // (execution swaps the cold cells for it and hands the old casing back). Where
+            // the world scan reported the standing heat and it already reaches, nothing is
+            // gathered; where it reported none, gathering is the safe side -- carried hot
+            // casing simply stays carried if the standing casing was hot after all.
+            if (s != null && stationUsable && r.heat() > 0) {
+                var setup = adapters.setup(r.type());
+                if (setup != null && setup.maxHeat() >= r.heat() && standingHeat(sup.station()) < r.heat()
+                        && s.setups.add(sup.station())) {
+                    State t = s;
+                    for (var variant : setup.variants()) {
+                        t = s.copy();
+                        for (var place : variant.place()) {
+                            if (place.heat().isEmpty()) continue;
+                            List<String> items = place.items().stream()
+                                    .filter(i -> place.heatOf(i) * place.at().size() + variant.heatBonus() >= r.heat())
+                                    .toList();
+                            if (items.isEmpty()) { t = null; break; }
+                            t = obtainAny(new Ingredient(items, place.at().size()), 1, t, stack, depth + 1);
+                            if (t == null) break;
+                        }
+                        if (t != null) break;
+                    }
+                    if (t == null) continue;
+                    s = t;
                 }
             }
             // The serving container is consumed a run (a pumpkin a stuffed pumpkin, a bowl a
@@ -289,8 +319,36 @@ public final class Planner {
             // a standing pot with no pumpkin to hand would cook a meal it cannot serve.
             if (s != null && !r.container().isEmpty())
                 s = obtainAny(new Ingredient(r.container(), 1), runs, s, stack, depth + 1);
+            // Create heat is modelled, not left to a prior refuel order: a heated basin
+            // recipe (heat 1) gathers a blaze burner to stand under the basin plus coal/
+            // charcoal (80 s a piece; a blaze cake also heats), a superheated one (heat 2)
+            // a burner plus a blaze cake — charcoal alone never superheats, so planning it
+            // would build a mixer that sits cold. Execution feeds the burner before the
+            // inputs go in (EntityBody), and tops it up while a long batch waits.
+            if (s != null && (r.type().equals("create:mixing") || r.type().equals("create:compacting")) && r.heat() > 0) {
+                if (!standingNow.contains(sup.station())) s = ensureHeld(List.of("create:blaze_burner"), s, stack, depth + 1);
+                if (s != null) s = obtainAny(new Ingredient(
+                        r.heat() >= 2 ? List.of("create:blaze_cake")
+                                     : List.of("minecraft:charcoal", "minecraft:coal", "create:blaze_cake"), 1),
+                        1, s, stack, depth + 1);
+            }
+            // Ars source is modelled by its sourceCost: gather charcoal to drop-feed a
+            // sourcelink (133 source a piece) when the station stands with an empty jar
+            // or is built powered. A full jar makes this a small carried surplus, not a
+            // failed craft at an empty jar.
+            if (s != null && r.type().startsWith("ars_nouveau:") && r.heat() > 0) {
+                int pieces = Math.min(64, Math.max(1, (r.heat() + 132) / 133));
+                s = obtainAny(new Ingredient(List.of("minecraft:charcoal", "minecraft:coal"), pieces), 1, s, stack, depth + 1);
+            }
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
+            // Pool-scale mana is gathered, not hoped for: a terrasteel is 500,000 mana
+            // (~417 charcoal at 1,200 a charcoal) and opening a portal 200,000 (~167),
+            // against a build's 16-charcoal drop-feed. The planner gathers the rest as
+            // carried charcoal the craft drop-feeds the endoflames from while it waits,
+            // unless the body reports the pools already charged. Leftover charcoal
+            // stays carried; a pool part-charged the scan cannot credit is not assumed.
+            if (s != null) s = gatherManaCharcoal(sup.station(), runs, s, stack, depth + 1);
             if (s == null) continue;
             for (Ingredient ing : r.inputs()) {
                 s = obtainAny(ing, runs, s, stack, depth + 1);
@@ -308,12 +366,76 @@ public final class Planner {
             if (s == null) continue;
             s.steps.add(new Step.Craft(r, runs, sup));
             s.cost += runs * sup.cost() * prefs.recipeBias(r.id());
-            s.have.merge(item, runs * r.outputCount(), Integer::sum);
+            s.have.merge(r.output(), runs * r.outputCount(), Integer::sum);
+            for (Ingredient extra : r.extraOutputs())
+                for (String made : extra.alternatives())
+                    s.have.merge(made, runs * extra.count(), Integer::sum);
             best = cheaper(best, s);
         }
 
         stack.pop();
         return best;
+    }
+
+    /** Heat the world scan reported around a standing station ("station|heat=1860"), or -1 where it reported none. */
+    private int standingHeat(String station) {
+        int best = -1;
+        for (String entry : standingNow) {
+            if (!entry.startsWith(station + "|heat=")) continue;
+            try { best = Math.max(best, Integer.parseInt(entry.substring(station.length() + 6))); }
+            catch (NumberFormatException ignored) {}
+        }
+        return best;
+    }
+
+    /** Gather one setup arrangement's pieces (station itself already in hand), or null where a piece cannot be got. */
+    private State gatherSetup(AdapterRegistry.Setup setup, Recipe r, State in, Deque<String> stack, int depth) {
+        State s = in;
+        for (var place : setup.place()) {
+            // Tiered casing: only tiers whose cells plus the arrangement's bonus
+            // reach this recipe's heat are gathered. Standard casing around a
+            // blast furnace reaches 1860, so a 3000-heat recipe planned with it
+            // would build a furnace that never fires; industrial reaches 3730.
+            List<String> items = place.items();
+            if (r.heat() > 0 && !place.heat().isEmpty()) {
+                items = items.stream()
+                        .filter(i -> place.heatOf(i) * place.at().size() + setup.heatBonus() >= r.heat())
+                        .toList();
+                if (items.isEmpty()) return null;
+            }
+            s = obtainAny(new Ingredient(items, place.at().size()), 1, s, stack, depth + 1);
+            if (s == null) return null;
+            if (!place.fuel().isEmpty() && place.fuelCount() > 0) {
+                s = obtainAny(new Ingredient(place.fuel(), place.fuelCount()), 1, s, stack, depth + 1);
+                if (s == null) return null;
+            }
+            for (var install : place.install()) {
+                s = obtainAny(new Ingredient(install, place.at().size()), 1, s, stack, depth + 1);
+                if (s == null) return null;
+            }
+            s.cost += place.at().size() * 0.2;
+        }
+        for (var install : setup.install()) {
+            // A "$container" group is the recipe's serving container, gathered
+            // per run below (it is consumed, unlike a fitted capacitor);
+            // only its default (a bowl) is a one-off setup piece.
+            if (install.contains("$container") && !r.container().isEmpty()) continue;
+            // Orb-tier planning: an alchemy recipe declaring an orb tier gathers an
+            // orb of at least that tier, not the cheapest the group lists.
+            List<String> group = AdapterRegistry.resolveInstall(install, r);
+            if (r.heat() > 0 && group.stream().anyMatch(Planner::isBloodOrb)) {
+                group = group.stream().filter(i -> orbTier(i) >= r.heat()).toList();
+                if (group.isEmpty()) return null;
+            }
+            s = obtainAny(new Ingredient(group, 1), 1, s, stack, depth + 1);
+            if (s == null) return null;
+        }
+        for (String bucket : setup.pour()) {
+            s = obtain(bucket, 1, s, stack, depth + 1);
+            if (s == null) return null;
+        }
+        s.cost += 2;
+        return s;
     }
 
     /**
@@ -342,6 +464,54 @@ public final class Planner {
         return Optional.empty();
     }
 
+    /** Whether a standing Botania station's pool is already supplied: endoflames by it
+     *  (both sides of an alfheim portal), or pools reported charged. */
+    private boolean manaSupplied(String station) {
+        if (standingNow.contains("botania:mana_200k") || standingNow.contains("botania:mana_500k"))
+            return true;
+        return station.equals("botania:alfheim_portal")
+                ? standingNow.contains("botania:alfheim_supplied")
+                : standingNow.contains("botania:endoflame");
+    }
+
+    /** Plan the generation line that supplies a standing Botania station's empty pool. */
+    private State buildManaSupply(String station, State in, Deque<String> stack, int depth) {
+        var build = dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(station);
+        if (build.isEmpty() || depth > MAX_DEPTH) return null;
+        return raiseLayout(build.get(), null, 0, in, stack, depth);
+    }
+
+    /**
+     * Gather the carried charcoal a pool-scale Botania craft will drop-feed its endoflames
+     * while it waits on the pool, less the build's own drop-feed already gathered in this
+     * plan and less mana the body reports already in the pools. The charcoal is spent by
+     * the craft, so it leaves the planned inventory here; what a part-charged pool saves
+     * stays carried for the next craft instead of being assumed away.
+     */
+    private State gatherManaCharcoal(String station, int runs, State in, Deque<String> stack, int depth) {
+        long mana;
+        if ("botania:terra_plate".equals(station)) {
+            mana = dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA * runs;
+            if (standingNow.contains("botania:mana_500k"))
+                mana -= dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA;
+        } else if ("botania:alfheim_portal".equals(station)) {
+            mana = dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA
+                    + dev.playertwo.core.blueprint.Blueprints.ALFHEIM_TRADE_MANA * runs;
+            if (standingNow.contains("botania:mana_200k") || standingNow.contains("botania:mana_500k"))
+                mana -= dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA;
+        } else return in;
+        int dropFed = in.setups.stream().filter(k -> k.startsWith("botania:dropfed:"))
+                .mapToInt(k -> Integer.parseInt(k.substring("botania:dropfed:".length()))).sum();
+        int want = Math.max(0, dev.playertwo.core.blueprint.Blueprints.charcoalForMana(mana) - dropFed);
+        if (want == 0) return in;
+        State s = obtain("minecraft:charcoal", Math.max(in.have.getOrDefault("minecraft:charcoal", 0), want),
+                in, stack, depth);
+        if (s == null) return null;
+        s.have.merge("minecraft:charcoal", -want, Integer::sum);
+        s.setups.removeIf(k -> k.startsWith("botania:dropfed:")); // spent on this craft
+        return s;
+    }
+
     /**
      * Plan raising a buildable station where the companion stands: gather its materials (and
      * its forming tool, kept), then a Build step. The materials leave the inventory into the
@@ -352,18 +522,46 @@ public final class Planner {
     private State buildStation(String station, int level, State in, Deque<String> stack, int depth) {
         var build = dev.playertwo.core.blueprint.Blueprints.forStation(station, level);
         if (build.isEmpty() || depth > MAX_DEPTH || in.building.contains(station)) return null;
+        return raiseLayout(build.get(), station, level, in, stack, depth);
+    }
+
+    /** Gather a layout's materials and add its Build step; {@code station} is the standing
+     *  station whose own block need not be gathered again, or null for a supply line. */
+    private State raiseLayout(dev.playertwo.core.brain.Goal.Build layout, String station, int level,
+            State in, Deque<String> stack, int depth) {
+        var build = Optional.of(layout);
         State s = in.copy();
         // Building must not recurse into itself: blank runes are made on the altar they
         // upgrade, so a station being built cannot supply its own materials.
-        s.building.add(station);
+        if (station != null) s.building.add(station);
         // Hardest part first: a smeltery whose controller cannot be got (it is cast, not
         // crafted) should fail before planning the bricks, drains and table around it.
         var materials = new ArrayList<>(dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet());
         // The station itself may already stand (an altar with no pedestal ring): the build
         // fills the cells around it, so gathering a second altar would only refuse routes
         // the standing one could run once ringed.
-        if (standingNow.contains(station))
+        if (station != null && standingNow.contains(station))
             materials.removeIf(e -> e.getKey().equals(station) && e.getValue() <= 1);
+        // An alfheim supply build carries pool/pylon cells so it can complete a portal
+        // missing one; when the body reports both pools already up, gathering another
+        // pair would only refuse routes the standing portal can run once supplied.
+        if (build.get().name().equals("alfheim mana supply") && standingNow.contains("botania:alfheim_pools"))
+            materials.removeIf(e -> e.getKey().equals("botania:mana_pool")
+                    || e.getKey().equals("botania:natura_pylon"));
+        // Upgrading a standing blood altar: its existing rings already stand, so only
+        // the shortfall to the wanted tier is gathered.
+        if ("bloodmagic:altar".equals(station)) {
+            int have = standingNow.stream().filter(x -> x.startsWith("bloodmagic:altar@"))
+                    .mapToInt(x -> { try { return Integer.parseInt(x.substring("bloodmagic:altar@".length())); }
+                                     catch (NumberFormatException e) { return 0; } }).max().orElse(0);
+            if (have >= 1 && have < level) {
+                var standingMats = dev.playertwo.core.blueprint.Blueprints.materials(
+                        dev.playertwo.core.blueprint.Blueprints.bloodAltar(have));
+                materials.replaceAll(e -> Map.entry(e.getKey(),
+                        Math.max(0, e.getValue() - standingMats.getOrDefault(e.getKey(), 0))));
+                materials.removeIf(e -> e.getValue() <= 0);
+            }
+        }
         materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
         for (var e : materials) {
             s = obtain(e.getKey(), Math.max(s.have.getOrDefault(e.getKey(), 0), e.getValue()), s, stack, depth);
@@ -378,7 +576,11 @@ public final class Planner {
         // Dear enough that a standing machine or a simpler route always wins, cheap enough
         // that building once beats refusing the route outright.
         s.cost += 40 + build.get().placements().size();
-        s.stations.add(station);
+        if (station != null) s.stations.add(station);
+        int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build.get());
+        if (dropFed > 0 && build.get().placements().stream()
+                .anyMatch(pl -> pl.item().equals("botania:endoflame")))
+            s.setups.add("botania:dropfed:" + dropFed);
         return s;
     }
 
@@ -515,6 +717,19 @@ public final class Planner {
             best = cheaper(best, t);
         }
         return best;
+    }
+
+    private static boolean isBloodOrb(String id) { return orbTier(id) > 0; }
+
+    private static int orbTier(String id) {
+        return switch (id) {
+            case "bloodmagic:weakbloodorb" -> 1;
+            case "bloodmagic:apprenticebloodorb" -> 2;
+            case "bloodmagic:magicianbloodorb" -> 3;
+            case "bloodmagic:masterbloodorb" -> 4;
+            case "bloodmagic:archmagebloodorb" -> 5;
+            default -> 0;
+        };
     }
 
     private static State cheaper(State a, State b) { return a == null || b.cost < a.cost - 1e-9 ? b : a; }

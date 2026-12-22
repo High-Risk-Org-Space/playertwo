@@ -48,6 +48,35 @@ class MeltingTest {
         assertTrue(metals().forPour("tin", 90, "x:y").isEmpty());
     }
 
+    @Test void exactDivisorBeatsCommonerSizeWhenAmountsAreRescaled() {
+        // Hephaestus amounts rescaled by the Fabric unit: ingot 111, cut slab 123,
+        // controller pour 444. Four ingots exactly; four slabs overfill.
+        var m = new Melting();
+        m.add("copper", 111, List.of("minecraft:copper_ingot"), 500);
+        m.add("copper", 123, List.of("minecraft:cut_copper_slab", "minecraft:exposed_cut_copper_slab",
+                "minecraft:weathered_cut_copper_slab"), 500);
+        var pour = m.forPour("copper", 444, "tconstruct:smeltery_controller").get(0);
+        assertEquals(List.of(new Ingredient(List.of("minecraft:copper_ingot"), 4)), pour.melts());
+    }
+
+    @Test void catalystAlloyScalesAndMeltsNothingForTheCatalyst() {
+        // Molten obsidian: 250 water (catalyst, not consumed) + 100 lava -> 100, at 1000.
+        var m = new Melting();
+        m.alloy(List.of(new Melting.Part("minecraft:water", 250, true), new Melting.Part("minecraft:lava", 100)),
+                new Melting.Part("tconstruct:molten_obsidian", 100), 1000);
+        var plan = m.alloyFor("tconstruct:molten_obsidian", 1000).orElseThrow();
+        assertEquals(1000, plan.temperature());
+        assertEquals(List.of(new Melting.Part("minecraft:water", 250, true),
+                new Melting.Part("minecraft:lava", 1000)), plan.parts(),
+                "catalyst stays at its stated amount, the consumed part scales");
+        assertTrue(m.alloyFor("tconstruct:molten_copper", 360).isEmpty());
+        var alloy = RecipeJson.alloy(json("""
+                {"type":"tconstruct:alloy","inputs":[{"amount":250,"catalyst":true,"fluid":"minecraft:water"},
+                 {"amount":100,"fluid":"minecraft:lava"}],
+                 "result":{"amount":100,"fluid":"tconstruct:molten_obsidian"},"temperature":1000}""")).orElseThrow();
+        assertEquals(List.of(true, false), alloy.catalysts());
+    }
+
     @Test void alloysFromItsPartsAndKnowsWhatWouldMix() {
         var m = metals();
         var rose = m.forPour("rose_gold", 90, "x:rose_gold_ingot").get(0);

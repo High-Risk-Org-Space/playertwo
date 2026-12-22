@@ -81,7 +81,7 @@ def failure_dump(name, limit, secs, pos, order, mark):
             seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
             out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
-            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel")
+            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel", "campfire", "ejected")
     recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
     out += [f"recent debug lines for this scenario (last {min(len(recent), 200)} of {len(recent)}):"] + recent[-200:]
     dragon_log = [l.rstrip()[:400] for l in lines[mark:] if any(k in l for k in ("dragon:", "The dragon", "I couldn't", "exit portal is open"))]
@@ -340,9 +340,18 @@ def portal_trip(ox):
             f"execute in minecraft:the_nether run fill {nx+1} 65 5 {nx+2} 67 5 minecraft:nether_portal[axis=x]"]
     gear = ["companion give minecraft:flint_and_steel 1", "companion give minecraft:diamond 1",
             "companion tell mark home",
-            "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 300 255 true",
+            # Resistance V (amplifier 4) is already full damage negation; 255 overflowed the
+            # amplifier byte when Forge recreated the companion in the nether, so lava that had
+            # flowed onto the pre-built platform killed it mid-trip. Fire resistance keeps it
+            # from catching fire and fleeing the platform in the first place.
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:resistance 300 4 true",
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:fire_resistance 300 0 true",
             f"execute as @e[type=playertwo:companion,distance=..24] in minecraft:the_nether run tp @s {nx} 64 0",
-            "companion tell p2 mark netherbase",
+            # Address it by where it stands, not by roster number: in the full suite this companion
+            # is Player 48 or so (one number per scenario), so a hard-coded "p2" marks nothing and
+            # the trip then fails with "I don't know a place called netherbase" (nightly run
+            # 50903663031, all four loaders). tools/ci/check_scenarios.py bans the hard-coded form.
+            f"execute in minecraft:the_nether positioned {nx} 64 0 run companion tell mark netherbase",
             f"execute in minecraft:the_nether as @e[type=playertwo:companion] in minecraft:overworld run tp @s {ox+2} 64 5",
             f"execute in minecraft:the_nether run forceload remove {nx-16} -16 {nx+15} 15"]
     phase = {"returning": False}
@@ -354,19 +363,34 @@ def portal_trip(ox):
         if not phase["returning"]:
             if y is None and "PORTALTRIP LIT" in log:
                 phase["returning"] = True
-                send("companion tell p2 go home", 0.5)  # addressed by roster number: it is not in this dimension
+                # It is in the nether, so address the companion standing there (see mark above).
+                send(f"execute in minecraft:the_nether positioned {nx} 64 0 run companion tell go home", 0.5)
             return False
-        return ("PORTALTRIP LIT" in log and y is not None and abs(y - 64) <= 2
+        # Back home under the same roster number it left with: no second companion in status.
+        home = re.search(r"<(Player (?:Two|\d+))> Marked home", log)
+        others = [n for n in re.findall(r"(Player (?:Two|\d+)) @", log) if not home or n != home.group(1)]
+        return ("PORTALTRIP LIT" in log and "Marked netherbase" in log and "You have no Player" not in log
+                and y is not None and abs(y - 64) <= 2
                 and inv.get("minecraft:diamond", 0) >= 1 and inv.get("minecraft:flint_and_steel", 0) >= 1
-                and "Player 3 @" not in log)
+                and not others)
     return cmds, (ox + 2, 64, 5), gear, "go netherbase", passed
 def placed_station(station, gear, want):
-    """No station standing: the companion places the one it carries, works it, and picks it back up."""
+    """No station standing: the companion places the one it carries, works it, and picks it back up.
+    Holding the result after the station step timed out does not count: the campfire scenario
+    "passed" on three loaders in nightly run 50903663031 only because the ejected food was picked
+    up incidentally while the campfire was being reclaimed after a 60 s timeout."""
     return lambda ox: ([], (ox + 2, -60, 5), [f"companion give {g}" for g in gear], f"get 1 {want}",
-                       lambda y, inv, log: inv.get(want, 0) >= 1 and inv.get(station, 0) >= 1)
+                       lambda y, inv, log: inv.get(want, 0) >= 1 and inv.get(station, 0) >= 1
+                       and f"{station} produced nothing" not in log)
 # Mob farming: seeded arenas, one mob at a time. Drops are a coin flip per kill (pearl/rod/tear are
 # 0-1), so a farm is proved by replacing each dead mob — as a spawner or the night would — until the
 # drop lands, within a spawn cap. The companion must stay alive and finish holding the drop.
+# The cap is tail insurance, not a time budget: at cap 8 a coin-flip drop misses every time with
+# probability 1/256 (0.39%) per loader, so across four loaders and several farms the nightly hits
+# it regularly — neoforge blaze-heal in run 50903663031 killed 8 blazes for 0 rods, then stood at
+# the (playerless, inactive) spawner for the remaining 190 s. Cap 16 makes that 1/65536; the
+# scenario time limits are unchanged and still bound the tail. When the cap is exhausted the
+# scenario fails at once instead of waiting out its limit with nothing left to kill.
 def farming(kind, item, want, cap, spawn, extra=lambda inv: True):
     state = {"spawned": 1, "probe": 0, "pending": None}
     def passed(y, inv, log):
@@ -377,7 +401,9 @@ def farming(kind, item, want, cap, spawn, extra=lambda inv: True):
                 state["spawned"] += 1
                 print(f"FARM {kind}: replacement {state['spawned']}/{cap}", flush=True)
                 send(spawn(state["spawned"]))
-            return False
+                return False
+            print(f"FARM {kind}: cap {cap} exhausted, still holding {inv.get(item, 0)}/{want} {item}", flush=True)
+            return "fail"
         state["probe"] += 1
         state["pending"] = f"FARM GONE {kind} {state['probe']}"
         send(f"execute unless entity @e[type={kind}] run say {state['pending']}", 0.2)
@@ -391,7 +417,7 @@ def enderman_farm(ox):
     gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:cobblestone 64",
             "companion give minecraft:cooked_beef 8", "companion give minecraft:bow 1",
             "companion give minecraft:arrow 16", "companion give minecraft:carved_pumpkin 1"]
-    passed = farming("minecraft:enderman", "minecraft:ender_pearl", 1, 8, spawn,
+    passed = farming("minecraft:enderman", "minecraft:ender_pearl", 1, 16, spawn,
                      lambda inv: inv.get("minecraft:arrow", 0) >= 16)
     return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 ender pearl", passed
 
@@ -420,13 +446,13 @@ def blaze_gear():
 def blaze_farm(ox):
     # Two rods: several kills, drop recovery and waiting at the spawner between them.
     spawn = lambda n: f"summon minecraft:blaze {ox+8} -57 5 {{PersistenceRequired:1b}}"
-    passed = farming("minecraft:blaze", "minecraft:blaze_rod", 2, 12, spawn)
+    passed = farming("minecraft:blaze", "minecraft:blaze_rod", 2, 16, spawn)
     return blaze_arena(ox) + [spawn(1)], (ox + 3, -60, 5), blaze_gear(), "get 2 blaze rod", passed
 
 def blaze_heal_farm(ox):
     # Hurt mid-farm: it must break off, eat, and only then finish the farm.
     spawn = lambda n: f"summon minecraft:blaze {ox+8} -57 5 {{PersistenceRequired:1b}}"
-    farm = farming("minecraft:blaze", "minecraft:blaze_rod", 1, 8, spawn,
+    farm = farming("minecraft:blaze", "minecraft:blaze_rod", 1, 16, spawn,
                    lambda inv: inv.get("minecraft:cooked_beef", 0) < 8)
     hurt = []
     def passed(y, inv, log):
@@ -450,7 +476,7 @@ def ghast_farm(ox):
             f"fill {ox+18} -60 3 {ox+24} -60 7 minecraft:lava"]
     gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 64",
             "companion give minecraft:iron_sword 1", "companion give minecraft:cooked_beef 8"]
-    passed = farming("minecraft:ghast", "minecraft:ghast_tear", 1, 8, spawn)
+    passed = farming("minecraft:ghast", "minecraft:ghast_tear", 1, 16, spawn)
     return cmds + [spawn(1)], (ox + 4, -60, 5), gear, "get 1 ghast tear", passed
 
 def enchanting(ox):
@@ -468,6 +494,57 @@ def enchanting(ox):
     passed = lambda y, inv, log: (log.count("Enchanted diamond sword:") >= 2 and "Combined diamond sword" in log
                                   and inv.get("minecraft:diamond_sword", 0) == 1 and inv.get("minecraft:lapis_lazuli", 0) < 6)
     return cmds, (ox + 1, -60, 5), gear, order, passed
+
+def enchanting_ring(ox):
+    """No ring standing: carried table + 15 bookshelves. Build the ring, then enchant
+    at it — offers must reach the ring's level, not a bare table's."""
+    gear = ["companion xp 30", "companion give minecraft:enchanting_table 1",
+            "companion give minecraft:bookshelf 15", "companion give minecraft:lapis_lazuli 3",
+            "companion give minecraft:diamond_sword 1"]
+    order = "build an enchanting ring then enchant diamond sword"
+    passed = lambda y, inv, log: ("Built the enchanting ring." in log
+                                  and "Enchanted diamond sword:" in log
+                                  and inv.get("minecraft:bookshelf", 0) == 0)
+    return [], (ox + 5, -60, 5), gear, order, passed
+
+def enchanting_auto_ring(ox):
+    """Table standing bare, shelves carried: enchanting alone rings it first."""
+    cmds = [f"setblock {ox+7} -60 5 minecraft:enchanting_table"]
+    gear = ["companion xp 30", "companion give minecraft:bookshelf 15",
+            "companion give minecraft:lapis_lazuli 3", "companion give minecraft:diamond_sword 1"]
+    passed = lambda y, inv, log: ("Enchanted diamond sword:" in log
+                                  and "15 placed from carried bookshelves" in log)
+    return cmds, (ox + 5, -60, 5), gear, "enchant diamond sword", passed
+
+def grindstone_placed(ox):
+    """No grindstone standing: enchant at a standing ring, then place the carried
+    grindstone and strip the sword clean. (companion give cannot carry NBT, so the
+    enchanted sword is made, not given.)"""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table"]
+    for dx in range(-2, 3):
+        for dz in range(-2, 3):
+            if max(abs(dx), abs(dz)) != 2 or (dx, dz) == (-2, 0):
+                continue
+            cmds += [f"setblock {ox+5+dx} -60 {5+dz} minecraft:bookshelf",
+                     f"setblock {ox+5+dx} -59 {5+dz} minecraft:bookshelf"]
+    gear = ["companion xp 30", "companion give minecraft:lapis_lazuli 3",
+            "companion give minecraft:diamond_sword 1", "companion give minecraft:grindstone 1"]
+    passed = lambda y, inv, log: ("Enchanted diamond sword:" in log
+                                  and "Ground the diamond sword clean." in log
+                                  and inv.get("minecraft:diamond_sword", 0) == 1)
+    return cmds, (ox + 1, -60, 5), gear, "enchant diamond sword then grind diamond sword", passed
+
+def brewing_placed(ox):
+    """No stand standing: place the carried brewing stand and load it."""
+    # Plain potion: companion give cannot carry NBT/components, and an untagged
+    # potion is a water bottle to the brewing stand.
+    gear = ["companion give minecraft:brewing_stand 1", "companion give minecraft:blaze_powder 1",
+            "companion give minecraft:nether_wart 1", "companion give minecraft:potion 1",
+            "companion tell order brew 8", "companion tell order only nether wart",
+            "companion tell order priority 11"]
+    # The stand is placed where the companion stands; its ingredient slot is the evidence.
+    passed = lambda y, inv, log: inv.get("minecraft:nether_wart", 0) == 0 and inv.get("minecraft:brewing_stand", 0) == 0
+    return [], (ox + 5, -60, 5), gear, None, passed
 
 def experience(ox):
     """Experience of its own from the three ordinary sources: mining ore, emptying a furnace, a kill."""
@@ -543,6 +620,10 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("shoot a ghast and recover its tear", 300, ghast_farm),
              ("break off, heal and resume farming blazes", 300, blaze_heal_farm),
              ("enchant diamond swords at a bookshelf table and combine them on an anvil", 120, enchanting),
+             ("build an enchanting ring from carried shelves and enchant at it", 180, enchanting_ring),
+             ("enchanting rings a bare standing table from carried bookshelves", 180, enchanting_auto_ring),
+             ("place a carried grindstone and strip an enchanted sword", 120, grindstone_placed),
+             ("place a carried brewing stand and load it", 120, brewing_placed),
              ("earn experience from mining, a furnace and a kill", 240, experience)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
@@ -686,7 +767,18 @@ def build_smeltery_like(prefix, controller, name):
 
 # Fabric (Hephaestus, the Fabric port of Tinkers' Construct; mods_test.sh hephaestus): the same
 # build-then-melt arenas, which is where droplet fluid amounts would break the melt wait.
+def first_controller_melter(ox):
+    """No controller, nothing standing: build the melter on its heater, melt copper, cast it."""
+    gear = [f"companion give {g}" for g in (
+        "tconstruct:seared_heater 1", "tconstruct:seared_melter 1", "tconstruct:seared_table 1",
+        "tconstruct:seared_basin 1", "tconstruct:seared_faucet 2", "tconstruct:seared_bricks 1",
+        "minecraft:charcoal 4", "minecraft:copper_ingot 4")]
+    return [], (ox + 5, -60, 5), gear, "get 1 tconstruct:smeltery_controller", \
+        lambda y, inv, log: "build seared melter anchored at" in log \
+            and inv.get("tconstruct:smeltery_controller", 0) >= 1
+
 MOD_SCENARIOS["tinkers"] = [
+    ("cast the first smeltery controller in a melter", 300, first_controller_melter),
     ("build a smeltery from its parts and melt iron in it", 240, build_smeltery_like("seared", "smeltery_controller", "smeltery")),
     ("build a foundry from its parts and melt iron in it", 240, build_smeltery_like("scorched", "foundry_controller", "foundry")),
 ]
@@ -1266,6 +1358,9 @@ try:
             y, inv = status(pos, dimension)
             log = "".join(lines[mark:])
             ok = passed(y, inv, log)
+            if ok == "fail":  # proved impossible (e.g. farm cap exhausted): don't burn the limit
+                ok = False
+                break
             # a failed dragon order can never turn into a pass; don't burn the whole limit finding out
             if SUFFIX == "dragon" and ("I couldn't finish the dragon fight" in log or "I couldn't respawn the dragon" in log):
                 break

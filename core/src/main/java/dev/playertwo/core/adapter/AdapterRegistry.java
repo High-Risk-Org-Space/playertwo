@@ -63,12 +63,44 @@ public final class AdapterRegistry {
      * container where it declares one, the rest of the group being the default otherwise),
      * and buckets poured into it (a tank of water). {@code chargeSeconds}
      * lets a minimal generator fill the machine's buffer before inputs go in, for machines
-     * whose per-tick draw far outruns the generator (a blast furnace). {@code heatBonus} is
+     * whose per-tick draw far outruns the generator (a blast furnace); where the buffer
+     * must reach a stated level first, {@code chargeEnergy} ends the wait as soon as the
+     * station holds that much (a fusion controller ignites the moment its start energy is
+     * met and then takes no more input, so loading it early strands the run). {@code heatBonus} is
      * heat the arrangement adds beyond its placed tiers (the lava in a blast furnace's core:
      * 500). A type with a setup is buildable from materials; without one a machine must
-     * already stand, powered.
+     * already stand, powered. {@code powerPerTick} is the supply the arrangement models
+     * where that is the point of it (a fusion ring's generator network: sixteen quantum
+     * solar panels at 512/t peak meet the controller's 8192/t input cap), 0 where the
+     * arrangement is not a power supply. {@code alternatives} are other whole arrangements
+     * that run the same station (that network, or one creative panel inside the ring):
+     * the planner gathers whichever it can, execution builds whichever is carried or
+     * already standing, and neither pretends the other was built.
      */
-    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus) {}
+    public record Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus,
+                        int powerPerTick, long chargeEnergy, List<Setup> alternatives) {
+        public Setup {
+            alternatives = alternatives == null ? List.of() : List.copyOf(alternatives);
+        }
+        public Setup(List<Place> place, List<List<String>> install, List<String> pour, int chargeSeconds, int heatBonus) {
+            this(place, install, pour, chargeSeconds, heatBonus, 0, 0, List.of());
+        }
+        /** This arrangement and its alternatives, this one first. */
+        public List<Setup> variants() {
+            if (alternatives.isEmpty()) return List.of(this);
+            List<Setup> out = new ArrayList<>();
+            out.add(new Setup(place, install, pour, chargeSeconds, heatBonus, powerPerTick, chargeEnergy, List.of()));
+            out.addAll(alternatives);
+            return List.copyOf(out);
+        }
+        /** Heat this arrangement's placed tiers reach at their hottest, bonus included; 0 where no tier declares heat. */
+        public int maxHeat() {
+            int best = 0;
+            for (Place pl : place) if (!pl.heat().isEmpty())
+                best = Math.max(best, pl.heat().stream().mapToInt(Integer::intValue).max().orElse(0) * pl.at().size() + heatBonus);
+            return best;
+        }
+    }
 
     /** A block that burns fuel, and how it takes it: {@code insert} into its storage, {@code use} (right-click) or {@code drop} nearby. */
     public record Refuel(String block, String how, List<String> fuel) {}
@@ -84,7 +116,8 @@ public final class AdapterRegistry {
      */
     public record Pour(String fluid, int amount, List<Ingredient> melts, Set<String> fluids, int temperature) {}
     private final Set<String> meltingTypes = new HashSet<>(), meltingControllers = new HashSet<>(), drains = new HashSet<>(),
-            fuelTanks = new HashSet<>(), alloyTypes = new HashSet<>(), fuelTypes = new HashSet<>();
+            fuelTanks = new HashSet<>(), alloyTypes = new HashSet<>(), fuelTypes = new HashSet<>(),
+            melters = new HashSet<>(), alloyers = new HashSet<>(), heaters = new HashSet<>();
     private final Map<String, Pour> pours = new HashMap<>();
 
     /** Recipe types whose data files say what melts into what. */
@@ -98,6 +131,12 @@ public final class AdapterRegistry {
     public Set<String> fuelTanks() { return fuelTanks; }
     public Set<String> alloyTypes() { return alloyTypes; }
     public Set<String> fuelTypes() { return fuelTypes; }
+    /** One-block melters: melt a few items into one fluid, heated from below (a heater or fuel tank). */
+    public Set<String> melters() { return melters; }
+    /** One-block alloyers: combine fluids from tanks around them, heated from below. */
+    public Set<String> alloyers() { return alloyers; }
+    /** Solid-fuel heaters a melter sits on; solid fuel burns at 800 degrees. */
+    public Set<String> heaters() { return heaters; }
 
     /** The same casting recipe, fed by melting solid items first in the smeltery behind the faucet. */
     public dev.playertwo.core.knowledge.Recipe melted(String recipeId, String castingType, List<Ingredient> casts, String output, int count, Pour pour) {
@@ -112,12 +151,53 @@ public final class AdapterRegistry {
         return new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count);
     }
 
+    /**
+     * The same casting recipe fed by a one-block melter behind the faucet instead of a smeltery:
+     * how the first controller is cast before any smeltery exists. A melter holds one fluid and
+     * does not alloy, and the layout the planner builds heats it with solid fuel (800 degrees),
+     * so only single-fluid pours at or under that heat get this variant.
+     */
+    public java.util.Optional<dev.playertwo.core.knowledge.Recipe> meltedInMelter(String recipeId, String castingType,
+            List<Ingredient> casts, String output, int count, Pour pour) {
+        if (melters.isEmpty() || pour.fluids().size() > 1 || pour.temperature() > 800) return java.util.Optional.empty();
+        String type = castingType + "~melter";
+        RecipeSupport base = types.get(castingType);
+        types.put(type, new RecipeSupport(base.mode(), melterStation(base.station()), base.cost() + 1, base.fuel(), base.requires(), base.waitSeconds(), base.byproducts(), base.fuelPer()));
+        String id = recipeId + "/melter/" + pour.fluid();
+        pours.put(id, pour);
+        List<Ingredient> inputs = new ArrayList<>(casts);
+        inputs.addAll(pour.melts());
+        return java.util.Optional.of(new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count));
+    }
+
+    /**
+     * The same casting recipe fed by an alloyer behind the faucet: the pour's melts are the
+     * buckets of fluid fed into the tanks around it (water and lava for molten obsidian, how
+     * the first foundry controller is cast). Only fluids that come in a bucket can be fed so.
+     */
+    public java.util.Optional<dev.playertwo.core.knowledge.Recipe> alloyed(String recipeId, String castingType,
+            List<Ingredient> casts, String output, int count, Pour pour) {
+        if (alloyers.isEmpty()) return java.util.Optional.empty();
+        String type = castingType + "~alloyer";
+        RecipeSupport base = types.get(castingType);
+        types.put(type, new RecipeSupport(base.mode(), alloyerStation(base.station()), base.cost() + 1, base.fuel(), base.requires(), base.waitSeconds(), base.byproducts(), base.fuelPer()));
+        String id = recipeId + "/alloyer/" + pour.fluid();
+        pours.put(id, pour);
+        List<Ingredient> inputs = new ArrayList<>(casts);
+        inputs.addAll(pour.melts());
+        return java.util.Optional.of(new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count));
+    }
+
     /** The station a block counts as, where a pack declares an equivalent variant (a scorched
      *  casting table runs the same recipes as a seared one, so it is known by that name). */
     public String stationAlias(String block) { return stationAliases.getOrDefault(block, block); }
 
     /** The name under which a table or basin with a faucet on a smeltery's drain is known. */
     public static String smelteryStation(String block) { return "melt|" + block; }
+    /** The name under which a table or basin with a faucet on a melter is known. */
+    public static String melterStation(String block) { return "melter|" + block; }
+    /** The name under which a table or basin with a faucet on an alloyer is known. */
+    public static String alloyerStation(String block) { return "alloyer|" + block; }
     private final List<dev.playertwo.core.knowledge.Source> extraSourceList = new ArrayList<>();
     private final List<String> extraSourceItems = new ArrayList<>();
 
@@ -210,6 +290,9 @@ public final class AdapterRegistry {
             m.getAsJsonArray("fuel_tanks").forEach(x -> fuelTanks.add(x.getAsString()));
             m.getAsJsonArray("alloys").forEach(x -> alloyTypes.add(x.getAsString()));
             m.getAsJsonArray("fuels").forEach(x -> fuelTypes.add(x.getAsString()));
+            if (m.has("melters")) m.getAsJsonArray("melters").forEach(x -> melters.add(x.getAsString()));
+            if (m.has("alloyers")) m.getAsJsonArray("alloyers").forEach(x -> alloyers.add(x.getAsString()));
+            if (m.has("heaters")) m.getAsJsonArray("heaters").forEach(x -> heaters.add(x.getAsString()));
         }
         if (o.has("refuel")) {
             for (JsonElement el : o.getAsJsonArray("refuel")) {
@@ -266,9 +349,15 @@ public final class AdapterRegistry {
         }
         List<List<String>> install = new ArrayList<>();
         if (o.has("install")) for (JsonElement el : o.getAsJsonArray("install")) install.add(strings(el));
+        List<Setup> alternatives = new ArrayList<>();
+        if (o.has("alternatives")) for (JsonElement el : o.getAsJsonArray("alternatives"))
+            alternatives.add(setup(el.getAsJsonObject()));
         return new Setup(List.copyOf(place), List.copyOf(install), o.has("pour") ? strings(o.get("pour")) : List.of(),
                 o.has("charge_seconds") ? o.get("charge_seconds").getAsInt() : 0,
-                o.has("heat_bonus") ? o.get("heat_bonus").getAsInt() : 0);
+                o.has("heat_bonus") ? o.get("heat_bonus").getAsInt() : 0,
+                o.has("power_per_tick") ? o.get("power_per_tick").getAsInt() : 0,
+                o.has("charge_energy") ? o.get("charge_energy").getAsLong() : 0,
+                List.copyOf(alternatives));
     }
 
     /** What must be built around (and put into) this type's station before it runs, or null if it must already stand working. */
@@ -288,6 +377,19 @@ public final class AdapterRegistry {
 
     /** Every recipe type whose station the companion can build from materials, setup included. */
     public Set<String> setupTypes() { return Collections.unmodifiableSet(setups.keySet()); }
+
+    /** Stations whose setup casing declares heat tiers, by station block: the world scan
+     *  reports the heat actually standing around one ("station|heat=1860") so the planner
+     *  can tell a furnace that will fire from one whose casing needs upgrading in place. */
+    public Map<String, Setup> heatSetups() {
+        Map<String, Setup> out = new HashMap<>();
+        for (var e : setups.entrySet()) {
+            RecipeSupport sup = types.get(e.getKey());
+            if (sup != null && sup.station() != null && e.getValue().maxHeat() > 0)
+                out.put(sup.station(), e.getValue());
+        }
+        return out;
+    }
 
     /** Inputs the process needs that the game's recipe object doesn't list (the seed dropped into an apothecary). */
     public List<Ingredient> extraInputs(String recipeType) { return extraInputs.getOrDefault(recipeType, List.of()); }
@@ -380,6 +482,12 @@ public final class AdapterRegistry {
         for (RecipeSupport s : types.values()) if (s.station() != null) out.add(s.station());
         out.addAll(pedestals.values());
         supplies.values().forEach(out::addAll);
+        // Botania's mana supply blocks: the planner checks whether a standing station's
+        // pool already has endoflames generating into it before supplying it itself.
+        if (types.keySet().stream().anyMatch(t -> t.startsWith("botania:"))) {
+            out.add("botania:endoflame");
+            out.add("botania:mana_spreader");
+        }
         return out;
     }
 
