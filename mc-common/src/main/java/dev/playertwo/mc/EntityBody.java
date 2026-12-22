@@ -268,7 +268,18 @@ final class EntityBody implements Body {
             // The duplicate pillar here bobbed -56/-55 on nav seed 19: off-centre jump
             // clipped the north column, then solid headroom switched to north dig and
             // it fell back, alternating pillar x202 / north x101 to the cap.
-            if (!me.isInWater() && !solid(p.above(2)) && headroomBlocker() == null && climbToward(to)) {
+            BlockPos blocker = headroomBlocker();
+            if (!me.isInWater() && blocker != null && (blocker.getX() != p.getX() || blocker.getZ() != p.getZ())) {
+                // Off-centre overlap: centre above2 is air but bounding box clips the
+                // neighbouring column (nav seed3 pos16,-55,6 exact16.66,6.07 target
+                // 16,-46,5, north headroom 16,-53,5 stone, travelNav north x300).
+                // Dig that headroom over the step, then step/pillar next tick.
+                BlockPos step = new BlockPos(blocker.getX(), p.getY(), blocker.getZ());
+                digCells(java.util.List.of(blocker), step);
+                event("nav", "travelNav", "dig-headroom-blocker", to, "digging " + blocker.toShortString());
+                return;
+            }
+            if (!me.isInWater() && !solid(p.above(2)) && blocker == null && climbToward(to)) {
                 event("nav", "travelNav", "pillar", to, "pillar up toward exact target from " + p.toShortString());
                 return;
             }
