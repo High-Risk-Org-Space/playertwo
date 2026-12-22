@@ -1919,19 +1919,25 @@ final class EntityBody implements Body {
             ItemStack rest = me.inventory.stow(ie.getItem().copy());
             if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
         }
+        // Plant every sapling the canopy dropped, spaced around the foot: whichever grows
+        // first is the next tree, and the rest are the stand after it.
+        boolean planted = false;
         for (String id : List.of(wood + "_sapling", wood + "_propagule")) {
-            if (count(id) == 0) continue;
             var item = BuiltInRegistries.ITEM.get(Compat.id(id));
             if (!(item instanceof net.minecraft.world.item.BlockItem bi)) continue;
             BlockState sapling = bi.getBlock().defaultBlockState();
-            if (!sapling.canSurvive(level(), replantAt) || !mayChange(replantAt)) continue;
-            level().setBlock(replantAt, sapling, 3);
-            removeItems(id, 1);
-            plantedTick = me.tickCount;
-            dbg("replanted " + id + " at " + replantAt.toShortString());
-            return true;
+            for (BlockPos at : List.of(replantAt, replantAt.offset(2, 0, 0), replantAt.offset(-2, 0, 0),
+                    replantAt.offset(0, 0, 2), replantAt.offset(0, 0, -2), replantAt.offset(2, 0, 2))) {
+                if (count(id) == 0) break;
+                if (!level().getBlockState(at).isAir() || !sapling.canSurvive(level(), at) || !mayChange(at)) continue;
+                level().setBlock(at, sapling, 3);
+                removeItems(id, 1);
+                planted = true;
+                dbg("replanted " + id + " at " + at.toShortString());
+            }
         }
-        return false;
+        if (planted && plantedTick < 0) plantedTick = me.tickCount;
+        return planted;
     }
 
     /** No log in sight, but our replanted sapling is growing: wait for it, bounded, instead of wandering off. */
@@ -1947,7 +1953,7 @@ final class EntityBody implements Body {
                 absorbFresh(new net.minecraft.world.phys.AABB(above).inflate(3.0));
             }
         }
-        if (me.tickCount - plantedTick > 20 * 600) {
+        if (me.tickCount - plantedTick > 20 * 1800) {
             dbg("replanted sapling at " + replantAt.toShortString() + " still not grown: state=" + level().getBlockState(replantAt)
                     + " light=" + level().getMaxLocalRawBrightness(replantAt) + " below=" + level().getBlockState(replantAt.below()));
             replantAt = null; plantedTick = -1; return false;
