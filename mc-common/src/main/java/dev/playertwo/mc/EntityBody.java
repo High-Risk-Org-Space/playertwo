@@ -2112,7 +2112,7 @@ final class EntityBody implements Body {
         // Any block a placed ore feature generates (overworld, Nether, End, modded host rock)
         // is dug to its worldgen level and branch-mined; only non-ore surface things are
         // found by walking instead of digging.
-        if (!prospectable && !stoneLike && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false;
+        if (!prospectable && !stoneLike && !isBulk(def) && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false; // bulk veins (gravel/dirt/clay) branch-dig like ore when none in sight: player digs down, no x-ray
         // No feasible branch band here: the level must sit above the bedrock floor and
         // below the surface, and in a flat world (surface y=-60, bedrock y=-64) that band
         // is empty. The clamp below used to produce y=-68, under the bedrock, and the
@@ -4953,9 +4953,14 @@ final class EntityBody implements Body {
                     level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, jobAnchor.getX(), jobAnchor.getZ()),
                     jobAnchor.getZ());
             var path = me.getNavigation().createPath(back, 1);
-            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = back; wanderUntil = me.tickCount + 600; }
-            else wanderCooldown = me.tickCount + 40;
-            return wanderTo != null;
+            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = back; wanderUntil = me.tickCount + 600; return true; }
+            // No path back to the job anchor (dark-forest dirt roof, run 50971743432:
+            // anchor 109 blocks away, beyond the 96 bound, back-path failed and the
+            // companion stood in place while the brain cleared exclusions and re-chose
+            // the same gravel). Fall through to local exploration instead of standing:
+            // a player who cannot get back still searches where they are.
+            dbg("no path back to job anchor " + jobAnchor.toShortString() + "; exploring locally instead");
+            event("explore", "wander", "anchor-unreachable", jobAnchor, "outside wander bound, no back path");
         }
         if (forLogs) {
             BlockPos h = forestHeading();

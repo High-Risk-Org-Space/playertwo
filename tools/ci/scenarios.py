@@ -40,12 +40,15 @@ def wait_for(pattern, secs, start=0):
         time.sleep(1)
     return False
 
+GAMETIME = [None]
 def status(pos, dimension=None):
     """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
-    send("time query gametime", 0)  # for tps.py
+    send("time query gametime", 0)  # caps/stall judged in game ticks, wall is CI safety only
     mark = len(lines); send((f"execute in {dimension} run " if dimension else "") + "companion status", 1.5)
     found = []
     for l in lines[mark:]:
+        gm = re.search(r"The time is (\d+)", l)
+        if gm: GAMETIME[0] = int(gm[1])
         m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=.*? inv=\{([^}]*)\}", l)
         if m:
             inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[4].split(", ") if p))
@@ -654,6 +657,16 @@ def canopy_hunt(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
         lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
 
+def gravel_search(ox):
+    """Bow run 50971743432: local gravel patch exhausted, none in sight, wander
+    stood in place beyond its bound and brain re-chose same gravel. Arena:
+    no gravel within scan radius, patch 40 blocks east; companion must
+    explore/dig to it and get flint, not loop in place."""
+    cmds = [f"fill {ox+40} -60 0 {ox+47} -59 9 minecraft:gravel"]
+    gear = ["companion give minecraft:stone_shovel 1", "companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 5, -60, 5), gear, "get 2 flint", \
+        lambda y, inv, log: inv.get("minecraft:flint", 0) >= 2
+
 def spider_spawn(ox):
     """No pre-spawned spider: dark enclosed arena, mob spawning on, companion
     alone. Does its presence trigger natural spider spawns it can hunt for
@@ -761,7 +774,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
-             ("spider spawns around companion alone in dark arena for string", 600, spider_spawn)]
+             ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
+             ("explore to gravel patch for flint when none in sight", 300, gravel_search)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
@@ -1318,7 +1332,8 @@ MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, wa
 # Long outcome tests: player-desired end states across progression, not single behaviours. Arenas place the
 # raw surroundings (tree, stone, ores, ripe field) but hand the companion nothing: no gear, no intermediates.
 # It must chain gathering/crafting/smelting itself, including the tools and stations each step needs.
-# Run with TICK_RATE set (1.21.1+ /tick rate) as fast as the CPU allows; limits are wall seconds.
+# Run with TICK_RATE set (1.21.1+ /tick rate) as fast as CPU allows; limits below are game seconds
+# converted to ticks (x20, 24000/day) for judgement; wall is CI safety only.
 def outcome_arena(ox, extra=()):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]",
             f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log",
@@ -1513,16 +1528,22 @@ try:
         for c in gear: send(here + c)
         if order: send(here + "companion tell " + order)
         t0, ok, y, inv = time.time(), False, None, {}
-        # Loop-only early abort: legit scenario waits (spawner/mana) can hold
-        # y/inventory, but an established repeated action cycle cannot pass.
-        stall = StallDetector(stall_seconds=float("inf")); log_seen = len(lines)
-        while time.time() - t0 < limit and proc.poll() is None and not ok:
+        tick_cap = limit * 20  # old wall-second limit at nominal 20tps = game ticks, no raise
+        wall_safety = limit * 4 + 120  # CI safety only, never scenario judgement
+        y, inv = status(pos, dimension); g0 = GAMETIME[0]
+        # Loop-only early abort in game ticks: legit waits can hold y/inventory,
+        # but an established repeated action cycle cannot pass.
+        stall = StallDetector(stall_ticks=float("inf")); log_seen = len(lines)
+        while time.time() - t0 < wall_safety and proc.poll() is None and not ok:
             time.sleep(3)
             y, inv = status(pos, dimension)
             log = "".join(lines[mark:])
             ok = passed(y, inv, log)
+            if not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
+                print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
+                break
             if not ok:
-                reason = stall.observe(time.time(), (y, tuple(sorted(inv.items()))), lines[log_seen:])
+                reason = stall.observe(GAMETIME[0] or 0, (y, tuple(sorted(inv.items()))), lines[log_seen:])
                 log_seen = len(lines)
                 if reason:
                     print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
@@ -1535,7 +1556,7 @@ try:
                 break
         send("gamerule doMobSpawning false", 0)  # spawn scenario turns it on; never leak into next arena
         results.append((name, ok, int(time.time() - t0), limit, f"y={y} inv={inv}"))
-        print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "s", flush=True)
+        print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "wall s, game_ticks", (GAMETIME[0]-g0 if g0 is not None and GAMETIME[0] is not None else None), "cap_ticks", tick_cap, flush=True)
         if not ok: failure_dump(name, limit, results[-1][2], pos, order, mark)
     send("stop")
     proc.wait(timeout=120)

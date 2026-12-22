@@ -1,39 +1,40 @@
 #!/usr/bin/env python3
-"""Regression: canopy escape/hunt loop aborts early; branch mining does not."""
+"""Regression: canopy loop aborts in game ticks; branch mining does not."""
 import sys, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from stall import StallDetector
 
-# Canopy loop: same pos/goal/inv, alternating escape/hunt lines (run 50947131134)
+# Canopy loop (run 50947131134): same sig, alternating escape/hunt lines.
+# Poll every 600 game ticks; must abort by 0.1 day + one poll, not 2.7M ticks.
 d = StallDetector(); sig = ((-248, 69, 22), "Obtain[bow]", (("stick", 61),))
 reason = None
-for t in range(0, 200, 3):
-    lines = [f"[t] debug escape/ascend rotate x{t}", "[t] debug hunt spider prey=none"] * 2
+for t in range(0, 240000, 600):
+    lines = [f"[t] debug escape/ascend rotate x{t}", "[t] debug hunt spider prey=none"] * 10
     reason = d.observe(t, sig, lines)
     if reason: break
-assert reason and t <= 60, (reason, t)
-print(f"canopy loop aborted at {t}s: {reason}")
+assert reason and t <= 3000, (reason, t)
+print(f"canopy loop aborted at {t} game ticks: {reason}")
 
-# Branch mining: position/inventory advance -> never aborts over 600s
+# Branch mining over 10 game days: position/inventory advance, no abort.
 d = StallDetector()
-for t in range(0, 600, 3):
-    sig = ((-100 - t // 30, -49, 0), "Obtain[diamond]", (("diamond", t // 90),))
+for t in range(0, 240000, 600):
+    sig = ((-100 - t // 6000, -49, 0), "Obtain[diamond]", (("diamond", t // 24000),))
     assert d.observe(t, sig, ["debug prospecting diamond_ore advances=12"]) is None
-print("branch mining 600s: no abort")
+print("branch mining 10 game days: no abort")
 
-# Smelting/waiting with inventory change, then brief stillness < thresholds
+# Smelting with inventory change over 5 game days: no abort.
 d = StallDetector()
-for t in range(0, 300, 3):
-    sig = ((0, 64, 0), "Obtain[iron_ingot]", (("iron_ingot", t // 20),))
+for t in range(0, 120000, 600):
+    sig = ((0, 64, 0), "Obtain[iron_ingot]", (("iron_ingot", t // 6000),))
     assert d.observe(t, sig, []) is None
 print("smelting progress: no abort")
 
-# Pure stillness aborts at stall bound, not cap
+# Pure stillness aborts at 0.5 game day, not milestone cap.
 d = StallDetector(); sig = ((1, 64, 1), "Obtain[bow]", ())
 reason = None
-for t in range(0, 400, 3):
+for t in range(0, 240000, 600):
     reason = d.observe(t, sig, [])
     if reason: break
-assert reason and t <= 125, (reason, t)
-print(f"stillness aborted at {t}s: {reason}")
-print("stall detector OK")
+assert reason and t <= 12600, (reason, t)
+print(f"stillness aborted at {t} game ticks: {reason}")
+print("stall detector OK (game ticks)")

@@ -11,7 +11,7 @@ the CPU allows, so wall time is CPU time, not game time; both are reported per m
 Each milestone is proved by the companion's own completion lines in the log since the order
 was given, its inventory, and/or the dimension it is standing in (status is read in every
 dimension, so a companion in the nether/end is not invisible). A milestone that fails in the
-log, or runs past its wall cap, stops the run there: the failure dump (status in every
+log, or runs past its game-tick cap, stops the run there: the failure dump (status in every
 dimension, the companion's `why`, final state/block map, last few distinct snapshots, collapsed
 movement waypoints, a meaningful decision/action timeline, and the milestone's meaningful
 plan/step/problem lines) is printed, appended to the step summary and saved as
@@ -19,8 +19,8 @@ ci-out/failure-playthrough-<milestone>.txt. Nothing is seeded or skipped to get 
 the table shows exactly how far start-to-finish progression got and where it stalled.
 
 Pass = every milestone. usage: playthrough.py <gradle-module> [gradle flags...]  Logs in ci-out/.
-Env: WORLD_SEED (default 777), MILESTONE_MINUTES (override every per-milestone cap),
-TOTAL_MINUTES (whole-run wall budget, default 80; later caps shrink to fit it).
+Env: WORLD_SEED (default 777), MILESTONE_DAYS (override every per-milestone cap, game days),
+TOTAL_MINUTES (whole-run wall CI safety limit only, default 80; never milestone judgement).
 
 Segments (multi-VM): SEGMENT=<name> runs only that segment's milestones (see SEGMENTS);
 CHECKPOINT_IN=<dir> restores a previous segment's completed state (world save +
@@ -118,7 +118,7 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
     status in every dimension, its `why`, and the bounded in-game failure dump (final state,
     block map, last few snapshots, movement waypoints, decision/action timeline). The full raw
     log remains in the artifact; the visible dump does not repeat snapshot/trace/event tails."""
-    out = [f"FAILURE DUMP: playthrough milestone {name!r} ({secs}s of {cap}s cap, order={order!r}, "
+    out = [f"FAILURE DUMP: playthrough milestone {name!r} ({secs} game ticks of {cap} game-tick cap, order={order!r}, "
            f"dimension={dim}, pos={pos}, server={'alive' if proc.poll() is None else 'EXITED'})",
            f"inputs: seed={SEED} segment={SEGMENT} module={MOD} checkpoint={checkpoint} sha={os.environ.get('GITHUB_SHA', '?')} "
            f"run={os.environ.get('GITHUB_RUN_ID', '?')} difficulty=normal tick=10000 order={order!r}"]
@@ -154,7 +154,12 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
     print(text, flush=True)
     return text
 
-# (name, order, cap minutes, proof) -- proof keys: inv {item: n}, log [regex...] (all must appear
+# (name, order, cap game days, proof) -- 24000 ticks/day. Conversion 2026-12-22, no disguised raise:
+# old wall cap -> observed game_ticks (runs 50947131134/50957419523/50960868738) -> new cap:
+# shelter 8m -> n/a (g0 unrecorded) -> 1d; base kit 14m -> 8011-15400 -> 2d; iron 12m -> 14881-38476 -> 3d;
+# diamond pickaxe 10m -> 15338-67585 -> 5d; diamond gear 36m -> 406414-750336 (17-31d) -> 40d;
+# bow/food 26m -> stall 2715897-4420101, no pass -> 30d (below stall evidence). Later milestones
+# never reached: provisional day caps, tightened from evidence once reached, wall is CI safety only. -- proof keys: inv {item: n}, log [regex...] (all must appear
 # since the order), dim (dimension the companion must be standing in). Items that get placed,
 # worn, eaten or consumed are proved by their "Got ..." completion line, not by inventory.
 def got(item, n=1): return rf"Got {n} minecraft:{item}\."
@@ -163,49 +168,49 @@ MILESTONES = [
     # ordering it after the base kit anchored it underground at y=18 (coal prospecting), where
     # gathering oak planks meant escaping to the surface and the escape staircase looped with
     # no height gain for the whole cap (run 50593428083).
-    ("shelter", "build a shelter", 8, {"log": [r"Built the shelter\.", r"shelter chest .* is storage:",
+    ("shelter", "build a shelter", 1, {"log": [r"Built the shelter\.", r"shelter chest .* is storage:",
                                                r"respawn point set|no bed gettable here"]}),
     # Proof by completion lines, not inventory: by the next status poll the furnace may be
     # standing as a station and idle chores may already have moved the companion on
     # (foundation run 50607468206 completed the kit, then froze out of range on idle work
     # while the harness waited for inventory that was placed, not held).
-    ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch", 14,
+    ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch", 2,
      {"log": [got("chest"), got("furnace"), got("stone_sword"), got("torch", 8)]}),
-    ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket", 12,
+    ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket", 3,
      {"log": [got("iron_pickaxe"), got("iron_sword"), got("shield"), got("bucket")]}),
-    ("diamond pickaxe", "get 1 diamond pickaxe", 10, {"log": [got("diamond_pickaxe")]}),
+    ("diamond pickaxe", "get 1 diamond pickaxe", 5, {"log": [got("diamond_pickaxe")]}),
     ("diamond gear",
      "get 1 diamond sword then get 1 diamond helmet then get 1 diamond chestplate"
-     " then get 1 diamond leggings then get 1 diamond boots", 36,
+     " then get 1 diamond leggings then get 1 diamond boots", 40,
      {"log": [got("diamond_sword"), got("diamond_helmet"), got("diamond_chestplate"),
               got("diamond_leggings"), got("diamond_boots")]}),
     ("bow, arrows, food and blocks",
-     "get 1 bow then get 64 arrow then get 16 cooked beef then get 64 cobblestone", 26,
+     "get 1 bow then get 64 arrow then get 16 cooked beef then get 64 cobblestone", 30,
      {"log": [got("bow"), got("arrow", 64), got("cooked_beef", 16), got("cobblestone", 64)]}),
     ("lapis and enchanting",
-     "get 3 lapis lazuli then get 1 enchanting table then enchant diamond sword", 8,
+     "get 3 lapis lazuli then get 1 enchanting table then enchant diamond sword", 10,
      {"log": [got("lapis_lazuli", 3), got("enchanting_table"), r"Enchanted diamond sword"]}),
-    ("nether portal frame", "get 1 flint and steel then build a nether portal", 6,
+    ("nether portal frame", "get 1 flint and steel then build a nether portal", 5,
      {"log": [got("flint_and_steel"), r"Built the portal frame\."]}),
-    ("enter the nether", "enter the nether", 4,
+    ("enter the nether", "enter the nether", 2,
      {"dim": "minecraft:the_nether", "log": [r"I'm in the nether\."]}),
-    ("find a fortress", "find a fortress", 10, {"dim": "minecraft:the_nether", "log": [r"Found a fortress\."]}),
-    ("blaze rods", "get 12 blaze rod", 8, {"dim": "minecraft:the_nether", "log": [got("blaze_rod", 12)]}),
-    ("ghast tears", "get 6 ghast tear", 8, {"dim": "minecraft:the_nether", "log": [got("ghast_tear", 6)]}),
-    ("return to the overworld", "return to the overworld", 8,
+    ("find a fortress", "find a fortress", 15, {"dim": "minecraft:the_nether", "log": [r"Found a fortress\."]}),
+    ("blaze rods", "get 12 blaze rod", 10, {"dim": "minecraft:the_nether", "log": [got("blaze_rod", 12)]}),
+    ("ghast tears", "get 6 ghast tear", 10, {"dim": "minecraft:the_nether", "log": [got("ghast_tear", 6)]}),
+    ("return to the overworld", "return to the overworld", 5,
      {"dim": "minecraft:overworld", "log": [r"I'm back in the overworld\."]}),
-    ("ender pearls", "get 24 ender pearl", 10, {"log": [got("ender_pearl", 24)]}),
-    ("eyes of ender and glass", "get 20 eye of ender then get 28 glass", 6,
+    ("ender pearls", "get 24 ender pearl", 15, {"log": [got("ender_pearl", 24)]}),
+    ("eyes of ender and glass", "get 20 eye of ender then get 28 glass", 10,
      {"log": [got("ender_eye", 20), got("glass", 28)]}),
-    ("find the stronghold", "find the stronghold", 10,
+    ("find the stronghold", "find the stronghold", 15,
      {"log": [r"Found where the stronghold should be\."]}),
     ("enter the end", "enter the end", 10,
      {"dim": "minecraft:the_end", "log": [r"I'm in the end\."]}),
-    ("dragon fight", "fight the dragon", 12,
+    ("dragon fight", "fight the dragon", 5,
      {"dim": "minecraft:the_end", "log": [r"The dragon is down\."]}),
-    ("respawn the dragon", "respawn the dragon", 6,
+    ("respawn the dragon", "respawn the dragon", 3,
      {"dim": "minecraft:the_end", "log": [r"The dragon is back\."]}),
-    ("dragon fight again", "fight the dragon", 12,
+    ("dragon fight again", "fight the dragon", 5,
      {"dim": "minecraft:the_end", "log": [r"The dragon is down\."]}),
 ]
 # Segment dependency chain (see .github/workflows/playthrough-segments.yml):
@@ -238,8 +243,8 @@ FAILURE = re.compile(
                      r".*there's no (lit portal|end portal)|.*I don't know a place|"
                      r".*need eyes of ender|.*dug down to .*no end portal|"
                      r".*lava or water blocks the way down|.*not allowed to dig)")
-CAP_OVERRIDE = os.environ.get("MILESTONE_MINUTES")
-TOTAL = int(os.environ.get("TOTAL_MINUTES", "80")) * 60
+CAP_OVERRIDE = os.environ.get("MILESTONE_DAYS")
+TOTAL = int(os.environ.get("TOTAL_MINUTES", "80")) * 60  # wall CI safety only
 
 def proved(proof, dim, inv, log):
     if "dim" in proof and dim != proof["dim"]: return False
@@ -292,9 +297,9 @@ try:
     # where the companion stands, and a slope anchor got it stuck on its own roof (run 50594830806).
     if not checkpoint: g1, dim, goal, inv, pos = None, None, "", {}, None
     start_inv = dict(inv)
-    for name, order, cap_min, proof in MILESTONES:
-        cap = int(CAP_OVERRIDE) * 60 if CAP_OVERRIDE else cap_min * 60
-        cap = min(cap, max(60, TOTAL - int(time.time() - run_start)))
+    for name, order, cap_days, proof in MILESTONES:
+        cap = int(float(CAP_OVERRIDE) * 24000) if CAP_OVERRIDE else cap_days * 24000
+        if g1 is None: g1, dim, goal, inv, pos = status()
         g0 = g1
         mark = len(lines)
         # Addressed by dimension/position: plain "companion tell" only reaches a companion
@@ -306,28 +311,31 @@ try:
         t0, ok, failed, g1 = time.time(), False, "", g0
         missing_since = None; last_known = (dim, goal, inv, pos)
         stall = StallDetector(); log_seen = len(lines)
-        while time.time() - t0 < cap and proc.poll() is None and not ok and not failed:
+        while time.time() - run_start < TOTAL and proc.poll() is None and not ok and not failed:
             time.sleep(2)
             g1, dim, goal, inv, pos = status()
             if dim is not None:
                 last_known = (dim, goal, inv, pos); missing_since = None
             else:
                 if missing_since is None:
-                    missing_since = time.time()
+                    missing_since = g1
                     lk = last_known
                     if lk[0] and lk[3]:
                         send(f"execute in {lk[0]} run forceload add {lk[3][0]-32} {lk[3][2]-32} {lk[3][0]+32} {lk[3][2]+32}", 1)
                         send(f"execute in {lk[0]} positioned {lk[3][0]} {lk[3][1]} {lk[3][2]} run companion tell " + order, 1)
-                elif time.time() - missing_since > 120:
+                elif missing_since is not None and g1 is not None and g1 - missing_since > 12000:
                     dim, goal, inv, pos = last_known
-                    failed = f"companion missing/unloaded for 120s, last known {last_known}"
+                    failed = f"companion missing/unloaded for {g1-missing_since} game ticks (0.5 day), last known {last_known}"
                     break
             log = "".join(lines[mark:])
             ok = proved(proof, dim, inv, log)
+            if not ok and g0 is not None and g1 is not None and g1 - g0 >= cap:
+                failed = f"game-tick cap reached: {g1-g0} ticks ({(g1-g0)/24000:.2f} days) of {cap} cap"
+                break
             if not ok and dim is not None:
                 # Established repeat/loop/stall fails fast with dump, not at cap
                 # (bow escape/hunt x13487 burned 1562s, run 50947131134).
-                reason = stall.observe(time.time(), (dim, tuple(pos or ()), goal, tuple(sorted(inv.items()))), lines[log_seen:])
+                reason = stall.observe(g1 or 0, (dim, tuple(pos or ()), goal, tuple(sorted(inv.items()))), lines[log_seen:])
                 log_seen = len(lines)
                 if reason: failed = reason; break
             if not ok:
@@ -336,10 +344,10 @@ try:
         wall = int(time.time() - t0)
         game = (g1 - g0) if (g0 is not None and g1 is not None) else None
         results.append((name, ok, wall, game, dim, goal, inv, failed))
-        print(f"MILESTONE {name} {'PASS' if ok else 'STALL'} wall={wall}s cap={cap}s game_ticks={game} "
+        print(f"MILESTONE {name} {'PASS' if ok else 'STALL'} wall={wall}s cap_ticks={cap} cap_days={cap/24000:g} game_ticks={game} game_days={(game or 0)/24000:.2f} "
               f"dim={dim} pos={pos} goal={goal} inv={inv}" + (f" failed={failed!r}" if failed else ""), flush=True)
         if not ok:
-            failure_dump(name, cap, wall, order, mark, dim, pos)
+            failure_dump(name, cap, game or 0, order, mark, dim, pos)
             break
     send("companion debug trace", 3)
     passed = len(results) == len(MILESTONES) and all(r[1] for r in results)

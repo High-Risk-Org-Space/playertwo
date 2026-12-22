@@ -6,17 +6,17 @@ work changes the signature: branch mining moves/gains ore, smelting changes
 inventory, travel changes position/dimension. Waiting with a changing
 progress counter (prospect advances, farm kills) resets via log progress.
 
-Thresholds (wall seconds): bow run 50947131134 looped escape/hunt x13487
-for the full 1562s cap; the cycle was established within seconds. 45s of
-identical signature + >=20 repeats of one action line, or 120s identical
-signature regardless, is orders of magnitude past established and still
->90% time saved vs a 1560s cap.
+Thresholds are game ticks (24000/day), never wall time: bow run
+50947131134 looped escape/hunt x13487 for 2715897 game ticks. A cycle
+repeated >=20 times over 2400 ticks (0.1 day), or 12000 ticks (0.5 day)
+of identical signature regardless, is established long before that.
+Wall time is reported for CI cost only.
 """
 import re
 from collections import Counter
 
-LOOP_SECONDS = 45
-STALL_SECONDS = 120
+LOOP_TICKS = 2400  # 0.1 game day
+STALL_TICKS = 12000  # 0.5 game day
 LOOP_REPEATS = 20
 
 _PROGRESS = re.compile(
@@ -33,16 +33,16 @@ def _norm(line):
 
 
 class StallDetector:
-    def __init__(self, loop_seconds=LOOP_SECONDS, stall_seconds=STALL_SECONDS):
-        self.loop_seconds = loop_seconds
-        self.stall_seconds = stall_seconds
+    def __init__(self, loop_ticks=LOOP_TICKS, stall_ticks=STALL_TICKS):
+        self.loop_ticks = loop_ticks
+        self.stall_ticks = stall_ticks
         self.sig = None
         self.since = None
         self.lines = Counter()
         self.polls = 0
 
     def observe(self, now, signature, new_log_lines=()):
-        """Return abort reason string, or None. signature: hashable progress state."""
+        """Return abort reason or None. now = game tick; signature: progress state."""
         if signature != self.sig:
             self.sig, self.since, self.lines, self.polls = signature, now, Counter(), 0
             return None
@@ -56,10 +56,10 @@ class StallDetector:
                 self.lines[n] += 1
         held = now - self.since
         top, repeats = (self.lines.most_common(1) or [("", 0)])[0]
-        if held >= self.loop_seconds and repeats >= LOOP_REPEATS:
-            return (f"established loop: same position/goal/inventory for {int(held)}s, "
+        if held >= self.loop_ticks and repeats >= LOOP_REPEATS:
+            return (f"established loop: same position/goal/inventory for {int(held)} game ticks ({held/24000:.2f} days), "
                     f"action repeated x{repeats}: {top}")
-        if held >= self.stall_seconds:
-            return (f"no progress: same position/goal/inventory for {int(held)}s "
+        if held >= self.stall_ticks:
+            return (f"no progress: same position/goal/inventory for {int(held)} game ticks ({held/24000:.2f} days) "
                     f"({self.polls} polls, top repeat x{repeats}: {top})")
         return None
