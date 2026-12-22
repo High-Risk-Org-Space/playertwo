@@ -1,3 +1,11 @@
 plugins { id 'fabric-loom' version '1.19.7' }
 ext { mc = '1.20.1'; fapi = '0.92.12+1.20.1'; javaVer = 17; mcRange = '~1.20.1'; compat = 'compat-1.20.1' }
 apply from: '../gradle/fabric-module.gradle'
+
+// SPIKE ONLY (spike/playerengine, benchmark, never merges): PlayerEngine (LGPL-3.0) as a
+// dependency only — no vendored source, no release jar. Removed with the branch if not adopted.
+repositories { maven { url = 'https://maven.architectury.dev/' } }
+dependencies {
+    modImplementation 'dev.architectury:architectury-fabric:9.2.14'
+    modImplementation 'maven.modrinth:playerengine:1.20.1-1.4.0-Fabric'
+}

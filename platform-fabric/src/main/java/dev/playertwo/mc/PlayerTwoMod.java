@@ -28,5 +28,10 @@ public final class PlayerTwoMod implements ModInitializer {
                 hand == net.minecraft.world.InteractionHand.MAIN_HAND && player instanceof net.minecraft.server.level.ServerPlayer sp && PlayerTwoCommon.useBlock(sp, hit.getBlockPos())
                         ? net.minecraft.world.InteractionResult.SUCCESS : net.minecraft.world.InteractionResult.PASS);
         CommandRegistrationCallback.EVENT.register((d, ctx, env) -> PlayerTwoCommon.commands(d));
+        // SPIKE ONLY (spike/playerengine): reflective so modules without the PlayerEngine dependency still build.
+        try {
+            Class.forName("dev.playertwo.mc.spike.PeSpike").getMethod("init").invoke(null);
+        } catch (ClassNotFoundException ignored) {
+        } catch (Exception e) { throw new RuntimeException("PlayerEngine spike init failed", e); }
     }
 }

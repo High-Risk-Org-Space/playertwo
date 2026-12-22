@@ -1,0 +1,30 @@
+name: pe-spike
+# SPIKE ONLY (spike/playerengine): PlayerEngine evaluation harness. Never on dev/main.
+on:
+  push:
+    branches: ["spike/playerengine"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pe-spike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency: { group: "pe-spike-${{ github.ref }}", cancel-in-progress: true }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: gradle-
+      - name: PlayerEngine spike harness
+        run: python3 -I tools/ci/pe_spike.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: pe-spike-log, path: ci-out/pe-spike.log, if-no-files-found: ignore }
