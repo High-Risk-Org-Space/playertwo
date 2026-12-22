@@ -277,7 +277,11 @@ final class EntityBody implements Body {
                     return;
                 }
             }
-            // No open side: dig sideways headroom cell.
+            // No fully open side: dig the side column headroom, then step there next tick.
+            for (var d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.WEST, net.minecraft.core.Direction.EAST}) {
+                BlockPos side = p.relative(d);
+                if (!solid(side) && !solid(side.above())) { digCells(java.util.List.of(side.above(2)), side.above(2)); return; }
+            }
             digCells(java.util.List.of(p.south().above(), p.south()), p.south());
             return;
         }
