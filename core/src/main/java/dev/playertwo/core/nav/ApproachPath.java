@@ -54,6 +54,15 @@ public final class ApproachPath {
      * Returns null only when no dig/bridge/pillar route exists inside that box.
      */
     public static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin, boolean allowPlacement) {
+        return plan(world, start, target, reach, margin, allowPlacement, false);
+    }
+
+    /** Exact feet-cell goal (move to x,y,z): route ends standing in target cell, not within reach of it. */
+    public static Plan planExact(VoxelWorld world, int[] start, int[] target, int margin, boolean allowPlacement) {
+        return plan(world, start, target, 0, margin, allowPlacement, true);
+    }
+
+    private static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin, boolean allowPlacement, boolean exact) {
         int minX = Math.min(start[0], target[0]) - margin, maxX = Math.max(start[0], target[0]) + margin;
         int minY = Math.min(start[1], target[1]) - margin, maxY = Math.max(start[1], target[1]) + margin;
         int minZ = Math.min(start[2], target[2]) - margin, maxZ = Math.max(start[2], target[2]) + margin;
@@ -72,7 +81,8 @@ public final class ApproachPath {
             Node node = new Node((int) cur[2], (int) cur[3], (int) cur[4]);
             double g = cur[1];
             if (g > best.getOrDefault(node, VoxelWorld.INF) + 1e-9) continue;
-            if (withinReach(node, target, reach)) {
+            if (exact ? node.x() == target[0] && node.y() == target[1] && node.z() == target[2]
+                    : withinReach(node, target, reach)) {
                 List<int[]> nodes = new ArrayList<>();
                 for (Node n = node; n != null; n = parent.get(n)) nodes.add(0, new int[]{n.x(), n.y(), n.z()});
                 return new Plan(nodes, placed.getOrDefault(node, 0), g);

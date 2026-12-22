@@ -280,7 +280,8 @@ public final class Compat {
                 m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.CREATURE).size() : 99;
         if (monsters >= 70 && passive >= 10) return;
         var random = level.getRandom();
-        for (int attempt = 0; attempt < 12; attempt++) // surface arena: 3/20t gave monsters12 spiders0 in 12000t {
+        // surface arena: 3 attempts/20t gave monsters12 spiders0 in 12000t
+        for (int attempt = 0; attempt < 12; attempt++) {
             double angle = random.nextDouble() * Math.PI * 2, dist = 24 + random.nextDouble() * 24;
             int x = centre.getX() + (int) Math.round(Math.cos(angle) * dist);
             int z = centre.getZ() + (int) Math.round(Math.sin(angle) * dist);

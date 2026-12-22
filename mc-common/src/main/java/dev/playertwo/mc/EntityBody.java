@@ -245,9 +245,29 @@ final class EntityBody implements Body {
         if (!me.getNavigation().moveTo(t.x, t.y, t.z, 1.0)) me.getMoveControl().setWantedPosition(t.x, t.y, t.z, 1.0);
     }
 
-    /** Move to exact cell over terrain: path if possible, else dig/stair/bridge toward it. */
+    private BlockPos navPlanTarget;
+    private int navPlanFailedUntil;
+    /** Move to exact cell over terrain: voxel A* dig/stair/bridge/pillar route
+     *  (ApproachPath exact goal), greedy travelNav only if no plan exists.
+     *  Greedy heuristics plateaued nav terrain at 31/48 across three patches. */
     void travelNav(BlockPos to) {
         markWork();
+        if (me.blockPosition().distSqr(to) > 9 && me.tickCount >= navPlanFailedUntil) {
+            if (!to.equals(navPlanTarget) || approachNodes == null) {
+                navPlanTarget = to.immutable();
+                var plan = dev.playertwo.core.nav.ApproachPath.planExact(voxelWorld(to.below()),
+                        new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
+                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null);
+                if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach(); }
+                else {
+                    approachNodes = plan.nodes(); approachTarget = to.immutable();
+                    approachIndex = Math.min(1, plan.nodes().size() - 1);
+                    approachPlacements = plan.placements(); approachStepSince = me.tickCount;
+                    event("nav", "travelNav", "astar-route", to, plan.nodes().size() + " nodes, " + plan.placements() + " placements");
+                }
+            }
+            if (approachNodes != null && to.equals(approachTarget)) { followApproach(to.above(2)); return; } // work cell above target: route may dig target feet/head
+        }
         BlockPos p = me.blockPosition();
         int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
         boolean vertical = Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 3;
