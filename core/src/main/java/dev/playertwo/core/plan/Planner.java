@@ -715,7 +715,7 @@ public final class Planner {
         // gear milestone (run 50672874222), then wore the diamond pickaxe itself down to
         // 23/1561 digging plain stone once spares ran out (run 50681274293): iron-tier
         // gathers stock eight cheap spares.
-        int wantSpares = minTier >= 2 ? 8 : 2;
+        int wantSpares = minTier >= 2 ? 4 : 2; // 8 bloated diamond-pickaxe plan (run 51006518799)
         State withSpares = stocked;
         // Iron-tier prospecting broke the only iron pickaxe at diamond depth and escape
         // dug stone by hand (gear run 50989042810, tools {}): carry a spare ore tool.

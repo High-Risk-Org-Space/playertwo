@@ -252,7 +252,21 @@ final class EntityBody implements Body {
         Vec3 c = Vec3.atBottomCenterOf(to);
         if (me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
         BlockPos p = me.blockPosition();
-        var dir = net.minecraft.core.Direction.getNearest(to.getX() - p.getX(), 0, to.getZ() - p.getZ());
+        int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
+        if (Math.abs(hdx) + Math.abs(hdz) <= 1 && to.getY() - p.getY() > 1) {
+            // Directly below target: pillar up (nav seeds 2,3,4,6 looped north here).
+            if (solid(p.above(2))) { digCells(java.util.List.of(p.above(2)), p.above(2)); return; }
+            if (scaffoldItem() == null) return;
+            BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
+            if (pillarBase == null) { if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); } }
+            else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
+                if (placeScaffold(pillarBase, scaffoldItem())) noteProgress();
+                pillarBase = null;
+            } else if (me.tickCount - pillarSince > 30) pillarBase = null;
+            event("nav", "travelNav", "pillar", to, "pillar up toward exact target from " + p.toShortString());
+            return;
+        }
+        var dir = net.minecraft.core.Direction.getNearest(hdx, 0, hdz);
         BlockPos a = p.relative(dir);
         int dy = to.getY() - p.getY();
         if (dy > 0 && solid(a)) { digCells(java.util.List.of(p.above(2), a.above(), a.above(2)), a.above()); return; }
@@ -375,7 +389,7 @@ final class EntityBody implements Body {
         var cm = java.util.regex.Pattern.compile("^(-?\\d+) (-?\\d+) (-?\\d+)$").matcher(place);
         if (cm.matches()) {
             BlockPos to = new BlockPos(Integer.parseInt(cm.group(1)), Integer.parseInt(cm.group(2)), Integer.parseInt(cm.group(3)));
-            if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"exact target reached"); return Status.SUCCESS; }
+            if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"exact target reached"); say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
             travelNav(to);
             return Status.RUNNING;
         }
