@@ -47,6 +47,10 @@ public final class Companion {
     /** Times the excluded-source list has been cleared and the plan retried for this goal. */
     private int planRetries;
     private int undergroundRetries;
+    /** Identical ordered-goal failures in a row; bounded so exclusion-clearing
+     *  replans cannot loop forever (bow/spider run 50957419523: FAILED x19). */
+    private String orderedFailureKey = "";
+    private int orderedFailureCount;
     /** Machine setups already built for the current explicit order chain, so a station that still
      *  does not register as standing is not rebuilt forever. Cleared by the next explicit order. */
     private final Set<String> autoBuilt = new HashSet<>();
@@ -150,7 +154,7 @@ public final class Companion {
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
                 "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; owner idle, no active order" : "; ordered/queued goal"));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; orderedFailureKey = ""; orderedFailureCount = 0; undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -492,9 +496,23 @@ public final class Companion {
                     // the trouble, rest, then replan the same goal through the ordinary
                     // planner with the excluded routes cleared. The owner can still cancel
                     // or skip it; the queue behind it waits its turn.
+                    String key = o.item() + "|" + planProblem;
+                    orderedFailureCount = key.equals(orderedFailureKey) ? orderedFailureCount + 1 : 1;
+                    orderedFailureKey = key;
+                    if (orderedFailureCount >= 3) {
+                        // Same failure, same excluded sources, no progress between
+                        // rest cycles: report stuck terminally instead of clearing
+                        // exclusions and choosing the identical source again.
+                        body.decision("goal-failed", o.item(), planProblem + " (identical failure x" + orderedFailureCount + ")");
+                        ended("failed", planProblem);
+                        finish(planProblem + ".");
+                        return;
+                    }
                     body.debug("ordered " + o.item() + " failed (" + planProblem + "); resting, then replanning it");
                     body.say("I'm stuck on " + o.item() + " for now; I'll keep trying.");
-                    failedSources.clear(); planRetries = 0; planned = false; failures = 0;
+                    // Exclusions persist across rest/replan: clearing them here
+                    // re-chose the unreachable spider every cycle (run 50957419523).
+                    planned = false; failures = 0;
                     retryAt = clock + 20 * 60;
                 }
             }
@@ -524,7 +542,7 @@ public final class Companion {
         }
         if (!planned) {
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
-            if (!p.feasible() && !failedSources.isEmpty() && ++planRetries <= (idleDriven ? 2 : Integer.MAX_VALUE)) {
+            if (!p.feasible() && !failedSources.isEmpty() && ++planRetries <= (idleDriven ? 2 : 3)) {
                 // Every route was ruled out by a local wedge (a flooded cave, a cliff), not by
                 // the item being ungettable: clear the exclusions and try again from wherever
                 // the companion has got to, rather than declaring it unknowable (iron segment
