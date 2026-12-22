@@ -352,7 +352,7 @@ final class EntityBody implements Body {
                 for (int i = 0; i < box.getContainerSize(); i++) {
                     ItemStack in = box.getItem(i);
                     if (in.isEmpty()) continue;
-                    ItemStack rest = me.inventory.stow(in.copy());
+                    ItemStack rest = tossSpoilFor(me.inventory.stow(in.copy()));
                     box.setItem(i, rest);
                     retrieveTook = true;
                 }
@@ -360,8 +360,12 @@ final class EntityBody implements Body {
         }
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class,
                 new net.minecraft.world.phys.AABB(me.blockPosition()).inflate(6),
-                e -> e.isAlive() && !e.hasPickUpDelay())) {
-            ItemStack rest = me.inventory.stow(ie.getItem().copy());
+                e -> e.isAlive() && !e.hasPickUpDelay() && !spoilCapped(idOf(e.getItem())))) {
+            // Toss spoil for room like collect does: died inWall -46,58,285 dropped
+            // 31 stacks, pack refilled with raw_copper122/sandstone65, remaining drop
+            // could not stow and retrieve travelled to it until stall abort
+            // (segment 51040216311). Tossed spoil is spoilCapped/ignored below.
+            ItemStack rest = tossSpoilFor(me.inventory.stow(ie.getItem().copy()));
             if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
             retrieveTook = true;
         }
@@ -372,7 +376,8 @@ final class EntityBody implements Body {
         // in that area. No progress toward the remaining drops for 600 ticks fails instead,
         // so the interrupted order resumes rather than waiting on an unreachable drop.
         var left = level().getEntitiesOfClass(ItemEntity.class,
-                new net.minecraft.world.phys.AABB(spot).inflate(24, 16, 24), e -> e.isAlive());
+                new net.minecraft.world.phys.AABB(spot).inflate(24, 16, 24),
+                e -> e.isAlive() && !spoilCapped(idOf(e.getItem())));
         if (!left.isEmpty()) {
             left.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(me)));
             double nearest = left.get(0).distanceToSqr(me);
