@@ -43,14 +43,16 @@ def gametime():
         if m: return int(m[1])
     return None
 
-def pos():
+def pos(near=None):
     mark = len(lines)
-    send("pespike status" if ENGINE == "pe" else "companion status", 0.9)
-    best = None
+    send("pespike status" if ENGINE == "pe" else "companion status", 0.4)
+    cands = []
     for l in lines[mark:]:
         m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+)", l)
-        if m: best = (int(m[1]), int(m[2]), int(m[3]))
-    return best
+        if m: cands.append((int(m[1]), int(m[2]), int(m[3])))
+    if not cands: return None
+    if near: return min(cands, key=lambda c: math.dist(c, near))
+    return cands[-1]
 
 KIT = [("minecraft:stone_pickaxe", 1), ("minecraft:stone_axe", 1),
        ("minecraft:stone_shovel", 1), ("minecraft:dirt", 64),
@@ -59,7 +61,10 @@ KIT = [("minecraft:stone_pickaxe", 1), ("minecraft:stone_axe", 1),
 def arena(name, ox, setup, start, target, cap_ticks):
     if ENGINE == "pe": send("kill @e[type=playertwo:pe_companion]", 1)
     else: send("companion dismiss", 1)
-    send(f"forceload add {ox-16} -16 {min(ox+48, ox+560)} 16", 1)
+    x1 = ox + (560 if name == "long500" else 48)
+    fx = ox - 16
+    while fx < x1:
+        send(f"forceload add {fx} -16 {min(fx+191, x1)} 16", 0.5); fx += 192
     for c in setup: send(c, 0.25)
     if ENGINE == "pe":
         send(f"pespike spawn {start[0]} {start[1]} {start[2]}", 2)
@@ -70,14 +75,17 @@ def arena(name, ox, setup, start, target, cap_ticks):
         send(here + "companion tell stay", 0.5)
         send(here + "companion tell remove all orders", 0.5)
         for item, n in KIT: send(here + f"companion give {item} {n}", 0.25)
-    p0 = pos(); g0 = gametime(); t0 = time.time()
+    p0 = pos(start)
+    if p0 is None or math.dist(p0, start) > 6:
+        print(f"NAVPERF {ENGINE} {name} spawn-check p0={p0} start={start}", flush=True)
+    g0 = gametime(); t0 = time.time()
     if ENGINE == "pe": send(f"pespike order goto {target[0]} {target[1]} {target[2]}", 0.5)
     elif ENGINE == "automatone": send(f"automatone goto {target[0]} {target[1]} {target[2]}", 0.5)
     else: send(f"execute positioned {start[0]} {start[1]} {start[2]} run companion tell go to {target[0]} {target[1]} {target[2]}", 0.5)
     first_move = None; ok = False; p = p0; g = g0
     while proc.poll() is None:
-        time.sleep(1)
-        p = pos(); g = gametime()
+        time.sleep(0.5)
+        p = pos(target); g = gametime()
         if p and p0 and first_move is None and p != p0:
             first_move = round(time.time() - t0, 1)
         if p and math.dist(p, target) <= 2.5: ok = True; break
