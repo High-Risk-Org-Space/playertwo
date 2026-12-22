@@ -9,6 +9,7 @@ import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
 import appeng.api.stacks.GenericStack;
+import appeng.blockentity.crafting.PatternProviderBlockEntity;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.node.INetworkNode;
 import com.refinedmods.refinedstorage.api.util.Action;
@@ -69,6 +70,16 @@ final class Networks {
     /** An encoded processing pattern: {@code inputs} in, {@code output} out, for a provider facing the machine that runs it. */
     static ItemStack encodeProcessing(List<ItemStack> inputs, ItemStack output) {
         return ModList.get().isLoaded("ae2") ? Ae.encodeProcessing(inputs, output) : null;
+    }
+
+    /** Fit {@code pattern} into the pattern provider at {@code pos}; false where it took nothing (full, or no provider). */
+    static boolean fitPattern(ServerLevel level, BlockPos pos, ItemStack pattern) {
+        return ModList.get().isLoaded("ae2") && Ae.fitPattern(level, pos, pattern);
+    }
+
+    /** The patterns fitted in the provider at {@code pos}, empty where there is none. */
+    static List<ItemStack> patterns(ServerLevel level, BlockPos pos) {
+        return ModList.get().isLoaded("ae2") ? Ae.patterns(level, pos) : List.of();
     }
 
     /** Ask the network's autocrafting for more of an item; true if it has taken the request on. */
@@ -193,6 +204,23 @@ final class Networks {
                 no("encoding a processing pattern for " + output + " failed: " + e);
                 return null;
             }
+        }
+
+        static boolean fitPattern(ServerLevel level, BlockPos pos, ItemStack pattern) {
+            if (!(level.getBlockEntity(pos) instanceof PatternProviderBlockEntity provider)) return false;
+            ItemStack rest = provider.getLogic().getPatternInv().addItems(pattern.copy());
+            boolean fitted = rest.isEmpty() || rest.getCount() < pattern.getCount();
+            if (DebugLog.on()) KnowledgeLoader.LOG.info("AE2 fit pattern {} into provider at {}: {}",
+                    pattern, pos.toShortString(), fitted ? "fitted" : "took nothing");
+            return fitted;
+        }
+
+        static List<ItemStack> patterns(ServerLevel level, BlockPos pos) {
+            if (!(level.getBlockEntity(pos) instanceof PatternProviderBlockEntity provider)) return List.of();
+            List<ItemStack> out = new ArrayList<>();
+            var inv = provider.getLogic().getPatternInv();
+            for (int i = 0; i < inv.size(); i++) out.add(inv.getStackInSlot(i).copy());
+            return out;
         }
 
         private static boolean no(String why) {

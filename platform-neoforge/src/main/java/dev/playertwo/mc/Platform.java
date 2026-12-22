@@ -130,6 +130,8 @@ final class Platform {
     /** AE2 pattern encoding is only done for Forge 1.20.1 so far, like network access. */
     static ItemStack encodeCraftingPattern(ServerLevel level, String item) { return null; }
     static ItemStack encodeProcessingPattern(java.util.List<ItemStack> inputs, ItemStack output) { return null; }
+    static boolean fitPattern(ServerLevel level, BlockPos pos, ItemStack pattern) { return false; }
+    static java.util.List<ItemStack> patterns(ServerLevel level, BlockPos pos) { return java.util.List.of(); }
 
     /** Recipe files state fluid amounts in millibuckets, as tank contents do. */
     static int recipeFluidUnit() { return 1; }

@@ -2287,8 +2287,7 @@ final class EntityBody implements Body {
             for (int guard = 0; guard < 9; guard++) {
                 ItemStack carried = takeCarried(st -> idOf(st).matches("ae2:(crafting|processing|smithing_table|stonecutting)_pattern"));
                 if (carried == null) break;
-                int in = Platform.insert(level(), cell, carried);
-                if (in == 0) { keepOrDrop(carried); break; }
+                if (!Platform.fitPattern(level(), cell, carried)) { keepOrDrop(carried); break; }
                 dbg("fitted " + idOf(carried) + " into the pattern provider at " + cell.toShortString());
             }
         }
@@ -2308,8 +2307,7 @@ final class EntityBody implements Body {
         BlockPos provider = nearestBlock("ae2:pattern_provider");
         if (provider == null) { fail("there's no pattern provider nearby to fit a pattern into"); return Status.FAILED; }
         if (!walkTo(provider)) return Status.RUNNING;
-        var contents = Platform.contents(level(), provider);
-        if (contents != null) for (ItemStack st : contents) {
+        for (ItemStack st : Platform.patterns(level(), provider)) {
             String tag = Compat.tagString(st);
             if (idOf(st).matches("ae2:(crafting|processing|smithing_table|stonecutting)_pattern")
                     && java.util.regex.Pattern.compile("(recipe:\"" + java.util.regex.Pattern.quote(item)
@@ -2346,8 +2344,7 @@ final class EntityBody implements Body {
             fail("I don't know a recipe for " + item + " to encode a pattern from");
             return Status.FAILED;
         }
-        int in = Platform.insert(level(), provider, encoded);
-        if (in == 0) {
+        if (!Platform.fitPattern(level(), provider, encoded)) {
             fail("the pattern provider at " + provider.toShortString() + " took no pattern (full?)");
             return Status.FAILED;
         }
@@ -2807,7 +2804,9 @@ final class EntityBody implements Body {
                     return Status.FAILED;
                 }
                 me.getNavigation().stop();
-                useOn(host, pl.item(), face); // takes the part out of our inventory itself
+                useOn(host, pl.item(), face,
+                        !BuiltInRegistries.BLOCK.getKey(level().getBlockState(host).getBlock())
+                                .toString().equals("ae2:cable_bus")); // takes the part out of our inventory itself
                 dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell)
                         + " (" + pl.item() + " clicked onto " + host.toShortString() + " " + face
                         + ", bus holds " + Compat.savedTag(level().getBlockEntity(cell)) + ")");
@@ -4777,12 +4776,19 @@ final class EntityBody implements Body {
     void useOn(BlockPos at, String item) { useOn(at, item, net.minecraft.core.Direction.UP); }
 
     void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
+        useOn(at, item, face, isAe2Part(item));
+    }
+
+    void useOn(BlockPos at, String item, net.minecraft.core.Direction face, boolean shift) {
         ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         // Shift-click: an AE2 block's own use swallows a plain click before the held
         // cable part is ever used (arena-proven on controller and interface faces);
-        // sneaking bypasses block use, as a player placing against a machine does.
-        fake.setShiftKeyDown(isAe2Part(item));
+        // sneaking bypasses block use, as a player placing against a machine does. On a
+        // cable bus itself the click stays plain: shift-clicking a bus with a terminal
+        // consumed the terminal and placed nothing (arena-proven), where a player's
+        // plain click on the bus face fits the part there.
+        fake.setShiftKeyDown(shift);
         ItemStack hand = stackOf(item, 1);
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,

@@ -163,9 +163,9 @@ def _me_large_network(probe, gear, order):
         ax, ay, az = (int(m[i]) for i in (1, 2, 3))
         checks = [
             (f"execute if block {ax + 3} {ay} {az} ae2:controller", "ME LARGE CONTROLLER"),
-            (f'execute if data block {ax + 3} {ay + 1} {az} {{center:{{id:"ae2:fluix_smart_dense_cable"}}}}',
+            (f'execute if data block {ax + 3} {ay + 1} {az} {{cable:{{id:"ae2:fluix_smart_dense_cable"}}}}',
              "ME LARGE SPINE LOW"),
-            (f'execute if data block {ax + 3} {ay + 2} {az} {{center:{{id:"ae2:fluix_smart_dense_cable"}}}}',
+            (f'execute if data block {ax + 3} {ay + 2} {az} {{cable:{{id:"ae2:fluix_smart_dense_cable"}}}}',
              "ME LARGE SPINE HIGH"),
             (f'execute if data block {ax + 3} {ay + 2} {az} {{south:{{id:"ae2:pattern_encoding_terminal"}}}}',
              "ME LARGE ENCODING TERMINAL"),
