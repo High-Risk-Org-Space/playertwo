@@ -254,6 +254,12 @@ final class EntityBody implements Body {
         BlockPos p = me.blockPosition();
         int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
         if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1 && !solid(p.above(2))) { // open headroom only; under a slope stair east instead
+            if (me.isInWater()) { // pillar jump cannot work swimming: swim up toward target
+                me.getJumpControl().jump();
+                me.getMoveControl().setWantedPosition(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.2);
+                event("nav", "travelNav", "swim-up", to, "swim up toward exact target from " + p.toShortString());
+                return;
+            }
             // Directly below target: pillar up (nav seeds 2,3,4,6 looped north here).
             if (scaffoldItem() == null) return;
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
