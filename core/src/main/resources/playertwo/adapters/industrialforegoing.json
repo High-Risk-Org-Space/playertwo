@@ -275,7 +275,7 @@
     "industrialforegoing:laser_drill_ore": {
       "mode": "machine",
       "station": "industrialforegoing:ore_laser_base",
-      "cost": 40,
+      "cost": 2,
       "wait": 600,
       "byproducts": [
         "minecraft:coal_ore",
@@ -326,7 +326,7 @@
     "industrialforegoing:laser_drill_fluid": {
       "mode": "machine",
       "station": "industrialforegoing:fluid_laser_base",
-      "cost": 40,
+      "cost": 2,
       "wait": 600,
       "setup": {
         "place": [

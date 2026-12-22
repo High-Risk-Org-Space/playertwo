@@ -2593,8 +2593,24 @@ final class EntityBody implements Body {
         if (!id.startsWith("industrialforegoing:")) return;
         int set = enableFacingIn(be, 0);
         if (set > 0) { be.setChanged(); dbg("if facing enabled x" + set + " at " + cell.toShortString() + " " + id); }
-        else dbg("if facing: no facing-mode map found at " + cell.toShortString() + " " + id
-                + " be=" + be.getClass().getName());
+        else {
+            StringBuilder fields = new StringBuilder();
+            for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass())
+                for (var f : c.getDeclaredFields()) {
+                    fields.append(f.getName()).append(':').append(f.getType().getSimpleName()).append(' ');
+                    if (f.getName().toLowerCase().contains("augment")) {
+                        try {
+                            f.setAccessible(true); Object v = f.get(be);
+                            if (v != null) for (Class<?> c2 = v.getClass(); c2 != null; c2 = c2.getSuperclass())
+                                for (var f2 : c2.getDeclaredFields())
+                                    fields.append(f.getName()).append('.').append(f2.getName())
+                                            .append(':').append(f2.getType().getSimpleName()).append(' ');
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    }
+                }
+            dbg("if facing: no facing-mode map found at " + cell.toShortString() + " " + id
+                    + " be=" + be.getClass().getName() + " fields=" + fields);
+        }
     }
 
     private int enableFacingIn(Object o, int depth) {
@@ -5236,7 +5252,18 @@ final class EntityBody implements Body {
         BlockPos at = next.getKey();
         int before = count(fuel);
         switch (f.how()) {
-            case "insert" -> removeItems(fuel, Platform.insert(level(), at, new ItemStack(itemOf(fuel), Math.min(16, before))));
+            case "insert" -> {
+                int in = Platform.insert(level(), at, new ItemStack(itemOf(fuel), Math.min(16, before)));
+                if (in > 0) removeItems(fuel, in);
+                else {
+                    // A fluid-burning generator takes the bucket's contents, not the bucket.
+                    ItemStack left = Platform.pour(level(), at, new ItemStack(itemOf(fuel)));
+                    if (left != null) {
+                        removeItems(fuel, 1);
+                        if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+                    }
+                }
+            }
             case "use" -> useOn(at, fuel, net.minecraft.core.Direction.WEST); // fed from the side, as a player clicks it
             default -> { // drop one beside it
                 removeItems(fuel, 1);
