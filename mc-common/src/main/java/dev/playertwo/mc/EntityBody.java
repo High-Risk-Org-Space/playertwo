@@ -2702,7 +2702,14 @@ final class EntityBody implements Body {
                             args[args.length - 1] = stack;
                             m.invoke(comp, args);
                             be.setChanged();
-                            dbg("put into " + fieldName + " via " + m.getName() + " at " + cell.toShortString());
+                            Object slot0 = null;
+                            try {
+                                var get = comp.getClass().getMethod("getStackInSlot", int.class);
+                                get.setAccessible(true);
+                                slot0 = get.invoke(comp, 0);
+                            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                            dbg("put into " + fieldName + " via " + m.getName() + " at " + cell.toShortString()
+                                    + " slot0=" + slot0);
                             return true;
                         } catch (ReflectiveOperationException | RuntimeException ignored) {}
                     }
@@ -2745,7 +2752,13 @@ final class EntityBody implements Body {
         if (transmitter != null) {
             for (var dir : net.minecraft.core.Direction.values()) {
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell.relative(dir)).getBlock()).toString();
-                String want = there.contains("mechanical_pipe") || there.equals("minecraft:air") ? "NORMAL" : "PULL";
+                // Run 51006021090: PULL toward every non-pipe neighbour pulled water
+                // out of the processing unit into the pipes (tanks water=2000),
+                // contaminating the network so latex could not enter. Pull only
+                // from the extractor source; normal toward pipe/sink; none elsewhere.
+                String want = there.contains("fluid_extractor") ? "PULL"
+                        : there.contains("mechanical_pipe") || there.contains("latex_processing_unit") ? "NORMAL"
+                        : "NONE";
                 for (Class<?> c = transmitter.getClass(); c != null; c = c.getSuperclass())
                     for (var m : c.getDeclaredMethods()) {
                         if (!m.getName().equals("setConnectionTypeRaw") || m.getParameterCount() != 2) continue;
