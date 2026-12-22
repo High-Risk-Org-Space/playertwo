@@ -5244,6 +5244,7 @@ final class EntityBody implements Body {
     private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt, huntIgnoreId, huntIgnoreUntil;
     private float huntPreyHealth = Float.MAX_VALUE;
     private boolean huntRetreating;
+    private BlockPos huntNavTarget;
 
     /** Place one carried building block (the enderman canopy), tracked as scaffolding to tidy up after. */
     boolean placeBlock(BlockPos p) {
@@ -5468,25 +5469,24 @@ final class EntityBody implements Body {
             huntKey = null; endJob();
             return Status.FAILED;
         }
-        // Prey visible but pathing cannot reach it (leaves wall between companion and
-        // spider, canopy arena run 50979792978: stood at 70,-60,5, spider at 74,-60,5,
-        // watchdog aborted every 100 ticks, brain re-chose same hunt): dig toward the
-        // prey like a player instead of standing. Nothing is unreachable.
-        if (me.distanceToSqr(prey) > 6.0 && me.getNavigation().isDone()) {
-            var dir = net.minecraft.core.Direction.getNearest(prey.getX() - me.getX(), 0, prey.getZ() - me.getZ());
-            for (BlockPos cell : new BlockPos[]{me.blockPosition().relative(dir), me.blockPosition().relative(dir).above()}) {
-                if (solid(cell) && mayChange(cell) && level().getBlockState(cell).getDestroySpeed(level(), cell) >= 0) {
-                    noteProgress(); mineCell(cell);
-                    event("hunt", "dig-toward-prey", src.id(), cell, "no path to prey, digging through");
-                    return Status.RUNNING;
-                }
-            }
-            // Open cell toward prey but nav idle: step into it directly.
-            BlockPos side = me.blockPosition().relative(dir);
-            if (open(side) && open(side.above())) {
-                me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.2);
-                return Status.RUNNING;
-            }
+        // Melee hunt movement is just goto-prey through unified navigation: the voxel
+        // planner costs walking, digging, staircasing, bridging and pillaring in one
+        // route, so a leaves wall is dug through and an open stair route around is
+        // walked, whichever is cheaper. The old dig-toward-prey heuristic ran before
+        // fight pathfinding ever tried (navigation is done until moveTo is called) and
+        // dug at an overhang for 5,651 ticks in segment run 51149410533 while the
+        // north stair route stood open. Ranged and retreat tactics stay in fight().
+        boolean canShoot = species == MobTactics.Species.OTHER && me.hasLineOfSight(prey)
+                && me.distanceToSqr(prey) <= 400 && count("minecraft:arrow") > 0
+                && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
+                        || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) >= 0;
+        if (species == MobTactics.Species.OTHER && me.distanceToSqr(prey) > 6.0 && !canShoot
+                && me.getHealth() / me.getMaxHealth() >= 0.35) {
+            BlockPos preyCell = prey.blockPosition();
+            if (huntNavTarget == null || huntNavTarget.distSqr(preyCell) > 9) huntNavTarget = preyCell;
+            event("hunt", "goto-prey", src.id(), huntNavTarget, "unified navigation to prey");
+            travelNav(huntNavTarget);
+            return Status.RUNNING;
         }
         survivor.fight(prey);
         return Status.RUNNING;
