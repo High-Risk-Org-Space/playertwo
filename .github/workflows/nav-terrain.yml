@@ -24,7 +24,6 @@ jobs:
           java-version: "25"
       - name: Nav terrain seed
         env:
-          TICK_RATE: "10000"
           SHARD: ${{ matrix.shard }}
         run: HEAD_MESSAGE="[scenario:nav terrain seed $SHARD]" python3 tools/ci/scenarios.py fabric-1.21.1
       - if: "!cancelled()"
