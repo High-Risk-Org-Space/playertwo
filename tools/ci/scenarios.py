@@ -623,6 +623,19 @@ def canopy_hunt(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
         lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
 
+def lava_headroom_escape(ox):
+    """Bow milestone run 50930961983 geometry: underground, lava beside the
+    headroom cell over the companion, so every escape-staircase direction blocked
+    on the same cell and rotation never helped."""
+    cmds = [f"fill {ox+3} -60 3 {ox+7} -55 7 minecraft:stone",
+            f"fill {ox+5} -59 5 {ox+5} -58 5 minecraft:air",
+            f"setblock {ox+4} -57 5 minecraft:lava",
+            f"summon minecraft:spider {ox+12} -60 5"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -696,7 +709,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("earn experience from mining, a furnace and a kill", 240, experience),
              ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave),
              ("get dry from a shoreline and dig to seen iron ore below the bank", 300, shoreline_seen_ore),
-             ("escape a leaf canopy at surface height to hunt a spider for string", 300, canopy_hunt)]
+             ("escape a leaf canopy at surface height to hunt a spider for string", 300, canopy_hunt),
+             ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):

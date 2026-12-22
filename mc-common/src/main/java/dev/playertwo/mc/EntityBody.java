@@ -2448,7 +2448,16 @@ final class EntityBody implements Body {
         for (BlockPos cell : cells) {
             BlockState st = level().getBlockState(cell);
             if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
-            if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) { blockedEvent(cell, lavaUnsafe(cell) ? "lava beside cell" : "unbreakable"); return Dig.BLOCKED; }
+            if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) {
+                // Lava beside the cell over our own head blocks the escape staircase in
+                // every direction (that headroom cell is in every direction's cell list),
+                // so rotating never helps: flag it like falling/fluid overhead so the
+                // staircase tunnels sideways out from under the pocket instead
+                // (bow milestone run 50930961983, lava beside -326,-39,61, 1560s cap).
+                if (lavaUnsafe(cell) && cell.getX() == feet.getX() && cell.getZ() == feet.getZ()
+                        && cell.getY() > feet.getY()) digBlockedOverhead = true;
+                blockedEvent(cell, lavaUnsafe(cell) ? "lava beside cell" : "unbreakable"); return Dig.BLOCKED;
+            }
             // Never dig straight down through our own floor, and never mine the cell over
             // our own head when falling blocks or fluid sit on top of it: removing it
             // drops/pours them onto us (gravel suffocation, iron segment 50611815808).
