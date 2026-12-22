@@ -1565,8 +1565,8 @@ final class EntityBody implements Body {
                 // Never reclaim prospecting infrastructure mid-prospect: this teardown mined
                 // the bridge landing digCells had just placed, so prospecting placed it
                 // again, forever, at -236,-25,-192 (diamond gear run 50737615481).
-                if (!scaffold.isEmpty() && !prospectActive && me.tickCount - lastProspectTick >= 400
-                        && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
+                if (!scaffold.isEmpty() && !Objects.equals(jobKey, scaffoldJob) && !prospectActive && me.tickCount - lastProspectTick >= 400
+                        && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; } // same-job approach scaffold: tearing it down placed/mined same cell x81 (shelter run 50984218193)
                 // No x-ray surface search: hidden ore is never targeted or searched
                 // for by position. Prospecting digs to the ore's worldgen level and
                 // branch-mines; only ore exposed in tunnel walls is then gathered.
