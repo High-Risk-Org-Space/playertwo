@@ -37,6 +37,7 @@ single-run whole chain, kept as the final integration proof.
 import json, os, re, shutil, subprocess, sys, threading, time, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
+from stall import StallDetector
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
@@ -304,6 +305,7 @@ try:
             send("tick rate 10000", 0)  # effectively unlimited from here: as fast as the CPU allows
         t0, ok, failed, g1 = time.time(), False, "", g0
         missing_since = None; last_known = (dim, goal, inv, pos)
+        stall = StallDetector(); log_seen = len(lines)
         while time.time() - t0 < cap and proc.poll() is None and not ok and not failed:
             time.sleep(2)
             g1, dim, goal, inv, pos = status()
@@ -322,6 +324,12 @@ try:
                     break
             log = "".join(lines[mark:])
             ok = proved(proof, dim, inv, log)
+            if not ok and dim is not None:
+                # Established repeat/loop/stall fails fast with dump, not at cap
+                # (bow escape/hunt x13487 burned 1562s, run 50947131134).
+                reason = stall.observe(time.time(), (dim, tuple(pos or ()), goal, tuple(sorted(inv.items()))), lines[log_seen:])
+                log_seen = len(lines)
+                if reason: failed = reason; break
             if not ok:
                 m = FAILURE.search(log)
                 if m: failed = next(l.strip()[:200] for l in lines[mark:] if FAILURE.search(l))

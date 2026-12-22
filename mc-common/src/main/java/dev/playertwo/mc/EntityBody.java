@@ -5238,7 +5238,21 @@ final class EntityBody implements Body {
                 travel(huntAnchor);
                 return Status.RUNNING;
             }
-            wander(); // endermen, ghasts that drifted out of sight, and the rest are searched for
+            if (!wander()) {
+                // Nowhere reachable by pathing (1-wide hole at surface edge, bow run
+                // 50957419523): dig out sideways like a player instead of standing
+                // until the watchdog aborts and the brain replans the same hunt.
+                for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                    BlockPos side = me.blockPosition().relative(d);
+                    if (solid(side) && mayChange(side) && level().getBlockState(side).getDestroySpeed(level(), side) >= 0) {
+                        noteProgress(); mineCell(side); return Status.RUNNING;
+                    }
+                    if (open(side) && open(side.above())) {
+                        me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
+                        return Status.RUNNING;
+                    }
+                }
+            }
             return Status.RUNNING;
         }
         escaping = false; // prey is here (spawner farm included): fight it where it stands
