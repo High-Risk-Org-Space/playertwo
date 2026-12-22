@@ -654,6 +654,22 @@ def canopy_hunt(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
         lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
 
+def spider_spawn(ox):
+    """No pre-spawned spider: dark enclosed arena, mob spawning on, companion
+    alone. Does its presence trigger natural spider spawns it can hunt for
+    string, or does spawning only happen around real players?"""
+    cmds = ["gamerule doMobSpawning true",
+            f"fill {ox} -61 -28 {ox+63} -61 36 minecraft:stone",
+            f"fill {ox} -56 -28 {ox+63} -56 36 minecraft:stone",
+            f"fill {ox} -60 -28 {ox} -57 36 minecraft:stone",
+            f"fill {ox+63} -60 -28 {ox+63} -57 36 minecraft:stone",
+            f"fill {ox} -60 -28 {ox+63} -57 -28 minecraft:stone",
+            f"fill {ox} -60 36 {ox+63} -57 36 minecraft:stone"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 32, -60, 4), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
 def lava_headroom_escape(ox):
     """Bow milestone run 50930961983 geometry: underground, lava beside the
     headroom cell over the companion, so every escape-staircase direction blocked
@@ -744,7 +760,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape),
              ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
-             ("craft on a scaffold platform in a cave pool", 300, pool_craft)]
+             ("craft on a scaffold platform in a cave pool", 300, pool_craft),
+             ("spider spawns around companion alone in dark arena for string", 600, spider_spawn)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
@@ -1516,6 +1533,7 @@ try:
             # a failed dragon order can never turn into a pass; don't burn the whole limit finding out
             if SUFFIX == "dragon" and ("I couldn't finish the dragon fight" in log or "I couldn't respawn the dragon" in log):
                 break
+        send("gamerule doMobSpawning false", 0)  # spawn scenario turns it on; never leak into next arena
         results.append((name, ok, int(time.time() - t0), limit, f"y={y} inv={inv}"))
         print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "s", flush=True)
         if not ok: failure_dump(name, limit, results[-1][2], pos, order, mark)
