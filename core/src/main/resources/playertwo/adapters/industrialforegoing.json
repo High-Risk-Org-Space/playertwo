@@ -849,7 +849,7 @@
       "output": "minecraft:water_bucket"
     },
     {
-      "id": "playertwo:stonework/cobblestone_crush",
+      "id": "industrialforegoing:crusher/cobble_gravel",
       "type": "industrialforegoing:crusher",
       "inputs": [
         [
