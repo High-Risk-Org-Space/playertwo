@@ -4886,6 +4886,7 @@ final class EntityBody implements Body {
     private BlockPos wanderTo;
     private int wanderUntil, wanderCooldown;
     private double exploreBearing;
+    private int searchLegs;
 
     /** Walk somewhere new and keep going until we get there; a destination we can't path to is skipped rather than re-rolled every tick. */
     private void wander() { wander(false); }
@@ -5018,14 +5019,18 @@ final class EntityBody implements Body {
         // legs: six legs sweep every direction within scan radius of the path.
         for (int tries = 0; tries < 6; tries++) {
             double a = exploreBearing + tries * Math.PI / 3;
-            int r = 32;
-            int x = (int) Math.floor(me.getX() + Math.cos(a) * r), z = (int) Math.floor(me.getZ() + Math.sin(a) * r);
+            // Anchor-centred spiral: current-position legs walked off the search area
+            // (nav terrain seeds 2,3,4,6 target=null, pos 20-30 blocks from anchor).
+            int r = 16 + (searchLegs % 3) * 16;
+            double cx = jobAnchor != null ? jobAnchor.getX() : me.getX();
+            double cz = jobAnchor != null ? jobAnchor.getZ() : me.getZ();
+            int x = (int) Math.floor(cx + Math.cos(a) * r), z = (int) Math.floor(cz + Math.sin(a) * r);
             BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
             if (!withinWanderBound(g)) continue;
             var path = me.getNavigation().createPath(g, 1);
             if (path != null && me.getNavigation().moveTo(path, 1.0)) {
                 wanderTo = g; wanderUntil = me.tickCount + 600;
-                exploreBearing = a + Math.PI / 3;
+                exploreBearing = a + Math.PI / 3; searchLegs++;
                 event("explore", "wander", "search-leg", g, "systematic bearing sweep");
                 return true;
             }
