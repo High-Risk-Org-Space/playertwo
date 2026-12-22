@@ -943,6 +943,12 @@ public final class Blueprints {
         out.addAll(cableRow(2, 11, 1));
         out.addAll(cableRow(-1, 5, 4)); // x=6 at z=4 is the chlorine tube, not cable
         out.addAll(cableRow(7, 8, 4));
+        // Bridge over the chlorine tube joining the condensentrator's cable segment to
+        // the powered row: without it that segment is isolated and the condensentrator
+        // stands unpowered with brine gas retained (scenario dump).
+        out.add(exact(5, 1, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(6, 1, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(7, 1, 4, "mekanism:basic_universal_cable"));
         out.add(exact(-1, 0, 1, "mekanism:basic_universal_cable"));
         out.add(exact(-1, 0, 2, "mekanism:basic_universal_cable"));
         // West loop joining the z=4 cable row to the powered z=1 row: the spur at x=-1
@@ -988,9 +994,9 @@ public final class Blueprints {
      */
     public static Goal.Build mekanismSlurry() {
         List<Goal.Placement> out = new ArrayList<>(List.of(
-                exact(2, 0, 0, "mekanism:chemical_dissolution_chamber", "facing=north"),
-                exact(4, 0, 0, "mekanism:chemical_washer", "facing=north"),
-                exact(6, 0, 0, "mekanism:chemical_crystallizer", "facing=north"),
+                exact(2, 0, 0, "mekanism:chemical_dissolution_chamber", "facing=south"),
+                exact(4, 0, 0, "mekanism:chemical_washer", "facing=south"),
+                exact(6, 0, 0, "mekanism:chemical_crystallizer", "facing=south"),
                 exact(2, 0, 3, "mekanism:chemical_infuser", "facing=north"),
                 exact(6, 0, 3, "mekanism:chemical_infuser", "facing=north"),
                 exact(0, 0, 3, "mekanism:rotary_condensentrator", "facing=north"),
