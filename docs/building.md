@@ -409,3 +409,9 @@ That file is owned by the playthrough lane, so the hook is documented here inste
 the order, the completion line, and the anchor debug line (`build shelter anchored at x, y, z`)
 are already in place for it. A portal milestone belongs after diamond pickaxe and likewise
 proves by `Built the portal frame.`
+
+
+Materials come from carried inventory first, then nearby chests and storage: before
+planning an obtain or a build's materials, the companion glances into containers within
+fetch range and withdraws what they hold, and only gathers or crafts what storage cannot
+cover.
