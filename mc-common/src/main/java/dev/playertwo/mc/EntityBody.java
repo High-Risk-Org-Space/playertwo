@@ -253,9 +253,8 @@ final class EntityBody implements Body {
         if (me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
         BlockPos p = me.blockPosition();
         int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
-        if (Math.abs(hdx) + Math.abs(hdz) <= 1 && to.getY() - p.getY() > 1) {
+        if (Math.abs(hdx) + Math.abs(hdz) <= 1 && to.getY() - p.getY() > 1 && !solid(p.above(2))) { // open headroom only; under a slope stair east instead
             // Directly below target: pillar up (nav seeds 2,3,4,6 looped north here).
-            if (solid(p.above(2))) { digCells(java.util.List.of(p.above(2)), p.above(2)); return; }
             if (scaffoldItem() == null) return;
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
             if (pillarBase == null) { if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); } }
