@@ -2662,34 +2662,116 @@ final class EntityBody implements Body {
         dbg(label + " be fields " + be.getClass().getName() + " " + out);
     }
 
+
+    /** Put a stack into a named component field (IF lens:SidedInventoryComponent) reflectively. */
+    private boolean putIntoComponent(BlockPos cell, String fieldName, ItemStack stack) {
+        var be = level().getBlockEntity(cell);
+        if (be == null) return false;
+        try {
+            Object comp = null;
+            for (Class<?> c = be.getClass(); c != null && comp == null; c = c.getSuperclass())
+                for (var f : c.getDeclaredFields()) if (f.getName().equals(fieldName)) {
+                    f.setAccessible(true); comp = f.get(be);
+                }
+            if (comp == null) return false;
+            StringBuilder methods = new StringBuilder();
+            for (Class<?> c = comp.getClass(); c != null; c = c.getSuperclass()) {
+                for (var m : c.getDeclaredMethods()) {
+                    methods.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+                    if (m.getParameterCount() >= 1 && m.getParameterTypes()[m.getParameterCount() - 1] == ItemStack.class
+                            && (m.getName().toLowerCase().contains("set") || m.getName().toLowerCase().contains("insert")
+                            || m.getName().toLowerCase().contains("put") || m.getName().toLowerCase().contains("add"))) {
+                        try {
+                            m.setAccessible(true);
+                            Object[] args = new Object[m.getParameterCount()];
+                            for (int i = 0; i < args.length - 1; i++)
+                                args[i] = m.getParameterTypes()[i] == int.class ? 0 : null;
+                            args[args.length - 1] = stack;
+                            m.invoke(comp, args);
+                            be.setChanged();
+                            dbg("put into " + fieldName + " via " + m.getName() + " at " + cell.toShortString());
+                            return true;
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    }
+                }
+                for (var f : c.getDeclaredFields()) {
+                    try {
+                        f.setAccessible(true); Object v = f.get(comp);
+                        if (v instanceof ItemStack[] arr && arr.length > 0) { arr[0] = stack; be.setChanged(); return true; }
+                        if (v instanceof java.util.List list && !list.isEmpty()) {
+                            @SuppressWarnings("unchecked") var l = (java.util.List<Object>) list;
+                            l.set(0, stack); be.setChanged(); return true;
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                }
+            }
+            dbg(fieldName + " component " + comp.getClass().getName() + " methods=" + methods);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            dbg("put into " + fieldName + " failed: " + e);
+        }
+        return false;
+    }
+
     private void configurePipe(BlockPos cell) {
         var be = level().getBlockEntity(cell);
         if (be == null) return;
         String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString();
         if (!id.contains("mechanical_pipe")) return;
-        int set = 0;
-        for (var dir : net.minecraft.core.Direction.values()) {
-            String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell.relative(dir)).getBlock()).toString();
-            String want = there.contains("mechanical_pipe") || there.equals("minecraft:air") ? "NORMAL" : "PULL";
-            for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass())
-                for (var m : c.getDeclaredMethods()) {
-                    if (!m.getName().toLowerCase().contains("connection") || m.getParameterCount() != 2) continue;
-                    try {
-                        m.setAccessible(true);
-                        Class<?> pt = m.getParameterTypes()[1];
-                        Object val = null;
-                        if (pt.isEnum()) for (Object k : pt.getEnumConstants())
-                            if (String.valueOf(k).equals(want)) val = k;
-                        if (val == null) continue;
-                        m.invoke(be, dir, val); set++;
-                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        // Connection state lives on the BE's transmitter field, not on the BE itself:
+        // debug run 50996372766 logged "pipe configured x0" plus "transmitter:Transmitter"
+        // in the BE field dump, with saved connection0..5 all 0 (NORMAL, never PULL).
+        Object transmitter = null;
+        for (Class<?> c = be.getClass(); c != null && transmitter == null; c = c.getSuperclass())
+            for (var f : c.getDeclaredFields())
+                if (f.getName().equals("transmitter")) {
+                    try { f.setAccessible(true); transmitter = f.get(be); }
+                    catch (ReflectiveOperationException | RuntimeException ignored) {}
                 }
+        int set = 0;
+        StringBuilder readBack = new StringBuilder();
+        if (transmitter != null) {
+            for (var dir : net.minecraft.core.Direction.values()) {
+                String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell.relative(dir)).getBlock()).toString();
+                String want = there.contains("mechanical_pipe") || there.equals("minecraft:air") ? "NORMAL" : "PULL";
+                for (Class<?> c = transmitter.getClass(); c != null; c = c.getSuperclass())
+                    for (var m : c.getDeclaredMethods()) {
+                        if (!m.getName().equals("setConnectionTypeRaw") || m.getParameterCount() != 2) continue;
+                        try {
+                            m.setAccessible(true);
+                            Class<?> pt = m.getParameterTypes()[1];
+                            Object val = null;
+                            if (pt.isEnum()) for (Object k : pt.getEnumConstants())
+                                if (String.valueOf(k).equals(want)) val = k;
+                            if (val == null) continue;
+                            m.invoke(transmitter, dir, val); set++;
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    }
+                try {
+                    var onMode = transmitter.getClass().getMethod("onModeChange", net.minecraft.core.Direction.class);
+                    onMode.setAccessible(true);
+                    onMode.invoke(transmitter, dir);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+            for (String refresh : List.of("refreshConnections", "notifyTileChange")) {
+                try {
+                    var m = transmitter.getClass().getMethod(refresh);
+                    m.setAccessible(true);
+                    m.invoke(transmitter);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+            for (var dir : net.minecraft.core.Direction.values()) {
+                try {
+                    var get = transmitter.getClass().getMethod("getConnectionTypeRaw", net.minecraft.core.Direction.class);
+                    get.setAccessible(true);
+                    readBack.append(dir.getName()).append('=').append(get.invoke(transmitter, dir)).append(' ');
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
         }
         be.setChanged();
         level().updateNeighborsAt(cell, level().getBlockState(cell).getBlock());
         if (set == 0) dumpBeFields("pipe", cell);
         dbg("pipe configured x" + set + " at " + cell.toShortString() + " " + id
-                + " be=" + be.getClass().getName());
+                + " be=" + be.getClass().getName() + " connections " + readBack.toString().trim());
     }
 
     private boolean fitIndustrialForegoing(Goal.Build build) {
@@ -2699,10 +2781,18 @@ final class EntityBody implements Body {
             configurePipe(cell);
             switch (pl.item()) {
                 case "industrialforegoing:ore_laser_base" -> {
-                    if (!cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens"))
-                            && !installInto(cell, List.of(List.of("industrialforegoing:laser_lens15")),
-                                    pl.item(), true, false, List.of(), false))
-                        return false;
+                    if (!cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens"))) {
+                        // Split run 51001071679: build failed before the ingredient path
+                        // ("couldn't build the laser drill: ore_laser_base took no
+                        // laser_lens15", zero "put into" lines) because only the
+                        // ingredient path tried the named lens component. Fit it here too.
+                        boolean fitted = putIntoComponent(cell, "lens",
+                                new ItemStack(itemOf("industrialforegoing:laser_lens15")));
+                        if (fitted) removeItems("industrialforegoing:laser_lens15", 1);
+                        else if (!installInto(cell, List.of(List.of("industrialforegoing:laser_lens15")),
+                                pl.item(), true, false, List.of(), false))
+                            return false;
+                    }
                     try {
                         setField(level().getBlockEntity(cell), "miningDepth", 10);
                     } catch (ReflectiveOperationException | RuntimeException e) {
@@ -4798,7 +4888,8 @@ final class EntityBody implements Body {
                 // A laser lens lives in the base's augment slot, which refuses the item
                 // handler: fit it the install way, and set the mining depth for the ore.
                 if (in == 0 && e.getKey().startsWith("industrialforegoing:laser_lens")) {
-                    if (installInto(station, List.of(List.of(e.getKey())), sup.station(), true, true, List.of(), false)) in = 1;
+                    if (putIntoComponent(station, "lens", new ItemStack(itemOf(e.getKey())))) { removeItems(e.getKey(), 1); in = 1; }
+                    else if (installInto(station, List.of(List.of(e.getKey())), sup.station(), true, true, List.of(), false)) in = 1;
                     try { setField(level().getBlockEntity(station), "miningDepth", 10); }
                     catch (ReflectiveOperationException | RuntimeException ex) {
                         dbg("ore laser depth not set: " + ex);
