@@ -717,9 +717,20 @@ public final class Planner {
         // gathers stock eight cheap spares.
         int wantSpares = minTier >= 2 ? 8 : 2;
         State withSpares = stocked;
+        // Iron-tier prospecting broke the only iron pickaxe at diamond depth and escape
+        // dug stone by hand (gear run 50989042810, tools {}): carry a spare ore tool.
+        if (minTier >= 2) {
+            List<String> oreTools = tools.atTier("pickaxe", 2);
+            int heldOre = oreTools.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
+            if (heldOre < 2) for (String t : oreTools) {
+                if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
+                State s2 = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - heldOre), stocked, stack, depth);
+                if (s2 != null) { withSpares = s2; break; }
+            }
+        }
         if (held < wantSpares) for (String t : cheap) {
             if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
-            State s = obtain(t, stocked.have.getOrDefault(t, 0) + (wantSpares - held), stocked, stack, depth);
+            State s = obtain(t, withSpares.have.getOrDefault(t, 0) + (wantSpares - held), withSpares, stack, depth);
             if (s != null) { withSpares = s; break; }
         }
         // Spares are no use once the sticks run out underground: branch-mining a full

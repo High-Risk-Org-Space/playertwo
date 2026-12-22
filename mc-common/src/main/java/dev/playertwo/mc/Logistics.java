@@ -15,6 +15,8 @@ import net.minecraft.world.item.ItemStack;
 final class Logistics {
     /** How far from itself a companion will go to a container it remembers. */
     static final int RANGE = 48;
+    /** Base storage is worth walking back to: planner must consider chests well beyond peer range. */
+    static final int STORAGE_RANGE = 192;
     private static final int SCAN = 24, SCAN_HEIGHT = 8;
 
     private final CompanionEntity me;
@@ -69,7 +71,7 @@ final class Logistics {
         return false;
     }
 
-    Map<String, Integer> stored() { return storage().available(here(), RANGE); }
+    Map<String, Integer> stored() { glance(); return storage().available(here(), STORAGE_RANGE); }
 
     private List<CompanionEntity> peers() {
         UUID owner = me.ownerId();
@@ -120,10 +122,10 @@ final class Logistics {
     Status withdraw(String id, int count, int baseline) {
         if (body.count(id) - baseline >= count) return Status.SUCCESS;
         if (body.stuckAbort()) return Status.FAILED;
-        List<Spot> from = storage().holding(id, here(), RANGE);
+        List<Spot> from = storage().holding(id, here(), STORAGE_RANGE);
         if (from.isEmpty()) { // memory may be stale or was never glanced at this spot: look again before giving up
             glance();
-            from = storage().holding(id, here(), RANGE);
+            from = storage().holding(id, here(), STORAGE_RANGE);
         }
         if (from.isEmpty()) { body.fail("there's no " + id + " left in storage"); return Status.FAILED; }
         BlockPos at = WorldData.pos(from.get(0));

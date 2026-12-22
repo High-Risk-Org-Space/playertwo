@@ -199,6 +199,12 @@ def from_storage(ox):
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:oak_planks 10"]
     return cmds, (ox + 3, -60, 5), [], "scan then get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
 
+def from_storage_far(ox):
+    # Chest 80 blocks east, no scan order: planner must glance/use base storage
+    # before gathering (storage range was 48, plan path never glanced).
+    cmds = [f"setblock {ox+80} -60 5 minecraft:chest", f"item replace block {ox+80} -60 5 container.0 with minecraft:oak_planks 10"]
+    return cmds, (ox + 3, -60, 5), [], "get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
+
 def deliver(ox):
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest"]
     return cmds, (ox + 6, -60, 5), ["companion give minecraft:cobblestone 8", "companion tell mark depot"], "bring 8 cobblestone to depot", lambda y, inv, log: "Delivered." in log and not inv.get("minecraft:cobblestone")
@@ -715,6 +721,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("flatten an area to a marked block", 300, flatten),
              ("do two queued orders in turn", 90, queued),
              ("fetch from a chest it has looked into", 120, from_storage),
+             ("fetch from a far chest without a scan order", 180, from_storage_far),
              ("take items to a marked place", 90, deliver),
              ("harvest a field under a work order", 150, farm_order),
              ("fell a tree as a job", 240, tree_job),
