@@ -711,11 +711,13 @@ public final class Planner {
         List<String> cheap = tools.atTier("pickaxe", 1);
         final State stocked = ready;
         int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
-        // Diamond-depth prospecting broke four stone pickaxes plus the iron one in one
-        // gear milestone (run 50672874222), then wore the diamond pickaxe itself down to
-        // 23/1561 digging plain stone once spares ran out (run 50681274293): iron-tier
-        // gathers stock eight cheap spares.
-        int wantSpares = minTier >= 2 ? 4 : 2; // 8 bloated diamond-pickaxe plan (run 51006518799)
+        // Stocking sized to replacement cost, not fixed counts: cobblestone is mined
+        // continuously while branch-mining and replacements re-plan on breakage, so
+        // the kit only needs to bridge until the next re-plan. Four pickaxes total
+        // across all adequate tiers (cheap digging plus ore tools) and 16 sticks
+        // (eight replacements) cover deep prospecting breakage (runs 50672874222,
+        // 50681274293) without a log/stick chain blocking the goal (51054301613).
+        int wantTotal = minTier >= 2 ? 4 : 3;
         State withSpares = stocked;
         // Iron-tier prospecting broke the only iron pickaxe at diamond depth and escape
         // dug stone by hand (gear run 50989042810, tools {}): carry a spare ore tool.
@@ -735,18 +737,18 @@ public final class Planner {
             // Replacements re-plan when tools actually break.
             if (held >= 2 && heldOre >= 2) return withSpares;
         }
-        if (held < wantSpares) for (String t : cheap) {
+        int heldTotal = held + ok.stream().filter(t -> !cheap.contains(t))
+                .mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
+        if (heldTotal < wantTotal) for (String t : cheap) {
             if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
-            State s = obtain(t, withSpares.have.getOrDefault(t, 0) + (wantSpares - held), withSpares, stack, depth);
+            State s = obtain(t, withSpares.have.getOrDefault(t, 0) + (wantTotal - heldTotal), withSpares, stack, depth);
             if (s != null) { withSpares = s; break; }
         }
-        // Spares are no use once the sticks run out underground: branch-mining a full
-        // diamond set broke 28 stone pickaxes, and each replacement re-planned stick
-        // gathering through leaves, bamboo and dead bushes (run 50658150394). Stock
-        // sticks while wood is at hand or gatherable, best effort like the spares.
-        if (withSpares.have.getOrDefault("minecraft:stick", 0) < (minTier >= 2 ? 64 : 16)
+        // 16 sticks make eight replacement pickaxes; more only bloats the plan and
+        // inserts a log chain ahead of the goal when sticks are short.
+        if (withSpares.have.getOrDefault("minecraft:stick", 0) < 16
                 && prefs.allowed("minecraft:stick") && reachable("minecraft:stick") && !stack.contains("minecraft:stick")) {
-            State s = obtain("minecraft:stick", minTier >= 2 ? 64 : 16, withSpares, stack, depth);
+            State s = obtain("minecraft:stick", 16, withSpares, stack, depth);
             if (s != null) return s;
         }
         return withSpares;

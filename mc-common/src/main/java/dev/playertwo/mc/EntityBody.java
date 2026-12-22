@@ -410,7 +410,7 @@ final class EntityBody implements Body {
         BlockPos spot = new BlockPos(r.x(), r.y(), r.z());
         if (++retrieveTicks > 12000) { fail("couldn't reach my things at " + spot.toShortString()); return Status.FAILED; }
         double d2 = me.blockPosition().distSqr(spot);
-        if (d2 > 36 && retrieveLeft < 0) { travel(spot); return Status.RUNNING; }
+        if (d2 > 36 && retrieveLeft < 0) { travelNav(spot); return Status.RUNNING; } // unified nav: dig/stair route, never teleport into the death pocket
         // Grave container first (a grave mod's block), then anything dropped on the ground.
         if (d2 <= 36) for (BlockPos p : BlockPos.betweenClosed(spot.offset(-2, -2, -2), spot.offset(2, 2, 2))) {
             String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
@@ -454,10 +454,10 @@ final class EntityBody implements Body {
                 fail("couldn't reach my things at " + spot.toShortString());
                 return Status.FAILED;
             }
-            travel(left.get(0).blockPosition());
+            travelNav(left.get(0).blockPosition());
             return Status.RUNNING;
         }
-        if (d2 > 36) { travel(spot); return Status.RUNNING; }
+        if (d2 > 36) { travelNav(spot); return Status.RUNNING; }
         dbg("retrieved things from " + spot.toShortString() + (retrieveTook ? "" : " (nothing there)"));
         return Status.SUCCESS;
     }
