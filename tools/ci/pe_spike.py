@@ -49,7 +49,9 @@ def gametime():
     return -1
 
 results = []
+ONLY = os.environ.get("PE_ONLY", "")
 def task(name, ox, setup, gear, order, check, limit_secs):
+    if ONLY and name not in ONLY.split(","): return True
     send("kill @e[type=playertwo:pe_companion]", 1)
     send(f"forceload add {ox-16} -16 {ox+32} 16", 1)
     for c in setup: send(c, 0.3)
