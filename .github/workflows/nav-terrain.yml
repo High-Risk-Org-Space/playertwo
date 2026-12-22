@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -28,7 +28,7 @@ jobs:
       - name: Nav terrain seed
         env:
           TICK_RATE: "10000"
-        run: HEAD_MESSAGE="[scenario:nav terrain seed ${{ matrix.seed }}]" python3 tools/ci/scenarios.py fabric-1.21.1
+        run: HEAD_MESSAGE="[scenario:nav terrain seed ${{ matrix.shard }}]" python3 tools/ci/scenarios.py fabric-1.21.1
       - if: "!cancelled()"
         uses: actions/upload-artifact@v4
-        with: { name: nav-seed-${{ matrix.seed }}, retention-days: 7, path: ci-out/, if-no-files-found: ignore }
+        with: { name: nav-seed-${{ matrix.shard }}, retention-days: 7, path: ci-out/, if-no-files-found: ignore }
