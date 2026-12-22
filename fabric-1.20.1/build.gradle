@@ -34,11 +34,21 @@ repositories {
 // it as a Fabric mod and remaps intermediary -> Mojang mappings. No source vendored.
 configurations { spikeAutomatone }
 dependencies { spikeAutomatone('io.github.ladysnake:automatone:0.11.0') { transitive = false } }
-def automatoneFabricJar = layout.buildDirectory.file('spike/automatone-fabric.jar')
-tasks.register('prepareAutomatoneJar', Zip) {
-    from({ zipTree(configurations.spikeAutomatone.singleFile) }) { exclude 'quilt.mod.json' }
-    from('src/spike/automatone-fabric.mod.json') { rename { 'fabric.mod.json' } }
-    archiveFileName = 'automatone-fabric.jar'
-    destinationDirectory = layout.buildDirectory.dir('spike')
+// Loom checksums modImplementation files at configuration time, so the
+// repackaged jar must exist before configuration finishes: build it eagerly.
+def automatoneFabricJar = layout.buildDirectory.file('spike/automatone-fabric.jar').get().asFile
+if (!automatoneFabricJar.exists()) {
+    automatoneFabricJar.parentFile.mkdirs()
+    def src = new java.util.zip.ZipFile(configurations.spikeAutomatone.singleFile)
+    def out = new java.util.zip.ZipOutputStream(new FileOutputStream(automatoneFabricJar))
+    src.entries().each { e ->
+        if (e.name == 'quilt.mod.json') return
+        out.putNextEntry(new java.util.zip.ZipEntry(e.name))
+        if (!e.directory) out.write(src.getInputStream(e).readAllBytes())
+        out.closeEntry()
+    }
+    out.putNextEntry(new java.util.zip.ZipEntry('fabric.mod.json'))
+    out.write(file('src/spike/automatone-fabric.mod.json').bytes)
+    out.closeEntry(); out.close(); src.close()
 }
-dependencies { modImplementation files(automatoneFabricJar).builtBy('prepareAutomatoneJar') }
+dependencies { modImplementation files(automatoneFabricJar) }
