@@ -2788,7 +2788,7 @@ final class EntityBody implements Body {
             if (!level().getBlockState(roof).isAir() && mayChange(roof)) { noteProgress(); mineCell(roof); return true; }
             if (!level().canSeeSky(p.above()) && wanderLocal()) return true;
         }
-        if (p.getY() > escapeBestY) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; escapeRotations = 0; }
+        if (p.getY() > escapeBestY + 1) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; escapeRotations = 0; } // bobbing +1 is not progress
         else if (me.tickCount - escapeProgressTick > 2400 && escapeRotations < 4) {
             // One staircase direction wedged (blocked headroom, lava, a cave drop): turn and dig
             // the next way up instead of giving up escaping and wandering underground, which
