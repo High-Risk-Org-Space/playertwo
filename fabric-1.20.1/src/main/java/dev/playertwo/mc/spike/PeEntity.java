@@ -43,7 +43,6 @@ public class PeEntity extends LivingEntity implements IAutomatone, IInventoryPro
         manager = new LivingEntityInteractionManager(this);
         inventory = new LivingEntityInventory(this);
         hunger = new LivingEntityHungerManager();
-        setPersistenceRequired();
     }
 
     public static AttributeSupplier.Builder attributes() {
@@ -57,7 +56,7 @@ public class PeEntity extends LivingEntity implements IAutomatone, IInventoryPro
     void ensureController() {
         if (controller == null && !level().isClientSide) {
             controller = new PlayerEngineController(IBaritone.KEY.get(this),
-                    new Character("Spike", "Spike", "", "evaluation spike", "", new String[0]),
+                    new Character("Spike", "Spike", "", "evaluation spike", "", "", new String[0]),
                     "playertwo-evaluation-spike");
             System.out.println("[pespike] controller created for " + getUUID());
         }
