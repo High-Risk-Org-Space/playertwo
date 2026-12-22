@@ -211,14 +211,6 @@ public final class MachineGroupLayout {
             if (e.conduit().equals(Kind.POWER.conduit)
                     || links.stream().anyMatch(l -> e.network().equals(l.network())))
                 reusable.addAll(e.cells());
-        // A machine the companion cannot stand beside cannot be fed: at least one clear
-        // horizontal neighbour at ground level, or the placement is not a working group.
-        for (Machine machine : machines) {
-            boolean reachable = false;
-            for (Side side : List.of(Side.NORTH, Side.EAST, Side.SOUTH, Side.WEST))
-                if (!occupied.contains(machine.at().plus(side))) reachable = true;
-            if (!reachable) return null;
-        }
         int reused = 0;
         for (Network network : layout.conduitNetworks())
             for (Cell cell : network.cells()) if (reusable.contains(cell)) reused++;
@@ -233,11 +225,11 @@ public final class MachineGroupLayout {
         // leaves nowhere to grow the group.
         int accessPenalty = 0, expansionPenalty = 0;
         for (Machine machine : machines) {
-            if (occupied.contains(machine.at().plus(Side.NORTH))) accessPenalty += 4;
+            if (occupied.contains(machine.at().plus(Side.NORTH))) accessPenalty += 25;
             int walled = 0;
             for (Side side : List.of(Side.NORTH, Side.EAST, Side.SOUTH, Side.WEST))
                 if (occupied.contains(machine.at().plus(side))) walled++;
-            if (walled == 4) expansionPenalty += 6;
+            if (walled == 4) expansionPenalty += 25;
         }
         int score = newConduits * 10 + footprint + accessPenalty + expansionPenalty - reused * 2;
         return new Result(layout, score, newConduits, reused, footprint, -1);
