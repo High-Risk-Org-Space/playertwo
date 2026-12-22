@@ -2640,10 +2640,47 @@ final class EntityBody implements Body {
         return set;
     }
 
+
+    /**
+     * A Mekanism pipe beside a machine does not pull by contact: its connection on the
+     * machine side must be set to pull, as with a configurator (run 50980852633: IF
+     * facing ENABLED on every side, pipe connections still all 0, extractor full).
+     * Set every side that touches a non-pipe block to pull; pipe-to-pipe sides normal.
+     */
+    private void configurePipe(BlockPos cell) {
+        var be = level().getBlockEntity(cell);
+        if (be == null) return;
+        String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString();
+        if (!id.contains("mechanical_pipe")) return;
+        int set = 0;
+        for (var dir : net.minecraft.core.Direction.values()) {
+            String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell.relative(dir)).getBlock()).toString();
+            String want = there.contains("mechanical_pipe") || there.equals("minecraft:air") ? "NORMAL" : "PULL";
+            for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass())
+                for (var m : c.getDeclaredMethods()) {
+                    if (!m.getName().toLowerCase().contains("connection") || m.getParameterCount() != 2) continue;
+                    try {
+                        m.setAccessible(true);
+                        Class<?> pt = m.getParameterTypes()[1];
+                        Object val = null;
+                        if (pt.isEnum()) for (Object k : pt.getEnumConstants())
+                            if (String.valueOf(k).equals(want)) val = k;
+                        if (val == null) continue;
+                        m.invoke(be, dir, val); set++;
+                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                }
+        }
+        be.setChanged();
+        level().updateNeighborsAt(cell, level().getBlockState(cell).getBlock());
+        dbg("pipe configured x" + set + " at " + cell.toShortString() + " " + id
+                + " be=" + be.getClass().getName());
+    }
+
     private boolean fitIndustrialForegoing(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             enableIfFacing(cell);
+            configurePipe(cell);
             switch (pl.item()) {
                 case "industrialforegoing:ore_laser_base" -> {
                     if (!cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens"))
@@ -6309,7 +6346,7 @@ final class EntityBody implements Body {
             if (!installInto(station, List.of(resolved), sup.station(), builtHere, true, evict, serving)) return false;
         }
         enableIfFacing(station);
-        for (BlockPos p : setupPlaced) enableIfFacing(p);
+        for (BlockPos p : setupPlaced) { enableIfFacing(p); configurePipe(p); }
         for (String bucket : setup.pour()) {
             if (count(bucket) == 0 || !pour(bucket, 1)) {
                 if (builtHere) { fail("I couldn't fill the " + sup.station() + " from a " + bucket); return false; }
