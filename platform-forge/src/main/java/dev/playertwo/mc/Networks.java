@@ -1,12 +1,14 @@
 package dev.playertwo.mc;
 
 import appeng.api.config.Actionable;
+import appeng.api.crafting.PatternDetailsHelper;
 import appeng.api.networking.GridHelper;
 import appeng.api.networking.IGridNode;
 import appeng.api.networking.crafting.CalculationStrategy;
 import appeng.api.networking.crafting.ICraftingPlan;
 import appeng.api.networking.security.IActionSource;
 import appeng.api.stacks.AEItemKey;
+import appeng.api.stacks.GenericStack;
 import com.refinedmods.refinedstorage.api.network.INetwork;
 import com.refinedmods.refinedstorage.api.network.node.INetworkNode;
 import com.refinedmods.refinedstorage.api.util.Action;
@@ -52,6 +54,21 @@ final class Networks {
 
     static ItemStack extract(ServerLevel level, BlockPos pos, Item item, int max) {
         return ae2(level, pos) ? Ae.extract(level, pos, item, max) : Rs.extract(level, pos, item, max);
+    }
+
+    /**
+     * An encoded crafting pattern for {@code item}: its crafting recipe written onto a pattern
+     * through AE2's own pattern API, the same stack the pattern encoding terminal produces in
+     * its GUI (substitutes allowed, so any log encodes the planks pattern). Null where AE2 is
+     * absent or no shaped/shapeless crafting recipe makes the item.
+     */
+    static ItemStack encodeCrafting(ServerLevel level, String item) {
+        return ModList.get().isLoaded("ae2") ? Ae.encodeCrafting(level, item) : null;
+    }
+
+    /** An encoded processing pattern: {@code inputs} in, {@code output} out, for a provider facing the machine that runs it. */
+    static ItemStack encodeProcessing(List<ItemStack> inputs, ItemStack output) {
+        return ModList.get().isLoaded("ae2") ? Ae.encodeProcessing(inputs, output) : null;
     }
 
     /** Ask the network's autocrafting for more of an item; true if it has taken the request on. */
@@ -121,6 +138,61 @@ final class Networks {
                 var submitted = service.submitJob(ready, null, null, false, source);
                 return submitted.successful() || no("the job was not accepted: " + submitted.errorCode());
             } catch (Exception e) { return no(e.toString()); }
+        }
+
+        static ItemStack encodeCrafting(ServerLevel level, String item) {
+            net.minecraft.world.item.crafting.CraftingRecipe best = null;
+            for (var r : level.getRecipeManager().getAllRecipesFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING)) {
+                if (!(r instanceof net.minecraft.world.item.crafting.ShapedRecipe)
+                        && !(r instanceof net.minecraft.world.item.crafting.ShapelessRecipe)) continue;
+                ItemStack result = r.getResultItem(level.registryAccess());
+                if (result.isEmpty() || !BuiltInRegistries.ITEM.getKey(result.getItem()).toString().equals(item)) continue;
+                if (r.getIngredients().stream().allMatch(net.minecraft.world.item.crafting.Ingredient::isEmpty)) continue;
+                // The recipe named for the item itself wins (oak_planks from a log, not a
+                // lookalike), then the shortest id, so the choice is stable run to run.
+                if (best == null
+                        || (r.getId().toString().equals(item) && !best.getId().toString().equals(item))
+                        || (r.getId().toString().equals(item) == best.getId().toString().equals(item)
+                                && r.getId().toString().length() < best.getId().toString().length()))
+                    best = r;
+            }
+            if (best == null) return null;
+            ItemStack[] grid = new ItemStack[9];
+            java.util.Arrays.fill(grid, ItemStack.EMPTY);
+            var ingredients = best.getIngredients();
+            int width = best instanceof net.minecraft.world.item.crafting.ShapedRecipe shaped ? shaped.getWidth() : 3;
+            for (int i = 0; i < ingredients.size() && i < 9; i++) {
+                ItemStack[] options = ingredients.get(i).getItems();
+                if (options.length == 0) continue;
+                ItemStack one = options[0].copy();
+                one.setCount(1);
+                grid[(i / width) * 3 + (i % width)] = one;
+            }
+            try {
+                ItemStack encoded = PatternDetailsHelper.encodeCraftingPattern(best, grid,
+                        best.getResultItem(level.registryAccess()).copy(), true, true);
+                if (DebugLog.on()) KnowledgeLoader.LOG.info("AE2 encode crafting pattern for {} from {}: {}",
+                        item, best.getId(), encoded);
+                return encoded;
+            } catch (RuntimeException e) {
+                no("encoding a crafting pattern for " + item + " failed: " + e);
+                return null;
+            }
+        }
+
+        static ItemStack encodeProcessing(List<ItemStack> inputs, ItemStack output) {
+            try {
+                GenericStack[] in = inputs.stream()
+                        .map(s -> new GenericStack(AEItemKey.of(s), s.getCount())).toArray(GenericStack[]::new);
+                GenericStack[] out = {new GenericStack(AEItemKey.of(output), output.getCount())};
+                ItemStack encoded = PatternDetailsHelper.encodeProcessingPattern(in, out);
+                if (DebugLog.on()) KnowledgeLoader.LOG.info("AE2 encode processing pattern {} -> {}: {}",
+                        inputs, output, encoded);
+                return encoded;
+            } catch (RuntimeException e) {
+                no("encoding a processing pattern for " + output + " failed: " + e);
+                return null;
+            }
         }
 
         private static boolean no(String why) {

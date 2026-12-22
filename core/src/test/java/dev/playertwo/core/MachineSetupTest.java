@@ -159,6 +159,27 @@ class MachineSetupTest {
                 "cable second, clicked onto the controller top face");
         assertEquals(Map.of("ae2:item_storage_cell_1k", 1), Blueprints.extras(Blueprints.ae2ControllerNetwork()));
 
+        // The large network: a two-cable dense spine over the controller, terminals fitted as
+        // parts on the spine cells themselves (the one layout whose cells repeat, by design),
+        // two drives/providers/assemblers/interfaces and two crafting storages branching off it.
+        var large = Blueprints.ae2LargeNetwork();
+        assertEquals("ae2:controller", large.placements().get(0).item(), "controller first: the spine clicks onto it");
+        assertEquals(List.of("ae2:fluix_smart_dense_cable", "ae2:fluix_smart_dense_cable"),
+                large.placements().stream().filter(pl -> pl.item().endsWith("_dense_cable")).map(Goal.Placement::item).toList(),
+                "dense cable run, not one glass cable");
+        assertEquals(2, large.placements().stream().filter(pl -> pl.item().equals("ae2:drive")).count());
+        assertEquals(2, large.placements().stream().filter(pl -> pl.item().equals("ae2:pattern_provider")).count());
+        assertEquals(2, large.placements().stream().filter(pl -> pl.item().equals("ae2:molecular_assembler")).count());
+        assertEquals(2, large.placements().stream().filter(pl -> pl.item().equals("ae2:interface")).count());
+        assertTrue(large.placements().stream().anyMatch(pl -> pl.item().equals("ae2:pattern_encoding_terminal")
+                && pl.state().equals("facing=south")), "encoding terminal part on the spine's south face");
+        assertTrue(large.placements().stream().anyMatch(pl -> pl.item().equals("ae2:terminal")
+                && pl.state().equals("facing=south")), "ME terminal part on the spine's south face");
+        assertEquals(Map.of("ae2:item_storage_cell_1k", 2), Blueprints.extras(large),
+                "one storage cell gathered per drive");
+        assertEquals(large, GoalCodec.fromJson(GoalCodec.toJson(large)).orElseThrow(),
+                "part placements survive saving");
+
         for (String machine : Blueprints.MEKANISM_MACHINES) {
             // Gas layouts and the storage tank are asserted below, not the bare machine.
             if (List.of("purification_chamber", "chemical_injection_chamber", "chemical_dissolution_chamber",
@@ -268,6 +289,16 @@ class MachineSetupTest {
         assertEquals(Blueprints.ae2Network(), parser.parse("build an me network").orElseThrow());
         assertEquals(Blueprints.ae2ControllerNetwork(), parser.parse("build an me controller network").orElseThrow());
         assertEquals(Blueprints.ae2ControllerNetwork(), parser.parse("build a full me network").orElseThrow());
+        assertEquals(Blueprints.ae2LargeNetwork(), parser.parse("build a large me network").orElseThrow());
+        assertEquals(Blueprints.ae2LargeNetwork(), parser.parse("build a dense me network").orElseThrow());
+        var encodeParser = new CommandParser(List.of("minecraft:oak_planks", "ae2:printed_silicon"));
+        assertEquals(new Goal.EncodePattern("minecraft:oak_planks"),
+                encodeParser.parse("encode a pattern for oak planks").orElseThrow());
+        assertEquals(new Goal.EncodePattern("ae2:printed_silicon"),
+                encodeParser.parse("encode pattern for ae2:printed_silicon").orElseThrow());
+        assertEquals(new Goal.EncodePattern("minecraft:oak_planks"),
+                GoalCodec.fromJson(GoalCodec.toJson(new Goal.EncodePattern("minecraft:oak_planks"))).orElseThrow(),
+                "encode order survives saving");
         assertEquals(Blueprints.mekanismPurification(),
                 parser.parse("build a mekanism purification chamber").orElseThrow());
         assertEquals(Blueprints.mekanismMachine("enrichment_chamber").orElseThrow(),

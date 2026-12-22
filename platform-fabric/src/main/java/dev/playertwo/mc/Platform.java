@@ -102,6 +102,10 @@ final class Platform {
     static boolean isNetwork(ServerLevel level, BlockPos pos) { return false; }
     static boolean networkCraft(ServerLevel level, BlockPos pos, Item item, int count, ServerPlayer as) { return false; }
 
+    /** AE2 pattern encoding is only done for Forge 1.20.1 so far, like network access. */
+    static ItemStack encodeCraftingPattern(ServerLevel level, String item) { return null; }
+    static ItemStack encodeProcessingPattern(java.util.List<ItemStack> inputs, ItemStack output) { return null; }
+
     /** Fabric recipe files state fluid amounts in droplets (81000 to a bucket); tank contents above are already millibuckets, so melting/casting amounts are divided by this to match. */
     static int recipeFluidUnit() { return 81; }
 

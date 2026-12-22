@@ -147,6 +147,70 @@ def _me_controller_network(probe, gear, order):
     return _case(gear, order, passed)
 
 
+def _me_large_network(probe, gear, order):
+    """Large network: a two-cable dense spine with terminals as parts on it, two drives,
+    providers, assemblers and interfaces branching off. The diamond unloaded into a fitted
+    cell and the oak-planks pattern the companion encoded from a blank and fitted into a
+    provider are the proof — both only work if the spine really connects every device."""
+    def passed(y, inv, log):
+        if "Built the large me network." not in log or "Unloaded." not in log:
+            return False
+        if "Encoded a pattern for minecraft:oak_planks" not in log:
+            return False
+        m = re.search(r"build large me network anchored at (-?\d+), (-?\d+), (-?\d+)", log)
+        if not m:
+            return False
+        ax, ay, az = (int(m[i]) for i in (1, 2, 3))
+        checks = [
+            (f"execute if block {ax + 3} {ay} {az} ae2:controller", "ME LARGE CONTROLLER"),
+            (f'execute if data block {ax + 3} {ay + 1} {az} {{center:{{id:"ae2:fluix_smart_dense_cable"}}}}',
+             "ME LARGE SPINE LOW"),
+            (f'execute if data block {ax + 3} {ay + 2} {az} {{center:{{id:"ae2:fluix_smart_dense_cable"}}}}',
+             "ME LARGE SPINE HIGH"),
+            (f'execute if data block {ax + 3} {ay + 2} {az} {{south:{{id:"ae2:pattern_encoding_terminal"}}}}',
+             "ME LARGE ENCODING TERMINAL"),
+            (f'execute if data block {ax + 3} {ay + 1} {az} {{south:{{id:"ae2:terminal"}}}}',
+             "ME LARGE TERMINAL"),
+        ]
+        if not all(probe(cmd, f"{tag} {ax} {ay} {az}")(y, inv, log) for cmd, tag in checks):
+            return False
+        pattern = 'patterns[{id:"ae2:crafting_pattern",tag:{recipe:"minecraft:oak_planks"}}]'
+        providers = [f"{ax + 3} {ay} {az - 1}", f"{ax + 3} {ay + 2} {az - 1}"]
+        if not any(probe(f"execute if data block {pos} {pattern}", f"ME LARGE PATTERN {pos}")(y, inv, log)
+                   for pos in providers):
+            return False
+        drives = [f"{ax + 3} {ay + 3} {az}", f"{ax + 4} {ay + 2} {az}"]
+        return any(probe(f'execute if data block {pos} inv.item0.tag.keys[{{id:"minecraft:diamond"}}]',
+                         f"ME LARGE CELL {pos}")(y, inv, log) for pos in drives)
+    return _case(gear, order, passed)
+
+
+def _encode_autocraft(probe):
+    """A standing network with logs in its cell and an empty provider: the companion encodes
+    the planks pattern from a blank, fits it, then a keep order has the network autocraft
+    planks it was short of. No pattern is seeded by the fixture."""
+    def build(ox):
+        drive = f"{ox+7} -60 4"
+        cell = 'id:"ae2:item_storage_cell_1k",Count:1b,tag:{keys:[{"#c":"ae2:i",id:"minecraft:oak_log"}],amts:[L;4L],ic:4L}'
+        cmds = [f"setblock {ox+7} -60 6 ae2:creative_energy_cell",
+                f"setblock {drive} ae2:drive{{inv:{{item0:{{{cell}}}}}}}",
+                f"setblock {ox+7} -60 5 ae2:interface",
+                f"setblock {ox+7} -59 5 ae2:pattern_provider",
+                f"setblock {ox+7} -58 5 ae2:molecular_assembler",
+                f"setblock {ox+7} -59 6 ae2:1k_crafting_storage"]
+        gear = ["companion give ae2:blank_pattern 1",
+                "tp @e[type=playertwo:companion,distance=..24] " + f"{ox+5} -60 5",
+                "companion tell order keep 2", "companion tell order only oak planks",
+                "companion tell order count 4", "companion tell order priority 10"]
+        def passed(y, inv, log):
+            if "Encoded a pattern for minecraft:oak_planks" not in log:
+                return False
+            return probe(f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:oak_planks"}}]',
+                         f"ME ENCODED AUTOCRAFT {ox}")(y, inv, log)
+        return cmds, (ox + 5, -60, 5), gear, "encode a pattern for oak planks then work", passed
+    return build
+
+
 def _standing_purification():
     gear = ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
             "mekanism:basic_pressurized_tube 4", "mekanism:basic_chemical_tank 1",
@@ -202,6 +266,21 @@ def register_machine_scenarios(mod_scenarios, probe):
              "ae2:vibration_chamber 1", "ae2:item_storage_cell_1k 1", "minecraft:charcoal 16",
              "minecraft:diamond 1"],
             "build an me controller network then refuel then unload")),
+        ("build a large me network and encode a pattern into it", 360, _me_large_network(probe,
+            ["ae2:controller 1", "ae2:fluix_smart_dense_cable 2", "ae2:terminal 1",
+             "ae2:pattern_encoding_terminal 1", "ae2:interface 2", "ae2:pattern_provider 2",
+             "ae2:molecular_assembler 2", "ae2:1k_crafting_storage 1", "ae2:4k_crafting_storage 1",
+             "ae2:drive 2", "ae2:creative_energy_cell 1", "ae2:item_storage_cell_1k 2",
+             "ae2:blank_pattern 1", "minecraft:oak_log 4", "minecraft:diamond 1"],
+            "build a large me network then encode a pattern for oak planks then unload")),
+        ("build a large me network on generated power and encode a pattern into it", 360, _me_large_network(probe,
+            ["ae2:controller 1", "ae2:fluix_smart_dense_cable 2", "ae2:terminal 1",
+             "ae2:pattern_encoding_terminal 1", "ae2:interface 2", "ae2:pattern_provider 2",
+             "ae2:molecular_assembler 2", "ae2:1k_crafting_storage 1", "ae2:4k_crafting_storage 1",
+             "ae2:drive 2", "ae2:vibration_chamber 1", "ae2:item_storage_cell_1k 2",
+             "ae2:blank_pattern 1", "minecraft:charcoal 16", "minecraft:oak_log 4", "minecraft:diamond 1"],
+            "build a large me network then refuel then encode a pattern for oak planks then unload")),
+        ("encode a blank pattern and have the network autocraft from it", 240, _encode_autocraft(probe)),
         ("build and use a mekanism enrichment chamber", 180, _case(
             ["mekanism:enrichment_chamber 1", "mekanism:basic_universal_cable 1", "powah:energy_cell_creative 1", "minecraft:iron_ore 1"],
             "build a mekanism enrichment chamber then get 1 mekanism:dust_iron",

@@ -210,21 +210,34 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   "build a create mixer then refuel then get a lava bucket".
   a carried blaze cake before charcoal, so carrying both spends the cake first.
 - **AE2** (`build an ae2 inscriber|charger`, `build an me network`,
-  `build an me controller network`): machine + power beside it (carried creative cell, else a
+  `build an me controller network`, `build a large me network`,
+  `encode a pattern for <item>`): machine + power beside it (carried creative cell, else a
   vibration chamber the refuel order feeds charcoal); the ME network is an interface, a drive
   and power — no controller, an ad-hoc network carries those two. The controller network adds
   the controller with an interface west, a pattern provider north and 1k crafting storage
   east, one fluix glass cable over the controller and the drive on top of the cable (the
   drive touches nothing but the cable, so storage only works through the controller's
-  channels), and a molecular assembler over the provider. The cable is a part, not a block,
-  so it is shift-clicked onto the controller's top face like a player places it against a
-  machine — a plain click is swallowed by the controller's own use. Either network gathers a 1k storage cell with the build and fits it into the
-  drive — a cell already carried is fitted instead, with its contents intact, since the
-  actual carried stack is moved — and encoded patterns carried at build time are fitted into
-  the provider the same way; encoding a blank pattern is still the player's terminal work. A
-  vibration chamber is a real supply at this scale: 5 AE per fuel burn tick (one charcoal is
-  8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an inscriber run and
-  1,600 AE for a charger run.
+  channels), and a molecular assembler over the provider. The large network runs a two-cable
+  fluix smart dense spine over the controller (32 channels where glass carries 8) with a
+  drive on top, a second drive, interface, pattern provider and assembler branching off the
+  spine, 1k and 4k crafting storage, and an ME terminal and a pattern encoding terminal
+  fitted as parts on the spine's south faces. Cables and terminals are parts, not blocks, so
+  each is shift-clicked onto the AE2 block or cable bus it connects to, like a player places
+  parts against a machine — a plain click is swallowed by the block's own use — and a part
+  cell counts as done only where the bus there actually holds that part. Any network gathers
+  a 1k storage cell per drive with the build and fits it into the drive — a cell already
+  carried is fitted instead, with its contents intact, since the actual carried stack is
+  moved — and encoded patterns carried at build time are fitted into the providers the same
+  way. The encode order gathers a blank pattern through the planner where none is carried,
+  writes the item's crafting recipe onto it (or, where no crafting recipe makes it, the
+  machine recipe the planner knows, as a processing pattern for a provider facing that
+  machine) through AE2's pattern API — the same encoding its pattern encoding terminal
+  writes in its GUI — and fits it into a pattern provider standing nearby, so autocrafting
+  needs no terminal work from anybody; a provider already holding a pattern for the item is
+  reported and no blank is spent. P2P tunnels and spatial IO are not built or linked: both
+  must already stand. A vibration chamber is a real supply at this scale: 5 AE per fuel burn
+  tick (one charcoal is 8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an
+  inscriber run and 1,600 AE for a charger run.
 - **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
   metallurgic infuser|osmium compressor|purification chamber|chemical injection chamber|
   chemical dissolution chamber|chemical oxidizer|chemical infuser|electrolytic separator|

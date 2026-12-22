@@ -120,6 +120,14 @@ final class Platform {
         return Networks.at(level, pos) && Networks.craft(level, pos, item, count, as);
     }
 
+    /** An encoded AE2 crafting pattern for {@code item}, or null where no crafting recipe makes it. */
+    static ItemStack encodeCraftingPattern(ServerLevel level, String item) { return Networks.encodeCrafting(level, item); }
+
+    /** An encoded AE2 processing pattern: {@code inputs} in, {@code output} out. */
+    static ItemStack encodeProcessingPattern(java.util.List<ItemStack> inputs, ItemStack output) {
+        return Networks.encodeProcessing(inputs, output);
+    }
+
     /** Recipe files state fluid amounts in millibuckets, as tank contents do. */
     static int recipeFluidUnit() { return 1; }
 

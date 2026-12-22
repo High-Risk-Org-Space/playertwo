@@ -116,6 +116,12 @@ public final class Compat {
         return data != null && data.copyTag().contains("binding", 10);
     }
 
+    /** The stack's custom tag as text, or empty where it has none (an encoded pattern's recipe). */
+    public static String tagString(ItemStack s) {
+        var data = s.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        return data == null ? "" : data.copyTag().toString();
+    }
+
     public static ItemStack copyWithCount(ItemStack s, int n) { return s.copyWithCount(n); }
     /** The same stack as a filled container of {@code fluid} (a Tech Reborn cell), for /companion give. */
     public static ItemStack withFluid(ItemStack s, String fluid, MinecraftServer server) {

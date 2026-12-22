@@ -77,6 +77,7 @@ public final class Blueprints {
             case "ae2_charger" -> Optional.of(ae2Charger());
             case "ae2_network" -> Optional.of(ae2Network());
             case "ae2_controller_network", "me_controller_network", "full_me_network" -> Optional.of(ae2ControllerNetwork());
+            case "ae2_large_network", "large_me_network", "big_me_network", "dense_me_network" -> Optional.of(ae2LargeNetwork());
             case "smeltery" -> Optional.of(smeltery());
             case "melter", "seared melter" -> Optional.of(melter());
             case "alloyer", "scorched alloyer" -> Optional.of(alloyer());
@@ -998,8 +999,8 @@ public final class Blueprints {
      * controller's top face like a player (shift-click: a plain click is swallowed by the
      * controller's own use, arena-proven). A 1k storage cell is
      * gathered and fitted into the drive as on the small network, and encoded patterns carried
-     * at build time are fitted into the provider with their encoding intact; encoding a blank
-     * pattern is still the player's terminal work.
+     * at build time are fitted into the provider with their encoding intact. A blank pattern is
+     * encoded on the encode order (see {@link #ae2LargeNetwork()}), not by hand in a terminal.
      */
     public static Goal.Build ae2ControllerNetwork() {
         return new Goal.Build("me controller network", List.of(
@@ -1011,6 +1012,45 @@ public final class Blueprints {
                 exact(3, 1, -1, "ae2:molecular_assembler"),
                 exact(4, 0, 0, "ae2:1k_crafting_storage"),
                 exact(2, 0, -1, AE2_POWER)));
+    }
+
+    /**
+     * A larger controller ME network on a dense-cable spine: two fluix smart dense cables over
+     * the controller (32 channels, where a glass cable carries 8 and an ad-hoc network 8 in
+     * total), a drive on top of the spine and a second drive east of it, two interfaces, two
+     * pattern providers each with a molecular assembler, 1k and 4k crafting storage, and an ME
+     * terminal and a pattern encoding terminal fitted as parts on the spine's south faces for
+     * the player. Every device beyond the controller's own faces reaches the controller only
+     * through a cable cell, so the network working at all proves the cable run connects: each
+     * cable is shift-clicked onto the AE2 block or cable bus below it, and each terminal part
+     * onto its cable bus's south face, as a player places parts. A 1k storage cell per drive is
+     * gathered and fitted (carried cells first, contents intact) and encoded patterns carried
+     * at build time are fitted into the providers. Blank patterns are encoded by the encode
+     * order: the companion writes the item's crafting recipe (or, where no crafting recipe
+     * makes it, the machine recipe the planner knows, as a processing pattern) onto a blank
+     * pattern through AE2's pattern API — the same encoding the terminal GUI writes — and fits
+     * it into a provider standing nearby, so autocrafting needs no terminal work from anybody.
+     * P2P tunnels and spatial IO are not built: linking tunnels is memory-card work and a
+     * spatial frame swaps a volume of the world, so both must already stand.
+     */
+    public static Goal.Build ae2LargeNetwork() {
+        return new Goal.Build("large me network", List.of(
+                exact(3, 0, 0, "ae2:controller"),
+                exact(3, 1, 0, "ae2:fluix_smart_dense_cable"),
+                exact(3, 2, 0, "ae2:fluix_smart_dense_cable"),
+                exact(3, 1, 0, "ae2:terminal", "facing=south"),
+                exact(3, 2, 0, "ae2:pattern_encoding_terminal", "facing=south"),
+                exact(2, 0, 0, "ae2:interface"),
+                exact(3, 0, -1, "ae2:pattern_provider"),
+                exact(3, 1, -1, "ae2:molecular_assembler"),
+                exact(4, 0, 0, "ae2:1k_crafting_storage"),
+                exact(2, 0, -1, AE2_POWER),
+                exact(3, 3, 0, "ae2:drive"),
+                exact(4, 2, 0, "ae2:drive"),
+                exact(2, 2, 0, "ae2:interface"),
+                exact(3, 2, -1, "ae2:pattern_provider"),
+                exact(3, 3, -1, "ae2:molecular_assembler"),
+                exact(4, 1, 0, "ae2:4k_crafting_storage")));
     }
 
     /**
