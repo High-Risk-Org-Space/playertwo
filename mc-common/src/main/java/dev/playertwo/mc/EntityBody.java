@@ -7590,6 +7590,20 @@ final class EntityBody implements Body {
                 }
                 noteProgress(); // bounded above; swimming to shore is the work, not being stuck
                 if (roomTries > 260 && escapePool(dry)) return true; // dig/place a step out of a steep bank
+                // Dry ground exists on paper but cannot be reached from this pool
+                // (lush-cave water, diamond gear run 50939837490: escape placed and
+                // mined the same dirt steps in the water for the whole cap). Make
+                // dry ground: a scaffold platform at the surface to stand and set
+                // the station on, the way a player bridges a cave pool.
+                if (roomTries > 260 && scaffoldItem() != null) {
+                    BlockPos side = me.blockPosition().relative(pdir);
+                    if (level().getBlockState(side).canBeReplaced() && mayChange(side)) {
+                        event("craft", "makeRoom", "platform", side, "unreachable dry spot " + dry.toShortString());
+                        placeScaffold(side, scaffoldItem());
+                        return true;
+                    }
+                    pdir = pdir.getClockWise();
+                }
                 me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
                 if (me.horizontalCollision) me.getJumpControl().jump();
                 return true;

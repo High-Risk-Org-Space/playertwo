@@ -627,6 +627,16 @@ def farm_plant(ox):
     return cmds, (ox + 2, -60, 5), gear, "order farm 5", \
         lambda y, inv, log: inv.get("minecraft:wheat_seeds", 0) < 8
 
+def pool_craft(ox):
+    """Diamond gear run 50939837490 geometry: companion in a cave pool, dry
+    ground unreachable, crafting a stone pickaxe needs a station platform."""
+    cmds = [f"fill {ox+2} -62 2 {ox+10} -57 10 minecraft:stone",
+            f"fill {ox+3} -61 3 {ox+9} -58 9 minecraft:water"]
+    gear = ["companion give minecraft:crafting_table 1", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:stick 64", "companion give minecraft:dirt 64"]
+    return cmds, (ox + 6, -59, 6), gear, "get 1 stone pickaxe", \
+        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
+
 def canopy_hunt(ox):
     """Bow milestone run 50924648863 geometry: companion enclosed in a dark-oak
     canopy at surface height hunting spiders; wander oscillated in the leaves and
@@ -728,7 +738,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("escape a leaf canopy at surface height to hunt a spider for string", 300, canopy_hunt),
              ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape),
              ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
-             ("plant carried wheat seeds on waterside soil", 120, farm_plant)]
+             ("plant carried wheat seeds on waterside soil", 120, farm_plant),
+             ("craft on a scaffold platform in a cave pool", 300, pool_craft)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
