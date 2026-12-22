@@ -70,12 +70,10 @@ class MachineGroupLayoutTest {
         // joins both instead of laying parallel runs.
         var existing = List.of(
                 new MachineConnections.ExistingPipeline("mekanism:basic_universal_cable", "power",
-                        Set.of(new MachineConnections.Cell(-2, 0, 1), new MachineConnections.Cell(-1, 0, 1),
-                                new MachineConnections.Cell(0, 0, 1), new MachineConnections.Cell(1, 0, 1),
-                                new MachineConnections.Cell(2, 0, 1), new MachineConnections.Cell(3, 0, 1))),
+                        Set.of(new MachineConnections.Cell(0, 0, 1), new MachineConnections.Cell(1, 0, 1),
+                                new MachineConnections.Cell(2, 0, 1))),
                 new MachineConnections.ExistingPipeline("mekanism:basic_pressurized_tube", "oxygen",
-                        Set.of(new MachineConnections.Cell(-1, 0, 0), new MachineConnections.Cell(0, 0, 0),
-                                new MachineConnections.Cell(1, 0, 0))));
+                        Set.of(new MachineConnections.Cell(1, 0, 0))));
         var reused = MachineGroupLayout.place(purificationSpecs(), purificationLinks(), source, existing);
         assertTrue(reused.reusedCells() > 0, "standing pipeline cells joined");
         assertTrue(reused.newConduitCells() < greenfield.newConduitCells(),
