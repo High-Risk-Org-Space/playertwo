@@ -215,7 +215,7 @@ public final class MachineGroupLayout {
             if (conduit && cell.y() > 0) {
                 boolean overMachine = machines.stream().anyMatch(m ->
                         m.at().x() == cell.x() && m.at().z() == cell.z());
-                elevatedPenalty += overMachine ? 60 : 2;
+                elevatedPenalty += overMachine ? 200 : 10;
             }
         }
         Set<Cell> reusable = new HashSet<>();
