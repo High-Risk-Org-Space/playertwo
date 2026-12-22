@@ -2852,7 +2852,11 @@ final class EntityBody implements Body {
         }
         // Place (or clear, for an exact cell) the first unfinished cell within reach, in layout
         // order among those in reach: walls before roof, portal sides before its bottom row.
+        // Fluid goes in last (nightly #139): water poured into a half-built channel flows into
+        // the work area and traps the builder before the remaining channel cells are placed.
+        boolean solidsLeft = left.stream().anyMatch(pl -> !pl.item().equals("minecraft:water_bucket"));
         for (Goal.Placement pl : left) {
+            if (solidsLeft && pl.item().equals("minecraft:water_bucket")) continue;
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (!level().hasChunkAt(cell)) continue;
             Vec3 c = Vec3.atCenterOf(cell);
@@ -2962,7 +2966,9 @@ final class EntityBody implements Body {
         // Nothing placeable from here: get to the nearest unfinished cell (or out of it).
         // Layout order alone would walk past reachable cells to a far first cell, and for
         // a sunk ring the first cell is under the companion's feet, unreachable by path.
-        Goal.Placement first = left.stream().min(java.util.Comparator.comparingDouble(pl ->
+        Goal.Placement first = left.stream()
+                .filter(pl -> !solidsLeft || !pl.item().equals("minecraft:water_bucket"))
+                .min(java.util.Comparator.comparingDouble(pl ->
                 me.getEyePosition().distanceToSqr(Vec3.atCenterOf(buildAnchor.offset(pl.x(), pl.y(), pl.z()))))).orElseThrow();
         BlockPos cell = buildAnchor.offset(first.x(), first.y(), first.z());
         if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) {
