@@ -81,7 +81,7 @@ def failure_dump(name, limit, secs, pos, order, mark):
             seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
             out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
-            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel", "campfire", "ejected")
+            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel", "campfire", "ejected", "refuel", "if-wait", "if facing", "build ", "pipe configured", "ore laser", "be fields", "put into", "component")
     recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
     out += [f"recent debug lines for this scenario (last {min(len(recent), 200)} of {len(recent)}):"] + recent[-200:]
     dragon_log = [l.rstrip()[:400] for l in lines[mark:] if any(k in l for k in ("dragon:", "The dragon", "I couldn't", "exit portal is open"))]
@@ -938,6 +938,8 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a blaze burner", 90, refuels("create:blaze_burner[blaze=smouldering]", "create:blaze_cake")),
     ("feed a volcanic sourcelink", 90, refuels("ars_nouveau:volcanic_sourcelink")),
     ("refuel a pitiful generator", 90, refuels("industrialforegoing:pitiful_generator")),
+    ("refuel a biofuel generator", 90, refuels("industrialforegoing:biofuel_generator",
+                                              "industrialforegoing:biofuel_bucket")),
 ]
 
 # The performance budget: 1, 5 and 20 companions all working must leave the server close to its full 20 ticks a second.

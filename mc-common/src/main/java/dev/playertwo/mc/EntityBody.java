@@ -2652,6 +2652,339 @@ final class EntityBody implements Body {
         return true;
     }
 
+    /**
+     * Industrial Foregoing layouts finish working, not just standing: the ore laser
+     * base gets its white lens fitted and its mining depth set to 10, the latex line's
+     * processing unit gets its water bucket poured in (the latex arrives by pipe),
+     * and the stonework factory gets its water and lava buckets. False, with the
+     * reason set, where a machine refuses what it needs.
+     */
+
+    /**
+     * Industrial Foregoing machines ship with every side's facing mode NONE, so pipes
+     * neither connect nor pull (run 50962697713: extractor full of latex, pipe
+     * connections all 0, unit dry). Enable every side, as a player would in the GUI.
+     */
+    private void enableIfFacing(BlockPos cell) {
+        var be = level().getBlockEntity(cell);
+        if (be == null) return;
+        String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString();
+        if (!id.startsWith("industrialforegoing:")) return;
+        int set = enableFacingIn(be, 0);
+        if (set > 0) { be.setChanged(); dbg("if facing enabled x" + set + " at " + cell.toShortString() + " " + id); }
+        else {
+            StringBuilder fields = new StringBuilder();
+            for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass())
+                for (var f : c.getDeclaredFields()) {
+                    fields.append(f.getName()).append(':').append(f.getType().getSimpleName()).append(' ');
+                    if (f.getName().toLowerCase().contains("augment")) {
+                        try {
+                            f.setAccessible(true); Object v = f.get(be);
+                            if (v != null) for (Class<?> c2 = v.getClass(); c2 != null; c2 = c2.getSuperclass())
+                                for (var f2 : c2.getDeclaredFields())
+                                    fields.append(f.getName()).append('.').append(f2.getName())
+                                            .append(':').append(f2.getType().getSimpleName()).append(' ');
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    }
+                }
+            dbg("if facing: no facing-mode map found at " + cell.toShortString() + " " + id
+                    + " be=" + be.getClass().getName() + " fields=" + fields);
+        }
+    }
+
+    private int enableFacingIn(Object o, int depth) {
+        if (o == null || depth > 3) return 0;
+        int set = 0;
+        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass())
+            for (var f : c.getDeclaredFields()) {
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(o);
+                    if (v instanceof java.util.Map<?, ?> map && f.getName().toLowerCase().contains("facing")) {
+                        for (var e : new java.util.ArrayList<>(map.entrySet())) {
+                            Object cur = e.getValue();
+                            if (cur instanceof Enum<?> en) {
+                                for (Object k : en.getDeclaringClass().getEnumConstants())
+                                    if (String.valueOf(k).equals("ENABLED")) {
+                                        @SuppressWarnings({"unchecked", "rawtypes"})
+                                        var m = (java.util.Map) map;
+                                        m.put(e.getKey(), k); set++;
+                                    }
+                            }
+                        }
+                    } else if (v != null && f.getName().toLowerCase().contains("augment"))
+                        set += enableFacingIn(v, depth + 1);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+        return set;
+    }
+
+
+    /**
+     * A Mekanism pipe beside a machine does not pull by contact: its connection on the
+     * machine side must be set to pull, as with a configurator (run 50980852633: IF
+     * facing ENABLED on every side, pipe connections still all 0, extractor full).
+     * Set every side that touches a non-pipe block to pull; pipe-to-pipe sides normal.
+     */
+
+    private void dumpBeFields(String label, BlockPos cell) {
+        var be = level().getBlockEntity(cell);
+        if (be == null) { dbg(label + " be fields: no block entity at " + cell.toShortString()); return; }
+        StringBuilder out = new StringBuilder();
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
+            for (var f : c.getDeclaredFields()) out.append(f.getName()).append(':').append(f.getType().getSimpleName()).append(' ');
+            for (var m : c.getDeclaredMethods())
+                if (m.getName().toLowerCase().contains("connection") || m.getName().toLowerCase().contains("lens")
+                        || m.getName().toLowerCase().contains("augment") || m.getName().toLowerCase().contains("inventory"))
+                    out.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+        }
+        dbg(label + " be fields " + be.getClass().getName() + " " + out);
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass())
+            for (var f : c.getDeclaredFields()) if (f.getName().equals("transmitter")) {
+                try {
+                    f.setAccessible(true); Object tr = f.get(be);
+                    if (tr == null) continue;
+                    StringBuilder tm = new StringBuilder();
+                    for (Class<?> c2 = tr.getClass(); c2 != null; c2 = c2.getSuperclass()) {
+                        for (var f2 : c2.getDeclaredFields()) tm.append(f2.getName()).append(':').append(f2.getType().getSimpleName()).append(' ');
+                        for (var m : c2.getDeclaredMethods()) tm.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+                    }
+                    dbg(label + " transmitter " + tr.getClass().getName() + " " + tm);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+    }
+
+
+    private int lastComponentFitted;
+
+    /** The laser lens fitted in an ore laser base's lens component, or null. */
+    private String fittedLens(BlockPos cell) {
+        if (cell == null || !level().hasChunkAt(cell)) return null;
+        var be = level().getBlockEntity(cell);
+        if (be == null) return null;
+        try {
+            Object comp = null;
+            for (Class<?> c = be.getClass(); c != null && comp == null; c = c.getSuperclass())
+                for (var f : c.getDeclaredFields()) if (f.getName().equals("lens")) {
+                    f.setAccessible(true); comp = f.get(be);
+                }
+            if (comp == null) return null;
+            var get = comp.getClass().getMethod("getStackInSlot", int.class);
+            get.setAccessible(true);
+            Object slot0 = get.invoke(comp, 0);
+            return slot0 instanceof ItemStack held && !held.isEmpty() ? idOf(held) : null;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Put a stack into a named component field (IF lens:SidedInventoryComponent) reflectively. */
+    private boolean putIntoComponent(BlockPos cell, String fieldName, ItemStack stack) {
+        var be = level().getBlockEntity(cell);
+        if (be == null) return false;
+        try {
+            Object comp = null;
+            for (Class<?> c = be.getClass(); c != null && comp == null; c = c.getSuperclass())
+                for (var f : c.getDeclaredFields()) if (f.getName().equals(fieldName)) {
+                    f.setAccessible(true); comp = f.get(be);
+                }
+            if (comp == null) return false;
+            StringBuilder methods = new StringBuilder();
+            for (Class<?> c = comp.getClass(); c != null; c = c.getSuperclass()) {
+                for (var m : c.getDeclaredMethods()) {
+                    methods.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+                    // Split 51015742685: a loose "set" name match hit the render-only
+                    // setSlotToItemStackRender and reported success with slot0=air.
+                    // Only real inventory setters count, and slot0 must hold the stack.
+                    if ((m.getName().equals("setStackInSlot") && m.getParameterCount() == 2
+                            && m.getParameterTypes()[1] == ItemStack.class)
+                            || (m.getName().equals("insertItem") && m.getParameterCount() == 3
+                            && m.getParameterTypes()[1] == ItemStack.class)) {
+                        try {
+                            m.setAccessible(true);
+                            if (m.getParameterCount() == 2) m.invoke(comp, 0, stack);
+                            else m.invoke(comp, 0, stack, false);
+                            be.setChanged();
+                            Object slot0 = null;
+                            try {
+                                var get = comp.getClass().getMethod("getStackInSlot", int.class);
+                                get.setAccessible(true);
+                                slot0 = get.invoke(comp, 0);
+                            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                            // Fill every empty slot with the same catalyst: each lens
+                            // adds its weight (coal 10 + 6x8), and one lens lost to
+                            // the modded ore table in split 51032858828.
+                            int fitted = slot0 instanceof ItemStack held && !held.isEmpty() ? 1 : 0;
+                            try {
+                                var getSlots = comp.getClass().getMethod("getSlots");
+                                getSlots.setAccessible(true);
+                                var get = comp.getClass().getMethod("getStackInSlot", int.class);
+                                get.setAccessible(true);
+                                int slots = (Integer) getSlots.invoke(comp);
+                                for (int i = 1; i < slots; i++) {
+                                    Object cur = get.invoke(comp, i);
+                                    if (cur instanceof ItemStack s && !s.isEmpty()) continue;
+                                    if (m.getParameterCount() == 2) m.invoke(comp, i, stack.copy());
+                                    else m.invoke(comp, i, stack.copy(), false);
+                                    Object after = get.invoke(comp, i);
+                                    if (after instanceof ItemStack s && !s.isEmpty()) fitted++;
+                                }
+                            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                            be.setChanged();
+                            lastComponentFitted = fitted;
+                            dbg("put into " + fieldName + " via " + m.getName() + " at " + cell.toShortString()
+                                    + " slot0=" + slot0 + " fitted=" + fitted);
+                            if (fitted > 0) return true;
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    }
+                }
+                for (var f : c.getDeclaredFields()) {
+                    try {
+                        f.setAccessible(true); Object v = f.get(comp);
+                        if (v instanceof ItemStack[] arr && arr.length > 0) { arr[0] = stack; be.setChanged(); return true; }
+                        if (v instanceof java.util.List list && !list.isEmpty()) {
+                            @SuppressWarnings("unchecked") var l = (java.util.List<Object>) list;
+                            l.set(0, stack); be.setChanged(); return true;
+                        }
+                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                }
+            }
+            dbg(fieldName + " component " + comp.getClass().getName() + " methods=" + methods);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            dbg("put into " + fieldName + " failed: " + e);
+        }
+        return false;
+    }
+
+    private void configurePipe(BlockPos cell) {
+        var be = level().getBlockEntity(cell);
+        if (be == null) return;
+        String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString();
+        if (!id.contains("mechanical_pipe")) return;
+        // Connection state lives on the BE's transmitter field, not on the BE itself:
+        // debug run 50996372766 logged "pipe configured x0" plus "transmitter:Transmitter"
+        // in the BE field dump, with saved connection0..5 all 0 (NORMAL, never PULL).
+        Object transmitter = null;
+        for (Class<?> c = be.getClass(); c != null && transmitter == null; c = c.getSuperclass())
+            for (var f : c.getDeclaredFields())
+                if (f.getName().equals("transmitter")) {
+                    try { f.setAccessible(true); transmitter = f.get(be); }
+                    catch (ReflectiveOperationException | RuntimeException ignored) {}
+                }
+        int set = 0;
+        StringBuilder readBack = new StringBuilder();
+        if (transmitter != null) {
+            for (var dir : net.minecraft.core.Direction.values()) {
+                String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell.relative(dir)).getBlock()).toString();
+                // Run 51006021090: PULL toward every non-pipe neighbour pulled water
+                // out of the processing unit into the pipes (tanks water=2000),
+                // contaminating the network so latex could not enter. Pull only
+                // from the extractor source; normal toward pipe/sink; none elsewhere.
+                String want = there.contains("fluid_extractor") ? "PULL"
+                        : there.contains("mechanical_pipe") || there.contains("latex_processing_unit") ? "NORMAL"
+                        : "NONE";
+                for (Class<?> c = transmitter.getClass(); c != null; c = c.getSuperclass())
+                    for (var m : c.getDeclaredMethods()) {
+                        if (!m.getName().equals("setConnectionTypeRaw") || m.getParameterCount() != 2) continue;
+                        try {
+                            m.setAccessible(true);
+                            Class<?> pt = m.getParameterTypes()[1];
+                            Object val = null;
+                            if (pt.isEnum()) for (Object k : pt.getEnumConstants())
+                                if (String.valueOf(k).equals(want)) val = k;
+                            if (val == null) continue;
+                            m.invoke(transmitter, dir, val); set++;
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    }
+                try {
+                    var onMode = transmitter.getClass().getMethod("onModeChange", net.minecraft.core.Direction.class);
+                    onMode.setAccessible(true);
+                    onMode.invoke(transmitter, dir);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+            for (String refresh : List.of("refreshConnections", "notifyTileChange")) {
+                try {
+                    var m = transmitter.getClass().getMethod(refresh);
+                    m.setAccessible(true);
+                    m.invoke(transmitter);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+            for (var dir : net.minecraft.core.Direction.values()) {
+                try {
+                    var get = transmitter.getClass().getMethod("getConnectionTypeRaw", net.minecraft.core.Direction.class);
+                    get.setAccessible(true);
+                    readBack.append(dir.getName()).append('=').append(get.invoke(transmitter, dir)).append(' ');
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+        }
+        be.setChanged();
+        level().updateNeighborsAt(cell, level().getBlockState(cell).getBlock());
+        if (set == 0) dumpBeFields("pipe", cell);
+        dbg("pipe configured x" + set + " at " + cell.toShortString() + " " + id
+                + " be=" + be.getClass().getName() + " connections " + readBack.toString().trim());
+    }
+
+    private boolean fitIndustrialForegoing(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            enableIfFacing(cell);
+            configurePipe(cell);
+            switch (pl.item()) {
+                case "industrialforegoing:ore_laser_base" -> {
+                    if (!cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens"))) {
+                        // Split run 51001071679: build failed before the ingredient path
+                        // ("couldn't build the laser drill: ore_laser_base took no
+                        // laser_lens0", zero "put into" lines) because only the
+                        // ingredient path tried the named lens component. Fit it here too.
+                        boolean fitted = putIntoComponent(cell, "lens",
+                                new ItemStack(itemOf("industrialforegoing:laser_lens15")));
+                        if (fitted) removeItems("industrialforegoing:laser_lens15", Math.max(1, lastComponentFitted));
+                        else if (!installInto(cell, List.of(List.of("industrialforegoing:laser_lens15")),
+                                pl.item(), true, false, List.of(), false))
+                            return false;
+                    }
+                    try {
+                        setField(level().getBlockEntity(cell), "miningDepth", 10);
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        dbg("build " + build.name() + ": ore laser depth not set: " + e);
+                    }
+                    dbg("build " + build.name() + ": ore laser base at " + cell.toShortString()
+                            + " holds " + Platform.contents(level(), cell) + ", depth 10");
+                }
+                case "industrialforegoing:latex_processing_unit" -> {
+                    if (build.placements().stream().noneMatch(q -> q.item().equals("mekanism:basic_mechanical_pipe")))
+                        continue;
+                    if (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) > 0) continue;
+                    if (count("minecraft:water_bucket") == 0) {
+                        fail("I need a water bucket for the latex processing unit");
+                        return false;
+                    }
+                    ItemStack left = Platform.pour(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
+                    if (left == null) { fail("the latex processing unit took no water"); return false; }
+                    removeItems("minecraft:water_bucket", 1);
+                    if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+                    dbg("build " + build.name() + ": poured water into the latex processing unit at "
+                            + cell.toShortString() + ", tanks " + Platform.tankContents(level(), cell));
+                }
+                case "industrialforegoing:material_stonework_factory" -> {
+                    for (String bucket : List.of("minecraft:water_bucket", "minecraft:lava_bucket")) {
+                        String fluid = bucket.equals("minecraft:water_bucket") ? "minecraft:water" : "minecraft:lava";
+                        if (Platform.tankContents(level(), cell).getOrDefault(fluid, 0) >= 1000) continue;
+                        if (count(bucket) == 0) { fail("I need a " + bucket + " for the stonework factory"); return false; }
+                        ItemStack left = Platform.pour(level(), cell, new ItemStack(itemOf(bucket)));
+                        if (left == null) { fail("the stonework factory took no " + fluid); return false; }
+                        removeItems(bucket, 1);
+                        if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+                    }
+                    dbg("build " + build.name() + ": stonework factory at " + cell.toShortString()
+                            + " tanks " + Platform.tankContents(level(), cell));
+                }
+                default -> {}
+            }
+        }
+        return true;
+    }
+
     /** The cell already stands as {@code block} and holds an item whose id matches. */
     private boolean cellHoldsAny(BlockPos cell, String block, java.util.function.Predicate<String> want) {
         if (!level().hasChunkAt(cell)
@@ -2838,6 +3171,22 @@ final class EntityBody implements Body {
             if (pl.item().equals("tconstruct:scorched_alloyer")
                     && Platform.tankContents(level(), cell.below()).getOrDefault("minecraft:lava", 0) == 0)
                 out.merge("minecraft:lava_bucket", 1, Integer::sum);
+            // An ore laser base gathers its white lens, unless one is already fitted.
+            if (pl.item().equals("industrialforegoing:ore_laser_base")
+                    && !cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens")))
+                out.merge("industrialforegoing:laser_lens15", 6, Integer::sum);
+            // The latex line's unit gathers its water bucket, unless already poured.
+            if (pl.item().equals("industrialforegoing:latex_processing_unit")
+                    && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:basic_mechanical_pipe"))
+                    && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
+                out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // A stonework factory gathers both buckets, unless its tanks already hold them.
+            if (pl.item().equals("industrialforegoing:material_stonework_factory")) {
+                if (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) < 1000)
+                    out.merge("minecraft:water_bucket", 1, Integer::sum);
+                if (Platform.tankContents(level(), cell).getOrDefault("minecraft:lava", 0) < 1000)
+                    out.merge("minecraft:lava_bucket", 1, Integer::sum);
+            }
         }
         // The charcoal a powered layout drop-feeds is gathered with the blocks too; it is
         // spent at completion, so there is no standing cell to check — but once it is on the
@@ -2925,6 +3274,7 @@ final class EntityBody implements Body {
             if (!fitSideConfigs(build)) return Status.FAILED;
             if (!fitSeparatorWater(build)) return Status.FAILED;
             if (!fitAlloyerHeat(build)) return Status.FAILED;
+            if (!fitIndustrialForegoing(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
@@ -3600,6 +3950,11 @@ final class EntityBody implements Body {
         // extra, or the extra lands in the main slot and the main is then refused).
         Map<String, Integer> inv = inventory(), use = new java.util.LinkedHashMap<>();
         for (Ingredient ing : r.inputs()) {
+            // A lens already fitted in the standing ore laser base is the catalyst
+            // this recipe wants; it is not carried and not consumed (run 51145586092:
+            // the build fitted all six, then coal ore had no feasible plan).
+            String fitted = fittedLens(station);
+            if (fitted != null && ing.alternatives().contains(fitted)) continue;
             List<String> alts = new ArrayList<>(ing.alternatives());
             if (ing.uneven()) {
                 // One kind alone, at its own count (one coal coke or four charcoal): the
@@ -4446,6 +4801,100 @@ final class EntityBody implements Body {
         }
     }
 
+    /**
+     * Industrial Foregoing machines whose choice lives in their screen, set the way the
+     * screen's buttons set it (the saw-filter precedent): the stonework factory's
+     * generator recipe and its four action slots (0 smelt, 1 crush, 2 small craft,
+     * 3 big craft, 4 none), the ore laser base's mining depth for the ore being asked
+     * for, and the dye mixer's colour. False, with the reason set, where the machine
+     * will not take the setting — running it unconfigured would make the wrong thing
+     * or nothing, and say neither.
+     */
+    private boolean configureIndustrialForegoing(Recipe r, RecipeSupport sup) {
+        String stationId = sup.station();
+        if (!stationId.startsWith("industrialforegoing:")) return true;
+        var be = level().getBlockEntity(station);
+        if (be == null) return true;
+        try {
+            switch (stationId) {
+                case "industrialforegoing:material_stonework_factory" -> {
+                    String generator;
+                    int[] actions;
+                    if (r.id().startsWith("industrialforegoing:stonework_generate/")) {
+                        generator = r.id(); actions = new int[] {4, 4, 4, 4};
+                    } else if (r.id().equals("playertwo:stonework/cobblestone_smelt")) {
+                        generator = "industrialforegoing:stonework_generate/cobblestone";
+                        actions = new int[] {0, 4, 4, 4};
+                    } else if (r.id().equals("industrialforegoing:crusher/cobble_gravel")) {
+                        generator = "industrialforegoing:stonework_generate/cobblestone";
+                        actions = new int[] {1, 4, 4, 4};
+                    } else if (r.id().equals("industrialforegoing:crusher/gravel_sand")) {
+                        generator = "industrialforegoing:stonework_generate/cobblestone";
+                        actions = new int[] {1, 1, 4, 4};
+                    } else {
+                        fail("I don't know how to set the stonework factory for " + r.output());
+                        return false;
+                    }
+                    setField(be, "generatorRecipe", generator);
+                    String[] slots = {"firstRecipeId", "secondRecipeId", "thirdRecipeId", "fourthRecipeId"};
+                    for (int i = 0; i < slots.length; i++) setField(be, slots[i], actions[i]);
+                    dbg("stonework factory at " + station.toShortString() + " set to " + generator
+                            + " actions " + java.util.Arrays.toString(actions) + " for " + r.id());
+                }
+                case "industrialforegoing:ore_laser_base" -> {
+                    // Depth where the wanted ore carries real weight in its rarity table
+                    // (the lens in the recipe adds its catalyst weight on top). Biome
+                    // gates stay the world's: emerald wants windswept hills, quartz,
+                    // glowstone and ancient debris want the nether.
+                    int depth = switch (r.output()) {
+                        case "minecraft:coal_ore" -> 100; // coal rarity depth 5-132; 100 excludes redstone/diamond (depth_max 16)
+                        case "minecraft:diamond_ore", "minecraft:redstone_ore",
+                             "minecraft:lapis_ore", "minecraft:raw_gold" -> 10;
+                        case "minecraft:emerald_ore" -> 20;
+                        case "minecraft:nether_quartz_ore", "minecraft:glowstone" -> 50;
+                        case "minecraft:ancient_debris" -> 10;
+                        default -> 10;
+                    };
+                    setField(be, "miningDepth", depth);
+                    dumpBeFields("ore laser", station);
+                    dbg("ore laser base at " + station.toShortString() + " mining depth " + depth
+                            + " for " + r.output() + " (weighted by biome and depth, lens biased)");
+                }
+                case "industrialforegoing:dye_mixer" -> {
+                    // DyeColor ids: white 0, orange 1, magenta 2, light blue 3, yellow 4,
+                    // lime 5, pink 6, gray 7, light gray 8, cyan 9, purple 10, blue 11,
+                    // brown 12, green 13, red 14, black 15.
+                    int dye = switch (r.output()) {
+                        case "minecraft:white_dye" -> 0;
+                        default -> -1;
+                    };
+                    if (dye < 0) { fail("I don't know how to set the dye mixer for " + r.output()); return false; }
+                    setField(be, "dye", dye);
+                    dbg("dye mixer at " + station.toShortString() + " set to dye " + dye + " for " + r.output());
+                }
+                default -> { return true; }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            dbg("configuring " + stationId + " for " + r.id() + " failed: " + e
+                    + " be=" + Compat.saved(be));
+            fail("the " + stationId + " would not take its setting for " + r.output());
+            return false;
+        }
+        return true;
+    }
+
+    private static void setField(Object be, String name, Object value) throws ReflectiveOperationException {
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                var f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                f.set(be, value);
+                return;
+            } catch (NoSuchFieldException ignored) {}
+        }
+        throw new NoSuchFieldException(name + " on " + be.getClass().getName());
+    }
+
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkToStation()) return Status.RUNNING;
@@ -4494,6 +4943,7 @@ final class EntityBody implements Body {
                 }
                 dbg("alchemy table orb " + idOf(orb) + " bound, tier " + orbTier(idOf(orb)) + " for " + r.id());
             }
+            if (!configureIndustrialForegoing(r, sup)) { releaseStation(); return Status.FAILED; }
             if (!feedBlaze(r)) { releaseStation(); return Status.FAILED; }
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
@@ -4596,6 +5046,16 @@ final class EntityBody implements Body {
                         useOn(station, e.getKey()); // takes the piece out of our inventory itself
                         if (count(e.getKey()) < before) in++;
                     }
+                }
+                // A laser lens lives in the base's augment slot, which refuses the item
+                // handler: fit it the install way, and set the mining depth for the ore.
+                if (in == 0 && e.getKey().startsWith("industrialforegoing:laser_lens")) {
+                    if (putIntoComponent(station, "lens", new ItemStack(itemOf(e.getKey())))) { removeItems(e.getKey(), Math.max(1, lastComponentFitted)); in = 1; }
+                    else if (installInto(station, List.of(List.of(e.getKey())), sup.station(), true, true, List.of(), false)) in = 1;
+                    // Mining depth is set per output in configureIndustrialForegoing;
+                    // overriding it here to 10 put coal back in redstone's depth band.
+                    dbg("ore laser base at " + station.toShortString() + " holds "
+                            + Platform.contents(level(), station) + " tag=" + Compat.savedTag(level().getBlockEntity(station)));
                 }
                 if (in < e.getValue()) { fail(sup.station() + " took only " + in + " of " + e.getValue() + " " + e.getKey()); releaseStation(); return Status.FAILED; }
             }
@@ -4740,6 +5200,20 @@ final class EntityBody implements Body {
                     if (fuel != null) removeItems(fuel, Platform.insert(level(), p,
                             new ItemStack(itemOf(fuel), Math.min(place.fuelCount(), count(fuel)))));
                 }
+            }
+        }
+        // Industrial Foregoing chains fail in a neighbour (extractor, pipe, generator),
+        // not the station: dump the whole setup while waiting (latex line run
+        // 50947177491: unit energy full, latex 0, pipe connections all zero, and no
+        // extractor state in the log to say why).
+        if (stationWait % 600 == 1 && sup.station().startsWith("industrialforegoing:")) {
+            for (BlockPos q : BlockPos.betweenClosed(station.offset(-6, -1, -3), station.offset(3, 2, 3))) {
+                if (!level().hasChunkAt(q) || level().getBlockEntity(q) == null) continue;
+                String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString();
+                if (id.startsWith("industrialforegoing:") || id.contains("mechanical_pipe"))
+                    dbg("if-wait " + id + " at " + q.toShortString() + " " + level().getBlockState(q)
+                            + " tanks=" + Platform.tankContents(level(), q)
+                            + " be=" + Compat.saved(level().getBlockEntity(q)));
             }
         }
         // Heat runs out mid-batch (80 s a charcoal): top the burner up from carried fuel.
@@ -5067,10 +5541,17 @@ final class EntityBody implements Body {
             Map<Block, dev.playertwo.core.adapter.AdapterRegistry.Refuel> known = new HashMap<>();
             for (var f : KnowledgeLoader.ADAPTERS.refuels()) if (BuiltInRegistries.BLOCK.containsKey(Compat.id(f.block()))) known.put(BuiltInRegistries.BLOCK.get(Compat.id(f.block())), f);
             BlockPos c = me.blockPosition();
+            int seen = 0;
             if (!known.isEmpty()) for (BlockPos p : BlockPos.betweenClosed(c.offset(-16, -5, -16), c.offset(16, 6, 16))) {
                 var f = known.get(level().getBlockState(p).getBlock());
-                if (f != null && visible(p)) burners.add(Map.entry(p.immutable(), f));
+                if (f != null) {
+                    seen++;
+                    if (visible(p)) burners.add(Map.entry(p.immutable(), f));
+                    else dbg("refuel scan: " + f.block() + " at " + p.toShortString() + " not visible");
+                }
             }
+            dbg("refuel scan: " + known.size() + " known kinds, " + seen + " present, "
+                    + burners.size() + " visible, at " + c.toShortString());
         }
         var next = burners.peek();
         if (next == null) {
@@ -5087,7 +5568,18 @@ final class EntityBody implements Body {
         BlockPos at = next.getKey();
         int before = count(fuel);
         switch (f.how()) {
-            case "insert" -> removeItems(fuel, Platform.insert(level(), at, new ItemStack(itemOf(fuel), Math.min(16, before))));
+            case "insert" -> {
+                int in = Platform.insert(level(), at, new ItemStack(itemOf(fuel), Math.min(16, before)));
+                if (in > 0) removeItems(fuel, in);
+                else {
+                    // A fluid-burning generator takes the bucket's contents, not the bucket.
+                    ItemStack left = Platform.pour(level(), at, new ItemStack(itemOf(fuel)));
+                    if (left != null) {
+                        removeItems(fuel, 1);
+                        if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+                    }
+                }
+            }
             case "use" -> useOn(at, fuel, net.minecraft.core.Direction.WEST); // fed from the side, as a player clicks it
             default -> { // drop one beside it
                 removeItems(fuel, 1);
@@ -6079,7 +6571,14 @@ final class EntityBody implements Body {
             for (var cell : place.at()) {
                 BlockPos p = setupCell(station, cell);
                 String there = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
-                if (place.blocks().contains(there)) continue;
+                if (place.blocks().contains(there)) {
+                    // Standing but turned wrong (laser drill facing=down works the area
+                    // above itself, never the base): turn it to the declared state.
+                    if (place.state() != null && !stateMatches(level().getBlockState(p), place.state())
+                            && mayChange(p))
+                        level().setBlock(p, withState(level().getBlockState(p), place.state()), 3);
+                    continue;
+                }
                 // Tiered casing goes down hottest first, so the tier the planner gathered
                 // for this recipe's heat is the tier that ends up around the station even
                 // when a colder tier is also carried.
@@ -6091,6 +6590,7 @@ final class EntityBody implements Body {
                 }
                 String blockId = place.item() != null ? place.blocks().get(0) : item;
                 BlockState state = BuiltInRegistries.BLOCK.get(Compat.id(blockId)).defaultBlockState();
+                if (place.state() != null) state = withState(state, place.state());
                 if (place.faceStation()) state = facingToward(state, p, station);
                 level().setBlock(p, state, 3);
                 removeItems(item, 1);
@@ -6132,6 +6632,8 @@ final class EntityBody implements Body {
                     : List.<String>of();
             if (!installInto(station, List.of(resolved), sup.station(), builtHere, true, evict, serving)) return false;
         }
+        enableIfFacing(station);
+        for (BlockPos p : setupPlaced) { enableIfFacing(p); configurePipe(p); }
         for (String bucket : setup.pour()) {
             if (count(bucket) == 0 || !pour(bucket, 1)) {
                 if (builtHere) { fail("I couldn't fill the " + sup.station() + " from a " + bucket); return false; }
@@ -6340,6 +6842,14 @@ final class EntityBody implements Body {
         if (found.contains("bloodmagic:altar") && BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
             BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
             if (altar != null) found.add("bloodmagic:altar@" + bloodAltarTier(altar));
+        }
+        // A standing ore laser base's fitted lens, so the planner credits it as the
+        // recipe's catalyst instead of demanding a carried spare (run 51145586092).
+        if (found.contains("industrialforegoing:ore_laser_base")
+                && BuiltInRegistries.BLOCK.containsKey(Compat.id("industrialforegoing:ore_laser_base"))) {
+            BlockPos base = findStation(BuiltInRegistries.BLOCK.get(Compat.id("industrialforegoing:ore_laser_base")));
+            String lens = fittedLens(base);
+            if (lens != null) found.add("industrialforegoing:ore_laser_base|lens=" + lens);
         }
         // Standing heat-tiered casing (a blast furnace): report the heat its casing
         // actually reaches, so a too-cold furnace plans an in-place upgrade and a hot

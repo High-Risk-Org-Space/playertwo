@@ -234,6 +234,14 @@ public final class CommandParser {
                     dev.playertwo.core.blueprint.Blueprints.named("techreborn_generator").map(Goal.class::cast);
             case "industrial_foregoing_generator", "industrialforegoing_generator", "pitiful_generator" ->
                     dev.playertwo.core.blueprint.Blueprints.named("industrialforegoing_generator").map(Goal.class::cast);
+            case "laser_drill", "ore_laser_drill", "ore_laser_base" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("laser_drill").map(Goal.class::cast);
+            case "fluid_laser_drill", "fluid_laser_base" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("fluid_laser_drill").map(Goal.class::cast);
+            case "latex_line" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("latex_line").map(Goal.class::cast);
+            case "stonework_factory", "material_stonework_factory" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("stonework_factory").map(Goal.class::cast);
             default -> what.startsWith("mekanism_")
                     ? dev.playertwo.core.blueprint.Blueprints.named(what).map(Goal.class::cast)
                     : Optional.empty();

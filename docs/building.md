@@ -315,6 +315,18 @@ job from then on.
   refuel work order) tops the generator up with carried charcoal, which the planner can make
   from logs (the furnace burns planks from the same trees for the first batch, so no coal/charcoal seed is needed — see `docs/power-supply.md`) — so "get 8 charcoal then build a thermal generator then refuel then get 1
   thermal:iron_dust" runs the pulverizer on generated power with nothing creative supplied.
+- **Industrial Foregoing plants** (`build a latex line`, `build a stonework factory`,
+  `build a laser drill`, `build a fluid laser drill`): the latex line stands the fluid
+  extractor ringed with logs, two mechanical pipes into the latex processing unit and a
+  pitiful generator on each machine, with a gathered water bucket poured into the unit as
+  it completes, so dry rubber follows from piped latex with no latex bucket carried. The
+  stonework factory stands with two pitiful generators and its water and lava buckets
+  poured in; generation/crush/smelt actions are set per obtain order. The laser drill
+  stands its drill one up and two north of the ore laser base with a pitiful generator
+  each side of the drill, a white lens fitted and mining depth set to 10; output is
+  weighted by biome and depth, never promised. The fluid laser drill is the same layout
+  over a fluid laser base and is a build order only (lava is nether-biome gated, ether
+  gas wants a wither under the base).
 
 Planner integration: an explicit order whose only blocker is one of these stations not standing
 nearby builds the setup first (once per order chain, only when every material is carried or

@@ -116,6 +116,10 @@ public final class Blueprints {
                     Optional.of(powahGenerator(name.substring("powah_generator_".length())));
             case "techreborn_generator" -> Optional.of(techrebornGenerator());
             case "industrialforegoing_generator" -> Optional.of(pitifulGenerator());
+            case "laser_drill", "ore_laser_drill" -> Optional.of(laserDrill());
+            case "fluid_laser_drill" -> Optional.of(fluidLaserDrill());
+            case "latex_line" -> Optional.of(latexLine());
+            case "stonework_factory", "material_stonework_factory" -> Optional.of(stoneworkFactory());
             default -> mekanismMachine(name.startsWith("mekanism_") ? name.substring("mekanism_".length()) : "");
         };
     }
@@ -1636,6 +1640,76 @@ public final class Blueprints {
                 exact(2, 0, 1, "industrialforegoing:pitiful_generator")));
     }
 
+    /**
+     * Ore laser base with its drill charging it: the drill works the area behind itself
+     * (two blocks back, one down), so it stands one up and two north of the base, facing
+     * north, with a pitiful generator each side of it and each side of the base: two
+     * generators (60 FE/t) progress the base's work bar one output per ~250 s, so a
+     * weighted ore is a coin flip inside any sane wait (run 51153075721: raw iron and
+     * raw copper, no coal, in 600 s); four double the draw rate. The build gathers and fits a white
+     * laser lens (lens 15, coal's catalyst) and sets the mining depth to 10, where coal,
+     * redstone, lapis and diamond all carry weight; an obtain order for a named ore
+     * re-aims depth and lens for that ore (see the adapter pack). What comes out is
+     * weighted by biome and depth, never promised: the planner prices the route dear.
+     */
+    public static Goal.Build laserDrill() {
+        return new Goal.Build("laser drill", List.of(
+                exact(2, 0, 0, "industrialforegoing:ore_laser_base"),
+                exact(2, 1, -2, "industrialforegoing:laser_drill", "facing=north"),
+                exact(3, 1, -2, "industrialforegoing:pitiful_generator"),
+                exact(1, 1, -2, "industrialforegoing:pitiful_generator"),
+                exact(3, 0, 0, "industrialforegoing:pitiful_generator"),
+                exact(1, 0, 0, "industrialforegoing:pitiful_generator")));
+    }
+
+    /**
+     * Fluid laser base under the same drill arrangement. Its two fluids are gated by
+     * place, not by the build: lava wants a nether biome at depth 5-20 with a red lens,
+     * ether gas wants a wither under the base with a purple lens, so this is a build
+     * order only — no obtain route is declared for either fluid.
+     */
+    public static Goal.Build fluidLaserDrill() {
+        return new Goal.Build("fluid laser drill", List.of(
+                exact(2, 0, 0, "industrialforegoing:fluid_laser_base"),
+                exact(2, 1, -2, "industrialforegoing:laser_drill", "facing=north"),
+                exact(3, 1, -2, "industrialforegoing:pitiful_generator"),
+                exact(1, 1, -2, "industrialforegoing:pitiful_generator")));
+    }
+
+    /**
+     * The piped latex line, standing: a fluid extractor ringed with logs (the east cell
+     * is the pipe run), two mechanical pipes carrying its latex east into a latex
+     * processing unit, a pitiful generator on the extractor and one beside the unit.
+     * The build pours a gathered water bucket into the unit as it completes, so dry
+     * rubber follows without a bucket of latex ever being carried. The same geometry
+     * is the latex_line adapter setup, packed back up after one recipe.
+     */
+    public static Goal.Build latexLine() {
+        return new Goal.Build("latex line", List.of(
+                exact(2, 0, 0, "industrialforegoing:fluid_extractor"),
+                exact(1, 0, 0, "minecraft:oak_log"),
+                exact(2, 0, 1, "minecraft:oak_log"),
+                exact(2, 0, -1, "minecraft:oak_log"),
+                exact(3, 0, 0, "mekanism:basic_mechanical_pipe"),
+                exact(4, 0, 0, "mekanism:basic_mechanical_pipe"),
+                exact(5, 0, 0, "industrialforegoing:latex_processing_unit"),
+                exact(6, 0, 0, "industrialforegoing:pitiful_generator"),
+                exact(2, 1, 0, "industrialforegoing:pitiful_generator")));
+    }
+
+    /**
+     * Material stonework factory with two pitiful generators (60 FE/t against its
+     * 60 FE/t draw), water and lava buckets poured in as it completes. Generation and
+     * its crush/smelt actions are configured per recipe by the adapter; standing, it
+     * keeps whatever it was last told to make.
+     */
+    public static Goal.Build stoneworkFactory() {
+        return new Goal.Build("stonework factory", List.of(
+                exact(2, 0, 0, "industrialforegoing:material_stonework_factory"),
+                exact(3, 0, 0, "industrialforegoing:pitiful_generator"),
+                exact(1, 0, 0, "industrialforegoing:pitiful_generator")));
+    }
+
     /** Generator blocks a build fuels with charcoal as it completes, so the plant starts working. */
     public static final Set<String> FUELLED_GENERATORS = Set.of(
             "thermal:dynamo_stirling", "enderio:stirling_generator",
@@ -1677,6 +1751,21 @@ public final class Blueprints {
                 out.merge("minecraft:water_bucket", 1, Integer::sum);
             // An alloyer's heat tank starts empty: a lava bucket poured in as it completes.
             if (p.item().equals("tconstruct:scorched_alloyer")) out.merge("minecraft:lava_bucket", 1, Integer::sum);
+            // A laser base with no lens still produces, unweighted; the build fits the
+            // white lens so the standing drill is biased to coal from the start.
+            if (p.item().equals("industrialforegoing:ore_laser_base"))
+                out.merge("industrialforegoing:laser_lens15", 6, Integer::sum);
+            // The latex line's unit needs its water half poured in; the latex half
+            // arrives through the pipes.
+            if (p.item().equals("industrialforegoing:latex_processing_unit")
+                    && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:basic_mechanical_pipe")))
+                out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // A stonework factory generates from standing water and lava: both buckets
+            // are poured in as it completes (cobblestone consumes neither).
+            if (p.item().equals("industrialforegoing:material_stonework_factory")) {
+                out.merge("minecraft:water_bucket", 1, Integer::sum);
+                out.merge("minecraft:lava_bucket", 1, Integer::sum);
+            }
         }
         // One bucket a build, not a separator: the injection chain's second separator
         // splits brine piped in from the condensentrator and must start dry, or it

@@ -363,6 +363,13 @@ public final class Planner {
             }
             if (s == null) continue;
             for (Ingredient ing : r.inputs()) {
+                // A laser lens is a fitted catalyst, not a consumed input: a standing
+                // ore laser base already holding the recipe's lens satisfies it (the
+                // world scan reports "station|lens=<id>"). Without this, building the
+                // drill consumed every lens and a following obtain order found no
+                // route to coal ore despite the fitted lenses (run 51145586092).
+                if (sup.station() != null && ing.alternatives().stream()
+                        .anyMatch(a -> standingNow.contains(sup.station() + "|lens=" + a))) continue;
                 s = obtainAny(ing, runs, s, stack, depth + 1);
                 if (s == null) break;
             }
