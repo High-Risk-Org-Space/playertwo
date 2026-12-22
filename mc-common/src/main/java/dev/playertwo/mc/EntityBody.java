@@ -2019,6 +2019,20 @@ final class EntityBody implements Body {
         return k.toString();
     }
 
+    /** Exact cells of this layout that something else already occupies at an anchor. */
+    private int blockedCells(Goal.Build build, BlockPos anchor) {
+        int blocked = 0;
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.exact()) continue;
+            BlockPos cell = anchor.offset(pl.x(), pl.y(), pl.z());
+            if (!level().hasChunkAt(cell)) continue;
+            BlockState st = level().getBlockState(cell);
+            if (!st.isAir() && !st.canBeReplaced()
+                    && !BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item())) blocked++;
+        }
+        return blocked;
+    }
+
     @Override
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
@@ -2057,6 +2071,53 @@ final class EntityBody implements Body {
                     dbg("build " + build.name() + ": anchoring on standing " + pl.item()
                             + " at " + buildAnchor.toShortString() + " to complete it in place");
                 }
+            }
+        }
+        // A chained build anchors where the companion stands, which may be inside the
+        // structure it just used (a smeltery ordered after casting its controller in the
+        // melter beside it): shift to the nearest clear ground instead of failing on the
+        // first occupied cell. Only when the standing spot is actually blocked.
+        if (buildAnchor.equals(me.blockPosition()) && blockedCells(build, buildAnchor) > 0) {
+            // Clear cells are not enough: an anchor hard against the structure just used
+            // leaves no working room and traps the builder between the two (foundry beside
+            // its alloyer). Prefer the candidate whose layout, ringed by one block, holds
+            // the fewest other solids; nearest breaks ties.
+            int minX = build.placements().stream().mapToInt(Goal.Placement::x).min().orElse(0) - 1;
+            int maxX = build.placements().stream().mapToInt(Goal.Placement::x).max().orElse(0) + 1;
+            int minZ = build.placements().stream().mapToInt(Goal.Placement::z).min().orElse(0) - 1;
+            int maxZ = build.placements().stream().mapToInt(Goal.Placement::z).max().orElse(0) + 1;
+            BlockPos best = null;
+            int bestCrowd = Integer.MAX_VALUE;
+            for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) {
+                BlockPos candidate = me.blockPosition().offset(dx, 0, dz);
+                // Layouts build north of the anchor: an anchor north of the companion means
+                // walking past the structure just used to reach it, which wedges pathing
+                // against it. Shift sideways (or south) instead.
+                if (dz < -1) continue;
+                if (!level().hasChunkAt(candidate) || blockedCells(build, candidate) > 0) continue;
+                if (level().getBlockState(candidate.below()).isAir()) continue;
+                // The anchor and its southern approach must be standable: layouts build
+                // north of the anchor, so a candidate whose approach is walled off by the
+                // structure just used is unreachable however clear its cells are.
+                boolean approach = true;
+                for (int az = 0; az <= 2 && approach; az++) for (int dy = 0; dy <= 1; dy++) {
+                    BlockState st = level().getBlockState(candidate.offset(0, dy, az));
+                    if (!st.isAir() && !st.canBeReplaced()) approach = false;
+                }
+                if (!approach) continue;
+                int crowd = 0;
+                for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) for (int y = 0; y <= 1; y++) {
+                    BlockPos cell = candidate.offset(x, y, z);
+                    if (!level().getBlockState(cell).isAir() && !level().getBlockState(cell).canBeReplaced()) crowd++;
+                }
+                if (crowd < bestCrowd || crowd == bestCrowd && best != null
+                        && candidate.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition())) {
+                    best = candidate; bestCrowd = crowd;
+                }
+            }
+            if (best != null) {
+                dbg("build " + build.name() + ": standing spot blocked, anchoring at clear ground " + best.toShortString());
+                buildAnchor = best.immutable();
             }
         }
         buildAnchorKey = buildKey(build);
@@ -2246,6 +2307,25 @@ final class EntityBody implements Body {
         }
         return true;
     }
+    /**
+     * An alloyer starts cold: pour the gathered lava bucket into the tank under it as the
+     * build completes, empty bucket back. False (with the reason set) if it takes no lava.
+     */
+    private boolean fitAlloyerHeat(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            if (!pl.item().equals("tconstruct:scorched_alloyer")) continue;
+            BlockPos tank = buildAnchor.offset(pl.x(), pl.y() - 1, pl.z());
+            if (Platform.tankContents(level(), tank).getOrDefault("minecraft:lava", 0) > 0) continue;
+            if (count("minecraft:lava_bucket") == 0) { fail("I need a lava bucket for the tank under the alloyer"); return false; }
+            ItemStack left = Platform.pour(level(), tank, new ItemStack(itemOf("minecraft:lava_bucket")));
+            if (left == null) { fail("the tank under the alloyer took no lava"); return false; }
+            removeItems("minecraft:lava_bucket", 1);
+            if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+            dbg("build " + build.name() + ": poured lava under the alloyer at " + tank.toShortString());
+        }
+        return true;
+    }
+
     /** The cell already stands as {@code block} and holds an item whose id matches. */
     private boolean cellHoldsAny(BlockPos cell, String block, java.util.function.Predicate<String> want) {
         if (!level().hasChunkAt(cell)
@@ -2409,6 +2489,10 @@ final class EntityBody implements Body {
             if (pl.item().equals("mekanism:electrolytic_separator")
                     && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
                 out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // A cold alloyer gathers its lava bucket with the blocks, unless already poured.
+            if (pl.item().equals("tconstruct:scorched_alloyer")
+                    && Platform.tankContents(level(), cell.below()).getOrDefault("minecraft:lava", 0) == 0)
+                out.merge("minecraft:lava_bucket", 1, Integer::sum);
         }
         // The charcoal a powered layout drop-feeds is gathered with the blocks too; it is
         // spent at completion, so there is no standing cell to check — but once it is on the
@@ -2494,6 +2578,7 @@ final class EntityBody implements Body {
             fitStorageCell(build);
             fitPatterns(build);
             if (!fitSeparatorWater(build)) return Status.FAILED;
+            if (!fitAlloyerHeat(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
@@ -3315,7 +3400,13 @@ final class EntityBody implements Body {
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
             if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
             if (!KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString()).equals(want[1])) continue;
-            if ((want[0].equals("melt") ? smeltery().behind(p) != null : feeding(p).contains(want[2])) && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
+            boolean fed = switch (want[0]) {
+                case "melt" -> smeltery().behind(p) != null;
+                case "melter" -> smeltery().beside(p, KnowledgeLoader.ADAPTERS.melters()) != null;
+                case "alloyer" -> smeltery().beside(p, KnowledgeLoader.ADAPTERS.alloyers()) != null;
+                default -> feeding(p).contains(want[2]);
+            };
+            if (fed && (best == null || p.distSqr(c) < best.distSqr(c))) best = p.immutable();
         }
         return best;
     }
@@ -3354,11 +3445,20 @@ final class EntityBody implements Body {
             if (!walkTo(faucet.below())) return Status.RUNNING;
             var pour = KnowledgeLoader.ADAPTERS.pour(r.id());
             if (pour != null) {
-                Status melted = smeltery().melt(faucet, r.id(), pour);
+                String kind = sup.station().split("\\|")[0];
+                Status melted = switch (kind) {
+                    case "melter" -> smeltery().meltInMelter(faucet, r.id(), pour);
+                    case "alloyer" -> smeltery().alloyInAlloyer(faucet, r.id(), pour);
+                    default -> smeltery().melt(faucet, r.id(), pour);
+                };
                 if (melted != Status.SUCCESS) return melted;
             }
             // what was melted is already in the smeltery; the rest is the cast
             for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - pour.melts().size())) {
+                // A cast left in the basin by a failed pour is already set: replanning the
+                // same cast must not fail trying to insert a second one.
+                var held = Platform.contents(level(), faucet.below());
+                if (held != null && held.stream().anyMatch(st -> !st.isEmpty() && in.alternatives().contains(idOf(st)))) continue;
                 String id = in.alternatives().stream().filter(a -> count(a) > 0).findFirst().orElse(null);
                 if (id == null || Platform.insert(level(), faucet.below(), new ItemStack(itemOf(id))) == 0) { fail("I couldn't set the cast"); return Status.FAILED; }
                 removeItems(id, 1);
@@ -3380,7 +3480,12 @@ final class EntityBody implements Body {
             casting = null; releaseStation();
             return Status.SUCCESS; // one pour at a time; the brain asks again for the rest
         }
-        if (++castWait > 20 * 60) { casting = null; releaseStation(); fail("nothing was cast: is there enough fluid?"); return Status.FAILED; }
+        if (++castWait > 20 * 60) {
+            dbg("cast timed out at " + casting.toShortString() + " for " + r.id()
+                    + ", basin holds " + Platform.contents(level(), casting)
+                    + ", tanks " + Platform.tankContents(level(), casting));
+            casting = null; releaseStation(); fail("nothing was cast: is there enough fluid?"); return Status.FAILED;
+        }
         return Status.RUNNING;
     }
 
@@ -5726,6 +5831,10 @@ final class EntityBody implements Body {
             String below = KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString());
             for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
             if (smeltery().behind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
+            if (smeltery().beside(p, KnowledgeLoader.ADAPTERS.melters()) != null)
+                found.add(dev.playertwo.core.adapter.AdapterRegistry.melterStation(below));
+            if (smeltery().beside(p, KnowledgeLoader.ADAPTERS.alloyers()) != null)
+                found.add(dev.playertwo.core.adapter.AdapterRegistry.alloyerStation(below));
         }
         // Synthetic standing entries for the planner's mana supply decisions: pools
         // already charged enough for a portal opening / a terrasteel, and an alfheim

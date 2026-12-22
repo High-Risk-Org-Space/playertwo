@@ -71,7 +71,8 @@ public final class RecipeJson {
 
     /** Solid items that melt down to a fluid, and the heat that takes. */
     public record Melt(List<String> items, Fluid result, int temperature) {}
-    public record Alloy(List<Fluid> inputs, Fluid result, int temperature) {}
+    /** Alloy inputs; {@code catalysts} runs parallel: a catalyst fluid is present, not consumed. */
+    public record Alloy(List<Fluid> inputs, Fluid result, int temperature, List<Boolean> catalysts) {}
     public record Fuel(Fluid fluid, int temperature) {}
 
     public static Optional<Melt> melting(JsonObject recipe) {
@@ -84,9 +85,14 @@ public final class RecipeJson {
     public static Optional<Alloy> alloy(JsonObject recipe) {
         return read(recipe, r -> {
             List<Fluid> in = new ArrayList<>();
-            for (JsonElement e : r.getAsJsonArray("inputs")) in.add(Objects.requireNonNull(fluid(e)));
+            List<Boolean> catalysts = new ArrayList<>();
+            for (JsonElement e : r.getAsJsonArray("inputs")) {
+                in.add(Objects.requireNonNull(fluid(e)));
+                catalysts.add(e.isJsonObject() && e.getAsJsonObject().has("catalyst")
+                        && e.getAsJsonObject().get("catalyst").getAsBoolean());
+            }
             Fluid result = fluid(r.get("result"));
-            return result == null ? null : new Alloy(in, result, heat(r));
+            return result == null ? null : new Alloy(in, result, heat(r), List.copyOf(catalysts));
         });
     }
 

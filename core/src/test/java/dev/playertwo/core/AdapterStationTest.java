@@ -16,12 +16,13 @@ import org.junit.jupiter.api.Test;
  * (STATION / STATION_TOOL), and which only ever use a station somebody else has already built
  * and powered (MACHINE / DROP / TRANSFORM / PEDESTAL / CAST), unless the pack declares a setup
  * for it (generator, casing, heat), which the companion builds from materials (see MachineSetupTest).
- * Eleven stations also have block layouts (Blueprints.forStation) the planner builds from gathered
+ * Thirteen stations also have block layouts (Blueprints.forStation) the planner builds from gathered
  * materials before use (the Botania and Ars ones with their mana/source supply built in):
  * terra plate, alfheim portal, runic altar,
- * enchanting apparatus, imbuement chamber, blood altar, smeltery, foundry, coke oven, crude blast
- * furnace and alloy kiln. Every other multiblock must already be standing, complete. In this
- * test's knowledge none of the eleven layouts' materials can be got, so even they stay unplanned
+ * enchanting apparatus, imbuement chamber, blood altar, smeltery, foundry, seared melter,
+ * scorched alloyer, coke oven, crude blast furnace and alloy kiln. Every other multiblock
+ * must already be standing, complete. In this test's knowledge none of the thirteen layouts'
+ * materials can be got, so even they stay unplanned
  * here; BuildTest
  * covers the carried case.
  * The in-game half is in tools/ci/scenarios.py (base, create, botania, techreborn and pack sets).
@@ -164,7 +165,7 @@ class AdapterStationTest {
             }
             k.addRecipe(new Recipe("test:make", type, List.of(Ingredient.of(1, "test:input")), "test:output", 1));
             // Even a station that is trivial to craft must not turn a standing-only type into a
-            // build job on its own: the eleven layout stations also need every other material.
+            // build job on its own: the thirteen layout stations also need every other material.
             if (sup.station() != null)
                 k.addRecipe(new Recipe("test:station", "minecraft:crafting", List.of(Ingredient.of(1, "test:stick")), sup.station(), 1));
             // A type with a declared setup is buildable, but only with its setup pieces to hand.
@@ -248,7 +249,7 @@ class AdapterStationTest {
     }
 
     @Test
-    void onlyTheElevenBlueprintStructuresAreBuildableStations() {
+    void onlyTheThirteenBlueprintStructuresAreBuildableStations() {
         assertEquals("coke oven", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:coke_oven").orElseThrow().name());
         assertEquals("blast furnace", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:blast_furnace").orElseThrow().name());
         assertEquals("alloy kiln", dev.playertwo.core.blueprint.Blueprints.forStation("immersiveengineering:alloy_smelter").orElseThrow().name());
@@ -256,6 +257,9 @@ class AdapterStationTest {
         assertEquals("smeltery", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:seared_basin").orElseThrow().name());
         assertEquals("foundry", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:scorched_table").orElseThrow().name());
         assertEquals("foundry", dev.playertwo.core.blueprint.Blueprints.forStation("melt|tconstruct:scorched_basin").orElseThrow().name());
+        assertEquals("seared melter", dev.playertwo.core.blueprint.Blueprints.forStation("melter|tconstruct:seared_basin").orElseThrow().name());
+        assertEquals("seared melter", dev.playertwo.core.blueprint.Blueprints.forStation("melter|tconstruct:seared_table").orElseThrow().name());
+        assertEquals("scorched alloyer", dev.playertwo.core.blueprint.Blueprints.forStation("alloyer|tconstruct:seared_basin").orElseThrow().name());
         assertEquals("terra plate", dev.playertwo.core.blueprint.Blueprints.forStation("botania:terra_plate").orElseThrow().name());
         assertEquals("infusion altar", dev.playertwo.core.blueprint.Blueprints.forStation("mysticalagriculture:infusion_altar").orElseThrow().name(),
                 "the 8-pedestal ring and lever are plain blocks in fixed cells");
@@ -275,6 +279,52 @@ class AdapterStationTest {
         assertTrue(ad.supportFor(castType).standingOnly());
         assertEquals("melt|tconstruct:seared_table", AdapterRegistry.smelteryStation("tconstruct:seared_table"));
         assertEquals(Set.of("tconstruct:smeltery_controller", "tconstruct:foundry_controller"), ad.meltingControllers());
+        assertEquals(Set.of("tconstruct:seared_melter"), ad.melters());
+        assertEquals(Set.of("tconstruct:scorched_alloyer"), ad.alloyers());
+        assertEquals(Set.of("tconstruct:seared_heater"), ad.heaters());
+        assertTrue(ad.alloyTypes().contains("tconstruct:alloy"), "the type the mod's alloy files declare");
+        // A melter variant exists only for single-fluid pours solid fuel can heat (copper
+        // at 500 for the first smeltery controller), never for an alloy or obsidian at 1000.
+        var casts = List.of(Ingredient.of(1, "tconstruct:seared_bricks"));
+        var copper = new AdapterRegistry.Pour("tconstruct:molten_copper", 360,
+                List.of(Ingredient.of(4, "minecraft:raw_copper")), Set.of("tconstruct:molten_copper"), 500);
+        var melterRecipe = ad.meltedInMelter("tconstruct:smeltery_controller", "tconstruct:retextured_casting_basin",
+                casts, "tconstruct:smeltery_controller", 1, copper).orElseThrow();
+        assertEquals("melter|tconstruct:seared_basin", ad.supportFor(melterRecipe.type()).station());
+        assertEquals(2, melterRecipe.inputs().size(), "the consumed bricks plus what melts");
+        var obsidian = new AdapterRegistry.Pour("tconstruct:molten_obsidian", 1000,
+                List.of(Ingredient.of(1, "minecraft:obsidian")), Set.of("tconstruct:molten_obsidian"), 1000);
+        assertTrue(ad.meltedInMelter("x", "tconstruct:retextured_casting_basin", casts,
+                "tconstruct:foundry_controller", 1, obsidian).isEmpty(), "1000 degrees is past a heater");
+        var alloyPour = new AdapterRegistry.Pour("tconstruct:molten_obsidian", 1000,
+                List.of(Ingredient.of(1, "minecraft:water_bucket"), Ingredient.of(1, "minecraft:lava_bucket")),
+                Set.of("tconstruct:molten_obsidian", "minecraft:water", "minecraft:lava"), 1000);
+        var alloyerRecipe = ad.alloyed("tconstruct:foundry_controller", "tconstruct:retextured_casting_basin",
+                List.of(Ingredient.of(1, "tconstruct:scorched_bricks")), "tconstruct:foundry_controller", 1, alloyPour).orElseThrow();
+        assertEquals("alloyer|tconstruct:seared_basin", ad.supportFor(alloyerRecipe.type()).station());
+
+        // From nothing standing, the first controllers plan through the one-block melters:
+        // build the melter (or alloyer) from carried parts, then cast. No smeltery needed.
+        Knowledge k = new Knowledge();
+        k.addRecipe(melterRecipe);
+        k.addRecipe(alloyerRecipe);
+        Map<String, Integer> carried = new HashMap<>();
+        carried.putAll(Map.of("tconstruct:seared_heater", 1, "tconstruct:seared_melter", 1,
+                "tconstruct:seared_table", 1, "tconstruct:seared_basin", 1, "tconstruct:seared_faucet", 2,
+                "tconstruct:seared_bricks", 1, "minecraft:charcoal", 4, "minecraft:raw_copper", 4));
+        carried.putAll(Map.of("tconstruct:scorched_alloyer", 1, "tconstruct:scorched_basin", 1,
+                "tconstruct:scorched_table", 1, "tconstruct:scorched_faucet", 2,
+                "tconstruct:scorched_fuel_tank", 3, "tconstruct:scorched_bricks", 1,
+                "minecraft:lava_bucket", 2, "minecraft:water_bucket", 1));
+        var planner = new Planner(k, ad);
+        Plan first = planner.plan("tconstruct:smeltery_controller", 1, carried);
+        assertTrue(first.feasible(), "first smeltery controller plans via the melter");
+        assertTrue(first.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
+                && b.build().name().equals("seared melter")), first.steps().toString());
+        Plan foundry = planner.plan("tconstruct:foundry_controller", 1, carried);
+        assertTrue(foundry.feasible(), "first foundry controller plans via the alloyer");
+        assertTrue(foundry.steps().stream().anyMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build b
+                && b.build().name().equals("scorched alloyer")), foundry.steps().toString());
         // Scorched casting stations run the same recipes, so they are known by the seared name:
         // a foundry's table/basin is a cast/melt station without a second set of recipe types.
         assertEquals("tconstruct:seared_table", ad.stationAlias("tconstruct:scorched_table"));

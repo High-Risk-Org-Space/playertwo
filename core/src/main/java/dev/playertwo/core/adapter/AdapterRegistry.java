@@ -114,7 +114,8 @@ public final class AdapterRegistry {
      */
     public record Pour(String fluid, int amount, List<Ingredient> melts, Set<String> fluids, int temperature) {}
     private final Set<String> meltingTypes = new HashSet<>(), meltingControllers = new HashSet<>(), drains = new HashSet<>(),
-            fuelTanks = new HashSet<>(), alloyTypes = new HashSet<>(), fuelTypes = new HashSet<>();
+            fuelTanks = new HashSet<>(), alloyTypes = new HashSet<>(), fuelTypes = new HashSet<>(),
+            melters = new HashSet<>(), alloyers = new HashSet<>(), heaters = new HashSet<>();
     private final Map<String, Pour> pours = new HashMap<>();
 
     /** Recipe types whose data files say what melts into what. */
@@ -128,6 +129,12 @@ public final class AdapterRegistry {
     public Set<String> fuelTanks() { return fuelTanks; }
     public Set<String> alloyTypes() { return alloyTypes; }
     public Set<String> fuelTypes() { return fuelTypes; }
+    /** One-block melters: melt a few items into one fluid, heated from below (a heater or fuel tank). */
+    public Set<String> melters() { return melters; }
+    /** One-block alloyers: combine fluids from tanks around them, heated from below. */
+    public Set<String> alloyers() { return alloyers; }
+    /** Solid-fuel heaters a melter sits on; solid fuel burns at 800 degrees. */
+    public Set<String> heaters() { return heaters; }
 
     /** The same casting recipe, fed by melting solid items first in the smeltery behind the faucet. */
     public dev.playertwo.core.knowledge.Recipe melted(String recipeId, String castingType, List<Ingredient> casts, String output, int count, Pour pour) {
@@ -142,12 +149,53 @@ public final class AdapterRegistry {
         return new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count);
     }
 
+    /**
+     * The same casting recipe fed by a one-block melter behind the faucet instead of a smeltery:
+     * how the first controller is cast before any smeltery exists. A melter holds one fluid and
+     * does not alloy, and the layout the planner builds heats it with solid fuel (800 degrees),
+     * so only single-fluid pours at or under that heat get this variant.
+     */
+    public java.util.Optional<dev.playertwo.core.knowledge.Recipe> meltedInMelter(String recipeId, String castingType,
+            List<Ingredient> casts, String output, int count, Pour pour) {
+        if (melters.isEmpty() || pour.fluids().size() > 1 || pour.temperature() > 800) return java.util.Optional.empty();
+        String type = castingType + "~melter";
+        RecipeSupport base = types.get(castingType);
+        types.put(type, new RecipeSupport(base.mode(), melterStation(base.station()), base.cost() + 1, base.fuel(), base.requires(), base.waitSeconds(), base.byproducts(), base.fuelPer()));
+        String id = recipeId + "/melter/" + pour.fluid();
+        pours.put(id, pour);
+        List<Ingredient> inputs = new ArrayList<>(casts);
+        inputs.addAll(pour.melts());
+        return java.util.Optional.of(new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count));
+    }
+
+    /**
+     * The same casting recipe fed by an alloyer behind the faucet: the pour's melts are the
+     * buckets of fluid fed into the tanks around it (water and lava for molten obsidian, how
+     * the first foundry controller is cast). Only fluids that come in a bucket can be fed so.
+     */
+    public java.util.Optional<dev.playertwo.core.knowledge.Recipe> alloyed(String recipeId, String castingType,
+            List<Ingredient> casts, String output, int count, Pour pour) {
+        if (alloyers.isEmpty()) return java.util.Optional.empty();
+        String type = castingType + "~alloyer";
+        RecipeSupport base = types.get(castingType);
+        types.put(type, new RecipeSupport(base.mode(), alloyerStation(base.station()), base.cost() + 1, base.fuel(), base.requires(), base.waitSeconds(), base.byproducts(), base.fuelPer()));
+        String id = recipeId + "/alloyer/" + pour.fluid();
+        pours.put(id, pour);
+        List<Ingredient> inputs = new ArrayList<>(casts);
+        inputs.addAll(pour.melts());
+        return java.util.Optional.of(new dev.playertwo.core.knowledge.Recipe(id, type, inputs, output, count));
+    }
+
     /** The station a block counts as, where a pack declares an equivalent variant (a scorched
      *  casting table runs the same recipes as a seared one, so it is known by that name). */
     public String stationAlias(String block) { return stationAliases.getOrDefault(block, block); }
 
     /** The name under which a table or basin with a faucet on a smeltery's drain is known. */
     public static String smelteryStation(String block) { return "melt|" + block; }
+    /** The name under which a table or basin with a faucet on a melter is known. */
+    public static String melterStation(String block) { return "melter|" + block; }
+    /** The name under which a table or basin with a faucet on an alloyer is known. */
+    public static String alloyerStation(String block) { return "alloyer|" + block; }
     private final List<dev.playertwo.core.knowledge.Source> extraSourceList = new ArrayList<>();
     private final List<String> extraSourceItems = new ArrayList<>();
 
@@ -235,6 +283,9 @@ public final class AdapterRegistry {
             m.getAsJsonArray("fuel_tanks").forEach(x -> fuelTanks.add(x.getAsString()));
             m.getAsJsonArray("alloys").forEach(x -> alloyTypes.add(x.getAsString()));
             m.getAsJsonArray("fuels").forEach(x -> fuelTypes.add(x.getAsString()));
+            if (m.has("melters")) m.getAsJsonArray("melters").forEach(x -> melters.add(x.getAsString()));
+            if (m.has("alloyers")) m.getAsJsonArray("alloyers").forEach(x -> alloyers.add(x.getAsString()));
+            if (m.has("heaters")) m.getAsJsonArray("heaters").forEach(x -> heaters.add(x.getAsString()));
         }
         if (o.has("refuel")) {
             for (JsonElement el : o.getAsJsonArray("refuel")) {

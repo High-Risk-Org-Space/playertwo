@@ -11,7 +11,10 @@ public final class Melting {
     /** The amount one ingot melts to; sizes of this kind cover ingots, raw metals and dusts. */
     private static final int INGOT = 90;
 
-    public record Part(String fluid, int amount) {}
+    /** One alloy input; a catalyst fluid must be present but is not consumed (water over lava). */
+    public record Part(String fluid, int amount, boolean catalyst) {
+        public Part(String fluid, int amount) { this(fluid, amount, false); }
+    }
     private record Alloy(List<Part> inputs, Part result, int temperature) {}
 
     /** What to put in for a pour: the solid items, every fluid they pass through, and the heat needed. */
@@ -66,15 +69,31 @@ public final class Melting {
             Set<String> through = new TreeSet<>(Set.of(fluid));
             int temperature = a.temperature();
             for (Part p : a.inputs()) {
+                if (p.catalyst()) continue; // present, not consumed: nothing solid to melt for it
                 var in = solid(p.fluid(), p.amount() * batches, output);
                 if (in.isEmpty()) break;
                 melts.add(in.get());
                 through.add(p.fluid());
                 temperature = Math.max(temperature, heat.get(p.fluid()));
             }
-            if (melts.size() == a.inputs().size()) ways.add(new Plan(List.copyOf(melts), through, temperature));
+            if (melts.size() == a.inputs().stream().filter(p -> !p.catalyst()).count()) ways.add(new Plan(List.copyOf(melts), through, temperature));
         }
         return ways;
+    }
+
+    /** An alloy scaled to a pour: its fluid parts (catalysts flagged) and the heat it needs. */
+    public record AlloyPlan(List<Part> parts, int temperature) {}
+
+    /** The alloy that makes {@code amount} of this fluid, if one is known. */
+    public java.util.Optional<AlloyPlan> alloyFor(String fluid, int amount) {
+        for (Alloy a : alloys) {
+            if (!a.result().fluid().equals(fluid)) continue;
+            int batches = (amount + a.result().amount() - 1) / a.result().amount();
+            List<Part> parts = a.inputs().stream()
+                    .map(p -> new Part(p.fluid(), p.catalyst() ? p.amount() : p.amount() * batches, p.catalyst())).toList();
+            return java.util.Optional.of(new AlloyPlan(parts, a.temperature()));
+        }
+        return java.util.Optional.empty();
     }
 
     /**
@@ -84,8 +103,17 @@ public final class Melting {
     private Optional<Ingredient> solid(String fluid, int amount, String output) {
         var sizes = byFluid.get(fluid);
         if (sizes == null) return Optional.empty();
+        // Hephaestus states amounts at 100 to the millibucket where the Fabric unit
+        // conversion expects 81, so its ingot melts to 111 here and its cut slab to 123:
+        // the most common size is the slab, and a 444 pour planned four slabs to gather
+        // instead of the four copper ingots already carried. A size that divides the
+        // pour exactly (111 x 4) beats a commoner size that overfills it.
         int size = sizes.containsKey(INGOT) ? INGOT
-                : sizes.entrySet().stream().max(Comparator.comparingInt((Map.Entry<Integer, Set<String>> e) -> e.getValue().size())).orElseThrow().getKey();
+                : sizes.keySet().stream().filter(z -> amount % z == 0)
+                        .min(Comparator.comparingInt(z -> Math.abs(z - INGOT)))
+                        .orElseGet(() -> sizes.entrySet().stream()
+                                .max(Comparator.comparingInt((Map.Entry<Integer, Set<String>> e) -> e.getValue().size()))
+                                .orElseThrow().getKey());
         List<String> items = sizes.get(size).stream().filter(i -> !i.equals(output)).toList();
         return items.isEmpty() ? Optional.empty() : Optional.of(new Ingredient(items, (amount + size - 1) / size));
     }
