@@ -1190,8 +1190,12 @@ MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, wa
 # It must chain gathering/crafting/smelting itself, including the tools and stations each step needs.
 # Run with TICK_RATE set (1.21.1+ /tick rate) as fast as the CPU allows; limits are wall seconds.
 def outcome_arena(ox, extra=()):
+    # Two trees: one 7-log tree cannot cover table, tools, sticks, furnace fuel and a
+    # shield's six planks (nightly #137 iron kit felled it bare and had 1 plank left).
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]",
             f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log",
+            f"fill {ox+4} -55 11 {ox+6} -53 13 minecraft:oak_leaves[distance=1]",
+            f"fill {ox+5} -60 12 {ox+5} -54 12 minecraft:oak_log",
             f"fill {ox+9} -60 3 {ox+12} -58 7 minecraft:stone",
             f"fill {ox+9} -60 8 {ox+10} -60 9 minecraft:coal_ore",
             f"fill {ox+13} -60 3 {ox+14} -59 6 minecraft:iron_ore",
