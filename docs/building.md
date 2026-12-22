@@ -210,59 +210,85 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   "build a create mixer then refuel then get a lava bucket".
   a carried blaze cake before charcoal, so carrying both spends the cake first.
 - **AE2** (`build an ae2 inscriber|charger`, `build an me network`,
-  `build an me controller network`): machine + power beside it (carried creative cell, else a
+  `build an me controller network`, `build a large me network`,
+  `encode a pattern for <item>`): machine + power beside it (carried creative cell, else a
   vibration chamber the refuel order feeds charcoal); the ME network is an interface, a drive
   and power — no controller, an ad-hoc network carries those two. The controller network adds
   the controller with an interface west, a pattern provider north and 1k crafting storage
   east, one fluix glass cable over the controller and the drive on top of the cable (the
   drive touches nothing but the cable, so storage only works through the controller's
-  channels), and a molecular assembler over the provider. The cable is a part, not a block,
-  so it is shift-clicked onto the controller's top face like a player places it against a
-  machine — a plain click is swallowed by the controller's own use. Either network gathers a 1k storage cell with the build and fits it into the
-  drive — a cell already carried is fitted instead, with its contents intact, since the
-  actual carried stack is moved — and encoded patterns carried at build time are fitted into
-  the provider the same way; encoding a blank pattern is still the player's terminal work. A
-  vibration chamber is a real supply at this scale: 5 AE per fuel burn tick (one charcoal is
-  8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an inscriber run and
-  1,600 AE for a charger run.
+  channels), and a molecular assembler over the provider. The large network runs a two-cable
+  fluix smart dense spine over the controller (32 channels where glass carries 8) with a
+  drive on top, a second drive, interface, pattern provider and assembler branching off the
+  spine, 1k and 4k crafting storage, and an ME terminal and a pattern encoding terminal
+  fitted as parts on glass-cable branches south of the spine (parts cannot attach to a dense cable). Cables and terminals are parts, not blocks, so
+  each is shift-clicked onto the AE2 block or cable bus it connects to, like a player places
+  parts against a machine — a plain click is swallowed by the block's own use — and a part
+  cell counts as done only where the bus there actually holds that part. Any network gathers
+  a 1k storage cell per drive with the build and fits it into the drive — a cell already
+  carried is fitted instead, with its contents intact, since the actual carried stack is
+  moved — and encoded patterns carried at build time are fitted into the providers the same
+  way. The encode order gathers a blank pattern through the planner where none is carried,
+  writes the item's crafting recipe onto it (or, where no crafting recipe makes it, the
+  machine recipe the planner knows, as a processing pattern for a provider facing that
+  machine) through AE2's pattern API — the same encoding its pattern encoding terminal
+  writes in its GUI — and fits it into a pattern provider standing nearby, so autocrafting
+  needs no terminal work from anybody; a provider already holding a pattern for the item is
+  reported and no blank is spent. P2P tunnels and spatial IO are not built or linked: both
+  must already stand. A vibration chamber is a real supply at this scale: 5 AE per fuel burn
+  tick (one charcoal is 8,000 AE) ramping to 40 AE/t under load, against 1,000 AE for an
+  inscriber run and 1,600 AE for a charger run.
 - **Mekanism** (`build a mekanism enrichment chamber|crusher|combiner|precision sawmill|
   metallurgic infuser|osmium compressor|purification chamber|chemical injection chamber|
   chemical dissolution chamber|chemical oxidizer|chemical infuser|electrolytic separator|
   rotary condensentrator|chemical washer|chemical crystallizer|basic chemical tank`):
-  machine facing north, a
-  universal cable behind it and the source behind the cable facing north, so a heat
-  generator's output face points into the cable (carried creative cell/cube, else a heat
-  generator the refuel order feeds). One heat generator runs one machine: burning fuel it
-  settles at about 112 J/t against a basic machine's 50 J/t, and its own buffer plus the
-  machine's already cover the gaps, so neither a second generator nor an energy-cube buffer
-  is built. The earlier arena stall was total fuel, not rate — a charcoal becomes 80 mB of
-  lava worth only about 900 J, so one 10 kJ enrichment or infusing run needs about a dozen
-  charcoal; fed four coal it ran dry a third of the way through. A full refuel load of 16
-  charcoal finishes with room to spare. The purification chamber is the first gas chain: an
-  electrolytic separator east of it, basic pressurized tubes from the separator's oxygen
-  (west) face over the chamber into its top face, a basic chemical tank on its hydrogen
-  (east) face so hydrogen has somewhere to go instead of filling the separator and stopping
-  it, universal cables behind both machines and the source behind the middle cable. A water
-  bucket is gathered with the build and poured into the separator as it completes (empty
-  bucket back), about 500 mB of oxygen against the roughly 200 mB a purification run spends,
-  so a clump order builds the whole chain and runs it with no flint carried; carried water
-  buckets top the separator up while a batch waits. A purification chamber standing without
-  a separator nearby is not a working station to the planner: a clump order builds the chain
-  instead of failing at the bare chamber. The chemical injection chamber builds its hydrogen
-  chloride chain south of it: salt in a chemical oxidizer becomes gaseous brine, a rotary
-  condensentrator condenses it to liquid brine for a separator, whose chlorine meets a second
-  separator's hydrogen in a chemical infuser. A run spends about 200 mB of hydrogen chloride,
-  which is 140 salt gathered with the recipe and fed to the oxidizer as it empties; salt
-  itself is the player's to supply. The chemical dissolution chamber builds the slurry chain:
-  dissolution, washer and crystallizer east along a row, slurry out of each machine's east
-  face into the next, and the sulfuric acid chain south of them (sulfur dust oxidizer, two
-  infusers, separator oxygen, condensentrator water vapour switched to decondentrating as the
-  build completes). One ore and one sulfur dust make five crystals; the washer's five buckets
-  of water are poured in as the build completes and topped up from carried buckets. The
-  oxidizer, infuser, separator, condensentrator, washer and crystallizer also build as single
-  machines, and a basic chemical tank builds alone as gas storage. Power in every gas layout
-  is a carried creative cell/cube only: a heat generator's ~112 J/t cannot run these chains
-  together, so the layouts say so instead of building setups that stall.
+  declared through the six-side connection model, not hand-routed. Each machine lists the
+  connections it needs (the adapter pack declares the same per recipe type), every kind of
+  connection owns one side on every machine — power south, liquid on top, gas in west,
+  second gas in east, gas out north, a separator's two gas outputs west and east, slurry in
+  west and out east, items hand-fed — and the layout routes the universal cable, mechanical
+  pipe and pressurized tube runs between the cells beside the machines on those sides,
+  keeping tube networks carrying different chemicals one cell apart so they never merge.
+  As the build completes, each machine's own side configuration is set to the assigned
+  sides (NONE everywhere the layout connects nothing, byproduct gas outputs included, so
+  they fill their tanks instead of ejecting into a neighbouring tube), read back to check.
+  Facing therefore decides nothing: every machine faces north, and a separator's chlorine
+  or an oxidizer's brine gas leaves on the configured side, not whichever face the default
+  configuration ejects from. The power source stands behind the cable network facing north,
+  so a heat generator's output face points into the cable (carried creative cell/cube, else
+  a heat generator the refuel order feeds). One heat generator runs one machine: burning
+  fuel it settles at about 112 J/t against a basic machine's 50 J/t, and its own buffer plus
+  the machine's already cover the gaps, so neither a second generator nor an energy-cube
+  buffer is built. The earlier arena stall was total fuel, not rate — a charcoal becomes
+  80 mB of lava worth only about 900 J, so one 10 kJ enrichment or infusing run needs about
+  a dozen charcoal; fed four coal it ran dry a third of the way through. A full refuel load
+  of 16 charcoal finishes with room to spare. The purification chamber is the first gas
+  chain: an electrolytic separator east of it, its oxygen output tubing to the chamber's
+  west side, its hydrogen output tubing into a basic chemical tank so hydrogen has
+  somewhere to go instead of filling the separator and stopping it, cables on both
+  machines' south sides and the source behind the network. A water bucket is gathered with
+  the build and poured into the separator as it completes (empty bucket back), about
+  500 mB of oxygen against the roughly 200 mB a purification run spends, so a clump order
+  builds the whole chain and runs it with no flint carried; carried water buckets top the
+  separator up while a batch waits. A purification chamber standing without a separator
+  nearby is not a working station to the planner: a clump order builds the chain instead of
+  failing at the bare chamber. The chemical injection chamber builds its hydrogen chloride
+  chain south of it: salt in two chemical oxidizers becomes gaseous brine, a rotary
+  condensentrator condenses it to liquid brine for a separator, whose chlorine meets a
+  second separator's hydrogen in a chemical infuser (which input each gas takes is the
+  recipe's; which side it arrives on is the model's). A run spends about 200 mB of hydrogen
+  chloride, which is 140 salt gathered with the recipe and fed to the oxidizers as they
+  empty; salt itself is the player's to supply. The chemical dissolution chamber builds the
+  slurry chain: dissolution, washer and crystallizer east along a row, slurry out of each
+  east side into the next west side, and the sulfuric acid chain south of them (sulfur dust
+  oxidizer, two infusers, separator oxygen, condensentrator water vapour switched to
+  decondentrating as the build completes). One ore and one sulfur dust make five crystals;
+  the washer's five buckets of water are poured in as the build completes and topped up
+  from carried buckets. The oxidizer, infuser, separator, condensentrator, washer and
+  crystallizer also build as single machines with their connections configured, and a basic
+  chemical tank builds alone as gas storage. Power in every gas layout is a carried creative
+  cell/cube only: a heat generator's ~112 J/t cannot run these chains together, so the
+  layouts say so instead of building setups that stall.
 
 These setups are static and semi-permanent: they stay standing where built (unlike the
 adapter-declared setups, which are packed back up), and refuelling them is the refuel order's

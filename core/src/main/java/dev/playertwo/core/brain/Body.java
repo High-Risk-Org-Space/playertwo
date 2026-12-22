@@ -61,6 +61,8 @@ public interface Body {
     default Status anvil(String item, boolean combine) { return Status.FAILED; }
     /** One step of stripping enchantments at a grindstone. */
     default Status grindstone(String item) { return Status.FAILED; }
+    /** One step of encoding a carried blank AE2 pattern for {@code item} and fitting it into a nearby pattern provider. */
+    default Status encodePattern(String item) { return Status.FAILED; }
     /** There are containers about that haven't been looked into for a while. */
     default boolean scanDue() { return false; }
     /** One step of area work around where it was ordered; FAILED while there is nothing to do. */

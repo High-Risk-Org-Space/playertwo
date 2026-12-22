@@ -55,6 +55,13 @@ public sealed interface Goal {
     /** Strip the enchantments off {@code item} at a grindstone, taking the experience back. */
     record Grindstone(String item) implements Goal {}
     /**
+     * Encode a blank AE2 pattern for {@code item} (its crafting recipe where one exists, else a
+     * processing pattern from the recipe the planner knows) and fit it into a pattern provider
+     * standing nearby, so the network can autocraft it. A blank pattern is gathered through the
+     * planner first where none is carried.
+     */
+    record EncodePattern(String item) implements Goal {}
+    /**
      * One block of a {@link Build}, at an offset from where the companion stood when the order
      * started. {@code exact} cells must hold that block itself (a portal frame); the rest are
      * satisfied by any solid block already standing there. {@code state} is comma-separated
@@ -113,7 +120,7 @@ public sealed interface Goal {
         return this instanceof Obtain || this instanceof Flatten || this instanceof Refuel || this instanceof Sacrifice || this instanceof ChargeOrb || this instanceof Smeltery || this instanceof Unload
                 || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof Build
                 || this instanceof DragonFight || this instanceof RespawnDragon
-                || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone
+                || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone || this instanceof EncodePattern
                 || this instanceof Explore;
     }
 }

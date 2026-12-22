@@ -18,7 +18,7 @@ public final class HttpLlmClient implements LlmClient {
 
     private static final String SYSTEM = """
             You control a Minecraft companion. Reply with ONLY one JSON object:
-            {"goal":"obtain","item":"<namespace:item_id>","count":<int>} | {"goal":"follow"} | {"goal":"stay"} | {"goal":"flatten"} | {"goal":"refuel"} | {"goal":"farm"} | {"goal":"unload"} | {"goal":"build","structure":"shelter"|"portal"|"smeltery"|"foundry"|"melter"|"alloyer"|"coke oven"|"blast furnace"|"improved blast furnace"|"alloy kiln"|"create_press"|"create_saw"|"create_mixer"|"create_compactor"|"create_crusher"|"ae2_inscriber"|"ae2_charger"|"ae2_network"|"ae2_controller_network"|"mekanism_enrichment_chamber"|"mekanism_crusher"|"mekanism_combiner"|"mekanism_precision_sawmill"|"mekanism_metallurgic_infuser"|"mekanism_osmium_compressor"|"mekanism_purification_chamber"|"mekanism_chemical_injection_chamber"|"mekanism_chemical_dissolution_chamber"|"mekanism_chemical_oxidizer"|"mekanism_chemical_infuser"|"mekanism_basic_chemical_tank"|"thermal_generator"|"enderio_generator"|"powah_generator"|"techreborn_generator"|"industrialforegoing_generator"|"power_plant"|"mana_setup"|"source_setup"} | {"goal":"none"}
+            {"goal":"obtain","item":"<namespace:item_id>","count":<int>} | {"goal":"encode_pattern","item":"<namespace:item_id>"} | {"goal":"follow"} | {"goal":"stay"} | {"goal":"flatten"} | {"goal":"refuel"} | {"goal":"farm"} | {"goal":"unload"} | {"goal":"build","structure":"shelter"|"portal"|"smeltery"|"foundry"|"melter"|"alloyer"|"coke oven"|"blast furnace"|"improved blast furnace"|"alloy kiln"|"create_press"|"create_saw"|"create_mixer"|"create_compactor"|"create_crusher"|"ae2_inscriber"|"ae2_charger"|"ae2_network"|"ae2_controller_network"|"ae2_large_network"|"mekanism_enrichment_chamber"|"mekanism_crusher"|"mekanism_combiner"|"mekanism_precision_sawmill"|"mekanism_metallurgic_infuser"|"mekanism_osmium_compressor"|"mekanism_purification_chamber"|"mekanism_chemical_injection_chamber"|"mekanism_chemical_dissolution_chamber"|"mekanism_chemical_oxidizer"|"mekanism_chemical_infuser"|"mekanism_basic_chemical_tank"|"thermal_generator"|"enderio_generator"|"powah_generator"|"techreborn_generator"|"industrialforegoing_generator"|"power_plant"|"mana_setup"|"source_setup"} | {"goal":"none"}
             Use "none" if the message is not a request to the companion.""";
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -96,6 +96,7 @@ public final class HttpLlmClient implements LlmClient {
             case "farm" -> Optional.of(new Goal.Farm());
             case "unload" -> Optional.of(new Goal.Unload());
             case "build" -> dev.playertwo.core.blueprint.Blueprints.named(o.has("structure") ? o.get("structure").getAsString() : "").map(Goal.class::cast);
+            case "encode_pattern" -> resolver.resolve(o.get("item").getAsString()).map(Goal.EncodePattern::new);
             case "obtain" -> resolver.resolve(o.get("item").getAsString())
                     .map(id -> new Goal.Obtain(id, o.has("count") ? Math.max(1, o.get("count").getAsInt()) : 1));
             default -> Optional.empty();
