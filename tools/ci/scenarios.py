@@ -1190,8 +1190,12 @@ MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, wa
 # It must chain gathering/crafting/smelting itself, including the tools and stations each step needs.
 # Run with TICK_RATE set (1.21.1+ /tick rate) as fast as the CPU allows; limits are wall seconds.
 def outcome_arena(ox, extra=()):
+    # Two trees: one 7-log tree cannot cover table, tools, sticks, furnace fuel and a
+    # shield's six planks (nightly #137 iron kit felled it bare and had 1 plank left).
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]",
             f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log",
+            f"fill {ox+4} -55 11 {ox+6} -53 13 minecraft:oak_leaves[distance=1]",
+            f"fill {ox+5} -60 12 {ox+5} -54 12 minecraft:oak_log",
             f"fill {ox+9} -60 3 {ox+12} -58 7 minecraft:stone",
             f"fill {ox+9} -60 8 {ox+10} -60 9 minecraft:coal_ore",
             f"fill {ox+13} -60 3 {ox+14} -59 6 minecraft:iron_ore",
@@ -1202,11 +1206,12 @@ def outcome_arena(ox, extra=()):
 def base_kit(ox):
     # A first base's kit from raw surroundings: storage, cooking, light, sleep, a weapon.
     order = "get 1 chest then get 1 furnace then get 8 torch then get 1 stone sword"
-    want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= n for i, n in
-                           (("chest",1),("furnace",1),("stone_sword",1)))
-    # At unlimited tick rate the torches are placed by the torch instinct before the next status poll,
-    # so the completed order in the log is the proof, not the inventory count.
-    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv) and "Got 8 minecraft:torch" in log
+    # At unlimited tick rate the kit is placed/used before the next status poll (nightly
+    # #137: chest and furnace stood as stations, torches placed, all within the first poll
+    # interval), so the completed orders in the log are the proof, not inventory counts.
+    got = lambda log: all(f"Got {n} minecraft:{i}" in log for i, n in
+                          (("chest",1),("furnace",1),("torch",8),("stone_sword",1)))
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: got(log)
 
 def farm_to_bread(ox):
     # Asked straight for bread with a ripe field in sight: harvest it, don't wander off looking for hay
@@ -1354,11 +1359,16 @@ try:
             else: send(c)
         mark = len(lines)
         here = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos  # companion commands act on the one nearest this arena
+        # Setup at normal tick rate (nightly #137): at unlimited rate the 0.2 s wall between
+        # spawn and stay is ~1700 ticks of idle chores (no owner = free to work), which ate
+        # the arena's logs/stone before the order arrived. Speed up only once ordered.
+        if os.environ.get("TICK_RATE"): send("tick rate 20")
         send(here + "companion spawn", 0.2)
         send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
         send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them
         for c in gear: send(here + c)
         if order: send(here + "companion tell " + order)
+        if os.environ.get("TICK_RATE"): send("tick rate " + os.environ["TICK_RATE"])
         t0, ok, y, inv = time.time(), False, None, {}
         while time.time() - t0 < limit and proc.poll() is None and not ok:
             time.sleep(3)

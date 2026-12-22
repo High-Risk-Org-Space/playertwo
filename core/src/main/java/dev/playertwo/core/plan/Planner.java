@@ -242,8 +242,14 @@ public final class Planner {
             if (stationUsable && dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(sup.station()).isPresent()
                     && !manaSupplied(sup.station())
                     && s.setups.add("botania:mana_supply:" + sup.station())) {
-                s = buildManaSupply(sup.station(), s, stack, depth + 1);
-                if (s == null) continue;
+                State supplied = buildManaSupply(sup.station(), s, stack, depth + 1);
+                // Nightly run 51089567794 (#138): a portal/altar just built from carried parts
+                // stands with empty pools a moment before they are filled (by a player, or the
+                // harness poll). If the supply line's own materials cannot be got here, refusing
+                // the route drops the ordered goal as "don't know how" instead of planning the
+                // craft at the standing station and waiting on its pool. Prefer the supply line
+                // when it can be built; fall back to the standing station when it cannot.
+                if (supplied != null) s = supplied;
             } else if (sup.station() != null && !stationUsable) {
                 // A machine with no declared setup must already stand powered unless it has a
                 // buildable blueprint layout. With a setup (generator, casing, heat, capacitor)
@@ -347,7 +353,14 @@ public final class Planner {
             // carried charcoal the craft drop-feeds the endoflames from while it waits,
             // unless the body reports the pools already charged. Leftover charcoal
             // stays carried; a pool part-charged the scan cannot credit is not assumed.
-            if (s != null) s = gatherManaCharcoal(sup.station(), runs, s, stack, depth + 1);
+            if (s != null) {
+                State fuelled = gatherManaCharcoal(sup.station(), runs, s, stack, depth + 1);
+                // Same fallback as the supply line above: charcoal that cannot be got here must
+                // not refuse a craft at a station already standing (its pools may be charged by
+                // the time the craft runs); a station still to be built keeps the requirement.
+                if (fuelled != null) s = fuelled;
+                else if (sup.station() == null || !standingNow.contains(sup.station())) s = null;
+            }
             if (s == null) continue;
             for (Ingredient ing : r.inputs()) {
                 s = obtainAny(ing, runs, s, stack, depth + 1);
