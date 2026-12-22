@@ -35,3 +35,4 @@ repositories {
 // Jar prepared by tools/ci/spike_automatone.py before Gradle runs (Loom
 // checksums modImplementation files at configuration time).
 dependencies { modImplementation files(layout.buildDirectory.file('spike/automatone-fabric.jar')) }
+dependencies { modImplementation 'org.quiltmc:qsl:6.0.3+1.20.1' }
