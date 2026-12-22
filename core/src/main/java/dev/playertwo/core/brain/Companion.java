@@ -496,7 +496,7 @@ public final class Companion {
                     body.say("I'm stuck on " + o.item() + " for now; I'll keep trying.");
                     // Exclusions persist across rest/replan: clearing them here
                     // re-chose the unreachable spider every cycle (run 50957419523).
-                    planned = false; failures = 0; // planRetries NOT reset: clearing exclusions in place re-chose same gravel (50971743432)
+                    planRetries = 0; planned = false; failures = 0; // body must move/explore between clears (wander-bound fix, 50971743432)
                     retryAt = clock + 20 * 60;
                 }
             }

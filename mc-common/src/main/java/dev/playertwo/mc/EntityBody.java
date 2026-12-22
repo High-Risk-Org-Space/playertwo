@@ -4989,14 +4989,25 @@ final class EntityBody implements Body {
                 surveyed.add(net.minecraft.world.level.ChunkPos.asLong(h.getX() >> 4, h.getZ() >> 4)); // no way there (water, cliff): next best
             }
         }
+        // Systematic search legs, not random hops: random 12-26 hops missed a gravel
+        // patch 40 blocks east for 2520 ticks (arena run 50977653931) and stood beyond
+        // the bound in run 50971743432. Rotate bearing by 60 degrees per leg, 32-block
+        // legs: six legs sweep every direction within scan radius of the path.
         for (int tries = 0; tries < 6; tries++) {
-            double a = me.getRandom().nextDouble() * Math.PI * 2, r = 12 + me.getRandom().nextInt(14);
+            double a = exploreBearing + tries * Math.PI / 3;
+            int r = 32;
             int x = (int) Math.floor(me.getX() + Math.cos(a) * r), z = (int) Math.floor(me.getZ() + Math.sin(a) * r);
             BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
             if (!withinWanderBound(g)) continue;
             var path = me.getNavigation().createPath(g, 1);
-            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = g; wanderUntil = me.tickCount + 300; return true; }
+            if (path != null && me.getNavigation().moveTo(path, 1.0)) {
+                wanderTo = g; wanderUntil = me.tickCount + 600;
+                exploreBearing = a + Math.PI / 3;
+                event("explore", "wander", "search-leg", g, "systematic bearing sweep");
+                return true;
+            }
         }
+        exploreBearing += Math.PI / 3;
         wanderCooldown = me.tickCount + 40; // nowhere reachable right now: stand still instead of turning on the spot
         return false;
     }
