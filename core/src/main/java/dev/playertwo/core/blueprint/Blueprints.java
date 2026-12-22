@@ -1117,7 +1117,11 @@ public final class Blueprints {
 
     private static MachineGroupLayout.Spec spec(String id, String block, List<String> disable,
             MachineConnections.Need... needs) {
-        return new MachineGroupLayout.Spec(id, block, List.of(needs), disable, null);
+        return new MachineGroupLayout.Spec(id, block, List.of(needs), disable, null, null);
+    }
+
+    private static MachineGroupLayout.Spec at(MachineGroupLayout.Spec spec, int x, int z) {
+        return spec.startingAt(new MachineConnections.Cell(x, 0, z));
     }
 
     private static MachineConnections.Need[] needsOf(String block) {
@@ -1385,27 +1389,27 @@ public final class Blueprints {
     public static Goal.Build mekanismSlurry() {
         return mekanismBuild("mekanism chemical dissolution chamber", () -> grouped(
                 List.of(
-                        spec("dissolution", "mekanism:chemical_dissolution_chamber",
+                        at(spec("dissolution", "mekanism:chemical_dissolution_chamber",
                                 mekanismDisable("mekanism:chemical_dissolution_chamber"),
-                                needsOf("mekanism:chemical_dissolution_chamber")),
-                        spec("washer", "mekanism:chemical_washer",
-                                needsOf("mekanism:chemical_washer")),
-                        spec("crystallizer", "mekanism:chemical_crystallizer",
+                                needsOf("mekanism:chemical_dissolution_chamber")), 2, 0),
+                        at(spec("washer", "mekanism:chemical_washer",
+                                needsOf("mekanism:chemical_washer")), 5, 0),
+                        at(spec("crystallizer", "mekanism:chemical_crystallizer",
                                 mekanismDisable("mekanism:chemical_crystallizer"),
-                                needsOf("mekanism:chemical_crystallizer")),
-                        spec("acid_infuser", "mekanism:chemical_infuser",
-                                needsOf("mekanism:chemical_infuser")),
-                        spec("trioxide_infuser", "mekanism:chemical_infuser",
-                                needsOf("mekanism:chemical_infuser")),
-                        spec("condensentrator", "mekanism:rotary_condensentrator",
-                                needsOf("mekanism:rotary_condensentrator")),
-                        spec("oxidizer", "mekanism:chemical_oxidizer",
-                                needsOf("mekanism:chemical_oxidizer")),
-                        spec("separator", "mekanism:electrolytic_separator",
+                                needsOf("mekanism:chemical_crystallizer")), 8, 0),
+                        at(spec("acid_infuser", "mekanism:chemical_infuser",
+                                needsOf("mekanism:chemical_infuser")), 2, 4),
+                        at(spec("trioxide_infuser", "mekanism:chemical_infuser",
+                                needsOf("mekanism:chemical_infuser")), 6, 4),
+                        at(spec("condensentrator", "mekanism:rotary_condensentrator",
+                                needsOf("mekanism:rotary_condensentrator")), -2, 4),
+                        at(spec("oxidizer", "mekanism:chemical_oxidizer",
+                                needsOf("mekanism:chemical_oxidizer")), 11, 4),
+                        at(spec("separator", "mekanism:electrolytic_separator",
                                 need("power", MachineConnections.Kind.POWER),
                                 need("fluid_in", MachineConnections.Kind.FLUID_IN),
                                 inactive("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
-                                need("gas_out_2", MachineConnections.Kind.GAS_OUT_2))),
+                                need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)), 6, 8)),
                 List.of(link("dirty_slurry", "dissolution", "slurry_out", "washer", "slurry_in"),
                         link("clean_slurry", "washer", "slurry_out", "crystallizer", "slurry_in"),
                         link("sulfuric_acid", "acid_infuser", "gas_out", "dissolution", "gas_in"),

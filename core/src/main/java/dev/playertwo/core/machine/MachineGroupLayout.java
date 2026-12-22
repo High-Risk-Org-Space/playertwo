@@ -29,17 +29,22 @@ public final class MachineGroupLayout {
     private MachineGroupLayout() {}
 
     /** One machine to place: block and needs, optionally pinned to a cell. */
-    public record Spec(String id, String block, List<Need> needs, List<String> disableTransmissions, Cell pinned) {
+    public record Spec(String id, String block, List<Need> needs, List<String> disableTransmissions, Cell pinned, Cell starting) {
         public Spec(String id, String block, List<Need> needs) {
-            this(id, block, needs, List.of(), null);
+            this(id, block, needs, List.of(), null, null);
         }
 
         public Spec pinnedAt(Cell at) {
-            return new Spec(id, block, needs, disableTransmissions, at);
+            return new Spec(id, block, needs, disableTransmissions, at, starting);
+        }
+
+        /** A known-good starting cell the search may improve on, without pinning it. */
+        public Spec startingAt(Cell at) {
+            return new Spec(id, block, needs, disableTransmissions, pinned, at);
         }
 
         public Spec disabling(List<String> transmissions) {
-            return new Spec(id, block, needs, transmissions, pinned);
+            return new Spec(id, block, needs, transmissions, pinned, starting);
         }
     }
 
@@ -95,6 +100,12 @@ public final class MachineGroupLayout {
         List<List<Cell>> starts = new ArrayList<>();
         starts.add(naiveRow(specs, sources));
         starts.add(compact(specs, sources));
+        if (specs.stream().allMatch(spec -> spec.starting() != null || spec.pinned() != null)) {
+            List<Cell> declared = new ArrayList<>();
+            for (Spec spec : specs) declared.add(spec.pinned() != null ? spec.pinned() : spec.starting());
+            for (int i = 0; i < sources.size(); i++) declared.add(new Cell(3 + 4 * i, 0, 2));
+            starts.add(declared);
+        }
         Result best = null;
         int naiveConduits = -1;
         for (int s = 0; s < starts.size(); s++) {
@@ -200,6 +211,14 @@ public final class MachineGroupLayout {
             if (e.conduit().equals(Kind.POWER.conduit)
                     || links.stream().anyMatch(l -> e.network().equals(l.network())))
                 reusable.addAll(e.cells());
+        // A machine the companion cannot stand beside cannot be fed: at least one clear
+        // horizontal neighbour at ground level, or the placement is not a working group.
+        for (Machine machine : machines) {
+            boolean reachable = false;
+            for (Side side : List.of(Side.NORTH, Side.EAST, Side.SOUTH, Side.WEST))
+                if (!occupied.contains(machine.at().plus(side))) reachable = true;
+            if (!reachable) return null;
+        }
         int reused = 0;
         for (Network network : layout.conduitNetworks())
             for (Cell cell : network.cells()) if (reusable.contains(cell)) reused++;
