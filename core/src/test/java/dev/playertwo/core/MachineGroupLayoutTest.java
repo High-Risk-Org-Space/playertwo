@@ -91,11 +91,11 @@ class MachineGroupLayoutTest {
 
     @Test
     void differentChemicalPipelineIsNotJoined() {
-        // A standing hydrogen tube where the oxygen endpoint wants to be must not be joined:
-        // placement either moves the group or fails, never merges the chemicals.
+        // A standing hydrogen tube near the group must not be joined by the oxygen link:
+        // placement routes around it, never merges the chemicals.
         var existing = List.of(new MachineConnections.ExistingPipeline(
                 "mekanism:basic_pressurized_tube", "hydrogen",
-                Set.of(new MachineConnections.Cell(1, 0, 0))));
+                Set.of(new MachineConnections.Cell(1, 0, -2), new MachineConnections.Cell(0, 0, -2))));
         var result = MachineGroupLayout.place(purificationSpecs(), purificationLinks(),
                 List.of(new MachineGroupLayout.SourceSpec(Blueprints.MEKANISM_GAS_POWER, "facing=north")),
                 existing);

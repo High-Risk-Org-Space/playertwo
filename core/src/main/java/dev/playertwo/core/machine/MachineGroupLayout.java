@@ -71,6 +71,15 @@ public final class MachineGroupLayout {
     public static Result place(List<Spec> specs, List<Link> links, List<SourceSpec> sources,
                                List<ExistingPipeline> existing) {
         int nodes = specs.size() + sources.size();
+        // Candidates also seed from standing pipelines: a machine cell whose assigned
+        // endpoint is a standing conduit cell, so joining it is one move away in search.
+        List<Cell> candidates = new ArrayList<>(CANDIDATES);
+        for (ExistingPipeline pipeline : existing)
+            for (Cell cell : pipeline.cells())
+                for (Side side : Side.values()) {
+                    Cell machineCell = new Cell(cell.x() - side.dx, 0, cell.z() - side.dz);
+                    if (!candidates.contains(machineCell)) candidates.add(machineCell);
+                }
         List<List<Cell>> starts = new ArrayList<>();
         starts.add(naiveRow(specs, sources));
         starts.add(snake(specs, sources));
@@ -87,7 +96,7 @@ public final class MachineGroupLayout {
                 improved = false;
                 for (int i = 0; i < nodes; i++) {
                     if (i < specs.size() && specs.get(i).pinned() != null) continue;
-                    for (Cell candidate : CANDIDATES) {
+                    for (Cell candidate : candidates) {
                         if (cells.contains(candidate)) continue;
                         List<Cell> trial = new ArrayList<>(cells);
                         trial.set(i, candidate);
