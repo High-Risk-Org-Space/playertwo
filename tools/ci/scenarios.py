@@ -635,7 +635,7 @@ def flooded_descent_diamond(ox):
     Pass evidence includes prospect phaseTicks in the log."""
     cmds = [f"fill {ox} -61 0 {ox+3} -41 10 minecraft:water",
             f"fill {ox+4} -61 0 {ox+34} -41 10 minecraft:stone",
-            f"fill {ox+6} -50 4 {ox+32} -49 6 minecraft:deepslate_diamond_ore"]
+            f"fill {ox+6} -49 4 {ox+32} -48 6 minecraft:deepslate_diamond_ore"]
     gear = ["companion give minecraft:iron_pickaxe 2", "companion give minecraft:stone_pickaxe 4",
             "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
             "companion give minecraft:crafting_table 1"]
