@@ -1193,7 +1193,9 @@ final class EntityBody implements Body {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -r; x <= r; x++) for (int y = -r / 2; y <= r; y++) for (int z = -r; z <= r; z++) {
             BlockState s = level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z));
-            if (!s.isAir() && exposed(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s))) counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
+            // No x-ray: only blocks with a clear line of sight count as seen. An exposed
+            // cave ore behind stone is not knowledge a player would have.
+            if (!s.isAir() && visible(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s))) counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
         }
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(24))) {
             if (e != me) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
@@ -1564,40 +1566,9 @@ final class EntityBody implements Body {
                 // again, forever, at -236,-25,-192 (diamond gear run 50737615481).
                 if (!scaffold.isEmpty() && !prospectActive && me.tickCount - lastProspectTick >= 400
                         && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; }
-                // Ore counted in sight nearby but not visible from here (behind the stone
-                // pile): search the surface for it instead of digging away underground,
-                // where it will never become visible (coal for gold smelting, #68).
-                if (src.prospectable() && seen.count(src.id()) > 0 && !below(6) && !prospectActive) {
-                    // Searching the surface only works dry and moving. In water at a
-                    // shoreline wander() found no path and this returned RUNNING
-                    // forever, never reaching prospect()'s dry-ground escape or its
-                    // staircase to the seen ore below (diamond gear run 50902929627:
-                    // iron ore 9 below at the bank, companion bobbing in water,
-                    // movement x260747 ticks standing by). Get dry first, as
-                    // prospecting does; if wandering cannot move, dig instead.
-                    if (me.isInWater()) {
-                        BlockPos dry = nearestDrySpot();
-                        if (dry != null && ++prospectDryTicks <= 1200) {
-                            noteProgress();
-                            event("gather", "mineStep", "seen-surface-dry", dry,
-                                    src.id() + " seen=" + seen.count(src.id()) + " dryTicks=" + prospectDryTicks);
-                            if (prospectDryTicks > 260 && escapePool(dry)) return Status.RUNNING;
-                            me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
-                            if (me.horizontalCollision) me.getJumpControl().jump();
-                            return Status.RUNNING;
-                        }
-                    } else if (me.onGround()) prospectDryTicks = 0;
-                    dbg("seen " + src.id() + " nearby but not visible; searching the surface");
-                    // Local search only: the ore is within scan radius (20), but a normal
-                    // 12-26 block wander walked out of that radius, the seen count dropped
-                    // to zero and prospecting took over underground (diamond outcomes
-                    // run 50904811451: iron seen behind the stone pile, never gathered).
-                    // If even the local search cannot move, dig instead of standing by.
-                    if (wanderLocal()) return Status.RUNNING;
-                    event("gather", "mineStep", "seen-surface-wander-failed", null,
-                            src.id() + " seen=" + seen.count(src.id()) + " inWater=" + me.isInWater()
-                                    + " pos=" + me.blockPosition().toShortString() + "; prospecting instead");
-                }
+                // No x-ray surface search: hidden ore is never targeted or searched
+                // for by position. Prospecting digs to the ore's worldgen level and
+                // branch-mines; only ore exposed in tunnel walls is then gathered.
                 if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
                 if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
