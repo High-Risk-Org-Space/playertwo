@@ -54,13 +54,13 @@ public final class MachineGroupLayout {
     public record Result(Layout layout, int score, int newConduitCells, int reusedCells,
                          int footprint, int naiveConduitCells) {}
 
-    /** Candidate machine cells: a 3-spaced grid, the spacing endpoints need to stay clear. */
+    /** Candidate machine cells: a 4-spaced grid, the spacing endpoints need to stay clear. */
     private static final List<Cell> CANDIDATES = candidates();
 
     private static List<Cell> candidates() {
         List<Cell> out = new ArrayList<>();
-        for (int z = -3; z <= 12; z += 3)
-            for (int x = -7; x <= 17; x += 3) out.add(new Cell(x, 0, z));
+        for (int z = -4; z <= 12; z += 4)
+            for (int x = -6; x <= 18; x += 4) out.add(new Cell(x, 0, z));
         return List.copyOf(out);
     }
 
@@ -110,7 +110,7 @@ public final class MachineGroupLayout {
     private static List<Cell> naiveRow(List<Spec> specs, List<SourceSpec> sources) {
         List<Cell> out = new ArrayList<>();
         for (int i = 0; i < specs.size(); i++)
-            out.add(specs.get(i).pinned() != null ? specs.get(i).pinned() : new Cell(2 + 3 * i, 0, 0));
+            out.add(specs.get(i).pinned() != null ? specs.get(i).pinned() : new Cell(2 + 4 * i, 0, 0));
         for (int i = 0; i < sources.size(); i++) out.add(new Cell(3 + 3 * i, 0, 2));
         return out;
     }
@@ -122,7 +122,7 @@ public final class MachineGroupLayout {
             if (spec.pinned() != null) { out.add(spec.pinned()); continue; }
             int row = placed / 4, col = placed % 4;
             if (row % 2 == 1) col = 3 - col;
-            out.add(new Cell(5 + 3 * col, 0, 3 * row));
+            out.add(new Cell(6 + 4 * col, 0, 4 * row));
             placed++;
         }
         for (int i = 0; i < sources.size(); i++) out.add(new Cell(3 + 3 * i, 0, 2));
@@ -134,7 +134,7 @@ public final class MachineGroupLayout {
         int placed = 0;
         for (Spec spec : specs) {
             if (spec.pinned() != null) { out.add(spec.pinned()); continue; }
-            out.add(new Cell(5 + 3 * (placed % 3), 0, 3 * (placed / 3)));
+            out.add(new Cell(6 + 4 * (placed % 3), 0, 4 * (placed / 3)));
             placed++;
         }
         for (int i = 0; i < sources.size(); i++) out.add(new Cell(3 + 3 * i, 0, 2));
