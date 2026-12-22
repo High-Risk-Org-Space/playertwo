@@ -615,6 +615,17 @@ public final class KnowledgeLoader {
         boolean found = false;
         try {
             var block = BuiltInRegistries.BLOCK.get(Compat.id(blockId));
+            // Bulk terrain is not an ore feature: stone/dirt/sand/gravel generate
+            // as terrain, so the ore-feature scan below always said "does not
+            // generate here" and every out-of-bound stone gather failed instantly
+            // in a replan loop x14346 (build run 51181141062). Answer by terrain
+            // family vs dimension instead.
+            var state = block.defaultBlockState();
+            String dim = level.dimension().location().toString();
+            if (state.is(BlockTags.BASE_STONE_OVERWORLD)) return dim.equals("minecraft:overworld");
+            if (state.is(BlockTags.BASE_STONE_NETHER)) return dim.equals("minecraft:the_nether");
+            if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND)
+                    || state.is(net.minecraft.world.level.block.Blocks.GRAVEL)) return !dim.equals("minecraft:the_end");
             for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes()) {
                 for (var step : biome.value().getGenerationSettings().features())
                     for (var placed : step)
