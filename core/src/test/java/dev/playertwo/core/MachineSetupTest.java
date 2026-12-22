@@ -191,10 +191,10 @@ class MachineSetupTest {
         assertEquals(Map.of("minecraft:water_bucket", 1),
                 Blueprints.extras(Blueprints.mekanismPurification()),
                 "a dry separator makes no oxygen, so the build gathers its water");
-        assertEquals("mekanism:basic_chemical_tank", purify.get("8,0,0").item(),
+        assertEquals("mekanism:basic_chemical_tank", purify.get("9,0,0").item(),
                 "hydrogen tubes into a tank, or it fills the separator and stops it");
         assertEquals("mekanism:basic_pressurized_tube", purify.get("4,0,0").item(), "hydrogen out the west side");
-        assertEquals("mekanism:basic_pressurized_tube", purify.get("7,0,0").item(), "into the tank's west side");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("8,0,0").item(), "into the tank's west side");
 
         // The injection chamber is not the bare machine either: its hydrogen chloride
         // chain stands south of it (oxidizers, condensentrator, two separators, infuser),

@@ -241,6 +241,19 @@ public final class MachineConnections {
             }
         }
 
+        // Endpoint cells of different tube/pipe networks must not touch either: the tubes
+        // standing there would merge the networks before any routing begins.
+        for (var a : claims.entrySet()) for (var b : claims.entrySet()) {
+            if (a.getKey().equals(b.getKey()) || a.getValue().equals(b.getValue())) continue;
+            if (a.getValue().contains("@unlinked:") || b.getValue().contains("@unlinked:")) continue;
+            String conduit = a.getValue().substring(0, a.getValue().indexOf('@'));
+            if (!conduit.equals(b.getValue().substring(0, b.getValue().indexOf('@')))) continue;
+            if (conduit.equals(Kind.POWER.conduit)) continue;
+            if (manhattan(a.getKey(), b.getKey()) == 1)
+                throw new IllegalStateException("conduit endpoints " + a.getKey() + " (" + a.getValue()
+                        + ") and " + b.getKey() + " (" + b.getValue() + ") touch: their networks would merge");
+        }
+
         // Route the non-power links. Order matters (a tube routed early can enclose a later
         // endpoint), so try the natural order first, then deterministic shuffles, until
         // every link routes. The declaration is fixed, so the result is fixed.

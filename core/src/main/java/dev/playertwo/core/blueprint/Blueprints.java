@@ -1220,7 +1220,7 @@ public final class Blueprints {
                                 machine("separator", "mekanism:electrolytic_separator", 5, 0,
                                         mekanismNeeds("mekanism:electrolytic_separator").toArray(
                                                 MachineConnections.Need[]::new)),
-                                machine("tank", "mekanism:basic_chemical_tank", 8, 0,
+                                machine("tank", "mekanism:basic_chemical_tank", 9, 0,
                                         mekanismDisable("mekanism:basic_chemical_tank"),
                                         mekanismNeeds("mekanism:basic_chemical_tank").toArray(
                                                 MachineConnections.Need[]::new))),
