@@ -2663,6 +2663,26 @@ final class EntityBody implements Body {
         // exit, and stopping escape there looped wander/escape at y=-11 forever (nether
         // branch run 50701169575, event ring escape/ascend stop in water).
         if (me.isInWater() && level().canSeeSky(me.blockPosition().above())) { escaping = false; escapeStair = false; pillarBase = null; detour = null; event("escape", "ascend", "stop", null, "in water under sky: swimming out instead"); dbg("in water under sky: swimming out instead of escaping up"); return false; }
+        if (me.isInWater()) {
+            // Underground pool: stair-escape places a step plank in the water and
+            // mines it back, rotating forever (diamond pickaxe run 50955323856).
+            // Swim for dry ground / climb a scaffold platform instead.
+            BlockPos dry = nearestDrySpot();
+            if (dry != null && escapePool(dry)) { noteProgress(); return true; }
+            for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos side = p.relative(d);
+                if (scaffold.contains(side) && solid(side) && open(side.above())) {
+                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY() + 1, side.getZ() + 0.5, 1.0);
+                    me.getJumpControl().jump(); noteProgress(); return true;
+                }
+            }
+            if (scaffoldItem() != null) {
+                BlockPos side = p.relative(pdir);
+                if (level().getBlockState(side).canBeReplaced() && mayChange(side)) { placeScaffold(side, scaffoldItem()); noteProgress(); return true; }
+                pdir = pdir.getClockWise();
+            }
+            if (dry != null) { me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0); if (me.horizontalCollision) me.getJumpControl().jump(); noteProgress(); return true; }
+        }
         int surface = surfaceAround();
         if (p.getY() >= surface && !enclosedHere()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
         if (p.getY() >= surface && enclosedHere()) {
@@ -2787,6 +2807,9 @@ final class EntityBody implements Body {
     /** Short of blocks with something out of reach: dig a few from nearby, the way a player would. False when done or nothing is diggable. */
     private boolean restock() {
         if (scaffoldCount() >= restockWant) { restocking = false; restockAt = null; return false; }
+        if (me.isInWater()) { // no ground to dig in a pool; platform/escape uses carried blocks (run 50955323856)
+            planksFromLogs(); restocking = false; restockAt = null; restockBlockedUntil = me.tickCount + 600; return false;
+        }
         if (restockAt != null && level().getBlockState(restockAt).isAir()) restockAt = null;
         if (restockAt == null && restockDry >= 6) { // digging, but nothing to show for it (a full inventory, a pack that changes drops)
             restockDry = 0; restocking = false; restockBlockedUntil = me.tickCount + 600;
