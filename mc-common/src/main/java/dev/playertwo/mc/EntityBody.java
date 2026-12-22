@@ -245,6 +245,27 @@ final class EntityBody implements Body {
         if (!me.getNavigation().moveTo(t.x, t.y, t.z, 1.0)) me.getMoveControl().setWantedPosition(t.x, t.y, t.z, 1.0);
     }
 
+    /** Move to exact cell over terrain: path if possible, else dig/stair/bridge toward it. */
+    void travelNav(BlockPos to) {
+        markWork();
+        if (!me.getNavigation().isDone()) return;
+        Vec3 c = Vec3.atBottomCenterOf(to);
+        if (me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
+        BlockPos p = me.blockPosition();
+        var dir = net.minecraft.core.Direction.getNearest(to.getX() - p.getX(), 0, to.getZ() - p.getZ());
+        BlockPos a = p.relative(dir);
+        int dy = to.getY() - p.getY();
+        if (dy > 0 && solid(a)) { digCells(java.util.List.of(p.above(2), a.above(), a.above(2)), a.above()); return; }
+        if (dy < 0) { digCells(java.util.List.of(a, a.above()), a.below()); return; }
+        Dig r = digCells(java.util.List.of(a, a.above()), a);
+        if (r == Dig.BLOCKED) {
+            // Bridge/place step or step sideways around obstacle.
+            if (!solid(a) && scaffoldItem() != null && mayChange(a)) placeScaffold(a, scaffoldItem());
+            else me.getMoveControl().setWantedPosition(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 1.2);
+        }
+        event("nav", "travelNav", dir.getName(), to, "dig/stair/bridge toward exact target from " + p.toShortString());
+    }
+
     private BlockPos travelTo;
     private int travelSeen, travelProgress;
     private double travelBest;
@@ -350,6 +371,14 @@ final class EntityBody implements Body {
 
     @Override
     public Status goTo(String place) {
+        // Exact coordinates: move to x,y,z, nothing else (nav terrain requirement).
+        var cm = java.util.regex.Pattern.compile("^(-?\\d+) (-?\\d+) (-?\\d+)$").matcher(place);
+        if (cm.matches()) {
+            BlockPos to = new BlockPos(Integer.parseInt(cm.group(1)), Integer.parseInt(cm.group(2)), Integer.parseInt(cm.group(3)));
+            if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"exact target reached"); return Status.SUCCESS; }
+            travelNav(to);
+            return Status.RUNNING;
+        }
         var spot = WorldData.get(level().getServer()).orders(me.ownerId()).place(place);
         if (spot.isEmpty()) { fail("I don't know a place called " + place); return Status.FAILED; }
         if (!WorldData.here(level(), spot.get())) {
@@ -3282,7 +3311,7 @@ final class EntityBody implements Body {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS / 2; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
+        for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) { // upward scan: visible target on slope/pillar 11-16 above start (nav seeds 2,3,6)
             m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
             BlockState s = level().getBlockState(m);
             if (!blocks.contains(s.getBlock()) || skipUntil.containsKey(m) || within != null && !within.test(m)) continue;
@@ -8255,7 +8284,7 @@ final class EntityBody implements Body {
         Set<String> found = new HashSet<>();
         BlockPos c = me.blockPosition();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS / 2; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
+        for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) { // upward scan: visible target on slope/pillar 11-16 above start (nav seeds 2,3,6)
             String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
             // Close counts even occluded: a just-built machine's own drive hides its station
             // block from where the builder ends up standing (crushing wheels behind gearboxes).

@@ -200,6 +200,8 @@ public final class CommandParser {
         if (t.matches("(scan|check|look in|look through)( (the |your |nearby )?(chests|storage|containers))?")) return Optional.of(new Goal.Scan());
         if (t.matches("((fight|kill|slay|beat|take on|help (me )?(fight|kill)) (the )?(ender )?dragon|dragon fight|fight the dragon with me)")) return Optional.of(new Goal.DragonFight());
         if (t.matches("((respawn|resummon|summon|bring back|revive) (the )?(ender )?dragon( again)?|respawn the dragon)")) return Optional.of(new Goal.RespawnDragon());
+        Matcher coords = Pattern.compile("^(?:go|walk|head)(?: to)? (-?\\d+) (-?\\d+) (-?\\d+)$").matcher(t);
+        if (coords.matches()) return Optional.of(new Goal.GoTo(coords.group(1) + " " + coords.group(2) + " " + coords.group(3)));
         Matcher g = GOTO.matcher(t);
         if (g.matches()) return Optional.of(new Goal.GoTo(g.group(1)));
         Matcher j = RADIUS.matcher(t);

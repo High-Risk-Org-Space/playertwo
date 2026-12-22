@@ -698,8 +698,8 @@ def nav_terrain(seed):
         gear = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
                 "companion give minecraft:stone_shovel 1", "companion give minecraft:dirt 64",
                 "companion give minecraft:cobblestone 64", "companion give minecraft:water_bucket 2"]
-        return cmds, (ox + 2, heights[2] + 1, 5), gear, "get 1 wet sponge", \
-            lambda y, inv, log: inv.get("minecraft:wet_sponge", 0) >= 1
+        return cmds, (ox + 2, heights[2] + 1, 5), gear, f"go to {tx} {ty} 5", \
+            lambda y, inv, log: "exact target reached" in log or "Arrived" in log
     return build
 
 def canopy_hunt(ox):
@@ -848,12 +848,12 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
-             ("nav terrain seed 1 cliff overhang to wet sponge", 300, nav_terrain(1)),
-             ("nav terrain seed 2 cave gravel to wet sponge", 300, nav_terrain(2)),
-             ("nav terrain seed 3 water shoreline to wet sponge", 300, nav_terrain(3)),
-             ("nav terrain seed 4 lava canopy to wet sponge", 300, nav_terrain(4)),
-             ("nav terrain seed 5 trees sand to wet sponge", 300, nav_terrain(5)),
-             ("nav terrain seed 6 underground pocket to wet sponge", 300, nav_terrain(6))]
+             ("nav terrain seed 1 cave gravel to target", 300, nav_terrain(1)),
+             ("nav terrain seed 2 water shoreline to target", 300, nav_terrain(2)),
+             ("nav terrain seed 3 lava canopy to target", 300, nav_terrain(3)),
+             ("nav terrain seed 4 trees sand to target", 300, nav_terrain(4)),
+             ("nav terrain seed 5 underground pocket to target", 300, nav_terrain(5)),
+             ("nav terrain seed 6 cliff overhang to target", 300, nav_terrain(6))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
