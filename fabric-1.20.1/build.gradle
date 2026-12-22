@@ -14,7 +14,11 @@ repositories {
     }
 }
 dependencies {
-    modImplementation 'io.github.ladysnake:automatone:0.11.0'
+    // Upstream automatone jar is quilt.mod.json-only/intermediary: Fabric Loom does
+    // not remap it (compile error: cannot access class_1309/class_2338, run 51163373594).
+    // The only consumable Automatone for Fabric 1.20.1 is PlayerEngine's fork, shipped
+    // inside its jar. Benchmark that artifact instead; still dependency-only.
+    modImplementation 'curse.maven:playerengine-1322604:7516399'
     modImplementation 'dev.onyxstudios.cardinal-components-api:cardinal-components-entity:5.2.1'
     modImplementation 'dev.onyxstudios.cardinal-components-api:cardinal-components-world:5.2.1'
     modImplementation 'com.jamieswhiteshirt:reach-entity-attributes:2.4.0'
@@ -26,3 +30,7 @@ repositories {
     maven { url = 'https://maven.quiltmc.org/repository/release' }
     maven { url = 'https://maven.jamieswhiteshirt.com/libs-release' }
 }
+
+repositories { maven { url = 'https://cursemaven.com' } }
+dependencies { modImplementation 'dev.architectury:architectury-fabric:9.2.14' }
+repositories { maven { url = 'https://maven.architectury.dev/' } }
