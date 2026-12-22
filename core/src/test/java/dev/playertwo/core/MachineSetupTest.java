@@ -166,23 +166,24 @@ class MachineSetupTest {
             Goal.Build b = Blueprints.mekanismMachine(machine).orElseThrow();
             var c = cells(b);
             assertEquals("mekanism:" + machine, c.get("2,0,0").item());
-            assertEquals("facing=north", c.get("2,0,0").state(), "front north, power face south");
+            assertEquals("facing=north", c.get("2,0,0").state(), "front north; the power side is configured south");
             assertEquals("mekanism:basic_universal_cable", c.get("2,0,1").item());
             assertEquals(Blueprints.MEKANISM_POWER, c.get("2,0,2").item());
             assertEquals("facing=north", c.get("2,0,2").state());
         }
         assertTrue(Blueprints.mekanismMachine("fusion_reactor").isEmpty());
 
-        // The purification chamber is not the bare machine: its oxygen supply is built with it.
+        // The purification chamber is not the bare machine: its oxygen supply is built with it,
+        // on the model's assigned sides (power south, gas in west, separator gas out west/east),
+        // not on whichever faces the machines' default configurations use.
         var purify = cells(Blueprints.mekanismMachine("purification_chamber").orElseThrow());
-        assertEquals("mekanism:electrolytic_separator", purify.get("4,0,0").item());
-        assertEquals("facing=north", purify.get("4,0,0").state(), "oxygen tank on the west face, into the tube");
-        assertEquals("mekanism:basic_pressurized_tube", purify.get("3,0,0").item());
-        assertEquals("mekanism:basic_pressurized_tube", purify.get("3,1,0").item());
-        assertEquals("mekanism:basic_pressurized_tube", purify.get("2,1,0").item(), "tube over the chamber, oxygen in its top face");
+        assertEquals("mekanism:electrolytic_separator", purify.get("5,0,0").item());
+        assertEquals("facing=north", purify.get("5,0,0").state(), "facing is not tuned to the oxygen face");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("6,0,0").item(), "oxygen out the east side");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("1,0,0").item(), "oxygen into the chamber's west side");
         assertEquals("mekanism:purification_chamber", purify.get("2,0,0").item());
-        assertEquals("mekanism:basic_universal_cable", purify.get("4,0,1").item(), "power behind the separator");
-        assertEquals("mekanism:basic_universal_cable", purify.get("2,0,1").item(), "power behind the chamber");
+        assertEquals("mekanism:basic_universal_cable", purify.get("5,0,1").item(), "power south of the separator");
+        assertEquals("mekanism:basic_universal_cable", purify.get("2,0,1").item(), "power south of the chamber");
         assertEquals(Blueprints.MEKANISM_GAS_POWER, purify.get("3,0,2").item());
         assertEquals(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube"),
                 Blueprints.GROUPS.get(Blueprints.MEKANISM_GAS_POWER).get(0),
@@ -190,41 +191,48 @@ class MachineSetupTest {
         assertEquals(Map.of("minecraft:water_bucket", 1),
                 Blueprints.extras(Blueprints.mekanismPurification()),
                 "a dry separator makes no oxygen, so the build gathers its water");
-        assertEquals("mekanism:basic_chemical_tank", purify.get("6,0,0").item(),
-                "hydrogen ejects east into a tank, or it fills the separator and stops it");
-        assertEquals("mekanism:basic_pressurized_tube", purify.get("5,0,0").item());
+        assertEquals("mekanism:basic_chemical_tank", purify.get("8,0,0").item(),
+                "hydrogen tubes into a tank, or it fills the separator and stops it");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("4,0,0").item(), "hydrogen out the west side");
+        assertEquals("mekanism:basic_pressurized_tube", purify.get("7,0,0").item(), "into the tank's west side");
 
         // The injection chamber is not the bare machine either: its hydrogen chloride
-        // chain stands south of it (oxidizer, condensentrator, two separators, infuser).
+        // chain stands south of it (oxidizers, condensentrator, two separators, infuser),
+        // every machine facing north and connected on its assigned sides.
         var inject = cells(Blueprints.mekanismMachine("chemical_injection_chamber").orElseThrow());
         assertEquals("mekanism:chemical_injection_chamber", inject.get("2,0,0").item());
-        assertEquals("mekanism:basic_pressurized_tube", inject.get("2,1,0").item(), "acid tube over the chamber");
+        assertEquals("mekanism:basic_pressurized_tube", inject.get("1,0,0").item(), "acid into the chamber's west side");
         assertEquals("mekanism:chemical_infuser", inject.get("2,0,3").item());
-        assertEquals("mekanism:electrolytic_separator", inject.get("-1,0,3").item(), "water separator, hydrogen east");
+        assertEquals("mekanism:basic_pressurized_tube", inject.get("2,0,2").item(), "acid out the infuser's north side");
+        assertEquals("mekanism:electrolytic_separator", inject.get("-1,0,3").item(), "water separator");
         assertEquals("mekanism:electrolytic_separator", inject.get("5,0,6").item(), "brine separator");
-        assertEquals("facing=south", inject.get("5,0,6").state(), "chlorine ejects east facing south");
+        assertEquals("facing=north", inject.get("5,0,6").state(), "chlorine side is configured, not faced");
         assertEquals("mekanism:rotary_condensentrator", inject.get("8,0,3").item());
         assertEquals("mekanism:chemical_oxidizer", inject.get("11,0,3").item());
-        assertEquals("facing=north", inject.get("11,0,3").state(), "oxidizer output west");
-        assertEquals("mekanism:basic_mechanical_pipe", inject.get("5,1,6").item(), "liquid brine over the separator");
+        assertEquals("facing=north", inject.get("11,0,3").state());
+        assertEquals("mekanism:basic_pressurized_tube", inject.get("11,0,2").item(), "brine gas out the oxidizer's north side");
+        assertEquals("mekanism:basic_mechanical_pipe", inject.get("5,1,6").item(), "liquid brine into the separator's top");
+        assertEquals("mekanism:basic_mechanical_pipe", inject.get("8,1,3").item(), "liquid brine out of the condensentrator's top");
         assertEquals(Blueprints.MEKANISM_GAS_POWER, inject.get("4,0,2").item());
         assertEquals(Map.of("minecraft:water_bucket", 1), Blueprints.extras(Blueprints.mekanismInjection()),
                 "only the water separator starts with a bucket; brine is made, not poured");
 
-        // The slurry chain: dissolution, washer, crystallizer east along the row, the
-        // sulfuric acid chain south of them.
+        // The slurry chain: dissolution, washer and crystallizer east along the row, slurry
+        // out of each east side into the next west side, the sulfuric acid chain south.
         var slurry = cells(Blueprints.mekanismMachine("chemical_dissolution_chamber").orElseThrow());
         assertEquals("mekanism:chemical_dissolution_chamber", slurry.get("2,0,0").item());
-        assertEquals("mekanism:chemical_washer", slurry.get("4,0,0").item());
-        assertEquals("mekanism:chemical_crystallizer", slurry.get("6,0,0").item());
-        assertEquals("mekanism:basic_pressurized_tube", slurry.get("3,0,0").item(), "dirty slurry east");
-        assertEquals("mekanism:basic_pressurized_tube", slurry.get("5,0,0").item(), "clean slurry east");
-        assertEquals("mekanism:basic_pressurized_tube", slurry.get("2,1,0").item(), "acid tube over the chamber");
-        assertEquals("mekanism:chemical_infuser", slurry.get("2,0,3").item(), "sulfuric acid infuser");
-        assertEquals("mekanism:chemical_infuser", slurry.get("6,0,3").item(), "sulfur trioxide infuser");
-        assertEquals("mekanism:rotary_condensentrator", slurry.get("0,0,3").item(), "water vapour");
-        assertEquals("mekanism:chemical_oxidizer", slurry.get("9,0,3").item(), "sulfur dioxide");
-        assertEquals("mekanism:electrolytic_separator", slurry.get("4,0,6").item(), "oxygen");
+        assertEquals("mekanism:chemical_washer", slurry.get("5,0,0").item());
+        assertEquals("mekanism:chemical_crystallizer", slurry.get("8,0,0").item());
+        assertEquals("mekanism:basic_pressurized_tube", slurry.get("3,0,0").item(), "dirty slurry out the east side");
+        assertEquals("mekanism:basic_pressurized_tube", slurry.get("4,0,0").item(), "into the washer's west side");
+        assertEquals("mekanism:basic_pressurized_tube", slurry.get("6,0,0").item(), "clean slurry out the east side");
+        assertEquals("mekanism:basic_pressurized_tube", slurry.get("7,0,0").item(), "into the crystallizer's west side");
+        assertEquals("mekanism:basic_pressurized_tube", slurry.get("1,0,0").item(), "acid into the chamber's west side");
+        assertEquals("mekanism:chemical_infuser", slurry.get("2,0,4").item(), "sulfuric acid infuser");
+        assertEquals("mekanism:chemical_infuser", slurry.get("6,0,4").item(), "sulfur trioxide infuser");
+        assertEquals("mekanism:rotary_condensentrator", slurry.get("-2,0,4").item(), "water vapour");
+        assertEquals("mekanism:chemical_oxidizer", slurry.get("11,0,4").item(), "sulfur dioxide");
+        assertEquals("mekanism:electrolytic_separator", slurry.get("6,0,8").item(), "oxygen");
         assertEquals(Map.of("minecraft:water_bucket", 7), Blueprints.extras(Blueprints.mekanismSlurry()),
                 "separator, washer (five) and condensentrator water");
 
@@ -232,6 +240,113 @@ class MachineSetupTest {
         var tank = cells(Blueprints.mekanismMachine("basic_chemical_tank").orElseThrow());
         assertEquals(Map.of("2,0,0", tank.get("2,0,0")), tank);
         assertEquals("mekanism:basic_chemical_tank", tank.get("2,0,0").item());
+    }
+
+    /**
+     * The six-side connection model behind the Mekanism layouts: every need takes its
+     * kind's side on every machine, the conduit cell beside the machine on that side is in
+     * the layout, each link's conduit run actually connects its two endpoint cells, tube
+     * networks carrying different chemicals never touch, and the side configuration the
+     * body applies names the assigned side for each active need and NONE elsewhere. The
+     * adapter pack declares the same connections per recipe type.
+     */
+    @Test
+    void mekanismLayoutsUseAssignedSides() throws Exception {
+        List<Goal.Build> builds = new ArrayList<>();
+        for (String machine : Blueprints.MEKANISM_MACHINES)
+            builds.add(Blueprints.mekanismMachine(machine).orElseThrow());
+        for (Goal.Build build : builds) {
+            var cells = cells(build);
+            var assignments = Blueprints.mekanismAssignments(build);
+            assertFalse(assignments.isEmpty(), build.name());
+            Map<String, dev.playertwo.core.machine.MachineConnections.Assignment> byNeed = new HashMap<>();
+            for (var a : assignments) {
+                byNeed.put(a.machine().id() + "." + a.need().id(), a);
+                assertEquals(a.need().kind().side, a.side(),
+                        build.name() + " " + a.machine().id() + "." + a.need().id() + " takes its kind's side");
+                assertEquals(a.machine().at().plus(a.side()), a.endpoint());
+                if (a.need().active() && Blueprints.mekanismLinks(build).stream().anyMatch(l ->
+                        (l.fromMachine() + "." + l.fromNeed()).equals(a.machine().id() + "." + a.need().id())
+                                || (l.toMachine() + "." + l.toNeed()).equals(a.machine().id() + "." + a.need().id())
+                                || a.need().kind() == dev.playertwo.core.machine.MachineConnections.Kind.POWER)) {
+                    var endpoint = cells.get(a.endpoint().x() + "," + a.endpoint().y() + "," + a.endpoint().z());
+                    assertNotNull(endpoint, build.name() + " " + a.machine().id() + "." + a.need().id() + " endpoint");
+                    assertEquals(a.need().kind().conduit, endpoint.item(),
+                            build.name() + " " + a.machine().id() + "." + a.need().id() + " conduit beside the machine");
+                }
+                // Every machine faces north: connections come from the configuration, not facing.
+                var machineCell = cells.get(a.machine().at().x() + ",0," + a.machine().at().z());
+                assertEquals("facing=north", machineCell.state(), build.name() + " " + a.machine().id());
+            }
+            // Each link's run connects its endpoints through conduit cells of its kind.
+            for (var link : Blueprints.mekanismLinks(build)) {
+                var from = byNeed.get(link.fromMachine() + "." + link.fromNeed());
+                var to = byNeed.get(link.toMachine() + "." + link.toNeed());
+                String conduit = from.need().kind().conduit;
+                Set<String> reached = new HashSet<>();
+                Deque<String> queue = new ArrayDeque<>();
+                String start = from.endpoint().x() + "," + from.endpoint().y() + "," + from.endpoint().z();
+                String goal = to.endpoint().x() + "," + to.endpoint().y() + "," + to.endpoint().z();
+                reached.add(start);
+                queue.add(start);
+                while (!queue.isEmpty()) {
+                    String[] parts = queue.poll().split(",");
+                    int x = Integer.parseInt(parts[0]), y = Integer.parseInt(parts[1]), z = Integer.parseInt(parts[2]);
+                    for (var side : dev.playertwo.core.machine.MachineConnections.Side.values()) {
+                        String next = (x + side.dx) + "," + (y + side.dy) + "," + (z + side.dz);
+                        var cell = cells.get(next);
+                        if (cell != null && cell.item().equals(conduit) && reached.add(next)) queue.add(next);
+                    }
+                }
+                assertTrue(reached.contains(goal),
+                        build.name() + " link " + link.fromMachine() + "." + link.fromNeed()
+                                + " -> " + link.toMachine() + "." + link.toNeed() + " connects");
+            }
+            // Conduit networks carrying different chemicals never touch: touching tubes merge.
+            var networks = Blueprints.mekanismNetworks(build);
+            for (int i = 0; i < networks.size(); i++) for (int j = i + 1; j < networks.size(); j++) {
+                assertTrue(Collections.disjoint(networks.get(i), networks.get(j)), build.name());
+                for (var cell : networks.get(i))
+                    for (var side : dev.playertwo.core.machine.MachineConnections.Side.values())
+                        assertFalse(networks.get(j).contains(cell.plus(side)),
+                                build.name() + ": conduit networks touch at " + cell);
+            }
+            // Each link's endpoints lie in one routed network.
+            for (var link : Blueprints.mekanismLinks(build)) {
+                var from = byNeed.get(link.fromMachine() + "." + link.fromNeed());
+                var to = byNeed.get(link.toMachine() + "." + link.toNeed());
+                assertTrue(networks.stream().anyMatch(n -> n.contains(from.endpoint()) && n.contains(to.endpoint())),
+                        build.name() + " link " + link.fromMachine() + "." + link.fromNeed() + " in one network");
+            }
+            // The configuration applied at build completion matches the assignments.
+            for (var config : Blueprints.sideConfigs(build)) {
+                assertEquals(6, config.dataBySide().size(), build.name() + " " + config.block());
+                for (var a : assignments) {
+                    if (!a.machine().at().equals(config.at())) continue;
+                    if (!a.need().kind().transmission.equals(config.transmission())) continue;
+                    assertEquals(a.need().active() ? a.need().kind().dataType : "NONE",
+                            config.dataBySide().get(a.side()),
+                            build.name() + " " + a.machine().id() + "." + a.need().id() + " configured side");
+                }
+            }
+        }
+        // The adapter pack declares the same connections the layouts are built from.
+        AdapterRegistry ad = new AdapterRegistry();
+        try (var in = getClass().getResourceAsStream("/playertwo/adapters/mekanism.json")) {
+            assertNotNull(in, "bundled mekanism adapter pack");
+            ad.load(new InputStreamReader(in));
+        }
+        for (String type : List.of("mekanism:enriching", "mekanism:crushing", "mekanism:combining",
+                "mekanism:sawing", "mekanism:metallurgic_infusing", "mekanism:compressing",
+                "mekanism:purifying", "mekanism:injecting", "mekanism:slurry_chain")) {
+            var declared = ad.connections(type);
+            assertFalse(declared.isEmpty(), type + " declares its connections");
+            String station = ad.supportFor(type).station();
+            var layoutKinds = Blueprints.mekanismNeeds(station).stream().map(n -> n.kind()).toList();
+            var declaredKinds = declared.stream()
+                    .filter(k -> k.conduit != null).toList();
+            assertEquals(layoutKinds, declaredKinds, type + " connections match the layout declaration");
+        }
     }
 
     @Test

@@ -11,7 +11,12 @@
           "input"
         ],
         "output": "output"
-      }
+      },
+      "connections": [
+        "power",
+        "item_in",
+        "item_out"
+      ]
     },
     "mekanism:crushing": {
       "mode": "machine",
@@ -22,7 +27,12 @@
           "input"
         ],
         "output": "output"
-      }
+      },
+      "connections": [
+        "power",
+        "item_in",
+        "item_out"
+      ]
     },
     "mekanism:combining": {
       "mode": "machine",
@@ -34,7 +44,12 @@
           "extraInput"
         ],
         "output": "output"
-      }
+      },
+      "connections": [
+        "power",
+        "item_in",
+        "item_out"
+      ]
     },
     "mekanism:sawing": {
       "mode": "machine",
@@ -45,7 +60,12 @@
           "input"
         ],
         "output": "mainOutput"
-      }
+      },
+      "connections": [
+        "power",
+        "item_in",
+        "item_out"
+      ]
     },
     "mekanism:metallurgic_infusing": {
       "mode": "machine",
@@ -92,7 +112,12 @@
             "per": 10
           }
         }
-      }
+      },
+      "connections": [
+        "power",
+        "item_in",
+        "item_out"
+      ]
     },
     "mekanism:compressing": {
       "mode": "machine",
@@ -110,7 +135,12 @@
             "per": 200
           }
         }
-      }
+      },
+      "connections": [
+        "power",
+        "item_in",
+        "item_out"
+      ]
     },
     "mekanism:purifying": {
       "mode": "machine",
@@ -131,6 +161,12 @@
       },
       "supply": [
         "mekanism:electrolytic_separator"
+      ],
+      "connections": [
+        "power",
+        "gas_in",
+        "item_in",
+        "item_out"
       ]
     },
     "mekanism:injecting": {
@@ -158,7 +194,13 @@
             "supply": true
           }
         }
-      }
+      },
+      "connections": [
+        "power",
+        "gas_in",
+        "item_in",
+        "item_out"
+      ]
     },
     "mekanism:slurry_chain": {
       "mode": "machine",
@@ -170,6 +212,12 @@
         "mekanism:chemical_crystallizer",
         "mekanism:chemical_infuser",
         "mekanism:chemical_oxidizer"
+      ],
+      "connections": [
+        "power",
+        "gas_in",
+        "slurry_out",
+        "item_in"
       ]
     }
   },

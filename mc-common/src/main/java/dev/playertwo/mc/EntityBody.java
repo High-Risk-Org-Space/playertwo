@@ -2280,6 +2280,136 @@ final class EntityBody implements Body {
     }
 
     /**
+     * Set each machine's own side configuration to the layout's assigned sides, as a player
+     * would in its side-configuration screen: power on the south face, liquid on top, gas in
+     * west and out north, and NONE everywhere the layout connects nothing, so a routed tube
+     * beside a machine cannot connect to a face the layout did not declare. This is what
+     * makes the layout independent of each machine's default configuration and facing: the
+     * conduit runs were routed to the assigned sides, and the machines are told those are
+     * the sides that carry each kind. Found reflectively (the mod is not a compile
+     * dependency, as with the condensentrator's mode switch); read back afterwards, and a
+     * machine that will not take its configuration fails the build rather than standing
+     * built and unusable. Once per build site.
+     */
+    private String sideConfigFor;
+    private boolean fitSideConfigs(Goal.Build build) {
+        var configs = dev.playertwo.core.blueprint.Blueprints.sideConfigs(build);
+        if (configs.isEmpty()) return true;
+        String key = build.name() + "@" + buildAnchor;
+        if (key.equals(sideConfigFor)) return true;
+        Map<BlockPos, String> summary = new LinkedHashMap<>();
+        for (var assignment : dev.playertwo.core.blueprint.Blueprints.mekanismAssignments(build)) {
+            BlockPos cell = buildAnchor.offset(assignment.machine().at().x(),
+                    assignment.machine().at().y(), assignment.machine().at().z());
+            summary.merge(cell, assignment.need().id() + "=" + assignment.side().label()
+                    + (assignment.need().active() ? "" : "(none)"), (a, b) -> a + " " + b);
+        }
+        for (var config : configs) {
+            BlockPos cell = buildAnchor.offset(config.at().x(), config.at().y(), config.at().z());
+            var be = level().getBlockEntity(cell);
+            if (be == null) {
+                fail("the " + config.block() + " at " + cell.toShortString() + " has no machine to configure");
+                return false;
+            }
+            try {
+                Object component = be.getClass().getMethod("getConfig").invoke(be);
+                java.lang.reflect.Method getConfig = null;
+                for (var m : component.getClass().getMethods())
+                    if (m.getName().equals("getConfig") && m.getParameterCount() == 1) getConfig = m;
+                Class<?> transmissionClass = getConfig.getParameterTypes()[0];
+                Object transmission = enumValue(transmissionClass, config.transmission().toUpperCase(Locale.ROOT));
+                if (transmission == null && List.of("gas", "slurry", "infusion", "pigment").contains(config.transmission()))
+                    transmission = enumValue(transmissionClass, "CHEMICAL"); // newer Mekanism merges the chemicals
+                boolean allNone = config.dataBySide().values().stream().allMatch("NONE"::equals);
+                if (transmission == null) {
+                    if (allNone) continue;
+                    fail("the " + config.block() + " has no " + config.transmission() + " side configuration");
+                    return false;
+                }
+                Object info = getConfig.invoke(component, transmission);
+                if (info == null) {
+                    if (allNone) continue;
+                    fail("the " + config.block() + " does not configure " + config.transmission() + " sides");
+                    return false;
+                }
+                java.lang.reflect.Method setDataType = null;
+                for (var m : info.getClass().getMethods())
+                    if (m.getName().equals("setDataType") && m.getParameterCount() == 2) setDataType = m;
+                Class<?> dataClass = setDataType.getParameterTypes()[0];
+                Class<?> relativeClass = setDataType.getParameterTypes()[1].getComponentType();
+                String facing = "north";
+                for (var prop : level().getBlockState(cell).getProperties())
+                    if (prop.getName().equals("facing"))
+                        facing = String.valueOf(level().getBlockState(cell).getValue(prop));
+                for (var e : config.dataBySide().entrySet()) {
+                    Object relative = enumValue(relativeClass, relativeSide(facing, e.getKey()));
+                    Object sides = java.lang.reflect.Array.newInstance(relativeClass, 1);
+                    java.lang.reflect.Array.set(sides, 0, relative);
+                    setDataType.invoke(info, enumValue(dataClass, e.getValue()), sides);
+                }
+                // Tell the machine each side changed, so capabilities and neighbours refresh:
+                // a tube already standing against the face connects now, not on reload.
+                try {
+                    var sideChanged = component.getClass().getMethod("sideChanged", transmissionClass, relativeClass);
+                    for (var side : config.dataBySide().keySet())
+                        sideChanged.invoke(component, transmission,
+                                enumValue(relativeClass, relativeSide(facing, side)));
+                } catch (NoSuchMethodException ignored) {
+                    // Older/newer shape: the configuration itself is set and read back below.
+                }
+                var getDataType = info.getClass().getMethod("getDataType", relativeClass);
+                for (var e : config.dataBySide().entrySet()) {
+                    Object actual = getDataType.invoke(info,
+                            enumValue(relativeClass, relativeSide(facing, e.getKey())));
+                    if (!String.valueOf(actual).equals(e.getValue())) {
+                        fail("the " + config.block() + " kept " + actual + " on its "
+                                + e.getKey().label() + " " + config.transmission() + " side, not " + e.getValue());
+                        return false;
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                dbg("build " + build.name() + ": side config failed for " + config.block()
+                        + " " + config.transmission() + " at " + cell.toShortString() + ": " + e);
+                fail("I couldn't configure the sides of the " + config.block());
+                return false;
+            }
+        }
+        sideConfigFor = key;
+        summary.forEach((cell, sides) -> dbg("build " + build.name() + ": side config "
+                + BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock())
+                + " at " + cell.toShortString() + " " + sides));
+        return true;
+    }
+
+    /** An enum constant by name, or null where this version of the mod has no such constant. */
+    private static Object enumValue(Class<?> enumClass, String name) {
+        for (Object constant : enumClass.getEnumConstants())
+            if (((Enum<?>) constant).name().equals(name)) return constant;
+        return null;
+    }
+
+    /** The relative side name for an absolute side of a machine facing {@code facing}. */
+    private static String relativeSide(String facing,
+            dev.playertwo.core.machine.MachineConnections.Side side) {
+        return switch (side) {
+            case UP -> "TOP";
+            case DOWN -> "BOTTOM";
+            default -> {
+                if (side.label().equals(facing)) yield "FRONT";
+                if (side.opposite().label().equals(facing)) yield "BACK";
+                // Left of north is east, of east south, of south west, of west north.
+                String left = switch (facing) {
+                    case "north" -> "east";
+                    case "east" -> "south";
+                    case "south" -> "west";
+                    default -> "north";
+                };
+                yield side.label().equals(left) ? "LEFT" : "RIGHT";
+            }
+        };
+    }
+
+    /**
      * The gas setups' water consumers start dry: pour the gathered water buckets into
      * them as the build completes, empty buckets back — one into each electrolytic
      * separator, five into a chemical washer (an ore's slurry rinses in 5,000 mB), one
@@ -2628,6 +2758,7 @@ final class EntityBody implements Body {
             linkSourceRelay(build);
             fitStorageCell(build);
             fitPatterns(build);
+            if (!fitSideConfigs(build)) return Status.FAILED;
             if (!fitSeparatorWater(build)) return Status.FAILED;
             if (!fitAlloyerHeat(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
