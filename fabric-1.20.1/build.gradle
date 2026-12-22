@@ -1,3 +1,18 @@
 plugins { id 'fabric-loom' version '1.19.7' }
 ext { mc = '1.20.1'; fapi = '0.92.12+1.20.1'; javaVer = 17; mcRange = '~1.20.1'; compat = 'compat-1.20.1' }
 apply from: '../gradle/fabric-module.gradle'
+
+// SPIKE ONLY (spike/automatone-nav): Automatone 0.11.0 dependency for navigation
+// benchmarking. Dependency-only, no vendored source; never merges without an
+// explicit adoption decision. Upstream is Fabric/Quilt 1.20.1 only.
+repositories {
+    maven { url = 'https://maven.ladysnake.org/releases' }
+}
+dependencies {
+    modImplementation 'io.github.ladysnake:automatone:0.11.0'
+    modImplementation 'dev.onyxstudios.cardinal-components-api:cardinal-components-entity:5.2.1'
+    modImplementation 'dev.onyxstudios.cardinal-components-api:cardinal-components-world:5.2.1'
+    modImplementation 'com.jamieswhiteshirt:reach-entity-attributes:2.4.0'
+}
+// Spike fabric.mod.json (Automatone entrypoints/mixins) replaces the shared one.
+sourceSets.main.resources.srcDirs = ['src/main/resources', '../core/src/main/resources', '../mc-common/src/main/resources']

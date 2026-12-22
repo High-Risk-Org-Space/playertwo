@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "playertwo",
+  "version": "${version}",
+  "name": "Player Two",
+  "description": "An AI companion that plays alongside you, with data-driven support for modded resources and mechanics.",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.playertwo.mc.PlayerTwoMod", "dev.playertwo.mc.AutomatoneSpike"],
+    "client": ["dev.playertwo.mc.client.PlayerTwoClient"],
+    "cardinal-components-entity": ["dev.playertwo.mc.AutomatoneSpike"],
+    "cardinal-components-world": ["dev.playertwo.mc.AutomatoneSpike"]
+  },
+  "mixins": ["mixins.automatone.json"],
+  "depends": { "fabricloader": ">=0.15.0", "minecraft": "${mcRange}", "java": ">=${javaVer}", "fabric-api": "*" }
+}

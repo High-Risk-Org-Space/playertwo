@@ -1318,6 +1318,35 @@ register_modded_build_scenarios(MOD_SCENARIOS, send)
 from power_scenarios import register_power_scenarios
 register_power_scenarios(SCENARIOS, MOD_SCENARIOS, probe)
 
+# SPIKE ONLY (spike/automatone-nav): Automatone goto arenas. Standard nav kit:
+# stone tools, dirt/cobble scaffold, 2 water buckets. Pass = companion within
+# 2 blocks of the exact target cell. fabric-1.20.1 only (Automatone's only target).
+def automatone_goto(kind):
+    def build(ox):
+        gear = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
+                "companion give minecraft:stone_shovel 1", "companion give minecraft:dirt 64",
+                "companion give minecraft:cobblestone 64", "companion give minecraft:water_bucket 2"]
+        if kind == "wall":  # 4-high stone wall across the arena: dig through or pillar over
+            cmds = [f"fill {ox+8} -60 -4 {ox+8} -57 14 minecraft:stone"]
+            target = (ox + 14, -60, 5)
+        elif kind == "cliff":  # target on top of a 6-high plateau: pillar/stair up
+            cmds = [f"fill {ox+10} -60 -4 {ox+20} -55 14 minecraft:stone"]
+            target = (ox + 15, -54, 5)
+        elif kind == "water":  # 8-wide, 3-deep pool: swim or bridge
+            cmds = [f"fill {ox+8} -63 -4 {ox+15} -61 14 minecraft:stone",
+                    f"fill {ox+8} -60 -4 {ox+15} -58 14 minecraft:water"]
+            target = (ox + 19, -60, 5)
+        else:  # traverse: 40 blocks over flat ground with a ditch and a ridge
+            cmds = [f"fill {ox+12} -62 -4 {ox+13} -61 14 minecraft:air",
+                    f"fill {ox+24} -60 -4 {ox+24} -58 14 minecraft:dirt"]
+            target = (ox + 42, -60, 5)
+        gear.append(f"automatone goto {target[0]} {target[1]} {target[2]}")
+        passed = probe(f"execute positioned {target[0]} {target[1]} {target[2]} if entity @e[type=playertwo:companion,distance=..2]",
+                       f"AUTOMATONE ARRIVED {kind} {ox}")
+        return cmds, (ox + 2, -60, 5), gear, None, passed
+    return build
+SCENARIOS += [(f"automatone goto {kind}", 180, automatone_goto(kind)) for kind in ("wall", "cliff", "water", "traverse")]
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
