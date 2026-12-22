@@ -1749,7 +1749,7 @@ public final class Blueprints {
             // A laser base with no lens still produces, unweighted; the build fits the
             // white lens so the standing drill is biased to coal from the start.
             if (p.item().equals("industrialforegoing:ore_laser_base"))
-                out.merge("industrialforegoing:laser_lens0", 1, Integer::sum);
+                out.merge("industrialforegoing:laser_lens15", 1, Integer::sum);
             // The latex line's unit needs its water half poured in; the latex half
             // arrives through the pipes.
             if (p.item().equals("industrialforegoing:latex_processing_unit")

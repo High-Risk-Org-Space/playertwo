@@ -675,7 +675,7 @@
       "type": "industrialforegoing:laser_drill_ore",
       "inputs": [
         [
-          "industrialforegoing:laser_lens0"
+          "industrialforegoing:laser_lens15"
         ]
       ],
       "output": "minecraft:coal_ore"

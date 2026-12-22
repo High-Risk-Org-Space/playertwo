@@ -2814,9 +2814,9 @@ final class EntityBody implements Body {
                         // laser_lens0", zero "put into" lines) because only the
                         // ingredient path tried the named lens component. Fit it here too.
                         boolean fitted = putIntoComponent(cell, "lens",
-                                new ItemStack(itemOf("industrialforegoing:laser_lens0")));
-                        if (fitted) removeItems("industrialforegoing:laser_lens0", 1);
-                        else if (!installInto(cell, List.of(List.of("industrialforegoing:laser_lens0")),
+                                new ItemStack(itemOf("industrialforegoing:laser_lens15")));
+                        if (fitted) removeItems("industrialforegoing:laser_lens15", 1);
+                        else if (!installInto(cell, List.of(List.of("industrialforegoing:laser_lens15")),
                                 pl.item(), true, false, List.of(), false))
                             return false;
                     }
@@ -3051,7 +3051,7 @@ final class EntityBody implements Body {
             // An ore laser base gathers its white lens, unless one is already fitted.
             if (pl.item().equals("industrialforegoing:ore_laser_base")
                     && !cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens")))
-                out.merge("industrialforegoing:laser_lens0", 1, Integer::sum);
+                out.merge("industrialforegoing:laser_lens15", 1, Integer::sum);
             // The latex line's unit gathers its water bucket, unless already poured.
             if (pl.item().equals("industrialforegoing:latex_processing_unit")
                     && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:basic_mechanical_pipe"))
@@ -4713,7 +4713,8 @@ final class EntityBody implements Body {
                     // gates stay the world's: emerald wants windswept hills, quartz,
                     // glowstone and ancient debris want the nether.
                     int depth = switch (r.output()) {
-                        case "minecraft:coal_ore", "minecraft:diamond_ore", "minecraft:redstone_ore",
+                        case "minecraft:coal_ore" -> 100; // coal rarity depth 5-132; 100 excludes redstone/diamond (depth_max 16)
+                        case "minecraft:diamond_ore", "minecraft:redstone_ore",
                              "minecraft:lapis_ore", "minecraft:raw_gold" -> 10;
                         case "minecraft:emerald_ore" -> 20;
                         case "minecraft:nether_quartz_ore", "minecraft:glowstone" -> 50;
@@ -4917,10 +4918,8 @@ final class EntityBody implements Body {
                 if (in == 0 && e.getKey().startsWith("industrialforegoing:laser_lens")) {
                     if (putIntoComponent(station, "lens", new ItemStack(itemOf(e.getKey())))) { removeItems(e.getKey(), 1); in = 1; }
                     else if (installInto(station, List.of(List.of(e.getKey())), sup.station(), true, true, List.of(), false)) in = 1;
-                    try { setField(level().getBlockEntity(station), "miningDepth", 10); }
-                    catch (ReflectiveOperationException | RuntimeException ex) {
-                        dbg("ore laser depth not set: " + ex);
-                    }
+                    // Mining depth is set per output in configureIndustrialForegoing;
+                    // overriding it here to 10 put coal back in redstone's depth band.
                     dbg("ore laser base at " + station.toShortString() + " holds "
                             + Platform.contents(level(), station) + " tag=" + Compat.savedTag(level().getBlockEntity(station)));
                 }
