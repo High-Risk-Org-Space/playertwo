@@ -1148,12 +1148,14 @@ public final class Blueprints {
         out.addAll(cableRow(2, 11, 1));
         out.addAll(cableRow(-1, 5, 4)); // x=6 at z=4 is the chlorine tube, not cable
         out.addAll(cableRow(7, 8, 4));
-        // Bridge over the chlorine tube joining the condensentrator's cable segment to
-        // the powered row: without it that segment is isolated and the condensentrator
-        // stands unpowered with brine gas retained (scenario dump).
-        out.add(exact(5, 1, 4, "mekanism:basic_universal_cable"));
-        out.add(exact(6, 1, 4, "mekanism:basic_universal_cable"));
-        out.add(exact(7, 1, 4, "mekanism:basic_universal_cable"));
+        // Bridge at height one joining the condensentrator's cable segment to the east
+        // loop: without it that segment is isolated and the condensentrator stands
+        // unpowered with brine gas retained (scenario dump).
+        out.add(exact(8, 1, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(9, 1, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(10, 1, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(11, 1, 4, "mekanism:basic_universal_cable"));
+        out.add(exact(11, 0, 4, "mekanism:basic_universal_cable"));
         out.add(exact(-1, 0, 1, "mekanism:basic_universal_cable"));
         out.add(exact(-1, 0, 2, "mekanism:basic_universal_cable"));
         // West loop joining the z=4 cable row to the powered z=1 row: the spur at x=-1

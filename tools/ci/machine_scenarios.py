@@ -284,7 +284,7 @@ def register_machine_scenarios(mod_scenarios, probe):
             ["mekanism:chemical_injection_chamber 1", "mekanism:chemical_infuser 1",
              "mekanism:electrolytic_separator 2", "mekanism:rotary_condensentrator 1",
              "mekanism:chemical_oxidizer 2", "mekanism:basic_pressurized_tube 18",
-             "mekanism:basic_mechanical_pipe 7", "mekanism:basic_universal_cable 36",
+             "mekanism:basic_mechanical_pipe 7", "mekanism:basic_universal_cable 38",
              "powah:energy_cell_creative 2", "minecraft:water_bucket 1",
              "mekanism:salt 140", "minecraft:iron_ore 1"],
             "build a mekanism chemical injection chamber then get 4 mekanism:shard_iron",
