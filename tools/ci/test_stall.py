@@ -37,4 +37,10 @@ for t in range(0, 240000, 600):
     if reason: break
 assert reason and t <= 12600, (reason, t)
 print(f"stillness aborted at {t} game ticks: {reason}")
+# Repeat markers are not actions: escape staircase climbing with only
+# "(previous line repeated)" debug lines must not early-abort (50985839666).
+d = StallDetector(); sig = ((-313, 13, -37), "Obtain[diamond_leggings]", ())
+for t in range(0, 6000, 600):
+    assert d.observe(t, sig, ["[playertwo] debug [Player Two] (previous line repeated 99 more times)"] * 30) is None
+print("repeat markers: no abort")
 print("stall detector OK (game ticks)")

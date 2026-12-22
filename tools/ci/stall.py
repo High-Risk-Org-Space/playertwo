@@ -52,7 +52,7 @@ class StallDetector:
                 self.since, self.lines = now, Counter()
                 return None
             n = _norm(line)
-            if n and "debug" in line and "Player Two @" not in line and "snapshot pos=" not in line:
+            if n and "debug" in line and "Player Two @" not in line and "snapshot pos=" not in line and "previous line repeated" not in line and "diag " not in line:  # repeat markers/diag are not actions (diamond gear run 50985839666)
                 self.lines[n] += 1
         held = now - self.since
         top, repeats = (self.lines.most_common(1) or [("", 0)])[0]
