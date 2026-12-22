@@ -21,3 +21,8 @@ dependencies {
 }
 // Spike fabric.mod.json (Automatone entrypoints/mixins) replaces the shared one.
 sourceSets.main.resources.srcDirs = ['src/main/resources', '../core/src/main/resources', '../mc-common/src/main/resources']
+repositories {
+    // Automatone's POM drags its Quilt toolchain deps; resolve them for the spike.
+    maven { url = 'https://maven.quiltmc.org/repository/release' }
+    maven { url = 'https://maven.jamieswhiteshirt.com/libs-release' }
+}
