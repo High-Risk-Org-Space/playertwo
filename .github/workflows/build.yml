@@ -121,7 +121,7 @@ jobs:
           # Mod sets need their mods installed, the way the nightly installs them: the pack set is
           # the production Forge server, the named sets are Fabric dev servers with that mod.
           case "$SCENARIO_SET" in
-            playthrough) TOTAL_MINUTES=100 python3 tools/ci/playthrough.py "$MODULE" $flags ;;
+            playthrough) if [ -n "$REGEX" ]; then HEAD_MESSAGE="[scenario:$REGEX]" python3 tools/ci/scenarios.py "$MODULE" $flags; else TOTAL_MINUTES=100 python3 tools/ci/playthrough.py "$MODULE" $flags; fi ;;
             pack)
               sh ./gradlew --no-daemon --console=plain -PwithForge :forge-1.20.1:build
               HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/forge_pack.sh pack ;;
