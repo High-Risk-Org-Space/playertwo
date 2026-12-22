@@ -31,7 +31,11 @@ final class Backpack extends SimpleContainer {
             if (move > 0) { in.grow(move); rest.shrink(move); setChanged(); }
         }
         for (int i = 0; i < open && !rest.isEmpty(); i++) {
-            if (getItem(i).isEmpty()) { setItem(i, rest); return ItemStack.EMPTY; }
+            // Split oversized stacks: setItem caps count at max stack size, so a
+            // whole stack of 3 stone pickaxes in one slot silently lost 2 and the
+            // craft read as missing ingredients (arena run 51147585305).
+            if (getItem(i).isEmpty())
+                setItem(i, rest.split(Math.min(rest.getCount(), Math.min(rest.getMaxStackSize(), getMaxStackSize()))));
         }
         return rest.isEmpty() ? ItemStack.EMPTY : rest;
     }

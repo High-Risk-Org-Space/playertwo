@@ -263,7 +263,7 @@ class PlannerTest {
         // stick chain before mining, and the log gather wandered x168.
         k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
         k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
-        Plan p = new Planner(k, ad).plan("minecraft:diamond", 4,
+        Plan p = new Planner(k, ad).plan("minecraft:diamond", 8,
                 Map.of("minecraft:iron_pickaxe", 2, "minecraft:stone_pickaxe", 2,
                         "minecraft:cobblestone", 11, "minecraft:stick", 15, "minecraft:diamond", 4));
         assertTrue(p.feasible(), p.steps().toString());
