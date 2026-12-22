@@ -1747,6 +1747,7 @@ final class EntityBody implements Body {
                 return Status.RUNNING;
             }
             prospectActive = false;
+            treeWaitStartTick = -1;
             aimAtTrunk();
             dbg("target " + src.id() + " at " + target.toShortString());
         }
@@ -3279,6 +3280,7 @@ final class EntityBody implements Body {
     private BlockPos replantAt;
     private String replantLog;
     private int plantedTick = -1;
+    private int treeWaitStartTick = -1, treeWaitCooldownUntil = -1;
     private int treeRetries;
     private boolean treeModIdle;
 
@@ -3476,7 +3478,19 @@ final class EntityBody implements Body {
         if (replantLog == null) return false;
         Block replantBlock = BuiltInRegistries.BLOCK.get(Compat.id(replantLog));
         if (!replantBlock.equals(wantedLog) && !wanted.contains(replantBlock)) return false;
-        if (!tryReplant()) return false;
+        // Waiting is one search option, not a substitute for searching: a player
+        // chops another tree while the sapling grows. Cap continuous waiting,
+        // then wander search resumes; growth also stalls at dusk/in shade, so an
+        // unbounded wait burned 13567 ticks of base kit (build 51177696889).
+        if (me.tickCount < treeWaitCooldownUntil) return false;
+        if (treeWaitStartTick < 0) treeWaitStartTick = me.tickCount;
+        if (me.tickCount - treeWaitStartTick > 2400) {
+            treeWaitStartTick = -1;
+            treeWaitCooldownUntil = me.tickCount + 4800;
+            dbg("sapling at " + replantAt.toShortString() + " not grown yet: searching other trees meanwhile");
+            return false;
+        }
+        if (!tryReplant()) { treeWaitStartTick = -1; return false; }
         patient(); pendingAbort = false; // standing by a growing tree is the work
         if (plantedTick < 0) plantedTick = me.tickCount;
         // Clear the old canopy over the sapling: shade stops growth, and its leaves drop more saplings.
