@@ -5124,7 +5124,16 @@ final class EntityBody implements Body {
 
     private boolean wander(boolean forLogs) {
         if (wanderTo != null) {
-            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil || me.getNavigation().isDone()) wanderTo = null; else return true;
+            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil) wanderTo = null;
+            else {
+                // Destination is a goto through unified navigation: vanilla pathing
+                // fails from inside a shaft/roofed pocket and the gather source then
+                // cycles species forever (iron build 51157568971, dirt shaft at
+                // 15,59,92, forest headings unreachable by path). travelNav digs/
+                // staircases out when walking cannot.
+                if (me.getNavigation().isDone()) travelNav(wanderTo);
+                return true;
+            }
         }
         if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return true;
         // Bounded: repeated 12-26 block wanders (and 96-block forest headings) walked the
@@ -5169,7 +5178,7 @@ final class EntityBody implements Body {
             if (h != null && withinWanderBound(h)) {
                 var path = me.getNavigation().createPath(h, 1);
                 if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = h; wanderUntil = me.tickCount + 600; return true; }
-                surveyed.add(net.minecraft.world.level.ChunkPos.asLong(h.getX() >> 4, h.getZ() >> 4)); // no way there (water, cliff): next best
+                wanderTo = h; wanderUntil = me.tickCount + 1200; travelNav(h); return true; // unified nav goto
             }
         }
         // Systematic search legs, not random hops: random 12-26 hops missed a gravel
@@ -5192,6 +5201,11 @@ final class EntityBody implements Body {
                 exploreBearing = a + Math.PI / 3; searchLegs++;
                 event("explore", "wander", "search-leg", g, "systematic bearing sweep");
                 return true;
+            }
+            if (enclosedHere() || below(4)) { // shaft/pocket: unified nav out to the leg
+                wanderTo = g; wanderUntil = me.tickCount + 1200;
+                exploreBearing = a + Math.PI / 3; searchLegs++;
+                travelNav(g); return true;
             }
         }
         exploreBearing += Math.PI / 3;
