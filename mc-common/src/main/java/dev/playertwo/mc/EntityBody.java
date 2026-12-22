@@ -265,6 +265,20 @@ final class EntityBody implements Body {
             event("nav", "travelNav", "pillar", to, "pillar up toward exact target from " + p.toShortString());
             return;
         }
+        if (Math.abs(hdx) + Math.abs(hdz) <= 1 && to.getY() - p.getY() > 1 && solid(p.above(2))) {
+            // Under the target column: step aside to an open column, then pillar.
+            for (var d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST}) {
+                BlockPos side = p.relative(d);
+                if (!solid(side) && !solid(side.above()) && !solid(side.above(2))) {
+                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.2);
+                    event("nav", "travelNav", "step-aside", to, "step aside to open column " + side.toShortString());
+                    return;
+                }
+            }
+            // No open side: dig sideways headroom cell.
+            digCells(java.util.List.of(p.south().above(), p.south()), p.south());
+            return;
+        }
         var dir = net.minecraft.core.Direction.getNearest(hdx, 0, hdz);
         BlockPos a = p.relative(dir);
         int dy = to.getY() - p.getY();
