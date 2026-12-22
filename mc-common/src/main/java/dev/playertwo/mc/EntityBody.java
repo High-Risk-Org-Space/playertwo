@@ -2647,6 +2647,21 @@ final class EntityBody implements Body {
      * facing ENABLED on every side, pipe connections still all 0, extractor full).
      * Set every side that touches a non-pipe block to pull; pipe-to-pipe sides normal.
      */
+
+    private void dumpBeFields(String label, BlockPos cell) {
+        var be = level().getBlockEntity(cell);
+        if (be == null) { dbg(label + " be fields: no block entity at " + cell.toShortString()); return; }
+        StringBuilder out = new StringBuilder();
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
+            for (var f : c.getDeclaredFields()) out.append(f.getName()).append(':').append(f.getType().getSimpleName()).append(' ');
+            for (var m : c.getDeclaredMethods())
+                if (m.getName().toLowerCase().contains("connection") || m.getName().toLowerCase().contains("lens")
+                        || m.getName().toLowerCase().contains("augment") || m.getName().toLowerCase().contains("inventory"))
+                    out.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
+        }
+        dbg(label + " be fields " + be.getClass().getName() + " " + out);
+    }
+
     private void configurePipe(BlockPos cell) {
         var be = level().getBlockEntity(cell);
         if (be == null) return;
@@ -2672,6 +2687,7 @@ final class EntityBody implements Body {
         }
         be.setChanged();
         level().updateNeighborsAt(cell, level().getBlockState(cell).getBlock());
+        if (set == 0) dumpBeFields("pipe", cell);
         dbg("pipe configured x" + set + " at " + cell.toShortString() + " " + id
                 + " be=" + be.getClass().getName());
     }
@@ -4588,6 +4604,7 @@ final class EntityBody implements Body {
                         default -> 10;
                     };
                     setField(be, "miningDepth", depth);
+                    dumpBeFields("ore laser", station);
                     dbg("ore laser base at " + station.toShortString() + " mining depth " + depth
                             + " for " + r.output() + " (weighted by biome and depth, lens biased)");
                 }
