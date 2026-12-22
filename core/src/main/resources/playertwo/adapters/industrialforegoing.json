@@ -320,6 +320,26 @@
               "minecraft:charcoal"
             ],
             "fuel_count": 4
+          },
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
           }
         ]
       }

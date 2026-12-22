@@ -1643,7 +1643,10 @@ public final class Blueprints {
     /**
      * Ore laser base with its drill charging it: the drill works the area behind itself
      * (two blocks back, one down), so it stands one up and two north of the base, facing
-     * north, with a pitiful generator each side of it. The build gathers and fits a white
+     * north, with a pitiful generator each side of it and each side of the base: two
+     * generators (60 FE/t) progress the base's work bar one output per ~250 s, so a
+     * weighted ore is a coin flip inside any sane wait (run 51153075721: raw iron and
+     * raw copper, no coal, in 600 s); four double the draw rate. The build gathers and fits a white
      * laser lens (lens 15, coal's catalyst) and sets the mining depth to 10, where coal,
      * redstone, lapis and diamond all carry weight; an obtain order for a named ore
      * re-aims depth and lens for that ore (see the adapter pack). What comes out is
@@ -1654,7 +1657,9 @@ public final class Blueprints {
                 exact(2, 0, 0, "industrialforegoing:ore_laser_base"),
                 exact(2, 1, -2, "industrialforegoing:laser_drill", "facing=north"),
                 exact(3, 1, -2, "industrialforegoing:pitiful_generator"),
-                exact(1, 1, -2, "industrialforegoing:pitiful_generator")));
+                exact(1, 1, -2, "industrialforegoing:pitiful_generator"),
+                exact(3, 0, 0, "industrialforegoing:pitiful_generator"),
+                exact(1, 0, 0, "industrialforegoing:pitiful_generator")));
     }
 
     /**

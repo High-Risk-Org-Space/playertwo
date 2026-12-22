@@ -528,18 +528,29 @@ assertEquals(1, countItem(purify, "mekanism:basic_chemical_tank"), "hydrogen tub
         Knowledge k = new Knowledge();
         k.addRecipe(new Recipe("playertwo:laser_drill_ore/coal_ore", "industrialforegoing:laser_drill_ore",
                 List.of(Ingredient.of(1, "industrialforegoing:laser_lens15")), "minecraft:coal_ore", 1));
+        k.addSource("industrialforegoing:laser_lens15",
+                new Source(Source.Kind.BLOCK, "industrialforegoing:laser_lens15", 1, 50));
         Planner planner = new Planner(k, ad);
-        assertTrue(planner.plan("minecraft:coal_ore", 1, Map.of(),
+        var fitted = planner.plan("minecraft:coal_ore", 1, Map.of(),
                 Set.of("industrialforegoing:ore_laser_base",
                         "industrialforegoing:ore_laser_base|lens=industrialforegoing:laser_lens15"),
-                Map.of()).feasible(), "fitted lens15 credits the coal recipe");
-        assertFalse(planner.plan("minecraft:coal_ore", 1, Map.of(),
-                Set.of("industrialforegoing:ore_laser_base"), Map.of()).feasible(),
-                "no lens fitted or carried: no route");
-        assertFalse(planner.plan("minecraft:coal_ore", 1, Map.of(),
+                Map.of());
+        assertTrue(fitted.feasible(), "fitted lens15 credits the coal recipe");
+        assertTrue(fitted.steps().stream().noneMatch(s -> s instanceof Step.Gather g
+                && g.item().equals("industrialforegoing:laser_lens15")),
+                "fitted lens: no spare lens gathered");
+        var unfitted = planner.plan("minecraft:coal_ore", 1, Map.of(),
+                Set.of("industrialforegoing:ore_laser_base"), Map.of());
+        assertTrue(unfitted.steps().stream().anyMatch(s -> s instanceof Step.Gather g
+                && g.item().equals("industrialforegoing:laser_lens15")),
+                "no lens fitted: a lens is gathered");
+        var wrongLens = planner.plan("minecraft:coal_ore", 1, Map.of(),
                 Set.of("industrialforegoing:ore_laser_base",
                         "industrialforegoing:ore_laser_base|lens=industrialforegoing:laser_lens3"),
-                Map.of()).feasible(), "a diamond lens does not credit the coal recipe");
+                Map.of());
+        assertTrue(wrongLens.steps().stream().anyMatch(s -> s instanceof Step.Gather g
+                && g.item().equals("industrialforegoing:laser_lens15")),
+                "a diamond lens does not credit the coal recipe");
     }
 
     static final List<String> SETUP_TYPES = List.of(

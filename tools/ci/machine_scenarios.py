@@ -423,7 +423,7 @@ def register_machine_scenarios(mod_scenarios, probe):
             _use("stonework", "Built the stonework factory.", "minecraft:obsidian"))),
         ("build and use a laser drill", 600, _case(
             ["industrialforegoing:ore_laser_base 1", "industrialforegoing:laser_drill 1",
-             "industrialforegoing:pitiful_generator 2", "minecraft:charcoal 8",
+             "industrialforegoing:pitiful_generator 4", "minecraft:charcoal 16",
              "industrialforegoing:laser_lens15 6"],
             "build a laser drill then get 1 minecraft:coal_ore",
             _use("laser drill", "Built the laser drill.", "minecraft:coal_ore"))),

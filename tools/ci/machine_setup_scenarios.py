@@ -153,7 +153,7 @@ def register_machine_setup_scenarios(mod_scenarios):
         # single ore, and the arena floor holds no coal ore to mine instead.
         ("build setup: laser drill and ore laser base from materials, drill coal ore", 600,
          _built(["industrialforegoing:ore_laser_base 1", "industrialforegoing:laser_drill 1",
-                 "industrialforegoing:pitiful_generator 2", "minecraft:charcoal 8",
+                 "industrialforegoing:pitiful_generator 4", "minecraft:charcoal 16",
                  "industrialforegoing:laser_lens15 6"],
                 "minecraft:coal_ore", "industrialforegoing:ore_laser_base",
                 extra={"industrialforegoing:laser_drill": 1, "industrialforegoing:laser_lens15": 6})),
