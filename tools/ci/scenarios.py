@@ -1224,8 +1224,10 @@ def farm_to_bread(ox):
 
 def iron_age(ox):
     order = "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket"
-    want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("iron_pickaxe","iron_sword","shield","bucket"))
-    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
+    # Completed-order log lines are the proof (run 51162927796: all four Got within 4 s,
+    # the 3 s inventory poll missed it and idle chores then wandered it out of status range).
+    got = lambda log: all(f"Got 1 minecraft:{i}" in log for i in ("iron_pickaxe","iron_sword","shield","bucket"))
+    return outcome_arena(ox), (ox + 2, -60, 5), [], order, lambda y, inv, log: got(log)
 
 def diamond_age(ox):
     # Obsidian is placed (no lava/water casting chain in an arena); everything else is gathered or crafted:
