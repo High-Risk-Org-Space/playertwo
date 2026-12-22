@@ -1160,7 +1160,7 @@ public final class Blueprints {
         return switch (block) {
             case "mekanism:purification_chamber", "mekanism:chemical_injection_chamber" -> List.of(
                     need("power", MachineConnections.Kind.POWER),
-                    need("gas_in", MachineConnections.Kind.GAS_IN));
+                    need("gas_in", MachineConnections.Kind.GAS_IN)), 8, 3);
             case "mekanism:chemical_dissolution_chamber" -> List.of(
                     need("power", MachineConnections.Kind.POWER),
                     need("gas_in", MachineConnections.Kind.GAS_IN),
@@ -1185,7 +1185,7 @@ public final class Blueprints {
                     need("power", MachineConnections.Kind.POWER),
                     need("fluid_in", MachineConnections.Kind.FLUID_IN),
                     need("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
-                    need("gas_out_2", MachineConnections.Kind.GAS_OUT_2));
+                    need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)), 5, 6);
             case "mekanism:rotary_condensentrator" -> List.of(
                     need("power", MachineConnections.Kind.POWER),
                     need("fluid_in", MachineConnections.Kind.FLUID_IN),
@@ -1335,32 +1335,32 @@ public final class Blueprints {
     public static Goal.Build mekanismInjection() {
         return mekanismBuild("mekanism chemical injection chamber", () -> grouped(
                 List.of(
-                        spec("chamber", "mekanism:chemical_injection_chamber",
+                        at(spec("chamber", "mekanism:chemical_injection_chamber",
                                 need("power", MachineConnections.Kind.POWER),
-                                need("gas_in", MachineConnections.Kind.GAS_IN)),
-                        spec("infuser", "mekanism:chemical_infuser",
-                                needsOf("mekanism:chemical_infuser")),
+                                need("gas_in", MachineConnections.Kind.GAS_IN)), 2, 0),
+                        at(spec("infuser", "mekanism:chemical_infuser",
+                                needsOf("mekanism:chemical_infuser")), 2, 3),
                         // The water separator is declared before the brine separator: the
                         // build pours its one gathered bucket into the first separator
                         // standing, and the brine separator must start dry.
-                        spec("water_separator", "mekanism:electrolytic_separator",
+                        at(spec("water_separator", "mekanism:electrolytic_separator",
                                 need("power", MachineConnections.Kind.POWER),
                                 need("fluid_in", MachineConnections.Kind.FLUID_IN),
                                 need("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
-                                inactive("gas_out_2", MachineConnections.Kind.GAS_OUT_2)),
-                        spec("brine_separator", "mekanism:electrolytic_separator",
+                                inactive("gas_out_2", MachineConnections.Kind.GAS_OUT_2)), -1, 3),
+                        at(spec("brine_separator", "mekanism:electrolytic_separator",
                                 need("power", MachineConnections.Kind.POWER),
                                 need("fluid_in", MachineConnections.Kind.FLUID_IN),
                                 inactive("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
                                 need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)),
-                        spec("condensentrator", "mekanism:rotary_condensentrator",
+                        at(spec("condensentrator", "mekanism:rotary_condensentrator",
                                 need("power", MachineConnections.Kind.POWER),
                                 need("fluid_out", MachineConnections.Kind.FLUID_OUT),
                                 need("gas_in", MachineConnections.Kind.GAS_IN)),
-                        spec("oxidizer_1", "mekanism:chemical_oxidizer",
-                                needsOf("mekanism:chemical_oxidizer")),
-                        spec("oxidizer_2", "mekanism:chemical_oxidizer",
-                                needsOf("mekanism:chemical_oxidizer"))),
+                        at(spec("oxidizer_1", "mekanism:chemical_oxidizer",
+                                needsOf("mekanism:chemical_oxidizer")), 11, 3),
+                        at(spec("oxidizer_2", "mekanism:chemical_oxidizer",
+                                needsOf("mekanism:chemical_oxidizer")), 11, 6)),
                 List.of(link("hydrogen_chloride", "infuser", "gas_out", "chamber", "gas_in"),
                         link("hydrogen", "water_separator", "gas_out_1", "infuser", "gas_in_2"),
                         link("chlorine", "brine_separator", "gas_out_2", "infuser", "gas_in_1"),
