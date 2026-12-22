@@ -272,7 +272,7 @@ public final class Compat {
                 mob.moveTo(x + 0.5, yy, z + 0.5, random.nextFloat() * 360, 0);
                 if (!level.noCollision(mob) || level.containsAnyLiquid(mob.getBoundingBox())) continue;
                 mob.finalizeSpawn(level, level.getCurrentDifficultyAt(pos),
-                        net.minecraft.world.entity.MobSpawnType.NATURAL, null);
+                        net.minecraft.world.entity.MobSpawnType.NATURAL, null, null);
                 if (level.addFreshEntity(mob)) return;
             }
         }
