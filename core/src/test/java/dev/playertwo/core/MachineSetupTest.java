@@ -277,6 +277,13 @@ assertEquals(1, countItem(purify, "mekanism:basic_chemical_tank"), "hydrogen tub
     }
 
     @Test
+    void slurryLayoutDebug() {
+        var layout = Blueprints.mekanismLayout("mekanism_chemical_dissolution_chamber");
+        org.junit.jupiter.api.Assertions.fail("slurry placements=" + layout.placements()
+                + " networks=" + layout.conduitNetworks());
+    }
+
+    @Test
     void mekanismLayoutsUseAssignedSides() throws Exception {
         List<Goal.Build> builds = new ArrayList<>();
         for (String machine : Blueprints.MEKANISM_MACHINES)
