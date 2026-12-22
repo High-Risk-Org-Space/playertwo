@@ -14,11 +14,6 @@ repositories {
     }
 }
 dependencies {
-    // Upstream automatone jar is quilt.mod.json-only/intermediary: Fabric Loom does
-    // not remap it (compile error: cannot access class_1309/class_2338, run 51163373594).
-    // The only consumable Automatone for Fabric 1.20.1 is PlayerEngine's fork, shipped
-    // inside its jar. Benchmark that artifact instead; still dependency-only.
-    modImplementation 'curse.maven:playerengine-1322604:7516399'
     modImplementation 'dev.onyxstudios.cardinal-components-api:cardinal-components-entity:5.2.1'
     modImplementation 'dev.onyxstudios.cardinal-components-api:cardinal-components-world:5.2.1'
     modImplementation 'com.jamieswhiteshirt:reach-entity-attributes:2.4.0'
@@ -31,6 +26,19 @@ repositories {
     maven { url = 'https://maven.jamieswhiteshirt.com/libs-release' }
 }
 
-repositories { maven { url = 'https://cursemaven.com' } }
-dependencies { modImplementation 'dev.architectury:architectury-fabric:9.2.14' }
-repositories { maven { url = 'https://maven.architectury.dev/' } }
+// Upstream automatone jar is quilt.mod.json-only/intermediary: Fabric Loom does
+// not remap it (compile error: cannot access class_1309/class_2338, run
+// 51163373594), and PlayerEngine's jar does not expose baritone.api on the
+// compile classpath (run 51163977331). Spike workaround, still dependency-only:
+// fetch the upstream jar, inject a fabric.mod.json at build time so Loom treats
+// it as a Fabric mod and remaps intermediary -> Mojang mappings. No source vendored.
+configurations { spikeAutomatone }
+dependencies { spikeAutomatone('io.github.ladysnake:automatone:0.11.0') { transitive = false } }
+def automatoneFabricJar = layout.buildDirectory.file('spike/automatone-fabric.jar')
+tasks.register('prepareAutomatoneJar', Zip) {
+    from({ zipTree(configurations.spikeAutomatone.singleFile) }) { exclude 'quilt.mod.json' }
+    from('src/spike/automatone-fabric.mod.json') { rename { 'fabric.mod.json' } }
+    archiveFileName = 'automatone-fabric.jar'
+    destinationDirectory = layout.buildDirectory.dir('spike')
+}
+dependencies { modImplementation files(automatoneFabricJar).builtBy('prepareAutomatoneJar') }

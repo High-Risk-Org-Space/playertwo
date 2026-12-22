@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "automatone",
+  "version": "0.11.0",
+  "name": "Automatone (spike-repackaged)",
+  "environment": "*",
+  "entrypoints": {
+    "cardinal-components-entity": ["baritone.AutomatoneComponents"],
+    "cardinal-components-world": ["baritone.AutomatoneComponents"]
+  },
+  "mixins": ["mixins.automatone.json"],
+  "depends": { "fabricloader": ">=0.15.0", "minecraft": "~1.20.1", "fabric-api": "*" }
+}

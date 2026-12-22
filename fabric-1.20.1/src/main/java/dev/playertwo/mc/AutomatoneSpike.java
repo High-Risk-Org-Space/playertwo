@@ -29,14 +29,14 @@ import java.util.List;
 public final class AutomatoneSpike implements ModInitializer, EntityComponentInitializer, WorldComponentInitializer {
     @Override
     public void registerEntityComponentFactories(EntityComponentFactoryRegistry registry) {
-        // Upstream registration (players get IBaritone), plus IBaritone for our mob.
-        new baritone.AutomatoneComponents().registerEntityComponentFactories(registry);
+        // AutomatoneComponents (entrypoint in the repackaged jar) registers the
+        // upstream components; add IBaritone for our mob (upstream: players only).
         registry.registerFor(CompanionEntity.class, IBaritone.KEY, BaritoneAPI.getProvider().componentFactory());
     }
 
     @Override
     public void registerWorldComponentFactories(WorldComponentFactoryRegistry registry) {
-        new baritone.AutomatoneComponents().registerWorldComponentFactories(registry);
+        // World components come from AutomatoneComponents' entrypoint.
     }
 
     @Override
