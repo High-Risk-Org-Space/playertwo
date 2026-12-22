@@ -626,6 +626,22 @@ def shoreline_hidden_ore(ox):
     return cmds, (ox + 3, -42, 5), gear, "get 3 raw_iron", \
         lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3
 
+def flooded_descent_diamond(ox):
+    """Segments run 51194776087 geometry: descending toward diamond branch level
+    the companion entered a flooded cave at y8-9 (prospectY=-49), wedged and
+    relocated in water, scaffold mined back, milestone cap with 1 diamond.
+    Arena: start swimming west of a stone massif, diamond band hidden at branch
+    level inside it; must get dry, stair down and branch-mine the exposed vein.
+    Pass evidence includes prospect phaseTicks in the log."""
+    cmds = [f"fill {ox} -61 0 {ox+3} -41 10 minecraft:water",
+            f"fill {ox+4} -61 0 {ox+34} -41 10 minecraft:stone",
+            f"fill {ox+6} -50 4 {ox+32} -49 6 minecraft:deepslate_diamond_ore"]
+    gear = ["companion give minecraft:iron_pickaxe 2", "companion give minecraft:stone_pickaxe 4",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
+            "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 2, -44, 5), gear, "get 1 diamond", \
+        lambda y, inv, log: inv.get("minecraft:diamond", 0) >= 1 and "phaseTicks" in log
+
 def ranch_cull(ox):
     """Base production: surplus cows culled for beef, breeding pair kept."""
     cmds = [f"summon minecraft:cow {ox+6} -60 4", f"summon minecraft:cow {ox+6} -60 6",
@@ -926,6 +942,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
+             ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),

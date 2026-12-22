@@ -1076,7 +1076,10 @@ final class EntityBody implements Body {
                 + " scaffold=" + scaffold + " skipUntil=" + skipUntil);
         out.add("prospect: id=" + prospectId + " active=" + prospectActive + " y=" + prospectY + " heading=" + pdir
                 + " cursor=" + prospectCursor + " cyc=" + prospectCyc + " k=" + prospectK
-                + " advances=" + prospectAdvances + " blocked=" + prospectBlocked + " lastTick=" + lastProspectTick);
+                + " advances=" + prospectAdvances + " blocked=" + prospectBlocked + " lastTick=" + lastProspectTick
+                + " phaseTicks water=" + prospectWaterTicks + " stair=" + prospectStairTicks
+                + " branch=" + prospectBranchTicks + " wedgedTotal=" + prospectWedgedTotal
+                + " relocateTotal=" + prospectRelocateTotal);
         out.add("mining: progress=" + mining + " at=" + miningAt + " perCell=" + cellProgress);
         out.add("inventory: " + inventory());
         out.add("tools: " + toolDurability() + " hand=" + me.getMainHandItem() + " offhand=" + me.getOffhandItem());
@@ -2240,6 +2243,11 @@ final class EntityBody implements Body {
     private boolean prospectActive;
     private int prospectY, prospectCyc, prospectK, prospectAdvances, prospectBlocked, lastProspectTick = -1000, prospectDryTicks;
     private int prospectAdvanceMark, prospectAdvanceTick;
+    // Phase tick accounting (debug only): apportion prospect time between water
+    // escape, stair travel and branch mining so a cap dump shows which layer ate
+    // the milestone instead of guessing (segments run 51194776087).
+    private long prospectWaterTicks, prospectStairTicks, prospectBranchTicks;
+    private int prospectWedgedTotal, prospectRelocateTotal;
     private net.minecraft.core.Direction pdir = net.minecraft.core.Direction.NORTH;
     private BlockPos prospectCursor;
 
@@ -2247,6 +2255,7 @@ final class EntityBody implements Body {
 
     /** Turn the dig and start a fresh branch pattern here: an empty/wedged branch relocates, never refuses the ore. */
     private void relocateProspect(String reason) {
+        prospectRelocateTotal++;
         pdir = pdir.getClockWise();
         prospectBlocked = 0; prospectAdvances = 0; prospectCursor = null; prospectCyc = 0; prospectK = 0;
         prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
@@ -2312,6 +2321,7 @@ final class EntityBody implements Body {
         // turns the dig, and eight of those relocate prospecting altogether.
         if (prospectAdvances != prospectAdvanceMark) { prospectAdvanceMark = prospectAdvances; prospectAdvanceTick = me.tickCount; }
         else if (me.tickCount - prospectAdvanceTick > 1200) {
+            prospectWedgedTotal++;
             dbg("prospecting wedged at " + me.blockPosition().toShortString() + " heading " + pdir + ": turning");
             pdir = pdir.getClockWise();
             prospectBlocked++;
@@ -2326,6 +2336,7 @@ final class EntityBody implements Body {
         // iron sources ruled out and the goal terminal). Get to dry ground first, as station
         // placement does; bounded, so open ocean still digs eventually.
         if (me.isInWater()) {
+            prospectWaterTicks++;
             BlockPos dry = nearestDrySpot();
             if (dry != null && ++prospectDryTicks <= 1200) {
                 noteProgress();
@@ -2335,11 +2346,12 @@ final class EntityBody implements Body {
                 return true;
             }
         } else if (me.onGround()) prospectDryTicks = 0; // bobbing out of the water for a tick is not dry ground
-        if (p.getY() > prospectY + 1) return stairDown(p);
+        if (p.getY() > prospectY + 1) { prospectStairTicks++; return stairDown(p); }
         // Already below the branch level (e.g. descended for iron, now coal at y=48):
         // branch-mining here searches rock where the ore does not generate and wanders
         // hundreds of blocks. Stair back up to the level first.
-        if (p.getY() < prospectY - 1) return stairUp(p);
+        if (p.getY() < prospectY - 1) { prospectStairTicks++; return stairUp(p); }
+        prospectBranchTicks++;
         return branch(p);
     }
 
