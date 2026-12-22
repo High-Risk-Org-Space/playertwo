@@ -6,7 +6,12 @@ apply from: '../gradle/fabric-module.gradle'
 // benchmarking. Dependency-only, no vendored source; never merges without an
 // explicit adoption decision. Upstream is Fabric/Quilt 1.20.1 only.
 repositories {
-    maven { url = 'https://maven.ladysnake.org/releases' }
+    // exclusiveContent: the shared script declares the same URL with a content
+    // filter that excludes io.github.ladysnake, and Gradle merges same-URL repos.
+    exclusiveContent {
+        forRepository { maven { url = 'https://maven.ladysnake.org/releases' } }
+        filter { includeGroup 'io.github.ladysnake' }
+    }
 }
 dependencies {
     modImplementation 'io.github.ladysnake:automatone:0.11.0'
