@@ -658,6 +658,22 @@ def pool_craft(ox):
         lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
 
 
+def river_craft(ox):
+    """Iron kit build 51187920025 geometry: companion standing in a river,
+    crafting table carried, station craft fails 'no room to set anything down'
+    x67 because makeRoom only swim-move-controls toward dry ground within 10
+    blocks and never gotos a placeable cell. Arena: wide water, dry bank 19
+    blocks east (beyond dry-spot radius, within goto radius); order stone
+    pickaxe must relocate to the bank and craft."""
+    cmds = [f"fill {ox} -61 0 {ox+20} -61 10 minecraft:stone",
+            f"fill {ox} -60 0 {ox+20} -59 10 minecraft:water",
+            f"fill {ox+24} -61 0 {ox+34} -60 10 minecraft:stone"]
+    gear = ["companion give minecraft:crafting_table 1", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:stick 64", "companion give minecraft:dirt 64"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 stone pickaxe", \
+        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
+
+
 def nav_terrain(seed):
     """Seeded random-terrain reachability: move to exact x,y,z only, no gather/
     planner/search. Kit: stone tools, dirt+cobble scaffold, 2 water buckets.
@@ -909,6 +925,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
+             ("relocate from river to bank to craft at station", 300, river_craft),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),

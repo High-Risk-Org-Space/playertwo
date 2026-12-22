@@ -8903,7 +8903,45 @@ final class EntityBody implements Body {
      * goal died before the swim-out recovery ever triggered). On land, dig out a space beside us.
      * True while still working on it; bounded, so a truly boxed-in spot still fails.
      */
+    /** Nearest standable cell (solid floor, open feet/head, no fluid) with an
+     *  adjacent cell a station can be set down on, within 24 blocks. */
+    private BlockPos placeableStandCell() {
+        BlockPos c = me.blockPosition(), best = null;
+        double bd = Double.MAX_VALUE;
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-24, -4, -24), c.offset(24, 8, 24))) {
+            double d = p.distSqr(c);
+            if (d >= bd || d <= 2) continue;
+            if (!open(p) || !open(p.above()) || !solid(p.below()) || unsafe(p)) continue;
+            boolean beside = false;
+            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos q = p.relative(dir);
+                if (open(q) && solid(q.below()) && !unsafe(q)) { beside = true; break; }
+            }
+            if (beside) { bd = d; best = p.immutable(); }
+        }
+        return best;
+    }
+
     private boolean makeRoom() {
+        // General mechanism first, whatever the terrain: goto the nearest
+        // standable cell that has an adjacent placeable station cell, through
+        // unified navigation (travelNav dig/stair/bridge/pillar). The water/land
+        // heuristics below only swim-move-control or dig beside us; in a river
+        // that never moved the mob and the craft failed x67 in a replan loop
+        // (iron kit build run 51187920025, pos -198,62,-58 inWater nav idle).
+        BlockPos stand = placeableStandCell();
+        if (stand != null && me.blockPosition().distSqr(stand) > 2) {
+            if (++roomTries > 2400) {
+                roomTries = 0;
+                fail("there's no room to set anything down here");
+                return false;
+            }
+            noteProgress();
+            event("craft", "makeRoom", "goto-placeable", stand,
+                    "from " + me.blockPosition().toShortString() + " inWater=" + me.isInWater() + " tries=" + roomTries);
+            travelNav(stand);
+            return true;
+        }
         if (me.isInWater() || !level().getFluidState(me.blockPosition()).isEmpty()) {
             BlockPos dry = nearestDrySpot();
             if (dry != null) {
