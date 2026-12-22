@@ -129,7 +129,7 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
             seg = [l.rstrip() for l in lines[m0:] if " goal=" in l or "No companions" in l]
             out += [f"status[{d}]:"] + (seg[-6:] or ["  (no reply)"])
         at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
-        for label, cmd in (("why (goal, plan step, next, trouble)", at + "companion tell p2 why"),
+        for label, cmd in (("why (goal, plan step, next, trouble)", at + "companion tell why"),
                            ("failure dump (state/plan context/inventory/tools/POIs/directions/block map/"
                             "last snapshots/movement timeline/decisions)", at + "companion debug dump")):
             m0 = len(lines)
@@ -296,9 +296,10 @@ try:
         cap = min(cap, max(60, TOTAL - int(time.time() - run_start)))
         g0 = g1
         mark = len(lines)
-        # Addressed by roster number: plain "companion tell" only reaches a companion in the
-        # console's dimension, and most of this chain happens in the nether and the end.
-        send("companion tell p2 " + order, 1)
+        # Addressed by dimension/position: plain "companion tell" only reaches a companion
+        # in the console's dimension, and most of this chain happens in the nether/end.
+        at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
+        send(at + "companion tell " + order, 1)
         if name == MILESTONES[0][0]:
             send("tick rate 10000", 0)  # effectively unlimited from here: as fast as the CPU allows
         t0, ok, failed, g1 = time.time(), False, "", g0
@@ -314,7 +315,7 @@ try:
                     lk = last_known
                     if lk[0] and lk[3]:
                         send(f"execute in {lk[0]} run forceload add {lk[3][0]-32} {lk[3][2]-32} {lk[3][0]+32} {lk[3][2]+32}", 1)
-                        send("companion tell p2 " + order, 1)
+                        send(f"execute in {lk[0]} positioned {lk[3][0]} {lk[3][1]} {lk[3][2]} run companion tell " + order, 1)
                 elif time.time() - missing_since > 120:
                     dim, goal, inv, pos = last_known
                     failed = f"companion missing/unloaded for 120s, last known {last_known}"
