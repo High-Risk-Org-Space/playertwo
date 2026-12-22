@@ -814,6 +814,18 @@ def diamond_chestplate_full_pack(ox):
             and inv.get("minecraft:stone_pickaxe", 0) >= 5 \
             and "birch_log" not in log and "missing ingredients" not in log
 
+def hunt_around_wall(ox):
+    """Segment 51149410533 bow: spider ~17 blocks away past a slope overhang,
+    open stair route north, but dig-toward-prey mined the overhang grass
+    forever (watchdog reset mining every ~217 ticks). Arena: obsidian wall
+    adjacent south, spider 16 blocks south, wall ends open east/west.
+    Must walk around, not dig the wall."""
+    cmds = [f"fill {ox+2} -60 7 {ox+8} -58 7 minecraft:obsidian",
+            f"summon minecraft:spider {ox+5} -60 22"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 5, -60, 6), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -890,6 +902,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave),
              ("branch mine for hidden iron ore below a shoreline, no x-ray", 300, shoreline_hidden_ore),
              ("escape a leaf canopy at surface height to hunt a spider for string", 300, canopy_hunt),
+             ("hunt spider around a wall instead of digging through it", 300, hunt_around_wall),
              ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape),
              ("tunnel sideways when water sits above the escape headroom cell", 300, water_headroom_escape),
              ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
