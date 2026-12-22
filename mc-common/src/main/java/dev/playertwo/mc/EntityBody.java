@@ -2794,6 +2794,9 @@ final class EntityBody implements Body {
             event("escape", "escapeStairStep", "tunnel-sideways", p.above(2), "falling/fluid over headroom heading " + pdir);
             dbg("escape: falling/fluid over headroom at " + p.above(2).toShortString() + ": tunnelling sideways " + pdir + " instead of digging straight up");
             Dig side = digCells(java.util.List.of(a, a.above()), a);
+            event("escape", "escapeStairStep", "side-result", a, "side=" + side + " overhead=" + blockName(p.above(2))
+                    + " aboveOverhead=" + blockName(p.above(3)) + " sideCell=" + blockName(a) + " sideHead=" + blockName(a.above())
+                    + " miningAt=" + miningAt + " mining=" + mining);
             if (side == Dig.BLOCKED) pdir = pdir.getClockWise();
         } else pdir = pdir.getClockWise();
     }
