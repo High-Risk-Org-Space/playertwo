@@ -103,6 +103,10 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.smeltery());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (tinkers'? )?foundry( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.foundry());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (seared |tinkers'? )?melter( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.melter());
+        if (t.matches("(build|make|put up)( me)?( a| an| the)? (scorched |tinkers'? )?alloyer( here)?"))
+            return Optional.of(dev.playertwo.core.blueprint.Blueprints.alloyer());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? coke oven( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.cokeOven());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (crude )?blast furnace( here)?"))

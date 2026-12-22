@@ -5,7 +5,10 @@
     "controllers": ["tconstruct:smeltery_controller", "tconstruct:foundry_controller"],
     "drains": ["tconstruct:seared_drain", "tconstruct:scorched_drain"],
     "fuel_tanks": ["tconstruct:seared_fuel_tank", "tconstruct:scorched_fuel_tank", "tconstruct:seared_fuel_gauge", "tconstruct:scorched_fuel_gauge"],
-    "alloys": ["tconstruct:alloying"],
+    "alloys": ["tconstruct:alloy", "tconstruct:alloying"],
+    "melters": ["tconstruct:seared_melter"],
+    "alloyers": ["tconstruct:scorched_alloyer"],
+    "heaters": ["tconstruct:seared_heater"],
     "fuels": ["tconstruct:fuel"]
   },
   "station_aliases": {

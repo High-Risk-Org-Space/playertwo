@@ -94,6 +94,47 @@ def _creosote(ox):
             and inv.get("immersiveengineering:coal_coke", 0) >= 2
 
 
+def _first_smeltery_controller(ox):
+    # No controller and nothing standing: the plan must build the seared melter on its
+    # heater, melt 4 copper ingots (360 mB) and cast the controller over seared bricks,
+    # then raise the smeltery with it and melt iron. The from-nothing first controller.
+    gear = _gear(
+        "tconstruct:seared_heater 1", "tconstruct:seared_melter 1",
+        "tconstruct:seared_table 1", "tconstruct:seared_basin 1",
+        "tconstruct:seared_faucet 2", "tconstruct:seared_bricks 2",
+        "minecraft:charcoal 4", "minecraft:copper_ingot 4",
+        "tconstruct:seared_fuel_tank 1", "tconstruct:seared_drain 2",
+        "tconstruct:ingot_cast 1", "minecraft:raw_iron 1", "minecraft:lava_bucket 1")
+    # Two faucets/tables/basins are shared: the melter's pair is reused by the smeltery
+    # only if gathered again, so give the smeltery its own table, basin and faucets too.
+    gear += _gear("tconstruct:seared_table 1", "tconstruct:seared_basin 1",
+                  "tconstruct:seared_faucet 2")
+    return [], (ox + 5, -60, 5), gear, \
+        "get 1 tconstruct:smeltery_controller then build a smeltery then get 1 iron ingot", \
+        lambda y, inv, log: "build seared melter anchored at" in log \
+            and "Built the smeltery." in log and inv.get("minecraft:iron_ingot", 0) >= 1
+
+
+def _first_foundry_controller(ox):
+    # No foundry controller and nothing standing: the plan must build the scorched
+    # alloyer on a lava tank, alloy water and lava from its side tanks into 1000 mB
+    # molten obsidian and cast the controller over scorched bricks, then raise the
+    # foundry with it and melt iron.
+    gear = _gear(
+        "tconstruct:scorched_alloyer 1", "tconstruct:scorched_fuel_tank 3",
+        "tconstruct:scorched_basin 1", "tconstruct:scorched_table 1",
+        "tconstruct:scorched_faucet 2", "tconstruct:scorched_bricks 14",
+        "minecraft:lava_bucket 3", "minecraft:water_bucket 1",
+        "tconstruct:scorched_drain 2", "tconstruct:ingot_cast 1",
+        "minecraft:raw_iron 1")
+    gear += _gear("tconstruct:scorched_table 1", "tconstruct:scorched_basin 1",
+                  "tconstruct:scorched_faucet 2", "tconstruct:scorched_fuel_tank 1")
+    return [], (ox + 5, -60, 5), gear, \
+        "get 1 tconstruct:foundry_controller then build a foundry then get 1 iron ingot", \
+        lambda y, inv, log: "build scorched alloyer anchored at" in log \
+            and "Built the foundry." in log and inv.get("minecraft:iron_ingot", 0) >= 1
+
+
 def _creosote_auto(ox):
     # Ordered for coal coke, not creosote: two runs leave 1,000 mB in the tank and the
     # carried empty bucket is filled as the craft completes, no bucket order needed.
@@ -109,6 +150,8 @@ def _creosote_auto(ox):
 
 def register_multiblock_scenarios(mod_scenarios):
     mod_scenarios["pack"] += [
+        ("cast the first smeltery controller in a melter, build the smeltery, melt iron", 420, _first_smeltery_controller),
+        ("cast the first foundry controller in an alloyer, build the foundry, melt iron", 420, _first_foundry_controller),
         ("build a smeltery from its parts and melt iron in it", 180, _smeltery),
         ("build a foundry from its parts and melt iron in it", 180, _foundry),
         ("build a coke oven because the coal coke plan needs one", 240, _coke_oven_planned),

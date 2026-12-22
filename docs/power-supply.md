@@ -31,17 +31,31 @@ eats to recover, and infuses the slate.
 
 ## Mana
 
-- **Planner-built Botania stations generate their own**: a terra plate, alfheim portal or
-  runic altar the planner raises carries four endoflames firing into its pool, drop-fed
-  charcoal as the build completes (8 for the altar, ~9,600 mana against an elemental rune's
-  5,200; 16 for the plate/portal, ~19,200), and the plate gets a spark placed on it and one
+- **Planner-built Botania stations generate their own**: a terra plate or runic altar the
+  planner raises carries four endoflames firing into its pool, an alfheim portal eight
+  (a generation line into each pylon pool, west as well as east), drop-fed charcoal as
+  the build completes (8 for the altar, ~9,600 mana against an elemental rune's 5,200;
+  16 for the plate/portal, ~19,200), and the plate gets a spark placed on it and one
   on its pool. Explicit build orders stay bare; the mana setup is its own order, refuel-fed.
-- **Scale**: one charcoal is ~1,200 mana over 40 seconds in an endoflame. Terrasteel is
-  500,000 mana (~417 charcoal) and opening the alfheim portal 200,000 (~167), so those
-  crafts wait on the pool — refuelling the endoflames from carried charcoal — and throw
-  their inputs only once the pool can pay. Generation stopping short fails with the pool's
-  mana against what is needed, not a silent timeout. A standing station with an empty pool
-  is not supplied by the planner: build a mana setup beside it or refuel its flowers.
+- **Standing stations are supplied too**: a mana pool, runic altar, terra plate or alfheim
+  portal found standing with an empty pool and no endoflames generating into it gets a
+  supply line planned and built anchored on the standing station (both pools for the
+  portal, pool and sparks for the plate), instead of a craft throwing its inputs at a dry
+  pool. Pools the world scan reports already charged (200,000 / 500,000 mana) are used
+  as they stand, with no supply built and no fuel gathered for mana already there.
+- **Scale**: one charcoal is ~1,200 mana over 40 seconds in an endoflame (30 mana/s a
+  flower generated, but one basic spreader delivers only ~80 mana/s into the pool —
+  160-mana bursts, arena-measured). Terrasteel is 500,000 mana (~417 charcoal, ~104
+  minutes at four endoflames through one spreader) and opening the alfheim portal
+  200,000 (~167 charcoal, ~21 minutes at eight endoflames through two spreaders;
+  east-only generation would be ~42). The planner gathers
+  that charcoal — less the build's drop-feed and any mana already in the pools — as
+  carried fuel before the craft, which then waits on the pool refuelling the endoflames
+  from it (never queueing more than two pieces a flower, so none despawns uneaten) and
+  throws its inputs only once the pool can pay. Generation stopping short fails with the
+  pool's mana against what is needed and the shortfall in charcoal; the brain then
+  gathers a batch of charcoal, refuels, and retries (bounded rounds), rather than leaving
+  the craft dead on fuel nobody planned for.
 
 ## Blood altar LP
 
@@ -107,11 +121,17 @@ eats to recover, and infuses the slate.
 - Core: `PowerSupplyTest` — charcoal planned from logs alone burning planks, blast-furnace
   fuel counts (four charcoal pass, three fail, one coal coke passes), coke-oven charcoal
   standing and planner-built, lava bucket from a lava source, sacrifice and charge-orb
-  parsing/codec.
+  parsing/codec, a mana-short craft gathering charcoal, refuelling and retrying.
+  `BuildTest` — mana arithmetic (417/167 charcoal, ~104/~21 minutes), sustained charcoal
+  gathered by the planner beyond the drop-feed, both alfheim pools generated into, a
+  standing empty pool supplied and a charged pool used as it stands.
 - Arena: `tools/ci/build_scenarios.py` — planner builds a powered runic altar and makes a
-  water rune from generated mana; planner terra plate / alfheim portal generate into their
-  pools (sparks placed) while the craft waits. Targeted shard:
-  `[set:botania][scenario:planner builds a powered]`.
+  water rune from generated mana; planner terra plate / alfheim portal generate past the
+  drop-feed's 19,200 mana from gathered charcoal while the craft waits (both alfheim
+  pools polled, west included — terrasteel-scale mana itself is ~104 minutes at 20 TPS,
+  so the scenario proves the sustained rate, not the ingot); a standing empty mana pool
+  is supplied and infuses manasteel. Targeted shard:
+  `[set:botania][scenario:planner (builds a powered|supplies a standing)]`.
 - Arena: `tools/ci/power_scenarios.py` — charcoal stockpile from gathered logs (base and
   pack sets); pack: self-sacrifice and mob-sacrifice slate infusions with no harness LP,
   a bound orb charged by sacrifice and spent twice at a placed alchemy table (the orb

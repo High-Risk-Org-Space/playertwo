@@ -853,7 +853,18 @@ def build_smeltery_like(prefix, controller, name):
 
 # Fabric (Hephaestus, the Fabric port of Tinkers' Construct; mods_test.sh hephaestus): the same
 # build-then-melt arenas, which is where droplet fluid amounts would break the melt wait.
+def first_controller_melter(ox):
+    """No controller, nothing standing: build the melter on its heater, melt copper, cast it."""
+    gear = [f"companion give {g}" for g in (
+        "tconstruct:seared_heater 1", "tconstruct:seared_melter 1", "tconstruct:seared_table 1",
+        "tconstruct:seared_basin 1", "tconstruct:seared_faucet 2", "tconstruct:seared_bricks 1",
+        "minecraft:charcoal 4", "minecraft:copper_ingot 4")]
+    return [], (ox + 5, -60, 5), gear, "get 1 tconstruct:smeltery_controller", \
+        lambda y, inv, log: "build seared melter anchored at" in log \
+            and inv.get("tconstruct:smeltery_controller", 0) >= 1
+
 MOD_SCENARIOS["tinkers"] = [
+    ("cast the first smeltery controller in a melter", 300, first_controller_melter),
     ("build a smeltery from its parts and melt iron in it", 240, build_smeltery_like("seared", "smeltery_controller", "smeltery")),
     ("build a foundry from its parts and melt iron in it", 240, build_smeltery_like("scorched", "foundry_controller", "foundry")),
 ]

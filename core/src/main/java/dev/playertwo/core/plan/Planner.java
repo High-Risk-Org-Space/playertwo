@@ -281,7 +281,18 @@ public final class Planner {
                     .max().orElse(0);
             boolean tierShort = "bloodmagic:altar".equals(sup.station()) && standingTier > 0 && r.heat() > standingTier;
             if (tierShort) stationUsable = false;
-            if (sup.station() != null && !stationUsable) {
+            // A Botania station standing with an empty pool is not a working station: the
+            // planner supplies it (a generation line into its pool, both pools for the
+            // portal) instead of planning a craft that throws its inputs at a dry pool.
+            // Supplied already means endoflames standing by it (both sides of a portal),
+            // or pools the body reports charged enough for the craft (synthetic standing
+            // entries from the world scan: botania:mana_200k / botania:mana_500k).
+            if (stationUsable && dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(sup.station()).isPresent()
+                    && !manaSupplied(sup.station())
+                    && s.setups.add("botania:mana_supply:" + sup.station())) {
+                s = buildManaSupply(sup.station(), s, stack, depth + 1);
+                if (s == null) continue;
+            } else if (sup.station() != null && !stationUsable) {
                 // A machine with no declared setup must already stand powered unless it has a
                 // buildable blueprint layout. With a setup (generator, casing, heat, capacitor)
                 // the companion builds the whole working arrangement from materials instead.
@@ -378,6 +389,13 @@ public final class Planner {
             }
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
+            // Pool-scale mana is gathered, not hoped for: a terrasteel is 500,000 mana
+            // (~417 charcoal at 1,200 a charcoal) and opening a portal 200,000 (~167),
+            // against a build's 16-charcoal drop-feed. The planner gathers the rest as
+            // carried charcoal the craft drop-feeds the endoflames from while it waits,
+            // unless the body reports the pools already charged. Leftover charcoal
+            // stays carried; a pool part-charged the scan cannot credit is not assumed.
+            if (s != null) s = gatherManaCharcoal(sup.station(), runs, s, stack, depth + 1);
             if (s == null) continue;
             for (Ingredient ing : r.inputs()) {
                 s = obtainAny(ing, runs, s, stack, depth + 1);
@@ -489,6 +507,54 @@ public final class Planner {
         return Optional.empty();
     }
 
+    /** Whether a standing Botania station's pool is already supplied: endoflames by it
+     *  (both sides of an alfheim portal), or pools reported charged. */
+    private boolean manaSupplied(String station) {
+        if (standingNow.contains("botania:mana_200k") || standingNow.contains("botania:mana_500k"))
+            return true;
+        return station.equals("botania:alfheim_portal")
+                ? standingNow.contains("botania:alfheim_supplied")
+                : standingNow.contains("botania:endoflame");
+    }
+
+    /** Plan the generation line that supplies a standing Botania station's empty pool. */
+    private State buildManaSupply(String station, State in, Deque<String> stack, int depth) {
+        var build = dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(station);
+        if (build.isEmpty() || depth > MAX_DEPTH) return null;
+        return raiseLayout(build.get(), null, 0, in, stack, depth);
+    }
+
+    /**
+     * Gather the carried charcoal a pool-scale Botania craft will drop-feed its endoflames
+     * while it waits on the pool, less the build's own drop-feed already gathered in this
+     * plan and less mana the body reports already in the pools. The charcoal is spent by
+     * the craft, so it leaves the planned inventory here; what a part-charged pool saves
+     * stays carried for the next craft instead of being assumed away.
+     */
+    private State gatherManaCharcoal(String station, int runs, State in, Deque<String> stack, int depth) {
+        long mana;
+        if ("botania:terra_plate".equals(station)) {
+            mana = dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA * runs;
+            if (standingNow.contains("botania:mana_500k"))
+                mana -= dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA;
+        } else if ("botania:alfheim_portal".equals(station)) {
+            mana = dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA
+                    + dev.playertwo.core.blueprint.Blueprints.ALFHEIM_TRADE_MANA * runs;
+            if (standingNow.contains("botania:mana_200k") || standingNow.contains("botania:mana_500k"))
+                mana -= dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA;
+        } else return in;
+        int dropFed = in.setups.stream().filter(k -> k.startsWith("botania:dropfed:"))
+                .mapToInt(k -> Integer.parseInt(k.substring("botania:dropfed:".length()))).sum();
+        int want = Math.max(0, dev.playertwo.core.blueprint.Blueprints.charcoalForMana(mana) - dropFed);
+        if (want == 0) return in;
+        State s = obtain("minecraft:charcoal", Math.max(in.have.getOrDefault("minecraft:charcoal", 0), want),
+                in, stack, depth);
+        if (s == null) return null;
+        s.have.merge("minecraft:charcoal", -want, Integer::sum);
+        s.setups.removeIf(k -> k.startsWith("botania:dropfed:")); // spent on this craft
+        return s;
+    }
+
     /**
      * Plan raising a buildable station where the companion stands: gather its materials (and
      * its forming tool, kept), then a Build step. The materials leave the inventory into the
@@ -499,21 +565,35 @@ public final class Planner {
     private State buildStation(String station, int level, State in, Deque<String> stack, int depth) {
         var build = dev.playertwo.core.blueprint.Blueprints.forStation(station, level);
         if (build.isEmpty() || depth > MAX_DEPTH || in.building.contains(station)) return null;
+        return raiseLayout(build.get(), station, level, in, stack, depth);
+    }
+
+    /** Gather a layout's materials and add its Build step; {@code station} is the standing
+     *  station whose own block need not be gathered again, or null for a supply line. */
+    private State raiseLayout(dev.playertwo.core.brain.Goal.Build layout, String station, int level,
+            State in, Deque<String> stack, int depth) {
+        var build = Optional.of(layout);
         State s = in.copy();
         // Building must not recurse into itself: blank runes are made on the altar they
         // upgrade, so a station being built cannot supply its own materials.
-        s.building.add(station);
+        if (station != null) s.building.add(station);
         // Hardest part first: a smeltery whose controller cannot be got (it is cast, not
         // crafted) should fail before planning the bricks, drains and table around it.
         var materials = new ArrayList<>(dev.playertwo.core.blueprint.Blueprints.materials(build.get()).entrySet());
         // The station itself may already stand (an altar with no pedestal ring): the build
         // fills the cells around it, so gathering a second altar would only refuse routes
         // the standing one could run once ringed.
-        if (standingNow.contains(station))
+        if (station != null && standingNow.contains(station))
             materials.removeIf(e -> e.getKey().equals(station) && e.getValue() <= 1);
+        // An alfheim supply build carries pool/pylon cells so it can complete a portal
+        // missing one; when the body reports both pools already up, gathering another
+        // pair would only refuse routes the standing portal can run once supplied.
+        if (build.get().name().equals("alfheim mana supply") && standingNow.contains("botania:alfheim_pools"))
+            materials.removeIf(e -> e.getKey().equals("botania:mana_pool")
+                    || e.getKey().equals("botania:natura_pylon"));
         // Upgrading a standing blood altar: its existing rings already stand, so only
         // the shortfall to the wanted tier is gathered.
-        if (station.equals("bloodmagic:altar")) {
+        if ("bloodmagic:altar".equals(station)) {
             int have = standingNow.stream().filter(x -> x.startsWith("bloodmagic:altar@"))
                     .mapToInt(x -> { try { return Integer.parseInt(x.substring("bloodmagic:altar@".length())); }
                                      catch (NumberFormatException e) { return 0; } }).max().orElse(0);
@@ -539,7 +619,11 @@ public final class Planner {
         // Dear enough that a standing machine or a simpler route always wins, cheap enough
         // that building once beats refusing the route outright.
         s.cost += 40 + build.get().placements().size();
-        s.stations.add(station);
+        if (station != null) s.stations.add(station);
+        int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build.get());
+        if (dropFed > 0 && build.get().placements().stream()
+                .anyMatch(pl -> pl.item().equals("botania:endoflame")))
+            s.setups.add("botania:dropfed:" + dropFed);
         return s;
     }
 
