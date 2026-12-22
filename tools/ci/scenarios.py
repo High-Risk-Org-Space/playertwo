@@ -853,7 +853,25 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("nav terrain seed 3 lava canopy to target", 300, nav_terrain(3)),
              ("nav terrain seed 4 trees sand to target", 300, nav_terrain(4)),
              ("nav terrain seed 5 underground pocket to target", 300, nav_terrain(5)),
-             ("nav terrain seed 6 cliff overhang to target", 300, nav_terrain(6))]
+             ("nav terrain seed 6 cliff overhang to target", 300, nav_terrain(6)),
+             ("nav terrain seed 7 cave gravel to target", 300, nav_terrain(7)),
+             ("nav terrain seed 8 water shoreline to target", 300, nav_terrain(8)),
+             ("nav terrain seed 9 lava canopy to target", 300, nav_terrain(9)),
+             ("nav terrain seed 10 trees sand to target", 300, nav_terrain(10)),
+             ("nav terrain seed 11 underground pocket to target", 300, nav_terrain(11)),
+             ("nav terrain seed 12 cliff overhang to target", 300, nav_terrain(12)),
+             ("nav terrain seed 13 cave gravel to target", 300, nav_terrain(13)),
+             ("nav terrain seed 14 water shoreline to target", 300, nav_terrain(14)),
+             ("nav terrain seed 15 lava canopy to target", 300, nav_terrain(15)),
+             ("nav terrain seed 16 trees sand to target", 300, nav_terrain(16)),
+             ("nav terrain seed 17 underground pocket to target", 300, nav_terrain(17)),
+             ("nav terrain seed 18 cliff overhang to target", 300, nav_terrain(18)),
+             ("nav terrain seed 19 cave gravel to target", 300, nav_terrain(19)),
+             ("nav terrain seed 20 water shoreline to target", 300, nav_terrain(20)),
+             ("nav terrain seed 21 lava canopy to target", 300, nav_terrain(21)),
+             ("nav terrain seed 22 trees sand to target", 300, nav_terrain(22)),
+             ("nav terrain seed 23 underground pocket to target", 300, nav_terrain(23)),
+             ("nav terrain seed 24 cliff overhang to target", 300, nav_terrain(24)))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
