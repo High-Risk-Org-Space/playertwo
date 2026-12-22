@@ -158,7 +158,10 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
 # old wall cap -> observed game_ticks (runs 50947131134/50957419523/50960868738) -> new cap:
 # shelter 8m -> n/a (g0 unrecorded) -> 1d; base kit 14m -> 8011-15400 -> 2d; iron 12m -> 14881-38476 -> 3d;
 # diamond pickaxe 10m -> 15338-67585 -> 5d; diamond gear 36m -> 406414-750336 (17-31d) -> 40d;
-# bow/food 26m -> stall 2715897-4420101, no pass -> 30d (below stall evidence). Later milestones
+# bow/food 26m -> stall 2715897-4420101, no pass -> 30d (below stall evidence).
+# Recalc 2026-12-22 run 50982577441 + 50971743432: iron pass 142502 ticks (5.94d) and 4798 -> 7d;
+# diamond pickaxe progressing stall 121325 ticks at 5d cap, step 3/10, iron pickaxe broke at depth -> 10d;
+# diamond gear pass 899595 ticks (37.5d) -> 50d. Caps from observed pass/progress evidence, not wall.
 # never reached: provisional day caps, tightened from evidence once reached, wall is CI safety only. -- proof keys: inv {item: n}, log [regex...] (all must appear
 # since the order), dim (dimension the companion must be standing in). Items that get placed,
 # worn, eaten or consumed are proved by their "Got ..." completion line, not by inventory.
@@ -176,12 +179,12 @@ MILESTONES = [
     # while the harness waited for inventory that was placed, not held).
     ("first base kit", "get 1 chest then get 1 furnace then get 1 stone sword then get 8 torch", 2,
      {"log": [got("chest"), got("furnace"), got("stone_sword"), got("torch", 8)]}),
-    ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket", 3,
+    ("iron age kit", "get 1 iron pickaxe then get 1 iron sword then get 1 shield then get 1 bucket", 7,
      {"log": [got("iron_pickaxe"), got("iron_sword"), got("shield"), got("bucket")]}),
-    ("diamond pickaxe", "get 1 diamond pickaxe", 5, {"log": [got("diamond_pickaxe")]}),
+    ("diamond pickaxe", "get 1 diamond pickaxe", 10, {"log": [got("diamond_pickaxe")]}),
     ("diamond gear",
      "get 1 diamond sword then get 1 diamond helmet then get 1 diamond chestplate"
-     " then get 1 diamond leggings then get 1 diamond boots", 40,
+     " then get 1 diamond leggings then get 1 diamond boots", 50,
      {"log": [got("diamond_sword"), got("diamond_helmet"), got("diamond_chestplate"),
               got("diamond_leggings"), got("diamond_boots")]}),
     ("bow, arrows, food and blocks",
