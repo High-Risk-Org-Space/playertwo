@@ -5281,6 +5281,26 @@ final class EntityBody implements Body {
             huntKey = null; endJob();
             return Status.FAILED;
         }
+        // Prey visible but pathing cannot reach it (leaves wall between companion and
+        // spider, canopy arena run 50979792978: stood at 70,-60,5, spider at 74,-60,5,
+        // watchdog aborted every 100 ticks, brain re-chose same hunt): dig toward the
+        // prey like a player instead of standing. Nothing is unreachable.
+        if (me.distanceToSqr(prey) > 6.0 && me.getNavigation().isDone()) {
+            var dir = net.minecraft.core.Direction.getNearest(prey.getX() - me.getX(), 0, prey.getZ() - me.getZ());
+            for (BlockPos cell : new BlockPos[]{me.blockPosition().relative(dir), me.blockPosition().relative(dir).above()}) {
+                if (solid(cell) && mayChange(cell) && level().getBlockState(cell).getDestroySpeed(level(), cell) >= 0) {
+                    noteProgress(); mineCell(cell);
+                    event("hunt", "dig-toward-prey", src.id(), cell, "no path to prey, digging through");
+                    return Status.RUNNING;
+                }
+            }
+            // Open cell toward prey but nav idle: step into it directly.
+            BlockPos side = me.blockPosition().relative(dir);
+            if (open(side) && open(side.above())) {
+                me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.2);
+                return Status.RUNNING;
+            }
+        }
         survivor.fight(prey);
         return Status.RUNNING;
     }
