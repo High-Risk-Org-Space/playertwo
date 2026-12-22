@@ -20,6 +20,16 @@ def _use(name, built, want, via=None):
     return passed
 
 
+def _side_config(name, built, want, via, *sides):
+    """Built, product made on the station, and the build log shows the assigned sides the
+    machines were configured with — the chain ran on the six-side model, not on whichever
+    faces the machines' default configurations happen to use."""
+    base = _use(name, built, want, via)
+    def passed(y, inv, log):
+        return base(y, inv, log) and all(side in log for side in sides)
+    return passed
+
+
 def _case(gear, order, passed):
     def build(ox):
         return [], (ox + 2, -60, 5), [f"companion give {g}" for g in gear], order, passed
@@ -147,10 +157,74 @@ def _me_controller_network(probe, gear, order):
     return _case(gear, order, passed)
 
 
+def _me_large_network(probe, gear, order):
+    """Large network: a two-cable dense spine with terminals as parts on it, two drives,
+    providers, assemblers and interfaces branching off. The diamond unloaded into a fitted
+    cell and the oak-planks pattern the companion encoded from a blank and fitted into a
+    provider are the proof — both only work if the spine really connects every device."""
+    def passed(y, inv, log):
+        if "Built the large me network." not in log or "Unloaded." not in log:
+            return False
+        if "Encoded a pattern for minecraft:oak_planks" not in log:
+            return False
+        m = re.search(r"build large me network anchored at (-?\d+), (-?\d+), (-?\d+)", log)
+        if not m:
+            return False
+        ax, ay, az = (int(m[i]) for i in (1, 2, 3))
+        checks = [
+            (f"execute if block {ax + 3} {ay} {az} ae2:controller", "ME LARGE CONTROLLER"),
+            (f'execute if data block {ax + 3} {ay + 1} {az} {{cable:{{id:"ae2:fluix_smart_dense_cable"}}}}',
+             "ME LARGE SPINE LOW"),
+            (f'execute if data block {ax + 3} {ay + 2} {az} {{cable:{{id:"ae2:fluix_smart_dense_cable"}}}}',
+             "ME LARGE SPINE HIGH"),
+            (f'execute if data block {ax + 3} {ay + 2} {az + 1} {{south:{{id:"ae2:pattern_encoding_terminal"}}}}',
+             "ME LARGE ENCODING TERMINAL"),
+            (f'execute if data block {ax + 3} {ay + 1} {az + 1} {{south:{{id:"ae2:terminal"}}}}',
+             "ME LARGE TERMINAL"),
+        ]
+        if not all(probe(cmd, f"{tag} {ax} {ay} {az}")(y, inv, log) for cmd, tag in checks):
+            return False
+        pattern = 'patterns[{id:"ae2:crafting_pattern",tag:{recipe:"minecraft:oak_planks"}}]'
+        providers = [f"{ax + 3} {ay} {az - 1}", f"{ax + 3} {ay + 2} {az - 1}"]
+        if not any(probe(f"execute if data block {pos} {pattern}", f"ME LARGE PATTERN {pos}")(y, inv, log)
+                   for pos in providers):
+            return False
+        drives = [f"{ax + 3} {ay + 3} {az}", f"{ax + 4} {ay + 2} {az}"]
+        return any(probe(f'execute if data block {pos} inv.item0.tag.keys[{{id:"minecraft:diamond"}}]',
+                         f"ME LARGE CELL {pos}")(y, inv, log) for pos in drives)
+    return _case(gear, order, passed)
+
+
+def _encode_autocraft(probe):
+    """A standing network with logs in its cell and an empty provider: the companion encodes
+    the planks pattern from a blank, fits it, then a keep order has the network autocraft
+    planks it was short of. No pattern is seeded by the fixture."""
+    def build(ox):
+        drive = f"{ox+7} -60 4"
+        cell = 'id:"ae2:item_storage_cell_1k",Count:1b,tag:{keys:[{"#c":"ae2:i",id:"minecraft:oak_log"}],amts:[L;4L],ic:4L}'
+        cmds = [f"setblock {ox+7} -60 6 ae2:creative_energy_cell",
+                f"setblock {drive} ae2:drive{{inv:{{item0:{{{cell}}}}}}}",
+                f"setblock {ox+7} -60 5 ae2:interface",
+                f"setblock {ox+7} -59 5 ae2:pattern_provider",
+                f"setblock {ox+7} -58 5 ae2:molecular_assembler",
+                f"setblock {ox+7} -59 6 ae2:1k_crafting_storage"]
+        gear = ["companion give ae2:blank_pattern 1",
+                "tp @e[type=playertwo:companion,distance=..24] " + f"{ox+5} -60 5",
+                "companion tell order keep 2", "companion tell order only oak planks",
+                "companion tell order count 4", "companion tell order priority 10"]
+        def passed(y, inv, log):
+            if "Encoded a pattern for minecraft:oak_planks" not in log:
+                return False
+            return probe(f'execute if data block {drive} inv.item0.tag.keys[{{id:"minecraft:oak_planks"}}]',
+                         f"ME ENCODED AUTOCRAFT {ox}")(y, inv, log)
+        return cmds, (ox + 5, -60, 5), gear, "encode a pattern for oak planks then work", passed
+    return build
+
+
 def _standing_purification():
     gear = ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
-            "mekanism:basic_pressurized_tube 4", "mekanism:basic_chemical_tank 1",
-            "mekanism:basic_universal_cable 3", "powah:energy_cell_creative 1",
+            "mekanism:basic_pressurized_tube 32", "mekanism:basic_chemical_tank 1",
+            "mekanism:basic_universal_cable 16", "powah:energy_cell_creative 1",
             "minecraft:water_bucket 1", "minecraft:iron_ore 1"]
     def build(ox):
         # A bare chamber stands south-east of the companion, powered by nothing and fed
@@ -202,6 +276,21 @@ def register_machine_scenarios(mod_scenarios, probe):
              "ae2:vibration_chamber 1", "ae2:item_storage_cell_1k 1", "minecraft:charcoal 16",
              "minecraft:diamond 1"],
             "build an me controller network then refuel then unload")),
+        ("build a large me network and encode a pattern into it", 360, _me_large_network(probe,
+            ["ae2:controller 1", "ae2:fluix_smart_dense_cable 2", "ae2:fluix_glass_cable 2", "ae2:terminal 1",
+             "ae2:pattern_encoding_terminal 1", "ae2:interface 2", "ae2:pattern_provider 2",
+             "ae2:molecular_assembler 2", "ae2:1k_crafting_storage 1", "ae2:4k_crafting_storage 1",
+             "ae2:drive 2", "ae2:creative_energy_cell 1", "ae2:item_storage_cell_1k 2",
+             "ae2:blank_pattern 1", "minecraft:oak_log 4", "minecraft:diamond 1"],
+            "build a large me network then encode a pattern for oak planks then unload")),
+        ("build a large me network on generated power and encode a pattern into it", 360, _me_large_network(probe,
+            ["ae2:controller 1", "ae2:fluix_smart_dense_cable 2", "ae2:fluix_glass_cable 2", "ae2:terminal 1",
+             "ae2:pattern_encoding_terminal 1", "ae2:interface 2", "ae2:pattern_provider 2",
+             "ae2:molecular_assembler 2", "ae2:1k_crafting_storage 1", "ae2:4k_crafting_storage 1",
+             "ae2:drive 2", "ae2:vibration_chamber 1", "ae2:item_storage_cell_1k 2",
+             "ae2:blank_pattern 1", "minecraft:charcoal 16", "minecraft:oak_log 4", "minecraft:diamond 1"],
+            "build a large me network then refuel then encode a pattern for oak planks then unload")),
+        ("encode a blank pattern and have the network autocraft from it", 240, _encode_autocraft(probe)),
         ("build and use a mekanism enrichment chamber", 180, _case(
             ["mekanism:enrichment_chamber 1", "mekanism:basic_universal_cable 1", "powah:energy_cell_creative 1", "minecraft:iron_ore 1"],
             "build a mekanism enrichment chamber then get 1 mekanism:dust_iron",
@@ -253,23 +342,26 @@ def register_machine_scenarios(mod_scenarios, probe):
             _use("compressor", "Built the mekanism osmium compressor.", "mekanism:ingot_refined_obsidian",
                  "mekanism:osmium_compressor"))),
         # The gas chain: separator splits the poured water, oxygen runs through the tube into
-        # the chamber, iron ore purifies to clumps. No flint carried: the oxygen is piped.
+        # the chamber on its assigned west side, iron ore purifies to clumps. No flint carried.
         ("build and use a mekanism purification chamber", 240, _case(
             ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
-             "mekanism:basic_pressurized_tube 4", "mekanism:basic_chemical_tank 1",
-             "mekanism:basic_universal_cable 3",
+             "mekanism:basic_pressurized_tube 32", "mekanism:basic_chemical_tank 1",
+             "mekanism:basic_universal_cable 16",
              "powah:energy_cell_creative 1", "minecraft:water_bucket 1", "minecraft:iron_ore 1"],
             "build a mekanism purification chamber then get 3 mekanism:clump_iron",
-            _use("purification", "Built the mekanism purification chamber.", "mekanism:clump_iron",
-                 "mekanism:purification_chamber"))),
+            _side_config("purification", "Built the mekanism purification chamber.", "mekanism:clump_iron",
+                 "mekanism:purification_chamber",
+                 "side config mekanism:purification_chamber", "power=south gas_in=west",
+                 "side config mekanism:electrolytic_separator",
+                 "power=south fluid_in=up gas_out_1=west gas_out_2=east"))),
         # Thirteen ores spend about 2,600 mB of oxygen: more than the first bucket's
         # 500, so the separator must be topped up from carried buckets while the batch
         # waits, and the 5,200 mB of hydrogen made alongside must go into the chemical
         # tank instead of filling the separator and stopping it.
         ("build and use a mekanism purification chamber on refills", 600, _case(
             ["mekanism:purification_chamber 1", "mekanism:electrolytic_separator 1",
-             "mekanism:basic_pressurized_tube 4", "mekanism:basic_chemical_tank 1",
-             "mekanism:basic_universal_cable 3",
+             "mekanism:basic_pressurized_tube 32", "mekanism:basic_chemical_tank 1",
+             "mekanism:basic_universal_cable 16",
              "powah:energy_cell_creative 1", "minecraft:water_bucket 6", "minecraft:iron_ore 13"],
             "build a mekanism purification chamber then get 39 mekanism:clump_iron",
             _use("purification", "Built the mekanism purification chamber.", "mekanism:clump_iron",
@@ -283,13 +375,17 @@ def register_machine_scenarios(mod_scenarios, probe):
         ("build and use a mekanism chemical injection chamber", 600, _case(
             ["mekanism:chemical_injection_chamber 1", "mekanism:chemical_infuser 1",
              "mekanism:electrolytic_separator 2", "mekanism:rotary_condensentrator 1",
-             "mekanism:chemical_oxidizer 2", "mekanism:basic_pressurized_tube 18",
-             "mekanism:basic_mechanical_pipe 7", "mekanism:basic_universal_cable 38",
+             "mekanism:chemical_oxidizer 2", "mekanism:basic_pressurized_tube 64",
+             "mekanism:basic_mechanical_pipe 16", "mekanism:basic_universal_cable 64",
              "powah:energy_cell_creative 2", "minecraft:water_bucket 1",
              "mekanism:salt 140", "minecraft:iron_ore 1"],
             "build a mekanism chemical injection chamber then get 4 mekanism:shard_iron",
-            _use("injection", "Built the mekanism chemical injection chamber.", "mekanism:shard_iron",
-                 "mekanism:chemical_injection_chamber"))),
+            _side_config("injection", "Built the mekanism chemical injection chamber.", "mekanism:shard_iron",
+                 "mekanism:chemical_injection_chamber",
+                 "side config mekanism:chemical_injection_chamber", "power=south gas_in=west",
+                 "side config mekanism:chemical_infuser",
+                 "power=south gas_in_1=west gas_in_2=east gas_out=north",
+                 "gas_out_2=east(none)", "gas_out_1=west(none)"))),
         # The slurry chain: sulfuric acid from one sulfur dust (oxidizer, two infusers,
         # separator oxygen, condensentrator water vapour) dissolves the ore, the washer
         # rinses it in five buckets of water, the crystallizer makes five crystals.
@@ -297,13 +393,18 @@ def register_machine_scenarios(mod_scenarios, probe):
             ["mekanism:chemical_dissolution_chamber 1", "mekanism:chemical_washer 1",
              "mekanism:chemical_crystallizer 1", "mekanism:chemical_infuser 2",
              "mekanism:rotary_condensentrator 1", "mekanism:chemical_oxidizer 1",
-             "mekanism:electrolytic_separator 1", "mekanism:basic_pressurized_tube 22",
-             "mekanism:basic_universal_cable 23",
+             "mekanism:electrolytic_separator 1", "mekanism:basic_pressurized_tube 64",
+             "mekanism:basic_universal_cable 64",
              "powah:energy_cell_creative 2", "minecraft:water_bucket 7",
              "mekanism:dust_sulfur 1", "minecraft:iron_ore 1"],
             "build a mekanism chemical dissolution chamber then get 5 mekanism:crystal_iron",
-            _use("slurry", "Built the mekanism chemical dissolution chamber.", "mekanism:crystal_iron",
-                 "mekanism:chemical_dissolution_chamber"))),
+            _side_config("slurry", "Built the mekanism chemical dissolution chamber.", "mekanism:crystal_iron",
+                 "mekanism:chemical_dissolution_chamber",
+                 "side config mekanism:chemical_dissolution_chamber",
+                 "power=south gas_in=west slurry_out=east",
+                 "side config mekanism:chemical_washer",
+                 "power=south fluid_in=up slurry_in=west slurry_out=east",
+                 "side config mekanism:chemical_crystallizer", "power=south slurry_in=west"))),
     ]
     mod_scenarios["create"] += CREATE
     mod_scenarios["pack"] += pack

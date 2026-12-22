@@ -3680,11 +3680,13 @@ final class EntityBody implements Body {
         if (pl.item().equals("minecraft:water_bucket"))
             return level().getFluidState(cell).isSource()
                     && BuiltInRegistries.FLUID.getKey(level().getFluidState(cell).getType()).toString().equals("minecraft:water");
-        // An AE2 cable is a part on a cable bus, not a block of its own: the bus standing in
-        // the cell is the placed cable (a bus holding only other parts would also count; the
-        // layout never builds one of those).
-        if (isAe2Cable(pl.item()))
-            return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals("ae2:cable_bus");
+        // An AE2 cable or terminal is a part on a cable bus, not a block of its own: the cell
+        // is done only where the bus there actually holds that part, read from what the bus
+        // saves (each part is stored under its item id). A bus holding only other parts — a
+        // terminal where the cable should be — is not the cable cell done.
+        if (isAe2Part(pl.item()))
+            return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals("ae2:cable_bus")
+                    && Compat.savedTag(level().getBlockEntity(cell)).contains("id:\"" + pl.item() + "\"");
         if (pl.exact()) return BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString().equals(pl.item()) && stateMatches(st, pl.state());
         return !st.isAir() && (!st.getCollisionShape(level(), cell).isEmpty() || !st.canBeReplaced());
     }
@@ -3731,6 +3733,18 @@ final class EntityBody implements Body {
     private static boolean isAe2Cable(String item) {
         return item.startsWith("ae2:") && item.endsWith("_cable") && !item.contains("pattern");
     }
+
+    /** AE2 parts that live on a cable bus: the cable itself, and the terminals fitted onto its faces. */
+    private static boolean isAe2Part(String item) {
+        return isAe2Cable(item) || switch (item) {
+            case "ae2:terminal", "ae2:crafting_terminal", "ae2:pattern_encoding_terminal",
+                    "ae2:pattern_access_terminal", "ae2:cable_interface", "ae2:cable_pattern_provider" -> true;
+            default -> false;
+        };
+    }
+
+    /** Clicks spent on one AE2 part cell, so a part AE2 refuses fails by name instead of looping. */
+    private final Map<String, Integer> ae2PartAttempts = new HashMap<>();
 
     /**
      * One carried stack matching {@code want}, split off with its contents/encoding intact —
@@ -3789,8 +3803,9 @@ final class EntityBody implements Body {
     }
 
     /**
-     * Encoded patterns carried at build time go into the pattern provider, encoding intact.
-     * A blank pattern is left carried: it encodes nothing, and encoding is terminal work.
+     * Encoded patterns carried at build time go into the pattern providers, encoding intact.
+     * A blank pattern is left carried: it encodes nothing until the encode order writes a
+     * recipe onto it.
      */
     private void fitPatterns(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
@@ -3799,11 +3814,204 @@ final class EntityBody implements Body {
             for (int guard = 0; guard < 9; guard++) {
                 ItemStack carried = takeCarried(st -> idOf(st).matches("ae2:(crafting|processing|smithing_table|stonecutting)_pattern"));
                 if (carried == null) break;
-                int in = Platform.insert(level(), cell, carried);
-                if (in == 0) { keepOrDrop(carried); break; }
+                if (!Platform.fitPattern(level(), cell, carried)) { keepOrDrop(carried); break; }
                 dbg("fitted " + idOf(carried) + " into the pattern provider at " + cell.toShortString());
             }
         }
+    }
+
+    /**
+     * Encode a blank pattern for {@code item} and fit it into the nearest pattern provider, so
+     * the network can autocraft it with no terminal work from anybody. The encoding is AE2's own
+     * pattern API (the same stacks its pattern encoding terminal writes): the item's crafting
+     * recipe where one exists, else a processing pattern from the machine recipe the planner
+     * knows — inputs in, the item out, for a provider facing that machine. A provider already
+     * holding a pattern for the item is reported as done and no blank is spent.
+     */
+    @Override
+    public Status encodePattern(String item) {
+        markWork();
+        BlockPos provider = nearestBlock("ae2:pattern_provider");
+        if (provider == null) { fail("there's no pattern provider nearby to fit a pattern into"); return Status.FAILED; }
+        if (!walkTo(provider)) return Status.RUNNING;
+        for (ItemStack st : Platform.patterns(level(), provider)) {
+            String tag = Compat.tagString(st);
+            if (idOf(st).matches("ae2:(crafting|processing|smithing_table|stonecutting)_pattern")
+                    && java.util.regex.Pattern.compile("(recipe:\"" + java.util.regex.Pattern.quote(item)
+                            + "\"|out:\\{id:\"" + java.util.regex.Pattern.quote(item) + "\")").matcher(tag).find()) {
+                say("The pattern provider already holds a pattern for " + item + ".");
+                dbg("encode pattern for " + item + ": provider at " + provider.toShortString() + " already holds " + st + " " + tag);
+                return Status.SUCCESS;
+            }
+        }
+        if (count("ae2:blank_pattern") == 0) { fail("I need a blank pattern to encode " + item + " on"); return Status.FAILED; }
+        ItemStack encoded = Platform.encodeCraftingPattern(level(), item);
+        String kind = "crafting";
+        if (encoded == null || encoded.isEmpty()) {
+            // No crafting recipe makes it: a processing pattern from the planner's recipe, the
+            // first whose inputs are plain items (a press in an inscriber's top slot is an
+            // input like any other; the provider's machine is what runs it).
+            for (Recipe r : KnowledgeLoader.KNOWLEDGE.recipesFor(item)) {
+                if (r.inputs().isEmpty() || r.inputs().size() > 9) continue;
+                List<ItemStack> inputs = new ArrayList<>();
+                boolean plain = true;
+                for (var in : r.inputs()) {
+                    String alt = in.alternatives().stream()
+                            .filter(a -> BuiltInRegistries.ITEM.containsKey(Compat.id(a))).findFirst().orElse(null);
+                    if (alt == null) { plain = false; break; }
+                    inputs.add(new ItemStack(itemOf(alt), in.countFor(alt)));
+                }
+                if (!plain) continue;
+                encoded = Platform.encodeProcessingPattern(inputs, new ItemStack(itemOf(item), r.outputCount()));
+                kind = "processing (" + r.id() + ")";
+                break;
+            }
+        }
+        if (encoded == null || encoded.isEmpty()) {
+            fail("I don't know a recipe for " + item + " to encode a pattern from");
+            return Status.FAILED;
+        }
+        if (!Platform.fitPattern(level(), provider, encoded)) {
+            fail("the pattern provider at " + provider.toShortString() + " took no pattern (full?)");
+            return Status.FAILED;
+        }
+        removeItems("ae2:blank_pattern", 1);
+        dbg("encoded " + kind + " pattern for " + item + " and fitted it into the pattern provider at "
+                + provider.toShortString() + ": " + encoded + " "
+                + Compat.tagString(encoded));
+        say("Encoded a pattern for " + item + " and fitted it into the pattern provider.");
+        nearbyUntil = 0;
+        return Status.SUCCESS;
+    }
+
+    /**
+     * Set each machine's own side configuration to the layout's assigned sides, as a player
+     * would in its side-configuration screen: power on the south face, liquid on top, gas in
+     * west and out north, and NONE everywhere the layout connects nothing, so a routed tube
+     * beside a machine cannot connect to a face the layout did not declare. This is what
+     * makes the layout independent of each machine's default configuration and facing: the
+     * conduit runs were routed to the assigned sides, and the machines are told those are
+     * the sides that carry each kind. Found reflectively (the mod is not a compile
+     * dependency, as with the condensentrator's mode switch); read back afterwards, and a
+     * machine that will not take its configuration fails the build rather than standing
+     * built and unusable. Once per build site.
+     */
+    private String sideConfigFor;
+    private boolean fitSideConfigs(Goal.Build build) {
+        var configs = dev.playertwo.core.blueprint.Blueprints.sideConfigs(build);
+        if (configs.isEmpty()) return true;
+        String key = build.name() + "@" + buildAnchor;
+        if (key.equals(sideConfigFor)) return true;
+        Map<BlockPos, String> summary = new LinkedHashMap<>();
+        for (var assignment : dev.playertwo.core.blueprint.Blueprints.mekanismAssignments(build)) {
+            BlockPos cell = buildAnchor.offset(assignment.machine().at().x(),
+                    assignment.machine().at().y(), assignment.machine().at().z());
+            summary.merge(cell, assignment.need().id() + "=" + assignment.side().label()
+                    + (assignment.need().active() ? "" : "(none)"), (a, b) -> a + " " + b);
+        }
+        for (var config : configs) {
+            BlockPos cell = buildAnchor.offset(config.at().x(), config.at().y(), config.at().z());
+            var be = level().getBlockEntity(cell);
+            if (be == null) {
+                fail("the " + config.block() + " at " + cell.toShortString() + " has no machine to configure");
+                return false;
+            }
+            try {
+                Object component = be.getClass().getMethod("getConfig").invoke(be);
+                java.lang.reflect.Method getConfig = null;
+                for (var m : component.getClass().getMethods())
+                    if (m.getName().equals("getConfig") && m.getParameterCount() == 1) getConfig = m;
+                Class<?> transmissionClass = getConfig.getParameterTypes()[0];
+                Object transmission = enumValue(transmissionClass, config.transmission().toUpperCase(Locale.ROOT));
+                if (transmission == null && List.of("gas", "slurry", "infusion", "pigment").contains(config.transmission()))
+                    transmission = enumValue(transmissionClass, "CHEMICAL"); // newer Mekanism merges the chemicals
+                boolean allNone = config.dataBySide().values().stream().allMatch("NONE"::equals);
+                if (transmission == null) {
+                    if (allNone) continue;
+                    fail("the " + config.block() + " has no " + config.transmission() + " side configuration");
+                    return false;
+                }
+                Object info = getConfig.invoke(component, transmission);
+                if (info == null) {
+                    if (allNone) continue;
+                    fail("the " + config.block() + " does not configure " + config.transmission() + " sides");
+                    return false;
+                }
+                java.lang.reflect.Method setDataType = null;
+                for (var m : info.getClass().getMethods())
+                    if (m.getName().equals("setDataType") && m.getParameterCount() == 2) setDataType = m;
+                Class<?> dataClass = setDataType.getParameterTypes()[0];
+                Class<?> relativeClass = setDataType.getParameterTypes()[1].getComponentType();
+                String facing = "north";
+                for (var prop : level().getBlockState(cell).getProperties())
+                    if (prop.getName().equals("facing"))
+                        facing = String.valueOf(level().getBlockState(cell).getValue(prop));
+                for (var e : config.dataBySide().entrySet()) {
+                    Object relative = enumValue(relativeClass, relativeSide(facing, e.getKey()));
+                    Object sides = java.lang.reflect.Array.newInstance(relativeClass, 1);
+                    java.lang.reflect.Array.set(sides, 0, relative);
+                    setDataType.invoke(info, enumValue(dataClass, e.getValue()), sides);
+                }
+                // Tell the machine each side changed, so capabilities and neighbours refresh:
+                // a tube already standing against the face connects now, not on reload.
+                try {
+                    var sideChanged = component.getClass().getMethod("sideChanged", transmissionClass, relativeClass);
+                    for (var side : config.dataBySide().keySet())
+                        sideChanged.invoke(component, transmission,
+                                enumValue(relativeClass, relativeSide(facing, side)));
+                } catch (NoSuchMethodException ignored) {
+                    // Older/newer shape: the configuration itself is set and read back below.
+                }
+                var getDataType = info.getClass().getMethod("getDataType", relativeClass);
+                for (var e : config.dataBySide().entrySet()) {
+                    Object actual = getDataType.invoke(info,
+                            enumValue(relativeClass, relativeSide(facing, e.getKey())));
+                    if (!String.valueOf(actual).equals(e.getValue())) {
+                        fail("the " + config.block() + " kept " + actual + " on its "
+                                + e.getKey().label() + " " + config.transmission() + " side, not " + e.getValue());
+                        return false;
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                dbg("build " + build.name() + ": side config failed for " + config.block()
+                        + " " + config.transmission() + " at " + cell.toShortString() + ": " + e);
+                fail("I couldn't configure the sides of the " + config.block());
+                return false;
+            }
+        }
+        sideConfigFor = key;
+        summary.forEach((cell, sides) -> dbg("build " + build.name() + ": side config "
+                + BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock())
+                + " at " + cell.toShortString() + " " + sides));
+        return true;
+    }
+
+    /** An enum constant by name, or null where this version of the mod has no such constant. */
+    private static Object enumValue(Class<?> enumClass, String name) {
+        for (Object constant : enumClass.getEnumConstants())
+            if (((Enum<?>) constant).name().equals(name)) return constant;
+        return null;
+    }
+
+    /** The relative side name for an absolute side of a machine facing {@code facing}. */
+    private static String relativeSide(String facing,
+            dev.playertwo.core.machine.MachineConnections.Side side) {
+        return switch (side) {
+            case UP -> "TOP";
+            case DOWN -> "BOTTOM";
+            default -> {
+                if (side.label().equals(facing)) yield "FRONT";
+                if (side.opposite().label().equals(facing)) yield "BACK";
+                // Left of north is east, of east south, of south west, of west north.
+                String left = switch (facing) {
+                    case "north" -> "east";
+                    case "east" -> "south";
+                    case "south" -> "west";
+                    default -> "north";
+                };
+                yield side.label().equals(left) ? "LEFT" : "RIGHT";
+            }
+        };
     }
 
     /**
@@ -4031,6 +4239,19 @@ final class EntityBody implements Body {
         if (!level().hasChunkAt(buildAnchor)) return buildRemainingCache;
         if (buildFormed(build)) return buildRemainingCache = Map.of(); // its bricks are machine parts now, not missing
         Map<String, Integer> out = new TreeMap<>();
+        // Drives with no cell fitted store nothing: one storage cell per such drive is gathered
+        // with the build, less cells of another size already carried to fit instead (a carried
+        // 1k counts through the brain's have-check against this total, as blocks do).
+        int unfittedDrives = 0;
+        for (Goal.Placement pl : build.placements())
+            if (pl.item().equals("ae2:drive") && !cellHoldsAny(buildAnchor.offset(pl.x(), pl.y(), pl.z()),
+                    "ae2:drive", id -> id.startsWith("ae2:") && id.contains("storage_cell"))) unfittedDrives++;
+        int carriedOtherCells = inventory().entrySet().stream()
+                .filter(e -> e.getKey().startsWith("ae2:") && e.getKey().contains("storage_cell")
+                        && !e.getKey().equals("ae2:item_storage_cell_1k"))
+                .mapToInt(Map.Entry::getValue).sum();
+        if (unfittedDrives > carriedOtherCells)
+            out.put("ae2:item_storage_cell_1k", unfittedDrives - carriedOtherCells);
         for (Goal.Placement pl : build.placements()) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             // A right block facing the wrong way needs turning, not another copy gathered.
@@ -4044,12 +4265,6 @@ final class EntityBody implements Body {
             if (dev.playertwo.core.blueprint.Blueprints.CAPACITOR_BLOCKS.contains(pl.item())
                     && !cellHolds(cell, pl.item(), "enderio:basic_capacitor", "enderio:double_layer_capacitor", "enderio:octadic_capacitor"))
                 out.merge("enderio:basic_capacitor", 1, Integer::sum);
-            // A drive with no cell stores nothing: gather a 1k unless one is already fitted
-            // or any storage cell is carried to fit instead.
-            if (pl.item().equals("ae2:drive")
-                    && !cellHoldsAny(cell, "ae2:drive", id -> id.startsWith("ae2:") && id.contains("storage_cell"))
-                    && inventory().keySet().stream().noneMatch(id -> id.startsWith("ae2:") && id.contains("storage_cell")))
-                out.merge("ae2:item_storage_cell_1k", 1, Integer::sum);
             // A dry separator makes no oxygen: gather its water bucket unless it already
             // holds water (a bucket already carried is gathered-for by the count check).
             if (pl.item().equals("mekanism:electrolytic_separator")
@@ -4179,6 +4394,7 @@ final class EntityBody implements Body {
             linkSourceRelay(build);
             fitStorageCell(build);
             fitPatterns(build);
+            if (!fitSideConfigs(build)) return Status.FAILED;
             if (!fitSeparatorWater(build)) return Status.FAILED;
             if (!fitAlloyerHeat(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
@@ -4208,7 +4424,7 @@ final class EntityBody implements Body {
                 buildIdleTicks = 0;
                 return Status.RUNNING;
             }
-            if (pl.exact() && !st.isAir() && !st.canBeReplaced()) {
+            if (pl.exact() && !isAe2Part(pl.item()) && !st.isAir() && !st.canBeReplaced()) {
                 if (!removable(cell)) { fail("there's a " + blockName(cell) + " in the way at " + cell.toShortString()); return Status.FAILED; }
                 me.getNavigation().stop();
                 if (mineCell(cell)) { absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0)); buildNoPlaceTicks = 0; buildSkipUntil.clear(); }
@@ -4217,29 +4433,65 @@ final class EntityBody implements Body {
             }
             if (count(pl.item()) == 0) { fail("I need " + pl.item() + " to build the " + build.name()); return Status.FAILED; }
             if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
-            if (isAe2Cable(pl.item())) {
-                // A cable part is clicked onto a neighbouring block's face, as a player
-                // places it: find a solid neighbour (the controller, in the layout) and
-                // use the cable on the face that points into this cell.
+            if (isAe2Part(pl.item())) {
+                // An AE2 part is clicked into place as a player places it, never set down as a
+                // block: a cable onto the face of the AE2 block or cable bus it connects to
+                // (the controller first, then a cable bus already standing, then any other AE2
+                // block — clicking the floor placed a part that left storage unreachable,
+                // arena-proven), a terminal onto its cable bus's named face. A bus already in
+                // the cell holding only other parts takes the cable into its centre the same
+                // way; a bus holding a different cable is named and left alone.
+                String here = BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString();
+                String tag = here.equals("ae2:cable_bus") ? Compat.savedTag(level().getBlockEntity(cell)) : "";
                 BlockPos host = null; net.minecraft.core.Direction face = null;
-                for (var dir : new net.minecraft.core.Direction[] {
-                        net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST,
-                        net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
-                        net.minecraft.core.Direction.DOWN, net.minecraft.core.Direction.UP}) {
-                    BlockPos n = cell.relative(dir);
-                    // Wait for the controller to stand: it is the layout neighbour the
-                    // cable connects to (the floor click placed a part that left storage
-                    // unreachable, arena-proven).
-                    if (BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock())
-                            .toString().equals("ae2:controller")) {
-                        host = n; face = dir.getOpposite(); break;
+                if (!isAe2Cable(pl.item())) {
+                    if (!here.equals("ae2:cable_bus")) continue; // its cable places first; other cells meanwhile
+                    host = cell;
+                    face = net.minecraft.core.Direction.byName(pl.facing());
+                    if (face == null) face = net.minecraft.core.Direction.SOUTH;
+                } else if (here.equals("ae2:cable_bus")) {
+                    var m = java.util.regex.Pattern.compile("id:\"(ae2:[a-z0-9_]*_cable)\"").matcher(tag);
+                    if (m.find()) {
+                        fail("the cable bus at " + cell.toShortString() + " already holds " + m.group(1)
+                                + ", not " + pl.item());
+                        return Status.FAILED;
                     }
+                    host = cell; face = net.minecraft.core.Direction.UP;
+                } else if (!st.isAir() && !st.canBeReplaced()) {
+                    if (!removable(cell)) { fail("there's a " + blockName(cell) + " in the way at " + cell.toShortString()); return Status.FAILED; }
+                    me.getNavigation().stop();
+                    if (mineCell(cell)) absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
+                    buildIdleTicks = 0;
+                    return Status.RUNNING;
+                } else {
+                    for (String want : new String[] {"ae2:controller", "ae2:cable_bus", null}) {
+                        for (var dir : new net.minecraft.core.Direction[] {
+                                net.minecraft.core.Direction.DOWN, net.minecraft.core.Direction.EAST,
+                                net.minecraft.core.Direction.WEST, net.minecraft.core.Direction.NORTH,
+                                net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.UP}) {
+                            BlockPos n = cell.relative(dir);
+                            String nid = BuiltInRegistries.BLOCK.getKey(level().getBlockState(n).getBlock()).toString();
+                            if (want == null ? nid.startsWith("ae2:") : nid.equals(want)) {
+                                host = n; face = dir.getOpposite(); break;
+                            }
+                        }
+                        if (host != null) break;
+                    }
+                    if (host == null) continue; // what it connects to is not standing yet; other cells place meanwhile
                 }
-                if (host == null) continue; // other cells place meanwhile
+                String attemptKey = buildAnchor + "|" + cell + "|" + pl.item();
+                if (ae2PartAttempts.merge(attemptKey, 1, Integer::sum) > 20) {
+                    fail("the " + pl.item() + " won't go on at " + cell.toShortString()
+                            + " (bus holds " + tag + ")");
+                    return Status.FAILED;
+                }
                 me.getNavigation().stop();
-                useOn(host, pl.item(), face); // takes the cable out of our inventory itself
+                useOn(host, pl.item(), face,
+                        !BuiltInRegistries.BLOCK.getKey(level().getBlockState(host).getBlock())
+                                .toString().equals("ae2:cable_bus")); // takes the part out of our inventory itself
                 dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell)
-                        + " (cable clicked onto " + host.toShortString() + ")");
+                        + " (" + pl.item() + " clicked onto " + host.toShortString() + " " + face
+                        + ", bus holds " + Compat.savedTag(level().getBlockEntity(cell)) + ")");
                 nearbyUntil = 0;
                 buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
                 return Status.RUNNING;
@@ -6501,12 +6753,19 @@ final class EntityBody implements Body {
     void useOn(BlockPos at, String item) { useOn(at, item, net.minecraft.core.Direction.UP); }
 
     void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
+        useOn(at, item, face, isAe2Part(item));
+    }
+
+    void useOn(BlockPos at, String item, net.minecraft.core.Direction face, boolean shift) {
         ServerPlayer fake = fakePlayer();
         fake.setPos(me.getX(), me.getY(), me.getZ());
         // Shift-click: an AE2 block's own use swallows a plain click before the held
         // cable part is ever used (arena-proven on controller and interface faces);
-        // sneaking bypasses block use, as a player placing against a machine does.
-        fake.setShiftKeyDown(isAe2Cable(item));
+        // sneaking bypasses block use, as a player placing against a machine does. On a
+        // cable bus itself the click stays plain: shift-clicking a bus with a terminal
+        // consumed the terminal and placed nothing (arena-proven), where a player's
+        // plain click on the bus face fits the part there.
+        fake.setShiftKeyDown(shift);
         ItemStack hand = stackOf(item, 1);
         fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
         fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,

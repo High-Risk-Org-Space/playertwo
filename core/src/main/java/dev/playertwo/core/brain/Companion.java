@@ -206,6 +206,7 @@ public final class Companion {
         else if (goal instanceof Goal.Enchant e) once(body.enchant(e.item(), e.enchantment()), "", "I couldn't enchant that", "");
         else if (goal instanceof Goal.Anvil a) once(body.anvil(a.item(), a.combine()), "", a.combine() ? "I couldn't combine those" : "I couldn't repair that", "");
         else if (goal instanceof Goal.Grindstone g) once(body.grindstone(g.item()), "", "I couldn't grind that down", "");
+        else if (goal instanceof Goal.EncodePattern e) tickEncode(e);
         else if (goal instanceof Goal.Explore e) once(body.explore(e),
                 e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress."
                         : e.kind().equals("nether") ? "I'm in the nether." : e.kind().equals("overworld") ? "I'm back in the overworld."
@@ -261,6 +262,30 @@ public final class Companion {
         if (st == Status.RUNNING) return;
         if (st == Status.SUCCESS) { clearProblem(); finish(done); }
         else { trouble(failed, why); ended("failed", lastProblem); next(); }
+    }
+
+    /**
+     * Encoding needs a blank pattern in hand: gather one through the planner (craft it where the
+     * materials allow) before the body walks to a provider, exactly as a build gathers its blocks.
+     * Where a provider already holds a pattern for the item the body reports that and the
+     * gathered blank stays carried for the next pattern.
+     */
+    private void tickEncode(Goal.EncodePattern e) {
+        if (body.inventory().getOrDefault("ae2:blank_pattern", 0) == 0) {
+            switch (executePlan("ae2:blank_pattern", 1)) {
+                case DONE -> planned = false;
+                case FAILED -> {
+                    planned = false;
+                    // No blank to be had here: the body may still find the pattern already fitted.
+                    once(body.encodePattern(e.item()), "", "I couldn't encode a pattern for " + e.item(),
+                            "no blank pattern carried and none I can make here");
+                }
+                case RUNNING -> {}
+            }
+            return;
+        }
+        planned = false;
+        once(body.encodePattern(e.item()), "", "I couldn't encode a pattern for " + e.item(), "");
     }
 
     /** Say what went wrong and why, preferring what the body actually saw. */

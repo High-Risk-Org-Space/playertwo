@@ -166,6 +166,12 @@ public final class CommandParser {
             if (id.isPresent()) return Optional.of(new Goal.Anvil(id.get(), combine));
             return Optional.empty();
         }
+        Matcher enc = Pattern.compile("^(?:encode|make|write)(?: a| an| the)?(?: ae2| me)? pattern(?: for)? (.+)$").matcher(t);
+        if (enc.matches()) {
+            var id = resolve(enc.group(1));
+            if (id.isPresent()) return Optional.of(new Goal.EncodePattern(id.get()));
+            return Optional.empty();
+        }
         Matcher gr = GRIND.matcher(t);
         if (gr.matches()) {
             if (gr.group(1) == null) return Optional.of(new Goal.Grindstone(""));
@@ -222,6 +228,8 @@ public final class CommandParser {
             case "me_network", "ae2_network" -> dev.playertwo.core.blueprint.Blueprints.named("ae2_network").map(Goal.class::cast);
             case "me_controller_network", "ae2_controller_network", "full_me_network", "controller_network" ->
                     dev.playertwo.core.blueprint.Blueprints.named("ae2_controller_network").map(Goal.class::cast);
+            case "large_me_network", "ae2_large_network", "big_me_network", "dense_me_network" ->
+                    dev.playertwo.core.blueprint.Blueprints.named("ae2_large_network").map(Goal.class::cast);
             case "thermal_generator", "thermal_power_plant", "stirling_dynamo", "power_plant", "generator" ->
                     dev.playertwo.core.blueprint.Blueprints.named("thermal_generator").map(Goal.class::cast);
             case "ender_io_generator", "enderio_generator", "ender_io_power_plant" ->

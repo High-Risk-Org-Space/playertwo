@@ -165,6 +165,7 @@ public final class CompanionChat {
         if (g instanceof Goal.DragonFight) return "Fighting the dragon. Crystals first.";
         if (g instanceof Goal.RespawnDragon) return "Respawning the dragon.";
         if (g instanceof Goal.Build b) return "Building the " + b.name() + ".";
+        if (g instanceof Goal.EncodePattern e) return "Encoding a pattern for " + e.item() + ".";
         if (g instanceof Goal.Enchant e) return "Enchanting " + (e.item().isEmpty() ? "my gear" : e.item())
                 + (e.enchantment().isEmpty() ? "." : " with " + e.enchantment().replace('_', ' ') + ".");
         if (g instanceof Goal.Anvil a) return (a.combine() ? "Combining " : "Repairing ")

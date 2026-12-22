@@ -35,6 +35,8 @@ public final class AdapterRegistry {
     private final Map<String, Setup> setups = new HashMap<>();
     /** Blocks that must stand nearby for a type's station to be usable (a gas supply chain). */
     private final Map<String, List<String>> supplies = new HashMap<>();
+    /** Connections a type's station needs, by kind name (the six-side model; see MachineConnections). */
+    private final Map<String, List<dev.playertwo.core.machine.MachineConnections.Kind>> connections = new HashMap<>();
 
     /** One cell of a setup, as an offset from the station block. */
     public record Cell(int x, int y, int z) {}
@@ -248,6 +250,21 @@ public final class AdapterRegistry {
                 // standing alone plans fine and then fails at use time for want of gas; with
                 // the supply declared, the planner refuses that route or builds the chain.
                 if (t.has("supply")) supplies.put(e.getKey(), strings(t.get("supply"))); else supplies.remove(e.getKey());
+                // "connections": the sides this station needs connected before it runs
+                // (power, liquid, gas/slurry in and out, items), named by kind. The layout
+                // that builds the station assigns each kind its side and routes to it; a
+                // pack naming an unknown kind is a pack bug, said at load rather than
+                // silently building a station with a connection missing.
+                if (t.has("connections")) {
+                    List<dev.playertwo.core.machine.MachineConnections.Kind> kinds = new ArrayList<>();
+                    for (String name : strings(t.get("connections"))) {
+                        var kind = dev.playertwo.core.machine.MachineConnections.Kind.parse(name);
+                        if (kind == null) throw new IllegalArgumentException(
+                                e.getKey() + ": unknown connection kind " + name);
+                        kinds.add(kind);
+                    }
+                    connections.put(e.getKey(), List.copyOf(kinds));
+                } else connections.remove(e.getKey());
             }
         }
         if (o.has("station_aliases"))
@@ -366,6 +383,11 @@ public final class AdapterRegistry {
 
     /** Supply blocks that must stand nearby for this type's station to count as working. */
     public List<String> supply(String recipeType) { return supplies.getOrDefault(recipeType, List.of()); }
+
+    /** Connections this type's station needs, in declaration order; empty where the pack declares none. */
+    public List<dev.playertwo.core.machine.MachineConnections.Kind> connections(String recipeType) {
+        return connections.getOrDefault(recipeType, List.of());
+    }
 
     /** An install group with {@code "$container"} resolved against the recipe being run:
      *  its declared serving container (a pumpkin, a glass bottle) replaces the group's

@@ -120,6 +120,29 @@ final class Platform {
         return Networks.at(level, pos) && Networks.craft(level, pos, item, count, as);
     }
 
+    /** An encoded AE2 crafting pattern for {@code item}, or null where no crafting recipe makes it. */
+    static ItemStack encodeCraftingPattern(ServerLevel level, String item) { return Networks.encodeCrafting(level, item); }
+
+    /** An encoded AE2 processing pattern: {@code inputs} in, {@code output} out. */
+    static ItemStack encodeProcessingPattern(java.util.List<ItemStack> inputs, ItemStack output) {
+        return Networks.encodeProcessing(inputs, output);
+    }
+
+    /**
+     * Fit an encoded pattern into the pattern provider at {@code pos} itself. The provider's
+     * item capability is its return inventory (items handed back to the network), so a plain
+     * insert lands there and the network never sees the pattern — arena-proven: autocraft
+     * reported no pattern for a pattern inserted that way.
+     */
+    static boolean fitPattern(ServerLevel level, BlockPos pos, ItemStack pattern) {
+        return Networks.fitPattern(level, pos, pattern);
+    }
+
+    /** The patterns fitted in the provider at {@code pos}. */
+    static java.util.List<ItemStack> patterns(ServerLevel level, BlockPos pos) {
+        return Networks.patterns(level, pos);
+    }
+
     /** Recipe files state fluid amounts in millibuckets, as tank contents do. */
     static int recipeFluidUnit() { return 1; }
 

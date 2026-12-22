@@ -113,6 +113,9 @@ public final class Compat {
     /** A blood orb bound to a soul network: Blood Magic writes a "binding" compound on the stack. */
     public static boolean boundOrb(ItemStack s) { return s.hasTag() && s.getTag().contains("binding", 10); }
 
+    /** The stack's custom tag as text, or empty where it has none (an encoded pattern's recipe). */
+    public static String tagString(ItemStack s) { return s.hasTag() ? s.getTag().toString() : ""; }
+
     public static ItemStack copyWithCount(ItemStack s, int n) { ItemStack c = s.copy(); c.setCount(n); return c; }
     /** The same stack as a filled container of {@code fluid} (a Tech Reborn cell), for /companion give. */
     public static ItemStack withFluid(ItemStack s, String fluid, MinecraftServer server) {
