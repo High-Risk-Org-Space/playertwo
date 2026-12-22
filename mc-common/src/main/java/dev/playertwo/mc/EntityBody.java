@@ -1902,7 +1902,7 @@ final class EntityBody implements Body {
         String wood = replantLog.replace("_log", "").replace("_wood", "").replace("_stem", "");
         for (String id : List.of(wood + "_sapling", wood + "_propagule")) {
             var block = BuiltInRegistries.BLOCK.get(Compat.id(id));
-            if (level().getBlockState(replantAt).is(block)) return true; // already planted, growing
+            if (!block.defaultBlockState().isAir() && level().getBlockState(replantAt).is(block)) return true; // already planted, growing
         }
         if (!level().getBlockState(replantAt).isAir()) return false;
         // Break the remaining canopy ourselves: its leaves drop the saplings, and waiting
