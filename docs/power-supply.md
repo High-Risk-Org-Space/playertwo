@@ -114,7 +114,12 @@ eats to recover, and infuses the slate.
   the chamber for 20 s before inputs go in, so the work buffer starts ahead. The
   latex processing unit draws 20 FE/t, which one pitiful generator sustains.
 - Charcoal is valid pitiful fuel and is inserted like any generator fuel; the refuel
-  order tops every standing pitiful generator up from carried charcoal.
+  order tops every standing pitiful generator up from carried charcoal. A biofuel
+  generator (160 FE/t) is refuelled by inserting a biofuel bucket, which the bioreactor
+  route makes from seeds and water.
+- Draws the setups are sized against: stonework factory 60 FE/t (two pitiful
+  generators, pre-charged 10 s), sewage composter / spores recreator / resourceful
+  furnace 40 FE/t (two), dye mixer 30 FE/t and bioreactor / water condensator (one).
 
 ## Tests
 

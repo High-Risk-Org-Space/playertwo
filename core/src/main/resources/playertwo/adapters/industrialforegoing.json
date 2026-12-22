@@ -116,6 +116,433 @@
           }
         ]
       }
+    },
+    "industrialforegoing:latex_line": {
+      "mode": "machine",
+      "station": "industrialforegoing:latex_processing_unit",
+      "cost": 5,
+      "wait": 600,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:fluid_extractor",
+            "at": [
+              [
+                -3,
+                0,
+                0
+              ]
+            ]
+          },
+          {
+            "block": [
+              "minecraft:oak_log",
+              "minecraft:spruce_log",
+              "minecraft:birch_log",
+              "minecraft:jungle_log",
+              "minecraft:acacia_log",
+              "minecraft:dark_oak_log",
+              "minecraft:cherry_log",
+              "minecraft:mangrove_log"
+            ],
+            "at": [
+              [
+                -4,
+                0,
+                0
+              ],
+              [
+                -3,
+                0,
+                1
+              ],
+              [
+                -3,
+                0,
+                -1
+              ]
+            ]
+          },
+          {
+            "block": [
+              "mekanism:basic_mechanical_pipe",
+              "mekanism:advanced_mechanical_pipe",
+              "mekanism:elite_mechanical_pipe",
+              "mekanism:ultimate_mechanical_pipe"
+            ],
+            "at": [
+              [
+                -2,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ]
+            ]
+          },
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -3,
+                1,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:stonework_generate": {
+      "mode": "machine",
+      "station": "industrialforegoing:material_stonework_factory",
+      "cost": 8,
+      "wait": 180,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ],
+        "charge_seconds": 10
+      }
+    },
+    "industrialforegoing:crusher": {
+      "mode": "machine",
+      "station": "industrialforegoing:material_stonework_factory",
+      "cost": 8,
+      "wait": 180,
+      "extra": [
+        "minecraft:water_bucket",
+        "minecraft:lava_bucket"
+      ],
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ],
+        "charge_seconds": 10
+      }
+    },
+    "industrialforegoing:laser_drill_ore": {
+      "mode": "machine",
+      "station": "industrialforegoing:ore_laser_base",
+      "cost": 40,
+      "wait": 600,
+      "byproducts": [
+        "minecraft:coal_ore",
+        "minecraft:diamond_ore",
+        "minecraft:emerald_ore",
+        "minecraft:glowstone",
+        "minecraft:lapis_ore",
+        "minecraft:nether_quartz_ore",
+        "minecraft:redstone_ore",
+        "minecraft:ancient_debris",
+        "minecraft:raw_gold"
+      ],
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:laser_drill",
+            "at": [
+              [
+                0,
+                1,
+                -2
+              ]
+            ]
+          },
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                1,
+                -2
+              ],
+              [
+                -1,
+                1,
+                -2
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:laser_drill_fluid": {
+      "mode": "machine",
+      "station": "industrialforegoing:fluid_laser_base",
+      "cost": 40,
+      "wait": 600,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:laser_drill",
+            "at": [
+              [
+                0,
+                1,
+                -2
+              ]
+            ]
+          },
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                1,
+                -2
+              ],
+              [
+                -1,
+                1,
+                -2
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:bioreactor": {
+      "mode": "machine",
+      "station": "industrialforegoing:bioreactor",
+      "cost": 8,
+      "wait": 600,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:sewage_composter": {
+      "mode": "machine",
+      "station": "industrialforegoing:sewage_composter",
+      "cost": 6,
+      "wait": 300,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:spores_recreator": {
+      "mode": "machine",
+      "station": "industrialforegoing:spores_recreator",
+      "cost": 6,
+      "wait": 300,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:dye_mixer": {
+      "mode": "machine",
+      "station": "industrialforegoing:dye_mixer",
+      "cost": 6,
+      "wait": 300,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:resourceful_furnace": {
+      "mode": "machine",
+      "station": "industrialforegoing:resourceful_furnace",
+      "cost": 12,
+      "wait": 300,
+      "setup": {
+        "place": [
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
+    },
+    "industrialforegoing:water_condensator": {
+      "mode": "machine",
+      "station": "industrialforegoing:water_condensator",
+      "cost": 12,
+      "wait": 600,
+      "setup": {
+        "place": [
+          {
+            "block": "minecraft:water",
+            "at": [
+              [
+                1,
+                0,
+                0
+              ],
+              [
+                -1,
+                0,
+                0
+              ]
+            ],
+            "item": "minecraft:water_bucket"
+          },
+          {
+            "block": "industrialforegoing:pitiful_generator",
+            "at": [
+              [
+                0,
+                0,
+                1
+              ]
+            ],
+            "fuel": [
+              "minecraft:coal",
+              "minecraft:charcoal"
+            ],
+            "fuel_count": 4
+          }
+        ]
+      }
     }
   },
   "recipes": [
@@ -139,6 +566,287 @@
         "minecraft:bucket"
       ],
       "output": "industrialforegoing:latex_bucket"
+    },
+    {
+      "id": "playertwo:latex_line/dryrubber",
+      "type": "industrialforegoing:latex_line",
+      "inputs": [
+        [
+          "minecraft:water_bucket"
+        ]
+      ],
+      "output": "industrialforegoing:dryrubber"
+    },
+    {
+      "id": "industrialforegoing:stonework_generate/cobblestone",
+      "type": "industrialforegoing:stonework_generate",
+      "inputs": [
+        [
+          "minecraft:water_bucket"
+        ],
+        [
+          "minecraft:lava_bucket"
+        ]
+      ],
+      "output": "minecraft:cobblestone"
+    },
+    {
+      "id": "industrialforegoing:stonework_generate/andesite",
+      "type": "industrialforegoing:stonework_generate",
+      "inputs": [
+        [
+          "minecraft:water_bucket"
+        ],
+        [
+          "minecraft:lava_bucket"
+        ]
+      ],
+      "output": "minecraft:andesite"
+    },
+    {
+      "id": "industrialforegoing:stonework_generate/diorite",
+      "type": "industrialforegoing:stonework_generate",
+      "inputs": [
+        [
+          "minecraft:water_bucket"
+        ],
+        [
+          "minecraft:lava_bucket"
+        ]
+      ],
+      "output": "minecraft:diorite"
+    },
+    {
+      "id": "industrialforegoing:stonework_generate/granite",
+      "type": "industrialforegoing:stonework_generate",
+      "inputs": [
+        [
+          "minecraft:water_bucket"
+        ],
+        [
+          "minecraft:lava_bucket"
+        ]
+      ],
+      "output": "minecraft:granite"
+    },
+    {
+      "id": "industrialforegoing:stonework_generate/netherrack",
+      "type": "industrialforegoing:stonework_generate",
+      "inputs": [
+        [
+          "minecraft:water_bucket"
+        ],
+        [
+          "minecraft:lava_bucket"
+        ]
+      ],
+      "output": "minecraft:netherrack"
+    },
+    {
+      "id": "industrialforegoing:stonework_generate/obsidian",
+      "type": "industrialforegoing:stonework_generate",
+      "inputs": [
+        [
+          "minecraft:water_bucket"
+        ],
+        [
+          "minecraft:lava_bucket"
+        ]
+      ],
+      "output": "minecraft:obsidian"
+    },
+    {
+      "id": "playertwo:stonework/cobblestone_smelt",
+      "type": "industrialforegoing:stonework_generate",
+      "inputs": [
+        [
+          "minecraft:water_bucket"
+        ],
+        [
+          "minecraft:lava_bucket"
+        ]
+      ],
+      "output": "minecraft:stone"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/coal_ore",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens15"
+        ]
+      ],
+      "output": "minecraft:coal_ore"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/diamond_ore",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens3"
+        ]
+      ],
+      "output": "minecraft:diamond_ore"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/emerald_ore",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens5"
+        ]
+      ],
+      "output": "minecraft:emerald_ore"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/glowstone",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens4"
+        ]
+      ],
+      "output": "minecraft:glowstone"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/lapis_ore",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens11"
+        ]
+      ],
+      "output": "minecraft:lapis_ore"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/nether_quartz_ore",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens0"
+        ]
+      ],
+      "output": "minecraft:nether_quartz_ore"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/redstone_ore",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens14"
+        ]
+      ],
+      "output": "minecraft:redstone_ore"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/ancient_debris",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens12"
+        ]
+      ],
+      "output": "minecraft:ancient_debris"
+    },
+    {
+      "id": "playertwo:laser_drill_ore/raw_gold",
+      "type": "industrialforegoing:laser_drill_ore",
+      "inputs": [
+        [
+          "industrialforegoing:laser_lens4"
+        ]
+      ],
+      "output": "minecraft:raw_gold"
+    },
+    {
+      "id": "playertwo:bioreactor/biofuel_bucket",
+      "type": "industrialforegoing:bioreactor",
+      "inputs": [
+        [
+          "minecraft:wheat_seeds@13"
+        ],
+        [
+          "minecraft:water_bucket"
+        ],
+        [
+          "minecraft:bucket"
+        ]
+      ],
+      "output": "industrialforegoing:biofuel_bucket"
+    },
+    {
+      "id": "playertwo:sewage_composter/fertilizer",
+      "type": "industrialforegoing:sewage_composter",
+      "inputs": [
+        [
+          "industrialforegoing:sewage_bucket@2"
+        ]
+      ],
+      "output": "industrialforegoing:fertilizer"
+    },
+    {
+      "id": "playertwo:spores_recreator/brown_mushroom",
+      "type": "industrialforegoing:spores_recreator",
+      "inputs": [
+        [
+          "minecraft:brown_mushroom"
+        ],
+        [
+          "minecraft:water_bucket"
+        ]
+      ],
+      "output": "minecraft:brown_mushroom",
+      "output_count": 2
+    },
+    {
+      "id": "playertwo:spores_recreator/red_mushroom",
+      "type": "industrialforegoing:spores_recreator",
+      "inputs": [
+        [
+          "minecraft:red_mushroom"
+        ],
+        [
+          "minecraft:water_bucket"
+        ]
+      ],
+      "output": "minecraft:red_mushroom",
+      "output_count": 2
+    },
+    {
+      "id": "playertwo:dye_mixer/white_dye",
+      "type": "industrialforegoing:dye_mixer",
+      "inputs": [
+        [
+          "minecraft:red_dye"
+        ],
+        [
+          "minecraft:green_dye"
+        ],
+        [
+          "minecraft:blue_dye"
+        ]
+      ],
+      "output": "minecraft:white_dye"
+    },
+    {
+      "id": "playertwo:resourceful_furnace/iron_ingot",
+      "type": "industrialforegoing:resourceful_furnace",
+      "inputs": [
+        [
+          "minecraft:raw_iron"
+        ]
+      ],
+      "output": "minecraft:iron_ingot"
+    },
+    {
+      "id": "playertwo:water_condensator/water_bucket",
+      "type": "industrialforegoing:water_condensator",
+      "inputs": [
+        [
+          "minecraft:bucket"
+        ]
+      ],
+      "output": "minecraft:water_bucket"
     }
   ],
   "refuel": [
@@ -148,6 +856,13 @@
       "fuel": [
         "minecraft:coal",
         "minecraft:charcoal"
+      ]
+    },
+    {
+      "block": "industrialforegoing:biofuel_generator",
+      "how": "insert",
+      "fuel": [
+        "industrialforegoing:biofuel_bucket"
       ]
     }
   ]

@@ -304,6 +304,34 @@ def register_machine_scenarios(mod_scenarios, probe):
             "build a mekanism chemical dissolution chamber then get 5 mekanism:crystal_iron",
             _use("slurry", "Built the mekanism chemical dissolution chamber.", "mekanism:crystal_iron",
                  "mekanism:chemical_dissolution_chamber"))),
+        # Industrial Foregoing layouts standing: the build fits the lens / pours the
+        # buckets, then the chained order uses the standing plant. No latex bucket is
+        # carried for the latex line, so dry rubber proves the pipes carried it.
+        ("build and use a latex line", 600, _case(
+            ["industrialforegoing:fluid_extractor 1", "minecraft:oak_log 3",
+             "mekanism:basic_mechanical_pipe 2", "industrialforegoing:latex_processing_unit 1",
+             "industrialforegoing:pitiful_generator 2", "minecraft:charcoal 8",
+             "minecraft:water_bucket 2"],
+            "build a latex line then get 1 industrialforegoing:dryrubber",
+            _use("latex line", "Built the latex line.", "industrialforegoing:dryrubber"))),
+        ("build and use a stonework factory", 300, _case(
+            ["industrialforegoing:material_stonework_factory 1",
+             "industrialforegoing:pitiful_generator 2", "minecraft:charcoal 8",
+             "minecraft:water_bucket 2", "minecraft:lava_bucket 2"],
+            "build a stonework factory then get 1 minecraft:obsidian",
+            _use("stonework", "Built the stonework factory.", "minecraft:obsidian"))),
+        ("build and use a laser drill", 600, _case(
+            ["industrialforegoing:ore_laser_base 1", "industrialforegoing:laser_drill 1",
+             "industrialforegoing:pitiful_generator 2", "minecraft:charcoal 8",
+             "industrialforegoing:laser_lens15 1"],
+            "build a laser drill then get 1 minecraft:coal_ore",
+            _use("laser drill", "Built the laser drill.", "minecraft:coal_ore"))),
+        ("build a fluid laser drill", 180, _case(
+            ["industrialforegoing:fluid_laser_base 1", "industrialforegoing:laser_drill 1",
+             "industrialforegoing:pitiful_generator 2", "minecraft:charcoal 8"],
+            "build a fluid laser drill",
+            lambda y, inv, log: "Built the fluid laser drill." in log
+            and inv.get("industrialforegoing:fluid_laser_base", 0) == 0)),
     ]
     mod_scenarios["create"] += CREATE
     mod_scenarios["pack"] += pack

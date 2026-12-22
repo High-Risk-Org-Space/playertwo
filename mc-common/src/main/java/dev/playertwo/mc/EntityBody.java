@@ -2365,6 +2365,64 @@ final class EntityBody implements Body {
         return true;
     }
 
+    /**
+     * Industrial Foregoing layouts finish working, not just standing: the ore laser
+     * base gets its white lens fitted and its mining depth set to 10, the latex line's
+     * processing unit gets its water bucket poured in (the latex arrives by pipe),
+     * and the stonework factory gets its water and lava buckets. False, with the
+     * reason set, where a machine refuses what it needs.
+     */
+    private boolean fitIndustrialForegoing(Goal.Build build) {
+        for (Goal.Placement pl : build.placements()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            switch (pl.item()) {
+                case "industrialforegoing:ore_laser_base" -> {
+                    if (!cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens"))
+                            && !installInto(cell, List.of(List.of("industrialforegoing:laser_lens15")),
+                                    pl.item(), true, false, List.of(), false))
+                        return false;
+                    try {
+                        setField(level().getBlockEntity(cell), "miningDepth", 10);
+                    } catch (ReflectiveOperationException | RuntimeException e) {
+                        dbg("build " + build.name() + ": ore laser depth not set: " + e);
+                    }
+                    dbg("build " + build.name() + ": ore laser base at " + cell.toShortString()
+                            + " holds " + Platform.contents(level(), cell) + ", depth 10");
+                }
+                case "industrialforegoing:latex_processing_unit" -> {
+                    if (build.placements().stream().noneMatch(q -> q.item().equals("mekanism:basic_mechanical_pipe")))
+                        continue;
+                    if (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) > 0) continue;
+                    if (count("minecraft:water_bucket") == 0) {
+                        fail("I need a water bucket for the latex processing unit");
+                        return false;
+                    }
+                    ItemStack left = Platform.pour(level(), cell, new ItemStack(itemOf("minecraft:water_bucket")));
+                    if (left == null) { fail("the latex processing unit took no water"); return false; }
+                    removeItems("minecraft:water_bucket", 1);
+                    if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+                    dbg("build " + build.name() + ": poured water into the latex processing unit at "
+                            + cell.toShortString() + ", tanks " + Platform.tankContents(level(), cell));
+                }
+                case "industrialforegoing:material_stonework_factory" -> {
+                    for (String bucket : List.of("minecraft:water_bucket", "minecraft:lava_bucket")) {
+                        String fluid = bucket.equals("minecraft:water_bucket") ? "minecraft:water" : "minecraft:lava";
+                        if (Platform.tankContents(level(), cell).getOrDefault(fluid, 0) >= 1000) continue;
+                        if (count(bucket) == 0) { fail("I need a " + bucket + " for the stonework factory"); return false; }
+                        ItemStack left = Platform.pour(level(), cell, new ItemStack(itemOf(bucket)));
+                        if (left == null) { fail("the stonework factory took no " + fluid); return false; }
+                        removeItems(bucket, 1);
+                        if (!left.isEmpty()) giveItem(idOf(left), left.getCount());
+                    }
+                    dbg("build " + build.name() + ": stonework factory at " + cell.toShortString()
+                            + " tanks " + Platform.tankContents(level(), cell));
+                }
+                default -> {}
+            }
+        }
+        return true;
+    }
+
     /** The cell already stands as {@code block} and holds an item whose id matches. */
     private boolean cellHoldsAny(BlockPos cell, String block, java.util.function.Predicate<String> want) {
         if (!level().hasChunkAt(cell)
@@ -2544,6 +2602,22 @@ final class EntityBody implements Body {
             if (pl.item().equals("tconstruct:scorched_alloyer")
                     && Platform.tankContents(level(), cell.below()).getOrDefault("minecraft:lava", 0) == 0)
                 out.merge("minecraft:lava_bucket", 1, Integer::sum);
+            // An ore laser base gathers its white lens, unless one is already fitted.
+            if (pl.item().equals("industrialforegoing:ore_laser_base")
+                    && !cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens")))
+                out.merge("industrialforegoing:laser_lens15", 1, Integer::sum);
+            // The latex line's unit gathers its water bucket, unless already poured.
+            if (pl.item().equals("industrialforegoing:latex_processing_unit")
+                    && build.placements().stream().anyMatch(q -> q.item().equals("mekanism:basic_mechanical_pipe"))
+                    && Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) == 0)
+                out.merge("minecraft:water_bucket", 1, Integer::sum);
+            // A stonework factory gathers both buckets, unless its tanks already hold them.
+            if (pl.item().equals("industrialforegoing:material_stonework_factory")) {
+                if (Platform.tankContents(level(), cell).getOrDefault("minecraft:water", 0) < 1000)
+                    out.merge("minecraft:water_bucket", 1, Integer::sum);
+                if (Platform.tankContents(level(), cell).getOrDefault("minecraft:lava", 0) < 1000)
+                    out.merge("minecraft:lava_bucket", 1, Integer::sum);
+            }
         }
         // The charcoal a powered layout drop-feeds is gathered with the blocks too; it is
         // spent at completion, so there is no standing cell to check — but once it is on the
@@ -2630,6 +2704,7 @@ final class EntityBody implements Body {
             fitPatterns(build);
             if (!fitSeparatorWater(build)) return Status.FAILED;
             if (!fitAlloyerHeat(build)) return Status.FAILED;
+            if (!fitIndustrialForegoing(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
             nearbyUntil = 0; // what we just built is a station now: look again before planning
             return Status.SUCCESS;
@@ -4109,6 +4184,98 @@ final class EntityBody implements Body {
         }
     }
 
+    /**
+     * Industrial Foregoing machines whose choice lives in their screen, set the way the
+     * screen's buttons set it (the saw-filter precedent): the stonework factory's
+     * generator recipe and its four action slots (0 smelt, 1 crush, 2 small craft,
+     * 3 big craft, 4 none), the ore laser base's mining depth for the ore being asked
+     * for, and the dye mixer's colour. False, with the reason set, where the machine
+     * will not take the setting — running it unconfigured would make the wrong thing
+     * or nothing, and say neither.
+     */
+    private boolean configureIndustrialForegoing(Recipe r, RecipeSupport sup) {
+        String stationId = sup.station();
+        if (!stationId.startsWith("industrialforegoing:")) return true;
+        var be = level().getBlockEntity(station);
+        if (be == null) return true;
+        try {
+            switch (stationId) {
+                case "industrialforegoing:material_stonework_factory" -> {
+                    String generator;
+                    int[] actions;
+                    if (r.id().startsWith("industrialforegoing:stonework_generate/")) {
+                        generator = r.id(); actions = new int[] {4, 4, 4, 4};
+                    } else if (r.id().equals("playertwo:stonework/cobblestone_smelt")) {
+                        generator = "industrialforegoing:stonework_generate/cobblestone";
+                        actions = new int[] {0, 4, 4, 4};
+                    } else if (r.id().equals("industrialforegoing:crusher/cobble_gravel")) {
+                        generator = "industrialforegoing:stonework_generate/cobblestone";
+                        actions = new int[] {1, 4, 4, 4};
+                    } else if (r.id().equals("industrialforegoing:crusher/gravel_sand")) {
+                        generator = "industrialforegoing:stonework_generate/cobblestone";
+                        actions = new int[] {1, 1, 4, 4};
+                    } else {
+                        fail("I don't know how to set the stonework factory for " + r.output());
+                        return false;
+                    }
+                    setField(be, "generatorRecipe", generator);
+                    String[] slots = {"firstRecipeId", "secondRecipeId", "thirdRecipeId", "fourthRecipeId"};
+                    for (int i = 0; i < slots.length; i++) setField(be, slots[i], actions[i]);
+                    dbg("stonework factory at " + station.toShortString() + " set to " + generator
+                            + " actions " + java.util.Arrays.toString(actions) + " for " + r.id());
+                }
+                case "industrialforegoing:ore_laser_base" -> {
+                    // Depth where the wanted ore carries real weight in its rarity table
+                    // (the lens in the recipe adds its catalyst weight on top). Biome
+                    // gates stay the world's: emerald wants windswept hills, quartz,
+                    // glowstone and ancient debris want the nether.
+                    int depth = switch (r.output()) {
+                        case "minecraft:coal_ore", "minecraft:diamond_ore", "minecraft:redstone_ore",
+                             "minecraft:lapis_ore", "minecraft:raw_gold" -> 10;
+                        case "minecraft:emerald_ore" -> 20;
+                        case "minecraft:nether_quartz_ore", "minecraft:glowstone" -> 50;
+                        case "minecraft:ancient_debris" -> 10;
+                        default -> 10;
+                    };
+                    setField(be, "miningDepth", depth);
+                    dbg("ore laser base at " + station.toShortString() + " mining depth " + depth
+                            + " for " + r.output() + " (weighted by biome and depth, lens biased)");
+                }
+                case "industrialforegoing:dye_mixer" -> {
+                    // DyeColor ids: white 0, orange 1, magenta 2, light blue 3, yellow 4,
+                    // lime 5, pink 6, gray 7, light gray 8, cyan 9, purple 10, blue 11,
+                    // brown 12, green 13, red 14, black 15.
+                    int dye = switch (r.output()) {
+                        case "minecraft:white_dye" -> 0;
+                        default -> -1;
+                    };
+                    if (dye < 0) { fail("I don't know how to set the dye mixer for " + r.output()); return false; }
+                    setField(be, "dye", dye);
+                    dbg("dye mixer at " + station.toShortString() + " set to dye " + dye + " for " + r.output());
+                }
+                default -> { return true; }
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            dbg("configuring " + stationId + " for " + r.id() + " failed: " + e
+                    + " be=" + Compat.saved(be));
+            fail("the " + stationId + " would not take its setting for " + r.output());
+            return false;
+        }
+        return true;
+    }
+
+    private static void setField(Object be, String name, Object value) throws ReflectiveOperationException {
+        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
+            try {
+                var f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                f.set(be, value);
+                return;
+            } catch (NoSuchFieldException ignored) {}
+        }
+        throw new NoSuchFieldException(name + " on " + be.getClass().getName());
+    }
+
     /** Any station with item storage, vanilla or modded: put the inputs (and fuel) in, wait, take the result out. */
     private Status machineStep(Recipe r, int runs, RecipeSupport sup) {
         if (!walkToStation()) return Status.RUNNING;
@@ -4157,6 +4324,7 @@ final class EntityBody implements Body {
                 }
                 dbg("alchemy table orb " + idOf(orb) + " bound, tier " + orbTier(idOf(orb)) + " for " + r.id());
             }
+            if (!configureIndustrialForegoing(r, sup)) { releaseStation(); return Status.FAILED; }
             if (!feedBlaze(r)) { releaseStation(); return Status.FAILED; }
             Map<String, Integer> use = chooseInputs(r, runs);
             if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }

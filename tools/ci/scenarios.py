@@ -931,6 +931,8 @@ MOD_SCENARIOS["pack"] = MOD_SCENARIOS["create"] + MOD_SCENARIOS["botania"] + [
     ("refuel a blaze burner", 90, refuels("create:blaze_burner[blaze=smouldering]", "create:blaze_cake")),
     ("feed a volcanic sourcelink", 90, refuels("ars_nouveau:volcanic_sourcelink")),
     ("refuel a pitiful generator", 90, refuels("industrialforegoing:pitiful_generator")),
+    ("refuel a biofuel generator", 90, refuels("industrialforegoing:biofuel_generator",
+                                              "industrialforegoing:biofuel_bucket")),
 ]
 
 # The performance budget: 1, 5 and 20 companions all working must leave the server close to its full 20 ticks a second.
