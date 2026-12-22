@@ -304,7 +304,7 @@ public class CompanionEntity extends CompanionBase {
             if (data.busy.containsKey(getUUID())) { data.busy.put(getUUID(), WorldData.spot((ServerLevel) level(), blockPosition())); data.changed(); }
         }
         else if (tickCount % 100 == 1) RosterStore.track(this);
-        if (tickCount % 20 == 2) slowTick();
+        if (tickCount % 20 == 2) { slowTick(); Compat.spawnAround((ServerLevel) level(), blockPosition()); }
         pollQuickAction();
         if (tickCount < pointUntil && tickCount % 4 == 0) drawPointer();
         brain.tick();

@@ -251,4 +251,46 @@ public final class Compat {
                 net.minecraft.world.level.portal.DimensionTransition.DO_NOTHING);
         return e.changeDimension(transition) != null;
     }
+
+    /** Vanilla natural spawning is centred on real players only, so a companion alone
+     *  never causes mobs to spawn (dark-arena scenario run 50969675241: prey=none for
+     *  198s). Player-like: attempt monster spawns around the companion under the same
+     *  conditions -- gamerule, difficulty, 24-48 block ring, biome spawn list,
+     *  placement rules (light etc.), monster cap -- only when no real player is near
+     *  enough for vanilla spawning to already cover the area. */
+    static void spawnAround(ServerLevel level, net.minecraft.core.BlockPos centre) {
+        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) return;
+        if (!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)) return;
+        for (var p : level.players()) if (p.blockPosition().distSqr(centre) < 128 * 128) return;
+        var box = new net.minecraft.world.phys.AABB(centre).inflate(128);
+        long monsters = level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box,
+                m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER).size();
+        if (monsters >= 70) return;
+        var random = level.getRandom();
+        for (int attempt = 0; attempt < 3; attempt++) {
+            double angle = random.nextDouble() * Math.PI * 2, dist = 24 + random.nextDouble() * 24;
+            int x = centre.getX() + (int) Math.round(Math.cos(angle) * dist);
+            int z = centre.getZ() + (int) Math.round(Math.sin(angle) * dist);
+            if (!level.hasChunkAt(new net.minecraft.core.BlockPos(x, centre.getY(), z))) continue;
+            int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
+            // In caves/arenas the surface height is the roof; also try the companion's own level.
+            for (int yy : new int[] {y, centre.getY()}) {
+                var pos = new net.minecraft.core.BlockPos(x, yy, z);
+                var mobs = level.getBiome(pos).value().getMobSettings().getMobs(net.minecraft.world.entity.MobCategory.MONSTER);
+                if (mobs.isEmpty()) continue;
+                var pick = net.minecraft.util.random.WeightedRandom.getRandomItem(random, mobs.unwrap()).orElse(null);
+                if (pick == null) continue;
+                var type = pick.type;
+                if (!net.minecraft.world.entity.SpawnPlacements.checkSpawnRules(type, level,
+                        net.minecraft.world.entity.MobSpawnType.NATURAL, pos, random)) continue;
+                var entity = type.create(level);
+                if (!(entity instanceof net.minecraft.world.entity.Mob mob)) continue;
+                mob.moveTo(x + 0.5, yy, z + 0.5, random.nextFloat() * 360, 0);
+                if (!level.noCollision(mob) || level.containsAnyLiquid(mob.getBoundingBox())) continue;
+                mob.finalizeSpawn(level, level.getCurrentDifficultyAt(pos),
+                        net.minecraft.world.entity.MobSpawnType.NATURAL, null);
+                if (level.addFreshEntity(mob)) return;
+            }
+        }
+    }
 }
