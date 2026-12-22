@@ -2798,6 +2798,12 @@ final class EntityBody implements Body {
                     + " aboveOverhead=" + blockName(p.above(3)) + " sideCell=" + blockName(a) + " sideHead=" + blockName(a.above())
                     + " miningAt=" + miningAt + " mining=" + mining);
             if (side == Dig.BLOCKED) pdir = pdir.getClockWise();
+            else if (open(a) && open(a.above())) {
+                // Consume DONE: step into the side cell so staircase resumes beside
+                // pocket. DONE repeated x193 without moving (run 51001424250).
+                me.getMoveControl().setWantedPosition(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 1.2);
+                noteProgress();
+            }
         } else pdir = pdir.getClockWise();
     }
 

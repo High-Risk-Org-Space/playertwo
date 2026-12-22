@@ -740,6 +740,19 @@ def spider_spawn(ox):
     return cmds, (ox + 32, -60, 4), gear, "get 1 string", \
         lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
 
+def water_headroom_escape(ox):
+    """Run 51001424250: stone headroom, water above it, cross tunnel air all
+    directions, side DONE repeated without stepping south."""
+    cmds = [f"fill {ox+3} -60 3 {ox+7} -54 7 minecraft:stone",
+            f"fill {ox+5} -59 3 {ox+5} -58 7 minecraft:air",
+            f"fill {ox+3} -59 5 {ox+7} -58 5 minecraft:air",
+            f"setblock {ox+5} -56 5 minecraft:water",
+            f"summon minecraft:spider {ox+12} -60 5"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
 def lava_headroom_escape(ox):
     """Bow milestone run 50930961983 geometry: underground, lava beside the
     headroom cell over the companion, so every escape-staircase direction blocked
@@ -829,6 +842,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("branch mine for hidden iron ore below a shoreline, no x-ray", 300, shoreline_hidden_ore),
              ("escape a leaf canopy at surface height to hunt a spider for string", 300, canopy_hunt),
              ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape),
+             ("tunnel sideways when water sits above the escape headroom cell", 300, water_headroom_escape),
              ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
