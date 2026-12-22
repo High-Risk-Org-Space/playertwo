@@ -277,14 +277,6 @@ assertEquals(1, countItem(purify, "mekanism:basic_chemical_tank"), "hydrogen tub
     }
 
     @Test
-    void injectionLayoutDebug() {
-        var build = Blueprints.mekanismMachine("chemical_injection_chamber").orElseThrow();
-        java.util.Map<String, Integer> counts = new java.util.TreeMap<>();
-        build.placements().forEach(pl -> counts.merge(pl.item(), 1, Integer::sum));
-        org.junit.jupiter.api.Assertions.fail("injection counts=" + counts + " placements=" + build.placements());
-    }
-
-    @Test
     void mekanismLayoutsUseAssignedSides() throws Exception {
         List<Goal.Build> builds = new ArrayList<>();
         for (String machine : Blueprints.MEKANISM_MACHINES)

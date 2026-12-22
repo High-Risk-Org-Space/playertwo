@@ -110,7 +110,7 @@ public final class MachineGroupLayout {
         int naiveConduits = -1;
         for (int s = 0; s < starts.size(); s++) {
             List<Cell> cells = new ArrayList<>(starts.get(s));
-            Result current = evaluate(specs, links, sources, existing, cells);
+            Result current = evaluate(specs, links, sources, existing, cells, 200);
             if (s == 0 && current != null) naiveConduits = current.newConduitCells();
             if (current == null) continue;
             boolean improved = true;
@@ -180,6 +180,11 @@ public final class MachineGroupLayout {
 
     private static Result evaluate(List<Spec> specs, List<Link> links, List<SourceSpec> sources,
                                    List<ExistingPipeline> existing, List<Cell> cells) {
+        return evaluate(specs, links, sources, existing, cells, 12);
+    }
+
+    private static Result evaluate(List<Spec> specs, List<Link> links, List<SourceSpec> sources,
+                                   List<ExistingPipeline> existing, List<Cell> cells, int routeAttempts) {
         if (new HashSet<>(cells).size() != cells.size()) return null;
         List<Machine> machines = new ArrayList<>();
         for (int i = 0; i < specs.size(); i++) {
@@ -192,7 +197,7 @@ public final class MachineGroupLayout {
             placedSources.add(new Source(cells.get(specs.size() + i), sources.get(i).item(), sources.get(i).state()));
         Layout layout;
         try {
-            layout = MachineConnections.generate(machines, links, placedSources, existing, 12);
+            layout = MachineConnections.generate(machines, links, placedSources, existing, routeAttempts);
         } catch (IllegalStateException e) {
             return null;
         }
