@@ -5,9 +5,27 @@
   "name": "Automatone (spike-repackaged)",
   "environment": "*",
   "entrypoints": {
-    "cardinal-components-entity": ["baritone.AutomatoneComponents"],
-    "cardinal-components-world": ["baritone.AutomatoneComponents"]
+    "cardinal-components-entity": [
+      "baritone.AutomatoneComponents"
+    ],
+    "cardinal-components-world": [
+      "baritone.AutomatoneComponents"
+    ]
   },
-  "mixins": ["mixins.automatone.json"],
-  "depends": { "fabricloader": ">=0.15.0", "minecraft": "~1.20.1", "fabric-api": "*" }
+  "mixins": [
+    "mixins.automatone.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "minecraft": "~1.20.1",
+    "fabric-api": "*"
+  },
+  "custom": {
+    "cardinal-components": [
+      "automatone:core",
+      "automatone:controller",
+      "automatone:selection_manager",
+      "automatone:world_data_provider"
+    ]
+  }
 }
