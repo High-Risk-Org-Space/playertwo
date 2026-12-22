@@ -2580,9 +2580,54 @@ final class EntityBody implements Body {
      * and the stonework factory gets its water and lava buckets. False, with the
      * reason set, where a machine refuses what it needs.
      */
+
+    /**
+     * Industrial Foregoing machines ship with every side's facing mode NONE, so pipes
+     * neither connect nor pull (run 50962697713: extractor full of latex, pipe
+     * connections all 0, unit dry). Enable every side, as a player would in the GUI.
+     */
+    private void enableIfFacing(BlockPos cell) {
+        var be = level().getBlockEntity(cell);
+        if (be == null) return;
+        String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString();
+        if (!id.startsWith("industrialforegoing:")) return;
+        int set = enableFacingIn(be, 0);
+        if (set > 0) { be.setChanged(); dbg("if facing enabled x" + set + " at " + cell.toShortString() + " " + id); }
+        else dbg("if facing: no facing-mode map found at " + cell.toShortString() + " " + id
+                + " be=" + be.getClass().getName());
+    }
+
+    private int enableFacingIn(Object o, int depth) {
+        if (o == null || depth > 3) return 0;
+        int set = 0;
+        for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass())
+            for (var f : c.getDeclaredFields()) {
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(o);
+                    if (v instanceof java.util.Map<?, ?> map && f.getName().toLowerCase().contains("facing")) {
+                        for (var e : new java.util.ArrayList<>(map.entrySet())) {
+                            Object cur = e.getValue();
+                            if (cur instanceof Enum<?> en) {
+                                for (Object k : en.getDeclaringClass().getEnumConstants())
+                                    if (String.valueOf(k).equals("ENABLED")) {
+                                        @SuppressWarnings({"unchecked", "rawtypes"})
+                                        var m = (java.util.Map) map;
+                                        m.put(e.getKey(), k); set++;
+                                    }
+                            }
+                        }
+                    } else if (v != null && f.getName().toLowerCase().contains("augment"))
+                        set += enableFacingIn(v, depth + 1);
+                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            }
+        return set;
+    }
+
     private boolean fitIndustrialForegoing(Goal.Build build) {
         for (Goal.Placement pl : build.placements()) {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            enableIfFacing(cell);
             switch (pl.item()) {
                 case "industrialforegoing:ore_laser_base" -> {
                     if (!cellHoldsAny(cell, pl.item(), id -> id.startsWith("industrialforegoing:laser_lens"))
@@ -6236,6 +6281,8 @@ final class EntityBody implements Body {
                     : List.<String>of();
             if (!installInto(station, List.of(resolved), sup.station(), builtHere, true, evict, serving)) return false;
         }
+        enableIfFacing(station);
+        for (BlockPos p : setupPlaced) enableIfFacing(p);
         for (String bucket : setup.pour()) {
             if (count(bucket) == 0 || !pour(bucket, 1)) {
                 if (builtHere) { fail("I couldn't fill the " + sup.station() + " from a " + bucket); return false; }
