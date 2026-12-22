@@ -207,7 +207,7 @@ public final class MachineGroupLayout {
             if (conduit && !existingCells.contains(cell)) newConduits++;
             // Elevated conduits sit on machine tops and connect where no side was assigned;
             // grouped layouts route at ground level unless nothing else works.
-            if (conduit && cell.y() > 0) elevatedPenalty += 250;
+            if (conduit && cell.y() > 0) elevatedPenalty += 30;
         }
         Set<Cell> reusable = new HashSet<>();
         for (ExistingPipeline e : existing)
@@ -228,11 +228,11 @@ public final class MachineGroupLayout {
         // leaves nowhere to grow the group.
         int accessPenalty = 0, expansionPenalty = 0;
         for (Machine machine : machines) {
-            if (occupied.contains(machine.at().plus(Side.NORTH))) accessPenalty += 25;
+            if (occupied.contains(machine.at().plus(Side.NORTH))) accessPenalty += 10;
             int walled = 0;
             for (Side side : List.of(Side.NORTH, Side.EAST, Side.SOUTH, Side.WEST))
                 if (occupied.contains(machine.at().plus(side))) walled++;
-            if (walled == 4) expansionPenalty += 25;
+            if (walled == 4) expansionPenalty += 10;
         }
         int score = newConduits * 10 + footprint + accessPenalty + expansionPenalty + elevatedPenalty - reused * 2;
         return new Result(layout, score, newConduits, reused, footprint, -1);
