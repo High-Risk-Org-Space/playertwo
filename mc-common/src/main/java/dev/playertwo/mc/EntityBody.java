@@ -2257,13 +2257,12 @@ final class EntityBody implements Body {
     }
 
     private boolean prospect(Block block, String blockId, boolean prospectable) {
-        BlockState def = block.defaultBlockState();
-        boolean stoneLike = def.is(BlockTags.BASE_STONE_OVERWORLD) || def.is(BlockTags.BASE_STONE_NETHER)
-                || def.is(BlockTags.STONE_ORE_REPLACEABLES) || def.is(BlockTags.DEEPSLATE_ORE_REPLACEABLES);
-        // Any block a placed ore feature generates (overworld, Nether, End, modded host rock)
-        // is dug to its worldgen level and branch-mined; only non-ore surface things are
-        // found by walking instead of digging.
-        if (!prospectable && !stoneLike && !isBulk(def) && KnowledgeLoader.ADAPTERS.oreLevel(blockId).isEmpty() && !isOre(def)) return false; // bulk veins (gravel/dirt/clay) branch-dig like ore when none in sight: player digs down, no x-ray
+        // The source declaration governs the search method: prospectable sources
+        // (generated ore, bulk worldgen material) are dug to their worldgen level
+        // and branch-mined; non-prospectable sources are found by walking.
+        // Prospecting coal ore anyway contradicted the coal-from-charcoal source
+        // declaration and burned the base-kit cap (segments run 51179947421).
+        if (!prospectable) return false;
         // Branch-mining host rock by hand is never the method: with no pickaxe the
         // search belongs on the surface (wander), and the planner re-plans with a
         // pickaxe. Hand-digging deepslate for gravel burned a whole milestone
