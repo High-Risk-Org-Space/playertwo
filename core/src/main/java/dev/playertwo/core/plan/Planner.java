@@ -267,8 +267,13 @@ public final class Planner {
             // ring, and refusing it left a built, fuelled source setup unused (#87).
             String pedestal = adapters.pedestal(r.type());
             boolean ringNeeded = pedestal != null && r.inputs().size() > 1;
+            // A gas-fed station standing without its supply chain (a purification chamber
+            // with no separator feeding it oxygen) is not a working station either: it
+            // plans fine and then fails at use time. The supply blocks must stand nearby,
+            // like a pedestal ring, or the route is refused / the chain built instead.
+            boolean supplyMissing = !standingNow.containsAll(adapters.supply(r.type()));
             boolean stationUsable = sup.station() != null && standingNow.contains(sup.station())
-                    && (!ringNeeded || standingNow.contains(pedestal));
+                    && (!ringNeeded || standingNow.contains(pedestal)) && !supplyMissing;
             // A standing blood altar's tier is checked, not assumed: the scan reports
             // "bloodmagic:altar@<tier>" from its rune rings, and a recipe declaring a
             // higher tier builds the upgrade layout around the standing altar instead
@@ -303,7 +308,7 @@ public final class Planner {
                     // build unless this branch already raised it (s.building remembers).
                     boolean ringMissing = ringNeeded && !standingNow.contains(pedestal);
                     if (!s.building.contains(sup.station())
-                            && (!s.stations.contains(sup.station()) || ringMissing || tierShort)) {
+                            && (!s.stations.contains(sup.station()) || ringMissing || supplyMissing || tierShort)) {
                         // A station whose structure is plain blocks in fixed cells can be built where
                         // the companion stands, materials and any forming tool planned like any other
                         // inputs. The rest stay standing-only: an unpowered machine we put down would
@@ -496,11 +501,15 @@ public final class Planner {
             Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
         for (Recipe r : knowledge.recipesFor(item)) {
             RecipeSupport sup = adapters.supportFor(r.type());
-            if (!sup.standingOnly() || standing.contains(sup.station())) continue;
+            // A station standing without its supply chain is as blocked as no station:
+            // building the layout raises the supply (and a station of its own) beside it.
+            if (!sup.standingOnly() || standing.contains(sup.station())
+                    && standing.containsAll(adapters.supply(r.type()))) continue;
             var build = dev.playertwo.core.blueprint.Blueprints.forRecipe(r.type());
             if (build.isEmpty()) continue;
             Set<String> withStation = new HashSet<>(standing);
             withStation.add(sup.station());
+            withStation.addAll(adapters.supply(r.type()));
             if (plan(item, inventory.getOrDefault(item, 0) + 1, inventory, withStation, stored, peerSpares).feasible())
                 return build;
         }
@@ -648,11 +657,19 @@ public final class Planner {
             if (!sup.supported()) return "I can't use " + r.type() + " recipes";
             String pedestal = adapters.pedestal(r.type());
             boolean usable = sup.station() != null && standing.contains(sup.station())
-                    && (pedestal == null || r.inputs().size() <= 1 || standing.contains(pedestal));
-            if (sup.standingOnly() && adapters.setup(r.type()) == null && !usable)
-                return dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isPresent()
+                    && (pedestal == null || r.inputs().size() <= 1 || standing.contains(pedestal))
+                    && standing.containsAll(adapters.supply(r.type()));
+            if (sup.standingOnly() && adapters.setup(r.type()) == null && !usable) {
+                var missingSupply = adapters.supply(r.type()).stream()
+                        .filter(b -> !standing.contains(b)).toList();
+                if (standing.contains(sup.station()) && !missingSupply.isEmpty())
+                    return "the " + sup.station() + " standing nearby has no supply: it needs "
+                            + String.join(" and ", missingSupply) + " standing with it, or the materials to build the chain";
+                return dev.playertwo.core.blueprint.Blueprints.forRecipe(r.type()).isPresent()
+                        || dev.playertwo.core.blueprint.Blueprints.forStation(sup.station()).isPresent()
                         ? "it needs a working " + sup.station() + " nearby, or the materials to build one"
                         : "it needs a working " + sup.station() + " nearby";
+            }
             for (Ingredient ing : r.inputs()) {
                 String first = ing.alternatives().isEmpty() ? null : ing.alternatives().get(0);
                 if (first == null || ing.alternatives().stream().anyMatch(a -> inv.getOrDefault(a, 0) >= ing.count() || explainBudget-- > 0 && plan(a, ing.count(), inv, standing).feasible())) continue;

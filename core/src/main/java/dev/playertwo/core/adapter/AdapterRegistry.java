@@ -33,6 +33,8 @@ public final class AdapterRegistry {
     private final List<dev.playertwo.core.knowledge.Recipe> declared = new ArrayList<>();
     private final List<Refuel> refuels = new ArrayList<>();
     private final Map<String, Setup> setups = new HashMap<>();
+    /** Blocks that must stand nearby for a type's station to be usable (a gas supply chain). */
+    private final Map<String, List<String>> supplies = new HashMap<>();
 
     /** One cell of a setup, as an offset from the station block. */
     public record Cell(int x, int y, int z) {}
@@ -241,6 +243,11 @@ public final class AdapterRegistry {
                 if (t.has("pedestal")) pedestals.put(e.getKey(), t.get("pedestal").getAsString());
                 if (t.has("shape")) shapes.put(e.getKey(), shape(t.getAsJsonObject("shape"))); else shapes.remove(e.getKey());
                 if (t.has("setup")) setups.put(e.getKey(), setup(t.getAsJsonObject("setup"))); else setups.remove(e.getKey());
+                // "supply": blocks that must stand nearby before the station counts as working
+                // (an electrolytic separator feeding a purification chamber oxygen). A chamber
+                // standing alone plans fine and then fails at use time for want of gas; with
+                // the supply declared, the planner refuses that route or builds the chain.
+                if (t.has("supply")) supplies.put(e.getKey(), strings(t.get("supply"))); else supplies.remove(e.getKey());
             }
         }
         if (o.has("station_aliases"))
@@ -357,6 +364,9 @@ public final class AdapterRegistry {
     /** What must be built around (and put into) this type's station before it runs, or null if it must already stand working. */
     public Setup setup(String recipeType) { return setups.get(recipeType); }
 
+    /** Supply blocks that must stand nearby for this type's station to count as working. */
+    public List<String> supply(String recipeType) { return supplies.getOrDefault(recipeType, List.of()); }
+
     /** An install group with {@code "$container"} resolved against the recipe being run:
      *  its declared serving container (a pumpkin, a glass bottle) replaces the group's
      *  defaults (a bowl); without one the defaults stand. */
@@ -406,8 +416,14 @@ public final class AdapterRegistry {
             // piped into a purification chamber): the recipe plans without an item for it, and
             // a chamber standing without that supply fails at use time, like a mana structure
             // built unpowered.
+            // "count" instead of "per": a counted chemical input per run, for a gas the
+            // recipe file states per tick (hydrogen chloride: 1 mB/tick, ~200 a run, made
+            // from 140 salt through the supply chain) where per-unit arithmetic cannot
+            // express the run's real cost.
             chemicals.put(c.getKey(), v.has("item")
-                    ? new RecipeJson.Chemical(v.get("item").getAsString(), v.get("per").getAsInt())
+                    ? new RecipeJson.Chemical(v.get("item").getAsString(),
+                            v.has("per") ? v.get("per").getAsInt() : 0,
+                            v.has("count") ? v.get("count").getAsInt() : 0)
                     : new RecipeJson.Chemical(null, 0));
         }
         // "fluid_output": {"field": "creosote", "fluid": "immersiveengineering:creosote"} — the
@@ -466,6 +482,7 @@ public final class AdapterRegistry {
         Set<String> out = new TreeSet<>();
         for (RecipeSupport s : types.values()) if (s.station() != null) out.add(s.station());
         out.addAll(pedestals.values());
+        supplies.values().forEach(out::addAll);
         // Botania's mana supply blocks: the planner checks whether a standing station's
         // pool already has endoflames generating into it before supplying it itself.
         if (types.keySet().stream().anyMatch(t -> t.startsWith("botania:"))) {
