@@ -54,13 +54,13 @@ public final class MachineGroupLayout {
     public record Result(Layout layout, int score, int newConduitCells, int reusedCells,
                          int footprint, int naiveConduitCells) {}
 
-    /** Candidate machine cells: a 4-spaced grid, the spacing endpoints need to stay clear. */
+    /** Candidate machine cells: a 2-spaced grid, the spacing endpoints need to stay clear. */
     private static final List<Cell> CANDIDATES = candidates();
 
     private static List<Cell> candidates() {
         List<Cell> out = new ArrayList<>();
-        for (int z = -4; z <= 12; z += 4)
-            for (int x = -6; x <= 18; x += 4) out.add(new Cell(x, 0, z));
+        for (int z = -4; z <= 12; z += 2)
+            for (int x = -6; x <= 18; x += 2) out.add(new Cell(x, 0, z));
         return List.copyOf(out);
     }
 
