@@ -610,6 +610,23 @@ def shoreline_hidden_ore(ox):
     return cmds, (ox + 3, -42, 5), gear, "get 3 raw_iron", \
         lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3
 
+def ranch_cull(ox):
+    """Base production: surplus cows culled for beef, breeding pair kept."""
+    cmds = [f"summon minecraft:cow {ox+6} -60 4", f"summon minecraft:cow {ox+6} -60 6",
+            f"summon minecraft:cow {ox+8} -60 4", f"summon minecraft:cow {ox+8} -60 6"]
+    gear = ["companion give minecraft:wheat 8", "companion give minecraft:furnace 1",
+            "companion give minecraft:coal 8", "companion give minecraft:stone_sword 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 2 cooked beef", \
+        lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2
+
+def farm_plant(ox):
+    """Base production: carried seeds planted on tilled waterside soil."""
+    cmds = [f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+            f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
+    gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1"]
+    return cmds, (ox + 2, -60, 5), gear, "order farm 5", \
+        lambda y, inv, log: inv.get("minecraft:wheat_seeds", 0) < 8
+
 def canopy_hunt(ox):
     """Bow milestone run 50924648863 geometry: companion enclosed in a dark-oak
     canopy at surface height hunting spiders; wander oscillated in the leaves and
@@ -709,7 +726,9 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave),
              ("branch mine for hidden iron ore below a shoreline, no x-ray", 300, shoreline_hidden_ore),
              ("escape a leaf canopy at surface height to hunt a spider for string", 300, canopy_hunt),
-             ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape)]
+             ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape),
+             ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
+             ("plant carried wheat seeds on waterside soil", 120, farm_plant)]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):

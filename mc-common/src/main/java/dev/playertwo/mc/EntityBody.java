@@ -4074,6 +4074,7 @@ final class EntityBody implements Body {
                         if (logistics.unload() == Status.RUNNING) return Status.RUNNING;
                         Containers.observe(level(), chest, me.ownerId());
                     }
+                    registerPoi(dev.playertwo.core.work.Pois.Kind.STORAGE, "shelter chest", chest, 8, "");
                     dbg("shelter chest at " + chest.toShortString() + " is storage: " + Containers.counts(level(), chest));
                 }
                 buildDeposited = true;
