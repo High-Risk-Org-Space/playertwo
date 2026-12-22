@@ -651,6 +651,56 @@ def pool_craft(ox):
     return cmds, (ox + 6, -59, 6), gear, "get 1 stone pickaxe", \
         lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
 
+
+def nav_terrain(seed):
+    """Seeded random-terrain navigation: varied heights/cliffs/caves/overhangs/
+    canopy/water/lava edge/falling gravel/trees/shoreline between start and a
+    visible gold-block target. Kit: stone tools, dirt+cobble scaffold, 2 water
+    buckets. Measure: reach+mine target within cap; loop abort dumps block map.
+    Failure class = terrain feature at stall position (dump). Regression seeds
+    retained in SCENARIOS list."""
+    def build(ox):
+        import random
+        rng = random.Random(seed)
+        cmds = []
+        heights = []
+        h = -60
+        for i in range(49):
+            h = max(-62, min(-48, h + rng.choice([-2,-1,-1,0,0,1,1,2,3])))
+            heights.append(h)
+            cmds.append(f"fill {ox+i} -64 0 {ox+i} {h-1} 10 minecraft:stone")
+            cmds.append(f"fill {ox+i} {h} 0 {ox+i} {h} 10 minecraft:grass_block")
+        # features by seed
+        f = seed % 6
+        mid = 24; mh = heights[mid]
+        if f == 0:  # cliff + overhang
+            cmds += [f"fill {ox+mid} {mh+1} 0 {ox+mid+2} {mh+6} 10 minecraft:stone",
+                     f"fill {ox+mid-2} {mh+5} 0 {ox+mid+2} {mh+5} 10 minecraft:stone"]
+        elif f == 1:  # cave pocket + gravel column
+            cmds += [f"fill {ox+mid} {mh-3} 3 {ox+mid+4} {mh-1} 7 minecraft:air",
+                     f"fill {ox+mid+6} {mh+1} 4 {ox+mid+6} {mh+5} 6 minecraft:gravel"]
+        elif f == 2:  # water pool / shoreline
+            cmds += [f"fill {ox+mid} {mh-2} 0 {ox+mid+8} {mh} 10 minecraft:water"]
+        elif f == 3:  # lava edge contained + canopy
+            cmds += [f"fill {ox+mid} {mh} 4 {ox+mid+3} {mh} 6 minecraft:lava",
+                     f"fill {ox+mid+6} {mh+4} 2 {ox+mid+10} {mh+5} 8 minecraft:dark_oak_leaves"]
+        elif f == 4:  # trees + sand falling
+            for dx in (mid, mid+6, mid+12):
+                cmds += [f"fill {ox+dx} {heights[dx]+1} 5 {ox+dx} {heights[dx]+4} 5 minecraft:oak_log",
+                         f"fill {ox+dx-1} {heights[dx]+4} 4 {ox+dx+1} {heights[dx]+5} 6 minecraft:oak_leaves"]
+            cmds.append(f"fill {ox+mid+3} {mh+1} 4 {ox+mid+3} {mh+4} 6 minecraft:sand")
+        else:  # underground pocket under path + steep heights
+            cmds += [f"fill {ox+mid} {mh-4} 2 {ox+mid+8} {mh-2} 8 minecraft:air",
+                     f"fill {ox+mid+10} {mh+1} 0 {ox+mid+12} {mh+8} 10 minecraft:stone"]
+        tx = ox + 44; ty = heights[44] + 1
+        cmds.append(f"setblock {tx} {ty} 5 minecraft:gold_block")
+        gear = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
+                "companion give minecraft:stone_shovel 1", "companion give minecraft:dirt 64",
+                "companion give minecraft:cobblestone 64", "companion give minecraft:water_bucket 2"]
+        return cmds, (ox + 2, heights[2] + 1, 5), gear, "get 1 gold block", \
+            lambda y, inv, log: inv.get("minecraft:gold_block", 0) >= 1
+    return build
+
 def canopy_hunt(ox):
     """Bow milestone run 50924648863 geometry: companion enclosed in a dark-oak
     canopy at surface height hunting spiders; wander oscillated in the leaves and
@@ -782,7 +832,13 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
-             ("explore to gravel patch for flint when none in sight", 300, gravel_search)]
+             ("explore to gravel patch for flint when none in sight", 300, gravel_search),
+             ("nav terrain seed 1 cliff overhang to gold block", 300, nav_terrain(1)),
+             ("nav terrain seed 2 cave gravel to gold block", 300, nav_terrain(2)),
+             ("nav terrain seed 3 water shoreline to gold block", 300, nav_terrain(3)),
+             ("nav terrain seed 4 lava canopy to gold block", 300, nav_terrain(4)),
+             ("nav terrain seed 5 trees sand to gold block", 300, nav_terrain(5)),
+             ("nav terrain seed 6 underground pocket to gold block", 300, nav_terrain(6))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):

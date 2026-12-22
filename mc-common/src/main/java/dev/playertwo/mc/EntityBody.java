@@ -2784,7 +2784,7 @@ final class EntityBody implements Body {
         BlockState overHead = level().getBlockState(p.above(3));
         boolean pocketOverhead = solid(p.above(2)) && (overHead.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
                 || !overHead.getFluidState().isEmpty());
-        if (!pocketOverhead && !solid(a) && level().getBlockState(a).canBeReplaced() && scaffoldItem() != null && mayChange(a)) {
+        if (!pocketOverhead && !lavaUnsafe(p.above(2)) && !solid(a) && level().getBlockState(a).canBeReplaced() && scaffoldItem() != null && mayChange(a)) { // headroom lava-blocked: side tunnel digs a, placing step there loops place-mine (lava arena 50994781586)
             event("escape", "escapeStairStep", "place-step", a, "no step block heading " + pdir);
             placeScaffold(a, scaffoldItem());
         }
