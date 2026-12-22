@@ -3849,10 +3849,12 @@ final class EntityBody implements Body {
         if (stationWait % 600 == 1 && !KnowledgeLoader.ADAPTERS.supply(r.type()).isEmpty()) {
             dbg("waiting on " + sup.station() + " at " + station.toShortString() + " holds "
                     + Platform.contents(level(), station) + " be=" + Compat.saved(level().getBlockEntity(station)));
-            for (String supply : KnowledgeLoader.ADAPTERS.supply(r.type())) {
-                BlockPos at = nearbyBlock(supply, 12);
-                if (at != null) dbg("supply " + supply + " at " + at.toShortString()
-                        + " be=" + Compat.saved(level().getBlockEntity(at)));
+            for (BlockPos q : BlockPos.betweenClosed(station.offset(-6, -1, -2), station.offset(13, 3, 9))) {
+                if (!level().hasChunkAt(q)) continue;
+                String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString();
+                if (id.startsWith("mekanism:") && !id.contains("cable") && !id.contains("tube") && !id.contains("pipe"))
+                    dbg("supply " + id + " at " + q.toShortString()
+                            + " be=" + Compat.saved(level().getBlockEntity(q)));
             }
         }
         if (stationWait % 600 == 1 && KnowledgeLoader.ADAPTERS.setup(r.type()) != null) {

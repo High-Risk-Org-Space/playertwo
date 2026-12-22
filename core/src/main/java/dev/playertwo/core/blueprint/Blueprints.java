@@ -970,8 +970,9 @@ public final class Blueprints {
 
     /**
      * The 5x slurry chain with its sulfuric acid supply built in. East along the chamber
-     * row: dissolution chamber, chemical washer and chemical crystallizer, slurry leaving
-     * each machine's east face into the next one's west face. South of them the acid
+     * row: dissolution chamber, chemical washer and chemical crystallizer facing south,
+     * so their slurry output face points east into the next one's west face (facing
+     * north the dirty slurry stayed in the dissolution chamber, per scenario dumps). South of them the acid
      * chain: a sulfur dust in the oxidizer (facing north, output west) makes 100 mB of
      * sulfur dioxide for the first chemical infuser's east input; a separator's oxygen
      * (east face facing south, tubed north then west) takes its west input, and sulfur

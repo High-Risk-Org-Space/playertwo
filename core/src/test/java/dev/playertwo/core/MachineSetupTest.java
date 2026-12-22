@@ -195,7 +195,7 @@ class MachineSetupTest {
         assertEquals("facing=south", inject.get("5,0,6").state(), "chlorine ejects east facing south");
         assertEquals("mekanism:rotary_condensentrator", inject.get("8,0,3").item());
         assertEquals("mekanism:chemical_oxidizer", inject.get("11,0,3").item());
-        assertEquals("facing=south", inject.get("11,0,3").state(), "oxidizer output west");
+        assertEquals("facing=north", inject.get("11,0,3").state(), "oxidizer output west");
         assertEquals("mekanism:basic_mechanical_pipe", inject.get("5,1,6").item(), "liquid brine over the separator");
         assertEquals(Blueprints.MEKANISM_GAS_POWER, inject.get("4,0,2").item());
         assertEquals(Map.of("minecraft:water_bucket", 1), Blueprints.extras(Blueprints.mekanismInjection()),
