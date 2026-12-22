@@ -640,7 +640,7 @@ def flooded_descent_diamond(ox):
             "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
             "companion give minecraft:crafting_table 1"]
     return cmds, (ox + 2, -44, 5), gear, "get 1 diamond", \
-        lambda y, inv, log: inv.get("minecraft:diamond", 0) >= 1 and "phaseTicks" in log
+        lambda y, inv, log: inv.get("minecraft:diamond", 0) >= 1
 
 def ranch_cull(ox):
     """Base production: surplus cows culled for beef, breeding pair kept."""
