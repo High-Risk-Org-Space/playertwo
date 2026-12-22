@@ -2703,7 +2703,12 @@ final class EntityBody implements Body {
         }
         BlockPos f = p.relative(d);
         Dig r = digCells(java.util.List.of(f, f.above()), f);
-        if (r == Dig.DONE) { prospectK++; prospectAdvances++; torchIfDark(p); }
+        if (r == Dig.DONE) {
+            // Already-air cave cells are DONE instantly: must actually step in,
+            // else segments complete in place (diamond run 51023795278).
+            me.getMoveControl().setWantedPosition(f.getX() + 0.5, f.getY(), f.getZ() + 0.5, 1.2);
+            if (me.blockPosition().equals(f)) { prospectK++; prospectAdvances++; torchIfDark(p); }
+        }
         else if (r == Dig.BLOCKED) {
             dbg("tunnel blocked at " + f.toShortString() + " heading " + d + " (segment " + prospectCyc + ")");
             prospectBlocked++;
