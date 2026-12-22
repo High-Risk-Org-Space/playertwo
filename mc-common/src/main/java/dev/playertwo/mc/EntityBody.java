@@ -974,7 +974,14 @@ final class EntityBody implements Body {
                 + " biome=" + level().getBiome(feet).unwrapKey().map(k -> k.location().toString()).orElse("?")
                 + " gametime=" + level().getGameTime() + " daytime=" + level().getDayTime()
                 + " difficulty=" + level().getDifficulty() + " raining=" + level().isRaining() + " thundering=" + level().isThundering()
-                + " canSeeSky=" + level().canSeeSky(feet.above()) + " surfaceAround=" + surfaceAround());
+                + " canSeeSky=" + level().canSeeSky(feet.above()) + " surfaceAround=" + surfaceAround()
+                + " timeOfDay=" + (level().getDayTime() % 24000)
+                + " monsters128=" + level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
+                        me.getBoundingBox().inflate(128),
+                        m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER).size()
+                + " spiders128=" + level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
+                        me.getBoundingBox().inflate(128),
+                        e -> CompanionEntity.typeId(e).equals("minecraft:spider")).size());
         out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=not-modelled"
                 + " air=" + me.getAirSupply() + " xpLevel=" + me.experience().level()
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()

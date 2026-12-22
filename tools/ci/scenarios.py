@@ -744,6 +744,19 @@ def spider_spawn(ox):
     return cmds, (ox + 32, -60, 4), gear, "get 1 string", \
         lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
 
+def spider_spawn_surface_night(ox):
+    """Segment 51033818243 bow: surface/river hunt prey none for 36000 ticks
+    x4, health 1. Dark arena passes; does surface night spawning around the
+    companion alone produce a huntable spider? Flat stone plain, night,
+    no pre-spawned spider, order string. Snapshot monsters128/spiders128/
+    timeOfDay distinguishes cap vs light/biome vs acquire."""
+    cmds = ["gamerule doMobSpawning true", "time set night",
+            f"fill {ox-8} -61 -40 {ox+72} -61 50 minecraft:stone"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:cooked_beef 16"]
+    return cmds, (ox + 32, -60, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
 def water_headroom_escape(ox):
     """Run 51001424250: stone headroom, water above it, cross tunnel air all
     directions, side DONE repeated without stepping south."""
@@ -852,6 +865,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
+             ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
              ("nav terrain seed 1 cave gravel to target", 300, nav_terrain(1)),
              ("nav terrain seed 2 water shoreline to target", 300, nav_terrain(2)),
