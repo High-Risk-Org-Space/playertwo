@@ -804,9 +804,15 @@ def diamond_chestplate_full_pack(ox):
             "companion give minecraft:white_wool 20", "companion give minecraft:paper 20",
             "companion give minecraft:feather 20", "companion give minecraft:sugar_cane 20",
             "companion give minecraft:bamboo 20", "companion give minecraft:wheat_seeds 20"]
-    return cmds, (ox + 2, -60, 5), gear, "get 1 diamond chestplate", \
-        lambda y, inv, log: inv.get("minecraft:diamond_chestplate", 0) >= 1 \
-            and "birch_log" not in log and "no reachable" not in log
+    # Then craft 3 more stone pickaxes into the still-full pack: output must
+    # fit by shedding excess-over-one-stack junk, not drop as "missing
+    # ingredients" (segment 51054301613). Chestplate is auto-worn, so proof
+    # is the craft step in the log plus diamonds spent, not inventory.
+    return cmds, (ox + 2, -60, 5), gear, "get 1 diamond chestplate then get 5 stone pickaxe", \
+        lambda y, inv, log: "id=minecraft:diamond_chestplate" in log \
+            and not inv.get("minecraft:diamond") \
+            and inv.get("minecraft:stone_pickaxe", 0) >= 5 \
+            and "birch_log" not in log and "missing ingredients" not in log
 
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),

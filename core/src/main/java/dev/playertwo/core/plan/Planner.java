@@ -725,8 +725,15 @@ public final class Planner {
             if (heldOre < 2) for (String t : oreTools) {
                 if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
                 State s2 = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - heldOre), stocked, stack, depth);
-                if (s2 != null) { withSpares = s2; break; }
+                if (s2 != null) { withSpares = s2; heldOre = 2; break; }
             }
+            // Adequate pickaxes already carried: two cheap digging pickaxes plus two
+            // ore tools is a player's kit. Stocking more stone spares and 64 sticks
+            // ahead of the gather inserted a birch-log/stick chain before diamond
+            // mining with 2 iron + 2 stone pickaxes and 15 sticks in hand, and the
+            // log gather wandered x168 while the goal waited (segment 51054301613).
+            // Replacements re-plan when tools actually break.
+            if (held >= 2 && heldOre >= 2) return withSpares;
         }
         if (held < wantSpares) for (String t : cheap) {
             if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;

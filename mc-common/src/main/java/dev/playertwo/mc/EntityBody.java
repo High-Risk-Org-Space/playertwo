@@ -143,6 +143,22 @@ final class EntityBody implements Body {
      * re-planning the whole gather (diamond segment run 50650680575). Returns whatever
      * still does not fit.
      */
+    /** Item entities tossed to make room, by UUID and tick: pickUpItems must not
+     *  re-collect them, or tossing big_dripleaf for rotten_flesh and back swaps
+     *  forever in a full pack (segment 51054301613 x49, arena 51145765060). */
+    private final java.util.Map<java.util.UUID, Integer> tossedForRoom = new java.util.HashMap<>();
+
+    private void tossForRoom(ItemStack stack) {
+        var dropped = me.spawnAtLocation(stack);
+        if (dropped != null) tossedForRoom.put(dropped.getUUID(), me.tickCount);
+        tossedForRoom.values().removeIf(t -> me.tickCount - t > 12000);
+    }
+
+    private boolean tossedForRoom(ItemEntity ie) {
+        Integer t = tossedForRoom.get(ie.getUUID());
+        return t != null && me.tickCount - t <= 12000;
+    }
+
     private ItemStack tossSpoilFor(ItemStack rest) {
         if (rest.isEmpty() || isSpoil(idOf(rest))) return rest;
         String scaffold = scaffoldItem();
@@ -156,7 +172,27 @@ final class EntityBody implements Body {
                 keptScaffold += Math.min(keep, s.getCount());
             }
             if (s.getCount() <= keep) continue;
-            me.spawnAtLocation(s.split(s.getCount() - keep));
+            tossForRoom(s.split(s.getCount() - keep));
+            rest = me.inventory.stow(rest);
+        }
+        // Still no slot: shed excess over one stack of anything stackable. A pack
+        // full of multi-stack junk (lapis 127, raw copper 154, amethyst 43) left
+        // no slot for a crafted pickaxe, whose output dropped and read as
+        // "missing ingredients" despite cobble/sticks/table in hand (segment
+        // 51054301613). One stack of each kind stays; fully-excess stacks go.
+        while (!rest.isEmpty()) {
+            int worst = -1;
+            for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+                ItemStack s = me.inventory.getItem(i);
+                if (s.isEmpty() || s.getMaxStackSize() <= 1 || idOf(s).equals(idOf(rest))) continue;
+                int total = count(idOf(s));
+                if (total <= 64 || s.getCount() > total - 64) continue;
+                if (worst < 0 || s.getCount() < me.inventory.getItem(worst).getCount()) worst = i;
+            }
+            if (worst < 0) break;
+            dbg("tossing excess " + idOf(me.inventory.getItem(worst)) + " x" + me.inventory.getItem(worst).getCount()
+                    + " (over one stack) to make room for " + idOf(rest));
+            tossForRoom(me.inventory.getItem(worst).split(me.inventory.getItem(worst).getCount()));
             rest = me.inventory.stow(rest);
         }
         // Still no slot: toss the smallest non-essential stacks (loot blocks, seeds,
@@ -174,7 +210,7 @@ final class EntityBody implements Body {
             }
             if (worst < 0) break;
             dbg("tossing " + idOf(me.inventory.getItem(worst)) + " x" + me.inventory.getItem(worst).getCount() + " to make room for " + idOf(rest));
-            me.spawnAtLocation(me.inventory.getItem(worst).split(me.inventory.getItem(worst).getCount()));
+            tossForRoom(me.inventory.getItem(worst).split(me.inventory.getItem(worst).getCount()));
             rest = me.inventory.stow(rest);
         }
         // Still no slot: the kept scaffold stack itself goes -- a crafted tool in hand
@@ -182,7 +218,7 @@ final class EntityBody implements Body {
         for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
             ItemStack s = me.inventory.getItem(i);
             if (s.isEmpty() || !isSpoil(idOf(s))) continue;
-            me.spawnAtLocation(s.split(s.getCount()));
+            tossForRoom(s.split(s.getCount()));
             rest = me.inventory.stow(rest);
         }
         if (!rest.isEmpty()) {
@@ -1259,7 +1295,7 @@ final class EntityBody implements Body {
         if (!SettingsStore.SETTINGS.autoLoot) return;
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive() && e.tickCount <= 2)) {
             ItemStack stack = ie.getItem();
-            if (!PrefsStore.PREFS.allowed(idOf(stack)) || spoilCapped(idOf(stack))) continue;
+            if (!PrefsStore.PREFS.allowed(idOf(stack)) || spoilCapped(idOf(stack)) || tossedForRoom(ie)) continue;
             ItemStack rest = tossSpoilFor(me.inventory.stow(stack.copy()));
             absorbed += stack.getCount() - rest.getCount();
             if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
@@ -1291,7 +1327,7 @@ final class EntityBody implements Body {
         if (points > 0) me.gainXp(points, "orb");
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(2.0, 1.0, 2.0), e -> !e.hasPickUpDelay() && e.isAlive())) {
             ItemStack stack = ie.getItem();
-            if (!PrefsStore.PREFS.allowed(idOf(stack)) || spoilCapped(idOf(stack))) continue;
+            if (!PrefsStore.PREFS.allowed(idOf(stack)) || spoilCapped(idOf(stack)) || tossedForRoom(ie)) continue;
             ItemStack rest = tossSpoilFor(me.inventory.stow(stack.copy()));
             if (rest.isEmpty()) ie.discard(); else if (rest.getCount() != stack.getCount()) ie.setItem(rest);
         }
