@@ -692,7 +692,8 @@ def nav_terrain(seed):
         else:  # underground pocket under path + steep heights
             cmds += [f"fill {ox+mid} {mh-4} 2 {ox+mid+8} {mh-2} 8 minecraft:air",
                      f"fill {ox+mid+10} {mh+1} 0 {ox+mid+12} {mh+8} 10 minecraft:stone"]
-        tx = ox + 20; ty = heights[20] + 1  # visible marker within scan radius: navigation, not search
+        tx = ox + 20; ty = max(heights) + 6  # visible marker on pillar: navigation, not search
+        cmds.append(f"fill {tx} {heights[20]+1} 5 {tx} {ty-1} 5 minecraft:cobblestone")
         cmds.append(f"setblock {tx} {ty} 5 minecraft:wet_sponge")
         gear = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
                 "companion give minecraft:stone_shovel 1", "companion give minecraft:dirt 64",
