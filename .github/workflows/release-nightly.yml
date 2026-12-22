@@ -72,11 +72,17 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
-      - uses: actions/cache@v4
+      # Third-party mod jars + Modrinth metadata (tools/ci/mod_cache.py), restored
+      # before the suite downloads anything and saved after. Keyed by the pack
+      # manifest scripts' hash plus shard; jars live only in this CI cache.
+      - id: mod-cache
+        uses: actions/cache@v4
         with:
-          path: ~/.cache/playertwo-pack
-          key: pack-mods-forge-1.20.1-${{ hashFiles('tools/ci/forge_pack.sh', 'tools/ci/pack_mods.py', 'tools/ci/mods_test.sh') }}
-          restore-keys: pack-mods-
+          path: ~/.cache/playertwo/mod-jars
+          key: mod-jars-v1-${{ runner.os }}-nightly-${{ matrix.shard }}-${{ hashFiles('tools/ci/forge_pack.sh', 'tools/ci/pack_mods.py', 'tools/ci/mods_test.sh', 'tools/ci/mod_cache.py', 'tools/dev/resolve_mods.py') }}
+          restore-keys: |
+            mod-jars-v1-${{ runner.os }}-nightly-${{ matrix.shard }}-
+            mod-jars-v1-${{ runner.os }}-
       - name: Build every loader (the checks run from this checkout)
         run: |
           failed=0

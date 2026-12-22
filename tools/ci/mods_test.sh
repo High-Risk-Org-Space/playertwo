@@ -10,9 +10,11 @@ IDS=$(python3 -I tools/dev/resolve_mods.py "$MC" "$@")
 echo "mods: $IDS"
 # Loom doesn't unpack the libraries a runtime-only mod nests, so extract them (recursively) as loose jars.
 python3 -I - "$JARS" "$IDS" <<'PY'
-import io, json, os, sys, urllib.request, zipfile
+import io, json, os, sys, time, zipfile
+sys.path.insert(0, os.path.join(os.getcwd(), "tools", "ci"))
+import mod_cache
 out, ids = sys.argv[1], sys.argv[2]
-def get(u): return urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'dev-test-resolver'})).read()
+started = time.time()
 best = {}
 def version_key(v):
     return tuple(int(x) if x.isdigit() else x for x in __import__('re').split(r'[^0-9A-Za-z]+', v) if x)
@@ -33,11 +35,14 @@ def nested(data):
                     best[key] = (ver, name, inner)
             nested(inner)
 for item in ids.split(','):
-    v = json.loads(get('https://api.modrinth.com/v2/version/' + item.split(':')[1]))
+    vid = item.split(':')[1]
+    v = mod_cache.get_json('version-' + vid, 'https://api.modrinth.com/v2/version/' + vid)
     f = next((f for f in v['files'] if f['primary']), v['files'][0])
-    nested(get(f['url']))
+    nested(mod_cache.get_jar(vid + '-' + os.path.basename(f['filename']), f['url'],
+                             f.get('hashes', {}).get('sha512')))
 for ver, name, inner in best.values(): open(os.path.join(out, name), 'wb').write(inner)
 print(len(os.listdir(out)), 'nested libraries')
+mod_cache.summary(f"nested jars in {time.time() - started:.1f}s")
 PY
 echo "eula=true" > "$RUN/eula.txt"
 printf 'level-type=minecraft\\:flat\nonline-mode=false\nserver-port=%s\n' "${MC_PORT:-25565}" > "$RUN/server.properties"
