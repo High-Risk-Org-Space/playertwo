@@ -2448,7 +2448,19 @@ final class EntityBody implements Body {
         // step. Turn instead of walking off it. (Swimming steps are exempt: dest fluid
         // was already refused for lava, and water steps are swum, not fallen into.)
         if (!me.isInWater() && level().getFluidState(dest).isEmpty()) {
-            if (!level().getFluidState(dest.below()).isEmpty()) { blockedEvent(dest, "fluid under landing"); return Dig.BLOCKED; }
+            if (!level().getFluidState(dest.below()).isEmpty()) {
+                // Water under the landing: bridge it with carried scaffold instead of
+                // blocking every heading and relocating in place (iron run 50992049651,
+                // stair blocked fluid under landing x394 at 115,64,-12). Lava stays blocked.
+                String id = scaffoldItem();
+                if (!level().getFluidState(dest.below()).is(net.minecraft.tags.FluidTags.LAVA)
+                        && id != null && mayChange(dest.below())
+                        && !me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(dest.below()))) {
+                    event("nav", "digCells", "bridge-fluid", dest.below(), "fluid under landing, placing " + id);
+                    if (placeScaffold(dest.below(), id)) return Dig.WORKING;
+                }
+                blockedEvent(dest, "fluid under landing"); return Dig.BLOCKED;
+            }
             if (!solid(dest.below())) {
                 // A cave opening under the landing: bridge it with a carried block, the way a
                 // player would, instead of blocking in every direction forever. The bridge
