@@ -989,6 +989,8 @@ final class EntityBody implements Body {
     public Status gather(String item, int count, Source source) {
         if (source.kind() == Source.Kind.MOB) escaping = false;
         if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // out of the shaft first, whatever was asked
+        if (source.kind() == Source.Kind.BLOCK && replantAt != null
+                && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) pendingAbort = false; // waiting on our tree is progress, not stuck
         if (stuckAbort()) { fail("I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
@@ -1903,6 +1905,14 @@ final class EntityBody implements Body {
             if (level().getBlockState(replantAt).is(block)) return true; // already planted, growing
         }
         if (!level().getBlockState(replantAt).isAir()) return false;
+        // Break the remaining canopy ourselves: its leaves drop the saplings, and waiting
+        // for decay loses them to despawn at high tick rates.
+        for (BlockPos q : BlockPos.betweenClosed(replantAt.offset(-3, 1, -3), replantAt.offset(3, 9, 3))) {
+            if (level().getBlockState(q).is(BlockTags.LEAVES) && mayChange(q)) {
+                fakePlayer().gameMode.destroyBlock(q);
+                absorbFresh(new net.minecraft.world.phys.AABB(q).inflate(3.0));
+            }
+        }
         // Saplings the decaying leaves dropped near the foot, however old.
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(replantAt).inflate(6.0, 4.0, 6.0),
                 e -> e.isAlive() && (idOf(e.getItem()).endsWith("_sapling") || idOf(e.getItem()).endsWith("_propagule")))) {
@@ -1927,6 +1937,7 @@ final class EntityBody implements Body {
     /** No log in sight, but our replanted sapling is growing: wait for it, bounded, instead of wandering off. */
     private boolean waitingForTree() {
         if (!tryReplant()) return false;
+        patient(); pendingAbort = false; // standing by a growing tree is the work
         if (plantedTick < 0) plantedTick = me.tickCount;
         // Clear the old canopy over the sapling: shade stops growth, and its leaves drop more saplings.
         for (int y = 1; y <= 8; y++) {
