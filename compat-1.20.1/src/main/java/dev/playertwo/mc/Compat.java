@@ -247,11 +247,24 @@ public final class Compat {
         if (!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)) return;
         for (var p : level.players()) if (p.blockPosition().distSqr(centre) < 128 * 128) return;
         var box = new net.minecraft.world.phys.AABB(centre).inflate(128);
+        // Player-like despawn: companion counts for spawning, so it must count for
+        // despawning too, else monsters accumulate past cap (segment snapshot
+        // monsters128=132 spiders128=15) and no new prey ever spawns.
+        for (var m : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box.inflate(64),
+                m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER
+                        && m.blockPosition().distSqr(centre) > 128 * 128 && !m.hasCustomName()))
+            m.discard();
         long monsters = level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box,
                 m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER).size();
-        if (monsters >= 70) return;
+        // Passive animals too (ranch herd exhausted, arrows segment prey none):
+        // vanilla passive cycle is slow with cap 10; run it on the same cadence
+        // check every ~400 game ticks.
+        boolean passiveCycle = level.getGameTime() % 400 < 20;
+        long passive = passiveCycle ? level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box,
+                m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.CREATURE).size() : 99;
+        if (monsters >= 70 && passive >= 10) return;
         var random = level.getRandom();
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < 12; attempt++) // surface arena: 3/20t gave monsters12 spiders0 in 12000t {
             double angle = random.nextDouble() * Math.PI * 2, dist = 24 + random.nextDouble() * 24;
             int x = centre.getX() + (int) Math.round(Math.cos(angle) * dist);
             int z = centre.getZ() + (int) Math.round(Math.sin(angle) * dist);
@@ -260,7 +273,11 @@ public final class Compat {
             // In caves/arenas the surface height is the roof; also try the companion's own level.
             for (int yy : new int[] {y, centre.getY()}) {
                 var pos = new net.minecraft.core.BlockPos(x, yy, z);
-                var mobs = level.getBiome(pos).value().getMobSettings().getMobs(net.minecraft.world.entity.MobCategory.MONSTER);
+                var category = passiveCycle && passive < 10 && attempt >= 9
+                        ? net.minecraft.world.entity.MobCategory.CREATURE
+                        : net.minecraft.world.entity.MobCategory.MONSTER;
+                if (category == net.minecraft.world.entity.MobCategory.MONSTER && monsters >= 70) continue;
+                var mobs = level.getBiome(pos).value().getMobSettings().getMobs(category);
                 if (mobs.isEmpty()) continue;
                 var pick = net.minecraft.util.random.WeightedRandom.getRandomItem(random, mobs.unwrap()).orElse(null);
                 if (pick == null) continue;
@@ -273,7 +290,7 @@ public final class Compat {
                 if (!level.noCollision(mob) || level.containsAnyLiquid(mob.getBoundingBox())) continue;
                 mob.finalizeSpawn(level, level.getCurrentDifficultyAt(pos),
                         net.minecraft.world.entity.MobSpawnType.NATURAL, null, null);
-                if (level.addFreshEntity(mob)) return;
+                if (level.addFreshEntity(mob)) { if (category == net.minecraft.world.entity.MobCategory.CREATURE) passive++; else monsters++; break; }
             }
         }
     }
