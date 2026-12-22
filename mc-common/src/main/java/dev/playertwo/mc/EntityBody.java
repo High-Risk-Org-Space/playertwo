@@ -248,11 +248,12 @@ final class EntityBody implements Body {
     /** Move to exact cell over terrain: path if possible, else dig/stair/bridge toward it. */
     void travelNav(BlockPos to) {
         markWork();
-        if (!me.getNavigation().isDone()) return;
-        Vec3 c = Vec3.atBottomCenterOf(to);
-        if (me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
         BlockPos p = me.blockPosition();
         int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
+        boolean vertical = Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 3;
+        if (!vertical && !me.getNavigation().isDone()) return;
+        Vec3 c = Vec3.atBottomCenterOf(to);
+        if (!vertical && me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
         if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1 && !solid(p.above(2))) { // open headroom only; under a slope stair east instead
             if (me.isInWater()) { // pillar jump cannot work swimming: swim up toward target
                 me.getJumpControl().jump();
