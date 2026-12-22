@@ -252,6 +252,15 @@ any build, so a setup can be ordered empty-handed wherever its parts are gettabl
   As the build completes, each machine's own side configuration is set to the assigned
   sides (NONE everywhere the layout connects nothing, byproduct gas outputs included, so
   they fill their tanks instead of ejecting into a neighbouring tube), read back to check.
+  Grouped chains (purification, injection, slurry) are placed, not positioned by hand:
+  each machine is declared by block and needs, links name what their conduit carries, and
+  placement searches candidate cells for the arrangement routing with fewest new conduit
+  cells, then smallest footprint, clear access in front of each machine and room to expand.
+  The naive east row is always a candidate, so a group is never worse than the row. A link
+  may join a standing pipeline carrying the same thing (power joins a standing cable), and
+  laying no new conduit scores better than a parallel run, so beside an existing plant the
+  group settles against its pipelines; with nothing around it builds the compact greenfield
+  layout. A standing pipeline carrying something else is never joined.
   Facing therefore decides nothing: every machine faces north, and a separator's chlorine
   or an oxidizer's brine gas leaves on the configured side, not whichever face the default
   configuration ejects from. The power source stands behind the cable network facing north,

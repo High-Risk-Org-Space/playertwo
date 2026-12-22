@@ -1,0 +1,195 @@
+package dev.playertwo.core.machine;
+
+import dev.playertwo.core.brain.Goal;
+import dev.playertwo.core.machine.MachineConnections.*;
+import java.util.*;
+
+/**
+ * Grouped-machine placement: where a chain of machines stands, not just how its conduits
+ * route. A group is declared as machine specs (block + six-side needs, no positions), links
+ * between their connections naming what each conduit carries, and power sources. Placement
+ * searches candidate cells for the arrangement {@link MachineConnections#generate} routes
+ * with the best score: fewest new conduit cells first, then smallest footprint, then clear
+ * access in front of each machine and room to expand beside the group.
+ *
+ * <p>Existing pipelines are part of the score, not an afterthought: a link carrying the same
+ * thing as a standing pipeline may join it, power may join a standing cable, and laying no
+ * new conduit scores better than laying a parallel run — so beside an existing plant the
+ * group settles against its pipelines, and with nothing around it builds the compact
+ * greenfield layout instead. The naive row (machines east in declaration order, sources
+ * south) is always one candidate, so the result is never worse than the row it replaces;
+ * its conduit count is reported for comparison.
+ *
+ * <p>The first spec may pin its cell (the primary machine the order names stands where the
+ * build anchor expects it); every other machine and source is placed by the search. Search
+ * is deterministic: fixed candidate cells, fixed starting arrangements, hill-climbing one
+ * machine at a time until no move improves the score.
+ */
+public final class MachineGroupLayout {
+    private MachineGroupLayout() {}
+
+    /** One machine to place: block and needs, optionally pinned to a cell. */
+    public record Spec(String id, String block, List<Need> needs, List<String> disableTransmissions, Cell pinned) {
+        public Spec(String id, String block, List<Need> needs) {
+            this(id, block, needs, List.of(), null);
+        }
+
+        public Spec pinnedAt(Cell at) {
+            return new Spec(id, block, needs, disableTransmissions, at);
+        }
+
+        public Spec disabling(List<String> transmissions) {
+            return new Spec(id, block, needs, transmissions, pinned);
+        }
+    }
+
+    /** A power source to place: its block/state, position chosen by the search. */
+    public record SourceSpec(String item, String state) {}
+
+    /**
+     * A placed group: the routed layout, its score, how many conduit cells are new, how many
+     * standing pipeline cells it reuses, its footprint, and the naive row's new-conduit
+     * count for comparison.
+     */
+    public record Result(Layout layout, int score, int newConduitCells, int reusedCells,
+                         int footprint, int naiveConduitCells) {}
+
+    /** Candidate machine cells: a 3-spaced grid, the spacing endpoints need to stay clear. */
+    private static final List<Cell> CANDIDATES = candidates();
+
+    private static List<Cell> candidates() {
+        List<Cell> out = new ArrayList<>();
+        for (int z = -3; z <= 12; z += 3)
+            for (int x = -7; x <= 17; x += 3) out.add(new Cell(x, 0, z));
+        return List.copyOf(out);
+    }
+
+    public static Result place(List<Spec> specs, List<Link> links, List<SourceSpec> sources) {
+        return place(specs, links, sources, List.of());
+    }
+
+    public static Result place(List<Spec> specs, List<Link> links, List<SourceSpec> sources,
+                               List<ExistingPipeline> existing) {
+        int nodes = specs.size() + sources.size();
+        List<List<Cell>> starts = new ArrayList<>();
+        starts.add(naiveRow(specs, sources));
+        starts.add(snake(specs, sources));
+        starts.add(compact(specs, sources));
+        Result best = null;
+        int naiveConduits = -1;
+        for (int s = 0; s < starts.size(); s++) {
+            List<Cell> cells = new ArrayList<>(starts.get(s));
+            Result current = evaluate(specs, links, sources, existing, cells);
+            if (s == 0 && current != null) naiveConduits = current.newConduitCells();
+            if (current == null) continue;
+            boolean improved = true;
+            while (improved) {
+                improved = false;
+                for (int i = 0; i < nodes; i++) {
+                    if (i < specs.size() && specs.get(i).pinned() != null) continue;
+                    for (Cell candidate : CANDIDATES) {
+                        if (cells.contains(candidate)) continue;
+                        List<Cell> trial = new ArrayList<>(cells);
+                        trial.set(i, candidate);
+                        Result scored = evaluate(specs, links, sources, existing, trial);
+                        if (scored != null && scored.score() < current.score()) {
+                            cells = trial;
+                            current = scored;
+                            improved = true;
+                        }
+                    }
+                }
+            }
+            if (best == null || current.score() < best.score()) best = current;
+        }
+        if (best == null) throw new IllegalStateException("no placement routes this machine group");
+        return new Result(best.layout(), best.score(), best.newConduitCells(), best.reusedCells(),
+                best.footprint(), naiveConduits);
+    }
+
+    private static List<Cell> naiveRow(List<Spec> specs, List<SourceSpec> sources) {
+        List<Cell> out = new ArrayList<>();
+        for (int i = 0; i < specs.size(); i++)
+            out.add(specs.get(i).pinned() != null ? specs.get(i).pinned() : new Cell(2 + 3 * i, 0, 0));
+        for (int i = 0; i < sources.size(); i++) out.add(new Cell(3 + 3 * i, 0, 2));
+        return out;
+    }
+
+    private static List<Cell> snake(List<Spec> specs, List<SourceSpec> sources) {
+        List<Cell> out = new ArrayList<>();
+        int placed = 0;
+        for (Spec spec : specs) {
+            if (spec.pinned() != null) { out.add(spec.pinned()); continue; }
+            int row = placed / 4, col = placed % 4;
+            if (row % 2 == 1) col = 3 - col;
+            out.add(new Cell(5 + 3 * col, 0, 3 * row));
+            placed++;
+        }
+        for (int i = 0; i < sources.size(); i++) out.add(new Cell(3 + 3 * i, 0, 2));
+        return out;
+    }
+
+    private static List<Cell> compact(List<Spec> specs, List<SourceSpec> sources) {
+        List<Cell> out = new ArrayList<>();
+        int placed = 0;
+        for (Spec spec : specs) {
+            if (spec.pinned() != null) { out.add(spec.pinned()); continue; }
+            out.add(new Cell(5 + 3 * (placed % 3), 0, 3 * (placed / 3)));
+            placed++;
+        }
+        for (int i = 0; i < sources.size(); i++) out.add(new Cell(3 + 3 * i, 0, 2));
+        return out;
+    }
+
+    private static Result evaluate(List<Spec> specs, List<Link> links, List<SourceSpec> sources,
+                                   List<ExistingPipeline> existing, List<Cell> cells) {
+        if (new HashSet<>(cells).size() != cells.size()) return null;
+        List<Machine> machines = new ArrayList<>();
+        for (int i = 0; i < specs.size(); i++) {
+            Spec spec = specs.get(i);
+            machines.add(new Machine(spec.id(), spec.block(), cells.get(i), spec.needs(),
+                    spec.disableTransmissions()));
+        }
+        List<Source> placedSources = new ArrayList<>();
+        for (int i = 0; i < sources.size(); i++)
+            placedSources.add(new Source(cells.get(specs.size() + i), sources.get(i).item(), sources.get(i).state()));
+        Layout layout;
+        try {
+            layout = MachineConnections.generate(machines, links, placedSources, existing);
+        } catch (IllegalStateException e) {
+            return null;
+        }
+        Set<Cell> existingCells = new HashSet<>();
+        for (ExistingPipeline e : existing) existingCells.addAll(e.cells());
+        int newConduits = 0;
+        Set<Cell> occupied = new HashSet<>();
+        for (Goal.Placement p : layout.placements()) {
+            Cell cell = new Cell(p.x(), p.y(), p.z());
+            occupied.add(cell);
+            boolean conduit = p.item().contains("cable") || p.item().contains("pipe") || p.item().contains("tube");
+            if (conduit && !existingCells.contains(cell)) newConduits++;
+        }
+        int reused = 0;
+        for (Network network : layout.conduitNetworks())
+            for (Cell cell : network.cells()) if (existingCells.contains(cell)) reused++;
+        int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
+        for (Cell cell : occupied) {
+            minX = Math.min(minX, cell.x()); maxX = Math.max(maxX, cell.x());
+            minZ = Math.min(minZ, cell.z()); maxZ = Math.max(maxZ, cell.z());
+        }
+        int footprint = (maxX - minX + 1) * (maxZ - minZ + 1);
+        // Access: the cell in front of a machine (north, where the companion stands to feed
+        // it) should be clear; expansion: a machine walled in by conduits on every side
+        // leaves nowhere to grow the group.
+        int accessPenalty = 0, expansionPenalty = 0;
+        for (Machine machine : machines) {
+            if (occupied.contains(machine.at().plus(Side.NORTH))) accessPenalty += 4;
+            int walled = 0;
+            for (Side side : List.of(Side.NORTH, Side.EAST, Side.SOUTH, Side.WEST))
+                if (occupied.contains(machine.at().plus(side))) walled++;
+            if (walled == 4) expansionPenalty += 6;
+        }
+        int score = newConduits * 10 + footprint + accessPenalty + expansionPenalty - reused * 2;
+        return new Result(layout, score, newConduits, reused, footprint, -1);
+    }
+}
