@@ -2,6 +2,7 @@ package dev.playertwo.core.blueprint;
 
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.machine.MachineConnections;
+import dev.playertwo.core.machine.MachineGroupLayout;
 import java.util.*;
 
 /**
@@ -1115,6 +1116,50 @@ public final class Blueprints {
         return new MachineConnections.Link(from, fromNeed, to, toNeed);
     }
 
+    /** A link naming what its conduit carries, so a standing pipeline of the same thing can
+     *  be joined instead of duplicated when the group is placed beside an existing plant. */
+    private static MachineConnections.Link link(
+            String network, String from, String fromNeed, String to, String toNeed) {
+        return new MachineConnections.Link(from, fromNeed, to, toNeed, network);
+    }
+
+    /** One machine of a grouped chain: needs declared, position chosen by placement. */
+    private static MachineGroupLayout.Spec spec(String id, String block,
+            MachineConnections.Need... needs) {
+        return new MachineGroupLayout.Spec(id, block, List.of(needs));
+    }
+
+    private static MachineGroupLayout.Spec spec(String id, String block, List<String> disable,
+            MachineConnections.Need... needs) {
+        return new MachineGroupLayout.Spec(id, block, List.of(needs), disable, null, null);
+    }
+
+    private static MachineGroupLayout.Spec at(MachineGroupLayout.Spec spec, int x, int z) {
+        return spec.startingAt(new MachineConnections.Cell(x, 0, z));
+    }
+
+    private static MachineConnections.Need[] needsOf(String block) {
+        return mekanismNeeds(block).toArray(MachineConnections.Need[]::new);
+    }
+
+    /**
+     * Place a grouped chain: the primary machine pinned where the build anchor expects it,
+     * the rest of the group arranged for short conduit runs, shared pipelines, clear access
+     * and room to expand (see {@link MachineGroupLayout}). With nothing standing around it
+     * this is the greenfield layout; the same declaration beside existing pipelines reuses
+     * them. Declaration order is preserved in the layout, so the first separator standing
+     * is still the one the build pours its bucket into.
+     */
+    private static MachineConnections.Layout grouped(
+            List<MachineGroupLayout.Spec> specs, List<MachineConnections.Link> links, int sources) {
+        List<MachineGroupLayout.SourceSpec> sourceSpecs = new ArrayList<>();
+        for (int i = 0; i < sources; i++)
+            sourceSpecs.add(new MachineGroupLayout.SourceSpec(MEKANISM_GAS_POWER, "facing=north"));
+        List<MachineGroupLayout.Spec> pinned = new ArrayList<>(specs);
+        pinned.set(0, specs.get(0).pinnedAt(new MachineConnections.Cell(2, 0, 0)));
+        return MachineGroupLayout.place(pinned, links, sourceSpecs).layout();
+    }
+
     private static MachineConnections.Source source(int x, int z, String item) {
         return new MachineConnections.Source(
                 new MachineConnections.Cell(x, 0, z), item, "facing=north");
@@ -1268,22 +1313,18 @@ public final class Blueprints {
      * charcoal generator the companion builds runs this pair.
      */
     public static Goal.Build mekanismPurification() {
-        return mekanismBuild("mekanism purification chamber", () ->
-                MachineConnections.generate(
-                        List.of(
-                                machine("chamber", "mekanism:purification_chamber", 2, 0,
-                                        mekanismNeeds("mekanism:purification_chamber").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("separator", "mekanism:electrolytic_separator", 5, 0,
-                                        mekanismNeeds("mekanism:electrolytic_separator").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("tank", "mekanism:basic_chemical_tank", 9, 0,
-                                        mekanismDisable("mekanism:basic_chemical_tank"),
-                                        mekanismNeeds("mekanism:basic_chemical_tank").toArray(
-                                                MachineConnections.Need[]::new))),
-                        List.of(link("separator", "gas_out_2", "chamber", "gas_in"),
-                                link("separator", "gas_out_1", "tank", "gas_in")),
-                        List.of(source(3, 2, MEKANISM_GAS_POWER))));
+        return mekanismBuild("mekanism purification chamber", () -> grouped(
+                List.of(
+                        spec("chamber", "mekanism:purification_chamber",
+                                needsOf("mekanism:purification_chamber")),
+                        spec("separator", "mekanism:electrolytic_separator",
+                                needsOf("mekanism:electrolytic_separator")),
+                        spec("tank", "mekanism:basic_chemical_tank",
+                                mekanismDisable("mekanism:basic_chemical_tank"),
+                                needsOf("mekanism:basic_chemical_tank"))),
+                List.of(link("oxygen", "separator", "gas_out_2", "chamber", "gas_in"),
+                        link("hydrogen", "separator", "gas_out_1", "tank", "gas_in")),
+                1));
     }
 
     /**
@@ -1306,45 +1347,41 @@ public final class Blueprints {
      * cable (one source left the supply row's machines unpowered in scenario dumps).
      */
     public static Goal.Build mekanismInjection() {
-        return mekanismBuild("mekanism chemical injection chamber", () ->
-                MachineConnections.generate(
-                        List.of(
-                                machine("chamber", "mekanism:chemical_injection_chamber", 2, 0,
-                                        need("power", MachineConnections.Kind.POWER),
-                                        need("gas_in", MachineConnections.Kind.GAS_IN)),
-                                machine("infuser", "mekanism:chemical_infuser", 2, 3,
-                                        mekanismNeeds("mekanism:chemical_infuser").toArray(
-                                                MachineConnections.Need[]::new)),
-                                // The water separator is declared before the brine separator:
-                                // the build pours its one gathered bucket into the first
-                                // separator standing, and the brine separator must start dry.
-                                machine("water_separator", "mekanism:electrolytic_separator", -1, 3,
-                                        need("power", MachineConnections.Kind.POWER),
-                                        need("fluid_in", MachineConnections.Kind.FLUID_IN),
-                                        need("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
-                                        inactive("gas_out_2", MachineConnections.Kind.GAS_OUT_2)),
-                                machine("brine_separator", "mekanism:electrolytic_separator", 5, 6,
-                                        need("power", MachineConnections.Kind.POWER),
-                                        need("fluid_in", MachineConnections.Kind.FLUID_IN),
-                                        inactive("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
-                                        need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)),
-                                machine("condensentrator", "mekanism:rotary_condensentrator", 8, 3,
-                                        need("power", MachineConnections.Kind.POWER),
-                                        need("fluid_out", MachineConnections.Kind.FLUID_OUT),
-                                        need("gas_in", MachineConnections.Kind.GAS_IN)),
-                                machine("oxidizer_1", "mekanism:chemical_oxidizer", 11, 3,
-                                        mekanismNeeds("mekanism:chemical_oxidizer").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("oxidizer_2", "mekanism:chemical_oxidizer", 11, 6,
-                                        mekanismNeeds("mekanism:chemical_oxidizer").toArray(
-                                                MachineConnections.Need[]::new))),
-                        List.of(link("infuser", "gas_out", "chamber", "gas_in"),
-                                link("water_separator", "gas_out_1", "infuser", "gas_in_2"),
-                                link("brine_separator", "gas_out_2", "infuser", "gas_in_1"),
-                                link("oxidizer_1", "gas_out", "condensentrator", "gas_in"),
-                                link("oxidizer_2", "gas_out", "condensentrator", "gas_in"),
-                                link("condensentrator", "fluid_out", "brine_separator", "fluid_in")),
-                        List.of(source(4, 2, MEKANISM_GAS_POWER), source(2, 5, MEKANISM_GAS_POWER))));
+        return mekanismBuild("mekanism chemical injection chamber", () -> grouped(
+                List.of(
+                        at(spec("chamber", "mekanism:chemical_injection_chamber",
+                                need("power", MachineConnections.Kind.POWER),
+                                need("gas_in", MachineConnections.Kind.GAS_IN)), 2, 0),
+                        at(spec("infuser", "mekanism:chemical_infuser",
+                                needsOf("mekanism:chemical_infuser")), 2, 3),
+                        // The water separator is declared before the brine separator: the
+                        // build pours its one gathered bucket into the first separator
+                        // standing, and the brine separator must start dry.
+                        at(spec("water_separator", "mekanism:electrolytic_separator",
+                                need("power", MachineConnections.Kind.POWER),
+                                need("fluid_in", MachineConnections.Kind.FLUID_IN),
+                                need("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
+                                inactive("gas_out_2", MachineConnections.Kind.GAS_OUT_2)), -1, 3),
+                        at(spec("brine_separator", "mekanism:electrolytic_separator",
+                                need("power", MachineConnections.Kind.POWER),
+                                need("fluid_in", MachineConnections.Kind.FLUID_IN),
+                                inactive("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
+                                need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)), 5, 6),
+                        at(spec("condensentrator", "mekanism:rotary_condensentrator",
+                                need("power", MachineConnections.Kind.POWER),
+                                need("fluid_out", MachineConnections.Kind.FLUID_OUT),
+                                need("gas_in", MachineConnections.Kind.GAS_IN)), 8, 3),
+                        at(spec("oxidizer_1", "mekanism:chemical_oxidizer",
+                                needsOf("mekanism:chemical_oxidizer")), 11, 3),
+                        at(spec("oxidizer_2", "mekanism:chemical_oxidizer",
+                                needsOf("mekanism:chemical_oxidizer")), 11, 6)),
+                List.of(link("hydrogen_chloride", "infuser", "gas_out", "chamber", "gas_in"),
+                        link("hydrogen", "water_separator", "gas_out_1", "infuser", "gas_in_2"),
+                        link("chlorine", "brine_separator", "gas_out_2", "infuser", "gas_in_1"),
+                        link("brine_gas", "oxidizer_1", "gas_out", "condensentrator", "gas_in"),
+                        link("brine_gas", "oxidizer_2", "gas_out", "condensentrator", "gas_in"),
+                        link("liquid_brine", "condensentrator", "fluid_out", "brine_separator", "fluid_in")),
+                2));
     }
 
     /**
@@ -1364,45 +1401,37 @@ public final class Blueprints {
      * creative cell/cube only, a source on each row's cable as in the injection layout.
      */
     public static Goal.Build mekanismSlurry() {
-        return mekanismBuild("mekanism chemical dissolution chamber", () ->
-                MachineConnections.generate(
-                        List.of(
-                                machine("dissolution", "mekanism:chemical_dissolution_chamber", 2, 0,
-                                        mekanismDisable("mekanism:chemical_dissolution_chamber"),
-                                        mekanismNeeds("mekanism:chemical_dissolution_chamber").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("washer", "mekanism:chemical_washer", 5, 0,
-                                        mekanismNeeds("mekanism:chemical_washer").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("crystallizer", "mekanism:chemical_crystallizer", 8, 0,
-                                        mekanismDisable("mekanism:chemical_crystallizer"),
-                                        mekanismNeeds("mekanism:chemical_crystallizer").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("acid_infuser", "mekanism:chemical_infuser", 2, 4,
-                                        mekanismNeeds("mekanism:chemical_infuser").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("trioxide_infuser", "mekanism:chemical_infuser", 6, 4,
-                                        mekanismNeeds("mekanism:chemical_infuser").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("condensentrator", "mekanism:rotary_condensentrator", -2, 4,
-                                        mekanismNeeds("mekanism:rotary_condensentrator").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("oxidizer", "mekanism:chemical_oxidizer", 11, 4,
-                                        mekanismNeeds("mekanism:chemical_oxidizer").toArray(
-                                                MachineConnections.Need[]::new)),
-                                machine("separator", "mekanism:electrolytic_separator", 6, 8,
-                                        need("power", MachineConnections.Kind.POWER),
-                                        need("fluid_in", MachineConnections.Kind.FLUID_IN),
-                                        inactive("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
-                                        need("gas_out_2", MachineConnections.Kind.GAS_OUT_2))),
-                        List.of(link("dissolution", "slurry_out", "washer", "slurry_in"),
-                                link("washer", "slurry_out", "crystallizer", "slurry_in"),
-                                link("acid_infuser", "gas_out", "dissolution", "gas_in"),
-                                link("trioxide_infuser", "gas_out", "acid_infuser", "gas_in_1"),
-                                link("condensentrator", "gas_out", "acid_infuser", "gas_in_2"),
-                                link("oxidizer", "gas_out", "trioxide_infuser", "gas_in_1"),
-                                link("separator", "gas_out_2", "trioxide_infuser", "gas_in_2")),
-                        List.of(source(5, 2, MEKANISM_GAS_POWER), source(3, 6, MEKANISM_GAS_POWER))));
+        return mekanismBuild("mekanism chemical dissolution chamber", () -> grouped(
+                List.of(
+                        at(spec("dissolution", "mekanism:chemical_dissolution_chamber",
+                                mekanismDisable("mekanism:chemical_dissolution_chamber"),
+                                needsOf("mekanism:chemical_dissolution_chamber")), 2, 0),
+                        at(spec("washer", "mekanism:chemical_washer",
+                                needsOf("mekanism:chemical_washer")), 5, 0),
+                        at(spec("crystallizer", "mekanism:chemical_crystallizer",
+                                mekanismDisable("mekanism:chemical_crystallizer"),
+                                needsOf("mekanism:chemical_crystallizer")), 8, 0),
+                        at(spec("acid_infuser", "mekanism:chemical_infuser",
+                                needsOf("mekanism:chemical_infuser")), 2, 4),
+                        at(spec("trioxide_infuser", "mekanism:chemical_infuser",
+                                needsOf("mekanism:chemical_infuser")), 6, 4),
+                        at(spec("condensentrator", "mekanism:rotary_condensentrator",
+                                needsOf("mekanism:rotary_condensentrator")), -2, 4),
+                        at(spec("oxidizer", "mekanism:chemical_oxidizer",
+                                needsOf("mekanism:chemical_oxidizer")), 11, 4),
+                        at(spec("separator", "mekanism:electrolytic_separator",
+                                need("power", MachineConnections.Kind.POWER),
+                                need("fluid_in", MachineConnections.Kind.FLUID_IN),
+                                inactive("gas_out_1", MachineConnections.Kind.GAS_OUT_1),
+                                need("gas_out_2", MachineConnections.Kind.GAS_OUT_2)), 6, 8)),
+                List.of(link("dirty_slurry", "dissolution", "slurry_out", "washer", "slurry_in"),
+                        link("clean_slurry", "washer", "slurry_out", "crystallizer", "slurry_in"),
+                        link("sulfuric_acid", "acid_infuser", "gas_out", "dissolution", "gas_in"),
+                        link("sulfur_trioxide", "trioxide_infuser", "gas_out", "acid_infuser", "gas_in_1"),
+                        link("water_vapour", "condensentrator", "gas_out", "acid_infuser", "gas_in_2"),
+                        link("sulfur_dioxide", "oxidizer", "gas_out", "trioxide_infuser", "gas_in_1"),
+                        link("oxygen", "separator", "gas_out_2", "trioxide_infuser", "gas_in_2")),
+                2));
     }
 
     /**

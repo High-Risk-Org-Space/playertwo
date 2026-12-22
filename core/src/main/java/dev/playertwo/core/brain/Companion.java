@@ -525,7 +525,10 @@ public final class Companion {
             return PlanResult.DONE;
         }
         if (!planned) {
-            body.glanceStorage(); // use chest/base storage before gathering: look into nearby containers first
+            // Carried first, then nearby chests/storage, then gathering: refresh what
+            // nearby containers hold before planning, or the planner gathers materials
+            // that are sitting in a chest beside the companion.
+            body.glanceStorage();
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
             if (!p.feasible() && !failedSources.isEmpty() && ++planRetries <= (idleDriven ? 2 : 3)) {
                 // Every route was ruled out by a local wedge (a flooded cave, a cliff), not by

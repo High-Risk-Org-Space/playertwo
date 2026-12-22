@@ -66,6 +66,34 @@ class CompanionSharingTest {
     }
 
     @Test
+    void obtainUsesChestMaterialsDiscoveredByGlance() {
+        Map<String, Integer> inv = new HashMap<>();
+        Map<String, Integer> stored = new HashMap<>(); // unknown until glanced at
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Map<String, Integer> stored() { return stored; }
+            public void glanceStorage() { stored.put("minecraft:oak_log", 4); }
+            public Status gather(String item, int n, Source s) {
+                assertEquals(Source.Kind.CHEST, s.kind(), "must withdraw from chest, not gather");
+                stored.merge(item, -n, Integer::sum);
+                inv.merge(item, n, Integer::sum);
+                return Status.SUCCESS;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) {
+                inv.merge(r.output(), r.outputCount() * runs, Integer::sum);
+                return Status.SUCCESS;
+            }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var c = new Companion(body, new Planner(k, ad), new Preferences());
+        c.setGoal(new Goal.Obtain("minecraft:oak_planks", 8));
+        for (int i = 0; i < 10 && inv.getOrDefault("minecraft:oak_planks", 0) < 8; i++) c.tick();
+        assertTrue(inv.getOrDefault("minecraft:oak_planks", 0) >= 8, inv.toString());
+    }
+
+    @Test
     void freeToolBorrowsPeerSparesWithoutPingPong() {
         Map<String, Integer> invA = new HashMap<>(Map.of("minecraft:iron_pickaxe", 1, "minecraft:stone_pickaxe", 1));
         Map<String, Integer> invB = new HashMap<>();
