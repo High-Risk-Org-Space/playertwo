@@ -659,12 +659,10 @@ def pool_craft(ox):
 
 
 def nav_terrain(seed):
-    """Seeded random-terrain navigation: varied heights/cliffs/caves/overhangs/
-    canopy/water/lava edge/falling gravel/trees/shoreline between start and a
-    visible gold-block target. Kit: stone tools, dirt+cobble scaffold, 2 water
-    buckets. Measure: reach+mine target within cap; loop abort dumps block map.
-    Failure class = terrain feature at stall position (dump). Regression seeds
-    retained in SCENARIOS list."""
+    """Seeded random-terrain reachability: move to exact x,y,z only, no gather/
+    planner/search. Kit: stone tools, dirt+cobble scaffold, 2 water buckets.
+    Path is recorded in movement/decision timelines; expanded seeds have no
+    manual optimal route. Failure class = terrain feature at stall position."""
     def build(ox):
         import random
         rng = random.Random(seed)
@@ -878,7 +876,31 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("nav terrain seed 21 lava canopy to target", 300, nav_terrain(21)),
              ("nav terrain seed 22 trees sand to target", 300, nav_terrain(22)),
              ("nav terrain seed 23 underground pocket to target", 300, nav_terrain(23)),
-             ("nav terrain seed 24 cliff overhang to target", 300, nav_terrain(24))]
+             ("nav terrain seed 24 cliff overhang to target", 300, nav_terrain(24)),
+             ("nav terrain seed 25 cave gravel to target", 300, nav_terrain(25)),
+             ("nav terrain seed 26 water shoreline to target", 300, nav_terrain(26)),
+             ("nav terrain seed 27 lava canopy to target", 300, nav_terrain(27)),
+             ("nav terrain seed 28 trees sand to target", 300, nav_terrain(28)),
+             ("nav terrain seed 29 underground pocket to target", 300, nav_terrain(29)),
+             ("nav terrain seed 30 cliff overhang to target", 300, nav_terrain(30)),
+             ("nav terrain seed 31 cave gravel to target", 300, nav_terrain(31)),
+             ("nav terrain seed 32 water shoreline to target", 300, nav_terrain(32)),
+             ("nav terrain seed 33 lava canopy to target", 300, nav_terrain(33)),
+             ("nav terrain seed 34 trees sand to target", 300, nav_terrain(34)),
+             ("nav terrain seed 35 underground pocket to target", 300, nav_terrain(35)),
+             ("nav terrain seed 36 cliff overhang to target", 300, nav_terrain(36)),
+             ("nav terrain seed 37 cave gravel to target", 300, nav_terrain(37)),
+             ("nav terrain seed 38 water shoreline to target", 300, nav_terrain(38)),
+             ("nav terrain seed 39 lava canopy to target", 300, nav_terrain(39)),
+             ("nav terrain seed 40 trees sand to target", 300, nav_terrain(40)),
+             ("nav terrain seed 41 underground pocket to target", 300, nav_terrain(41)),
+             ("nav terrain seed 42 cliff overhang to target", 300, nav_terrain(42)),
+             ("nav terrain seed 43 cave gravel to target", 300, nav_terrain(43)),
+             ("nav terrain seed 44 water shoreline to target", 300, nav_terrain(44)),
+             ("nav terrain seed 45 lava canopy to target", 300, nav_terrain(45)),
+             ("nav terrain seed 46 trees sand to target", 300, nav_terrain(46)),
+             ("nav terrain seed 47 underground pocket to target", 300, nav_terrain(47)),
+             ("nav terrain seed 48 cliff overhang to target", 300, nav_terrain(48))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):

@@ -254,27 +254,23 @@ final class EntityBody implements Body {
         if (!vertical && !me.getNavigation().isDone()) return;
         Vec3 c = Vec3.atBottomCenterOf(to);
         if (!vertical && me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
-        if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1 && !solid(p.above(2))) { // open headroom only; under a slope stair east instead
-            if (me.isInWater()) { // pillar jump cannot work swimming: swim up toward target
+        if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1) {
+            if (me.isInWater() && !solid(p.above(2))) { // pillar jump cannot work swimming: swim up toward target
                 me.getJumpControl().jump();
                 me.getMoveControl().setWantedPosition(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.2);
                 event("nav", "travelNav", "swim-up", to, "swim up toward exact target from " + p.toShortString());
                 return;
             }
-            // Directly below target: pillar up (nav seeds 2,3,4,6 looped north here).
-            if (scaffoldItem() == null) return;
-            BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
-            me.getMoveControl().setWantedPosition(p.getX() + 0.5, p.getY(), p.getZ() + 0.5, 1.0);
-            if (pillarBase == null) { if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); } }
-            else if (me.onGround() && me.getY() < pillarBase.getY() + 1.0) me.getJumpControl().jump();
-            else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
-                if (placeScaffold(pillarBase, scaffoldItem())) noteProgress();
-                pillarBase = null;
-            } else if (me.tickCount - pillarSince > 30) pillarBase = null;
-            event("nav", "travelNav", "pillar", to, "pillar up toward exact target from " + p.toShortString());
-            return;
+            // Below/near target: reuse climbToward's centring, headroom and fail-count.
+            // The duplicate pillar here bobbed -56/-55 on nav seed 19: off-centre jump
+            // clipped the north column, then solid headroom switched to north dig and
+            // it fell back, alternating pillar x202 / north x101 to the cap.
+            if (!me.isInWater() && climbToward(to)) {
+                event("nav", "travelNav", "pillar", to, "pillar up toward exact target from " + p.toShortString());
+                return;
+            }
         }
-        if (Math.abs(hdx) + Math.abs(hdz) <= 1 && to.getY() - p.getY() > 1 && solid(p.above(2))) {
+        if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1 && solid(p.above(2))) {
             // Under the target column: step aside to an open column, then pillar.
             for (var d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST}) {
                 BlockPos side = p.relative(d);
