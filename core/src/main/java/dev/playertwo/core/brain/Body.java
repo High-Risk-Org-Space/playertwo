@@ -48,8 +48,12 @@ public interface Body {
     /** One step of walking to a marked place. */
     default Status goTo(String place) { return Status.FAILED; }
 
-    /** Blocked goal option: return to base/storage POI (dry ground, chest, station space). */
+    /** One step of returning to base/storage POI; driven only by the state check, never by a failed step. */
     default Status returnToBase(String reason) { return Status.FAILED; }
+    /** Free inventory slots, for the base-return state check. */
+    default int freeSlots() { return Integer.MAX_VALUE; }
+    /** A base/storage POI is known and the companion is not already there. */
+    default boolean awayFromBase() { return false; }
     /** One step of long-range exploration (stronghold by eye, fortress sweep, or a cardinal leg). */
     default Status explore(Goal.Explore explore) { return Status.FAILED; }
     /** One step of looking through nearby containers. */

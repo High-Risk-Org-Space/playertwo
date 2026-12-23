@@ -178,6 +178,7 @@ public final class Companion {
         ticks++;
         clock++;
         if (survive()) return;
+        if (baseTrip()) return;
         // Java 17 target (1.20.1): no pattern-matching switch.
         if (goal instanceof Goal.Follow) {
             if (!queue.isEmpty()) { next(); return; }
@@ -255,6 +256,48 @@ public final class Companion {
             }
             tickObtain(o);
         }
+    }
+
+
+    // Base return is a state check, like a player ending a mining run: tools
+    // running out AND pack nearly full, checked periodically whatever the goal
+    // is. Thresholds: wornOut = every copy of a tool at >=90% damage (<10%
+    // durability left, less than the trip home plus a few more blocks at any
+    // tier); freeSlots <= 2 leaves room for the goal item and one drop stack
+    // before pickups start hitting the ground. Either alone is normal work
+    // (planner restocks a tool; surplus toss frees a slot); both together mean
+    // the run is over. Hysteresis: after a trip the state must clear (deposit
+    // frees slots / fresh tool) before it can trigger again.
+    private int baseTripPhase; // 0 none, 1 returning, 2 depositing
+    private boolean baseTripArmed = true;
+    private boolean baseTrip() {
+        if (baseTripPhase == 1) {
+            Status rs = body.returnToBase("tools worn out, pack full");
+            if (rs == Status.RUNNING) return true;
+            baseTripPhase = rs == Status.SUCCESS ? 2 : 0;
+            body.decision("base-trip", String.valueOf(goal), "arrived=" + rs + "; depositing");
+            return true;
+        }
+        if (baseTripPhase == 2) {
+            Status us = body.unload();
+            if (us == Status.RUNNING) return true;
+            baseTripPhase = 0; planned = false;
+            body.decision("base-trip-done", String.valueOf(goal),
+                    "deposit=" + us + " freeSlots=" + body.freeSlots() + "; resuming, planner restocks tools");
+            return true;
+        }
+        if (clock % 20 != 0) return false;
+        boolean worn = !body.wornOut().isEmpty();
+        boolean full = body.freeSlots() <= 2;
+        if (!worn || !full) { baseTripArmed = true; return false; }
+        if (!baseTripArmed || !body.awayFromBase()) return false;
+        if (goal instanceof Goal.Follow || goal instanceof Goal.Stay
+                || goal instanceof Goal.DragonFight || goal instanceof Goal.Retrieve) return false;
+        baseTripArmed = false;
+        baseTripPhase = 1;
+        body.decision("base-trip", String.valueOf(goal),
+                "state check: wornOut=" + body.wornOut() + " freeSlots=" + body.freeSlots() + "; returning to base");
+        return true;
     }
 
     /** @return true if instinct used this tick */
@@ -531,15 +574,7 @@ public final class Companion {
      * planner and re-planning as steps fail. Shared by Obtain and by a build gathering its
      * materials, so a build's blocks are got exactly the way asked-for items are.
      */
-    private boolean returningToBase;
     private PlanResult executePlan(String item, int count) {
-        if (returningToBase) {
-            Status rs = body.returnToBase(lastStepProblem);
-            if (rs == Status.RUNNING) return PlanResult.RUNNING;
-            returningToBase = false; planned = false;
-            body.decision("return-to-base-done", item, "status=" + rs + "; replanning at base");
-            return PlanResult.RUNNING;
-        }
         if (body.inventory().getOrDefault(item, 0) >= count) {
             if (body.tidyUp() == Status.RUNNING) return PlanResult.RUNNING; // finish the tree, take scaffolding down
             return PlanResult.DONE;
@@ -634,16 +669,8 @@ public final class Companion {
                 body.debug("build step failed, retrying the same structure: " + body.problem());
                 return PlanResult.RUNNING;
             }
-            // Blocked here is not blocked everywhere: base return is a planner option
-            // (dry ground, chest tools/materials, station space) evaluated before
-            // replanning the identical plan in place (ocean stall 51263360061:
-            // craft stone_pickaxe failed "no room" x115, base never considered).
-            if (failures == 0 && body.returnToBase(body.problem()) == Status.RUNNING) {
-                returningToBase = true;
-                body.decision("return-to-base", item, "step blocked here: " + body.problem());
-                failures++;
-                return PlanResult.RUNNING;
-            }
+            // A failed step never triggers base return: that is a state check
+            // (tools running out + pack full), independent of the current goal.
             planned = false;
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.

@@ -258,7 +258,7 @@ final class EntityBody implements Body {
         }
     }
 
-    int freeSlots() {
+    @Override public int freeSlots() {
         int free = 0;
         for (int i = 0; i < me.inventory.open(); i++) if (me.inventory.getItem(i).isEmpty()) free++;
         return free;
@@ -422,6 +422,11 @@ final class EntityBody implements Body {
     void attack(LivingEntity enemy) { survivor.fight(enemy); }
     Survivor survivor() { return survivor; }
     private BlockPos baseReturnTarget;
+    @Override public boolean awayFromBase() {
+        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        if (base == null) base = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
+        return base != null && me.blockPosition().distSqr(base) > 16;
+    }
     @Override public Status returnToBase(String reason) {
         BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
         if (base == null) base = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
@@ -429,7 +434,7 @@ final class EntityBody implements Body {
         if (me.blockPosition().distSqr(base) <= 16) { baseReturnTarget = null; return Status.SUCCESS; }
         if (!base.equals(baseReturnTarget)) {
             baseReturnTarget = base.immutable();
-            event("nav", "returnToBase", "goto-base", base, "blocked: " + reason + " from " + me.blockPosition().toShortString()
+            event("nav", "returnToBase", "goto-base", base, "state-check: " + reason + " from " + me.blockPosition().toShortString()
                     + " dist=" + Math.round(Math.sqrt(me.blockPosition().distSqr(base))));
         }
         travelNav(base);

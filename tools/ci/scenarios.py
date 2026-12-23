@@ -759,22 +759,42 @@ def river_craft(ox):
         lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
 
 
-def ocean_base_return(ox):
-    """Segment 51263360061: companion in open ocean, no pickaxe, craft stone
-    pickaxe fails 'no room', base on solid ground never considered. Arena:
-    40-wide ocean, base land east with storage chest; companion carries table/
-    cobble/stick (no dirt, so no platform), spawned at base then tp'd to ocean.
-    Blocked craft must evaluate base return, goto base POI, replan, finish."""
+def ocean_no_base_return(ox):
+    """Counter-arena (user correction 2026-12-23): 'get 1 stone pickaxe' in
+    ocean is planner sourcing, NOT a base-return trigger. Base return is a
+    state check (tools worn out + pack full); neither holds here (no worn
+    tool, pack near empty), so companion must craft in place (dirt platform)
+    and never return to base."""
     cmds = [f"fill {ox} -61 0 {ox+40} -61 10 minecraft:stone",
             f"fill {ox} -60 0 {ox+40} -59 10 minecraft:water",
             f"fill {ox+44} -61 0 {ox+54} -60 10 minecraft:stone",
             f"setblock {ox+48} -59 5 minecraft:chest{{Items:[{{Slot:0,id:\"minecraft:torch\",Count:8b}}]}}"]
     gear = ["companion give minecraft:crafting_table 1", "companion give minecraft:cobblestone 64",
-            "companion give minecraft:stick 64",
+            "companion give minecraft:stick 64", "companion give minecraft:dirt 64",
             f"tp @e[type=playertwo:companion,distance=..24] {ox+5} -59 5"]
     return cmds, (ox + 48, -59, 8), gear, "get 1 stone pickaxe", \
-        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
+        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1 and "base-trip" not in log
 
+
+def mining_run_base_return(ox):
+    """State check: mining run, wooden pickaxe wears past 90% while pack is
+    full of junk (2 free slots) -> return base, deposit, restock, resume.
+    Base east with chest + oak logs; stone massif west. Goal 64 cobblestone
+    needs 64 durability > wooden pickaxe 59, so state check must fire before
+    the tool hits zero."""
+    cmds = [f"fill {ox} -61 0 {ox+20} -50 10 minecraft:stone",
+            f"fill {ox+44} -61 0 {ox+54} -60 10 minecraft:stone",
+            f"setblock {ox+48} -59 5 minecraft:chest",
+            f"fill {ox+50} -59 2 {ox+50} -55 2 minecraft:oak_log"]
+    junk = ["dirt","sand","gravel","andesite","diorite","granite","tuff","calcite",
+            "sandstone","red_sand","clay_ball","flint","coal","raw_iron","raw_copper",
+            "lapis_lazuli","redstone","quartz","amethyst_shard","bone","string",
+            "feather","leather","wheat_seeds"]
+    gear = ["companion give minecraft:wooden_pickaxe 1"] + \
+           [f"companion give minecraft:{j} 64" for j in junk] + \
+           [f"tp @e[type=playertwo:companion,distance=..24] {ox+24} -60 5"]
+    return cmds, (ox + 48, -59, 8), gear, "get 64 cobblestone", \
+        lambda y, inv, log: inv.get("minecraft:cobblestone", 0) >= 64 and "base-trip" in log
 
 def nav_terrain(seed):
     """Seeded random-terrain reachability: move to exact x,y,z only, no gather/
@@ -1031,7 +1051,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
-             ("blocked in ocean returns to base to craft pickaxe", 300, ocean_base_return),
+             ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
+             ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
              ("goto through falling sand column without suffocating", 300, falling_column_branch),
              ("withdraw from chest behind stone wall from cave tunnel", 300, chest_from_cave),
