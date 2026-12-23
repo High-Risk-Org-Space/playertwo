@@ -888,7 +888,7 @@ final class DragonFight {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-8, -2, -8), c.offset(8, 1, 8))) {
-            if (!body.level().getBlockState(p).is(Blocks.END_STONE)) continue;
+            if (!body.level().getBlockState(p).is(Blocks.END_STONE) || body.isScaffold(p)) continue; // never mine own staircase
             if (p.getX() == c.getX() && p.getZ() == c.getZ()) continue;
             double d = p.distSqr(c);
             if (d < bestD && body.visible(p)) { bestD = d; best = p.immutable(); }

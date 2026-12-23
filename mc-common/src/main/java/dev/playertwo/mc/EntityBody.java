@@ -3444,6 +3444,9 @@ final class EntityBody implements Body {
 
     boolean scaffoldStanding() { return !scaffold.isEmpty(); }
 
+    /** Own placed scaffold: never a gather target (dragon run 51299150917 gather mined its own staircase). */
+    boolean isScaffold(BlockPos p) { return scaffold.contains(p); }
+
     int scaffoldSize() { return scaffold.size(); }
 
     boolean placeScaffold(BlockPos pos, String id) {
