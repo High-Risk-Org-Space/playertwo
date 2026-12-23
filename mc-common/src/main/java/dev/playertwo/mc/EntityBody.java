@@ -2135,6 +2135,16 @@ final class EntityBody implements Body {
                 return;
             }
             if (scaffoldItem() == null) { placementNeeded(work); return; }
+            // Pillar from the prev node cell, not wherever the body drifted:
+            // seed54 body exact 10.21,-45,5.26 with prev 9,-45,5, jump/place
+            // under the wrong column, motion 0, wedge/skip loop.
+            if (Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5)) > 0.35
+                    || Math.abs(me.getY() - prev[1]) > 0.6) {
+                pillarBase = null;
+                me.getNavigation().stop();
+                me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
+                return;
+            }
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
             if (pillarBase == null) {
                 if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); }
