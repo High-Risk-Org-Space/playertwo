@@ -2229,7 +2229,11 @@ final class EntityBody implements Body {
             // At careful 0.7 the body bobs beside the scaffold/bank top forever
             // and replans the identical route (nav seed2, arena 51258345676).
             boolean swimExit = me.isInWater() && !swimStep && next[1] > me.getY() - 0.5;
-            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit ? 1.0 : 0.7);
+            // Dry step-up onto a scaffold floor is the same mount: at 0.7 the
+            // body jumps pressed against the scaffold side and never gets on
+            // top (bridge-to-log run 51286127823, body 5,-56 node 6,-55).
+            boolean stepUp = next[1] > me.getY() + 0.5;
+            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp ? 1.0 : 0.7);
         }
     }
 
