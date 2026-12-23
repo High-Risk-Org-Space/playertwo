@@ -547,7 +547,7 @@ final class EntityBody implements Body {
                 navLog("NAVGOAL gt=" + level().getGameTime() + " tick=" + me.tickCount + " target=" + to.toShortString()
                         + " pos=" + me.blockPosition().toShortString());
             }
-            if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"declared arrival distSqr=" + me.blockPosition().distSqr(to) + " block=" + me.blockPosition().toShortString()); navGoalTarget = null; say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
+            if (me.blockPosition().equals(to)) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"declared arrival distSqr=" + me.blockPosition().distSqr(to) + " block=" + me.blockPosition().toShortString()); navGoalTarget = null; say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
             travelNav(to);
             return Status.RUNNING;
         }
