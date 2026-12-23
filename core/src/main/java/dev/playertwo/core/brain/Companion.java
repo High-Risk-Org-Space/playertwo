@@ -179,7 +179,7 @@ public final class Companion {
     private boolean idleGateOpen() {
         return goal instanceof Goal.Follow && queue.isEmpty() && !resume.finite()
                 && settings.autonomy != Settings.Autonomy.COMMANDED_ONLY
-                && ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS;
+                && ticks >= idleHoldUntil;
     }
     private String idleGateReason() {
         return "idle gate: goal=" + goal + " queue=" + queue.size() + " resume=" + resume
@@ -207,10 +207,12 @@ public final class Companion {
             // foundation cap after shelter finished without chest; freeTool also
             // bypassed owner-idle/hold checks entirely.
             if (!idleGateOpen()) return;
-            if (body.unfinished() && body.tidyUp() == Status.RUNNING) return;
+            // Free-tool quick craft is not a chore: it may run while following
+            // (no active goal/order, gate above), without waiting for owner idle.
             Optional<Goal> tool = quickTick++ % 20 == 0 ? freeTool() : Optional.empty();
             if (tool.isPresent()) { start(tool.get(), true); quickCraft = true; }
-            else {
+            else if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS) {
+                if (body.unfinished() && body.tidyUp() == Status.RUNNING) return;
                 if (body.autoDeposit(true) == Status.RUNNING) return;
                 pickIdleChore().ifPresent(g -> start(g, true));
             }
