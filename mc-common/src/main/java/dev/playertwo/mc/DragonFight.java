@@ -737,10 +737,12 @@ final class DragonFight {
             if ((me.getX() - sx) * cageSideX + (me.getZ() - sz) * cageSideZ < 0) { cageSideX = -cageSideX; cageSideZ = -cageSideZ; }
             body.dbg("dragon: caged crystal stand at " + cageStand.toShortString() + " crystal=" + c.blockPosition().toShortString());
         }
-        int need = (c.getBlockY() - cageStand.getY() + 2) * 9; // 3x3 platform levels
+        // Goto climb places roughly one column, not the deleted 3x3 platform:
+        // need was height*9 (run 51280336909: need 162 vs 33 carried, gathered
+        // end stone into the island instead of climbing). Column + margin.
+        int need = (c.getBlockY() - cageStand.getY() + 2) * 2;
         if (cageStage == 0) {
-            if (body.scaffoldCount() < need && body.scaffoldCount() < (c.getBlockY() - cageStand.getY() + 2) * 4
-                    && !body.scaffoldStanding()) {
+            if (body.scaffoldCount() < need && !body.scaffoldStanding()) {
                 if (gatherScaffold(need)) return Status.RUNNING;
                 if (body.scaffoldCount() < c.getBlockY() - cageStand.getY())
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
