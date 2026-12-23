@@ -718,6 +718,16 @@ def falling_column_branch(ox):
     return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
         lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
+def scaffold_bridge_goto(ox):
+    """Segments 51380627413/51416434302: approach placed scaffold floor then
+    mined it as passage, place/mine loop x78-3610. Gap crossing with dirt
+    carried, exact goto beyond; scaffold must stay placed and be walked on."""
+    cmds = [f"fill {ox+2} -61 5 {ox+2} -61 5 minecraft:birch_planks",
+            f"fill {ox+8} -61 5 {ox+10} -61 5 minecraft:birch_planks"]
+    gear = ["companion give minecraft:dirt 16"]
+    return cmds, (ox + 2, -60, 5), gear, f"go to {ox+9} -60 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
 def prospect_no_pickaxe(ox):
     """Segment 51401104787: diamond pickaxe plan, all pickaxes broken,
     hand-mining scaffold loop to cap instead of failing step to replan a
@@ -1316,6 +1326,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("craft chest station across gap", 300, station_across_gap),
              ("flooded pocket escape owns nav", 300, flooded_pocket_escape),
              ("prospect with no pickaxe crafts one", 300, prospect_no_pickaxe),
+             ("goto across scaffold bridge", 300, scaffold_bridge_goto),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
