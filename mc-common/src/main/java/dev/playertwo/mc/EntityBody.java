@@ -2705,6 +2705,7 @@ final class EntityBody implements Body {
             cleanEmpty();
         }
         event("mining", "mineCell", "broken", cell, mining, 0, blockName(cell));
+        approachBestTick = me.tickCount; // a broken block is progress, even holding position clearing a column
         resetMining("mineCell", "block broken");
         cellProgress.remove(cell);
         return true;
