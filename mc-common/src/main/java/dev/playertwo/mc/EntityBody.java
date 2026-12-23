@@ -1602,6 +1602,15 @@ final class EntityBody implements Body {
             if (!s.isEmpty()) inv.merge(qualifiedId(s), s.getCount(), Integer::sum);
         }
         for (ItemStack s : me.inventory.packed()) inv.merge(qualifiedId(s), s.getCount(), Integer::sum);
+        // Worn armour/offhand are held too: not counting them made the planner
+        // craft a duplicate iron set while wearing diamond (pearls segment
+        // run 51453383049: plan for 24 ender pearls included 24 raw iron and
+        // a full iron armour set despite the defined diamond kit).
+        for (EquipmentSlot slot : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+                EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND)) {
+            ItemStack s = me.getItemBySlot(slot);
+            if (!s.isEmpty()) inv.merge(qualifiedId(s), s.getCount(), Integer::sum);
+        }
         return inv;
     }
 
