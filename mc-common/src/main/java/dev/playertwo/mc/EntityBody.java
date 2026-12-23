@@ -2220,7 +2220,8 @@ final class EntityBody implements Body {
             maxEnd++;
         }
         int runEnd = approachIndex;
-        for (int e = maxEnd; e > approachIndex; e--) {
+        // The step into the next node must itself be level to pull through it.
+        for (int e = next[1] == prev[1] ? maxEnd : approachIndex; e > approachIndex; e--) {
             if (corridorClear(approachNodes.get(e))) { runEnd = e; break; }
         }
         int run = runEnd - approachIndex;
