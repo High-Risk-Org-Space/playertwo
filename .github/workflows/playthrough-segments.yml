@@ -27,6 +27,9 @@ on:
       seed:
         description: "World seed"
         default: "777"
+      segment:
+        description: "all = chained segments; branches = enchant/nether/pearls in parallel from defined diamond-end checkpoint spawn"
+        default: "all"
 permissions:
   contents: read
 env:
@@ -58,7 +61,7 @@ jobs:
 
   foundation:
     needs: marker
-    if: "!cancelled() && (github.event_name == 'workflow_dispatch' || needs.marker.outputs.run == 'true')"
+    if: "!cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.segment != 'branches') || needs.marker.outputs.run == 'true')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env: { SEGMENT_NAME: foundation, CHECKPOINT_IN_DIR: "", MERGE_IN_DIRS: "" }
@@ -307,3 +310,57 @@ jobs:
           path: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
           if-no-files-found: error
 
+
+  # Parallel branches from the defined diamond-end checkpoint spawn: each branch starts
+  # with the diamond segment's defined end state in inventory, resuming where diamond
+  # finished, without waiting for foundation/iron/diamond in the same run. Segment
+  # proof only, never whole-chain proof.
+  branches-defined:
+    if: github.event_name == 'workflow_dispatch' && inputs.segment == 'branches'
+    strategy:
+      fail-fast: false
+      matrix:
+        segment: [enchant, nether, pearls]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SEGMENT_NAME: ${{ matrix.segment }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: gradle-
+      - name: Run segment from defined checkpoint spawn
+        env:
+          SEGMENT: ${{ env.SEGMENT_NAME }}
+          CHECKPOINT_IN: ""
+          CHECKPOINT_SPAWN: defined
+          CHECKPOINT_OUT: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
+          MERGE_IN: ""
+          TOTAL_MINUTES: "50"
+        run: |
+          echo "segment $SEGMENT (defined diamond-end checkpoint spawn)" | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 tools/ci/playthrough.py fabric-1.21.1
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@v4
+        with:
+          name: segment-logs-${{ env.SEGMENT_NAME }}
+          retention-days: 7
+          path: |
+            ci-out/playthrough-*
+            ci-out/failure-*
+          if-no-files-found: ignore
+      - if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkpoint-${{ env.SEGMENT_NAME }}
+          retention-days: 7
+          path: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
+          if-no-files-found: error
