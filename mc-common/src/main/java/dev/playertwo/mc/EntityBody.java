@@ -1636,6 +1636,14 @@ final class EntityBody implements Body {
         event("poi", "registerPoi", kind.name().toLowerCase(java.util.Locale.ROOT), at, name + " " + detail);
     }
 
+    /** Observed storage is base storage: register STORAGE POI so blocked-goal
+     *  base return has somewhere to go even without a shelter build. */
+    void noteStorage(BlockPos at) {
+        BlockPos known = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
+        if (known == null || !known.equals(at))
+            registerPoi(dev.playertwo.core.work.Pois.Kind.STORAGE, "storage chest", at, 8, "observed");
+    }
+
     /** Nearest shared POI of a kind in this dimension, or null. */
     BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) {
         var poi = WorldData.get(level().getServer()).pois(me.ownerId())

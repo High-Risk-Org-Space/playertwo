@@ -759,6 +759,23 @@ def river_craft(ox):
         lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
 
 
+def ocean_base_return(ox):
+    """Segment 51263360061: companion in open ocean, no pickaxe, craft stone
+    pickaxe fails 'no room', base on solid ground never considered. Arena:
+    40-wide ocean, base land east with storage chest; companion carries table/
+    cobble/stick (no dirt, so no platform), spawned at base then tp'd to ocean.
+    Blocked craft must evaluate base return, goto base POI, replan, finish."""
+    cmds = [f"fill {ox} -61 0 {ox+40} -61 10 minecraft:stone",
+            f"fill {ox} -60 0 {ox+40} -59 10 minecraft:water",
+            f"fill {ox+44} -61 0 {ox+54} -60 10 minecraft:stone",
+            f"setblock {ox+48} -59 5 minecraft:chest{{Items:[{{Slot:0,id:\"minecraft:torch\",Count:8b}}]}}"]
+    gear = ["companion give minecraft:crafting_table 1", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:stick 64",
+            f"tp @e[type=playertwo:companion,distance=..24] {ox+5} -59 5"]
+    return cmds, (ox + 48, -59, 8), gear, "get 1 stone pickaxe", \
+        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
+
+
 def nav_terrain(seed):
     """Seeded random-terrain reachability: move to exact x,y,z only, no gather/
     planner/search. Kit: stone tools, dirt+cobble scaffold, 2 water buckets.
@@ -1014,6 +1031,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("plant carried wheat seeds on waterside soil", 120, farm_plant),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
+             ("blocked in ocean returns to base to craft pickaxe", 300, ocean_base_return),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
              ("goto through falling sand column without suffocating", 300, falling_column_branch),
              ("withdraw from chest behind stone wall from cave tunnel", 300, chest_from_cave),
