@@ -718,6 +718,19 @@ def falling_column_branch(ox):
     return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
         lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
+def prospect_no_pickaxe(ox):
+    """Segment 51401104787: diamond pickaxe plan, all pickaxes broken,
+    hand-mining scaffold loop to cap instead of failing step to replan a
+    pickaxe. Iron ore exposed, no pickaxe, stone pickaxe materials carried;
+    must craft pickaxe first, then mine."""
+    cmds = [f"fill {ox+6} -60 5 {ox+6} -59 5 minecraft:iron_ore"]
+    gear = ["companion give minecraft:cobblestone 16",
+            "companion give minecraft:stick 8",
+            "companion give minecraft:crafting_table 1",
+            "companion give minecraft:birch_planks 12"]
+    return cmds, (ox + 2, -60, 5), gear, "get 1 raw iron", \
+        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1
+
 def flooded_pocket_escape(ox):
     """Segment 51390435321: escape surface route and another travelNav
     target alternated x39, dig progress reset, no movement owner.
@@ -1302,6 +1315,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("prospect stair up under water pocket", 300, prospect_stair_water),
              ("craft chest station across gap", 300, station_across_gap),
              ("flooded pocket escape owns nav", 300, flooded_pocket_escape),
+             ("prospect with no pickaxe crafts one", 300, prospect_no_pickaxe),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
