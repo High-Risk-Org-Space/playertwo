@@ -272,6 +272,7 @@ public final class Companion {
     // frees slots / fresh tool) before it can trigger again.
     private int baseTripPhase; // 0 none, 1 returning, 2 depositing
     private boolean baseTripArmed = true;
+    private String lastBaseTripCheck = "";
     private boolean baseTrip() {
         if (baseTripPhase == 1) {
             Status rs = body.returnToBase("tools worn out, pack full");
@@ -291,8 +292,12 @@ public final class Companion {
         if (clock % 5 != 0) return false;
         boolean worn = !body.wornOut().isEmpty();
         boolean full = body.freeSlots() <= 2;
-        if (worn || full) body.debug("base-trip check worn=" + body.wornOut() + " freeSlots=" + body.freeSlots()
-                + " away=" + body.awayFromBase() + " armed=" + baseTripArmed + " goal=" + goal);
+        // Debug on state change only: logging every 5 ticks while one
+        // condition holds flooded the log and became the fail-fast loop
+        // fingerprint, masking the real repeated action (build 51323070630).
+        String check = worn || full ? "base-trip check worn=" + body.wornOut() + " freeSlots=" + body.freeSlots()
+                + " away=" + body.awayFromBase() + " armed=" + baseTripArmed + " goal=" + goal : "";
+        if (!check.equals(lastBaseTripCheck)) { lastBaseTripCheck = check; if (!check.isEmpty()) body.debug(check); }
         if (!worn || !full) { baseTripArmed = true; return false; }
         if (!baseTripArmed || !body.awayFromBase()) return false;
         if (goal instanceof Goal.Follow || goal instanceof Goal.Stay
