@@ -2291,8 +2291,13 @@ final class EntityBody implements Body {
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
         boolean swimNode = level().getFluidState(np).is(net.minecraft.tags.FluidTags.WATER)
                 || level().getFluidState(np.above()).is(net.minecraft.tags.FluidTags.WATER);
+        // Floor must exist too: radius alone counted a bridge node passed from
+        // the previous node, skipping its scaffold floor placement; the body
+        // then fell through the missing floor and wedged against the next
+        // node's floor (bridge-to-log run 51290834578, route 4,-55/5,-55/6,-55,
+        // floors placed at 4 and 6 but never 5).
         return (me.onGround() || (swimNode && me.isInWater())) && Math.abs(me.getY() - node[1]) < 0.6
-                && !solid(np) && !solid(np.above())
+                && !solid(np) && !solid(np.above()) && (swimNode || solid(np.below()))
                 && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
     }
 
