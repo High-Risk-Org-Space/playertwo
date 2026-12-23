@@ -792,6 +792,37 @@ def river_craft(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 stone pickaxe", \
         lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
 
+def on_table_craft(ox):
+    """Build 51323070630: companion standing ON the crafting table, planks
+    carried, worn axe: gotoWithinReach excluded on-station from within-reach
+    but issued no movement to step off, idling 3953 ticks while the base-trip
+    check debug repeated x80. Order chest must step off and craft."""
+    cmds = [f"fill {ox} -61 0 {ox+12} -61 10 minecraft:stone",
+            f"setblock {ox+5} -60 5 minecraft:crafting_table"]
+    gear = ["companion give minecraft:birch_planks 11",
+            "companion give minecraft:wooden_axe 1 damage57"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 chest", \
+        lambda y, inv, log: inv.get("minecraft:chest", 0) >= 1
+
+def flooded_retrieve(ox):
+    """Dev segment 51324405446: died drowning in a flooded pocket, respawned
+    above, retrieve route's swim-down node was refused as dig-straight-down
+    (body at surface not counted in water), target nav-skipped 5m, companion
+    stood by nav-idle to the milestone cap. Arena: stone box, water shaft,
+    spawn submerged at the bottom with a diamond, kill, respawn, retrieve
+    must swim down and recover (or fail fast, never stand by)."""
+    cmds = [f"fill {ox} -61 0 {ox+16} -44 10 minecraft:stone",
+            f"fill {ox+6} -60 4 {ox+10} -52 6 minecraft:water",
+            f"fill {ox+6} -51 4 {ox+10} -48 6 minecraft:air",
+            f"fill {ox+2} -52 4 {ox+5} -52 6 minecraft:stone"]
+    gear = ["companion give minecraft:diamond 5",
+            "companion tell get 64 cobblestone then get 5 diamond",
+            "kill @e[type=playertwo:companion,distance=..24]"]
+    def passed(y, inv, log):
+        return "retrieved things from" in log and inv.get("minecraft:diamond", 0) >= 5 \
+            and "refusing dig-straight-down" not in log
+    return cmds, (ox + 8, -59, 5), gear, None, passed
+
 def swim_cross_pool(ox):
     """Audit rows 2/28: fluid was INF in ApproachPath, so crossing water needed
     escapePool/swim patches or a bridge. Arena: bank, 8-wide 3-deep pool, far
@@ -1169,6 +1200,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("get 5 wheat from chest, no planting", 120, farm_chest),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
+             ("craft chest standing on the crafting table", 180, on_table_craft),
+             ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),

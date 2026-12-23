@@ -424,6 +424,26 @@ final class EntityBody implements Body {
             gotoReachTarget = null;
             return true;
         }
+        // In or on the work cell (standing on the crafting table, build
+        // 51323070630): not "beside it", but an approach plan to a cell
+        // already within reach is one node that completes with no movement,
+        // so returning RUNNING here idled forever. Step off to an adjacent
+        // standable cell within reach through unified navigation.
+        if (me.blockPosition().equals(work) || me.blockPosition().below().equals(work)) {
+            for (BlockPos spot : standSpotsFor(work)) {
+                if (spot.equals(me.blockPosition()) || spot.below().equals(work)) continue;
+                event("nav", "gotoWithinReach", "step-off-work-cell", work,
+                        "standing in/on work cell; stepping to " + spot.toShortString());
+                travelNav(spot);
+                return false;
+            }
+            // No standable spot in reach: step cardinally off regardless;
+            // the next tick replans from beside the cell.
+            BlockPos side = me.blockPosition().relative(
+                    net.minecraft.core.Direction.Plane.HORIZONTAL.getRandomDirection(me.getRandom()));
+            me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
+            return false;
+        }
         if (!work.equals(gotoReachTarget)) {
             gotoReachTarget = work.immutable(); gotoReachBest = dist; gotoReachProgressAt = me.tickCount;
         } else if (dist < gotoReachBest - 0.25) { gotoReachBest = dist; gotoReachProgressAt = me.tickCount; }
@@ -520,6 +540,15 @@ final class EntityBody implements Body {
         retrieveTotalTicks++;
         if (++retrieveTicks > 12000) { fail("couldn't reach my things at " + spot.toShortString()); return Status.FAILED; }
         double d2 = me.blockPosition().distSqr(spot);
+        // Exact goto to the death spot was nav-skipped (route refused/wedged):
+        // travelNav silently returns while skipped, so standing by until the
+        // 12000-tick bound burned the whole milestone (dev segment
+        // 51324405446). Fail fast with the reason; the interrupted order resumes.
+        if (d2 > 36 && navSkippedNear(spot)) {
+            event("nav", "retrieve", "nav-skipped", spot, "route to death spot skipped; failing fast");
+            fail("couldn't reach my things at " + spot.toShortString());
+            return Status.FAILED;
+        }
         if (d2 > 36 && retrieveLeft < 0) { travelNav(spot); return Status.RUNNING; } // unified nav: dig/stair route, never teleport into the death pocket
         // Grave container first (a grave mod's block), then anything dropped on the ground.
         if (d2 <= 36) for (BlockPos p : BlockPos.betweenClosed(spot.offset(-2, -2, -2), spot.offset(2, 2, 2))) {
@@ -2311,9 +2340,14 @@ final class EntityBody implements Body {
             }
             return;
         }
-        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] - 1 && !me.isInWater()) {
+        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] - 1 && !me.isInWater()
+                && solid(nextPos)) {
             // Never dig straight down through our own floor (lava/cave/long fall unseen
             // below). The planner has no such move on land; in water it is a dive.
+            // A vertical step into an open/swimmable cell mines nothing: it is the
+            // planner's swim-down node, and refusing it because the body at the
+            // surface is not counted in water banned the retrieve target for 5m
+            // (dev segment 51324405446, fingerprint water/water/andesite).
             skipApproach(work, "refusing dig-straight-down step to " + nextPos.toShortString());
             return;
         }
