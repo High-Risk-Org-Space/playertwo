@@ -129,8 +129,8 @@ def city_fills():
     ox = 2000; f = []
     R = lambda x1, y1, z1, x2, y2, z2, b: f.append(F(ox+x1, y1, z1, ox+x2, y2, z2, b))
     R(-4, 63, -12, 128, 63, 22, "minecraft:stone")                    # ground
-    R(-4, 64, -8, 128, 70, -8, "minecraft:stone_bricks")              # perimeter S
-    R(-4, 64, 18, 128, 70, 18, "minecraft:stone_bricks")              # perimeter N
+    R(-4, 64, -8, 128, 70, -8, "minecraft:bedrock")                   # perimeter S (boundary)
+    R(-4, 64, 18, 128, 70, 18, "minecraft:bedrock")                   # perimeter N (boundary)
     def stall(x1, x2):
         for z1, z2 in ((2, 3), (8, 9)):
             R(x1, 64, z1, x2, 64, z2, "minecraft:oak_planks")         # counter
