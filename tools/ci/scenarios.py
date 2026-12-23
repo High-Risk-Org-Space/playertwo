@@ -41,6 +41,7 @@ def wait_for(pattern, secs, start=0):
     return False
 
 GAMETIME = [None]
+LAST = [None]  # (xyz, goal) of nearest companion, for stall signature
 def status(pos, dimension=None):
     """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
     send("time query gametime", 0)  # caps/stall judged in game ticks, wall is CI safety only
@@ -49,12 +50,14 @@ def status(pos, dimension=None):
     for l in lines[mark:]:
         gm = re.search(r"The time is (\d+)", l)
         if gm: GAMETIME[0] = int(gm[1])
-        m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=.*? inv=\{([^}]*)\}", l)
+        m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}", l)
         if m:
-            inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[4].split(", ") if p))
-            found.append(((int(m[1]) - pos[0]) ** 2 + (int(m[3]) - pos[2]) ** 2, int(m[2]), inv))
+            inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
+            found.append(((int(m[1]) - pos[0]) ** 2 + (int(m[3]) - pos[2]) ** 2, int(m[2]), inv,
+                          (int(m[1]), int(m[2]), int(m[3])), m[4]))
     if not found: return None, {}
-    _, y, inv = min(found, key=lambda f: f[0])
+    _, y, inv, xyz, goal = min(found, key=lambda f: f[0])
+    LAST[0] = (xyz, goal)
     return y, inv
 
 dumps = []
@@ -1883,9 +1886,10 @@ try:
         tick_cap = limit * 20  # old wall-second limit at nominal 20tps = game ticks, no raise
         wall_safety = limit * 4 + 120  # CI safety only, never scenario judgement
         y, inv = status(pos, dimension); g0 = GAMETIME[0]
-        # Loop-only early abort in game ticks: legit waits can hold y/inventory,
-        # but an established repeated action cycle cannot pass.
-        stall = StallDetector(stall_ticks=float("inf")); log_seen = len(lines)
+        # Repo-wide fail-fast (tools/ci/stall.py): identical plan replanned,
+        # repeated action loop, or stillness with unchanged pos/goal/inv
+        # aborts early with dump instead of burning the cap.
+        stall = StallDetector(); log_seen = len(lines)
         while time.time() - t0 < wall_safety and proc.poll() is None and not ok:
             time.sleep(3)
             y, inv = status(pos, dimension)
@@ -1895,7 +1899,7 @@ try:
                 print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
                 break
             if not ok:
-                reason = stall.observe(GAMETIME[0] or 0, (y, tuple(sorted(inv.items()))), lines[log_seen:])
+                reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), lines[log_seen:])
                 log_seen = len(lines)
                 if reason:
                     print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)

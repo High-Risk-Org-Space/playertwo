@@ -3,6 +3,8 @@
 spike/nav-perf-{pe,automatone,approach}. Same arenas, same kit, caps in
 game ticks. Engine from NAV_ENGINE env or branch name. Benchmark only."""
 import os, re, subprocess, sys, threading, time, pathlib, math
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from stall import StallDetector
 
 BRANCH = os.environ.get("GITHUB_REF_NAME", "")
 ENGINE = os.environ.get("NAV_ENGINE") or (
@@ -83,9 +85,13 @@ def arena(name, ox, setup, start, target, cap_ticks):
     elif ENGINE == "automatone": send(f"automatone goto {target[0]} {target[1]} {target[2]}", 0.5)
     else: send(f"execute positioned {start[0]} {start[1]} {start[2]} run companion tell go to {target[0]} {target[1]} {target[2]}", 0.5)
     first_move = None; ok = False; p = p0; g = g0
+    stall = StallDetector(stall_ticks=1200); log_seen = len(lines); abort = None
     while proc.poll() is None:
         time.sleep(0.5)
         p = pos(target); g = gametime()
+        if g is not None and p is not None:
+            abort = stall.observe(g, (p, tuple(target)), lines[log_seen:]); log_seen = len(lines)
+            if abort: break
         if p and p0 and first_move is None and p != p0:
             first_move = round(time.time() - t0, 1)
         if p and math.dist(p, target) <= 2.5: ok = True; break
@@ -94,6 +100,7 @@ def arena(name, ox, setup, start, target, cap_ticks):
     wall = round(time.time() - t0, 1)
     ticks = (g - g0) if (g is not None and g0 is not None) else None
     tps = round(ticks / wall, 2) if ticks and wall else None
+    if abort: print(f"NAVPERF {ENGINE} {name} EARLY-ABORT {abort}", flush=True)
     print(f"NAVPERF {ENGINE} {name} {'PASS' if ok else 'FAIL'} ticks={ticks} wall_s={wall} "
           f"eff_tps={tps} first_move_s={first_move} start={p0} end={p} target={target} cap_ticks={cap_ticks}", flush=True)
     if not ok:

@@ -19,13 +19,13 @@ print(f"canopy loop aborted at {t} game ticks: {reason}")
 d = StallDetector()
 for t in range(0, 240000, 600):
     sig = ((-100 - t // 6000, -49, 0), "Obtain[diamond]", (("diamond", t // 24000),))
-    assert d.observe(t, sig, ["debug prospecting diamond_ore advances=12"]) is None
+    assert d.observe(t, sig, [f"debug prospecting diamond_ore advances={t//600}"]) is None
 print("branch mining 10 game days: no abort")
 
 # Smelting with inventory change over 5 game days: no abort.
 d = StallDetector()
 for t in range(0, 120000, 600):
-    sig = ((0, 64, 0), "Obtain[iron_ingot]", (("iron_ingot", t // 6000),))
+    sig = ((0, 64, 0), "Obtain[iron_ingot]", (("iron_ingot", t // 1200),))
     assert d.observe(t, sig, []) is None
 print("smelting progress: no abort")
 
@@ -35,12 +35,53 @@ reason = None
 for t in range(0, 240000, 600):
     reason = d.observe(t, sig, [])
     if reason: break
-assert reason and t <= 12600, (reason, t)
+assert reason and t <= 2700, (reason, t)
 print(f"stillness aborted at {t} game ticks: {reason}")
 # Repeat markers are not actions: escape staircase climbing with only
 # "(previous line repeated)" debug lines must not early-abort (50985839666).
 d = StallDetector(); sig = ((-313, 13, -37), "Obtain[diamond_leggings]", ())
-for t in range(0, 6000, 600):
+for t in range(0, 1800, 600):
     assert d.observe(t, sig, ["[playertwo] debug [Player Two] (previous line repeated 99 more times)"] * 30) is None
 print("repeat markers: no abort")
 print("stall detector OK (game ticks)")
+
+# City doorway (run 51274020802): identical NAVPLAN replanned, body stuck
+# 2111,64,8, wedge every ~102t, then idle to cap 6000. Must abort in
+# hundreds of ticks after the wedge starts, not after 4,909 idle ticks.
+d = StallDetector(); sig = ((2111, 64, 8), "GoTo 2122,64,5", ())
+reason = None
+for t in range(780, 6000, 102):
+    lines = ["[t] debug approach step no progress: replanning to 2122, 66, 5 node=2113,64,8 index=2/13 dist=1.84 pos=2111, 64, 8",
+             "[t] debug NAVPLAN kind=segment nodes=13 reached=true cost=12.828 placements=0 route=2111,64,8;2112,64,8;2113,64,8;2122,64,5"]
+    reason = d.observe(t, sig, lines)
+    if reason: break
+assert reason and t - 780 <= 500, (reason, t)
+print(f"city doorway aborted {t-780} ticks after wedge start: {reason}")
+
+# Silent idle after skip (no log lines at all): stillness abort at 2400t.
+d = StallDetector(); sig = ((2111, 64, 8), "GoTo 2122,64,5", ())
+reason = None
+for t in range(0, 6000, 300):
+    reason = d.observe(t, sig, [])
+    if reason: break
+assert reason and t <= 2700, (reason, t)
+print(f"silent idle aborted at {t} game ticks")
+
+# Growing wait: progress counter changes, signature held, no abort.
+d = StallDetector(); sig = ((5, -60, 5), "Obtain[wheat]", (("wheat_seeds", 3),))
+for t in range(0, 24000, 600):
+    assert d.observe(t, sig, [f"debug crop growing age={t//600}"]) is None
+print("growing wait: no abort")
+
+# Long travel: position changes every poll, no abort.
+d = StallDetector()
+for t in range(0, 24000, 300):
+    assert d.observe(t, ((t // 10, 64, 5), "GoTo", ()), []) is None
+print("long travel: no abort")
+
+# Falling-sand clearing: mining progress + inventory/position change.
+d = StallDetector()
+for t in range(0, 6000, 300):
+    sig = ((13, -49 + t // 3000, 5), "GoTo", (("sand", t // 600),))
+    assert d.observe(t, sig, [f"debug mining sand broken count={t//300}"]) is None
+print("falling-sand clearing: no abort")

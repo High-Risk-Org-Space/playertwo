@@ -313,7 +313,7 @@ try:
             send("tick rate 10000", 0)  # effectively unlimited from here: as fast as the CPU allows
         t0, ok, failed, g1 = time.time(), False, "", g0
         missing_since = None; last_known = (dim, goal, inv, pos)
-        stall = StallDetector(); log_seen = len(lines)
+        stall = StallDetector(stall_ticks=6000); log_seen = len(lines)  # segments: longer legit waits, loop/plan fail-fast still applies
         while time.time() - run_start < TOTAL and proc.poll() is None and not ok and not failed:
             time.sleep(2)
             g1, dim, goal, inv, pos = status()
