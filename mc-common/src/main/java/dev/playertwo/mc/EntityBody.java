@@ -3178,7 +3178,10 @@ final class EntityBody implements Body {
         for (int dx = -12; dx <= 12; dx++) for (int dz = -12; dz <= 12; dz++) {
             int x = p.getX() + dx, z = p.getZ() + dz;
             int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            if (y < surface - 2) continue;
+            // Surface means surrounding ground level, not the roof of the canopy/massif
+            // overhead: heightmap top there is leaves/stone the route then mines through
+            // for the whole cap (escape arenas FAIL 6030t, target y=-53 vs surface -60).
+            if (y < surface - 2 || y > surface + 1) continue;
             BlockPos cell = new BlockPos(x, y, z);
             if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
             double d = cell.distSqr(p);
