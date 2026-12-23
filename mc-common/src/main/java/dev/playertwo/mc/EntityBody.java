@@ -5609,14 +5609,18 @@ final class EntityBody implements Body {
         if (have + growing >= want) return Status.RUNNING; // planted enough: wait for ripening
         int seedSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
         if (seedSlot < 0) { endJob(); fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }
-        BlockPos plot = null;
-        for (int x = -8; x <= 8 && plot == null; x++) for (int z = -8; z <= 8; z++) for (int y = -2; y <= 2; y++) {
+        // Nearest plantable plot: first-in-scan-order sent it 7 blocks to a cell it
+        // then stalled reaching, watchdog abort x8, seeds intact (run 51269975405).
+        BlockPos plot = null; double plotD = Double.MAX_VALUE;
+        for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = -2; y <= 2; y++) {
             BlockPos q = c.offset(x, y, z);
             var below = level().getBlockState(q);
             if (!level().getBlockState(q.above()).isAir()) continue;
-            if (below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) { plot = q; break; }
-            if ((below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
-                    && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0 && nearWater(q)) { plot = q; break; }
+            boolean ok = below.is(net.minecraft.world.level.block.Blocks.FARMLAND)
+                    || (below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
+                    && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0 && nearWater(q);
+            double d = q.distSqr(c);
+            if (ok && d < plotD) { plotD = d; plot = q; }
         }
         if (plot == null) { endJob(); fail("nowhere to plant " + src.tool() + " (farmland or waterside soil and a hoe)"); return Status.FAILED; }
         if (me.blockPosition().distSqr(plot) > 9) { gotoWithinReach(plot.above()); return Status.RUNNING; }
