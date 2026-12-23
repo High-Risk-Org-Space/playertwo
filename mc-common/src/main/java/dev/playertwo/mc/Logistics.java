@@ -160,6 +160,7 @@ final class Logistics {
             body.fail("couldn't reach storage at " + at.toShortString() + " for " + id);
             return Status.FAILED;
         }
+        if (body.navSkippedNear(at)) { withdrawKey = null; body.fail("couldn't reach storage at " + at.toShortString() + " for " + id); return Status.FAILED; }
         if (!body.walkTo(at)) return Status.RUNNING;
         me.swing(InteractionHand.MAIN_HAND);
         int need = count - (body.count(id) - baseline);

@@ -284,11 +284,16 @@ final class EntityBody implements Body {
 
     private BlockPos navPlanTarget;
     private int navPlanFailedUntil;
+    private BlockPos navSkipTarget;
+    private int navSkipUntil;
+    /** Exact goto to near p was skipped after repeated wedges: caller should fail/replan, not retry. */
+    boolean navSkippedNear(BlockPos p) { return navSkipTarget != null && me.tickCount < navSkipUntil && navSkipTarget.distSqr(p) <= 9; }
     /** Move to exact cell over terrain: voxel A* dig/stair/bridge/pillar route
      *  (ApproachPath exact goal), greedy travelNav only if no plan exists.
      *  Greedy heuristics plateaued nav terrain at 31/48 across three patches. */
     void travelNav(BlockPos to) {
         markWork();
+        if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) return; // skip must stick (segments 51237288886)
         if (me.blockPosition().distSqr(to) > 9 && me.tickCount >= navPlanFailedUntil) {
             if (!to.equals(navPlanTarget) || approachNodes == null) {
                 navPlanTarget = to.immutable();
@@ -1983,6 +1988,9 @@ final class EntityBody implements Body {
     private void skipApproach(BlockPos work, String why) {
         dbg(why + ": skipping " + work.toShortString() + " for 5m");
         skipUntil.put(work, me.tickCount + 6000);
+        if (navPlanTarget != null && work.equals(navPlanTarget.above(2))) {
+            navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navPlanTarget = null;
+        }
         if (work.equals(target)) { target = null; detour = null; resetMining("skipApproach", why); scanCooldown = Math.min(scanCooldown, 5); }
         clearApproach();
     }
@@ -6822,6 +6830,19 @@ final class EntityBody implements Body {
         Vec3 c = Vec3.atCenterOf(p);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         if (me.getEyePosition().distanceToSqr(c) <= REACH_SQ) { me.getNavigation().stop(); return true; }
+        // Once unified goto owns this target, never alternate back to vanilla
+        // pathing between approach steps: the two controllers fought at a
+        // step-down lip, oscillating dist 1.62-1.74 (segments 51237288886).
+        BlockPos gotoBest = null;
+        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            for (int dy = -1; dy <= 1; dy++) {
+                BlockPos a = p.relative(d).above(dy);
+                if (gotoBest == null || a.distSqr(me.blockPosition()) < gotoBest.distSqr(me.blockPosition())) gotoBest = a;
+            }
+        }
+        if (gotoBest != null && (gotoBest.equals(navPlanTarget) || gotoBest.equals(approachTarget))) {
+            escaping = false; travelNav(gotoBest); return false;
+        }
         if (me.getNavigation().isDone() && (me.onGround() || me.isInWater())) {
             // Path to a standable cell within reach, not at the solid block itself: plain
             // moveTo(centre) ends wherever the pathfinder gives up, which can leave a station
@@ -6833,14 +6854,7 @@ final class EntityBody implements Body {
             // unified navigation, which digs/stairs/bridges there. Vanilla-only
             // walkTo stranded chest fetch underground (segments 51229987772).
             escaping = false; // goto owns movement; escape must not override it
-            BlockPos best = null;
-            for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    BlockPos a = p.relative(d).above(dy);
-                    if (best == null || a.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition())) best = a;
-                }
-            }
-            if (best != null) travelNav(best);
+            if (gotoBest != null) travelNav(gotoBest);
             else me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
         }
         return false;
