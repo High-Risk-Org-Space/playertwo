@@ -416,6 +416,10 @@ final class EntityBody implements Body {
     @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
 
     private int retrieveTicks, retrieveLeft, retrieveStall;
+    // Death/retrieve/tool accounting (debug only): apportion milestone cap among
+    // suffocation, retrieve trips and tool breakage (segments run 51208549097:
+    // deaths x6, wedged x558, tool broke x222, stair phaseTicks 97910).
+    private long retrieveTotalTicks, inWallTicks, toolBreakTotal;
     private boolean retrieveTook;
     private double retrieveBest;
     private String retrieveKey;
@@ -433,6 +437,7 @@ final class EntityBody implements Body {
             return Status.FAILED;
         }
         BlockPos spot = new BlockPos(r.x(), r.y(), r.z());
+        retrieveTotalTicks++;
         if (++retrieveTicks > 12000) { fail("couldn't reach my things at " + spot.toShortString()); return Status.FAILED; }
         double d2 = me.blockPosition().distSqr(spot);
         if (d2 > 36 && retrieveLeft < 0) { travelNav(spot); return Status.RUNNING; } // unified nav: dig/stair route, never teleport into the death pocket
@@ -1108,7 +1113,9 @@ final class EntityBody implements Body {
                 + " advances=" + prospectAdvances + " blocked=" + prospectBlocked + " lastTick=" + lastProspectTick
                 + " phaseTicks water=" + prospectWaterTicks + " stair=" + prospectStairTicks
                 + " branch=" + prospectBranchTicks + " wedgedTotal=" + prospectWedgedTotal
-                + " relocateTotal=" + prospectRelocateTotal);
+                + " relocateTotal=" + prospectRelocateTotal
+                + " retrieveTotalTicks=" + retrieveTotalTicks + " inWallTicks=" + inWallTicks
+                + " toolBreakTotal=" + toolBreakTotal);
         out.add("mining: progress=" + mining + " at=" + miningAt + " perCell=" + cellProgress);
         out.add("inventory: " + inventory());
         out.add("tools: " + toolDurability() + " hand=" + me.getMainHandItem() + " offhand=" + me.getOffhandItem());
@@ -1242,6 +1249,7 @@ final class EntityBody implements Body {
      * than taking a cave/cliff drop at full damage.
      */
     private void safetyReflex() {
+        if (me.isInWall()) inWallTicks++;
         BlockPos head = me.blockPosition().above();
         BlockState hs = level().getBlockState(head);
         BlockPos buried = me.blockPosition();
@@ -2648,7 +2656,7 @@ final class EntityBody implements Body {
         absorbXp(new net.minecraft.world.phys.AABB(cell).inflate(3.0), "mining");
         if (tool.isEmpty()) {
             if (!toolId.isEmpty()) {
-                dbg("tool broke: " + toolId + " mining " + cell.toShortString());
+                toolBreakTotal++; dbg("tool broke: " + toolId + " mining " + cell.toShortString());
                 event("tool", "mineCell", "broke", cell, toolId + " while mining " + blockName(cell));
             }
             cleanEmpty();

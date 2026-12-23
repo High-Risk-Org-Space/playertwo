@@ -642,6 +642,23 @@ def flooded_descent_diamond(ox):
     return cmds, (ox + 2, -44, 5), gear, "get 1 diamond", \
         lambda y, inv, log: inv.get("minecraft:diamond", 0) >= 1
 
+def falling_column_branch(ox):
+    """Segments run 51208549097 geometry: 5 of 6 deaths inWall under sand/gravel
+    while prospecting (digging sand head cell, column refills). Arena: branch
+    tunnel east through a sand column occupying the head layer with more sand
+    above, iron band beyond; must clear/support the column and get iron
+    without suffocating."""
+    cmds = [f"fill {ox} -61 0 {ox+34} -41 10 minecraft:stone",
+            f"fill {ox} -60 5 {ox+7} -59 5 minecraft:air",
+            f"fill {ox+8} -59 5 {ox+18} -52 5 minecraft:sand",
+            f"fill {ox+22} -60 4 {ox+32} -59 6 minecraft:iron_ore"]
+    gear = ["companion give minecraft:stone_pickaxe 4", "companion give minecraft:stone_shovel 2",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
+            "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 3 raw_iron", \
+        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3 and "died of" not in log
+
+
 def ranch_cull(ox):
     """Base production: surplus cows culled for beef, breeding pair kept."""
     cmds = [f"summon minecraft:cow {ox+6} -60 4", f"summon minecraft:cow {ox+6} -60 6",
@@ -943,6 +960,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
+             ("branch through falling sand column for iron without suffocating", 300, falling_column_branch),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
