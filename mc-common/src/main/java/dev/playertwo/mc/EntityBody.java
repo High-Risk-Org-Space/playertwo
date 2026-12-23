@@ -2057,7 +2057,12 @@ final class EntityBody implements Body {
             if (!digging && approachIndex < approachNodes.size() && me.tickCount - approachBestTick > 100
                     && me.tickCount - approachStepSince > 100) {
                 if (++approachReplans > 6) { skipApproach(work, "approach step wedged repeatedly"); return; }
-                dbg("approach step no progress: replanning to " + work.toShortString());
+                dbg("approach step no progress: replanning to " + work.toShortString()
+                        + " node=" + n0[0] + "," + n0[1] + "," + n0[2] + " index=" + approachIndex + "/" + approachNodes.size()
+                        + " dist=" + dist + " pos=" + me.blockPosition().toShortString()
+                        + " fallingAbove=" + fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]))
+                        + " feet=" + blockName(new BlockPos(n0[0], n0[1], n0[2]))
+                        + " head=" + blockName(new BlockPos(n0[0], n0[1] + 1, n0[2])));
                 BlockPos keep = approachTarget;
                 int replans = approachReplans;
                 boolean partial = approachPartial;
