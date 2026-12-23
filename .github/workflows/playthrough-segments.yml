@@ -267,8 +267,8 @@ jobs:
     timeout-minutes: 60
     env:
       SEGMENT_NAME: finale
-      CHECKPOINT_IN_DIR: ${{ inputs.only_segment_finale && '' || 'checkpoint-enchant' }}
-      MERGE_IN_DIRS: ${{ inputs.only_segment_finale && '' || 'checkpoint-nether,checkpoint-pearls' }}
+      CHECKPOINT_IN_DIR: ${{ !inputs.only_segment_finale && 'checkpoint-enchant' || '' }}
+      MERGE_IN_DIRS: ${{ !inputs.only_segment_finale && 'checkpoint-nether,checkpoint-pearls' || '' }}
       CHECKPOINT_SPAWN_NAME: ${{ inputs.only_segment_finale && 'finale' || '' }}
     steps:
       - uses: actions/checkout@v4
