@@ -88,7 +88,13 @@ final class WorkRunner {
 
     private Status step(Order o) {
         switch (o.job()) {
-            case "farm": return blocks(o, this::ripe, this::harvestCrop);
+            case "farm": {
+                Status st = blocks(o, this::ripe, this::harvestCrop);
+                // Nothing ripe is not nothing to do: carried seeds on waterside soil
+                // are planted (body.farm), else a farm order on bare dirt rests forever
+                // standing by (farm_plant arena FAIL cap x2, seeds intact).
+                return st == Status.FAILED ? body.farm() : st;
+            }
             case "sugarcane": return blocks(o, (p, s) -> (s.is(Blocks.SUGAR_CANE) || s.is(Blocks.BAMBOO) || s.is(Blocks.CACTUS))
                     && level().getBlockState(p.below()).is(s.getBlock()) && !level().getBlockState(p.below(2)).is(s.getBlock()), (p, s) -> breakAt(p));
             case "melon": return blocks(o, (p, s) -> (s.is(Blocks.MELON) || s.is(Blocks.PUMPKIN)) && besideStem(p), (p, s) -> breakAt(p));
