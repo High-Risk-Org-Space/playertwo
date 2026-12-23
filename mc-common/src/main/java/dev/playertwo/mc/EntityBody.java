@@ -2250,7 +2250,12 @@ final class EntityBody implements Body {
             // Floor within one step below the line: a drop or gap on the line means the
             // pull would steer over air the plan intended to bridge or step around.
             if (!solid(feet.below()) && !solid(feet.below(2))) return false;
-            if (!level().getFluidState(feet).isEmpty()) return false;
+            // No fluid under the line either: floor two below with lava between
+            // steered the body over a lava canopy it then fell into (seed 63,
+            // run 51243071554, died of lava at 12.40,-56.63,6.70).
+            if (!level().getFluidState(feet).isEmpty()
+                    || !level().getFluidState(feet.below()).isEmpty()
+                    || !level().getFluidState(feet.below(2)).isEmpty()) return false;
         }
         return true;
     }
