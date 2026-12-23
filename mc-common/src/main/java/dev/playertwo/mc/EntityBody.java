@@ -2126,7 +2126,7 @@ final class EntityBody implements Body {
         // stepping in. Clearing only after the dig loop let the column fall
         // into the head cell and the route climb the fallen sand, suffocating
         // en route (arena run 51219208696 health 20->14, inWallTicks=15).
-        if (clearFalling(nextPos)) return;
+        if (clearFalling(nextPos)) { holdPosition(); return; }
         for (BlockPos cell : dig) {
             if (cell.equals(work)) continue; // the plan never digs the target itself
             if (solid(cell)) { if (mineCell(cell)) noteProgress(); return; }
@@ -2203,6 +2203,12 @@ final class EntityBody implements Body {
         // On the ground at the node: mid-jump the feet cell passes through the pillar node
         // before the block is placed, and counting that would abandon the pillar half-built.
         if (!me.onGround()) return false;
+        // Sand/gravel in feet or head is not arrival: the column is still falling
+        // through the node and counting it steps the body into the pile.
+        BlockPos np = new BlockPos(node[0], node[1], node[2]);
+        if (level().getBlockState(np).getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+                || level().getBlockState(np.above()).getBlock() instanceof net.minecraft.world.level.block.FallingBlock)
+            return false;
         BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
         if (feet.getX() == node[0] && feet.getY() == node[1] && feet.getZ() == node[2]) return true;
         return Math.abs(me.getY() - node[1]) < 0.6
@@ -2733,7 +2739,7 @@ final class EntityBody implements Body {
         // beside the step BEFORE removing the cells that support it. Clearing
         // after mining let the column fall into the head cell and refill it
         // (segments run 51208549097 inWall deaths digging sand head cell).
-        if (clearFalling(dest)) return Dig.WORKING;
+        if (clearFalling(dest)) { holdPosition(); return Dig.WORKING; }
         for (BlockPos cell : cells) {
             BlockState st = level().getBlockState(cell);
             if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
@@ -2827,6 +2833,15 @@ final class EntityBody implements Body {
      * digging ahead (iron segment run 50602466762: raw_iron obtained, then died inWall).
      * True while there is falling material to clear or still in transit.
      */
+    /** Stand still at our own cell centre: clearing a falling column beside the
+     *  step must not let move-control momentum carry the body into the column,
+     *  where fallen sand pushes it up the pile suffocating (arena 51221738707). */
+    private void holdPosition() {
+        me.getNavigation().stop();
+        Vec3 c = Vec3.atBottomCenterOf(me.blockPosition());
+        me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
+    }
+
     private boolean clearFalling(BlockPos dest) {
         // Exhaust the whole falling column over the destination from beside the
         // step, lowest first, before stepping in: checking only dest..dest+3 let
