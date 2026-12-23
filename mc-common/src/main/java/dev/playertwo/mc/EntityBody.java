@@ -2165,7 +2165,10 @@ final class EntityBody implements Body {
         while (approachIndex < approachNodes.size()
                 && (arrived(approachNodes.get(approachIndex))
                     // Level nodes only: a pillar node must not count mid-jump before its block lands.
-                    || (approachNodes.get(approachIndex)[1] == approachNodes.get(Math.max(0, approachIndex - 1))[1]
+                    // Final node: arrived() only -- radius counts the adjacent cell as passed,
+                    // route completes short of goal and identical-replans (wall/cliff/falling).
+                    || (approachIndex < approachNodes.size() - 1
+                        && approachNodes.get(approachIndex)[1] == approachNodes.get(Math.max(0, approachIndex - 1))[1]
                         && passedClearNode(approachNodes.get(approachIndex))))) {
             approachIndex++;
             approachStepSince = me.tickCount;
