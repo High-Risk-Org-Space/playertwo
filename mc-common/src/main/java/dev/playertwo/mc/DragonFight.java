@@ -812,6 +812,13 @@ final class DragonFight {
             // (run 51287480267). Tracked scaffold elsewhere is not blocks in hand.
             if (body.scaffoldCount() < need) {
                 if (gatherScaffold(need)) return Status.RUNNING;
+                // Gather search finds nothing elevated beside the pillar; descend
+                // to island ground and gather there instead of failing the fight
+                // (run 51298235335: count=18 need=42 at y68-80, FIGHT FAILED).
+                if (me.getY() > cageStand.getY() + 2) {
+                    body.travelNav(cageStand.above());
+                    return Status.RUNNING;
+                }
                 if (body.scaffoldCount() < c.getBlockY() - cageStand.getY()) {
                     body.dbg("dragon: scaffold fail count=" + body.scaffoldCount() + " need=" + need
                             + " height=" + (c.getBlockY() - cageStand.getY()) + " at=" + me.blockPosition().toShortString());
