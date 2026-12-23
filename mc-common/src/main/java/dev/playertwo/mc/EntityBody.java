@@ -2226,12 +2226,9 @@ final class EntityBody implements Body {
             int[] far = approachNodes.get(runEnd);
             boolean sprint = run >= 2 && !me.isInWater();
             me.setSprintWanted(sprint);
-            // Sprint-jump clear level stretches: faster than grounded sprint and the
-            // way a player actually crosses open ground. Only with headroom and a
-            // level far node, so the arc lands on the proven corridor.
-            if (sprint && run >= 3 && far[1] == next[1] && me.onGround()
-                    && !solid(BlockPos.containing(me.getX(), me.getY() + 2.2, me.getZ())))
-                me.getJumpControl().jump();
+            // No sprint-jump: measured slower than grounded sprint in this executor
+            // (long500 2154t jumping vs 1546t grounded, runs 51242113091/51209227655);
+            // the arc plus move-control steering loses what the jump gains.
             me.getMoveControl().setWantedPosition(far[0] + 0.5, far[1], far[2] + 0.5, 1.0);
         } else {
             me.setSprintWanted(false);
