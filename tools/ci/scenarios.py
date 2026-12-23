@@ -792,7 +792,7 @@ def mining_run_base_return(ox):
             "sandstone","red_sand","clay_ball","flint","coal","raw_iron","raw_copper",
             "lapis_lazuli","redstone","quartz","amethyst_shard","bone","string",
             "feather","leather"]
-    gear = ["companion give minecraft:wooden_pickaxe 1 damage=54", "companion give minecraft:cobblestone 64"] + \
+    gear = ["companion give minecraft:wooden_pickaxe 1 damage54", "companion give minecraft:cobblestone 64"] + \
            [f"companion give minecraft:{j} 64" for j in junk] + \
            [f"tp @e[type=playertwo:companion,distance=..24] {ox+24} -60 5"]
     return cmds, (ox + 48, -59, 8), gear, "get 128 cobblestone", \
