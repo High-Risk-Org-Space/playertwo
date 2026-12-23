@@ -3314,6 +3314,15 @@ final class EntityBody implements Body {
         var cells = java.util.List.of(p.above(2), a.above(), a.above(2));
         Dig r = digCells(cells, a.above());
         if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); stairBlockedDirs.clear(); stairDumped = false; }
+        else if (r == Dig.BLOCKED && digBlockedOverhead) {
+            // Falling/fluid over our own head cell: rotating under the same
+            // pocket changes nothing (segment 51368828185, relocate x105).
+            // Tunnel sideways out from under it, as the escape staircase
+            // does; only a blocked side tunnel turns the heading.
+            Dig side = digCells(java.util.List.of(a, a.above()), a);
+            if (side == Dig.DONE) { prospectAdvances++; torchIfDark(p); }
+            else if (side == Dig.BLOCKED) { dbg("stair up blocked at " + a.toShortString() + " heading " + pdir + ": " + lastBlockedReason); noteStairBlocked(p, pdir, cells, a.above()); pdir = pdir.getClockWise(); prospectBlocked++; }
+        }
         else if (r == Dig.BLOCKED) { dbg("stair up blocked at " + a.toShortString() + " heading " + pdir + ": " + lastBlockedReason); noteStairBlocked(p, pdir, cells, a.above()); pdir = pdir.getClockWise(); prospectBlocked++; }
         return true;
     }
