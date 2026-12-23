@@ -76,7 +76,19 @@ final class Logistics {
         return false;
     }
 
-    Map<String, Integer> stored() { glance(); return storage().available(here(), STORAGE_RANGE); }
+    Map<String, Integer> stored() {
+        glance();
+        Map<String, Integer> available = storage().available(here(), STORAGE_RANGE);
+        // Price each fetch by distance to the nearest container holding it, so a
+        // far chest does not beat crafting from carried materials (segments run
+        // 51203119126: one stick fetched from base while carrying 9 birch logs).
+        Map<String, Double> costs = new HashMap<>();
+        for (String item : available.keySet())
+            storage().nearestDistance(item, here(), STORAGE_RANGE)
+                    .ifPresent(d -> costs.put(item, 0.1 + d / 20.0));
+        body.seen.setFetchCosts(costs);
+        return available;
+    }
 
     private List<CompanionEntity> peers() {
         UUID owner = me.ownerId();

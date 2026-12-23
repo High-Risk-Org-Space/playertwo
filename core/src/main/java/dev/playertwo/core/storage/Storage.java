@@ -62,6 +62,13 @@ public final class Storage {
         return near(from, range).stream().filter(c -> c.contents().getOrDefault(item, 0) > 0).map(Chest::at).toList();
     }
 
+    /** Distance to the nearest remembered container holding {@code item}, if any in range. */
+    public OptionalDouble nearestDistance(String item, Spot from, int range) {
+        return near(from, range).stream()
+                .filter(c -> c.contents().getOrDefault(item, 0) > 0)
+                .mapToDouble(c -> Math.sqrt(dist(c.at(), from))).min();
+    }
+
     /** Everything remembered to be within reach, summed. */
     public Map<String, Integer> available(Spot from, int range) {
         Map<String, Integer> out = new HashMap<>();

@@ -60,6 +60,27 @@ class PlannerTest {
     }
 
     @Test
+    void farStorageFetchLosesToCraftingFromCarriedLogs() {
+        // Segments run 51203119126: one stick fetched from base chest 100+ blocks
+        // away while carrying 9 birch logs; flat fetch cost 0.1 beat crafting.
+        SeenIndex far = new SeenIndex();
+        far.setFetchCosts(Map.of("minecraft:stick", 5.1));
+        Plan p = new Planner(k, ad, new Preferences(), new ToolCatalog(), far)
+                .plan("minecraft:stick", 1, Map.of("minecraft:oak_log", 9), Set.of(),
+                        Map.of("minecraft:stick", 64));
+        assertTrue(p.feasible());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.CHEST),
+                "far chest must not beat crafting from carried logs: " + p.steps());
+        SeenIndex near = new SeenIndex();
+        near.setFetchCosts(Map.of("minecraft:stick", 0.35));
+        Plan q = new Planner(k, ad, new Preferences(), new ToolCatalog(), near)
+                .plan("minecraft:stick", 1, Map.of("minecraft:oak_log", 9), Set.of(),
+                        Map.of("minecraft:stick", 64));
+        assertTrue(q.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.CHEST),
+                "near chest still wins: " + q.steps());
+    }
+
+    @Test
     void usesInventoryAndSkipsStationWeCarry() {
         Plan p = new Planner(k, ad).plan("minecraft:iron_ingot", 1, Map.of("minecraft:furnace", 1, "minecraft:raw_iron", 1, "minecraft:coal", 1));
         assertEquals(1, p.steps().size());

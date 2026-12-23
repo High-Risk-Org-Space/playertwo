@@ -185,8 +185,9 @@ public final class Planner {
         if (fetch > 0 && prefs.allowed(item) && !excluded.contains(item + "|CHEST|" + STORAGE)) { // storage unreachable from here (underground): gather instead of retrying the chest forever
             State s = in.copy();
             s.stored.merge(item, -fetch, Integer::sum);
-            s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, FETCH_COST)));
-            s.cost += fetch * FETCH_COST;
+            double fetchCost = availability.fetchCost(item);
+            s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, fetchCost)));
+            s.cost += fetch * fetchCost;
             s.have.merge(item, fetch, Integer::sum);
             // Whatever storage can't cover still has to be got some other way.
             stack.pop();

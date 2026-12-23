@@ -11,6 +11,7 @@ public final class SeenIndex implements Availability {
     private final java.util.Set<String> grown = new java.util.HashSet<>();
     private final java.util.Set<String> seenOnly = new java.util.HashSet<>();
     private final java.util.Set<String> blocked = new java.util.HashSet<>();
+    private final Map<String, Double> fetchCosts = new HashMap<>();
 
     public SeenIndex(double unseenBlock, double unseenMob) { this.unseenBlock = unseenBlock; this.unseenMob = unseenMob; }
     // An unseen block with no common-everywhere prior is probably biome-specific (dead bush,
@@ -43,6 +44,12 @@ public final class SeenIndex implements Availability {
     public void seenOnly(String sourceId) { seenOnly.add(sourceId); }
 
     public int count(String sourceId) { return seen.getOrDefault(sourceId, 0); }
+
+    /** Distance-priced storage fetch costs, refreshed by the platform layer before planning. */
+    public void setFetchCosts(Map<String, Double> costs) { fetchCosts.clear(); fetchCosts.putAll(costs); }
+
+    @Override
+    public double fetchCost(String item) { return fetchCosts.getOrDefault(item, 0.1); }
 
     /** Sources that do not generate in the companion's current dimension (blackstone
      *  in the overworld): never planned unless actually in sight. Recomputed on
