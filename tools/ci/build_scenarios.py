@@ -49,8 +49,11 @@ def register_build_scenarios(scenarios, probe):
         for tx in (ox + 11, ox + 15):
             cmds += [f"fill {tx - 1} -54 4 {tx + 1} -52 6 minecraft:oak_leaves[distance=1]",
                      f"fill {tx} -60 5 {tx} -53 5 minecraft:oak_log"]
+        # Chest storage line required: segment 51331149527 built without chest
+        # after species chain failed, milestone proof unpassable.
         return cmds, (ox + 5, -60, 5), [], "build a shelter", \
-            _passed("shelter", "Built the shelter.", _shelter_checks(), probe)
+            lambda y, inv, log: "is storage:" in log and \
+                _passed("shelter", "Built the shelter.", _shelter_checks(), probe)(y, inv, log)
 
     def portal_carried(ox):
         gear = ["companion give minecraft:obsidian 10"]

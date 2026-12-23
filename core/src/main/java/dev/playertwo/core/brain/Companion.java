@@ -789,11 +789,17 @@ public final class Companion {
     private boolean buildSkipChest;
     /** The shelter bed could not be got here (no wool): build without it; respawn stays world spawn. */
     private boolean buildSkipBed;
+    /** Exact build materials whose obtain failed once while other materials were still
+     *  missing: deferred, retried after the rest is gathered (segment 51331149527:
+     *  chest species chain failed in a birch forest, shelter built without chest,
+     *  milestone proof unpassable while idle chores burned the cap; logs carried
+     *  later would have crafted it). */
+    private final Set<String> buildDeferred = new HashSet<>();
 
     private void tickBuild(Goal.Build b) {
         if (buildSeen != b) {
             buildSeen = b; buildResolved = null; buildChoice.clear(); buildTried.clear();
-            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false; buildSkipBed = false;
+            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false; buildSkipBed = false; buildDeferred.clear();
             body.beginBuild(b);
         }
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
@@ -811,6 +817,9 @@ public final class Companion {
         for (var e : new TreeMap<>(remaining).entrySet()) {
             int have = inv.getOrDefault(e.getKey(), 0);
             if (have >= e.getValue()) continue;
+            boolean othersMissing = remaining.entrySet().stream().anyMatch(o ->
+                    !o.getKey().equals(e.getKey()) && inv.getOrDefault(o.getKey(), 0) < o.getValue());
+            if (buildDeferred.contains(e.getKey()) && othersMissing) continue;
             // Gather what's missing through the planner, exactly like an Obtain for it.
             // A build material that isn't here (oak logs for shelter planks, run
             // 50687676642) must fail over to the next material kind in a few tries,
@@ -831,6 +840,12 @@ public final class Companion {
                         body.debug("build shelter: no bed gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
                                 .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish());
+                    } else if (group == null && !buildDeferred.contains(e.getKey()) && othersMissing) {
+                        // Defer once: gather the rest first, then retry this material
+                        // with whatever that brought in, before giving up on it.
+                        buildDeferred.add(e.getKey());
+                        body.debug("build material " + e.getKey() + " deferred until other materials gathered (" + planProblem + ")");
+                        continue;
                     } else if (group == null && b.name().equals("shelter") && e.getKey().equals("minecraft:chest") && !buildSkipChest) {
                         buildSkipChest = true;
                         body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");

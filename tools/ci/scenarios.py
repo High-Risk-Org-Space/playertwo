@@ -804,6 +804,18 @@ def on_table_craft(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 chest", \
         lambda y, inv, log: inv.get("minecraft:chest", 0) >= 1
 
+def on_table_step_down(ox):
+    """Segment 51331149527: standing on crafting table, nearest stand spot one
+    step down south; body wedged at table edge, identical step-off re-picked
+    x1278 after skip. Must step off (that side or another) and craft."""
+    cmds = [f"fill {ox} -61 0 {ox+12} -61 10 minecraft:stone",
+            f"fill {ox} -61 6 {ox+12} -61 10 minecraft:air",
+            f"fill {ox} -62 6 {ox+12} -62 10 minecraft:stone",
+            f"setblock {ox+5} -60 5 minecraft:crafting_table"]
+    gear = ["companion give minecraft:cobblestone 8", "companion give minecraft:stick 4"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 stone sword", \
+        lambda y, inv, log: inv.get("minecraft:stone_sword", 0) >= 1
+
 def flooded_retrieve(ox):
     """Dev segment 51324405446: died drowning in a flooded pocket, respawned
     above, retrieve route's swim-down node was refused as dig-straight-down
@@ -1201,6 +1213,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),
+             ("craft sword stepping down off crafting table", 180, on_table_step_down),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),

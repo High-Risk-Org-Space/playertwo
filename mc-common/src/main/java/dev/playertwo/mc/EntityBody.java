@@ -432,6 +432,10 @@ final class EntityBody implements Body {
         if (me.blockPosition().equals(work) || me.blockPosition().below().equals(work)) {
             for (BlockPos spot : standSpotsFor(work)) {
                 if (spot.equals(me.blockPosition()) || spot.below().equals(work)) continue;
+                // A spot already wedged/skipped (segment 51331149527: step-off
+                // re-picked 38,60,83 x1278 after skipApproach banned 38,62,83)
+                // is not re-picked while state is unchanged; choose another side.
+                if (skipBlocked(spot)) continue;
                 event("nav", "gotoWithinReach", "step-off-work-cell", work,
                         "standing in/on work cell; stepping to " + spot.toShortString());
                 travelNav(spot);
