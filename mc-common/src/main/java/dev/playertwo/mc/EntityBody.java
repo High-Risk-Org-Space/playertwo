@@ -3465,6 +3465,16 @@ final class EntityBody implements Body {
             BlockPos top = scaffold.peek();
             if (!SCAFFOLD_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); continue; }
             if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); scaffoldTarget = null; return Status.SUCCESS; }
+            // Already descended / fell off: scaffold far above a grounded body is
+            // abandoned, never reclimbed to recover. Reclimb goto placements reset
+            // the unreachable-pop timer below and looped place/mine at ground
+            // level, blocking the goal for >6000 ticks (dragon run 51297137492:
+            // stage3 teardown of cage-height scaffold from y64, mining air x1512).
+            if (me.onGround() && top.getY() > me.getY() + 4
+                    && !scaffold.contains(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ()))) {
+                dbg("scaffold: abandoning " + top.toShortString() + " above grounded body, teardown does not block goal");
+                scaffold.pop(); scaffoldTarget = null; continue;
+            }
             Vec3 c = Vec3.atCenterOf(top);
             double dist = me.getEyePosition().distanceToSqr(c);
             if (dist > REACH_SQ) {
