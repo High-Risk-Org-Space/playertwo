@@ -2121,6 +2121,12 @@ final class EntityBody implements Body {
         dig.add(nextPos.above());
         if (next[1] == prev[1] + 1) dig.add(new BlockPos(prev[0], prev[1] + 2, prev[2]));
         if (next[1] == prev[1] - 1) dig.add(new BlockPos(next[0], prev[1] + 1, next[2]));
+        // Support-before-dig, as in digCells: exhaust a falling column over the
+        // next node from beside it before mining the cells supporting it or
+        // stepping in. Clearing only after the dig loop let the column fall
+        // into the head cell and the route climb the fallen sand, suffocating
+        // en route (arena run 51219208696 health 20->14, inWallTicks=15).
+        if (clearFalling(nextPos)) return;
         for (BlockPos cell : dig) {
             if (cell.equals(work)) continue; // the plan never digs the target itself
             if (solid(cell)) { if (mineCell(cell)) noteProgress(); return; }
