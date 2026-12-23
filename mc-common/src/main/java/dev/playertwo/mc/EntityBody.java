@@ -2583,7 +2583,9 @@ final class EntityBody implements Body {
         if (me.isInWater()) {
             prospectWaterTicks++;
             BlockPos dry = nearestDrySpot();
-            if (dry != null && ++prospectDryTicks <= 1200) {
+            if (dry == null) dry = placeableStandCell(); // ocean: dry land beyond swim radius, goto it
+            if (dry != null && ++prospectDryTicks <= 2400) {
+                if (dry.distSqr(me.blockPosition()) > 100) { noteProgress(); travelNav(dry); return true; }
                 noteProgress();
                 if (prospectDryTicks > 260 && escapePool(dry)) return true;
                 me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
