@@ -2062,7 +2062,8 @@ final class EntityBody implements Body {
                         + " floor=" + blockName(new BlockPos(n0[0], n0[1] - 1, n0[2]))
                         + String.format(" exact=%.2f,%.2f,%.2f motion=%.2f,%.2f,%.2f ground=%s scaffold=%s",
                                 me.getX(), me.getY(), me.getZ(), me.getDeltaMovement().x,
-                                me.getDeltaMovement().y, me.getDeltaMovement().z, me.onGround(), scaffold));
+                                me.getDeltaMovement().y, me.getDeltaMovement().z, me.onGround(), scaffold)
+                        + " route=" + approachNodes.stream().map(n -> n[0] + "," + n[1] + "," + n[2]).toList());
                 BlockPos keep = approachTarget;
                 int replans = approachReplans;
                 boolean partial = approachPartial;
