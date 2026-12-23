@@ -2397,6 +2397,7 @@ final class EntityBody implements Body {
         if (clearFalling(nextPos)) { holdPosition(); return; }
         for (BlockPos cell : dig) {
             if (cell.equals(work)) continue; // the plan never digs the target itself
+            if (scaffold.contains(cell)) continue; // own scaffold: step on/over, never mine it back
             if (solid(cell)) {
                 if (mineCell(cell)) noteProgress();
                 // Press forward while mining, the way a player tunnels: collision holds
@@ -2631,8 +2632,13 @@ final class EntityBody implements Body {
                     if (hardness < 0 || s.hasBlockEntity()) return INF;
                     if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) return INF;
                     if (unsafe(p)) return INF; // lava in or beside the cell would flow into the dig
+                    // Own scaffold is route infrastructure, never a passage to
+                    // dig through: pricing it +24 still routed through it and
+                    // the executor placed/mined the same cell x78-3610
+                    // (segments 51380627413, 51416434302). Forbid it; routes
+                    // go over or around.
+                    if (own.contains(p)) return INF;
                     double cost = 2 + hardness * 4;
-                    if (own.contains(p)) cost += 24; // don't dig our own bridge or pillar out from under the route
                     if (s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
                         // Falling blocks refill the hole and suffocate: price the whole
                         // column above, not one block, so routes go around/under a
