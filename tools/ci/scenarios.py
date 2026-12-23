@@ -718,6 +718,18 @@ def falling_column_branch(ox):
     return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
         lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
+def flooded_pocket_escape(ox):
+    """Segment 51390435321: escape surface route and another travelNav
+    target alternated x39, dig progress reset, no movement owner.
+    Deep flooded pocket, order raw iron; must escape/prospect, not cycle."""
+    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:stone",
+            f"fill {ox+3} -55 5 {ox+5} -53 5 minecraft:water",
+            f"fill {ox+12} -50 5 {ox+16} -49 5 minecraft:air",
+            f"fill {ox+17} -50 5 {ox+17} -49 5 minecraft:iron_ore"]
+    gear = ["companion give minecraft:stone_pickaxe 2", "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 4, -54, 5), gear, "get 1 raw iron", \
+        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1 or (y is not None and y >= -50)
+
 def station_across_gap(ox):
     """Segment 51380627413: craft chest, station approach wedged/skipped,
     scaffold place/mine loop x3610, same station re-picked to cap.
@@ -1289,6 +1301,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("goto through candle corridor", 300, candle_corridor),
              ("prospect stair up under water pocket", 300, prospect_stair_water),
              ("craft chest station across gap", 300, station_across_gap),
+             ("flooded pocket escape owns nav", 300, flooded_pocket_escape),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
