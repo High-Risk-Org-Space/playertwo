@@ -718,6 +718,20 @@ def falling_column_branch(ox):
     return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
         lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
+def prospect_stair_water(ox):
+    """Segment 51368828185: prospecting iron below branch level, water over
+    head cell blocked stair-up all headings, relocate rotated in place x105.
+    Deep pocket, water only over starting column, iron ore east at branch
+    level; must tunnel sideways out from under pocket, stair up, mine ore."""
+    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:deepslate",
+            f"fill {ox+3} -55 5 {ox+3} -54 5 minecraft:air",
+            f"setblock {ox+3} -52 5 minecraft:water",
+            f"fill {ox+12} -50 5 {ox+16} -49 5 minecraft:air",
+            f"fill {ox+17} -50 5 {ox+17} -49 5 minecraft:iron_ore"]
+    gear = ["companion give minecraft:stone_pickaxe 2", "companion give minecraft:cobbled_deepslate 64"]
+    return cmds, (ox + 3, -55, 5), gear, "get 1 raw iron", \
+        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1
+
 def candle_corridor(ox):
     """Segment 51351818595 diamond gear: trial chamber candle at feet cell,
     nav routed step-up onto candle node, executor never centred, identical
@@ -1257,6 +1271,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("active goal runs without idle chores", 300, active_goal_no_idle),
              ("get 8 torch from birch charcoal", 300, torch_birch),
              ("goto through candle corridor", 300, candle_corridor),
+             ("prospect stair up under water pocket", 300, prospect_stair_water),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
