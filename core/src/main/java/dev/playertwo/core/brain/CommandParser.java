@@ -77,7 +77,6 @@ public final class CommandParser {
         if (t.matches("(follow( me)?|come( here)?|come with me|guard( me)?|protect( me)?)")) return Optional.of(new Goal.Follow());
         if (t.matches("(stay|wait|stop|stay here|hold)")) return Optional.of(new Goal.Stay());
         if (t.matches("(flatten|level)( (the |this )?(area|ground|land))?")) return Optional.of(new Goal.Flatten());
-        if (t.matches("(farm|harvest|tend( the)? (crops|farm)|farm for me|harvest( the)? crops)")) return Optional.of(new Goal.Farm());
         if (t.matches("(unload|unload (your )?(inventory|stuff|items)|drop (it )?off|drop off (your )?(stuff|items|inventory)|empty (out )?(your )?(inventory|backpack)|store (your )?(stuff|items)|put (your )?(stuff|things|items) away|stash (your )?(stuff|items))")) return Optional.of(new Goal.Unload());
         if (t.matches("(refuel|fuel( up)?|feed)( (the |your )?(generators?|machines?|burners?|endoflames?))?")) return Optional.of(new Goal.Refuel());
         Matcher orb = Pattern.compile("^(?:charge|fill)(?: the| my| your)? (?:blood orb|soul network|orb)(?: (?:with )?(\\d+) ?(?:lp|life essence))?$").matcher(t);
@@ -179,6 +178,12 @@ public final class CommandParser {
             if (id.isPresent()) return Optional.of(new Goal.Grindstone(id.get()));
             return Optional.empty();
         }
+        // Explicit portal travel: through a nearby lit/unlit portal (lighting it if carrying flint and
+        // steel), walking back to the remembered portal first when it is not nearby. "enter the end"
+        // also digs down to the stronghold portal room and fills its frames with carried eyes.
+        if (t.matches("(enter|go to|go into|travel to|head to)( the)? nether( portal)?")) return Optional.of(new Goal.Explore("nether", 0));
+        if (t.matches("(enter|return to|go to|go back to|travel to|head to)( the)? overworld")) return Optional.of(new Goal.Explore("overworld", 0));
+        if (t.matches("(enter|go to|go into|travel to|head to)( the)? end( portal)?")) return Optional.of(new Goal.Explore("end", 0));
         if (t.matches("(find|locate|search for|look for)( a| the)? (stronghold|end portal)")) return Optional.of(new Goal.Explore("stronghold", 0));
         if (t.matches("(find|locate|search for|look for)( a| the)? (nether )?fortress")) return Optional.of(new Goal.Explore("fortress", 0));
         Matcher explore = Pattern.compile("^explore (north|south|east|west)(?: (\\d+))?$").matcher(t);
@@ -194,12 +199,14 @@ public final class CommandParser {
         if (t.matches("(scan|check|look in|look through)( (the |your |nearby )?(chests|storage|containers))?")) return Optional.of(new Goal.Scan());
         if (t.matches("((fight|kill|slay|beat|take on|help (me )?(fight|kill)) (the )?(ender )?dragon|dragon fight|fight the dragon with me)")) return Optional.of(new Goal.DragonFight());
         if (t.matches("((respawn|resummon|summon|bring back|revive) (the )?(ender )?dragon( again)?|respawn the dragon)")) return Optional.of(new Goal.RespawnDragon());
+        Matcher coords = Pattern.compile("^(?:go|walk|head)(?: to)? (-?\\d+) (-?\\d+) (-?\\d+)$").matcher(t);
+        if (coords.matches()) return Optional.of(new Goal.GoTo(coords.group(1) + " " + coords.group(2) + " " + coords.group(3)));
         Matcher g = GOTO.matcher(t);
         if (g.matches()) return Optional.of(new Goal.GoTo(g.group(1)));
         Matcher j = RADIUS.matcher(t);
         if (j.matches()) {
             var job = Jobs.named(j.group(1));
-            if (job.isPresent()) return Optional.of(new Goal.Job(job.get(), j.group(2) == null ? DEFAULT_RADIUS
+            if (job.isPresent() && !dev.playertwo.core.work.Jobs.PRODUCTION.contains(job.get())) return Optional.of(new Goal.Job(job.get(), j.group(2) == null ? DEFAULT_RADIUS
                     : Math.max(1, Math.min(dev.playertwo.core.work.Order.MAX_RADIUS, Integer.parseInt(j.group(2))))));
         }
         return Optional.empty();

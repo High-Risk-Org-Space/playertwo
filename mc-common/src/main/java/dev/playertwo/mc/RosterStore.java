@@ -8,6 +8,7 @@ import net.minecraft.world.level.storage.LevelResource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.UUID;
 
 /** The roster of the running world, saved inside the world folder (playertwo/roster.json). */
 final class RosterStore {
@@ -73,6 +74,28 @@ final class RosterStore {
         get(server).put(new Roster.Entry(newC.getUUID(), number, newC.ownerId(),
                 level.dimension().location().toString(), p.getX(), p.getY(), p.getZ()));
         save(server);
+    }
+
+    /**
+     * A respawned/revived companion keeps its number and name. The dead entity's roster entry
+     * may still be present when the new entity first tracks (removal is deferred), and plain
+     * track() then sees the number as taken and renumbers it -- "Player Two" came back as
+     * "Player 3" and orders addressed to p2 were never delivered (diamond run 50648254686).
+     */
+    static void adopt(CompanionEntity c, int number) {
+        if (!(c.level() instanceof ServerLevel level)) return;
+        var server = level.getServer();
+        get(server).all().stream().filter(e -> e.number() == number && !e.id().equals(c.getUUID()))
+                .forEach(e -> get(server).remove(e.id()));
+        c.setCustomName(net.minecraft.network.chat.Component.literal(CompanionEntity.nameFor(number)));
+        var p = c.blockPosition();
+        get(server).put(new Roster.Entry(c.getUUID(), number, c.ownerId(),
+                level.dimension().location().toString(), p.getX(), p.getY(), p.getZ()));
+        save(server);
+    }
+
+    static void forget(MinecraftServer server, UUID id) {
+        if (get(server).remove(id)) save(server);
     }
 
     static void forget(CompanionEntity c) {

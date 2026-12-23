@@ -83,13 +83,10 @@ final class DragonFight {
 
     private ServerPlayer standIn; // the fake player standing in the level so the game's fight runs
 
-    private int meleeAt = -1000, pearlAt = -1000, moveAt = -1000;
+    private int meleeAt = -1000, pearlAt = -1000;
     private ThrownEnderpearl rescuePearl;
     private Vec3 rescuePearlPos;
     private int angryId = -1, angrySince, angryIgnoreUntil = -1000;
-    private Vec3 moveTarget;
-    private double moveBest = Double.MAX_VALUE;
-    private int moveProgressAt, stuckEscapes;
 
     boolean busy() { return mode != null && me.tickCount - lastCall <= 10; }
     String activity() { return activity; }
@@ -103,7 +100,6 @@ final class DragonFight {
         seenDragon = false; saidPortal = false; deadAt = -1; waitAt = -1;
         crystalId = -1; crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null; cageTries = 0;
         placedAt = -1; respawnWaitAt = -1;
-        moveTarget = null;
         body.dbg("dragon: " + (m == Mode.FIGHT ? "fight" : "respawn") + " started at " + me.blockPosition().toShortString()
                 + " health=" + (int) me.getHealth() + " arrows=" + body.count("minecraft:arrow")
                 + " scaffold=" + body.scaffoldCount() + " crystals=" + body.count("minecraft:end_crystal"));
@@ -273,7 +269,7 @@ final class DragonFight {
                 away = new Vec3(away.x, 0, away.z);
                 if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
                 Vec3 to = me.position().add(away.normalize().scale(cloud.getRadius() + 3 - flat));
-                moveToward(safePoint(to), 1.4);
+                steerToward(safePoint(to), 1.4);
                 body.dbg("dragon: breath cloud at " + cloud.blockPosition().toShortString() + " r=" + cloud.getRadius());
                 return true;
             }
@@ -287,7 +283,7 @@ final class DragonFight {
             if (!onCagePlatform && along > 0 && along < 24 && rel.subtract(v.normalize().scale(along)).length() < 3.5) {
                 activity = "dodging a dragon fireball";
                 Vec3 side = new Vec3(-v.z, 0, v.x).normalize().scale(6);
-                moveToward(safePoint(me.position().add(side)), 1.4);
+                steerToward(safePoint(me.position().add(side)), 1.4);
                 return true;
             }
         }
@@ -316,7 +312,7 @@ final class DragonFight {
                 away = new Vec3(away.x, 0, away.z);
                 if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
                 activity = "keeping clear of an enderman";
-                moveToward(safePoint(me.position().add(away.normalize().scale(5))), 1.2);
+                steerToward(safePoint(me.position().add(away.normalize().scale(5))), 1.2);
                 return true;
             }
         }
@@ -353,56 +349,28 @@ final class DragonFight {
         return new Vec3(to.x, ground, to.z);
     }
 
-    private void moveToward(Vec3 to, double speed) {
+    /**
+     * Destination movement is unified navigation: submit the goal cell, travelNav owns
+     * walk/dig/bridge/pillar/swim as costed moves in one plan. No vanilla-first hop,
+     * no stuck timer, no pillar/dig escalation here.
+     */
+    private void gotoPoint(Vec3 to) {
         body.patient();
         me.getLookControl().setLookAt(to.x, to.y + 1, to.z);
-        double d = me.position().distanceToSqr(to);
-        if (moveTarget == null || moveTarget.distanceToSqr(to) > 4) {
-            moveTarget = to; moveBest = d; moveProgressAt = me.tickCount;
-        } else if (d < moveBest - 1) {
-            moveBest = d; moveProgressAt = me.tickCount; stuckEscapes = 0;
-        }
-        if (me.tickCount - moveProgressAt > 100 && d > 4) {
-            // Pathing is going nowhere (a pillar foot, a rim, a pit): walk directly and hop; if that
-            // keeps failing, pillar up out of wherever we are stuck.
-            body.dbg("dragon: movement stuck heading to " + BlockPos.containing(to).toShortString() + " from " + me.blockPosition().toShortString());
-            if (++stuckEscapes >= 3) {
-                if (body.scaffoldItem() != null) {
-                    pillarUp(me.blockPosition(), (int) me.getY() + 4);
-                } else {
-                    // No blocks to pillar with: dig a step out of the pit toward the target.
-                    Vec3 dir = to.subtract(me.position());
-                    dir = new Vec3(dir.x, 0, dir.z).normalize();
-                    BlockPos ahead = BlockPos.containing(me.getX() + dir.x, me.getY(), me.getZ() + dir.z);
-                    BlockPos cell = body.level().getBlockState(ahead.above()).isAir() ? ahead : ahead.above();
-                    if (!body.level().getBlockState(cell).isAir()
-                            && body.level().getBlockState(cell).getDestroySpeed(body.level(), cell) >= 0)
-                        body.mineCell(cell);
-                }
-                moveProgressAt = me.tickCount;
-                return;
-            }
-            moveProgressAt = me.tickCount;
-            me.getNavigation().stop();
-            me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
-            if (me.onGround()) me.getJumpControl().jump();
-            moveAt = me.tickCount;
-            return;
-        }
-        if (d < 36 && me.onGround()) {
-            // The last few blocks are walked directly: pathfinding to a point on a rim or a pillar foot
-            // can search the whole island and still fail.
-            me.getNavigation().stop();
-            me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
-            if (to.y - me.getY() > 0.6) me.getJumpControl().jump();
-            return;
-        }
-        boolean repath = me.getNavigation().isDone() || me.tickCount - moveAt > 100;
-        if (repath && me.onGround()) {
-            moveAt = me.tickCount;
-            if (!me.getNavigation().moveTo(to.x, to.y, to.z, speed))
-                me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
-        }
+        body.travelNav(BlockPos.containing(to));
+    }
+
+    /**
+     * Combat steering only: breath exit, fireball/charge dodge, enderman avoidance,
+     * perch positioning. Sub-second repositioning against a moving threat, not travel
+     * to a destination, so it steers directly instead of submitting a goto cell.
+     */
+    private void steerToward(Vec3 to, double speed) {
+        body.patient();
+        me.getLookControl().setLookAt(to.x, to.y + 1, to.z);
+        me.getNavigation().stop();
+        me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
+        if (me.onGround() && (to.y - me.getY() > 0.6 || me.horizontalCollision)) me.getJumpControl().jump();
     }
 
     private boolean arrived(Vec3 to, double within) {
@@ -446,7 +414,7 @@ final class DragonFight {
                 if (waitAt < 0) waitAt = me.tickCount;
                 activity = "waiting for the dragon";
                 Vec3 wait = safePoint(portalCentre().add(11, 0, 0));
-                if (!arrived(wait, 2)) moveToward(wait, 1.2); else me.getNavigation().stop();
+                if (!arrived(wait, 2)) gotoPoint(wait); else me.getNavigation().stop();
                 if (me.tickCount - waitAt > 20 * 60) return done(Status.FAILED, "no dragon appeared");
                 return Status.RUNNING;
             }
@@ -455,7 +423,7 @@ final class DragonFight {
                 activity = "looking for the dragon";
                 Vec3 wait = safePoint(portalCentre().add(11, 0, 0));
                 if (body.scaffoldStanding() && tearDown()) return Status.RUNNING;
-                if (!arrived(wait, 2)) moveToward(wait, 1.2); else me.getNavigation().stop();
+                if (!arrived(wait, 2)) gotoPoint(wait); else me.getNavigation().stop();
                 return Status.RUNNING;
             }
             return exitPortal();
@@ -491,19 +459,20 @@ final class DragonFight {
                     && rel.subtract(new Vec3(v.x, 0, v.z).normalize().scale(rel.dot(new Vec3(v.x, 0, v.z).normalize()))).length() < 6) {
                 activity = "dodging the dragon's charge";
                 Vec3 side = new Vec3(-v.z, 0, v.x).normalize().scale(8);
-                moveToward(safePoint(me.position().add(side)), 1.4);
+                steerToward(safePoint(me.position().add(side)), 1.4);
                 return Status.RUNNING;
             }
         }
         activity = "waiting for the dragon to perch";
         if (!arrived(wait, 2.5)) {
-            if (!avoidEndermen()) moveToward(wait, 1.25);
+            if (!avoidEndermen()) gotoPoint(wait);
             return Status.RUNNING;
         }
         me.getNavigation().stop();
-        if (body.survivor().hasBow() && me.distanceTo(dragon) < 60) {
+        if (body.survivor().hasBow() && me.distanceTo(dragon) < 40) {
             Vec3 aim = dragon.getBoundingBox().getCenter();
-            if (body.survivor().shootAt(aim, dragon.getDeltaMovement(), true))
+            // Flat arc only: a lob at a moving dragon at long range almost never connects.
+            if (body.survivor().shootAt(aim, dragon.getDeltaMovement(), true, true))
                 body.dbg("dragon: bow shot at circling dragon, health=" + (int) dragon.getHealth() + " range=" + (int) me.distanceTo(dragon));
         }
         return Status.RUNNING;
@@ -522,7 +491,7 @@ final class DragonFight {
         stand = safePoint(stand);
         double eyeToHead = me.getEyePosition().distanceTo(head);
         if (eyeToHead > 3.8 || Math.hypot(me.getX() - head.x, me.getZ() - head.z) > 3.4) {
-            if (!avoidEndermen()) moveToward(stand, 1.35);
+            if (!avoidEndermen()) steerToward(stand, 1.35);
             return Status.RUNNING;
         }
         me.getNavigation().stop();
@@ -575,7 +544,7 @@ final class DragonFight {
         if (out.lengthSqr() < 1) out = new Vec3(1, 0, 0);
         Vec3 rimPoint = safePoint(centre.add(out.normalize().scale(8))); // well clear of the portal blocks themselves
         if (!arrived(rimPoint, 1.8)) {
-            if (!avoidEndermen()) moveToward(rimPoint, 1.25);
+            if (!avoidEndermen()) gotoPoint(rimPoint);
             // The death animation and the portal opening take a while; don't wait forever on a blocked path.
             if (me.tickCount - deadAt > 20 * 90) return done(Status.SUCCESS, "dragon down");
             return Status.RUNNING;
@@ -681,11 +650,33 @@ final class DragonFight {
         // clips its pillar cap from every side even when the arc sails over it. Misses rotate the angle.
         boolean inPlace = arrived(point, 3.5) && me.onGround();
         if (!inPlace || blast < 13) {
-            if (!avoidEndermen()) moveToward(point, 1.3);
+            if (!avoidEndermen()) gotoPoint(point);
             return Status.RUNNING;
         }
         me.getNavigation().stop();
         if (!body.survivor().hasBow()) return done(Status.FAILED, "I need a bow and arrows for the crystals");
+        String arcBlocked = body.survivor().shotArcBlocked(aim, cageStage == 3);
+        if (arcBlocked != null) {
+            // Simulate candidate angles before travelling: walking 50-degree increments to discover
+            // each arc blocked burned the second fight's budget (run 51294341537, angles 0-8).
+            int chosen = -1;
+            for (int a = crystalAngle + 1; a <= 7; a++) {
+                int saved = crystalAngle;
+                crystalAngle = a;
+                Vec3 cand = crystalShotPoint(c, scale);
+                crystalAngle = saved;
+                int ground = topSolidY((int) Math.floor(cand.x), (int) Math.floor(cand.z), c.getBlockY());
+                Vec3 eye = new Vec3(cand.x, (ground == Integer.MIN_VALUE ? me.getY() : ground + 1) + 1.52, cand.z);
+                if (body.survivor().shotArcBlockedFrom(eye, aim, cageStage == 3) == null) { chosen = a; break; }
+            }
+            body.dbg("dragon: arc blocked at " + arcBlocked + ", simulated angles -> "
+                    + (chosen < 0 ? "none clear" : "angle " + chosen));
+            crystalShots = 0;
+            crystalAngle = chosen < 0 ? 8 : chosen;
+            crystalShotAt = me.tickCount;
+            return Status.RUNNING;
+        }
+        if (crystalShots >= 4 && me.tickCount - crystalShotAt <= 160) return Status.RUNNING; // volley in flight, wait
         if (crystalShots >= 4 && me.tickCount - crystalShotAt > 160) {
             // Four shots and it's still there: the angle is wrong, take another side of the pillar
             // rather than emptying the quiver into the obsidian.
@@ -698,65 +689,19 @@ final class DragonFight {
         if (body.survivor().shootAt(aim, Vec3.ZERO, true, cageStage == 3)) {
             if (crystalShots == 0) crystalShotAt = me.tickCount; // volley start; the lob takes ~110 ticks to land
             crystalShots++;
-            body.dbg("dragon: shot at crystal " + c.blockPosition().toShortString() + " range=" + (int) blast + " shot=" + crystalShots);
+            body.dbg("dragon: shot at crystal " + c.blockPosition().toShortString() + " range=" + (int) blast
+                    + " shot=" + crystalShots + " from=" + me.blockPosition().toShortString()
+                    + " point=" + BlockPos.containing(point).toShortString() + " angle=" + crystalAngle);
         }
         return Status.RUNNING;
     }
 
-    /**
-     * Jump and place a block under the stand column, repeatedly. Done directly rather than through the
-     * general climber: beside an obsidian pillar that climber reads the pillar as a roof overhead and
-     * sets a detour nothing services during a fight, so the climb stalls partway up.
-     */
     /** Top of the solid run starting at the stand spot; floating remnants above a gap don't count. */
     private int contiguousTop(BlockPos stand) {
         int y = stand.getY();
         while (y < stand.getY() + 40
                 && !body.level().getBlockState(new BlockPos(stand.getX(), y, stand.getZ())).canBeReplaced()) y++;
         return y - 1;
-    }
-
-    private void pillarUp(BlockPos stand, int topY) {
-        int columnTop = contiguousTop(stand);
-        if (me.tickCount % 100 == 0)
-            body.dbg("dragon: pillarUp pos=" + String.format("%.2f,%.2f,%.2f", me.getX(), me.getY(), me.getZ())
-                    + " ground=" + me.onGround() + " columnTop=" + columnTop
-                    + " centred=" + String.format("%.2f", Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)))
-                    + " item=" + body.scaffoldItem());
-        double centred = Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5));
-        if (me.onGround()) {
-            // Clear any overhead blocks in the 3x3 headroom above columnTop so jumping isn't blocked by a ceiling.
-            for (int y = columnTop + 1; y <= columnTop + 3; y++) {
-                for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-                    BlockPos cell = new BlockPos(stand.getX() + dx, y, stand.getZ() + dz);
-                    var state = body.level().getBlockState(cell);
-                    if (state.canBeReplaced() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)
-                            || state.getDestroySpeed(body.level(), cell) < 0) continue;
-                    if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) <= 4.5 * 4.5) {
-                        body.mineCell(cell);
-                        return;
-                    }
-                }
-            }
-            if (me.getY() >= columnTop + 0.9) {
-                if (centred < 0.5) me.getJumpControl().jump();
-            } else {
-                // Beside the platform, one block below its top: hop up onto it.
-                me.getJumpControl().jump();
-                me.getMoveControl().setWantedPosition(stand.getX() + 0.5, me.getY() + 1, stand.getZ() + 0.5, 1.0);
-            }
-        } else if (me.getY() > columnTop + 1.7
-                && Math.hypot(me.getX() - (stand.getX() + 0.5), me.getZ() - (stand.getZ() + 0.5)) < 0.9) {
-            // Placed near jump apex, feet above the new block's top: placing earlier intersects the
-            // companion's own bounding box and shoves it off sideways.
-            // A 3x3 platform, not a single column: drift, knockback and breath make a one-block pillar
-            // a coin flip, and a block placed at the feet's edge shoves the companion off sideways.
-            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-                BlockPos next = new BlockPos(stand.getX() + dx, columnTop + 1, stand.getZ() + dz);
-                if (body.level().getBlockState(next).canBeReplaced())
-                    body.placeScaffold(next, body.scaffoldItem());
-            }
-        }
     }
 
     /** Throw an ender pearl at a point, arced for pearl drop; the safety tick teleports us where it lands. */
@@ -817,30 +762,44 @@ final class DragonFight {
             if ((me.getX() - sx) * cageSideX + (me.getZ() - sz) * cageSideZ < 0) { cageSideX = -cageSideX; cageSideZ = -cageSideZ; }
             body.dbg("dragon: caged crystal stand at " + cageStand.toShortString() + " crystal=" + c.blockPosition().toShortString());
         }
-        int need = (c.getBlockY() - cageStand.getY() + 2) * 9; // 3x3 platform levels
+        // Goto climb places roughly one column, not the deleted 3x3 platform:
+        // need was height*9 (run 51280336909: need 162 vs 33 carried, gathered
+        // end stone into the island instead of climbing). Column + margin.
+        int need = (c.getBlockY() - cageStand.getY() + 2) * 2;
         if (cageStage == 0) {
-            if (body.scaffoldCount() < need && body.scaffoldCount() < (c.getBlockY() - cageStand.getY() + 2) * 4
-                    && !body.scaffoldStanding()) {
-                if (gatherScaffold(need)) return Status.RUNNING;
-                if (body.scaffoldCount() < c.getBlockY() - cageStand.getY())
-                    return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
-            }
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
             if (me.getY() <= cageStand.getY() + 1 && me.position().distanceToSqr(stand) > 36) {
                 // Knocked well away from the pillar (or off the island edge): get back to it first.
-                if (!avoidEndermen()) moveToward(safePoint(stand), 1.3);
+                if (!avoidEndermen()) gotoPoint(safePoint(stand));
+                return Status.RUNNING;
+            }
+            // Pearl landed elevated but below stage-1 height (run 51292627677:
+            // landed 31,75,23, crystal y80, stage check y>76 false, arrived(stand)
+            // false -> goto back down to stand, re-pearl x3, scaffold burned
+            // 64->14 climbing, fight failed gathering). Already up: short goto
+            // to cage top, never back down to re-pearl.
+            BlockPos cageTopCell = new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ());
+            if (me.getY() > cageStand.getY() + 4 && !me.isInWall()
+                    && Math.hypot(me.getX() - (cageTopCell.getX() + 0.5), me.getZ() - (cageTopCell.getZ() + 0.5)) <= 4.0) {
+                boolean atTop = Math.hypot(me.getX() - (cageTopCell.getX() + 0.5), me.getZ() - (cageTopCell.getZ() + 0.5)) <= 1.0
+                        && me.getY() >= cageTopCell.getY() - 0.5;
+                if (atTop) { cageStage = 1; body.dbg("dragon: at cage height y=" + (int) me.getY()); }
+                else body.travelNav(cageTopCell);
                 return Status.RUNNING;
             }
             // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
-            if (cagePearlTries < 3 && body.count("minecraft:ender_pearl") > 0 && contiguousTop(cageStand) < cageStand.getY()) {
-                if (me.getY() > c.getY() - 4) {
+            // No contiguousTop gate: once nav scaffold stands at the stand cell that
+            // gate blocked pearl-first entirely (run 51282715876, zero pearl throws,
+            // nav step-up wedged beside the pillar at y69-71).
+            if (cagePearlTries < 3 && body.count("minecraft:ender_pearl") > 0) {
+                if (me.getY() > c.getY() - 4 && !me.isInWall()) {
                     cageStage = 1;
                     body.dbg("dragon: pearled up to the cage y=" + (int) me.getY());
                     return Status.RUNNING;
                 }
                 if (me.tickCount - cagePearlAt < 100) return Status.RUNNING; // pearl in flight
                 if (!arrived(stand, 1.6)) {
-                    if (!avoidEndermen()) moveToward(stand, 1.3);
+                    if (!avoidEndermen()) gotoPoint(stand);
                     return Status.RUNNING;
                 }
                 Vec3 centre = portalCentre();
@@ -850,51 +809,34 @@ final class DragonFight {
                 cagePearlAt = me.tickCount;
                 return Status.RUNNING;
             }
-            int columnTop = contiguousTop(cageStand);
-            if (me.tickCount % 100 == 0)
-                body.dbg("dragon: cage0 pos=" + me.blockPosition().toShortString() + " columnTop=" + columnTop
-                        + " ground=" + me.onGround() + " arrived=" + arrived(stand, 0.4)
-                        + " dist=" + String.format("%.1f", Math.sqrt(me.position().distanceToSqr(stand))));
-            boolean headBlocked = !body.level().getBlockState(cageStand.above()).canBeReplaced()
-                    || !body.level().getBlockState(cageStand.above(2)).canBeReplaced()
-                    || body.scaffoldStanding() && me.getY() <= cageStand.getY() + 0.5 && !arrived(stand, 0.4);
-            if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && !arrived(stand, 0.4)
-                    && (columnTop > cageStand.getY() + 1 || headBlocked
-                        || columnTop >= cageStand.getY() && me.getY() <= cageStand.getY() + 0.5)) {
-                // Fell or was knocked off the pillar. The physical column blocks the stand spot whether
-                // or not it is still tracked as scaffold, and floating remnants block headroom, so mine
-                // the whole stand column clear before re-climbing.
-                activity = "clearing the old cage pillar";
-                if (me.position().distanceToSqr(stand) > 16) {
-                    // Knocked well away from the pillar: get back to it before trying to mine it.
-                    moveToward(safePoint(stand), 1.3);
+            // Gather only for the climb fallback: pearl-first needs no blocks, and
+            // gathering first failed the fight when no end stone was visible nearby
+            // (run 51287480267). Tracked scaffold elsewhere is not blocks in hand.
+            if (body.scaffoldCount() < need) {
+                if (gatherScaffold(need)) return Status.RUNNING;
+                // Gather search finds nothing elevated beside the pillar; descend
+                // to island ground and gather there instead of failing the fight
+                // (run 51298235335: count=18 need=42 at y68-80, FIGHT FAILED).
+                if (me.getY() > cageStand.getY() + 2) {
+                    body.travelNav(cageStand.above());
                     return Status.RUNNING;
                 }
-                // The whole 3x3 platform footprint, top-down so removing the base doesn't drop columnTop and strand upper layers.
-                for (int y = Math.max(columnTop, cageStand.getY() + 4); y >= cageStand.getY(); y--)
-                    for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-                        BlockPos cell = new BlockPos(cageStand.getX() + dx, y, cageStand.getZ() + dz);
-                        var state = body.level().getBlockState(cell);
-                        if (state.isAir() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)) continue;
-                        if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) <= 4.5 * 4.5) {
-                            body.mineCell(cell);
-                            return Status.RUNNING;
-                        }
-                    }
-                return Status.RUNNING;
+                if (body.scaffoldCount() < c.getBlockY() - cageStand.getY()) {
+                    body.dbg("dragon: scaffold fail count=" + body.scaffoldCount() + " need=" + need
+                            + " height=" + (c.getBlockY() - cageStand.getY()) + " at=" + me.blockPosition().toShortString());
+                    return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
+                }
             }
-            if (contiguousTop(cageStand) < cageStand.getY() && !arrived(stand, 0.4)) {
-                if (!avoidEndermen()) moveToward(stand, 1.3);
-                return Status.RUNNING;
-            }
-            me.getNavigation().stop();
-            // Stay centred on the column: pillaring at a block edge drifts off it within a few blocks.
-            if (me.onGround() && Math.hypot(me.getX() - stand.x, me.getZ() - stand.z) > 0.15)
-                me.getMoveControl().setWantedPosition(stand.x, me.getY(), stand.z, 0.3);
-            else if (me.onGround())
-                me.getMoveControl().setWantedPosition(me.getX(), me.getY(), me.getZ(), 0); // settle before jumping
-            if (me.getY() < c.getY() - 3.2) {
-                pillarUp(cageStand, c.getBlockY());
+            // Climb is a goto cell at cage height beside the pillar: unified navigation
+            // pillars/staircases there as costed moves, no hand-rolled platform executor.
+            // Height alone is not arrival (run 51271080744: nav displaced east into the
+            // obsidian pillar at y=74, height check entered bar-mining inWall and died);
+            // keep submitting the goto until the body is at the cell, not in the pillar.
+            BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ());
+            boolean atCageTop = Math.hypot(me.getX() - (cageTop.getX() + 0.5), me.getZ() - (cageTop.getZ() + 0.5)) <= 1.0
+                    && me.getY() >= cageTop.getY() - 0.5 && !me.isInWall();
+            if (!atCageTop) {
+                body.travelNav(cageTop);
                 return Status.RUNNING;
             }
             cageStage = 1;
@@ -902,6 +844,10 @@ final class DragonFight {
             return Status.RUNNING;
         }
         if (cageStage == 1) {
+            if (me.isInWall()) { // displaced into the pillar: goto back out, don't mine bars while suffocating
+                cageStage = 0;
+                return Status.RUNNING;
+            }
             activity = "mining the cage bars open";
             // Mine every bar in reach, not just until the line from up here is clear: that line slips
             // under the cage, but the shot from the ground goes through the bars themselves.
@@ -944,14 +890,14 @@ final class DragonFight {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-8, -2, -8), c.offset(8, 1, 8))) {
-            if (!body.level().getBlockState(p).is(Blocks.END_STONE)) continue;
+            if (!body.level().getBlockState(p).is(Blocks.END_STONE) || body.isScaffold(p)) continue; // never mine own staircase
             if (p.getX() == c.getX() && p.getZ() == c.getZ()) continue;
             double d = p.distSqr(c);
             if (d < bestD && body.visible(p)) { bestD = d; best = p.immutable(); }
         }
         if (best == null) return false;
         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(best)) > 3.6 * 3.6) {
-            moveToward(safePoint(Vec3.atBottomCenterOf(best)), 1.2);
+            gotoPoint(safePoint(Vec3.atBottomCenterOf(best)));
             return true;
         }
         me.getNavigation().stop();
@@ -1002,7 +948,7 @@ final class DragonFight {
             out = new Vec3(out.x, 0, out.z);
             if (out.lengthSqr() < 1) out = new Vec3(1, 0, 0);
             Vec3 clear = safePoint(centre.add(out.normalize().scale(14)));
-            if (!arrived(clear, 2.5)) moveToward(clear, 1.4); else me.getNavigation().stop();
+            if (!arrived(clear, 2.5)) gotoPoint(clear); else me.getNavigation().stop();
             if (dragon != null) return done(Status.SUCCESS, "dragon respawned");
             // The four crystals beam for about 30 seconds, then explode as the dragon appears. If they
             // vanish with no dragon, the sequence was cancelled and a fresh set is needed.
@@ -1020,7 +966,7 @@ final class DragonFight {
             Vec3 bench = safePoint(centre.add(9, 0, 0));
             if (!arrived(bench, 3)) {
                 activity = "making end crystals";
-                moveToward(bench, 1.25);
+                gotoPoint(bench);
                 return Status.RUNNING;
             }
             activity = "making end crystals";
@@ -1050,7 +996,7 @@ final class DragonFight {
             if (!aboveState.isAir() && aboveState.getDestroySpeed(body.level(), above) >= 0) {
                 // A torch or the egg where the crystal goes: step in and clear it first.
                 if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(above)) > 4.2 * 4.2) {
-                    moveToward(safePoint(portalCentre().add(dir.getStepX() * 5, 0, dir.getStepZ() * 5)), 1.25);
+                    gotoPoint(safePoint(portalCentre().add(dir.getStepX() * 5, 0, dir.getStepZ() * 5)));
                     return Status.RUNNING;
                 }
                 me.getNavigation().stop();
@@ -1062,7 +1008,7 @@ final class DragonFight {
                 if (body.count("minecraft:obsidian") == 0)
                     return done(Status.FAILED, "part of the exit portal rim is missing and I've no obsidian for it");
                 if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(rimPos)) > 3.6 * 3.6) {
-                    moveToward(safePoint(portalCentre().add(dir.getStepX() * 6, 0, dir.getStepZ() * 6)), 1.25);
+                    gotoPoint(safePoint(portalCentre().add(dir.getStepX() * 6, 0, dir.getStepZ() * 6)));
                     return Status.RUNNING;
                 }
                 if (body.mayChange(rimPos)) {
@@ -1073,7 +1019,7 @@ final class DragonFight {
             }
             Vec3 stand = safePoint(portalCentre().add(dir.getStepX() * 6, 0, dir.getStepZ() * 6));
             if (!arrived(stand, 1.6)) {
-                if (!avoidEndermen()) moveToward(stand, 1.3);
+                if (!avoidEndermen()) gotoPoint(stand);
                 return Status.RUNNING;
             }
             me.getNavigation().stop();
@@ -1084,7 +1030,7 @@ final class DragonFight {
                 if (portalCrystals() >= 4) placedAt = me.tickCount;
             } else {
                 // Something is standing where the crystal goes, or the rim is blocked: step back and retry.
-                moveToward(safePoint(portalCentre().add(dir.getStepX() * 9, 0, dir.getStepZ() * 9)), 1.2);
+                gotoPoint(safePoint(portalCentre().add(dir.getStepX() * 9, 0, dir.getStepZ() * 9)));
                 if (me.tickCount - startedAt > 20 * 120)
                     return done(Status.FAILED, "I couldn't place the end crystals on the portal rim");
             }

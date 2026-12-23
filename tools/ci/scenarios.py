@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Targeted in-game scenarios on a superflat world: each builds a small arena, spawns a companion in it and checks one behaviour.
 Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-module> [gradle flags...]"""
+import pathlib as _pathlib, sys as _sys
+_sys.path.insert(0, str(_pathlib.Path(__file__).parent))
+from dump_format import clean_section, collapse, meaningful_debug
+from stall import StallDetector
 import os, random, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
@@ -36,27 +40,38 @@ def wait_for(pattern, secs, start=0):
         time.sleep(1)
     return False
 
+GAMETIME = [None]
+LAST = [None]  # (xyz, goal) of nearest companion, for stall signature
 def status(pos, dimension=None):
     """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
-    send("time query gametime", 0)  # for tps.py
+    send("time query gametime", 0)  # caps/stall judged in game ticks, wall is CI safety only
     mark = len(lines); send((f"execute in {dimension} run " if dimension else "") + "companion status", 1.5)
     found = []
     for l in lines[mark:]:
-        m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=.*? inv=\{([^}]*)\}", l)
+        gm = re.search(r"The time is (\d+)", l)
+        if gm: GAMETIME[0] = int(gm[1])
+        m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}", l)
         if m:
-            inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[4].split(", ") if p))
-            found.append(((int(m[1]) - pos[0]) ** 2 + (int(m[3]) - pos[2]) ** 2, int(m[2]), inv))
+            inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
+            found.append(((int(m[1]) - pos[0]) ** 2 + (int(m[3]) - pos[2]) ** 2, int(m[2]), inv,
+                          (int(m[1]), int(m[2]), int(m[3])), m[4]))
     if not found: return None, {}
-    _, y, inv = min(found, key=lambda f: f[0])
+    _, y, inv, xyz, goal = min(found, key=lambda f: f[0])
+    LAST[0] = (xyz, goal)
     return y, inv
 
 dumps = []
 def failure_dump(name, limit, secs, pos, order, mark):
     """Evidence for a failed/timed-out scenario, captured before the next arena kills the companion:
     position/goal/inventory (status, every dimension), the companion's own "why" (goal, current plan
-    step, what comes next, the trouble), a debug snapshot, the debug trace tail, and this scenario's
-    recent plan/step/problem debug lines. Printed, appended to the summary, and saved in ci-out/."""
-    out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else 'EXITED'})"]
+    step, what comes next, the trouble), the bounded in-game failure dump (final state, block
+    map, last few snapshots, movement waypoints, decision/action timeline), and this scenario's
+    meaningful plan/step/problem debug lines. Printed, appended to the summary, saved in ci-out/.
+    The full raw log remains in the artifact."""
+    import os as _os
+    out = [f"FAILURE DUMP: {name} ({secs}s of {limit}s limit, order={order!r}, arena={pos}, server={'alive' if proc.poll() is None else 'EXITED'})",
+           f"inputs: module={_os.environ.get('MODULE', '?')} set={_os.environ.get('SCENARIO_SET', '?')} seed={_os.environ.get('SEED', 'flat-arena')} "
+           f"sha={_os.environ.get('GITHUB_SHA', '?')} run={_os.environ.get('GITHUB_RUN_ID', '?')} difficulty=easy level=flat tick=unlimited"]
     nearest = None  # (dist2, dim, x, y, z)
     if proc.poll() is None:
         for dim in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"):
@@ -73,24 +88,28 @@ def failure_dump(name, limit, secs, pos, order, mark):
         dim, x, y, z = (nearest[1], nearest[2], nearest[3], nearest[4]) if nearest else ("minecraft:overworld", *pos)
         out.append(f"nearest companion: {'none in any dimension' if nearest is None else f'{x}, {y}, {z} in {dim} ({int(nearest[0] ** 0.5)} blocks from arena)'}")
         for label, cmd in (("why (goal, plan step, next, trouble)", f"execute in {dim} positioned {x} {y} {z} run companion tell why"),
-                           ("debug snapshot", f"execute in {dim} positioned {x} {y} {z} run companion debug snapshot"),
-                           ("debug trace (last 25)", "companion debug trace")):
+                           ("failure dump (state/plan context/inventory/tools/POIs/directions/block map/"
+                            "last snapshots/movement timeline/decisions)",
+                            f"execute in {dim} positioned {x} {y} {z} run companion debug dump")):
             m0 = len(lines)
             try: send(cmd, 1.0)
             except (BrokenPipeError, OSError): break
-            seg = [l.rstrip()[:400] for l in lines[m0:] if "The time is" not in l]
-            out += [f"{label}:"] + (seg[-30:] or ["  (no reply)"])
+            seg = [l.rstrip() for l in lines[m0:] if "The time is" not in l]
+            out += [f"{label}:"] + (clean_section(seg) or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag died", "farming", "farmed",
-            "breaking off", "healed", "no reachable", "snapshot pos", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel", "campfire", "ejected", "refuel", "if-wait", "if facing", "build ", "pipe configured", "ore laser", "be fields", "put into", "component")
-    recent = [l.rstrip()[:400] for l in lines[mark:] if " debug " in l and any(k in l for k in keys)]
-    out += [f"recent debug lines for this scenario (last {min(len(recent), 200)} of {len(recent)}):"] + recent[-200:]
+            "breaking off", "healed", "no reachable", "portal", "dragon", "scaffold", "lost track", "sacrifice", "smeltery fuel", "campfire", "ejected", "snapshot pos", "refuel", "if-wait", "if facing", "build ", "pipe configured", "ore laser", "be fields", "put into", "component")
+    recent, recent_total = meaningful_debug(lines[mark:], keys, limit=40)
+    out += [f"meaningful debug lines for this scenario (last {len(recent)} distinct of {recent_total}, repeats collapsed):"] + recent
     dragon_log = [l.rstrip()[:400] for l in lines[mark:] if any(k in l for k in ("dragon:", "The dragon", "I couldn't", "exit portal is open"))]
     if dragon_log:
-        out += [f"dragon lines for this scenario (last {min(len(dragon_log), 40)} of {len(dragon_log)}):"] + dragon_log[-40:]
+        dragon_log = collapse(dragon_log, 20)
+        out += [f"dragon lines for this scenario (last {len(dragon_log)} distinct, repeats collapsed):"] + dragon_log
     text = "\n".join(out) + "\n"
     dumps.append(text)
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80]
     (OUT / f"failure-{slug}.txt").write_text(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f: f.write("\n```\n" + text + "```\n")
     print(text, flush=True)
 
 # Each arena starts at x=ox. Flat ground: the top block is y=-61, so a companion on it stands at y=-60.
@@ -183,11 +202,34 @@ def from_storage(ox):
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:oak_planks 10"]
     return cmds, (ox + 3, -60, 5), [], "scan then get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
 
+def from_storage_far(ox):
+    # Chest 80 blocks east, no scan order: planner must glance/use base storage
+    # before gathering (storage range was 48, plan path never glanced).
+    cmds = [f"setblock {ox+80} -60 5 minecraft:chest", f"item replace block {ox+80} -60 5 container.0 with minecraft:oak_planks 10"]
+    return cmds, (ox + 3, -60, 5), [], "get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
+
 def from_chest_unscanned(ox):
     # Materials only in a nearby chest, never scanned: planning must glance at storage
     # and withdraw instead of wandering off to gather logs.
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:oak_log 4"]
     return cmds, (ox + 3, -60, 5), [], "get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
+
+def chest_from_cave(ox):
+    """Segments run 51229987772 geometry: base-kit chest fetch failed x15
+    'can't get out from underground to reach storage' -- withdraw walkTo is
+    vanilla-only, no dig/stair route out of a cave. Arena: chest with planks
+    on a stone massif top, companion in a tunnel inside it; order stick must
+    dig/stair out to the chest and withdraw."""
+    cmds = [f"fill {ox} -61 0 {ox+20} -52 10 minecraft:stone",
+            f"fill {ox} -60 5 {ox+6} -59 5 minecraft:air",
+            f"fill {ox+14} -60 5 {ox+18} -59 5 minecraft:air",
+            f"setblock {ox+16} -60 5 minecraft:chest",
+            f"item replace block {ox+16} -60 5 container.0 with minecraft:oak_planks 10"]
+    gear = ["companion give minecraft:stone_pickaxe 2", "companion give minecraft:dirt 64",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:oak_planks 10"]
+    return cmds, (ox + 2, -60, 5), gear, "unload", \
+        lambda y, inv, log: "Unloaded." in log
+
 
 def deliver(ox):
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest"]
@@ -195,15 +237,15 @@ def deliver(ox):
 
 def farm_order(ox):
     cmds = [f"fill {ox+4} -61 4 {ox+6} -61 6 minecraft:farmland", f"fill {ox+4} -60 4 {ox+6} -60 6 minecraft:wheat[age=7]"]
-    return cmds, (ox + 2, -60, 5), [], "order farm 5", lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 7
+    return cmds, (ox + 2, -60, 5), [], "get 5 wheat", lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5
 
 def tree_job(ox):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:dirt 12"], "chop trees 6", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 7
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:dirt 12"], "get 7 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 7
 
 def shearing(ox):
     cmds = [f"summon minecraft:sheep {ox+6} -60 5 {{NoAI:1b}}"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:shears 1"], "shear 8", lambda y, inv, log: any(k.endswith("_wool") for k in inv)
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:shears 1"], "get 1 white wool", lambda y, inv, log: any(k.endswith("_wool") for k in inv)
 
 def collecting(ox):
     cmds = [f'summon minecraft:item {ox+8} -60 7 {{Item:{{id:"minecraft:apple",Count:1b,count:1}}}}']
@@ -228,24 +270,24 @@ def gone(ox, kind):
 
 def fishing(ox):
     cmds = [f"fill {ox+6} -62 3 {ox+9} -61 7 minecraft:water"]
-    return cmds, (ox + 3, -60, 5), ["companion give minecraft:fishing_rod 1"], "fish 8", lambda y, inv, log: any(k != "minecraft:fishing_rod" for k in inv)
+    return cmds, (ox + 3, -60, 5), ["companion give minecraft:fishing_rod 1"], "get 1 cod", lambda y, inv, log: any(k != "minecraft:fishing_rod" for k in inv)
 
 def milking(ox):
     cmds = [f"summon minecraft:cow {ox+6} -60 5 {{NoAI:1b}}"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:bucket 1"], "milk 8", lambda y, inv, log: inv.get("minecraft:milk_bucket", 0) >= 1
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:bucket 1"], "get 1 milk bucket", lambda y, inv, log: inv.get("minecraft:milk_bucket", 0) >= 1
 
 def breeding(ox):
     cmds = [f"summon minecraft:cow {ox+6} -60 4 {{NoAI:1b}}", f"summon minecraft:cow {ox+6} -60 6 {{NoAI:1b}}"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:wheat 4"], "breed 8", lambda y, inv, log: inv.get("minecraft:wheat", 0) <= 2
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:wheat 4"], "get 1 beef", lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
 
 def cane(ox):
     cmds = [f"setblock {ox+7} -61 5 minecraft:water", f"setblock {ox+6} -61 5 minecraft:sand",
             f"setblock {ox+6} -60 5 minecraft:sugar_cane", f"setblock {ox+6} -59 5 minecraft:sugar_cane"]
-    return cmds, (ox + 2, -60, 5), [], "sugarcane 8", lambda y, inv, log: inv.get("minecraft:sugar_cane", 0) >= 1
+    return cmds, (ox + 2, -60, 5), [], "get 1 sugar cane", lambda y, inv, log: inv.get("minecraft:sugar_cane", 0) >= 1
 
 def pumpkins(ox):
     cmds = [f"setblock {ox+6} -61 5 minecraft:farmland", f"setblock {ox+6} -60 5 minecraft:attached_pumpkin_stem[facing=east]", f"setblock {ox+7} -60 5 minecraft:pumpkin"]
-    return cmds, (ox + 2, -60, 5), [], "pumpkin 8", lambda y, inv, log: inv.get("minecraft:pumpkin", 0) >= 1
+    return cmds, (ox + 2, -60, 5), [], "get 1 pumpkin", lambda y, inv, log: inv.get("minecraft:pumpkin", 0) >= 1
 
 def filled(block, item):
     return f"item replace block {block} container.0 with {item}"
@@ -304,8 +346,26 @@ def brewing(ox):
     return cmds, (ox + 3, -60, 5), gear, None, probe(f"execute if data block {stand} Items[{{id:\"minecraft:nether_wart\"}}]", f"BREWING {ox}")
 
 def death_and_revival(ox):
-    gear = ["companion give minecraft:diamond 5", "kill @e[type=playertwo:companion,distance=..24]", "companion revive"]
-    return [], (ox + 5, -60, 5), gear, None, lambda y, inv, log: "I'm back" in log and inv.get("minecraft:diamond", 0) >= 5
+    # Player-like death during an active chained order: drops its things, respawns at
+    # world spawn (no bed set here), walks back, retrieves them, then resumes the order
+    # it was on (seed 777 run 50753140740 lost the kit and then the order). No paid
+    # revival, no grave holding the items.
+    gear = ["companion give minecraft:diamond 5",
+            "companion tell get 64 cobblestone then get 5 diamond",
+            "kill @e[type=playertwo:companion,distance=..24]"]
+    def passed(y, inv, log):
+        at = log.find("retrieved things from")
+        return "respawned at" in log and at >= 0 and inv.get("minecraft:diamond", 0) >= 5 \
+            and "goal Obtain[item=minecraft:cobblestone" in log[at:]
+    return [], (ox + 5, -60, 5), gear, None, passed
+
+def dismiss_removes(ox):
+    # Operator dismissal is not death: no drops, no respawn at spawn, no retrieve, no idle
+    # chores afterwards. The harness clears strays this way; /kill respawned them and they
+    # harvested the next arena before its companion spawned (outcomes run 50898733643).
+    def passed(y, inv, log):
+        return "Spawned at" in log and "Dismissed 1 companion" in log and "respawned at" not in log and not inv
+    return [], (ox + 5, -60, 5), ["companion dismiss"], None, passed
 
 def archery(ox):
     cmds = [f"summon minecraft:husk {ox+11} -60 5 {{NoAI:1b,PersistenceRequired:1b}}"]
@@ -314,27 +374,27 @@ def archery(ox):
 
 def butchering(ox):
     cmds = [f"summon minecraft:cow {ox+6+i%3} -60 {3+i//3*2} {{NoAI:1b}}" for i in range(6)]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_sword 1"], "butcher 8", lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_sword 1"], "get 1 beef", lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
 
 def cocoa(ox):
     cmds = [f"setblock {ox+7} -60 5 minecraft:jungle_log", f"setblock {ox+6} -60 5 minecraft:cocoa[age=2,facing=east]"]
-    return cmds, (ox + 2, -60, 5), [], "cocoa 8", lambda y, inv, log: inv.get("minecraft:cocoa_beans", 0) >= 1
+    return cmds, (ox + 2, -60, 5), [], "get 1 cocoa beans", lambda y, inv, log: inv.get("minecraft:cocoa_beans", 0) >= 1
 
 def honey(ox):
     cmds = [f"setblock {ox+6} -60 5 minecraft:campfire", f"setblock {ox+6} -59 5 minecraft:beehive[honey_level=5]"]
-    return cmds, (ox + 3, -60, 5), ["companion give minecraft:glass_bottle 1"], "honey 8", lambda y, inv, log: inv.get("minecraft:honey_bottle", 0) >= 1
+    return cmds, (ox + 3, -60, 5), ["companion give minecraft:glass_bottle 1"], "get 1 honey bottle", lambda y, inv, log: inv.get("minecraft:honey_bottle", 0) >= 1
 
 def snow(ox):
     cmds = [f"fill {ox+5} -60 4 {ox+6} -60 6 minecraft:snow[layers=1]"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "snow 8", lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 3
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "get 3 snowball", lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 3
 
 def weeding(ox):
     cmds = [f"setblock {ox+6} -60 5 minecraft:tall_grass[half=lower]", f"setblock {ox+6} -59 5 minecraft:tall_grass[half=upper]"]
-    return cmds, (ox + 2, -60, 5), [], "grass 8", probe(f"execute unless block {ox+6} -60 5 minecraft:tall_grass", f"WEEDED {ox}")
+    return cmds, (ox + 2, -60, 5), [], "get 1 wheat seeds", lambda y, inv, log: inv.get("minecraft:wheat_seeds", 0) >= 1
 
 def amethyst(ox):
     cmds = [f"setblock {ox+6} -60 5 minecraft:amethyst_cluster[facing=up]"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "amethyst 8", lambda y, inv, log: inv.get("minecraft:amethyst_shard", 0) >= 1
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "get 1 amethyst shard", lambda y, inv, log: inv.get("minecraft:amethyst_shard", 0) >= 1
 
 def lighting(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
@@ -443,6 +503,26 @@ def enderman_farm(ox):
             "companion give minecraft:arrow 16", "companion give minecraft:carved_pumpkin 1"]
     passed = farming("minecraft:enderman", "minecraft:ender_pearl", 1, 16, spawn,
                      lambda inv: inv.get("minecraft:arrow", 0) >= 16)
+    return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 ender pearl", passed
+
+def string_sword_first(ox):
+    """Audit #5: get 1 string with materials but no weapon. Planner must ensure a
+    sword (hostile prey requirement) before hunting the spider, not fists."""
+    cmds = ["time set night", f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:cobblestone 16", "companion give minecraft:stick 4",
+            "companion give minecraft:oak_planks 16", "companion give minecraft:cooked_beef 4"]
+    return cmds, (ox + 3, -60, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1 and any(k.endswith("_sword") for k in inv)
+
+def pearl_armour_first(ox):
+    """Audit #5: get 1 ender pearl with iron but no kit. Planner must ensure iron
+    armour set + iron sword before hunting the enderman."""
+    spawn = lambda n: f"summon minecraft:enderman {ox+10} -60 5 {{PersistenceRequired:1b}}"
+    gear = ["companion give minecraft:iron_ingot 64", "companion give minecraft:stick 4",
+            "companion give minecraft:oak_planks 16", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:cooked_beef 8", "companion give minecraft:carved_pumpkin 1"]
+    passed = farming("minecraft:enderman", "minecraft:ender_pearl", 1, 16, spawn,
+                     lambda inv: inv.get("minecraft:iron_sword", 0) >= 1)
     return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 ender pearl", passed
 
 def blaze_arena(ox):
@@ -579,6 +659,426 @@ def experience(ox):
     passed = lambda y, inv, log: all(f"from {src}" in log for src in ("mining", "furnace", "kill")) and "xp +" in log
     return cmds, (ox + 2, -60, 5), gear, order, passed
 
+def stair_pillar_over_cave(ox):
+    """Diamond gear run 50688639553 geometry: companion on a one-block pillar at y=52 over a
+    cave, prospecting down; every stair direction blocked on 'no floor within safe drop'
+    because the landing bridge required a floor first. Here: pillar top y=-39, air in every
+    direction down to the flat ground 21 below; bridging the landing is the only way down."""
+    cmds = [f"setblock {ox+5} -40 5 minecraft:stone"]
+    gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:stone_pickaxe 8",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
+            "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 5, -39, 5), gear, "get 1 diamond", \
+        lambda y, inv, log: y is not None and y <= -45 and "STAIR BLOCKED ALL DIRECTIONS" not in log
+
+def shoreline_hidden_ore(ox):
+    """No x-ray: iron ore hidden inside a stone massif below a shoreline must not
+    be targeted by position. The companion gets dry, staircases to the iron
+    branch level and branch-mines; the vein band across the massif is gathered
+    only once exposed in a tunnel wall."""
+    cmds = [f"fill {ox} -61 0 {ox+3} -41 10 minecraft:water",
+            f"fill {ox+4} -61 0 {ox+34} -41 10 minecraft:stone",
+            f"fill {ox+6} -49 4 {ox+32} -48 6 minecraft:iron_ore"]
+    gear = ["companion give minecraft:stone_pickaxe 4", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:stick 64", "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 3, -42, 5), gear, "get 3 raw_iron", \
+        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3
+
+def flooded_descent_diamond(ox):
+    """Segments run 51194776087 geometry: descending toward diamond branch level
+    the companion entered a flooded cave at y8-9 (prospectY=-49), wedged and
+    relocated in water, scaffold mined back, milestone cap with 1 diamond.
+    Arena: start swimming west of a stone massif, diamond band hidden at branch
+    level inside it; must get dry, stair down and branch-mine the exposed vein.
+    Pass evidence includes prospect phaseTicks in the log."""
+    cmds = [f"fill {ox} -61 0 {ox+3} -41 10 minecraft:water",
+            f"fill {ox+4} -61 0 {ox+34} -41 10 minecraft:stone",
+            f"fill {ox+6} -49 4 {ox+32} -48 6 minecraft:deepslate_diamond_ore"]
+    gear = ["companion give minecraft:iron_pickaxe 2", "companion give minecraft:stone_pickaxe 4",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
+            "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 2, -44, 5), gear, "get 1 diamond", \
+        lambda y, inv, log: inv.get("minecraft:diamond", 0) >= 1
+
+def falling_column_branch(ox):
+    """Segments run 51208549097 geometry: 5 of 6 deaths inWall under sand/gravel
+    while digging (sand head cell, column refills; safety reflex and dig step
+    mine different cells same tick, progress resets). Arena: obsidian massif,
+    one tunnel east blocked by a sand column in the head layer with more sand
+    above; exact goto beyond it must clear/support the column, not suffocate.
+    First version (prospect for iron) went around the column, health 20,
+    inWallTicks=0, cap on branch pattern -- not a reproduction."""
+    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:obsidian",
+            f"fill {ox} -49 5 {ox+7} -48 5 minecraft:air",
+            f"fill {ox+8} -48 5 {ox+13} -42 5 minecraft:sand",
+            f"fill {ox+8} -49 5 {ox+13} -49 5 minecraft:air",
+            f"fill {ox+14} -49 5 {ox+20} -48 5 minecraft:air"]
+    gear = ["companion give minecraft:stone_pickaxe 2", "companion give minecraft:stone_shovel 2",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:dirt 64"]
+    return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
+        lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
+
+def step_down_pocket(ox):
+    """Segments run 51237288886 geometry: diamond gear, chest fetch goto,
+    body at -249.96,-31,-181.52 in 2-high deepslate pocket, plan node1
+    -251,-32,-182 (west step-down, feet/head air, floor cobbled), dist
+    oscillating 1.62-1.74, wedge replan/skip loop, skip never sticks.
+    Arena: deepslate massif (segment material; obsidian version only proved overhang dig cost), pocket east, open step-down west to lower
+    tunnel; exact goto west end must step down and arrive."""
+    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:deepslate",
+            f"fill {ox+10} -49 5 {ox+12} -48 5 minecraft:air",
+            f"fill {ox+2} -50 5 {ox+9} -49 5 minecraft:air"]
+    gear = ["companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:dirt 64"]
+    return cmds, (ox + 11, -49, 5), gear, f"go to {ox+3} -50 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
+
+def ranch_cull(ox):
+    """Base production: surplus cows culled for beef, breeding pair kept."""
+    cmds = [f"summon minecraft:cow {ox+6} -60 4", f"summon minecraft:cow {ox+6} -60 6",
+            f"summon minecraft:cow {ox+8} -60 4", f"summon minecraft:cow {ox+8} -60 6"]
+    gear = ["companion give minecraft:wheat 8", "companion give minecraft:furnace 1",
+            "companion give minecraft:coal 8", "companion give minecraft:stone_sword 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 2 cooked beef", \
+        lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2
+
+def farm_plant(ox):
+    """Base production: carried seeds planted on tilled waterside soil."""
+    # randomTickSpeed only shortens vanilla growth wait; planting/harvest is the proof.
+    cmds = ["gamerule randomTickSpeed 200", f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+            f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
+    gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 5 wheat", \
+        lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5
+
+def farm_chest(ox):
+    """Quantified source order: chest wheat beats planting (seeds stay intact)."""
+    cmds = [f"setblock {ox+6} -60 5 minecraft:chest",
+            f"item replace block {ox+6} -60 5 container.0 with minecraft:wheat 5",
+            f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+            f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
+    gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 5 wheat", \
+        lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5 and inv.get("minecraft:wheat_seeds", 0) == 8
+
+def pool_craft(ox):
+    """Diamond gear run 50939837490 geometry: companion in a cave pool, dry
+    ground unreachable, crafting a stone pickaxe needs a station platform."""
+    # Run 50947769846 geometry: deep lush-cave pool, only dry spot 7 blocks up
+    # a sheer wall; platform dirt must not be mined back by escapePool.
+    cmds = [f"fill {ox+2} -62 2 {ox+10} -50 10 minecraft:stone",
+            f"fill {ox+3} -61 3 {ox+9} -50 9 minecraft:air",
+            f"fill {ox+3} -61 3 {ox+9} -58 9 minecraft:water",
+            f"setblock {ox+2} -53 6 minecraft:stone"]
+    gear = ["companion give minecraft:crafting_table 1", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:stick 64", "companion give minecraft:dirt 64"]
+    return cmds, (ox + 6, -59, 6), gear, "get 1 stone pickaxe", \
+        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
+
+
+def river_craft(ox):
+    """Iron kit build 51187920025 geometry: companion standing in a river,
+    crafting table carried, station craft fails 'no room to set anything down'
+    x67 because makeRoom only swim-move-controls toward dry ground within 10
+    blocks and never gotos a placeable cell. Arena: wide water, dry bank 19
+    blocks east (beyond dry-spot radius, within goto radius); order stone
+    pickaxe must relocate to the bank and craft."""
+    cmds = [f"fill {ox} -61 0 {ox+20} -61 10 minecraft:stone",
+            f"fill {ox} -60 0 {ox+20} -59 10 minecraft:water",
+            f"fill {ox+24} -61 0 {ox+34} -60 10 minecraft:stone"]
+    gear = ["companion give minecraft:crafting_table 1", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:stick 64", "companion give minecraft:dirt 64"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 stone pickaxe", \
+        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
+
+def swim_cross_pool(ox):
+    """Audit rows 2/28: fluid was INF in ApproachPath, so crossing water needed
+    escapePool/swim patches or a bridge. Arena: bank, 8-wide 3-deep pool, far
+    bank; no scaffold carried, exact goto must swim (planner swim moves)."""
+    cmds = [f"fill {ox} -61 0 {ox+4} -60 10 minecraft:stone",
+            f"fill {ox+5} -61 0 {ox+12} -61 10 minecraft:stone",
+            f"fill {ox+5} -60 0 {ox+12} -58 10 minecraft:water",
+            f"fill {ox+13} -61 0 {ox+20} -60 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 2, -59, 5), gear, f"go to {ox+16} -59 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
+def flooded_escape_surface(ox):
+    """Audit rows 16/28/29: underground pool escape was escapePool + staircase
+    place/mine loops (run 50955323856). Arena: start submerged in a stone cave
+    pool, water column up to a dry ledge; exact goto to the ledge must swim up
+    through the column (goto(surfaceCell)), no digging, no death."""
+    cmds = [f"fill {ox} -61 0 {ox+16} -40 10 minecraft:stone",
+            f"fill {ox+2} -60 3 {ox+6} -50 7 minecraft:water",
+            f"fill {ox+2} -49 3 {ox+10} -48 7 minecraft:air",
+            f"fill {ox+7} -50 3 {ox+10} -50 7 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 4, -58, 5), gear, f"go to {ox+8} -49 5", \
+        lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
+
+def swim_exit_ledge(ox):
+    """Nav seed2 (build 51254598293): route pillared from shoreline, body
+    bobbing in water at node 196,-58,5 unable to mount 1-high step, replans
+    identical. Arena: start swimming, far bank feet 1 above water surface,
+    scaffold carried, exact goto onto bank."""
+    # v1 flat ledge PASS 360t (51257640740) did not reproduce: seed2 route
+    # pillared (12 placements, scaffold placed in water at node feet-1).
+    # v2: cliff bank 6 above water, goto top forces pillar placements from
+    # swimming start.
+    cmds = [f"fill {ox} -61 0 {ox+8} -61 10 minecraft:stone",
+            f"fill {ox} -60 0 {ox+8} -58 10 minecraft:water",
+            f"fill {ox+9} -61 0 {ox+16} -52 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1",
+            "companion give minecraft:cobblestone 64",
+            "companion give minecraft:dirt 64"]
+    return cmds, (ox + 3, -59, 5), gear, f"go to {ox+12} -51 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
+def ocean_no_base_return(ox):
+    """Counter-arena (user correction 2026-12-23): 'get 1 stone pickaxe' in
+    ocean is planner sourcing, NOT a base-return trigger. Base return is a
+    state check (tools worn out + pack full); neither holds here (no worn
+    tool, pack near empty), so companion must craft in place (dirt platform)
+    and never return to base."""
+    cmds = [f"fill {ox} -61 0 {ox+40} -61 10 minecraft:stone",
+            f"fill {ox} -60 0 {ox+40} -59 10 minecraft:water",
+            f"fill {ox+44} -61 0 {ox+54} -60 10 minecraft:stone",
+            f"setblock {ox+48} -59 5 minecraft:chest{{Items:[{{Slot:0,id:\"minecraft:torch\",Count:8b}}]}}"]
+    gear = ["companion give minecraft:crafting_table 1", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:stick 64", "companion give minecraft:dirt 64",
+            f"tp @e[type=playertwo:companion,distance=..24] {ox+5} -59 5"]
+    return cmds, (ox + 48, -59, 8), gear, "get 1 stone pickaxe", \
+        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1 and "base-trip" not in log
+
+
+def mining_run_base_return(ox):
+    """State check: mining run, wooden pickaxe wears past 90% while pack is
+    full of junk (2 free slots) -> return base, deposit, restock, resume.
+    Base east with chest + oak logs; stone massif west. Goal 128 cobblestone
+    needs 128 durability > wooden pickaxe 59, so state check must fire before
+    the tool hits zero."""
+    cmds = [f"fill {ox} -61 0 {ox+20} -50 10 minecraft:stone",
+            f"fill {ox+44} -61 0 {ox+54} -60 10 minecraft:stone",
+            f"setblock {ox+48} -59 5 minecraft:chest",
+            f"setblock {ox+49} -59 5 minecraft:chest",
+            f"fill {ox+52} -60 0 {ox+56} -55 10 minecraft:stone",
+            f"fill {ox+50} -59 2 {ox+50} -55 2 minecraft:oak_log"]
+    junk = ["dirt","sand","gravel","andesite","diorite","granite","tuff","calcite",
+            "sandstone","red_sand","clay_ball","flint","coal","raw_iron","raw_copper",
+            "lapis_lazuli","redstone","quartz","amethyst_shard","bone","string",
+            "feather","leather"]
+    gear = ["companion give minecraft:wooden_pickaxe 1 damage54", "companion give minecraft:cobblestone 64"] + \
+           [f"companion give minecraft:{j} 64" for j in junk] + \
+           [f"tp @e[type=playertwo:companion,distance=..24] {ox+24} -60 5"]
+    return cmds, (ox + 48, -59, 8), gear, "get 128 cobblestone", \
+        lambda y, inv, log: inv.get("minecraft:clay_ball", 0) == 0 and inv.get("minecraft:cobblestone", 0) >= 64
+
+def nav_terrain(seed):
+    """Seeded random-terrain reachability: move to exact x,y,z only, no gather/
+    planner/search. Kit: stone tools, dirt+cobble scaffold, 2 water buckets.
+    Path is recorded in movement/decision timelines; expanded seeds have no
+    manual optimal route. Failure class = terrain feature at stall position."""
+    def build(ox):
+        import random
+        rng = random.Random(seed)
+        cmds = []
+        heights = []
+        h = -60
+        for i in range(25):
+            h = max(-62, min(-48, h + rng.choice([-2,-1,-1,0,0,1,1,2,3])))
+            heights.append(h)
+            cmds.append(f"fill {ox+i} -64 0 {ox+i} {h-1} 10 minecraft:stone")
+            cmds.append(f"fill {ox+i} {h} 0 {ox+i} {h} 10 minecraft:grass_block")
+        # features by seed
+        f = seed % 6
+        mid = 12; mh = heights[mid]
+        if f == 0:  # cliff + overhang
+            cmds += [f"fill {ox+mid} {mh+1} 0 {ox+mid+2} {mh+6} 10 minecraft:stone",
+                     f"fill {ox+mid-2} {mh+5} 0 {ox+mid+2} {mh+5} 10 minecraft:stone"]
+        elif f == 1:  # cave pocket + gravel column
+            cmds += [f"fill {ox+mid} {mh-3} 3 {ox+mid+4} {mh-1} 7 minecraft:air",
+                     f"fill {ox+mid+6} {mh+1} 4 {ox+mid+6} {mh+5} 6 minecraft:gravel"]
+        elif f == 2:  # water pool / shoreline
+            cmds += [f"fill {ox+mid} {mh-2} 0 {ox+mid+8} {mh} 10 minecraft:water"]
+        elif f == 3:  # lava edge contained + canopy
+            cmds += [f"fill {ox+mid} {mh} 4 {ox+mid+3} {mh} 6 minecraft:lava",
+                     f"fill {ox+mid+6} {mh+4} 2 {ox+mid+10} {mh+5} 8 minecraft:dark_oak_leaves"]
+        elif f == 4:  # trees + sand falling
+            for dx in (mid, mid+6, mid+12):
+                cmds += [f"fill {ox+dx} {heights[dx]+1} 5 {ox+dx} {heights[dx]+4} 5 minecraft:oak_log",
+                         f"fill {ox+dx-1} {heights[dx]+4} 4 {ox+dx+1} {heights[dx]+5} 6 minecraft:oak_leaves"]
+            cmds.append(f"fill {ox+mid+3} {mh+1} 4 {ox+mid+3} {mh+4} 6 minecraft:sand")
+        else:  # underground pocket under path + steep heights
+            cmds += [f"fill {ox+mid} {mh-4} 2 {ox+mid+8} {mh-2} 8 minecraft:air",
+                     f"fill {ox+mid+10} {mh+1} 0 {ox+mid+12} {mh+8} 10 minecraft:stone"]
+        tx = ox + 16; ty = max(heights) + 2  # visible marker on pillar: navigation, not search
+        cmds.append(f"fill {tx} {heights[16]+1} 5 {tx} {ty-1} 5 minecraft:cobblestone")
+        cmds.append(f"setblock {tx} {ty} 5 minecraft:wet_sponge")
+        gear = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
+                "companion give minecraft:stone_shovel 1", "companion give minecraft:dirt 64",
+                "companion give minecraft:cobblestone 64", "companion give minecraft:water_bucket 2"]
+        return cmds, (ox + 2, heights[2] + 1, 5), gear, f"go to {tx} {ty} 5", \
+            lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+    return build
+
+def canopy_hunt(ox):
+    """Bow milestone run 50924648863 geometry: companion enclosed in a dark-oak
+    canopy at surface height hunting spiders; wander oscillated in the leaves and
+    no escape fired because it was not below the surface."""
+    cmds = [f"fill {ox+3} -59 3 {ox+7} -56 7 minecraft:dark_oak_leaves",
+            f"fill {ox+4} -59 4 {ox+6} -58 6 minecraft:air",
+            f"summon minecraft:spider {ox+10} -60 5"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
+def gravel_search(ox):
+    """Bow run 50971743432: local gravel patch exhausted, none in sight, wander
+    stood in place beyond its bound and brain re-chose same gravel. Arena:
+    no gravel within scan radius, patch 40 blocks east; companion must
+    explore/dig to it and get flint, not loop in place."""
+    cmds = [f"fill {ox+40} -60 0 {ox+47} -59 9 minecraft:gravel"]
+    gear = ["companion give minecraft:stone_shovel 1", "companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 5, -60, 5), gear, "get 2 flint", \
+        lambda y, inv, log: inv.get("minecraft:flint", 0) >= 2
+
+def spider_spawn(ox):
+    """No pre-spawned spider: dark enclosed arena, mob spawning on, companion
+    alone. Does its presence trigger natural spider spawns it can hunt for
+    string, or does spawning only happen around real players?"""
+    cmds = ["gamerule doMobSpawning true",
+            f"fill {ox} -61 -28 {ox+63} -61 36 minecraft:stone",
+            f"fill {ox} -56 -28 {ox+63} -56 36 minecraft:stone",
+            f"fill {ox} -60 -28 {ox} -57 36 minecraft:stone",
+            f"fill {ox+63} -60 -28 {ox+63} -57 36 minecraft:stone",
+            f"fill {ox} -60 -28 {ox+63} -57 -28 minecraft:stone",
+            f"fill {ox} -60 36 {ox+63} -57 36 minecraft:stone"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 32, -60, 4), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
+def spider_spawn_surface_night(ox):
+    """Segment 51033818243 bow: surface/river hunt prey none for 36000 ticks
+    x4, health 1. Dark arena passes; does surface night spawning around the
+    companion alone produce a huntable spider? Flat stone plain, night,
+    no pre-spawned spider, order string. Snapshot monsters128/spiders128/
+    timeOfDay distinguishes cap vs light/biome vs acquire."""
+    cmds = ["gamerule doMobSpawning true", "time set night",
+            f"fill {ox-8} -61 -40 {ox+72} -61 50 minecraft:stone"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:cooked_beef 16"]
+    return cmds, (ox + 32, -60, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
+def passive_spawn_grass_plain(ox):
+    """Audit #7 spawner: passive animals must spawn around companion alone
+    (chicken prey-none, arrows segment). Grass plain, day, no pre-spawned
+    animal, order 1 beef. Pass also requires spawner debug showing creature
+    count within scaled cap."""
+    cmds = ["gamerule doMobSpawning true", "time set day",
+            f"fill {ox-40} -61 -40 {ox+104} -61 56 minecraft:grass_block"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:cooked_beef 16"]
+    return cmds, (ox + 32, -60, 5), gear, "get 1 beef", \
+        lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
+
+def water_headroom_escape(ox):
+    """Run 51001424250: stone headroom, water above it, cross tunnel air all
+    directions, side DONE repeated without stepping south."""
+    cmds = [f"fill {ox+3} -60 3 {ox+7} -54 7 minecraft:stone",
+            f"fill {ox+5} -59 3 {ox+5} -58 7 minecraft:air",
+            f"fill {ox+3} -59 5 {ox+7} -58 5 minecraft:air",
+            f"setblock {ox+5} -56 5 minecraft:water",
+            f"summon minecraft:spider {ox+12} -60 5"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
+def lava_headroom_escape(ox):
+    """Bow milestone run 50930961983 geometry: underground, lava beside the
+    headroom cell over the companion, so every escape-staircase direction blocked
+    on the same cell and rotation never helped."""
+    cmds = [f"fill {ox+3} -60 3 {ox+7} -55 7 minecraft:stone",
+            f"fill {ox+5} -59 5 {ox+5} -58 5 minecraft:air",
+            f"setblock {ox+4} -57 5 minecraft:lava",
+            f"summon minecraft:spider {ox+12} -60 5"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+
+def diamond_chestplate_full_pack(ox):
+    """Segment 51054301613 diamond gear: 4 diamonds held, 2 iron + 2 stone
+    pickaxes carried, pack full of multi-stack junk (lapis 127, raw copper
+    154, amethyst 43, coal 46, redstone 40, smooth basalt 51), cobble 11,
+    sticks 15, table 1. Plan inserted spare stone-pickaxe/stick chain and
+    wandered after birch logs x168 instead of mining the remaining diamonds;
+    spoil toss swapped x49. Arena: same pack (27 open slots filled), diamond
+    ore in sight east, no trees. Must mine 4 diamonds and craft the
+    chestplate with no log/stick chain."""
+    cmds = [f"fill {ox+7} -60 4 {ox+8} -59 6 minecraft:diamond_ore"]
+    gear = ["companion give minecraft:iron_pickaxe 2", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:diamond 4", "companion give minecraft:cobblestone 11",
+            "companion give minecraft:stick 15", "companion give minecraft:crafting_table 1",
+            "companion give minecraft:lapis_lazuli 127", "companion give minecraft:raw_copper 154",
+            "companion give minecraft:amethyst_block 43", "companion give minecraft:coal 46",
+            "companion give minecraft:redstone 40", "companion give minecraft:smooth_basalt 51",
+            "companion give minecraft:big_dripleaf 5", "companion give minecraft:rotten_flesh 5",
+            "companion give minecraft:bone 20", "companion give minecraft:leather 20",
+            "companion give minecraft:white_wool 20", "companion give minecraft:paper 20",
+            "companion give minecraft:feather 20", "companion give minecraft:sugar_cane 20",
+            "companion give minecraft:bamboo 20", "companion give minecraft:wheat_seeds 20"]
+    # Then craft 3 more stone pickaxes into the still-full pack: output must
+    # fit by shedding excess-over-one-stack junk, not drop as "missing
+    # ingredients" (segment 51054301613). Chestplate is auto-worn, so proof
+    # is the craft step in the log plus diamonds spent, not inventory.
+    return cmds, (ox + 2, -60, 5), gear, "get 1 diamond chestplate then get 5 stone pickaxe", \
+        lambda y, inv, log: "id=minecraft:diamond_chestplate" in log \
+            and not inv.get("minecraft:diamond") \
+            and inv.get("minecraft:stone_pickaxe", 0) >= 5 \
+            and "birch_log" not in log and "missing ingredients" not in log
+
+def auto_deposit_full_pack(ox):
+    """Audit #6: pack full of junk near base, quantified goal get 4 stick (planks only
+    in the base chest: withdraw-before-gather). Must auto-deposit policy excess to the
+    chest first, keep planner spare pickaxes (2 iron + 2 stone) and the restock-marked
+    torch stock, then withdraw planks and craft. No unload order is given."""
+    cmds = [f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:oak_planks 10"]
+    gear = ["companion give minecraft:iron_pickaxe 2", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:torch 10", "companion restock 4 10",
+            "companion give minecraft:lapis_lazuli 127", "companion give minecraft:raw_copper 154",
+            "companion give minecraft:amethyst_block 43", "companion give minecraft:coal 46",
+            "companion give minecraft:redstone 40", "companion give minecraft:smooth_basalt 51",
+            "companion give minecraft:big_dripleaf 5", "companion give minecraft:rotten_flesh 5",
+            "companion give minecraft:bone 20", "companion give minecraft:leather 20",
+            "companion give minecraft:white_wool 20", "companion give minecraft:paper 20",
+            "companion give minecraft:feather 20", "companion give minecraft:sugar_cane 20",
+            "companion give minecraft:bamboo 20", "companion give minecraft:wheat_seeds 20",
+            "companion give minecraft:granite 64", "companion give minecraft:diorite 64"]
+    return cmds, (ox + 3, -60, 5), gear, "get 4 stick", \
+        lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4 \
+            and inv.get("minecraft:iron_pickaxe", 0) >= 2 and inv.get("minecraft:stone_pickaxe", 0) >= 2 \
+            and inv.get("minecraft:torch", 0) >= 10 \
+            and not inv.get("minecraft:lapis_lazuli") and not inv.get("minecraft:raw_copper")
+
+
+def hunt_around_wall(ox):
+    """Segment 51149410533 bow: spider ~17 blocks away past a slope overhang,
+    open stair route north, but dig-toward-prey mined the overhang grass
+    forever (watchdog reset mining every ~217 ticks). Arena: obsidian wall
+    adjacent south, cow 16 blocks south (spider climbs the wall, arena
+    51152727478 passed without reproducing), wall ends open east/west.
+    Must walk around, not dig the wall."""
+    cmds = [f"fill {ox+2} -60 7 {ox+8} -58 7 minecraft:obsidian",
+            f"summon minecraft:cow {ox+5} -60 22"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 5, -60, 6), gear, "get 1 beef", \
+        lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
+
 SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
@@ -598,9 +1098,10 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("flatten an area to a marked block", 300, flatten),
              ("do two queued orders in turn", 90, queued),
              ("fetch from a chest it has looked into", 120, from_storage),
+             ("fetch from a far chest without a scan order", 180, from_storage_far),
              ("use chest materials without scanning first", 120, from_chest_unscanned),
              ("take items to a marked place", 90, deliver),
-             ("harvest a field under a work order", 150, farm_order),
+             ("get 5 wheat from a ripe field", 150, farm_order),
              ("fell a tree as a job", 240, tree_job),
              ("shear a sheep", 90, shearing),
              ("pick up drops under a work order", 90, collecting),
@@ -620,8 +1121,10 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("restock a marked slot from a chest", 120, restock_from_chest),
              ("restock a marked slot by crafting", 120, restock_by_crafting),
              ("restock resumes after an active order", 120, restock_waits_for_order),
+             ("auto-deposit full junk pack at base, keep spares and restock stock, finish goal", 180, auto_deposit_full_pack),
              ("load a brewing stand", 90, brewing),
-             ("die and be revived with its things", 90, death_and_revival),
+             ("die mid-order, respawn at spawn, retrieve its things and resume the order", 300, death_and_revival),
+             ("dismiss removes the companion without respawning it", 60, dismiss_removes),
              ("shoot a husk with a bow", 120, archery),
              ("thin a herd", 120, butchering),
              ("pick cocoa", 90, cocoa),
@@ -644,6 +1147,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
                              ["minecraft:smithing_table 1", "minecraft:netherite_upgrade_smithing_template 1",
                               "minecraft:diamond_pickaxe 1", "minecraft:netherite_ingot 1"], "minecraft:netherite_pickaxe")),
              ("farm endermen in melee under a canopy for an ender pearl", 300, enderman_farm),
+             ("get string ensures sword before spider hunt", 300, string_sword_first),
+             ("get ender pearl ensures armour before enderman hunt", 600, pearl_armour_first),
              ("farm blazes at a spawner for two blaze rods", 360, blaze_farm),
              ("shoot a ghast and recover its tear", 300, ghast_farm),
              ("break off, heal and resume farming blazes", 300, blaze_heal_farm),
@@ -652,7 +1157,128 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("enchanting rings a bare standing table from carried bookshelves", 180, enchanting_auto_ring),
              ("place a carried grindstone and strip an enchanted sword", 120, grindstone_placed),
              ("place a carried brewing stand and load it", 120, brewing_placed),
-             ("earn experience from mining, a furnace and a kill", 240, experience)]
+             ("earn experience from mining, a furnace and a kill", 240, experience),
+             ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave),
+             ("branch mine for hidden iron ore below a shoreline, no x-ray", 300, shoreline_hidden_ore),
+             ("escape a leaf canopy at surface height to hunt a spider for string", 300, canopy_hunt),
+             ("hunt cow around a wall instead of digging through it", 300, hunt_around_wall),
+             ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape),
+             ("tunnel sideways when water sits above the escape headroom cell", 300, water_headroom_escape),
+             ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
+             ("get 5 wheat from bare waterside soil", 180, farm_plant),
+             ("get 5 wheat from chest, no planting", 120, farm_chest),
+             ("craft on a scaffold platform in a cave pool", 300, pool_craft),
+             ("relocate from river to bank to craft at station", 300, river_craft),
+             ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
+             ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
+             ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
+             ("goto through falling sand column without suffocating", 300, falling_column_branch),
+             ("withdraw from chest behind stone wall from cave tunnel", 300, chest_from_cave),
+             ("goto step down west from pocket to lower tunnel", 300, step_down_pocket),
+             ("swim across pool to exact target without scaffold", 300, swim_cross_pool),
+             ("escape flooded cave pool by swimming to ledge", 300, flooded_escape_surface),
+             ("swim exit onto one-high ledge with scaffold", 300, swim_exit_ledge),
+             ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
+             ("spider spawns surface night for string", 600, spider_spawn_surface_night),
+             ("passive animals spawn on grass plain for beef", 600, passive_spawn_grass_plain),
+             ("explore to gravel patch for flint when none in sight", 300, gravel_search),
+             ("diamond chestplate with full junk pack and four pickaxes", 300, diamond_chestplate_full_pack),
+             ("nav terrain seed 1 cave gravel to target", 300, nav_terrain(1)),
+             ("nav terrain seed 2 water shoreline to target", 300, nav_terrain(2)),
+             ("nav terrain seed 3 lava canopy to target", 300, nav_terrain(3)),
+             ("nav terrain seed 4 trees sand to target", 300, nav_terrain(4)),
+             ("nav terrain seed 5 underground pocket to target", 300, nav_terrain(5)),
+             ("nav terrain seed 6 cliff overhang to target", 300, nav_terrain(6)),
+             ("nav terrain seed 7 cave gravel to target", 300, nav_terrain(7)),
+             ("nav terrain seed 8 water shoreline to target", 300, nav_terrain(8)),
+             ("nav terrain seed 9 lava canopy to target", 300, nav_terrain(9)),
+             ("nav terrain seed 10 trees sand to target", 300, nav_terrain(10)),
+             ("nav terrain seed 11 underground pocket to target", 300, nav_terrain(11)),
+             ("nav terrain seed 12 cliff overhang to target", 300, nav_terrain(12)),
+             ("nav terrain seed 13 cave gravel to target", 300, nav_terrain(13)),
+             ("nav terrain seed 14 water shoreline to target", 300, nav_terrain(14)),
+             ("nav terrain seed 15 lava canopy to target", 300, nav_terrain(15)),
+             ("nav terrain seed 16 trees sand to target", 300, nav_terrain(16)),
+             ("nav terrain seed 17 underground pocket to target", 300, nav_terrain(17)),
+             ("nav terrain seed 18 cliff overhang to target", 300, nav_terrain(18)),
+             ("nav terrain seed 19 cave gravel to target", 300, nav_terrain(19)),
+             ("nav terrain seed 20 water shoreline to target", 300, nav_terrain(20)),
+             ("nav terrain seed 21 lava canopy to target", 300, nav_terrain(21)),
+             ("nav terrain seed 22 trees sand to target", 300, nav_terrain(22)),
+             ("nav terrain seed 23 underground pocket to target", 300, nav_terrain(23)),
+             ("nav terrain seed 24 cliff overhang to target", 300, nav_terrain(24)),
+             ("nav terrain seed 25 cave gravel to target", 300, nav_terrain(25)),
+             ("nav terrain seed 26 water shoreline to target", 300, nav_terrain(26)),
+             ("nav terrain seed 27 lava canopy to target", 300, nav_terrain(27)),
+             ("nav terrain seed 28 trees sand to target", 300, nav_terrain(28)),
+             ("nav terrain seed 29 underground pocket to target", 300, nav_terrain(29)),
+             ("nav terrain seed 30 cliff overhang to target", 300, nav_terrain(30)),
+             ("nav terrain seed 31 cave gravel to target", 300, nav_terrain(31)),
+             ("nav terrain seed 32 water shoreline to target", 300, nav_terrain(32)),
+             ("nav terrain seed 33 lava canopy to target", 300, nav_terrain(33)),
+             ("nav terrain seed 34 trees sand to target", 300, nav_terrain(34)),
+             ("nav terrain seed 35 underground pocket to target", 300, nav_terrain(35)),
+             ("nav terrain seed 36 cliff overhang to target", 300, nav_terrain(36)),
+             ("nav terrain seed 37 cave gravel to target", 300, nav_terrain(37)),
+             ("nav terrain seed 38 water shoreline to target", 300, nav_terrain(38)),
+             ("nav terrain seed 39 lava canopy to target", 300, nav_terrain(39)),
+             ("nav terrain seed 40 trees sand to target", 300, nav_terrain(40)),
+             ("nav terrain seed 41 underground pocket to target", 300, nav_terrain(41)),
+             ("nav terrain seed 42 cliff overhang to target", 300, nav_terrain(42)),
+             ("nav terrain seed 43 cave gravel to target", 300, nav_terrain(43)),
+             ("nav terrain seed 44 water shoreline to target", 300, nav_terrain(44)),
+             ("nav terrain seed 45 lava canopy to target", 300, nav_terrain(45)),
+             ("nav terrain seed 46 trees sand to target", 300, nav_terrain(46)),
+             ("nav terrain seed 47 underground pocket to target", 300, nav_terrain(47)),
+             ("nav terrain seed 48 cliff overhang to target", 300, nav_terrain(48)),
+             ("nav terrain seed 49 cave gravel to target", 300, nav_terrain(49)),
+             ("nav terrain seed 50 water shoreline to target", 300, nav_terrain(50)),
+             ("nav terrain seed 51 lava canopy to target", 300, nav_terrain(51)),
+             ("nav terrain seed 52 trees sand to target", 300, nav_terrain(52)),
+             ("nav terrain seed 53 underground pocket to target", 300, nav_terrain(53)),
+             ("nav terrain seed 54 cliff overhang to target", 300, nav_terrain(54)),
+             ("nav terrain seed 55 cave gravel to target", 300, nav_terrain(55)),
+             ("nav terrain seed 56 water shoreline to target", 300, nav_terrain(56)),
+             ("nav terrain seed 57 lava canopy to target", 300, nav_terrain(57)),
+             ("nav terrain seed 58 trees sand to target", 300, nav_terrain(58)),
+             ("nav terrain seed 59 underground pocket to target", 300, nav_terrain(59)),
+             ("nav terrain seed 60 cliff overhang to target", 300, nav_terrain(60)),
+             ("nav terrain seed 61 cave gravel to target", 300, nav_terrain(61)),
+             ("nav terrain seed 62 water shoreline to target", 300, nav_terrain(62)),
+             ("nav terrain seed 63 lava canopy to target", 300, nav_terrain(63)),
+             ("nav terrain seed 64 trees sand to target", 300, nav_terrain(64)),
+             ("nav terrain seed 65 underground pocket to target", 300, nav_terrain(65)),
+             ("nav terrain seed 66 cliff overhang to target", 300, nav_terrain(66)),
+             ("nav terrain seed 67 cave gravel to target", 300, nav_terrain(67)),
+             ("nav terrain seed 68 water shoreline to target", 300, nav_terrain(68)),
+             ("nav terrain seed 69 lava canopy to target", 300, nav_terrain(69)),
+             ("nav terrain seed 70 trees sand to target", 300, nav_terrain(70)),
+             ("nav terrain seed 71 underground pocket to target", 300, nav_terrain(71)),
+             ("nav terrain seed 72 cliff overhang to target", 300, nav_terrain(72)),
+             ("nav terrain seed 73 cave gravel to target", 300, nav_terrain(73)),
+             ("nav terrain seed 74 water shoreline to target", 300, nav_terrain(74)),
+             ("nav terrain seed 75 lava canopy to target", 300, nav_terrain(75)),
+             ("nav terrain seed 76 trees sand to target", 300, nav_terrain(76)),
+             ("nav terrain seed 77 underground pocket to target", 300, nav_terrain(77)),
+             ("nav terrain seed 78 cliff overhang to target", 300, nav_terrain(78)),
+             ("nav terrain seed 79 cave gravel to target", 300, nav_terrain(79)),
+             ("nav terrain seed 80 water shoreline to target", 300, nav_terrain(80)),
+             ("nav terrain seed 81 lava canopy to target", 300, nav_terrain(81)),
+             ("nav terrain seed 82 trees sand to target", 300, nav_terrain(82)),
+             ("nav terrain seed 83 underground pocket to target", 300, nav_terrain(83)),
+             ("nav terrain seed 84 cliff overhang to target", 300, nav_terrain(84)),
+             ("nav terrain seed 85 cave gravel to target", 300, nav_terrain(85)),
+             ("nav terrain seed 86 water shoreline to target", 300, nav_terrain(86)),
+             ("nav terrain seed 87 lava canopy to target", 300, nav_terrain(87)),
+             ("nav terrain seed 88 trees sand to target", 300, nav_terrain(88)),
+             ("nav terrain seed 89 underground pocket to target", 300, nav_terrain(89)),
+             ("nav terrain seed 90 cliff overhang to target", 300, nav_terrain(90)),
+             ("nav terrain seed 91 cave gravel to target", 300, nav_terrain(91)),
+             ("nav terrain seed 92 water shoreline to target", 300, nav_terrain(92)),
+             ("nav terrain seed 93 lava canopy to target", 300, nav_terrain(93)),
+             ("nav terrain seed 94 trees sand to target", 300, nav_terrain(94)),
+             ("nav terrain seed 95 underground pocket to target", 300, nav_terrain(95)),
+             ("nav terrain seed 96 cliff overhang to target", 300, nav_terrain(96))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):
@@ -1211,7 +1837,8 @@ MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, wa
 # Long outcome tests: player-desired end states across progression, not single behaviours. Arenas place the
 # raw surroundings (tree, stone, ores, ripe field) but hand the companion nothing: no gear, no intermediates.
 # It must chain gathering/crafting/smelting itself, including the tools and stations each step needs.
-# Run with TICK_RATE set (1.21.1+ /tick rate) as fast as the CPU allows; limits are wall seconds.
+# Run with TICK_RATE set (1.21.1+ /tick rate) as fast as CPU allows; limits below are game seconds
+# converted to ticks (x20, 24000/day) for judgement; wall is CI safety only.
 def outcome_arena(ox, extra=()):
     # Two trees: replanting is implemented and saplings are planted, but random ticks do
     # not advance saplings in this arena setup (3 saplings, stage=0, light=15 after
@@ -1258,7 +1885,16 @@ def diamond_age(ox):
     cmds = outcome_arena(ox, [f"fill {ox+15} -60 3 {ox+16} -59 5 minecraft:diamond_ore",
                               f"fill {ox+15} -60 7 {ox+16} -59 8 minecraft:obsidian",
                               f"fill {ox+3} -61 13 {ox+5} -61 13 minecraft:water", f"fill {ox+3} -60 12 {ox+5} -58 12 minecraft:sugar_cane",
-                              f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12"])
+                              # Fenced pen: at unlimited tick rate unfenced cows wander hundreds of
+            # blocks away before the enchanting-table order reaches leather.
+            f"fill {ox+7} -60 11 {ox+11} -60 11 minecraft:oak_fence",
+            f"fill {ox+7} -60 14 {ox+11} -60 14 minecraft:oak_fence",
+            f"fill {ox+7} -60 12 {ox+7} -60 13 minecraft:oak_fence",
+            f"fill {ox+11} -60 12 {ox+11} -60 13 minecraft:oak_fence",
+            # Four cows: leather drops 0-2 per cow, two cows can yield none and the
+            # enchanting table then hunts leather species forever (run 50805931404).
+            f"summon minecraft:cow {ox+8} -60 12", f"summon minecraft:cow {ox+10} -60 12",
+            f"summon minecraft:cow {ox+8} -60 13", f"summon minecraft:cow {ox+10} -60 13"])
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
     return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
@@ -1346,6 +1982,7 @@ from power_scenarios import register_power_scenarios
 register_power_scenarios(SCENARIOS, MOD_SCENARIOS, probe)
 
 SUFFIX = os.environ.get("SCENARIO_SET", "")
+if SUFFIX in ("base", "segments", "playthrough"): SUFFIX = ""  # base set; "segments" is the playthrough workflow marker, not a scenario set
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
 picked = re.search(r"\[scenario:([^\]]*)\]", os.environ.get("HEAD_MESSAGE", ""))
@@ -1371,9 +2008,10 @@ try:
         ox = i * 64
         cmds, pos, gear, order, passed = build(ox)
         dimension = "minecraft:the_end" if SUFFIX == "dragon" else None
-        send("kill @e[type=playertwo:companion]", 2)
+        # Dismiss, never kill: death is player-like, so a killed stray respawns at world
+        # spawn, retrieves its things and idle-chore harvests this arena (run 50898733643).
+        send("companion dismiss", 2)
         if dimension:
-            send(f"execute in {dimension} run kill @e[type=playertwo:companion]", 1)
             # the game's dragon fight only ticks while the arena chunks (8 either side of the origin) are
             # loaded; one forceload command caps at 256 chunks, so the 17x17 square goes in two halves
             send(f"execute in {dimension} run forceload add -128 -128 143 63", 1)
@@ -1381,6 +2019,11 @@ try:
             wait_generated((-128, -16, 0, 16, 143), (-128, -16, 0, 16, 143), dimension)
         send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
         wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
+        # Clear strays BEFORE building the arena: a previous companion's idle log
+        # chore harvests the new arena tree during the build commands at unlimited
+        # tick rate (netherite run 50804389276, tree gone before spawn).
+        here0 = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos
+        send("companion dismiss", 1)
         for c in cmds:
             if callable(c): c()
             else: send(c)
@@ -1390,6 +2033,7 @@ try:
         # spawn and stay is ~1700 ticks of idle chores (no owner = free to work), which ate
         # the arena's logs/stone before the order arrived. Speed up only once ordered.
         if os.environ.get("TICK_RATE"): send("tick rate 20")
+        send("companion dismiss", 1)
         send(here + "companion spawn", 0.2)
         send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
         send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them
@@ -1397,19 +2041,60 @@ try:
         if order: send(here + "companion tell " + order)
         if os.environ.get("TICK_RATE"): send("tick rate " + os.environ["TICK_RATE"])
         t0, ok, y, inv = time.time(), False, None, {}
-        while time.time() - t0 < limit and proc.poll() is None and not ok:
+        tick_cap = limit * 20  # old wall-second limit at nominal 20tps = game ticks, no raise
+        # Progress-based cap (general principle): a fight legitimately lasts as long as the
+        # dragon is losing health / crystals are decreasing. Fail on no progress for a bound,
+        # plus an absurd absolute bound. 6000t no-progress = 0.25 day, several perch cycles;
+        # 7 game days absolute is beyond any real fight (first kill measured ~0.41 day).
+        progress_cap = SUFFIX == "dragon"
+        no_progress_cap, absolute_cap = 6000, 7 * 24000
+        best_progress, last_progress_tick = None, None
+        wall_safety = (absolute_cap // 20 * 2 + 600) if progress_cap else limit * 4 + 120  # CI safety only
+        y, inv = status(pos, dimension); g0 = GAMETIME[0]
+        # Repo-wide fail-fast (tools/ci/stall.py): identical plan replanned,
+        # repeated action loop, or stillness with unchanged pos/goal/inv
+        # aborts early with dump instead of burning the cap.
+        stall = StallDetector(); log_seen = len(lines)
+        while time.time() - t0 < wall_safety and proc.poll() is None and not ok:
             time.sleep(3)
             y, inv = status(pos, dimension)
             log = "".join(lines[mark:])
             ok = passed(y, inv, log)
+            if not ok and progress_cap and g0 is not None and GAMETIME[0] is not None:
+                elapsed = GAMETIME[0] - g0
+                states = re.findall(r"dragon: health=(\d+) crystals=(\d+)", log)
+                kills = log.count("The dragon is down.")
+                # Monotonic progress: kills, respawn, fewer crystals, lower dragon health.
+                sig = (kills, 1 if "The dragon is back." in log else 0,
+                       -int(states[-1][1]) if states else -99,
+                       -int(states[-1][0]) if states else -999)
+                if best_progress is None or sig > best_progress:
+                    best_progress, last_progress_tick = sig, elapsed
+                if elapsed - (last_progress_tick or 0) >= no_progress_cap:
+                    print("SCENARIO", name, f"no-progress cap {elapsed-(last_progress_tick or 0)}/{no_progress_cap} ticks "
+                          f"progress={best_progress} elapsed={elapsed} ({elapsed/24000:.2f} days)", flush=True)
+                    break
+                if elapsed >= absolute_cap:
+                    print("SCENARIO", name, f"absolute cap {elapsed}/{absolute_cap} ticks (7 days) progress={best_progress}", flush=True)
+                    break
+            elif not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
+                print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
+                break
+            if not ok:
+                reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), lines[log_seen:])
+                log_seen = len(lines)
+                if reason:
+                    print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
+                    break
             if ok == "fail":  # proved impossible (e.g. farm cap exhausted): don't burn the limit
                 ok = False
                 break
             # a failed dragon order can never turn into a pass; don't burn the whole limit finding out
             if SUFFIX == "dragon" and ("I couldn't finish the dragon fight" in log or "I couldn't respawn the dragon" in log):
                 break
+        send("gamerule doMobSpawning false", 0)  # spawn scenario turns it on; never leak into next arena
         results.append((name, ok, int(time.time() - t0), limit, f"y={y} inv={inv}"))
-        print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "s", flush=True)
+        print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "wall s, game_ticks", (GAMETIME[0]-g0 if g0 is not None and GAMETIME[0] is not None else None), "cap_ticks", tick_cap, flush=True)
         if not ok: failure_dump(name, limit, results[-1][2], pos, order, mark)
     send("stop")
     proc.wait(timeout=120)

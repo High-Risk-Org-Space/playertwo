@@ -61,3 +61,25 @@ four times, then reports the blockage (a fortress sweep instead moves on to its 
   for the eye (a flat world with structures off, so the eye correctly refuses to fly and is not
   consumed). Real stronghold triangulation is unit-tested on synthetic bearings; a real-world
   run is still owed before calling the stronghold leg proven.
+
+## Portal travel and entering the end
+
+What it does: `p2 enter the nether`, `p2 return to the overworld` and `p2 enter the end` are
+explicit portal orders. Example: after "build a nether portal", "enter the nether" lights the
+frame with carried flint and steel and steps through; after wandering to a fortress,
+"return to the overworld" walks back toward the remembered portal before stepping through.
+
+- Nether/overworld travel reuses the nearby-portal trip (scan radius 40, light an unlit frame,
+  wait out the cooldown). A successful nether trip remembers roughly where the overworld portal
+  is as the marked place `nether_portal` (scaled coordinates), so a return from far away first
+  walks a leg to its scaled nether coordinates, then looks for the portal itself. If no portal
+  is remembered and none is nearby, the order fails saying so.
+- "Enter the end" digs a staircase down from where it stands (where "find the stronghold"
+  left it), scanning already-loaded chunks for end portal frames as it goes, walks to the
+  frames, fills empty ones with carried eyes of ender, and steps through the opened portal.
+  It fails honestly when it digs to y=-45 without finding a portal room, when fluids block
+  every staircase direction, or when it runs out of eyes. No structure positions are read:
+  frames are only counted in loaded chunks, like fortress brick.
+- The whole chain is exercised by `tools/ci/playthrough.py` (`[set:playthrough]`): fresh
+  world, nothing seeded, milestones base kit through dragon respawn and a second fight,
+  each proved by completion lines/inventory/dimension, with a failure dump at the stall.

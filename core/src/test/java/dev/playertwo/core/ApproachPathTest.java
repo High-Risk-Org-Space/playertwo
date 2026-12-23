@@ -1,0 +1,255 @@
+package dev.playertwo.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.playertwo.core.nav.ApproachPath;
+import dev.playertwo.core.nav.ApproachPath.Plan;
+import dev.playertwo.core.nav.ApproachPath.VoxelWorld;
+import java.util.HashSet;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The approach pathfinder behind "nothing is unreachable": ore in a cave wall, across a ravine,
+ * or overhead gets a dig/bridge/pillar route instead of a scaffold loop and a watchdog give-up.
+ */
+class ApproachPathTest {
+    /** A tiny voxel world: solid stone everywhere except carved-open cells and named specials. */
+    private static final class World implements VoxelWorld {
+        final Set<String> open = new HashSet<>();
+        final Set<String> bedrock = new HashSet<>();
+        final Set<String> lava = new HashSet<>();
+        final Set<String> water = new HashSet<>();
+        int[] target;
+
+        World carve(int x0, int y0, int z0, int x1, int y1, int z1) {
+            for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) open.add(key(x, y, z));
+            return this;
+        }
+
+        static String key(int x, int y, int z) { return x + "," + y + "," + z; }
+
+        @Override public double clearCost(int x, int y, int z) {
+            if (target != null && x == target[0] && y == target[1] && z == target[2]) return INF;
+            if (bedrock.contains(key(x, y, z)) || lava.contains(key(x, y, z))) return INF;
+            if (water.contains(key(x, y, z))) return 0; // swimmable: passable, priced by swim cost
+            return open.contains(key(x, y, z)) ? 0 : 8; // stone: diggable, at a price
+        }
+
+        @Override public double supportCost(int x, int y, int z) {
+            if (lava.contains(key(x, y - 1, z))) return INF;
+            return open.contains(key(x, y - 1, z)) ? 4 : 0; // air below: place a block; stone below: stand
+        }
+
+        @Override public boolean swimAt(int x, int y, int z) { return water.contains(key(x, y, z)); }
+
+        @Override public boolean needsPlacement(int x, int y, int z) {
+            return open.contains(key(x, y - 1, z)) && !lava.contains(key(x, y - 1, z));
+        }
+    }
+
+    /** Basic mining safety, structural: never dig straight down, never dig straight up. */
+    private static void assertNeverStraightDownOrDigUp(Plan plan, World w) {
+        for (int i = 1; i < plan.nodes().size(); i++) {
+            int[] a = plan.nodes().get(i - 1), b = plan.nodes().get(i);
+            assertFalse(b[0] == a[0] && b[2] == a[2] && b[1] == a[1] - 1,
+                    "no dig-straight-down step at " + java.util.Arrays.toString(b));
+            if (b[0] == a[0] && b[2] == a[2] && b[1] == a[1] + 1)
+                assertEquals(0, w.clearCost(a[0], a[1] + 2, a[2]),
+                        "pillar only through already-open headroom, never mining overhead");
+        }
+    }
+
+    private static void assertReaches(Plan plan, int[] target) {
+        assertNotNull(plan, "expected a route");
+        int[] end = plan.nodes().get(plan.nodes().size() - 1);
+        double dx = end[0] - target[0], dy = end[1] + 1.62 - (target[1] + 0.5), dz = end[2] - target[2];
+        assertTrue(dx * dx + dy * dy + dz * dz <= 3.3 * 3.3, "plan ends within reach");
+    }
+
+    @Test
+    void tunnelsThroughStoneToOreInACaveWall() {
+        // Standing in a cave at y=16; the iron is six blocks inside the wall. No walking route
+        // exists, but digging a 1x2 tunnel does — the old code pillared, tore down, and looped.
+        World w = new World().carve(-2, 16, -1, 2, 17, 1);
+        int[] target = {8, 16, 0};
+        w.target = target;
+        Plan plan = ApproachPath.plan(w, new int[]{0, 16, 0}, target, 3.3, 6, true);
+        assertReaches(plan, target);
+        assertNeverStraightDownOrDigUp(plan, w);
+        assertEquals(0, plan.placements(), "tunnelling needs no scaffold blocks");
+    }
+
+    @Test
+    void bridgesAndPillarsToOreHighOnACliff() {
+        // Ore eight up a cliff face with air in front of it: bridge out and pillar/step up.
+        World w = new World().carve(-6, 60, -6, 6, 80, 6);
+        for (int y = 60; y <= 80; y++) w.open.remove(World.key(3, y, 0)); // the cliff column stays stone
+        w.carve(-6, 59, -6, 6, 59, 6); // air below the start level too: no floor but what we place
+        // ...except the ground we start on
+        w.open.remove(World.key(0, 59, 0));
+        int[] target = {3, 70, 0};
+        w.target = target;
+        Plan plan = ApproachPath.plan(w, new int[]{0, 60, 0}, target, 3.3, 6, true);
+        assertReaches(plan, target);
+        assertNeverStraightDownOrDigUp(plan, w);
+        assertTrue(plan.placements() > 0, "getting up there takes placed blocks");
+    }
+
+    @Test
+    void digsAStaircaseWhenNoScaffoldBlocksAreAvailable() {
+        // Same cliff, but placement forbidden (empty pockets, nothing to dig up for blocks):
+        // the route must staircase through the rock instead of giving up.
+        World w = new World().carve(-2, 60, -2, 2, 61, 2);
+        int[] target = {3, 68, 0};
+        w.target = target;
+        Plan plan = ApproachPath.plan(w, new int[]{0, 60, 0}, target, 3.3, 6, false);
+        assertReaches(plan, target);
+        assertEquals(0, plan.placements());
+    }
+
+    @Test
+    void dropsAndDigsDownToOreBelow() {
+        World w = new World().carve(-2, 62, -2, 2, 63, 2);
+        int[] target = {4, 54, 0};
+        w.target = target;
+        Plan plan = ApproachPath.plan(w, new int[]{0, 62, 0}, target, 3.3, 6, true);
+        assertReaches(plan, target);
+        // Descending to ore below is a diagonal staircase, never a shaft dug straight down
+        // through the floor (whatever is under it -- lava, cave, long fall -- is unseen).
+        assertNeverStraightDownOrDigUp(plan, w);
+    }
+
+    @Test
+    void prefersWalkingAroundToDiggingThrough() {
+        // Open corridor around a stone block: the plan should not pay digging costs.
+        World w = new World().carve(0, 16, -2, 10, 17, 2);
+        int[] target = {10, 16, 0};
+        w.target = target;
+        Plan plan = ApproachPath.plan(w, new int[]{0, 16, 0}, target, 3.3, 4, true);
+        assertReaches(plan, target);
+        assertTrue(plan.cost() < 12, "walked, not tunnelled: cost " + plan.cost());
+    }
+
+    @Test
+    void bedrockBoxIsTheOneTrulyUnreachableCase() {
+        World w = new World().carve(-2, 16, -2, 2, 17, 2);
+        int[] target = {6, 16, 0};
+        w.target = target;
+        // A solid bedrock cube around the ore: every cell within arm's reach of it is bedrock,
+        // so no dig/bridge/pillar route can stand anywhere useful. (A manhattan diamond would
+        // leave diagonal cells within reach through its corners.)
+        for (int x = 2; x <= 10; x++) for (int y = 12; y <= 20; y++) for (int z = -4; z <= 4; z++)
+            w.bedrock.add(World.key(x, y, z));
+        assertNull(ApproachPath.plan(w, new int[]{0, 16, 0}, target, 3.3, 6, true));
+    }
+
+    @Test
+    void lavaIsRoutedAroundNotThrough() {
+        World w = new World().carve(-2, 16, -1, 2, 17, 1);
+        int[] target = {8, 16, 0};
+        w.target = target;
+        for (int y = 12; y <= 20; y++) for (int z = -2; z <= 2; z++) w.lava.add(World.key(5, y, z));
+        Plan plan = ApproachPath.plan(w, new int[]{0, 16, 0}, target, 3.3, 6, true);
+        assertReaches(plan, target);
+        for (int[] n : plan.nodes()) assertFalse(n[0] == 5 && Math.abs(n[2]) <= 2 && n[1] >= 12 && n[1] <= 20, "never stands in the lava wall");
+    }
+
+    @Test
+    void swimsAcrossAPoolInsteadOfBridgingOrRefusing() {
+        // Bank, four-wide pool two deep, far bank. No scaffold blocks: the only routes are
+        // swimming the surface or tunnelling under the pool. Swimming must win on cost.
+        World w = new World().carve(-2, 16, -1, 2, 17, 1).carve(7, 16, -1, 10, 17, 1);
+        for (int x = 3; x <= 6; x++) for (int y = 15; y <= 16; y++) for (int z = -1; z <= 1; z++)
+            w.water.add(World.key(x, y, z));
+        w.carve(3, 17, -1, 6, 17, 1); // air over the surface
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{8, 16, 0}, 6, false);
+        assertNotNull(plan, "a pool is swimmable, not unreachable");
+        assertArrayEquals(new int[]{8, 16, 0}, plan.nodes().get(plan.nodes().size() - 1));
+        assertEquals(0, plan.placements(), "swimming places no blocks");
+        assertTrue(plan.nodes().stream().anyMatch(n -> w.swimAt(n[0], n[1], n[2])
+                || w.swimAt(n[0], n[1] + 1, n[2])), "route actually enters the water");
+        assertNeverStraightDownOrDigUp(plan, w);
+    }
+
+    @Test
+    void swimsUpThroughAFloodedCaveToTheSurface() {
+        // Underground pool: start submerged at y=10, water column up to y=15, dry ledge at
+        // y=16. Escape is goto(surfaceCell) with vertical swim moves, no staircase digging.
+        World w = new World();
+        for (int y = 10; y <= 15; y++) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
+            w.water.add(World.key(x, y, z));
+        w.carve(-1, 16, -1, 3, 17, 1); // air above water + ledge approach
+        w.open.remove(World.key(3, 15, 0)); // ledge floor stays stone
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 10, 0}, new int[]{3, 16, 0}, 6, false);
+        assertNotNull(plan, "flooded cave escape is a swim, not a dig");
+        assertArrayEquals(new int[]{3, 16, 0}, plan.nodes().get(plan.nodes().size() - 1));
+        assertEquals(0, plan.placements());
+    }
+
+    @Test
+    void segmentBudgetReturnsPartialPlanThatSplicesToTheGoal() {
+        // Long flat corridor: a tiny expansion budget cannot reach the goal, so the segment
+        // must end part-way (reachedGoal=false) strictly closer than the start, and repeated
+        // segments from each segment end must splice together into a full route.
+        World w = new World().carve(-2, 16, -2, 202, 17, 2);
+        int[] target = {200, 16, 0};
+        int[] at = {0, 16, 0};
+        int segments = 0;
+        while (true) {
+            Plan seg = ApproachPath.planSegment(w, at, target, 8, true, 400);
+            assertNotNull(seg, "a segment always makes progress on open ground");
+            int[] end = seg.nodes().get(seg.nodes().size() - 1);
+            assertTrue(Math.abs(end[0] - target[0]) < Math.abs(at[0] - target[0]),
+                    "segment ends closer to the goal than it started");
+            assertNeverStraightDownOrDigUp(seg, w);
+            at = end;
+            segments++;
+            if (seg.reachedGoal()) break;
+            assertTrue(segments < 50, "spliced segments converge instead of looping");
+        }
+        assertTrue(segments > 1, "the budget really did split the route: " + segments + " segments");
+        assertArrayEquals(target, at);
+    }
+
+    @Test
+    void diagonalMovesCrossOpenGroundWithoutStaircaseWaypoints() {
+        World w = new World().carve(-2, 16, -2, 12, 17, 12);
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{10, 16, 10}, 8, true);
+        assertNotNull(plan);
+        assertArrayEquals(new int[]{10, 16, 10}, plan.nodes().get(plan.nodes().size() - 1));
+        // Pure diagonal: 10 diagonal steps + start, not 20 cardinal waypoints.
+        assertEquals(11, plan.nodes().size(), "diagonal route node count");
+        for (int i = 1; i < plan.nodes().size(); i++) {
+            int[] a = plan.nodes().get(i - 1), b = plan.nodes().get(i);
+            assertEquals(1, Math.abs(b[0] - a[0]));
+            assertEquals(1, Math.abs(b[2] - a[2]));
+        }
+    }
+
+    @Test
+    void diagonalNeverCutsASolidCorner() {
+        // Open L: east arm and north arm, solid block filling the inside corner.
+        // A diagonal from the corner cell would clip the solid; route must stay cardinal.
+        World w = new World().carve(0, 16, 0, 10, 17, 0).carve(10, 16, 0, 10, 17, 10);
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{10, 16, 10}, 8, true);
+        assertNotNull(plan);
+        for (int i = 1; i < plan.nodes().size(); i++) {
+            int[] a = plan.nodes().get(i - 1), b = plan.nodes().get(i);
+            if (b[0] != a[0] && b[2] != a[2]) {
+                assertEquals(0, w.clearCost(b[0], b[1], a[2]), "corner column open");
+                assertEquals(0, w.clearCost(a[0], b[1], b[2]), "corner column open");
+            }
+        }
+        assertNeverStraightDownOrDigUp(plan, w);
+    }
+
+    @Test
+    void segmentWithinBudgetReachesGoalDirectly() {
+        World w = new World().carve(-2, 16, -2, 12, 17, 2);
+        Plan seg = ApproachPath.planSegment(w, new int[]{0, 16, 0}, new int[]{10, 16, 0}, 8, true, 60_000);
+        assertNotNull(seg);
+        assertTrue(seg.reachedGoal());
+        assertArrayEquals(new int[]{10, 16, 0}, seg.nodes().get(seg.nodes().size() - 1));
+    }
+}

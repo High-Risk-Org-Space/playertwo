@@ -26,7 +26,8 @@
         "minecraft:acacia_planks@1.5",
         "minecraft:dark_oak_planks@1.5",
         "minecraft:cherry_planks@1.5",
-        "minecraft:mangrove_planks@1.5"
+        "minecraft:mangrove_planks@1.5",
+        "minecraft:bamboo_planks@1.5"
       ]
     },
     "minecraft:blasting": {

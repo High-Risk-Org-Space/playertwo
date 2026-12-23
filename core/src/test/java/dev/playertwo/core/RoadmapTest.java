@@ -93,6 +93,36 @@ class RoadmapTest {
     }
 
     @Test
+    void orderedObtainThatKeepsFailingIsRetriedNotDroppedToFollow() {
+        // Seed 777 run 50753140740: after death the resumed cooked_beef order exhausted its
+        // routes, fell back to Follow/idle chores, and unloaded (dim=None) for the rest of
+        // the milestone. An explicit order rests and replans instead; the queue waits.
+        Knowledge k = new Knowledge();
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3));
+        boolean[] reachable = {false};
+        Fake f = new Fake() {
+            @Override public Status gather(String item, int count, Source source) {
+                if (!reachable[0]) { problem = "I couldn't find or reach enough " + item; return Status.FAILED; }
+                inv.merge(item, count, Integer::sum);
+                return Status.SUCCESS;
+            }
+        };
+        var c = new Companion(f, new Planner(k, new AdapterRegistry()));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.enqueue(new Goal.Obtain("minecraft:oak_log", 4));
+        c.enqueue(new Goal.Flatten());
+        for (int i = 0; i < 4000; i++) c.tick(); // failure cycles plus the rests between them
+        assertInstanceOf(Goal.Obtain.class, c.goal(), "ordered goal must persist, not drop to Follow");
+        assertTrue(c.busy(), "persisting order keeps its chunks loaded");
+        assertEquals(1, c.queued().size(), "queued order waits behind the persisting one");
+        assertTrue(f.said.stream().anyMatch(m -> m.contains("I'll keep trying")), f.said.toString());
+        reachable[0] = true;
+        for (int i = 0; i < 4000 && !(c.goal() instanceof Goal.Follow); i++) c.tick();
+        assertEquals(4, f.inv.getOrDefault("minecraft:oak_log", 0));
+        assertInstanceOf(Goal.Follow.class, c.goal(), "queue runs once the order is done");
+    }
+
+    @Test
     void staleProblemClearsOnNewTaskSuccessOrExpiry() {
         Fake f = new Fake();
         f.refuel = Status.FAILED; f.problem = "I've no coal";
@@ -172,7 +202,7 @@ class RoadmapTest {
         Companion c = companion(new Fake());
         c.setGoal(new Goal.Obtain("minecraft:torch", 8));
         c.enqueue(new Goal.Deliver("minecraft:torch", 8, "owner"));
-        c.enqueue(new Goal.Job("trees", 6));
+        c.enqueue(new Goal.Job("collect", 6));
         Companion d = companion(new Fake());
         d.load(c.save());
         assertEquals(c.goal(), d.goal());
@@ -268,15 +298,15 @@ class RoadmapTest {
     @Test
     void chatUnderstandsSequencesJobsAndManagement() {
         var parser = new CommandParser(List.of("minecraft:torch", "minecraft:bread", "minecraft:oak_log"));
-        var o = parser.parseOrder("get 8 torches then unload; chop trees 6").orElseThrow();
-        assertEquals(List.of(new Goal.Obtain("minecraft:torch", 8), new Goal.Unload(), new Goal.Job("trees", 6)), o.goals());
+        var o = parser.parseOrder("get 8 torches then unload; collect drops 6").orElseThrow();
+        assertEquals(List.of(new Goal.Obtain("minecraft:torch", 8), new Goal.Unload(), new Goal.Job("collect", 6)), o.goals());
         assertFalse(o.append());
-        assertTrue(parser.parseOrder("also fish").orElseThrow().append());
+        assertTrue(parser.parseOrder("also guard").orElseThrow().append());
         assertEquals(List.of(new Goal.Obtain("minecraft:bread", 4), new Goal.Deliver("minecraft:bread", 4, "owner")),
                 parser.parseOrder("bring me 4 bread").orElseThrow().goals());
         assertEquals(4, parser.parseOrder("request 64 torch, 8 bread into home").orElseThrow().goals().size());
         assertEquals(new Goal.GoTo("home"), parser.parse("go home").orElseThrow());
-        assertEquals(new Goal.Farm(), parser.parse("farm").orElseThrow());
+        assertTrue(parser.parse("farm").isEmpty()); // vague: needs item + amount
         assertEquals(new Goal.Job("collect", 8), parser.parse("collect drops").orElseThrow());
         assertEquals(new Goal.Obtain("minecraft:oak_log", 1), parser.parse("collect oak log").orElseThrow());
         assertTrue(parser.parseOrder("get 8 torches then dance").isEmpty());
@@ -287,7 +317,7 @@ class RoadmapTest {
 
         assertEquals(Manage.Verb.WHY, Manage.parse("why?").orElseThrow().verb());
         assertEquals(new Manage(Manage.Verb.MARK, "home", "", 0), Manage.parse("mark home").orElseThrow());
-        assertEquals(new Manage(Manage.Verb.ORDER_ADD, "trees", "farm", 12), Manage.parse("order chop trees 12 at farm").orElseThrow());
+        assertTrue(Manage.parse("order chop trees 12 at farm").isEmpty()); // production order: quantified get instead
         assertEquals(new Manage(Manage.Verb.ORDER_SET, "priority", "-2", 3), Manage.parse("order 3 priority -2").orElseThrow());
         assertEquals(new Manage(Manage.Verb.KEEP, "torches", "", 64), Manage.parse("keep 64 torches").orElseThrow());
         assertEquals(Manage.Verb.CHEST, Manage.parse("chest deposit").orElseThrow().verb());

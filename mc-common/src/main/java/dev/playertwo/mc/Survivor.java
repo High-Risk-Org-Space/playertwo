@@ -196,7 +196,7 @@ final class Survivor {
         ServerPlayer owner = me.ownerPlayer();
         int slot = food();
         if (owner == null || slot < 0) return Status.SUCCESS;
-        if (me.distanceToSqr(owner) > 9) { me.getNavigation().moveTo(owner, 1.1); return Status.RUNNING; }
+        if (me.distanceToSqr(owner) > 9) { body.gotoEntity(owner); return Status.RUNNING; }
         ItemStack s = me.inventory.getItem(slot);
         owner.getFoodData().eat(Compat.nutrition(s), Compat.saturation(s));
         owner.level().playSound(null, owner.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 1f, 1f);
@@ -219,14 +219,20 @@ final class Survivor {
         }
         BlockPos to = water != null ? water : me.isInLava() || level.getBlockState(c).getBlock() instanceof BaseFireBlock ? clear : null;
         if (to == null) return Status.SUCCESS; // just burning, nothing to do about it
-        if (!me.getNavigation().moveTo(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.4) || me.isInLava())
-            me.getMoveControl().setWantedPosition(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.4);
+        body.travelNav(to); // goto water/clear cell: swim/dig routes included, no vanilla-only escape
         if (me.isInLava()) me.getJumpControl().jump();
         return Status.RUNNING;
     }
 
+    private LivingEntity fleeLogged;
     private Status flee() {
-        if (threat == null) return Status.SUCCESS;
+        if (threat == null) { fleeLogged = null; return Status.SUCCESS; }
+        if (fleeLogged != threat) {
+            fleeLogged = threat;
+            body.event("survival", "flee", "flee-threat", threat.blockPosition(),
+                    CompanionEntity.typeId(threat) + " dist=" + Math.round(me.distanceTo(threat))
+                    + " health=" + Math.round(me.getHealth()) + "/" + Math.round(me.getMaxHealth()));
+        }
         if (MobTactics.avertGaze(MobTactics.Species.of(CompanionEntity.typeId(threat)), false)) {
             int pumpkin = me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:carved_pumpkin"));
             if (pumpkin >= 0 && me.getItemBySlot(EquipmentSlot.HEAD).isEmpty())
@@ -236,7 +242,7 @@ final class Survivor {
         ServerPlayer owner = me.ownerPlayer();
         Vec3 away = me.position().subtract(threat.position()).normalize().scale(8).add(me.position());
         if (owner != null && owner.level() == me.level() && owner.distanceTo(threat) > me.distanceTo(threat)) away = owner.position();
-        if (me.getNavigation().isDone()) me.getNavigation().moveTo(away.x, away.y, away.z, 1.4);
+        body.travelNav(BlockPos.containing(away));
         if (SettingsStore.SETTINGS.teleport && me.getHealth() < me.getMaxHealth() * 0.15 && owner != null && owner.onGround() && owner.level() == me.level())
             me.teleportTo(owner.getX(), owner.getY(), owner.getZ());
         return Status.RUNNING;
@@ -635,6 +641,35 @@ final class Survivor {
         if (weapon.getDamageValue() >= weapon.getMaxDamage()) weapon.shrink(1);
         body.cleanEmpty();
         return true;
+    }
+
+    /**
+     * Simulate the chosen arc with block collision. Returns the blocking cell, or null if the arc
+     * reaches the target neighbourhood clear. The aim solver alone is obstacle-blind: a lob that
+     * mathematically passes through a crystal can still bury itself in its pillar.
+     */
+    String shotArcBlocked(Vec3 target, boolean flatOnly) {
+        return shotArcBlockedFrom(new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ()), target, flatOnly);
+    }
+
+    /** Arc simulation from a candidate eye position, so callers can test angles before travelling to them. */
+    String shotArcBlockedFrom(Vec3 start, Vec3 target, boolean flatOnly) {
+        Vec3 dir = aim(start, target, Vec3.ZERO, 3.0, flatOnly);
+        Vec3 v = dir.scale(3.0);
+        Vec3 pos = start;
+        for (int t = 0; t < 160; t++) {
+            Vec3 next = pos.add(v);
+            if (next.distanceToSqr(target) < 2.25) return null;
+            var hit = body.level().clip(new net.minecraft.world.level.ClipContext(pos, next,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, me));
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK)
+                return hit.getBlockPos().toShortString();
+            pos = next;
+            v = v.scale(0.99).add(0, -0.05, 0);
+            if (v.y < 0 && pos.y < Math.min(start.y, target.y) - 24) break;
+        }
+        return null;
     }
 
     /** Launch direction for an arrow of the given speed to pass through a moving point, drop and drag included. */

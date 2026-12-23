@@ -15,6 +15,8 @@ import net.minecraft.world.item.ItemStack;
 final class Logistics {
     /** How far from itself a companion will go to a container it remembers. */
     static final int RANGE = 48;
+    /** Base storage is worth walking back to: planner must consider chests well beyond peer range. */
+    static final int STORAGE_RANGE = 192;
     private static final int SCAN = 24, SCAN_HEIGHT = 8;
 
     private final CompanionEntity me;
@@ -25,6 +27,9 @@ final class Logistics {
     private int seen;
     private final Set<BlockPos> full = new HashSet<>();
     private int unloadWait; // ticks spent waiting for a just-built network to come up
+    private String withdrawKey;
+    private double withdrawBest;
+    private int withdrawProgressTick;
 
     Logistics(CompanionEntity me, EntityBody body) { this.me = me; this.body = body; }
 
@@ -40,7 +45,9 @@ final class Logistics {
     void glance() {
         // Full fetch range: base storage a short walk away must be known before planning,
         // or the companion gathers what a chest already holds.
-        for (BlockPos p : Containers.around(body.level(), me.blockPosition(), RANGE, SCAN_HEIGHT)) Containers.observe(body.level(), p, me.ownerId());
+        var near = Containers.around(body.level(), me.blockPosition(), RANGE, SCAN_HEIGHT);
+        for (BlockPos p : near) Containers.observe(body.level(), p, me.ownerId());
+        if (!near.isEmpty()) body.noteStorage(near.get(0));
     }
 
     /** Walk round the containers nearby and look into each. */
@@ -71,7 +78,19 @@ final class Logistics {
         return false;
     }
 
-    Map<String, Integer> stored() { return storage().available(here(), RANGE); }
+    Map<String, Integer> stored() {
+        glance();
+        Map<String, Integer> available = storage().available(here(), STORAGE_RANGE);
+        // Price each fetch by distance to the nearest container holding it, so a
+        // far chest does not beat crafting from carried materials (segments run
+        // 51203119126: one stick fetched from base while carrying 9 birch logs).
+        Map<String, Double> costs = new HashMap<>();
+        for (String item : available.keySet())
+            storage().nearestDistance(item, here(), STORAGE_RANGE)
+                    .ifPresent(d -> costs.put(item, 0.1 + d / 20.0));
+        body.seen.setFetchCosts(costs);
+        return available;
+    }
 
     private List<CompanionEntity> peers() {
         UUID owner = me.ownerId();
@@ -98,7 +117,7 @@ final class Logistics {
                 .orElse(null);
         if (peer == null) { body.fail("no companion nearby has " + id + " to spare"); return Status.FAILED; }
         if (me.distanceToSqr(peer) > 9) {
-            me.getNavigation().moveTo(peer, 1.0);
+            body.gotoEntity(peer);
             me.getLookControl().setLookAt(peer);
             return Status.RUNNING;
         }
@@ -120,15 +139,30 @@ final class Logistics {
 
     /** Fetch from remembered containers until {@code count} more are held. */
     Status withdraw(String id, int count, int baseline) {
-        if (body.count(id) - baseline >= count) return Status.SUCCESS;
-        if (body.stuckAbort()) return Status.FAILED;
-        List<Spot> from = storage().holding(id, here(), RANGE);
+        if (body.count(id) - baseline >= count) { withdrawKey = null; return Status.SUCCESS; }
+        if (body.stuckAbort()) { withdrawKey = null; return Status.FAILED; }
+        List<Spot> from = storage().holding(id, here(), STORAGE_RANGE);
         if (from.isEmpty()) { // memory may be stale or was never glanced at this spot: look again before giving up
             glance();
-            from = storage().holding(id, here(), RANGE);
+            from = storage().holding(id, here(), STORAGE_RANGE);
         }
-        if (from.isEmpty()) { body.fail("there's no " + id + " left in storage"); return Status.FAILED; }
+        if (from.isEmpty()) { withdrawKey = null; body.fail("there's no " + id + " left in storage"); return Status.FAILED; }
         BlockPos at = WorldData.pos(from.get(0));
+        // A remembered chest can be 192 blocks away through caves: flat fetch cost
+        // chose it for 1 diamond, then escape-climb / walk / fall-back cycled for the
+        // 50-day gear cap (run 51033817177, stuckLevel 942, no pickaxe). Bound the
+        // fetch by best-distance progress; failing lets the brain exclude storage
+        // and replan gathering instead of cycling forever.
+        String key = id + "|" + count + "|" + baseline + "|" + at.toShortString();
+        double dist = me.blockPosition().distSqr(at);
+        if (!key.equals(withdrawKey)) { withdrawKey = key; withdrawBest = dist; withdrawProgressTick = me.tickCount; }
+        else if (dist < withdrawBest - 16) { withdrawBest = dist; withdrawProgressTick = me.tickCount; }
+        else if (me.tickCount - withdrawProgressTick > 12000) {
+            withdrawKey = null;
+            body.fail("couldn't reach storage at " + at.toShortString() + " for " + id);
+            return Status.FAILED;
+        }
+        if (body.navSkippedNear(at)) { withdrawKey = null; body.fail("couldn't reach storage at " + at.toShortString() + " for " + id); return Status.FAILED; }
         if (!body.walkTo(at)) return Status.RUNNING;
         me.swing(InteractionHand.MAIN_HAND);
         int need = count - (body.count(id) - baseline);
@@ -149,7 +183,8 @@ final class Logistics {
         Containers.observe(body.level(), at, me.ownerId());
         // An unobservable or already emptied container mustn't be tried for ever.
         if (storage().holding(id, here(), RANGE).contains(from.get(0)) && need > 0) storage().gone(from.get(0));
-        return body.count(id) - baseline >= count ? Status.SUCCESS : Status.RUNNING;
+        if (body.count(id) - baseline >= count) { withdrawKey = null; return Status.SUCCESS; }
+        return Status.RUNNING;
     }
 
     /** Put the surplus away: a hand-picked container, else marked ones, ones already holding the item, then any not excluded. */

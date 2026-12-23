@@ -294,7 +294,7 @@ final class PageMenu extends ChestMenu {
     }
 
     private void jobs() {
-        var all = dev.playertwo.core.work.Jobs.ALL;
+        var all = dev.playertwo.core.work.Jobs.ALL.stream().filter(j -> !dev.playertwo.core.work.Jobs.PRODUCTION.contains(j)).toList();
         for (int i = 0; i < all.size(); i++) {
             String job = all.get(i);
             button(i, new ItemStack(jobIcon(job)), title(job), b -> {
@@ -304,8 +304,7 @@ final class PageMenu extends ChestMenu {
                     data.changed();
                     tell("Order " + o.describe() + ".");
                     start(new dev.playertwo.core.brain.Goal.Duty());
-                } else if (job.equals("farm")) start(new dev.playertwo.core.brain.Goal.Farm());
-                else if (job.equals("refuel")) start(new dev.playertwo.core.brain.Goal.Refuel());
+                } else if (job.equals("refuel")) start(new dev.playertwo.core.brain.Goal.Refuel());
                 else start(new dev.playertwo.core.brain.Goal.Job(job, dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS));
             });
         }

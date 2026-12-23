@@ -23,6 +23,8 @@ public final class DebugLog {
     private static final int KEEP = 8000;
     private static final Map<String, Long> TASK_START = new HashMap<>();
     private static long nextSeq = 1;
+    private static String lastSnapshot;
+    private static int snapshotRepeats;
     private static Path file;
 
     private DebugLog() {}
@@ -35,6 +37,15 @@ public final class DebugLog {
     }
 
     static synchronized void log(String who, String line) {
+        // Snapshot lines repeat verbatim for thousands of ticks while standing by
+        // (170 of 614 log lines, run 50764279066). Keep the first, count the rest,
+        // and emit the count when the snapshot changes. Failure dumps are separate
+        // lines and are never deduplicated.
+        if (line.startsWith("snapshot pos=")) { // not "snapshot repeated": that recursed to StackOverflow (run 50767895395)
+            if (line.equals(lastSnapshot)) { snapshotRepeats++; return; }
+            if (snapshotRepeats > 0) log(who, "snapshot repeated x" + snapshotRepeats + " (unchanged)");
+            lastSnapshot = line; snapshotRepeats = 0;
+        }
         String text = LocalTime.now().withNano(0) + " [" + who + "] " + line;
         RING.addLast(new Entry(nextSeq++, who, line, text));
         while (RING.size() > KEEP) RING.removeFirst();

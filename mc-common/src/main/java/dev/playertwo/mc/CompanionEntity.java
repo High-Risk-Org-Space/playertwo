@@ -41,6 +41,10 @@ public class CompanionEntity extends CompanionBase {
     dev.playertwo.core.work.Restock restock() { return restock; }
     private UUID owner;
     private EntityBody body;
+    /** Body's sprint intent on land (clear planned run); swimming sprint is derived in travel(). */
+    private boolean sprintWanted;
+
+    void setSprintWanted(boolean wanted) { sprintWanted = wanted; }
     private Companion brain;
 
     public CompanionEntity(EntityType<? extends PathfinderMob> type, Level level) {
@@ -103,7 +107,7 @@ public class CompanionEntity extends CompanionBase {
         owner = oc.owner;
         rosterDirty = true; // position is set after this; track again on the first tick in the new dimension
         RosterStore.transfer(oc, this);
-        AreaKeeper.transfer(owner, oc.getUUID(), getUUID());
+        AreaKeeper.transfer(oc, getUUID());
         if (level() instanceof ServerLevel level) {
             var data = WorldData.get(level.getServer());
             if (data.busy.remove(oc.getUUID()) != null) {
@@ -129,7 +133,8 @@ public class CompanionEntity extends CompanionBase {
         double drive = Math.hypot(input.x, input.z);
         boolean swimming = isInWater() && drive > 1e-3;
         if (swimming) input = new net.minecraft.world.phys.Vec3(input.x * 0.98 / drive, input.y, input.z * 0.98 / drive);
-        if (swimming != isSprinting()) setSprinting(swimming);
+        boolean sprint = swimming || (sprintWanted && !isInWater());
+        if (sprint != isSprinting()) setSprinting(sprint);
         if (isInWater()) {
             var flow = level().getFluidState(blockPosition()).getFlow(level(), blockPosition());
             double len = Math.hypot(flow.x, flow.z);
@@ -147,6 +152,7 @@ public class CompanionEntity extends CompanionBase {
     protected void registerGoals() { goalSelector.addGoal(0, new FloatGoal(this)); }
 
     public void setOwner(ServerPlayer p) { owner = p == null ? null : p.getUUID(); }
+    void setOwnerId(UUID id) { owner = id; }
     public UUID ownerId() { return owner; }
 
     public ServerPlayer ownerPlayer() {
@@ -160,7 +166,7 @@ public class CompanionEntity extends CompanionBase {
         if (brain != null) return;
         body = new EntityBody(this);
         brain = new Companion(body, new Planner(KnowledgeLoader.KNOWLEDGE, KnowledgeLoader.ADAPTERS, PrefsStore.PREFS,
-                KnowledgeLoader.TOOLS, KnowledgeLoader.SEEN), PrefsStore.PREFS);
+                KnowledgeLoader.TOOLS, body.seen), PrefsStore.PREFS);
         brain.settings(SettingsStore.SETTINGS);
         brain.watch((goal, result, problem, step, steps, seconds) -> TelemetrySender.ended(this, goal, result, problem, step, steps, seconds));
         if (saved != null) { brain.load(saved); saved = null; }
@@ -210,6 +216,16 @@ public class CompanionEntity extends CompanionBase {
     Role role() { return role; }
     void role(Role r) { role = r; }
     int number() { return numberIn(getName().getString()); }
+
+    /** Its bed respawn point, like a player's: dimension id + bed foot position; null = world spawn. */
+    private String respawnDim;
+    private net.minecraft.core.BlockPos respawnPos;
+    void setRespawnBed(ServerLevel level, net.minecraft.core.BlockPos bed) {
+        respawnDim = level.dimension().location().toString();
+        respawnPos = bed.immutable();
+    }
+    String respawnDim() { return respawnDim; }
+    net.minecraft.core.BlockPos respawnPos() { return respawnPos; }
 
     /** Experience from having done something in a job. */
     void gain(String job, double xp) {
@@ -313,10 +329,10 @@ public class CompanionEntity extends CompanionBase {
             if (progress.bond() >= 5 && brain.goal() instanceof dev.playertwo.core.brain.Goal.Follow) o.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 60, 0, true, false));
         }
         var data = WorldData.get(server);
-        if ((brain.busy() || body.portalTravelling()) && AreaKeeper.keep(this)) {
+        if (AreaKeeper.keep(this)) { // always: idle Follow released ticket, chunk unloaded, orders lost (run 50883287789)
             var spot = WorldData.spot((net.minecraft.server.level.ServerLevel) level(), blockPosition());
             if (!spot.equals(data.busy.put(getUUID(), spot))) data.changed();
-        } else if (data.busy.remove(getUUID()) != null) data.changed();
+        } else { AreaKeeper.release(this); if (data.busy.remove(getUUID()) != null) data.changed(); }
         WorldData.flush(server);
     }
 
@@ -324,6 +340,11 @@ public class CompanionEntity extends CompanionBase {
     public void aiStep() {
         super.aiStep();
         if (level().isClientSide) return;
+        // A dying companion is still in the world for its death animation, but it must not
+        // act: its brain kept working and pickUpItems re-collected the things it had just
+        // dropped, which then vanished with the corpse -- the respawned companion retrieved
+        // "(nothing there)" (seed 777 run 50753140740; scenario run 50769468965).
+        if (dead || getHealth() <= 0) return;
         ensureBrain();
         body.tickServer();
         if (rosterDirty) {
@@ -334,6 +355,8 @@ public class CompanionEntity extends CompanionBase {
         }
         else if (tickCount % 100 == 1) RosterStore.track(this);
         if (tickCount % 20 == 2) slowTick();
+        // Vanilla natural spawning runs every tick per spawnable chunk.
+        Compat.spawnAround((ServerLevel) level(), blockPosition());
         pollQuickAction();
         if (tickCount < pointUntil && tickCount % 4 == 0) drawPointer();
         brain.tick();
@@ -475,13 +498,18 @@ public class CompanionEntity extends CompanionBase {
 
     @Override
     public void die(net.minecraft.world.damagesource.DamageSource source) {
-        if (!level().isClientSide) body().diag("died of " + source.getMsgId());
+        if (!level().isClientSide) {
+            body().diag("died of " + source.getMsgId());
+            body().event("survival", "die", "death", blockPosition(), source.getMsgId());
+        }
         if (!level().isClientSide && !isRemoved() && !dead) {
+            // Default is player-like: respawn at its bed or world spawn, dropping things
+            // per the server's death rules, then go back and retrieve them. The paid-revival
+            // grave is an opt-in setting (death_needs_revival).
             if (SettingsStore.SETTINGS.deathNeedsRevival) Graves.bury(this);
-            else {
-                for (int i = 0; i < inventory.getContainerSize(); i++) spawnAtLocation(inventory.removeItemNoUpdate(i));
-                for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) if (slot.getType() != net.minecraft.world.entity.EquipmentSlot.Type.HAND) spawnAtLocation(getItemBySlot(slot));
-            }
+            else Graves.playerRespawn(this, source);
+            body().event("survival", "die", "respawn", blockPosition(),
+                    SettingsStore.SETTINGS.deathNeedsRevival ? "grave revival" : "bed/world spawn, retrieve next");
         }
         super.die(source);
     }
@@ -493,6 +521,10 @@ public class CompanionEntity extends CompanionBase {
         o.add("xp", experience.toJson());
         o.addProperty("role", role.name());
         o.addProperty("skin", skin());
+        if (respawnDim != null && respawnPos != null) {
+            o.addProperty("respawn_dim", respawnDim);
+            o.addProperty("respawn_pos", respawnPos.getX() + "," + respawnPos.getY() + "," + respawnPos.getZ());
+        }
         o.add("restock", restock.toJson());
         return o;
     }
@@ -502,6 +534,12 @@ public class CompanionEntity extends CompanionBase {
         if (o.has("xp")) experience.load(o.getAsJsonObject("xp"));
         for (Role r : Role.values()) if (o.has("role") && r.name().equals(o.get("role").getAsString())) role = r;
         if (o.has("skin")) setSkin(o.get("skin").getAsInt());
+        if (o.has("respawn_dim") && o.has("respawn_pos")) {
+            respawnDim = o.get("respawn_dim").getAsString();
+            String[] xyz = o.get("respawn_pos").getAsString().split(",");
+            if (xyz.length == 3) respawnPos = new net.minecraft.core.BlockPos(
+                    Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]));
+        }
         if (o.has("restock")) restock.load(o.getAsJsonArray("restock"));
         applyProgress();
         if (brain != null) brain.load(o); else saved = o;

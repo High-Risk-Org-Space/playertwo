@@ -10,6 +10,7 @@ import java.util.*;
 public final class Knowledge {
     private final Map<String, List<Recipe>> byOutput = new HashMap<>();
     private final Map<String, List<Source>> sources = new HashMap<>();
+    private final Map<String, List<String>> tags = new HashMap<>();
 
     private int revision;
 
@@ -26,6 +27,10 @@ public final class Knowledge {
     public void addSource(String item, Source s) { revision++; sources.computeIfAbsent(item, k -> new ArrayList<>()).add(s); }
 
     public void clearSources(String item) { revision++; sources.remove(item); }
+
+    /** Item tag membership as the platform registry reports it ("#minecraft:logs" -> every log, modded included). */
+    public void addTag(String tag, List<String> items) { tags.put(tag, List.copyOf(items)); }
+    public List<String> tagItems(String tag) { return tags.getOrDefault(tag, List.of()); }
 
     /** Changes whenever what is known does, so anything worked out from it can be redone. */
     public int revision() { return revision; }
@@ -52,5 +57,5 @@ public final class Knowledge {
 
     public int recipeCount() { return byOutput.values().stream().mapToInt(List::size).sum(); }
 
-    public void clear() { revision++; byOutput.clear(); sources.clear(); }
+    public void clear() { revision++; byOutput.clear(); sources.clear(); tags.clear(); }
 }

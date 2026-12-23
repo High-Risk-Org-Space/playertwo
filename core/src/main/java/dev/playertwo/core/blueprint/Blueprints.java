@@ -25,6 +25,8 @@ public final class Blueprints {
 
     /** Placement item meaning "any solid shelter block": the brain resolves it to a real item before gathering. */
     public static final String SHELTER_BLOCK = "playertwo:shelter_block";
+    /** Placement item meaning "any bed": resolved to the cheapest colour the planner can get. */
+    public static final String BED = "playertwo:bed";
     /** A Create rotation source on a north shaft: carried creative motor, else a water wheel to put water to. */
     public static final String ROTATION_SOURCE = "playertwo:rotation_source";
     /** AE2 power beside the machine: carried creative cell, else a vibration chamber to feed. */
@@ -56,6 +58,10 @@ public final class Blueprints {
                             "minecraft:acacia_planks", "minecraft:dark_oak_planks", "minecraft:cherry_planks", "minecraft:mangrove_planks"),
                     List.of("minecraft:cobblestone"),
                     List.of("minecraft:dirt")),
+            BED, List.of(List.of("minecraft:white_bed", "minecraft:light_gray_bed", "minecraft:gray_bed", "minecraft:black_bed",
+                    "minecraft:brown_bed", "minecraft:red_bed", "minecraft:orange_bed", "minecraft:yellow_bed",
+                    "minecraft:lime_bed", "minecraft:green_bed", "minecraft:cyan_bed", "minecraft:light_blue_bed",
+                    "minecraft:blue_bed", "minecraft:purple_bed", "minecraft:magenta_bed", "minecraft:pink_bed")),
             ROTATION_SOURCE, List.of(List.of("create:creative_motor", "create:water_wheel")),
             AE2_POWER, List.of(List.of("ae2:creative_energy_cell", "ae2:vibration_chamber")),
             MEKANISM_POWER, List.of(List.of("powah:energy_cell_creative", "mekanism:creative_energy_cube", "mekanismgenerators:heat_generator")),
@@ -751,12 +757,18 @@ public final class Blueprints {
     }
 
     /**
-     * A 5x5 hut centred on the companion: walls two high, a flat roof, and a one-wide doorway in
-     * the south wall. Any solid block already standing in a cell counts, so building against a
-     * cliff or an existing wall just fills the gaps. 55 blocks.
+     * A 5x5 hut centred on the site the body picks: a floor layer (ground already standing
+     * counts, holes and dips are filled so the site is level), walls two high, a flat roof, a
+     * one-wide doorway in the south wall, a chest in the north-west corner and a bed in the
+     * north-east corner (foot cell; the head extends south), both crafted and placed as part
+     * of the build so the shelter is storage and a respawn point from the moment it stands.
+     * Any solid block already standing in a non-exact cell counts, so building against a cliff
+     * or digging the room underground just fills the gaps. 80 shelter blocks + chest + bed.
      */
     public static Goal.Build shelter() {
         List<Goal.Placement> out = new ArrayList<>();
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
+            out.add(new Goal.Placement(x, -1, z, SHELTER_BLOCK));
         for (int y = 0; y <= 1; y++)
             for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
                 if (Math.abs(x) != 2 && Math.abs(z) != 2) continue; // interior
@@ -765,6 +777,8 @@ public final class Blueprints {
             }
         for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
             out.add(new Goal.Placement(x, 2, z, SHELTER_BLOCK));
+        out.add(new Goal.Placement(-1, 0, -1, "minecraft:chest", true));
+        out.add(new Goal.Placement(1, 0, -1, BED, true));
         return new Goal.Build("shelter", out);
     }
 

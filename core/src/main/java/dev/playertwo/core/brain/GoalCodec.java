@@ -44,6 +44,10 @@ public final class GoalCodec {
         else if (g instanceof Goal.Grindstone x) o.addProperty("item", x.item());
         else if (g instanceof Goal.EncodePattern x) o.addProperty("item", x.item());
         else if (g instanceof Goal.Explore x) { o.addProperty("kind", x.kind()); o.addProperty("distance", x.distance()); }
+        else if (g instanceof Goal.Retrieve x) {
+            o.addProperty("dim", x.dim()); o.addProperty("x", x.x()); o.addProperty("y", x.y()); o.addProperty("z", x.z());
+            o.add("then", toJson(x.then()));
+        }
         return o;
     }
 
@@ -91,6 +95,8 @@ public final class GoalCodec {
                 case "Grindstone" -> new Goal.Grindstone(o.get("item").getAsString());
                 case "EncodePattern" -> new Goal.EncodePattern(o.get("item").getAsString());
                 case "Explore" -> new Goal.Explore(o.get("kind").getAsString(), o.has("distance") ? o.get("distance").getAsInt() : 0);
+                case "Retrieve" -> new Goal.Retrieve(o.get("dim").getAsString(), o.get("x").getAsInt(), o.get("y").getAsInt(),
+                        o.get("z").getAsInt(), fromJson(o.getAsJsonObject("then")).orElse(new Goal.Follow()));
                 default -> null;
             });
         } catch (RuntimeException e) { return Optional.empty(); }

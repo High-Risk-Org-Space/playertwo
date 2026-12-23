@@ -38,11 +38,52 @@ public final class Planner {
     }
 
     private Estimates estimates; // as of the plan being made
-    private Set<String> excluded = Set.of(); // "item|sourceId" pairs ruled out for the plan being made
+    private Set<String> excluded = Set.of(); // "item|kind|sourceId" pairs ruled out for the plan being made
     private Set<String> standingNow = Set.of(); // stations already standing for the plan being made
     private Set<String> unlocked = Set.of();
     private int searched, limit;
     private boolean greedy;
+
+    /**
+     * Members of a tag: registry tags from Knowledge ("#minecraft:logs"), plus tool tags
+     * from the same catalog gather requirements use ("#playertwo:tool/pickaxe",
+     * "#playertwo:tool/pickaxe/stone" for stone tier or better).
+     */
+    public List<String> tagItems(String tag) {
+        if (tag.startsWith("#playertwo:tool/")) {
+            String[] p = tag.substring("#playertwo:tool/".length()).split("/");
+            return tools.acceptable(p[0] + (p.length > 1 ? ":" + p[1] : ""));
+        }
+        return knowledge.tagItems(tag);
+    }
+
+    /** The member the planner would work on, and its ordinary plan. */
+    public record AnyPlan(String item, Plan plan) {}
+
+    /**
+     * Plan for {@code stock} of any of {@code items} in total (what is held of every member
+     * counts): the cheapest member by the same plan cost an explicit order would use, so
+     * idle work follows the trees in view instead of a hardcoded species.
+     */
+    public Optional<AnyPlan> planAny(List<String> items, int stock, Map<String, Integer> inventory,
+                                     Set<String> standing, Map<String, Integer> stored, Map<String, Integer> peerSpares) {
+        int have = items.stream().mapToInt(i -> inventory.getOrDefault(i, 0)).sum();
+        if (have >= stock) return Optional.empty();
+        AnyPlan best = null;
+        // planAny runs on the server tick (idle retargeting): a pathological member
+        // search must not hold the tick hostage (watchdog crash, run 50795844914).
+        long deadline = System.nanoTime() + 500_000_000L;
+        for (String item : items.stream().filter(prefs::mayGather)
+                // Held first; otherwise tag order (tool catalog is weakest tier first).
+                // Preference rank must not break ties here: "stone" is a preferred material
+                // prefix, which made stone tools beat wooden ones in the first idle want.
+                .sorted(Comparator.<String>comparingInt(i -> -inventory.getOrDefault(i, 0))).limit(12).toList()) {
+            if (best != null && System.nanoTime() > deadline) break;
+            Plan p = plan(item, inventory.getOrDefault(item, 0) + (stock - have), inventory, standing, stored, peerSpares);
+            if (p.feasible() && (best == null || p.cost() < best.plan().cost() - 1e-9)) best = new AnyPlan(item, p);
+        }
+        return Optional.ofNullable(best);
+    }
 
     private boolean reachable(String item) { return estimates.of(item) < Double.POSITIVE_INFINITY || unlocked.contains(item); }
 
@@ -87,7 +128,7 @@ public final class Planner {
     }
 
     /**
-     * {@code excludedSources}: "item|sourceId" pairs that already failed in the world for this goal
+     * {@code excludedSources}: "item|kind|sourceId" pairs that already failed in the world for this goal
      * (a dead bush route to sticks where no dead bush is): plan around them instead of retrying the
      * same cheapest-on-paper source until the goal is abandoned.
      */
@@ -128,7 +169,7 @@ public final class Planner {
         stack.push(item);
 
         int borrow = Math.min(need, in.peerSpares.getOrDefault(item, 0));
-        if (borrow > 0 && prefs.allowed(item)) {
+        if (borrow > 0 && prefs.allowed(item) && !excluded.contains(item + "|PEER|" + PEER)) { // a peer fetch that failed here is ruled out like any source
             State s = in.copy();
             s.peerSpares.merge(item, -borrow, Integer::sum);
             s.steps.add(new Step.Gather(item, borrow, new Source(Source.Kind.PEER, PEER, 1, PEER_COST)));
@@ -141,11 +182,12 @@ public final class Planner {
         }
 
         int fetch = Math.min(need, in.stored.getOrDefault(item, 0));
-        if (fetch > 0 && prefs.allowed(item)) {
+        if (fetch > 0 && prefs.allowed(item) && !excluded.contains(item + "|CHEST|" + STORAGE)) { // storage unreachable from here (underground): gather instead of retrying the chest forever
             State s = in.copy();
             s.stored.merge(item, -fetch, Integer::sum);
-            s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, FETCH_COST)));
-            s.cost += fetch * FETCH_COST;
+            double fetchCost = availability.fetchCost(item);
+            s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, fetchCost)));
+            s.cost += fetch * fetchCost;
             s.have.merge(item, fetch, Integer::sum);
             // Whatever storage can't cover still has to be got some other way.
             stack.pop();
@@ -163,21 +205,60 @@ public final class Planner {
             int tried = 0;
             for (Source src : sources) {
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
-                if (excluded.contains(item + "|" + src.id())) continue; // already failed here; try the next route
+                // A generated ore is not refused merely because none was in sight or one
+                // branch came up empty: dig to its worldgen level and branch mine,
+                // relocating as needed. But an exclusion earned by prospecting out of
+                // the work area (nether gold ore in the overworld, issue #68) must switch
+                // routes when another source exists; ignoring it replanned the same
+                // hopeless dig forever. Only when every source is excluded does the
+                // prospectable route stay available, so diamond is never unknowable
+                // (runs 50678094670, 50678982063).
+                boolean anyUnexcluded = sources.stream().anyMatch(o ->
+                        !excluded.contains(item + "|" + o.kind() + "|" + o.id()));
+                if (excluded.contains(item + "|" + src.kind() + "|" + src.id())
+                        && (!src.prospectable() || anyUnexcluded)) continue;
                 if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
                 double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src);
                 if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse
                 if (greedy && ++tried > MAX_ALTERNATIVES) break;
                 State s = in.copy();
                 int actions = (int) Math.ceil(need / Math.max(src.yield(), 0.01));
-                if (src.kind() == Source.Kind.INTERACT) {
-                    // The tool field names an item consumed by the interaction (bucket -> milk bucket).
+                if (src.kind() == Source.Kind.INTERACT || src.kind() == Source.Kind.RANCH || src.kind() == Source.Kind.GROW) {
+                    // The tool field names an item consumed by the interaction (bucket -> milk
+                    // bucket; breeding food -> a grown surplus animal to butcher).
                     s = obtain(src.tool(), actions, s, stack, depth + 1);
                     if (s == null) continue;
                     s.have.merge(src.tool(), -actions, Integer::sum);
-                } else if (src.tool() != null) {
-                    s = ensureTool(src.tool(), s, stack, depth + 1);
-                    if (s == null) continue;
+                } else if (src.kind() == Source.Kind.MOB && (src.tool() != null || src.armour() != null)) {
+                    // Equipment adequacy for the prey, declared on the source from the
+                    // mob's traits (hostile/damage/health): a sword, not fists, for a
+                    // hunt, and an armour set before a dangerous mob (enderman tier).
+                    // Ensured through the same tool machinery as a block gather, so
+                    // crafting/fetching the kit is ordinary planner work.
+                    if (src.armour() != null) {
+                        s = ensureArmour(src.armour(), s, stack, depth + 1);
+                        if (s == null) continue;
+                    }
+                    if (src.tool() != null) {
+                        s = ensureTool(src.tool(), s, stack, depth + 1, false);
+                        if (s == null) continue;
+                    }
+                } else if (src.kind() == Source.Kind.BLOCK && (src.tool() != null || src.prospectable())) {
+                    // Equipment adequacy is about the method, not only the drop: a
+                    // prospectable gather searches by branch-mining host rock, which
+                    // needs a pickaxe even when the block itself (gravel for flint)
+                    // drops by hand. Without this the arrow plan sent the companion
+                    // to hand-dig deepslate at y=2 for a whole milestone with no
+                    // pickaxe at all (segment run 51159226906).
+                    boolean digging = !availability.seen(src) && (src.prospectable() || availability.factor(src) > 1.5);
+                    if (src.prospectable() && (src.tool() == null || !src.tool().startsWith("pickaxe"))) {
+                        s = ensureTool("pickaxe:stone", s, stack, depth + 1, digging);
+                        if (s == null) continue;
+                    }
+                    if (src.tool() != null) {
+                        s = ensureTool(src.tool(), s, stack, depth + 1, digging);
+                        if (s == null) continue;
+                    }
                 }
                 s.steps.add(new Step.Gather(item, need, src));
                 s.cost += actions * src.cost() * availability.factor(src);
@@ -671,18 +752,104 @@ public final class Planner {
     }
 
     /** Make sure a tool meeting {@code requirement} (e.g. pickaxe:stone) is in inventory, crafting the cheapest one if not. */
-    private State ensureTool(String requirement, State in, Deque<String> stack, int depth) {
+    private State ensureTool(String requirement, State in, Deque<String> stack, int depth, boolean digging) {
         List<String> ok = tools.acceptable(requirement);
         if (ok.isEmpty()) return in; // "any" or unknown kind: bare hands
-        for (String t : ok) if (in.have.getOrDefault(t, 0) > 0) return in;
-        State best = null;
-        for (String t : ok.stream().filter(this::reachable).limit(MAX_ALTERNATIVES).toList()) {
-            if (goodEnough(best)) break;
-            if (!prefs.allowed(t)) continue;
-            State s = obtain(t, 1, in, stack, depth);
-            if (s != null) best = cheaper(best, s);
+        State ready = null;
+        for (String t : ok) if (in.have.getOrDefault(t, 0) > 0) { ready = in; break; }
+        if (ready == null) {
+            for (String t : ok.stream().filter(this::reachable).limit(MAX_ALTERNATIVES).toList()) {
+                if (goodEnough(ready)) break;
+                if (!prefs.allowed(t)) continue;
+                State s = obtain(t, 1, in, stack, depth);
+                if (s != null) ready = cheaper(ready, s);
+            }
         }
-        return best;
+        if (ready == null) return null;
+        // Prospecting digs far more plain stone than ore: a staircase to diamond level wore
+        // the only iron pickaxe out before any diamond ore, and branch-mining iron broke
+        // stone pickaxe after stone pickaxe until the sticks ran out underground and the
+        // replacement plan wandered after potted bamboo (diamond segment run 50650680575).
+        // A player carries cheap digging pickaxes and saves the ore tool for ore, so stock
+        // two stone-tier pickaxes before a stone-or-better pickaxe gather. Best effort:
+        // if the spares cannot be made here, the gather still goes ahead with what is held.
+        String[] p = requirement.split(":");
+        int minTier = p.length > 1 ? ToolCatalog.TIERS.indexOf(p[1]) : 0;
+        // Spares are for digging to ore that is not in sight. Stocking eight stone
+        // pickaxes and 64 sticks before mining gold ore already in view made the
+        // iron-tier route lose to prospecting nether gold ore in the overworld (#68).
+        if (!digging || !p[0].equals("pickaxe") || minTier < 1) return ready;
+        // Spares are best-effort from carried materials only: stocking sticks
+        // via a log-species gather chain ahead of the goal wandered oak->
+        // spruce->birch->jungle->bamboo with a stone pickaxe already held
+        // (gravel arena run 51247550152). Replacements re-plan on breakage.
+        int carriedSticks = ready.have.getOrDefault("minecraft:stick", 0);
+        int carriedWood = ready.have.entrySet().stream()
+                .filter(e -> e.getKey().endsWith("_planks") || e.getKey().endsWith("_log") || e.getKey().endsWith("_wood"))
+                .mapToInt(java.util.Map.Entry::getValue).sum();
+        final State readyState = ready;
+        int sparesNeeded = Math.max(0, (minTier >= 2 ? 4 : 3)
+                - ok.stream().mapToInt(t -> readyState.have.getOrDefault(t, 0)).sum());
+        if (carriedWood == 0 && carriedSticks < 2 * sparesNeeded) return ready; // spares themselves need sticks
+        List<String> cheap = tools.atTier("pickaxe", 1);
+        final State stocked = ready;
+        int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
+        // Stocking sized to replacement cost, not fixed counts: cobblestone is mined
+        // continuously while branch-mining and replacements re-plan on breakage, so
+        // the kit only needs to bridge until the next re-plan. Four pickaxes total
+        // across all adequate tiers (cheap digging plus ore tools) and 16 sticks
+        // (eight replacements) cover deep prospecting breakage (runs 50672874222,
+        // 50681274293) without a log/stick chain blocking the goal (51054301613).
+        int wantTotal = minTier >= 2 ? 4 : 3;
+        State withSpares = stocked;
+        // Iron-tier prospecting broke the only iron pickaxe at diamond depth and escape
+        // dug stone by hand (gear run 50989042810, tools {}): carry a spare ore tool.
+        if (minTier >= 2) {
+            List<String> oreTools = tools.atTier("pickaxe", 2);
+            int heldOre = oreTools.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
+            if (heldOre < 2) for (String t : oreTools) {
+                if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
+                State s2 = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - heldOre), stocked, stack, depth);
+                if (s2 != null) { withSpares = s2; heldOre = 2; break; }
+            }
+            // Adequate pickaxes already carried: two cheap digging pickaxes plus two
+            // ore tools is a player's kit. Stocking more stone spares and 64 sticks
+            // ahead of the gather inserted a birch-log/stick chain before diamond
+            // mining with 2 iron + 2 stone pickaxes and 15 sticks in hand, and the
+            // log gather wandered x168 while the goal waited (segment 51054301613).
+            // Replacements re-plan when tools actually break.
+            if (held >= 2 && heldOre >= 2) return withSpares;
+        }
+        int heldTotal = held + ok.stream().filter(t -> !cheap.contains(t))
+                .mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
+        if (heldTotal < wantTotal) for (String t : cheap) {
+            if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
+            State s = obtain(t, withSpares.have.getOrDefault(t, 0) + (wantTotal - heldTotal), withSpares, stack, depth);
+            if (s != null) { withSpares = s; break; }
+        }
+        // 16 sticks make eight replacement pickaxes; more only bloats the plan and
+        // inserts a log chain ahead of the goal when sticks are short.
+        if (withSpares.have.getOrDefault("minecraft:stick", 0) < 16 && carriedWood > 0
+                && prefs.allowed("minecraft:stick") && reachable("minecraft:stick") && !stack.contains("minecraft:stick")) {
+            State s = obtain("minecraft:stick", 16, withSpares, stack, depth);
+            if (s != null) return s;
+        }
+        return withSpares;
+    }
+
+    /** Make sure a full armour set meeting {@code requirement} (e.g. armour:iron) is held:
+     *  one piece per slot at that tier or better, obtained like any other planned item. */
+    private State ensureArmour(String requirement, State in, Deque<String> stack, int depth) {
+        String[] p = requirement.split(":");
+        String tier = p.length > 1 ? p[1] : "wood";
+        State s = in;
+        for (String slot : ToolCatalog.ARMOUR_SLOTS) {
+            List<String> ok = tools.acceptable(slot + ":" + tier);
+            if (ok.isEmpty()) continue;
+            s = ensureHeld(ok, s, stack, depth);
+            if (s == null) return null;
+        }
+        return s;
     }
 
     /** Like a tool: one of {@code alts} must be in inventory afterwards, and stays there. */
@@ -698,6 +865,17 @@ public final class Planner {
         return best;
     }
 
+    /** How available an item's best source looks here (seen nearby vs unseen): species in view win. */
+    private double altFactor(String item) {
+        double best = 1.0;
+        boolean any = false;
+        for (Source src : knowledge.sourcesFor(item)) {
+            double f = availability.factor(src);
+            if (Double.isFinite(f) && (!any || f < best)) { best = f; any = true; }
+        }
+        return any ? best : 1.0;
+    }
+
     /** Satisfy an ingredient slot with the cheapest of its alternatives, preferring plentiful held items, then preferred materials. */
     private State obtainAny(Ingredient ing, int runs, State in, Deque<String> stack, int depth) {
         List<String> alts = new ArrayList<>();
@@ -709,6 +887,7 @@ public final class Planner {
         if (ing.uneven()) {
             for (String a : alts) {
                 int need = ing.countFor(a) * runs;
+                if (a.endsWith("_planks") && alts.stream().anyMatch(x -> x.endsWith(":coal") || x.endsWith(":charcoal"))) continue;
                 if (in.have.getOrDefault(a, 0) >= need) {
                     State s = in.copy();
                     s.have.merge(a, -need, Integer::sum);
@@ -718,7 +897,7 @@ public final class Planner {
             List<String> byRank = new ArrayList<>(alts);
             byRank.removeIf(a -> !reachable(a) && in.stored.getOrDefault(a, 0) == 0 && in.peerSpares.getOrDefault(a, 0) == 0);
             byRank.sort(Comparator.comparingInt(prefs::rank)
-                    .thenComparingDouble(a -> estimates.of(a) * ing.countFor(a) * runs).thenComparing(a -> a));
+                    .thenComparingDouble(a -> estimates.of(a) * altFactor(a) * ing.countFor(a) * runs).thenComparing(a -> a));
             State best = null;
             for (String a : byRank) {
                 if (goodEnough(best)) break;
@@ -728,6 +907,11 @@ public final class Planner {
                 if (t == null) continue;
                 t = t.copy();
                 t.have.merge(a, -need, Integer::sum);
+                // Burning planks is burning building material: coal/charcoal in sight
+                // wins even though held planks look free, or the shield's wood goes
+                // up the furnace and the companion wanders after logs (#68 iron).
+                if (a.endsWith("_planks") && alts.stream().anyMatch(x -> x.endsWith(":coal") || x.endsWith(":charcoal")))
+                    t.cost += need * 3.0;
                 best = cheaper(best, t);
             }
             return best;
@@ -748,7 +932,7 @@ public final class Planner {
         // Try the best-ranked few; later alternatives only win if strictly cheaper.
         List<String> byRank = new ArrayList<>(alts);
         byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0 && s.peerSpares.getOrDefault(a, 0) == 0);
-        byRank.sort(Comparator.comparingInt(prefs::rank).thenComparingDouble(estimates::of).thenComparing(a -> a));
+        byRank.sort(Comparator.comparingInt(prefs::rank).thenComparingDouble(a -> estimates.of(a) * altFactor(a)).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {
             if (goodEnough(best)) break;

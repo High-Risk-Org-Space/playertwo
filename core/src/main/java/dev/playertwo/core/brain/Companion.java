@@ -30,19 +30,29 @@ public final class Companion {
     private Goal resume = new Goal.Follow(); // what Unload hands back to
     private final Deque<Goal> queue = new ArrayDeque<>();
     private boolean idleDriven;
+    /** The idle want the current chore is stocking, so a mixed-species total reaching its stock ends the chore. */
+    private Preferences.IdleWant idleWant;
+    private Preferences.IdleWant pendingIdleWant;
     private boolean quickCraft; // a tool made from what's already held: no waiting for the owner to stand still
     private int quickTick;
     private Deque<Step> steps = new ArrayDeque<>();
     private boolean planned;
     private int failures;
+    private int failureLimit = 20;
+    /** Gather sources ("item|kind|sourceId") that failed for the current goal; replans route around them. */
     /** Mana resupply rounds for the current explicit order chain (bounded, see tickObtain). */
     private int manaResupplies;
     /** Gather sources ("item|sourceId") that failed for the current goal; replans route around them. */
     private final Set<String> failedSources = new HashSet<>();
+    /** Times the excluded-source list has been cleared and the plan retried for this goal. */
+    private int planRetries;
+    private int undergroundRetries;
     /** Machine setups already built for the current explicit order chain, so a station that still
      *  does not register as standing is not rebuilt forever. Cleared by the next explicit order. */
     private final Set<String> autoBuilt = new HashSet<>();
     private int idleJobTicks;
+    /** Ordered Obtain that exhausted its routes: when (in {@link #clock}) to replan it from scratch. */
+    private long retryAt;
     private Step lastStep;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
     private final Map<String, Long> givenUp = new HashMap<>();
@@ -97,7 +107,10 @@ public final class Companion {
     public Instinct.Reflex reflex() { return reflex; }
     /** Why the last thing that went wrong did, or empty. */
     public String problem() { return !lastProblem.isEmpty() && ticks - lastProblemAt < PROBLEM_TTL ? lastProblem : ""; }
-    private void recordProblem(String p) { lastProblem = p; lastProblemAt = ticks; }
+    private void recordProblem(String p) {
+        if (!p.equals(lastProblem)) body.decision("problem", String.valueOf(goal), p);
+        lastProblem = p; lastProblemAt = ticks;
+    }
     private void clearProblem() { lastProblem = ""; }
     public Schedule schedule() { return schedule; }
     public void schedule(Schedule s) { schedule = s; }
@@ -147,8 +160,17 @@ public final class Companion {
     private void start(Goal g, boolean idle) {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear();
-        idleJobTicks = 0; order = null; orderTicks = 0; orderNothing = 0;
+        body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
+                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; owner idle, no active order" : "; ordered/queued goal"));
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
+        // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
+        if (!idle) idleWant = null;
+        else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
+        // Wander bound anchors to the ordered goal, not each gather job or idle chore:
+        // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
+        // at a time into unloaded chunks (diamond segment run 50650680575).
+        if (idle) body.anchorIdle(); else body.anchorGoal();
+        idleJobTicks = 0; retryAt = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
 
@@ -156,15 +178,24 @@ public final class Companion {
         ticks++;
         clock++;
         if (survive()) return;
+        if (baseTrip()) return;
         // Java 17 target (1.20.1): no pattern-matching switch.
         if (goal instanceof Goal.Follow) {
             if (!queue.isEmpty()) { next(); return; }
+            // No order queued and stranded underground (seed 42: a food order collapsed
+            // below ground, then Follow stood at y=47): head for the surface instead of
+            // following/idling in the cave. The body refuses when the owner is nearby
+            // underground too, so this never abandons an owner who is down there.
+            if (body.escapeIfUnderground()) return;
             body.followOwner(4.0);
             if (settings.autonomy == Settings.Autonomy.COMMANDED_ONLY) return;
             if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.unfinished() && body.tidyUp() == Status.RUNNING) return;
             Optional<Goal> tool = quickTick++ % 20 == 0 ? freeTool() : Optional.empty();
             if (tool.isPresent()) { start(tool.get(), true); quickCraft = true; }
-            else if (ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS) pickIdleChore().ifPresent(g -> start(g, true));
+            else if (ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS) {
+                if (body.autoDeposit(true) == Status.RUNNING) return;
+                pickIdleChore().ifPresent(g -> start(g, true));
+            }
         }
         else if (goal instanceof Goal.Unload) {
             Status st = body.unload();
@@ -193,13 +224,13 @@ public final class Companion {
         else if (goal instanceof Goal.Grindstone g) once(body.grindstone(g.item()), "", "I couldn't grind that down", "");
         else if (goal instanceof Goal.EncodePattern e) tickEncode(e);
         else if (goal instanceof Goal.Explore e) once(body.explore(e),
-                e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress." : "Explored " + e.kind() + ".",
+                e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress."
+                        : e.kind().equals("nether") ? "I'm in the nether." : e.kind().equals("overworld") ? "I'm back in the overworld."
+                        : e.kind().equals("end") ? "I'm in the end." : "Explored " + e.kind() + ".",
                 "I couldn't finish exploring", "");
         else if (goal instanceof Goal.Farm) {
-            // Nothing ripe for a while -> go back to following instead of idling at the field.
-            Status st = body.farm();
-            if (st != Status.FAILED) idleJobTicks = 0;
-            else if (++idleJobTicks > NOTHING_TICKS) { clearProblem(); finish("Nothing left to harvest."); }
+            // Legacy vague goal: producing needs an item and an amount.
+            finish("Tell me how many of what to get, like 'get 5 wheat'.");
         }
         else if (goal instanceof Goal.Job j) {
             Status st = body.job(j);
@@ -211,6 +242,11 @@ public final class Companion {
                 finish(why.isEmpty() ? "Nothing more to do for " + j.job() + "." : "Stopping " + j.job() + ": " + why + ".");
             }
         }
+        else if (goal instanceof Goal.Retrieve r) {
+            Status st = body.retrieve(r);
+            if (st == Status.SUCCESS) { clearProblem(); body.say("Got my things back."); start(r.then(), false); }
+            else if (st == Status.FAILED) { body.say("I couldn't get my things back; carrying on."); start(r.then(), false); }
+        }
         else if (goal instanceof Goal.Duty) duty();
         else if (goal instanceof Goal.Build b) tickBuild(b);
         else if (goal instanceof Goal.Obtain o) {
@@ -219,15 +255,64 @@ public final class Companion {
                 if (body.unfinished() && body.tidyUp() == Status.RUNNING) return; // not with a tree half down
                 start(new Goal.Follow(), false); return;
             }
+            if (body.autoDeposit(false) == Status.RUNNING) return;
             tickObtain(o);
         }
+    }
+
+
+    // Base return is a state check, like a player ending a mining run: tools
+    // running out AND pack nearly full, checked periodically whatever the goal
+    // is. Thresholds: wornOut = every copy of a tool at >=90% damage (<10%
+    // durability left, less than the trip home plus a few more blocks at any
+    // tier); freeSlots <= 2 leaves room for the goal item and one drop stack
+    // before pickups start hitting the ground. Either alone is normal work
+    // (planner restocks a tool; surplus toss frees a slot); both together mean
+    // the run is over. Hysteresis: after a trip the state must clear (deposit
+    // frees slots / fresh tool) before it can trigger again.
+    private int baseTripPhase; // 0 none, 1 returning, 2 depositing
+    private boolean baseTripArmed = true;
+    private boolean baseTrip() {
+        if (baseTripPhase == 1) {
+            Status rs = body.returnToBase("tools worn out, pack full");
+            if (rs == Status.RUNNING) return true;
+            baseTripPhase = rs == Status.SUCCESS ? 2 : 0;
+            body.decision("base-trip", String.valueOf(goal), "arrived=" + rs + "; depositing");
+            return true;
+        }
+        if (baseTripPhase == 2) {
+            Status us = body.unload();
+            if (us == Status.RUNNING) return true;
+            baseTripPhase = 0; planned = false;
+            body.decision("base-trip-done", String.valueOf(goal),
+                    "deposit=" + us + " freeSlots=" + body.freeSlots() + "; resuming, planner restocks tools");
+            return true;
+        }
+        if (clock % 5 != 0) return false;
+        boolean worn = !body.wornOut().isEmpty();
+        boolean full = body.freeSlots() <= 2;
+        if (worn || full) body.debug("base-trip check worn=" + body.wornOut() + " freeSlots=" + body.freeSlots()
+                + " away=" + body.awayFromBase() + " armed=" + baseTripArmed + " goal=" + goal);
+        if (!worn || !full) { baseTripArmed = true; return false; }
+        if (!baseTripArmed || !body.awayFromBase()) return false;
+        if (goal instanceof Goal.Follow || goal instanceof Goal.Stay
+                || goal instanceof Goal.DragonFight || goal instanceof Goal.Retrieve) return false;
+        baseTripArmed = false;
+        baseTripPhase = 1;
+        body.decision("base-trip", String.valueOf(goal),
+                "state check: wornOut=" + body.wornOut() + " freeSlots=" + body.freeSlots() + "; returning to base");
+        body.debug("base-trip state check: wornOut=" + body.wornOut() + " freeSlots=" + body.freeSlots());
+        return true;
     }
 
     /** @return true if instinct used this tick */
     private boolean survive() {
         boolean working = !(goal instanceof Goal.Follow || goal instanceof Goal.Stay) || idleDriven;
         Instinct.Reflex r = Instinct.decide(body.vitals(), working);
-        if (r != reflex) { reflex = r; if (r != Instinct.Reflex.NONE) body.debug("instinct " + r); }
+        if (r != reflex) {
+            reflex = r;
+            if (r != Instinct.Reflex.NONE) { body.debug("instinct " + r); body.decision("survival-reflex", String.valueOf(goal), String.valueOf(r)); }
+        }
         // Feeding the owner only fits around following them.
         if (r == Instinct.Reflex.NONE || r == Instinct.Reflex.FEED_OWNER && !(goal instanceof Goal.Follow)) return false;
         return body.react(r) == Status.RUNNING;
@@ -301,6 +386,14 @@ public final class Companion {
         return inv;
     }
 
+    private Map<String, Integer> spendableAny(List<String> targets) {
+        Map<String, Integer> inv = new HashMap<>(body.inventory());
+        kept.entrySet().removeIf(e -> { e.setValue(Math.min(e.getValue(), inv.getOrDefault(e.getKey(), 0))); return e.getValue() <= 0; });
+        kept.forEach((item, n) -> { if (!targets.contains(item)) inv.merge(item, -n, Integer::sum); });
+        inv.values().removeIf(n -> n <= 0);
+        return inv;
+    }
+
     /** The inventory without tools that are about to break. */
     private Map<String, Integer> usable() {
         Set<String> worn = body.wornOut();
@@ -310,32 +403,24 @@ public final class Companion {
         return inv;
     }
 
-    /** A wanted tool that can be crafted or borrowed right now from held, stored, or peer spares, without gathering in the world. */
+    /** A wanted item that can be crafted or borrowed right now from held, stored, or peer spares, without gathering in the world. */
     private Optional<Goal> freeTool() {
+        pendingIdleWant = null;
         var inv = usable();
         body.glanceStorage();
         Map<String, Integer> stored = body.stored();
         Map<String, Integer> peerSpares = body.peerSpares();
         if (inv.isEmpty() && stored.isEmpty() && peerSpares.isEmpty()) return Optional.empty();
         for (var w : prefs.idleWants) {
-            if (!w.ordered() || w.anyOf().stream().anyMatch(this::resting) || w.anyOf().stream().anyMatch(i -> inv.getOrDefault(i, 0) >= w.stock())) continue;
-            // Prefer a ready-made higher-tier tool already sitting in storage or on a peer.
-            for (int idx = w.anyOf().size() - 1; idx >= 0; idx--) {
-                String direct = w.anyOf().get(idx);
-                if (!prefs.mayGather(direct)) continue;
-                if (stored.getOrDefault(direct, 0) > 0 || peerSpares.getOrDefault(direct, 0) > 0) {
-                    Map<String, Integer> have = spendable(direct);
-                    have.keySet().removeAll(body.wornOut());
-                    Plan p = planner.plan(direct, 1, have, body.nearbyStations(), stored, peerSpares);
-                    if (isFreeToolPlan(p)) return Optional.of(new Goal.Obtain(direct, 1));
-                }
-            }
-            String item = w.anyOf().stream().filter(prefs::mayGather).findFirst().orElse(null);
-            if (item == null) continue;
-            Map<String, Integer> have = spendable(item);
+            var members = planner.tagItems(w.tag());
+            if (members.isEmpty() || members.stream().anyMatch(this::resting)) continue;
+            Map<String, Integer> have = spendableAny(members);
             have.keySet().removeAll(body.wornOut());
-            Plan p = planner.plan(item, 1, have, body.nearbyStations(), stored, peerSpares);
-            if (isFreeToolPlan(p)) return Optional.of(new Goal.Obtain(item, 1));
+            var any = planner.planAny(members, w.stock(), have, body.nearbyStations(), stored, peerSpares);
+            if (any.isPresent() && isFreeToolPlan(any.get().plan())) {
+                pendingIdleWant = w;
+                return Optional.of(new Goal.Obtain(any.get().item(), have.getOrDefault(any.get().item(), 0) + 1));
+            }
         }
         return Optional.empty();
     }
@@ -350,6 +435,7 @@ public final class Companion {
 
     /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
     private Optional<Goal> pickIdleChore() {
+        pendingIdleWant = null;
         if (body.scanDue()) return Optional.of(new Goal.Scan());
         body.glanceStorage();
         var inv = usable();
@@ -361,31 +447,22 @@ public final class Companion {
                 return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
         }
         for (var w : prefs.idleWants) {
-            int have = 0;
-            for (String item : w.anyOf()) have += inv.getOrDefault(item, 0);
-            if (have >= w.stock() || w.anyOf().stream().anyMatch(this::resting)) continue;
-            var allowed = w.anyOf().stream().filter(prefs::mayGather);
-            String target;
-            if (w.byPickaxe()) {
-                boolean pick = inv.entrySet().stream().anyMatch(e -> e.getValue() > 0 && e.getKey().endsWith("_pickaxe"));
-                var list = allowed.toList();
-                target = list.isEmpty() ? null : list.get(pick ? 0 : list.size() - 1);
-            } else if (w.ordered()) {
-                // A ready-made higher-tier tool in storage or on a peer beats crafting the first tier:
-                // otherwise an interrupted free-tool fetch turns into wandering off to make a wooden one.
-                var list = allowed.toList();
-                target = null;
-                for (int i = list.size() - 1; i >= 0 && target == null; i--)
-                    if (stored.getOrDefault(list.get(i), 0) > 0 || peerSpares.getOrDefault(list.get(i), 0) > 0) target = list.get(i);
-                if (target == null && !list.isEmpty()) target = list.get(0);
-            } else target = allowed.min(Comparator.comparingInt(prefs::rank)).orElse(null);
-            if (target == null) continue;
+            var members = planner.tagItems(w.tag());
+            int have = members.stream().mapToInt(i -> inv.getOrDefault(i, 0)).sum();
+            if (have >= w.stock() || members.stream().anyMatch(this::resting)) continue;
+            // The planner picks the member and the route, exactly as for an explicit order:
+            // no species list, ordering, or by-pickaxe rule lives in idle any more.
+            var any = planner.planAny(members, w.stock(), spendableAny(members), body.nearbyStations(), stored, peerSpares);
+            if (any.isEmpty()) continue;
+            String target = any.get().item();
+            pendingIdleWant = w;
             return Optional.of(new Goal.Obtain(target, body.inventory().getOrDefault(target, 0) + (w.stock() - have)));
         }
         return Optional.empty();
     }
 
     private void finish(String msg) {
+        body.decision(idleDriven ? "idle-exit" : "goal-finished", String.valueOf(goal), msg);
         ended("done", ""); // unless it has already been told otherwise
         if (!idleDriven && !msg.isEmpty()) body.say(msg); // empty: the body already said what happened
         next();
@@ -400,25 +477,44 @@ public final class Companion {
     private Goal.Obtain retargetIdle(Goal.Obtain o) {
         var inv = body.inventory();
         for (var w : prefs.idleWants) {
-            if (!w.anyOf().contains(o.item()) || w.ordered() || w.byPickaxe()) continue;
-            int have = 0;
-            for (String item : w.anyOf()) have += inv.getOrDefault(item, 0);
-            String best = o.item(); double bestCost = Double.MAX_VALUE;
-            for (String item : w.anyOf().stream().filter(prefs::mayGather).sorted(Comparator.comparingInt(prefs::rank)).toList()) {
-                Plan p = planner.plan(item, inv.getOrDefault(item, 0) + 1, inv);
-                if (p.feasible() && p.cost() < bestCost - 1e-9) { bestCost = p.cost(); best = item; }
-            }
-            if (best.equals(o.item())) return o;
-            body.debug("retarget idle " + o.item() + " -> " + best);
-            Goal.Obtain n = new Goal.Obtain(best, inv.getOrDefault(best, 0) + Math.max(1, w.stock() - have));
+            var members = planner.tagItems(w.tag());
+            if (!members.contains(o.item())) continue;
+            int have = members.stream().mapToInt(i -> inv.getOrDefault(i, 0)).sum();
+            var any = planner.planAny(members, w.stock(), inv, body.nearbyStations(), body.stored(), body.peerSpares());
+            if (any.isEmpty() || any.get().item().equals(o.item())) return o;
+            body.debug("retarget idle " + o.item() + " -> " + any.get().item());
+            Goal.Obtain n = new Goal.Obtain(any.get().item(), inv.getOrDefault(any.get().item(), 0) + Math.max(1, w.stock() - have));
             start(n, true);
             return n;
         }
         return o;
     }
 
+    /**
+     * The chore's tag stock is met, whatever the mix: finishing a tree of another species
+     * (seed 2026: 26 oak carried, tidy felled the total past 32) must end the logs chore,
+     * not send it after the original species' remaining count. planAny is empty in exactly
+     * this state, which retargetIdle used to read as "keep the current target".
+     */
+    private boolean idleStockMet(Goal.Obtain o) {
+        if (idleWant == null) return false;
+        var members = planner.tagItems(idleWant.tag());
+        if (!members.contains(o.item())) return false;
+        var inv = body.inventory();
+        return members.stream().mapToInt(i -> inv.getOrDefault(i, 0)).sum() >= idleWant.stock();
+    }
+
     private void tickObtain(Goal.Obtain o) {
+        if (idleDriven && idleStockMet(o)) {
+            if (body.tidyUp() == Status.RUNNING) return; // finish the tree, take scaffolding down, then stop
+            if (ticks - lastProblemAt >= 600) clearProblem();
+            finish("Got " + o.count() + " " + o.item() + ".");
+            return;
+        }
         if (idleDriven && (!planned || ++retargetTick % 100 == 0)) { o = retargetIdle(o); }
+        // An ordered goal resting between retry cycles stays the goal (and stays busy, so its
+        // chunks stay loaded): it is not dropped to Follow/idle chores.
+        if (!idleDriven && clock < retryAt) return;
         switch (executePlan(o.item(), o.count())) {
             case DONE -> {
                 if (!idleDriven) kept.merge(o.item(), o.count(), Math::max);
@@ -442,10 +538,27 @@ public final class Companion {
                     start(new Goal.Obtain("minecraft:charcoal", target), false);
                     return;
                 }
-                if (idleDriven) givenUp.put(o.item(), clock + 20 * 30);
                 recordProblem(planProblem);
-                ended("failed", lastProblem);
-                finish(lastProblem + ".");
+                if (idleDriven) {
+                    givenUp.put(o.item(), clock + 20 * 30);
+                    ended("failed", lastProblem);
+                    finish(lastProblem + ".");
+                } else {
+                    // An explicit order is not abandoned because every route failed here and
+                    // now: death can strip its tools, a hunt can find no prey in reach, and
+                    // falling back to Follow left it idle in an unloaded chunk for the rest
+                    // of the milestone (seed 777 run 50753140740: cooked_beef failed, the
+                    // queued cobblestone finished, then Follow/idle until dim=None). Report
+                    // the trouble, rest, then replan the same goal through the ordinary
+                    // planner with the excluded routes cleared. The owner can still cancel
+                    // or skip it; the queue behind it waits its turn.
+                    body.debug("ordered " + o.item() + " failed (" + planProblem + "); resting, then replanning it");
+                    body.say("I'm stuck on " + o.item() + " for now; I'll keep trying.");
+                    // Exclusions persist across rest/replan: clearing them here
+                    // re-chose the unreachable spider every cycle (run 50957419523).
+                    planRetries = 0; planned = false; failures = 0; // body must move/explore between clears (wander-bound fix, 50971743432)
+                    retryAt = clock + 20 * 60;
+                }
             }
             case RUNNING -> {}
         }
@@ -456,6 +569,10 @@ public final class Companion {
     private Step buildStep;
     /** Why {@link #executePlan} last gave up, in words for the owner. */
     private String planProblem = "";
+    /** Last step failure for the item being got, so a plan that then turns infeasible
+     *  (every source excluded by that failure) reports the concrete blocked reason
+     *  instead of "I don't know how to get it" (seed 1 escape-cooldown log gather). */
+    private String lastStepProblem = "", lastStepProblemItem = "";
 
     /**
      * One tick of getting {@code count} of {@code item} into the inventory, planning through the
@@ -473,20 +590,42 @@ public final class Companion {
             // that are sitting in a chest beside the companion.
             body.glanceStorage();
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
+            if (!p.feasible() && !failedSources.isEmpty() && ++planRetries <= (idleDriven ? 2 : 3)) {
+                // Every route was ruled out by a local wedge (a flooded cave, a cliff), not by
+                // the item being ungettable: clear the exclusions and try again from wherever
+                // the companion has got to, rather than declaring it unknowable (iron segment
+                // run 50609471757: both iron ores excluded, "I don't know how to get
+                // minecraft:iron_pickaxe here" 19 s into the milestone).
+                body.debug("plan for " + item + " infeasible only through excluded sources; clearing and retrying");
+                body.decision("replan", item, "only excluded sources remained; clearing exclusions and retrying");
+                failedSources.clear();
+                return PlanResult.RUNNING;
+            }
             if (!p.feasible()) {
                 if (tryAutoBuildStation(item)) return PlanResult.RUNNING;
+                if (item.equals(lastStepProblemItem) && !lastStepProblem.isEmpty()) {
+                    planProblem = "I'm stuck on " + item + ": " + lastStepProblem;
+                    return PlanResult.FAILED;
+                }
                 String why = planner.explain(item, body.inventory(), body.nearbyStations());
                 planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);
+                body.decision("plan-failed", item, planProblem + "; have=" + body.inventory().getOrDefault(item, 0) + " need=" + count);
                 return PlanResult.FAILED;
             }
             steps = new ArrayDeque<>(p.steps());
             planSize = steps.size();
             planned = true;
             body.debug("plan for " + count + "x " + item + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
+            body.decision("plan-chosen", item, "have=" + body.inventory().getOrDefault(item, 0) + " need=" + count
+                    + " steps=" + p.steps().size() + " cost=" + Math.round(p.cost())
+                    + (p.steps().isEmpty() ? "" : " first=" + p.steps().get(0)));
         }
         Step s = steps.peek();
         if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
-        if (s != lastStep) { lastStep = s; body.debug("step " + s); }
+        if (s != lastStep) {
+            lastStep = s; body.debug("step " + s);
+            body.decision("step-start", item, String.valueOf(s));
+        }
         Status st;
         if (s instanceof Step.Gather g) st = body.gather(g.item(), g.count(), g.source());
         else if (s instanceof Step.Build b) {
@@ -495,14 +634,37 @@ public final class Companion {
             if (buildStep != s) { buildStep = s; body.beginBuild(b.build()); }
             st = body.build(b.build());
         } else st = body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
-        if (st != Status.RUNNING) body.debug("step " + st + ": " + s);
+        if (st != Status.RUNNING) {
+            body.debug("step " + st + ": " + s);
+            body.decision(st == Status.SUCCESS ? "step-done" : "step-failed", item,
+                    s + (st == Status.FAILED && !body.problem().isEmpty() ? "; " + body.problem() : ""));
+        }
         if (st == Status.SUCCESS) {
-            steps.poll(); failures = 0;
+            steps.poll(); failures = 0; lastStepProblem = ""; lastStepProblemItem = "";
             // Felling a whole tree or ore vein yields more than one step asked for: re-plan so we don't gather it again.
             if (s instanceof Step.Gather g && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item())))
                 planned = false;
         }
         else if (st == Status.FAILED) {
+            // Spare digging pickaxes are best-effort stock, not the goal: a spare craft
+            // that cannot fit must not terminal-fail diamond gear while an iron/diamond
+            // pickaxe is in hand (runs 50670030712, 50674713198). Skip it, keep the plan.
+            if (s instanceof Step.Craft c && (c.recipe().output().equals("minecraft:stone_pickaxe") || c.recipe().output().equals("minecraft:wooden_pickaxe"))
+                    && !item.equals(c.recipe().output())
+                    && body.inventory().keySet().stream().anyMatch(i -> i.endsWith("_pickaxe"))) {
+                body.debug("spare " + c.recipe().output() + " craft failed (" + body.problem() + "); proceeding with held pickaxe");
+                steps.poll();
+                return PlanResult.RUNNING;
+            }
+            if (!body.problem().isEmpty()) { lastStepProblem = body.problem(); lastStepProblemItem = item; }
+            // Wedged underground escaping is not the source's fault: excluding every source
+            // in turn made iron_pickaxe terminal in 9 s (iron run 50617951856), and
+            // re-planning from scratch every tick at unlimited tick rate blew the server
+            // watchdog (diamond run 50618870219, 60 s tick in executePlan). Keep the plan
+            // and step; retry as-is while the escape cooldown lets work proceed.
+            if (body.problem().contains("can't get out from underground") && ++undergroundRetries <= 20)
+                return PlanResult.RUNNING;
+            undergroundRetries = 0;
             // A build step that failed part-way (wedged in a structure's gap, say) retries
             // finishing the same structure before any replan: replanning against the
             // half-built station standing nearby would skip the unfinished cells and
@@ -512,12 +674,43 @@ public final class Companion {
                 body.debug("build step failed, retrying the same structure: " + body.problem());
                 return PlanResult.RUNNING;
             }
+            // A failed step never triggers base return: that is a state check
+            // (tools running out + pack full), independent of the current goal.
             planned = false;
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.
-            boolean newRoute = s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().id());
+            // A missing/broken tool is not the source's fault: re-planning crafts a replacement
+            // and tries the same source again, so it is not excluded.
+            boolean toolFailure = body.problem().contains("right tool");
+            // Generated ore: an empty branch or a wedged shaft relocates the dig, it does
+            // not rule the ore out. Re-plan (resupplying tools/food as needed) and dig again
+            // rather than refusing diamond etc. because none was visible at the surface.
+            if (!toolFailure && s instanceof Step.Gather g && g.source().prospectable()
+                    && !body.problem().contains("left the work area")
+                    && !body.problem().contains("does not generate here")) {
+                body.debug("ore gather failed (" + body.problem() + "); relocating prospecting for " + g.source().id());
+                failures = 0;
+                return PlanResult.RUNNING;
+            }
+            boolean newRoute = !toolFailure && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().kind() + "|" + g.source().id());
+            if (!toolFailure && s instanceof Step.Gather g) {
+                // No oak here means no oak in any form: without this, charcoal for torches
+                // re-planned through oak_wood, stripped_oak_log and stripped_oak_wood, each a
+                // long wander, before trying the birch standing all around (foundation run
+                // 50608354141). The same species' other forms are ruled out together.
+                var m = java.util.regex.Pattern.compile("^([^:]+):(?:stripped_)?(.+?)_(?:log|wood)$").matcher(g.item());
+                if (m.matches()) for (String form : List.of("_log", "_wood"))
+                    for (String pre : List.of("", "stripped_")) {
+                        String formItem = m.group(1) + ":" + pre + m.group(2) + form;
+                        newRoute |= failedSources.add(formItem + "|BLOCK|" + formItem);
+                    }
+            }
             if (newRoute) body.debug("gather source failed, replanning without " + ((Step.Gather) s).source().id() + " for " + ((Step.Gather) s).item());
-            if (++failures < (newRoute ? 8 : 3)) return PlanResult.RUNNING;
+            // An ordered goal keeps trying new routes longer than an idle chore: torch
+            // planning burned its 8 failures on excluded log species, coal prospecting
+            // and a wither-skeleton route in seconds, then idled the milestone away
+            // (foundation segment run 50663047779).
+            if (++failures < (idleDriven ? (newRoute ? 8 : 3) : failureLimit)) return PlanResult.RUNNING; // ordered goal: replan/resupply, never refuse on a craft/station hiccup
             String why = body.problem();
             if (why.isEmpty()) why = describe(s) + " keeps failing";
             planProblem = "I'm stuck on " + item + ": " + why;
@@ -585,28 +778,28 @@ public final class Companion {
     private final Map<String, String> buildChoice = new HashMap<>();
     /** Materials already tried for this build and found ungettable here. */
     private final Set<String> buildTried = new HashSet<>();
+    /** Placement failures for this build order; a wedged attempt is retried, not terminal. */
+    private int buildFailures;
+    /** The shelter chest could not be got here (no wood at all): build the hut without it rather than not at all. */
+    private boolean buildSkipChest;
+    /** The shelter bed could not be got here (no wool): build without it; respawn stays world spawn. */
+    private boolean buildSkipBed;
 
     private void tickBuild(Goal.Build b) {
         if (buildSeen != b) {
             buildSeen = b; buildResolved = null; buildChoice.clear(); buildTried.clear();
-            planned = false; failures = 0;
+            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false; buildSkipBed = false;
             body.beginBuild(b);
         }
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
         Map<String, Integer> remaining = body.remainingBuild(buildResolved);
         if (remaining.isEmpty()) {
             // Let the body finish up first (step out of a shelter it built around itself, or
-            // hammer a cube into a machine). A cube already formed needs no tool; one still
-            // waiting to be formed does, so a missing tool is gathered, not a failure.
-            Status st = body.build(buildResolved);
-            if (st == Status.SUCCESS) { clearProblem(); finish("Built the " + b.name() + "."); }
-            else if (st == Status.FAILED) {
-                if (b.finish() != null && body.inventory().getOrDefault(b.finish().tool(), 0) == 0
-                        && executePlan(b.finish().tool(), 1) != PlanResult.FAILED) return;
-                trouble("I couldn't build the " + b.name(), "something is in the way");
-                ended("failed", lastProblem);
-                next();
-            }
+            // hammer a cube into a machine). A cube still waiting to be formed needs its tool:
+            // a missing one is gathered, not a failure.
+            if (b.finish() != null && body.inventory().getOrDefault(b.finish().tool(), 0) == 0
+                    && executePlan(b.finish().tool(), 1) != PlanResult.FAILED) return;
+            buildStep(b);
             return;
         }
         Map<String, Integer> inv = body.inventory();
@@ -614,13 +807,31 @@ public final class Companion {
             int have = inv.getOrDefault(e.getKey(), 0);
             if (have >= e.getValue()) continue;
             // Gather what's missing through the planner, exactly like an Obtain for it.
-            switch (executePlan(e.getKey(), e.getValue())) {
+            // A build material that isn't here (oak logs for shelter planks, run
+            // 50687676642) must fail over to the next material kind in a few tries,
+            // not burn the whole shelter cap retrying one species.
+            failureLimit = 3;
+            PlanResult materialResult = executePlan(e.getKey(), e.getValue());
+            failureLimit = 20;
+            switch (materialResult) {
                 case DONE -> planned = false;
                 case FAILED -> {
                     planned = false;
                     String group = buildChoice.entrySet().stream()
                             .filter(c -> c.getValue().equals(e.getKey())).map(Map.Entry::getKey).findFirst().orElse(null);
-                    if (group == null) { // an exact material (obsidian): no substitute to fall through to
+                    if (dev.playertwo.core.blueprint.Blueprints.BED.equals(group) && !buildSkipBed) {
+                        // No wool gettable here: every bed colour fails the same way, so don't
+                        // try all sixteen. The hut still stands; respawn stays world spawn.
+                        buildSkipBed = true;
+                        body.debug("build shelter: no bed gettable here (" + planProblem + "), building without one");
+                        buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
+                                .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish());
+                    } else if (group == null && b.name().equals("shelter") && e.getKey().equals("minecraft:chest") && !buildSkipChest) {
+                        buildSkipChest = true;
+                        body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");
+                        buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
+                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList(), b.finish());
+                    } else if (group == null) { // an exact material (obsidian): no substitute to fall through to
                         recordProblem(planProblem);
                         ended("failed", lastProblem);
                         finish("I couldn't build the " + b.name() + ": " + planProblem + ".");
@@ -650,9 +861,21 @@ public final class Companion {
             return;
         }
         planned = false; // materials in hand; a later shortage re-plans from scratch
+        buildStep(b);
+    }
+
+    /**
+     * One placement tick. A single FAILED is not the end of the order: the watchdog can abort
+     * the first placement tick for a wedge that happened while gathering materials (the shelter
+     * runs that died 1-3 s after "Building the shelter", with most cells already placed), and
+     * the body rotates to another cell on retry. Only repeated failures give up, like a plan step.
+     */
+    private void buildStep(Goal.Build b) {
         Status st = body.build(buildResolved);
-        if (st == Status.SUCCESS) { clearProblem(); finish("Built the " + b.name() + "."); }
-        else if (st == Status.FAILED) {
+        if (st == Status.SUCCESS) { buildFailures = 0; clearProblem(); finish("Built the " + b.name() + "."); }
+        else if (st == Status.FAILED && ++buildFailures < 3) {
+            body.debug("build " + b.name() + " attempt failed (" + buildFailures + "), retrying: " + body.problem());
+        } else if (st == Status.FAILED) {
             trouble("I couldn't build the " + b.name(), "something is in the way");
             ended("failed", lastProblem);
             next();
@@ -679,6 +902,20 @@ public final class Companion {
         }
         for (var e : wanted.entrySet()) {
             if (buildChoice.containsKey(e.getKey())) continue;
+            if (e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.BED) && !buildSkipBed) {
+                // A bed is only crafted from wool already in hand (or storage): hunting sheep
+                // for it wandered 280 blocks from the site through string sources (run
+                // 50613754799). No wool carried, no bed; respawn stays world spawn.
+                Map<String, Integer> have = new HashMap<>(body.inventory());
+                body.stored().forEach((k, v) -> have.merge(k, v, Integer::sum));
+                boolean canBed = have.keySet().stream().anyMatch(k -> k.endsWith("_bed"))
+                        || have.entrySet().stream().anyMatch(en -> en.getKey().endsWith("_wool") && en.getValue() >= 3);
+                if (!canBed) {
+                    buildSkipBed = true;
+                    body.debug("build " + b.name() + ": no bed gettable here (no wool carried), building without one");
+                    continue;
+                }
+            }
             if (dropChannel && (e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
                     || e.getKey().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
             if (dev.playertwo.core.blueprint.Blueprints.GROUPS.get(e.getKey()) == null) continue;
@@ -686,6 +923,8 @@ public final class Companion {
         }
         List<Goal.Placement> placed = new ArrayList<>();
         for (Goal.Placement p : b.placements()) {
+            if (buildSkipChest && p.item().equals("minecraft:chest")) continue; // a material re-resolve must not resurrect it
+            if (buildSkipBed && p.item().equals(dev.playertwo.core.blueprint.Blueprints.BED)) continue;
             if (dropChannel && (p.item().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
                     || p.item().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
             placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.state()));
@@ -704,6 +943,11 @@ public final class Companion {
                 if (p.feasible() && p.cost() < bestCost - 1e-9) { bestCost = p.cost(); best = candidate; }
             }
             if (best != null) break; // a dearer tier is only for when this one can't be got at all
+        }
+        if (best == null && group.equals(dev.playertwo.core.blueprint.Blueprints.BED)) {
+            buildSkipBed = true; // no bed route at all here: optional, like the chest
+            body.debug("build " + b.name() + ": no bed gettable here, building without one");
+            return true;
         }
         if (best == null) {
             recordProblem("I don't know how to get building material for the " + b.name() + " here");

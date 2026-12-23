@@ -439,9 +439,7 @@ final class SmelteryWork {
         var centre = net.minecraft.world.phys.Vec3.atCenterOf(lava);
         if (me.getEyePosition().distanceToSqr(centre) > 3.6 * 3.6 || !me.level().getBlockState(me.blockPosition()).getFluidState().isEmpty()) {
             BlockPos stand = standBeside(lava);
-            if (body.walkTo(stand) && me.getEyePosition().distanceToSqr(centre) > 3.6 * 3.6
-                    && me.getNavigation().isDone())
-                me.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 1.0);
+            body.walkTo(stand); // unified navigation to the stand cell; no vanilla hop after it
             return Status.RUNNING;
         }
         me.getNavigation().stop();

@@ -166,13 +166,12 @@ public final class BundledModel implements LlmClient {
             case "bring" -> g.mention().<List<Goal>>map(m -> List.of(new Goal.Obtain(m.item(), amount(words, m)), new Goal.Deliver(m.item(), amount(words, m), "owner"))).orElse(List.of());
             case "follow" -> List.of(new Goal.Follow());
             case "stay" -> List.of(new Goal.Stay());
-            case "farm" -> List.of(new Goal.Farm());
             case "unload" -> List.of(new Goal.Unload());
             case "refuel" -> List.of(new Goal.Refuel());
             case "flatten" -> List.of(new Goal.Flatten());
             case "duty" -> List.of(new Goal.Duty());
             case "scan" -> List.of(new Goal.Scan());
-            case "guard", "trees", "fish", "collect", "shear", "milk", "breed", "torch", "extinguish" -> List.of(new Goal.Job(g.label(), CommandParser.DEFAULT_RADIUS));
+            case "guard", "collect", "torch", "extinguish" -> List.of(new Goal.Job(g.label(), CommandParser.DEFAULT_RADIUS));
             default -> List.of();
         };
     }

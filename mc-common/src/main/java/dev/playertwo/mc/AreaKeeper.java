@@ -16,6 +16,15 @@ import net.minecraft.world.level.ChunkPos;
  * moment it crossed into the next chunk, before its next renewal could move the ticket (found by the exploration
  * scenarios, which walk beyond the forceloaded arena). Radius 3 keeps the neighbouring chunks entity-ticking too.
  *
+ * <p>The work ticket never expires on a timer: adding an equal ticket again is a no-op in
+ * the distance manager and does not refresh its timeout, so a companion working beyond every
+ * forceloaded area froze when the first ticket expired 100 ticks in and its chunk unloaded
+ * before the next renewal could land (iron segment run 50606150963, frozen at 12,54,-129
+ * for the rest of the milestone cap while the server spun 1.7M empty ticks; foundation run
+ * 50608354141 froze the same way at 104,70,144). Instead the ticket is removed explicitly
+ * when the companion moves to another chunk or stops working, so at most one area per
+ * companion is ever held.
+ *
  * <p>Every renewal also resets the level's idle timer: a dimension with no player in it stops ticking
  * entities entirely after 300 ticks, tickets or not, so a companion working (or waiting out a portal
  * cooldown) in the nether would freeze mid-task about fifteen seconds after the last player left.
@@ -23,12 +32,14 @@ import net.minecraft.world.level.ChunkPos;
 final class AreaKeeper {
     private AreaKeeper() {}
 
-    private static final TicketType<ChunkPos> TICKET = TicketType.create("playertwo", Comparator.comparingLong(ChunkPos::toLong), 100);
+    private static final TicketType<ChunkPos> TICKET = TicketType.create("playertwo", Comparator.comparingLong(ChunkPos::toLong), 0); // no timeout: removed on move/release
     /** After a restart a companion with work in hand gets this long to load and take over renewing. */
     private static final TicketType<ChunkPos> WAKE = TicketType.create("playertwo_wake", Comparator.comparingLong(ChunkPos::toLong), 600);
 
     /** owner -> companion -> last renewal (game time). */
     private static final Map<UUID, Map<UUID, Long>> HELD = new HashMap<>();
+    /** companion -> chunk its work ticket currently holds. */
+    private static final Map<UUID, ChunkPos> HELD_AT = new HashMap<>();
 
     /** Call every 20 ticks while busy; false if the owner's allowance is used up by other companions. */
     static boolean keep(CompanionEntity c) {
@@ -39,6 +50,8 @@ final class AreaKeeper {
         if (!mine.containsKey(c.getUUID()) && mine.size() >= SettingsStore.SETTINGS.keepLoaded) return false;
         mine.put(c.getUUID(), now);
         ChunkPos at = c.chunkPosition();
+        ChunkPos was = HELD_AT.put(c.getUUID(), at);
+        if (was != null && !was.equals(at)) level.getChunkSource().removeRegionTicket(TICKET, was, 3, was);
         level.getChunkSource().addRegionTicket(TICKET, at, 3, at);
         level.resetEmptyTime();
         return true;
@@ -55,7 +68,7 @@ final class AreaKeeper {
         for (ServerLevel level : server.getAllLevels()) {
             if (!level.dimension().location().toString().equals(dimension)) continue;
             ChunkPos chunk = new ChunkPos(at);
-            level.getChunkSource().addRegionTicket(WAKE, chunk, 3, chunk);
+            refresh(level, WAKE, chunk);
             level.resetEmptyTime();
             return;
         }
@@ -66,19 +79,40 @@ final class AreaKeeper {
      * than the slower busy-work beat: waiting out a portal cooldown beside the exit portal, far from
      * any player, is exactly when it must not freeze. Bounded by the trip, so no allowance check.
      */
+    /**
+     * An order just landed on a companion that may be standing in an unloaded chunk far from
+     * any player (between milestones it idles, its work ticket is released, the chunk unloads,
+     * and the entity stops ticking entirely): wake its chunk so the order can actually run.
+     * Diamond gear run 50747876313 froze this way at the surface for the whole 1080 s cap
+     * while the server spun empty ticks; entity tickCount never advanced past the order.
+     */
+    static void wakeHere(CompanionEntity c) { keepHere(c); }
+
     static void keepHere(CompanionEntity c) {
         ServerLevel level = (ServerLevel) c.level();
         ChunkPos at = c.chunkPosition();
-        level.getChunkSource().addRegionTicket(WAKE, at, 3, at);
+        refresh(level, WAKE, at);
         level.resetEmptyTime();
     }
 
+    private static void refresh(ServerLevel level, TicketType<ChunkPos> type, ChunkPos at) {
+        level.getChunkSource().removeRegionTicket(type, at, 3, at);
+        level.getChunkSource().addRegionTicket(type, at, 3, at);
+    }
+
+    /** Work done: let the held area go. */
+    static void release(CompanionEntity c) {
+        ChunkPos was = HELD_AT.remove(c.getUUID());
+        if (was != null) ((ServerLevel) c.level()).getChunkSource().removeRegionTicket(TICKET, was, 3, was);
+        var mine = HELD.get(c.ownerId() == null ? new UUID(0, 0) : c.ownerId());
+        if (mine != null) mine.remove(c.getUUID());
+    }
+
     /** The companion was recreated in another dimension under a new entity id: its allowance follows it. */
-    static void transfer(UUID owner, UUID oldId, UUID newId) {
-        var mine = HELD.get(owner == null ? new UUID(0, 0) : owner);
-        if (mine == null) return;
-        Long held = mine.remove(oldId);
-        if (held != null) mine.put(newId, held);
+    static void transfer(CompanionEntity old, UUID newId) {
+        release(old); // the old dimension's area is let go; keep() takes the new one
+        var mine = HELD.computeIfAbsent(old.ownerId() == null ? new UUID(0, 0) : old.ownerId(), u -> new HashMap<>());
+        mine.put(newId, (long) old.level().getServer().getTickCount());
     }
 
     /**
@@ -93,7 +127,7 @@ final class AreaKeeper {
         ServerLevel level = (ServerLevel) c.level();
         ChunkPos at = c.chunkPosition();
         ChunkPos ahead = new ChunkPos(at.x + (int) Math.round(dx) * 3, at.z + (int) Math.round(dz) * 3);
-        level.getChunkSource().addRegionTicket(TICKET, ahead, 3, ahead);
+        refresh(level, WAKE, ahead); // expiring: the way ahead is a guess, not an area held
         level.resetEmptyTime();
     }
 

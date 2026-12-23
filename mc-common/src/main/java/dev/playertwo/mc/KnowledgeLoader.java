@@ -31,7 +31,9 @@ public final class KnowledgeLoader {
     static final AdapterRegistry ADAPTERS = new AdapterRegistry();
     static final Set<String> SEEN_TYPES = new TreeSet<>();
     static final ToolCatalog TOOLS = new ToolCatalog();
+    /** Template only (priors + grown registrations); each companion plans from its own copy. */
     static final SeenIndex SEEN = new SeenIndex();
+    static SeenIndex newSeen() { return SEEN.copy(); }
     static final Set<String> ITEM_IDS = new TreeSet<>();
 
     private KnowledgeLoader() {}
@@ -51,6 +53,7 @@ public final class KnowledgeLoader {
         clear();
         loadAdapters(server);
         BuiltInRegistries.ITEM.keySet().forEach(k -> ITEM_IDS.add(k.toString()));
+        loadTags();
         loadRecipes(server);
         loadBlockSources(server);
         loadMobSources(server);
@@ -70,6 +73,15 @@ public final class KnowledgeLoader {
         for (String type : uncovered) LOG.info("No adapter for {}: {}", type, EXAMPLES.get(type)); // what an adapter pack would need to cover
         LOG.info("Companion knowledge: {} recipes, {} adapter packs {}, {} recipe types without an adapter",
                 KNOWLEDGE.recipeCount(), ADAPTERS.mods().size(), ADAPTERS.mods(), uncovered.size());
+    }
+
+    /** Every item tag in the registry, so tag-based wants/plans see modded members too. */
+    private static void loadTags() {
+        BuiltInRegistries.ITEM.getTags().forEach(t -> {
+            var items = new ArrayList<String>();
+            t.getSecond().forEach(h -> items.add(BuiltInRegistries.ITEM.getKey(h.value()).toString()));
+            KNOWLEDGE.addTag("#" + t.getFirst().location(), items.stream().distinct().sorted().toList());
+        });
     }
 
     private static void loadAdapters(MinecraftServer server) {
@@ -542,8 +554,114 @@ public final class KnowledgeLoader {
      * Loot is random, so each state is sampled many times and the expected yield per break is kept.
      * Crops are also evaluated fully grown, since their default state only drops seeds.
      */
+    /** Blocks any placed ore feature generates, in any dimension: the generic prospecting set. */
+    static Set<String> generatedOreBlocks(MinecraftServer server) {
+        Set<String> out = new HashSet<>();
+        try {
+            var registry = server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.PLACED_FEATURE);
+            for (var placed : registry) {
+                if (!(placed.feature().value().config() instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)) continue;
+                for (var target : ore.targetStates) {
+                    String id = BuiltInRegistries.BLOCK.getKey(target.state.getBlock()).toString();
+                    // Gravel/dirt/clay veins are not ore prospecting: branch-mining for gravel
+                    // at the surface looped blocked for the whole bow milestone (run 50747262157).
+                    if (id.endsWith(":gravel") || id.endsWith(":dirt") || id.endsWith(":clay")
+                            || id.endsWith(":sand") || id.endsWith(":soul_sand") || id.endsWith(":soul_soil")) continue;
+                    out.add(id);
+                }
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("Placed-feature registry unavailable for ore prospecting: {}", e.toString());
+        }
+        return out;
+    }
+
+    private static final Map<String, Boolean> GENERATED_HERE = new HashMap<>();
+    static final java.util.Set<String> PROSPECTABLE_IDS = new java.util.HashSet<>();
+    private static final Map<String, java.util.Set<String>> DIMENSION_ORES = new HashMap<>();
+
+    /** Prospectable blocks that do not generate in this dimension, for planner blocking. */
+    static java.util.Set<String> blockedHere(net.minecraft.server.level.ServerLevel level) {
+        String dim = level.dimension().location().toString();
+        var generated = DIMENSION_ORES.get(dim);
+        if (generated == null) {
+            generated = new java.util.HashSet<>();
+            try {
+                for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes())
+                    for (var step : biome.value().getGenerationSettings().features())
+                        for (var placed : step)
+                            if (placed.value().feature().value().config()
+                                    instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)
+                                for (var target : ore.targetStates)
+                                    generated.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()).toString());
+            } catch (RuntimeException e) {
+                LOG.debug("dimension ore set unavailable for {}: {}", dim, e.toString());
+                return java.util.Set.of();
+            }
+            DIMENSION_ORES.put(dim, generated);
+        }
+        var out = new java.util.HashSet<>(PROSPECTABLE_IDS);
+        out.removeAll(generated);
+        // Bulk terrain (gravel/stone/dirt/sand) is prospectable but generates as
+        // terrain, not an ore feature: blocking it when unseen made flint-from-
+        // gravel infeasible and arrows unknowable (segments run 51187920511).
+        out.removeIf(id -> generatesInDimension(level, id));
+        return out;
+    }
+
+    /** Whether any biome in this dimension generates {@code blockId} as an ore feature.
+     *  Nether gold ore in the overworld (and vice versa) can never be prospected here,
+     *  however long the branch mine runs (issue #68 netherite outcome). */
+    static boolean generatesInDimension(net.minecraft.server.level.ServerLevel level, String blockId) {
+        String key = level.dimension().location() + "|" + blockId;
+        Boolean cached = GENERATED_HERE.get(key);
+        if (cached != null) return cached;
+        boolean found = false;
+        try {
+            var block = BuiltInRegistries.BLOCK.get(Compat.id(blockId));
+            // Bulk terrain is not an ore feature: stone/dirt/sand/gravel generate
+            // as terrain, so the ore-feature scan below always said "does not
+            // generate here" and every out-of-bound stone gather failed instantly
+            // in a replan loop x14346 (build run 51181141062). Answer by terrain
+            // family vs dimension instead.
+            var state = block.defaultBlockState();
+            String dim = level.dimension().location().toString();
+            if (state.is(BlockTags.BASE_STONE_OVERWORLD)) return dim.equals("minecraft:overworld");
+            if (state.is(BlockTags.BASE_STONE_NETHER)) return dim.equals("minecraft:the_nether");
+            if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND)
+                    || state.is(net.minecraft.world.level.block.Blocks.GRAVEL)) return !dim.equals("minecraft:the_end");
+            for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes()) {
+                for (var step : biome.value().getGenerationSettings().features())
+                    for (var placed : step)
+                        if (placed.value().feature().value().config()
+                                instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)
+                            for (var target : ore.targetStates)
+                                if (target.state.getBlock() == block) { found = true; break; }
+                if (found) break;
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("dimension generation check unavailable for {}: {}", blockId, e.toString());
+            return true; // unknown: prospecting as before, bounded by the work area
+        }
+        GENERATED_HERE.put(key, found);
+        return found;
+    }
+
+
+    private static final Map<Block, String> SEED_ITEMS = new HashMap<>();
+
+    /** The item that plants {@code crop} (wheat_seeds, carrot, potato...), or null. */
+    private static String seedItemFor(Block crop) {
+        return SEED_ITEMS.computeIfAbsent(crop, c -> {
+            for (var item : BuiltInRegistries.ITEM)
+                if (Block.byItem(item) == c) return BuiltInRegistries.ITEM.getKey(item).toString();
+            return null;
+        });
+    }
+
     private static void loadBlockSources(MinecraftServer server) {
         ServerLevel level = server.overworld();
+        Set<String> generatedOres = generatedOreBlocks(server);
         BlockPos origin = level.getSharedSpawnPos();
         for (Block block : BuiltInRegistries.BLOCK) {
             try {
@@ -562,19 +680,30 @@ public final class KnowledgeLoader {
                 }
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
+                // Bulk worldgen material (gravel/dirt/sand/base stone) is prospectable
+                // too: the body branch-digs for it when none is in sight, so the source
+                // must say so or planner equipment-adequacy never ensures the pickaxe
+                // that search method needs (segment run 51159226906, gravel by hand).
+                boolean bulk = sample.is(BlockTags.DIRT) || sample.is(BlockTags.SAND)
+                        || sample.is(BlockTags.BASE_STONE_OVERWORLD) || sample.is(BlockTags.BASE_STONE_NETHER)
+                        || sample.is(net.minecraft.world.level.block.Blocks.GRAVEL);
+                boolean prospectable = !blockId.equals("minecraft:coal_ore") && !blockId.equals("minecraft:deepslate_coal_ore") && !blockId.equals("minecraft:deepslate_iron_ore")
+                        && (generatedOres.contains(blockId) || isWorldgenMaterial(sample) && isOreBlock(sample)
+                        || ADAPTERS.oreLevel(blockId).isPresent() || bulk);
                 // A planted crop is somebody's field, not something to count on finding: making the item from what's held beats it.
                 double cost = 1.0 + sample.getDestroySpeed(level, origin) + (block instanceof net.minecraft.world.level.block.CropBlock ? 15 : 0);
                 Set<String> grown = new HashSet<>();
                 for (var e : totals.entrySet()) {
                     String item = e.getKey();
                     double yield = e.getValue()[0] / SAMPLES;
-                    if (yield < MIN_YIELD) continue;
+                    if (yield < MIN_YIELD && !prospectable) continue; // a rare generated ore is still a route: dig to its level
+                    if (prospectable) yield = Math.max(yield, MIN_YIELD);
                     // A placed form dropping its own item (piston, furnace, redstone wire) isn't a way to obtain it.
                     // The block's own placed-item form (piston, furnace, redstone wire) isn't a way to obtain that item.
                     // Compared by placed item, not block id: the wheat crop block and wheat item share an id but aren't the same thing.
                     boolean selfDrop = BuiltInRegistries.ITEM.getKey(block.asItem()).toString().equals(item);
                     // Worldgen materials are exempt however many recipes (mod conversions included) also produce them.
-                    if (selfDrop && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
+                    if (selfDrop && !prospectable && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
                     // Breaking a crafted block back down (hay bale -> wheat, bookshelf -> book) is dismantling
                     // somebody's placed block, not a way to obtain the item: it made the planner wander off
                     // looking for hay bales instead of harvesting the ripe field in front of it.
@@ -582,9 +711,35 @@ public final class KnowledgeLoader {
                     // A block with no item form dropping a craftable item is a placed form too (a potted
                     // pure daisy): gathering it is dismantling, and it outbid the petal apothecary.
                     boolean placedForm = !KNOWLEDGE.recipesFor(blockItem).isEmpty()
-                            || blockItem.equals("minecraft:air") && !KNOWLEDGE.recipesFor(item).isEmpty();
-                    if (!ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && placedForm) continue;
-                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool));
+                            || blockItem.equals("minecraft:air") && !KNOWLEDGE.recipesFor(item).isEmpty()
+                            // A potted plant is placed decoration, whatever it drops: bamboo has no
+                            // recipe, so potted_bamboo slipped through and outbid crafting sticks
+                            // from logs once log sources were excluded (run 50650680575).
+                            || blockId.contains(":potted_");
+                    if (!prospectable && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && placedForm) continue;
+                    // Sticks come from planks, not from stripping leaves or dead bushes:
+                    // those sources outbid log gathering once log species were excluded
+                    // and sent the companion wandering after foliage (run 50658150394).
+                    if (item.equals("minecraft:stick")) continue;
+                    // String comes from spiders, not cobwebs (needs shears/sword, mineshaft-only):
+                    // bow plan died on cobweb tool (run 50771743158).
+                    if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
+                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
+                    // Quantified production: the same crop as a GROW source (plant seed,
+                    // wait, harvest) so "get 5 wheat" on a bare plot is plannable, priced
+                    // after chest fetch and ripe harvest, instead of a vague farm order.
+                    if (block instanceof net.minecraft.world.level.block.CropBlock) {
+                        String seed = seedItemFor(block);
+                        if (seed != null) KNOWLEDGE.addSource(item,
+                                new Source(Source.Kind.GROW, blockId, Math.max(yield, 0.5), 6.0, seed));
+                    }
+                    if (prospectable) PROSPECTABLE_IDS.add(blockId);
+                    // Dismantling only: a worldgen material with a recipe (gravel from
+                    // flint, clay, melon) is generated in bulk, so unseen it must still
+                    // be plannable at exploring cost -- seenOnly made unseen gravel
+                    // infinite-cost and "get 2 flint" plan-failed standing in place
+                    // with a patch 35 blocks east (arena run 51269561219).
+                    if (placedForm && !prospectable && !isWorldgenMaterial(sample) && !ADAPTERS.isNaturalBlock(blockId)) SEEN.seenOnly(blockId);
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
@@ -602,6 +757,12 @@ public final class KnowledgeLoader {
             "minecraft:prismarine", "minecraft:dark_prismarine", "minecraft:prismarine_bricks", "minecraft:packed_ice",
             "minecraft:blue_ice", "minecraft:snow_block", "minecraft:red_mushroom_block", "minecraft:brown_mushroom_block",
             "minecraft:mushroom_stem", "minecraft:moss_block", "minecraft:moss_carpet", "minecraft:rooted_dirt", "minecraft:nether_wart_block", "minecraft:warped_wart_block", "minecraft:shroomlight");
+
+    static boolean isOreBlock(BlockState s) {
+        return s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES) || s.is(BlockTags.GOLD_ORES)
+                || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES) || s.is(BlockTags.EMERALD_ORES)
+                || s.is(ORES);
+    }
 
     static boolean isWorldgenMaterial(BlockState s) {
         return s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.BASE_STONE_NETHER)
@@ -662,9 +823,36 @@ public final class KnowledgeLoader {
                     for (ItemStack drop : Compat.mobLoot(server, level, living, origin, killer)) if (!drop.isEmpty()) totals.merge(id(drop), drop.getCount(), Integer::sum);
                 String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
+                // Equipment adequacy declared from the mob's own traits, like a block's
+                // tool requirement: any kill wants a sword rather than fists, a hostile
+                // wants stone tier, and a dangerous mob (hard-hitting or very tough:
+                // enderman/blaze tier) wants an iron sword and a full iron armour set
+                // ensured by the planner before the hunt starts.
+                boolean hostile = living instanceof net.minecraft.world.entity.monster.Enemy;
+                double dmg = living.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+                boolean dangerous = hostile && (dmg >= 6.0 || living.getMaxHealth() >= 40.0);
+                String weapon = dangerous ? "sword:iron" : hostile ? "sword:stone" : "sword:wood";
+                String armour = dangerous ? "armour:iron" : null;
                 for (var e : totals.entrySet()) {
                     double yield = e.getValue() / (double) samples;
-                    if (yield >= MIN_YIELD) KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost));
+                    // Nor from hunting witches for their sticks, or wither skeletons for
+                    // coal: mining materials come from mining/crafting, not mob loot.
+                    if (yield >= MIN_YIELD && !e.getKey().equals("minecraft:stick")
+                            && !java.util.Set.of("minecraft:coal", "minecraft:iron_ingot", "minecraft:gold_ingot",
+                                    "minecraft:diamond", "minecraft:emerald", "minecraft:redstone",
+                                    "minecraft:lapis_lazuli", "minecraft:raw_iron", "minecraft:raw_gold",
+                                    "minecraft:raw_copper", "minecraft:arrow").contains(e.getKey())
+                            && !(typeId.equals("minecraft:mooshroom") && e.getKey().equals("minecraft:beef"))
+                            && !(e.getKey().equals("minecraft:string") && !typeId.equals("minecraft:spider")))
+                        KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost, weapon, false, armour));
+                        // A breedable animal is a ranch, not just prey: feathers/beef/wool come
+                        // from breeding with its food and butchering the surplus, cheaper than
+                        // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
+                        if (entity instanceof net.minecraft.world.entity.animal.Animal animal) {
+                            String food = breedingFood(animal);
+                            if (food != null && !e.getKey().equals("minecraft:string")) KNOWLEDGE.addSource(e.getKey(),
+                                    new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, food));
+                        }
                 }
                 mobs++;
             } catch (Exception ex) {
@@ -674,6 +862,18 @@ public final class KnowledgeLoader {
         LOG.debug("Sampled loot for {} mob types", mobs);
     }
 
+    /** Cheapest breeding food the animal accepts, seeds/wheat/carrots before anything fancy. */
+    private static String breedingFood(net.minecraft.world.entity.animal.Animal animal) {
+        String best = null;
+        for (Item item : BuiltInRegistries.ITEM) {
+            if (!animal.isFood(new ItemStack(item))) continue;
+            String id = BuiltInRegistries.ITEM.getKey(item).toString();
+            if (id.endsWith("_seeds") || id.equals("minecraft:wheat") || id.equals("minecraft:carrot")) return id;
+            if (best == null) best = id;
+        }
+        return best;
+    }
+
     /** Common-everywhere materials shouldn't look as hard to find as desert-only plants just because none are in view yet. */
     private static void registerPriors() {
         for (Block b : BuiltInRegistries.BLOCK) {
@@ -681,13 +881,28 @@ public final class KnowledgeLoader {
             String id = BuiltInRegistries.BLOCK.getKey(b).toString();
             if (s.is(BlockTags.LOGS)) SEEN.prior(id, 1.3); // species vary by biome: favour the kind in view
             else if (s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.DIRT) || s.is(BlockTags.SAND)) SEEN.prior(id, 1.0);
-            else if (s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)) SEEN.prior(id, 1.5);
+            else if (s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
+                    || s.is(BlockTags.GOLD_ORES)) SEEN.prior(id, 1.5);
         }
     }
 
     /** Modded pickaxes/axes/etc. count toward tool requirements by their durability tier. */
     private static void registerTools() {
         for (Item item : BuiltInRegistries.ITEM) {
+            if (item instanceof ArmorItem armourItem) {
+                String slot = switch (armourItem.getEquipmentSlot()) {
+                    case HEAD -> "helmet"; case CHEST -> "chestplate";
+                    case LEGS -> "leggings"; case FEET -> "boots"; default -> null;
+                };
+                if (slot == null) continue;
+                String id = BuiltInRegistries.ITEM.getKey(item).toString();
+                int tier = id.contains("netherite") ? 4 : id.contains("diamond") ? 3
+                        : id.contains("iron") ? 2 : id.contains("chainmail") || id.contains("golden") || id.contains("gold") ? 1
+                        : id.contains("leather") ? 0
+                        : armourItem.getDefense() >= 6 ? 3 : armourItem.getDefense() >= 4 ? 2 : armourItem.getDefense() >= 2 ? 1 : 0;
+                TOOLS.register(slot, tier, id);
+                continue;
+            }
             String kind = item instanceof PickaxeItem ? "pickaxe" : item instanceof AxeItem ? "axe" : item instanceof ShovelItem ? "shovel"
                     : item instanceof HoeItem ? "hoe" : item instanceof SwordItem ? "sword" : null;
             if (kind == null || !(item instanceof TieredItem t)) continue;

@@ -45,6 +45,15 @@ final class CompanionCommand {
                     src.sendSuccess(() -> Component.literal(e == null ? "Couldn't spawn." : "Spawned at " + pos.toShortString()), false);
                     return e == null ? 0 : 1;
                 }))
+                // Operator removal without death: /kill is a player-like death now, so a killed
+                // companion respawns at spawn, retrieves its things and resumes idle chores --
+                // which harvested the next scenario arena's tree before its companion spawned
+                // (outcomes run 50898733643, iron/diamond). Dismiss discards, no respawn.
+                .then(Commands.literal("dismiss").requires(src -> src.hasPermission(2)).executes(c -> {
+                    int n = dismissAll(c.getSource());
+                    c.getSource().sendSuccess(() -> Component.literal("Dismissed " + n + " companion(s)."), false);
+                    return n;
+                }))
                 .then(Commands.literal("tell").then(Commands.argument("text", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                         .executes(c -> {
                             var src = c.getSource();
@@ -101,6 +110,25 @@ final class CompanionCommand {
                                 IntegerArgumentType.getInteger(c, "slot"), 0))
                                 .then(Commands.argument("target", IntegerArgumentType.integer(0, 64)).executes(c -> restock(c.getSource(),
                                         IntegerArgumentType.getInteger(c, "slot"), IntegerArgumentType.getInteger(c, "target"))))))
+                // Player-assigned POIs: stand where the mine/farm/ranch/base should be.
+                // /companion poi <kind> [name] | list | clear <kind> [name]
+                .then(Commands.literal("poi")
+                        .then(Commands.literal("list").executes(c -> poi(c.getSource(), "list", null, null)))
+                        .then(Commands.literal("clear")
+                                .then(Commands.argument("kind", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                        .executes(c -> poi(c.getSource(), "clear",
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "kind"), null))
+                                        .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                                .executes(c -> poi(c.getSource(), "clear",
+                                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "kind"),
+                                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"))))))
+                        .then(Commands.argument("kind", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .executes(c -> poi(c.getSource(), "set",
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "kind"), "main"))
+                                .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                        .executes(c -> poi(c.getSource(), "set",
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "kind"),
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"))))))
                 .then(Commands.literal("revive").requires(src -> src.hasPermission(2)).executes(c -> {
                     var src = c.getSource();
                     String said = Graves.reviveHere(src.getLevel(), BlockPos.containing(src.getPosition()));
@@ -151,6 +179,34 @@ final class CompanionCommand {
                         .then(Commands.literal("off").requires(src -> src.hasPermission(2)).executes(c -> setDebug(c.getSource(), false)))
                         .then(Commands.literal("trace").requires(CompanionCommand::isPrivileged).executes(c -> {
                             DebugLog.tail(25).forEach(l -> c.getSource().sendSuccess(() -> Component.literal(l), false));
+                            return 1;
+                        }))
+                        .then(Commands.literal("events").executes(c -> {
+                            var src = c.getSource();
+                            var companions = visibleCompanions(src);
+                            if (companions.isEmpty()) {
+                                src.sendSuccess(() -> Component.literal("No companions in this level."), false);
+                                return 0;
+                            }
+                            for (var e : companions) {
+                                src.sendSuccess(() -> Component.literal(e.getName().getString() + " recent events:"), false);
+                                e.body().recentEvents(60).forEach(l ->
+                                        src.sendSuccess(() -> Component.literal("event " + l), false));
+                            }
+                            return 1;
+                        }))
+                        .then(Commands.literal("dump").executes(c -> {
+                            var src = c.getSource();
+                            var companions = visibleCompanions(src);
+                            if (companions.isEmpty()) {
+                                src.sendSuccess(() -> Component.literal("No companions in this level."), false);
+                                return 0;
+                            }
+                            for (var e : companions) {
+                                src.sendSuccess(() -> Component.literal(e.getName().getString() + " failure dump:"), false);
+                                e.body().failureDumpLines().forEach(l ->
+                                        src.sendSuccess(() -> Component.literal(l), false));
+                            }
                             return 1;
                         }))
                         .then(Commands.literal("snapshot").executes(c -> {
@@ -229,9 +285,56 @@ final class CompanionCommand {
     }
 
     /** The companion closest to where the command was run from, so /execute positioned picks one among several. */
+    private static int poi(CommandSourceStack src, String action, String kind, String name) {
+        var target = nearest(src);
+        if (target == null) { src.sendFailure(Component.literal("No companion.")); return 0; }
+        String said = switch (action) {
+            case "list" -> target.body().poiSummary();
+            case "clear" -> target.body().clearPoi(kind, name);
+            default -> target.body().assignPoi(kind, name, BlockPos.containing(src.getPosition()));
+        };
+        src.sendSuccess(() -> Component.literal(said), false);
+        return 1;
+    }
+
     private static CompanionEntity nearest(CommandSourceStack src) {
         return src.getLevel().getEntities(CompanionEntity.TYPE, e -> true).stream().map(e -> (CompanionEntity) e)
                 .min(Comparator.comparingDouble(e -> e.position().distanceToSqr(src.getPosition()))).orElse(null);
+    }
+
+    /** Discard every companion on the server (all dimensions, roster included): no death, no drops, no respawn. */
+    private static int dismissAll(CommandSourceStack src) {
+        var server = src.getServer();
+        var found = new java.util.LinkedHashMap<UUID, CompanionEntity>();
+        for (var level : server.getAllLevels())
+            for (var e : level.getEntities(CompanionEntity.TYPE, e -> true))
+                found.put(e.getUUID(), (CompanionEntity) e);
+        // Roster entries whose chunk is unloaded: load that chunk so the entity itself is
+        // discarded, not just forgotten -- a forgotten entity in chunk storage would walk
+        // back in when the chunk next loads.
+        for (var entry : RosterStore.get(server).all()) {
+            if (found.containsKey(entry.id())) continue;
+            for (var level : server.getAllLevels()) {
+                if (!level.dimension().location().toString().equals(entry.dimension())) continue;
+                level.getChunk(entry.x() >> 4, entry.z() >> 4);
+                var c = RosterStore.loaded(server, entry);
+                if (c != null) found.put(c.getUUID(), c);
+            }
+        }
+        var data = WorldData.get(server);
+        for (var c : found.values()) {
+            AreaKeeper.release(c);
+            data.busy.remove(c.getUUID());
+            RosterStore.forget(c);
+            c.discard();
+        }
+        // Anything still only on the roster (entity storage never materialised it) is forgotten too.
+        for (var entry : RosterStore.get(server).all()) {
+            data.busy.remove(entry.id());
+            RosterStore.forget(server, entry.id());
+        }
+        data.changed();
+        return found.size();
     }
 
     private static int give(com.mojang.brigadier.context.CommandContext<CommandSourceStack> c, String fluid) {
@@ -244,7 +347,8 @@ final class CompanionCommand {
         for (int left = n; left > 0; ) {
             int chunk = Math.min(left, new ItemStack(item).getMaxStackSize());
             ItemStack stack = new ItemStack(item, chunk);
-            if (fluid != null) stack = Compat.withFluid(stack, fluid, src.getServer());
+            if (fluid != null && fluid.startsWith("damage")) stack.setDamageValue(Integer.parseInt(fluid.substring(6)));
+            else if (fluid != null) stack = Compat.withFluid(stack, fluid, src.getServer());
             target.inventory.addItem(stack);
             left -= chunk;
         }

@@ -33,7 +33,7 @@ public final class Explain {
             if (remaining.size() > AHEAD + 1) b.append(", and ").append(remaining.size() - AHEAD - 1).append(" more");
             b.append('.');
         }
-        if (!problem.isEmpty()) b.append("\nThe trouble: ").append(problem.replaceAll("[a-z0-9_.-]+:(?=[a-z])", "").replace('_', ' ').replaceAll("\\.$", "")).append('.');
+        if (!problem.isEmpty()) b.append("\nThe trouble: ").append(plain(problem)).append('.');
         return b.toString();
     }
 
@@ -57,6 +57,7 @@ public final class Explain {
         if (g instanceof Goal.Scan) return "I'm trying to see what's in the containers";
         if (g instanceof Goal.DragonFight) return "I'm fighting the ender dragon";
         if (g instanceof Goal.RespawnDragon) return "I'm respawning the ender dragon";
+        if (g instanceof Goal.Retrieve) return "I'm going back for the things I dropped when I died";
         if (g instanceof Goal.Build b) return "I'm trying to build the " + b.name();
         if (g instanceof Goal.Enchant e) return "I'm trying to enchant " + (e.item().isEmpty() ? "my gear" : name(e.item()))
                 + (e.enchantment().isEmpty() ? "" : " with " + e.enchantment().replace('_', ' '));
@@ -67,6 +68,9 @@ public final class Explain {
                 + (gr.item().isEmpty() ? "my gear" : name(gr.item()));
         if (g instanceof Goal.Explore e) return e.kind().equals("stronghold") ? "I'm trying to find the stronghold by throwing eyes of ender"
                 : e.kind().equals("fortress") ? "I'm trying to find a nether fortress by sweeping east and west"
+                : e.kind().equals("nether") ? "I'm trying to get through a portal into the nether"
+                : e.kind().equals("overworld") ? "I'm trying to get back through a portal to the overworld"
+                : e.kind().equals("end") ? "I'm trying to reach the end portal, fill its frames and go through"
                 : "I'm exploring " + e.kind();
         return "I'm trying to flatten the ground";
     }
@@ -102,6 +106,19 @@ public final class Explain {
             if (c.support().requires().contains(made) || c.recipe().inputs().stream().anyMatch(i -> i.alternatives().contains(made))) return "so I can make " + product;
         }
         return "";
+    }
+
+    /** A failure in plain words: what it means, not just the internal reason. */
+    public static String plain(String problem) {
+        String p = problem.replaceAll("[a-z0-9_.-]+:(?=[a-z])", "").replace('_', ' ').replaceAll("\\.$", "");
+        if (p.contains("couldn't find or reach enough")) return p + " — none was found nearby, or it could not be reached safely";
+        if (p.contains("can't get to")) return p + " — the way there was blocked";
+        if (p.contains("missing ingredients")) return p + " — the materials for it were not in hand";
+        if (p.contains("don't know how to get")) return p + " — no known recipe or source for it here";
+        if (p.contains("right tool")) return p + " — a better tool is needed first";
+        if (p.contains("can't get out from underground")) return p + " — it was trapped below ground";
+        if (p.contains("stuck on")) return p + " — it kept failing and gave up for now";
+        return p;
     }
 
     private static String urgent(Instinct.Reflex r) {

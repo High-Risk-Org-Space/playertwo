@@ -1,0 +1,35 @@
+name: nav-terrain
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/whole-chain-playthrough", "feat/nav-fluid-execution"]
+    paths: ["tools/ci/scenarios.py", "mc-common/src/main/java/dev/playertwo/mc/EntityBody.java", ".github/workflows/nav-terrain.yml"]
+permissions:
+  contents: read
+jobs:
+  nav:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96] # seeds1-48 proven 48/48 run51051820951; expanded reachability, no manual route
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Nav terrain seed
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: HEAD_MESSAGE="[scenario:nav terrain seed $SHARD ]" python3 tools/ci/scenarios.py fabric-1.21.1
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@v4
+        with:
+          name: nav-seed-${{ matrix.shard }}
+          retention-days: 7
+          path: ci-out/
+          if-no-files-found: ignore

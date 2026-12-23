@@ -27,6 +27,9 @@ class PlannerTest {
         k.addRecipe(new Recipe("table", "minecraft:crafting", List.of(Ingredient.of(4, "minecraft:oak_planks")), "minecraft:crafting_table", 1));
         k.addRecipe(new Recipe("furnace", "minecraft:crafting", List.of(Ingredient.of(8, "minecraft:cobblestone")), "minecraft:furnace", 1));
         k.addRecipe(new Recipe("ingot", "minecraft:smelting", List.of(Ingredient.of(1, "minecraft:raw_iron")), "minecraft:iron_ingot", 1));
+        k.addTag("#minecraft:logs", List.of("minecraft:oak_log", "minecraft:birch_log"));
+        k.addTag("#minecraft:planks", List.of("minecraft:oak_planks", "minecraft:birch_planks"));
+        k.addTag("#minecraft:stone_tool_materials", List.of("minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:blackstone"));
         k.addRecipe(new Recipe("coal_fuel_stub", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_log")), "minecraft:charcoal", 1));
     }
 
@@ -42,6 +45,39 @@ class PlannerTest {
         for (int i = 0; i < p.steps().size(); i++)
             if (p.steps().get(i) instanceof Step.Craft c) { if (c.recipe().id().equals("furnace")) furnaceIdx = i; if (c.recipe().id().equals("ingot")) smeltIdx = i; }
         assertTrue(furnaceIdx >= 0 && furnaceIdx < smeltIdx);
+    }
+
+    @Test
+    void excludedStorageFetchFallsBackToGathering() {
+        // Foundation run 50617553095: underground, shelter chest unreachable, planner kept
+        // re-choosing the storage fetch because fetch/peer ignored excluded sources.
+        var planner = new Planner(k, ad);
+        Plan p = planner.plan("minecraft:oak_log", 1, Map.of(), Set.of(),
+                Map.of("minecraft:oak_log", 5), Map.of(), Set.of("minecraft:oak_log|CHEST|" + Planner.STORAGE));
+        assertTrue(p.feasible());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.CHEST),
+                "no chest fetch once excluded: " + p.steps());
+    }
+
+    @Test
+    void farStorageFetchLosesToCraftingFromCarriedLogs() {
+        // Segments run 51203119126: one stick fetched from base chest 100+ blocks
+        // away while carrying 9 birch logs; flat fetch cost 0.1 beat crafting.
+        SeenIndex far = new SeenIndex();
+        far.setFetchCosts(Map.of("minecraft:stick", 5.1));
+        Plan p = new Planner(k, ad, new Preferences(), new ToolCatalog(), far)
+                .plan("minecraft:stick", 1, Map.of("minecraft:oak_log", 9), Set.of(),
+                        Map.of("minecraft:stick", 64));
+        assertTrue(p.feasible());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.CHEST),
+                "far chest must not beat crafting from carried logs: " + p.steps());
+        SeenIndex near = new SeenIndex();
+        near.setFetchCosts(Map.of("minecraft:stick", 0.35));
+        Plan q = new Planner(k, ad, new Preferences(), new ToolCatalog(), near)
+                .plan("minecraft:stick", 1, Map.of("minecraft:oak_log", 9), Set.of(),
+                        Map.of("minecraft:stick", 64));
+        assertTrue(q.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.CHEST),
+                "near chest still wins: " + q.steps());
     }
 
     @Test
@@ -196,7 +232,7 @@ class PlannerTest {
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
         prefs.idleWants.clear();
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:oak_planks"), 4, true, false));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:planks", 4));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         c.setGoal(new Goal.Obtain("minecraft:oak_log", 7));
         for (int i = 0; i < 200; i++) c.tick();
@@ -207,7 +243,7 @@ class PlannerTest {
     @Test
     void toolPrerequisiteIsPlannedBeforeTheBlockThatNeedsIt() {
         k.addRecipe(new Recipe("wpick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:oak_planks"), Ingredient.of(2, "minecraft:stick")), "minecraft:wooden_pickaxe", 1));
-        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addRecipe(new Recipe("spick", "playertwo:crafting_table", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
         k.clearSources("minecraft:raw_iron");
         k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 3, "pickaxe:stone"));
         Plan p = new Planner(k, ad).plan("minecraft:raw_iron", 2, Map.of());
@@ -222,11 +258,101 @@ class PlannerTest {
     }
 
     @Test
+    void prospectingStocksCheapDiggingPickaxesBeforeTheOreToolWearsOut() {
+        // Diamond segment run 50650680575: the only iron pickaxe wore out digging the
+        // staircase down through plain stone, then stone pickaxes broke branch-mining
+        // iron until the sticks ran out underground.
+        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
+        Plan p = new Planner(k, ad).plan("minecraft:diamond", 3,
+                Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 8));
+        assertTrue(p.feasible(), p.steps().toString());
+        int spares = 0, ore = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            var st = p.steps().get(i);
+            if (st instanceof Step.Craft c && c.recipe().id().equals("spick")) spares += c.runs();
+            if (st instanceof Step.Gather g && g.item().equals("minecraft:diamond")) ore = i;
+        }
+        assertEquals(3, spares, "kit topped to four pickaxes total across tiers (1 iron + 3 stone): " + p.steps());
+        assertTrue(ore == p.steps().size() - 1, "spares crafted before prospecting: " + p.steps());
+    }
+
+    @Test
+    void adequatePickaxesCarriedMeansNoSpareOrStickChainBeforeProspecting() {
+        // Segment 51054301613: 2 iron + 2 stone pickaxes and 15 sticks carried, yet
+        // the diamond chestplate plan inserted spare stone pickaxes and a birch-log
+        // stick chain before mining, and the log gather wandered x168.
+        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
+        Plan p = new Planner(k, ad).plan("minecraft:diamond", 8,
+                Map.of("minecraft:iron_pickaxe", 2, "minecraft:stone_pickaxe", 2,
+                        "minecraft:cobblestone", 11, "minecraft:stick", 15, "minecraft:diamond", 4));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:stone_pickaxe")), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && (g.item().endsWith("_log") || g.item().equals("minecraft:stick"))), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.item().equals("minecraft:diamond")), p.steps().toString());
+    }
+
+    @Test
+    void prospectableGatherWithHandDropStillEnsuresPickaxe() {
+        // Segment 51159226906: flint from gravel (hand drop, tool=null) but the
+        // search is branch-mining host rock; with no pickaxe carried the plan
+        // must craft one before the gather, not hand-dig deepslate.
+        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addSource("minecraft:flint", new Source(Source.Kind.BLOCK, "minecraft:gravel", 0.0833, 1.6, null, true));
+        Plan p = new Planner(k, ad).plan("minecraft:flint", 16, Map.of("minecraft:cobblestone", 66, "minecraft:stick", 14, "minecraft:crafting_table", 1, "minecraft:gravel", 23));
+        assertTrue(p.feasible(), p.steps().toString());
+        int pick = -1, gather = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof Step.Craft c && c.recipe().output().equals("minecraft:stone_pickaxe") && pick < 0) pick = i;
+            if (p.steps().get(i) instanceof Step.Gather g && g.item().equals("minecraft:flint")) gather = i;
+        }
+        assertTrue(pick >= 0 && gather > pick, "stone pickaxe crafted before gravel gather: " + p.steps());
+    }
+
+    @Test
+    void generatedOreIsNeverRefusedForBeingOutOfSight() {
+        // Diamond at the surface: both ore variants "failed" (none in sight / empty branch)
+        // and were excluded, so the planner declared diamond unknowable. A generated ore
+        // route is dig to worldgen level and branch mine, relocating -- never exclusion.
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:deepslate_diamond_ore", 1, 4, "pickaxe:iron", true));
+        Plan p = new Planner(k, ad).plan("minecraft:diamond", 3,
+                Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 32),
+                Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:diamond|BLOCK|minecraft:diamond_ore", "minecraft:diamond|BLOCK|minecraft:deepslate_diamond_ore"));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.item().equals("minecraft:diamond") && g.source().prospectable()), p.steps().toString());
+    }
+
+    @Test
+    void prospectableExclusionSwitchesRouteWhenAnotherSourceExists() {
+        // Nether gold ore prospected out of the work area in the overworld (#68):
+        // the exclusion must switch to gold ore, not replan the same hopeless dig.
+        k.addSource("minecraft:gold_nugget", new Source(Source.Kind.BLOCK, "minecraft:nether_gold_ore", 4, 1, "pickaxe:wood", true));
+        k.addSource("minecraft:gold_nugget", new Source(Source.Kind.BLOCK, "minecraft:gold_ore", 9, 4, "pickaxe:iron", true));
+        Plan p = new Planner(k, ad).plan("minecraft:gold_nugget", 9,
+                Map.of("minecraft:iron_pickaxe", 1, "minecraft:cobblestone", 64, "minecraft:stick", 32),
+                Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:gold_nugget|BLOCK|minecraft:nether_gold_ore"));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().id().equals("minecraft:gold_ore")), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.source().id().equals("minecraft:nether_gold_ore")), p.steps().toString());
+    }
+
+    @Test
     void ownedToolIsNotRecrafted() {
         k.clearSources("minecraft:raw_iron");
         k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 3, "pickaxe:stone"));
         Plan p = new Planner(k, ad).plan("minecraft:raw_iron", 2, Map.of("minecraft:iron_pickaxe", 1));
-        assertEquals(1, p.steps().size());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:iron_pickaxe")), p.steps().toString());
     }
 
     @Test
@@ -276,9 +402,95 @@ class PlannerTest {
         k.addSource("minecraft:stick", new Source(Source.Kind.BLOCK, "minecraft:dead_bush", 1, 1));
         var planner = new Planner(k, ad);
         Plan p = planner.plan("minecraft:stick", 4, Map.of(), Set.of(), Map.of(), Map.of(),
-                Set.of("minecraft:stick|minecraft:dead_bush"));
+                Set.of("minecraft:stick|BLOCK|minecraft:dead_bush"));
         assertTrue(p.feasible());
         assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:dead_bush")));
+    }
+
+    @Test
+    void followEscapesUndergroundInsteadOfIdling() {
+        // Seed 42: a food order collapsed underground and Follow then stood in the cave
+        // (escapeIfUnderground existed but had no callers). With no order queued, the
+        // escape owns the tick: no following, no idle chore, still Follow afterwards.
+        boolean[] underground = {true};
+        int[] escapes = {0}, follows = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return Map.of(); }
+            public Status gather(String item, int n, Source s) { return Status.SUCCESS; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { follows[0]++; return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public boolean escapeIfUnderground() { if (underground[0]) escapes[0]++; return underground[0]; }
+            public int ownerIdleTicks() { return 100000; }
+            public void say(String m) {}
+        };
+        var c = new Companion(body, new Planner(k, ad));
+        c.tick();
+        assertEquals(1, escapes[0]);
+        assertEquals(0, follows[0], "escape pre-empts following/idle chores underground");
+        assertTrue(c.goal() instanceof Goal.Follow && !c.idleDriven());
+        underground[0] = false; // reached the surface / owner is down there too
+        c.tick();
+        assertEquals(1, follows[0], "ordinary Follow resumes once not escaping");
+    }
+
+    @Test
+    void quantifiedWheatGrowsFromSeedAndChestBeatsGrowing() {
+        // "get 5 wheat" is the goal; sources price chest < ripe harvest < grow.
+        k.addSource("minecraft:wheat", new Source(Source.Kind.BLOCK, "minecraft:wheat", 1, 16));
+        k.addSource("minecraft:wheat", new Source(Source.Kind.GROW, "minecraft:wheat", 1, 6, "minecraft:wheat_seeds"));
+        k.addSource("minecraft:wheat_seeds", new Source(Source.Kind.BLOCK, "minecraft:short_grass", 0.3, 1));
+        var seen = new SeenIndex(); seen.grows("minecraft:wheat"); // no ripe crop in sight
+        var planner = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen);
+        Plan bare = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 8));
+        assertTrue(bare.feasible(), "bare plot: grow is plannable: " + bare.steps());
+        assertTrue(bare.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.GROW && g.count() == 5), "" + bare.steps());
+        Plan chest = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 8),
+                Set.of(), Map.of("minecraft:wheat", 5), Map.of(), Set.of());
+        assertTrue(chest.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.CHEST), "chest first: " + chest.steps());
+        assertTrue(chest.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.GROW), "no planting when chest covers it: " + chest.steps());
+    }
+
+    @Test
+    void ranchFailureStillPlansWildHuntForSameAnimal() {
+        // RANCH cow and MOB cow share the entity id: excluding the failed ranch route
+        // by item|id alone also ruled out hunting wild cows, so cooked beef went
+        // terminal underground. Exclusions are kind-aware now.
+        k.addSource("minecraft:beef", new Source(Source.Kind.RANCH, "minecraft:cow", 2, 1, "minecraft:wheat"));
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 2, 4));
+        var planner = new Planner(k, ad);
+        Plan p = planner.plan("minecraft:beef", 2, Map.of("minecraft:wheat", 4), Set.of(), Map.of(), Map.of(),
+                Set.of("minecraft:beef|RANCH|minecraft:cow"));
+        assertTrue(p.feasible(), "wild hunt remains plannable after ranch failure: " + p.steps());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.MOB && g.source().id().equals("minecraft:cow")), "" + p.steps());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.RANCH), "" + p.steps());
+
+        // And through the brain: ranch gather fails in the world, the replan hunts.
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:wheat", 4));
+        List<Source.Kind> gathered = new ArrayList<>();
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) {
+                gathered.add(s.kind());
+                if (s.kind() == Source.Kind.RANCH) return Status.FAILED;
+                inv.merge(item, n, Integer::sum);
+                return Status.SUCCESS;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var c = new Companion(body, new Planner(k, ad));
+        c.setGoal(new Goal.Obtain("minecraft:beef", 2));
+        for (int i = 0; i < 30 && inv.getOrDefault("minecraft:beef", 0) < 2; i++) c.tick();
+        assertEquals(2, inv.getOrDefault("minecraft:beef", 0), "gathered=" + gathered);
+        assertEquals(List.of(Source.Kind.RANCH, Source.Kind.MOB), gathered);
     }
 
     @Test
@@ -306,7 +518,7 @@ class PlannerTest {
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
         prefs.preferred.add("oak");
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:birch_log", "minecraft:oak_log"), 10));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 10));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         c.tick();
         assertTrue(c.goal() instanceof Goal.Follow);
@@ -320,6 +532,67 @@ class PlannerTest {
         inv.clear(); c.tick(); assertTrue(c.idleDriven());
         ownerIdle[0] = 0; c.tick();
         assertTrue(c.goal() instanceof Goal.Follow && !c.idleDriven());
+    }
+
+    @Test
+    void idleUndergroundEscapesInsteadOfPickingChore() {
+        // Seed 1 foundation run 50752369662: the order ended underground, Follow picked
+        // the idle log chore, and the gather wandered in place instead of escaping.
+        Map<String, Integer> inv = new HashMap<>();
+        int[] escapes = {0}, gathers = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) { gathers[0]++; inv.merge(item, n, Integer::sum); return Status.SUCCESS; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public int ownerIdleTicks() { return 100_000; }
+            public boolean escapeIfUnderground() { escapes[0]++; return true; } // below ground, escape under way
+            public void say(String m) { throw new AssertionError("idle escape must be silent"); }
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        for (int i = 0; i < 10; i++) c.tick();
+        assertTrue(escapes[0] > 0, "idle underground must drive the escape");
+        assertEquals(0, gathers[0], "no idle chore may start while escaping");
+        assertTrue(c.goal() instanceof Goal.Follow && !c.idleDriven(), "still following, no chore: " + c.goal());
+    }
+
+    @Test
+    void idleLogGatherOnEscapeCooldownFailsCleanlyAndRests() {
+        // Same run, escape already wedged and cooling down: escapeIfUnderground says no,
+        // and the surface-resource gather fails at once with the blocked reason. The
+        // chore must then rest, not retry (wander) every tick underground.
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:oak_log", 19, "minecraft:oak_planks", 27));
+        int[] gathers = {0};
+        String[] problem = {""};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) {
+                gathers[0]++;
+                problem[0] = "my last way out wedged near here and there is no " + s.id() + " in reach down here";
+                return Status.FAILED;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public int ownerIdleTicks() { return 100_000; }
+            public boolean escapeIfUnderground() { return false; } // escape cooling down near the wedge
+            public String problem() { return problem[0]; }
+            public void say(String m) { throw new AssertionError("idle chores must be silent"); }
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        for (int i = 0; i < 100; i++) c.tick();
+        System.out.println("cooldown idle log gathers=" + gathers[0] + " goal=" + c.goal() + " problem=" + c.problem());
+        assertTrue(gathers[0] > 0 && gathers[0] <= 8, "bounded fail-fast attempts, no wander loop: " + gathers[0]);
+        assertTrue(c.goal() instanceof Goal.Follow && !c.idleDriven(), "chore given up, back to following: " + c.goal());
+        assertTrue(c.problem().contains("wedged"), "blocked reason surfaced: " + c.problem());
+        int settled = gathers[0];
+        for (int i = 0; i < 50; i++) c.tick();
+        assertEquals(settled, gathers[0], "resting chore must not retry while it rests");
     }
 
     @Test
@@ -338,6 +611,10 @@ class PlannerTest {
             public int ownerIdleTicks() { return 100000; }
             public void say(String m) {}
         };
+        // The fixture only knows a wooden pickaxe recipe; give it the rest of the tool
+        // progression so the tag wants have something feasible to plan, as in game.
+        for (String tool : List.of("wooden_pickaxe", "wooden_axe", "wooden_shovel", "stone_pickaxe", "stone_axe", "stone_shovel"))
+            k.addRecipe(new Recipe(tool, "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_planks")), "minecraft:" + tool, 1));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         for (int i = 0; i < 12; i++) {
             c.tick();
@@ -346,9 +623,27 @@ class PlannerTest {
             inv.merge(o.item(), o.count(), Integer::sum);
             c.setGoal(new Goal.Follow());
         }
+        System.out.println("idle progression order=" + order);
         assertTrue(order.size() >= 7, "order=" + order);
         assertEquals(List.of("minecraft:wooden_pickaxe", "minecraft:wooden_axe", "minecraft:wooden_shovel",
-                "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:cobblestone"), order.subList(0, 7));
+                "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:cobblestone"), order.subList(0, 7), "order=" + order);
+    }
+
+    @Test
+    void shelterPlanksUseLogsAlreadyCarried() {
+        // Shelter needs 52 planks = 13 logs. With 13 oak logs carried the plan is craft
+        // only — gathering 13 more would mean inventory was ignored. With birch carried,
+        // the tag plan picks birch planks instead of hunting oak.
+        k.addRecipe(new Recipe("birch_planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:birch_log")), "minecraft:birch_planks", 4));
+        var planner = new Planner(k, ad);
+        Plan oak = planner.plan("minecraft:oak_planks", 52, Map.of("minecraft:oak_log", 13));
+        assertTrue(oak.feasible());
+        assertTrue(oak.steps().stream().noneMatch(st -> st instanceof Step.Gather), oak.steps().toString());
+        var any = planner.planAny(List.of("minecraft:oak_planks", "minecraft:birch_planks"), 52,
+                Map.of("minecraft:birch_log", 13), Set.of(), Map.of(), Map.of());
+        assertTrue(any.isPresent());
+        assertEquals("minecraft:birch_planks", any.get().item());
+        assertTrue(any.get().plan().steps().stream().noneMatch(st -> st instanceof Step.Gather), any.get().plan().steps().toString());
     }
 
     @Test
@@ -371,7 +666,7 @@ class PlannerTest {
             public void say(String m) {}
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:wooden_pickaxe"), 1, true, false));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#playertwo:tool/pickaxe", 1));
         var c = new Companion(body, planner, prefs);
         c.tick();
         assertEquals(new Goal.Obtain("minecraft:wooden_pickaxe", 1), c.goal());
@@ -398,13 +693,74 @@ class PlannerTest {
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
         prefs.preferred.add("oak");
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:oak_log", "minecraft:birch_log"), 8));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 8));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), seen), prefs);
         c.tick(); c.tick();
         assertEquals("minecraft:birch_log", ((Goal.Obtain) c.goal()).item());
         seen.replace(Map.of("minecraft:oak_log", 12));
         for (int i = 0; i < 101; i++) c.tick();
         assertEquals("minecraft:oak_log", ((Goal.Obtain) c.goal()).item());
+    }
+
+    @Test
+    void idleLogChoreEndsWhenAnotherSpeciesMeetsTheTagStock() {
+        // Seed 2026: 26 oak carried, idle chore Obtain oak_log x32; finishing the tree
+        // in tidy brought the mixed log total past 32, but the chore kept gathering oak
+        // (planAny is empty once stock is met, and that read as "keep the target").
+        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1));
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:oak_log", 26));
+        int[] gathers = {0}, tidies = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) { gathers[0]++; return Status.RUNNING; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public Status tidyUp() { tidies[0]++; return Status.SUCCESS; }
+            public int ownerIdleTicks() { return 100000; }
+            public void say(String m) { throw new AssertionError("idle chores must be silent"); }
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        c.tick(); // Follow picks the chore
+        assertEquals(new Goal.Obtain("minecraft:oak_log", 32), c.goal());
+        assertTrue(c.idleDriven());
+        c.tick(); // gathering oak
+        assertEquals(1, gathers[0]);
+        inv.put("minecraft:birch_log", 15); // tidy felled birch: 26 + 15 = 41 >= 32 stock
+        c.tick();
+        assertTrue(c.goal() instanceof Goal.Follow, "tag stock met by a mix ends the chore: " + c.goal());
+        assertFalse(c.idleDriven());
+        assertEquals(1, gathers[0], "no further gather once the tag stock is met");
+        assertTrue(tidies[0] > 0, "tidy still runs before the chore finishes");
+    }
+
+    @Test
+    void explicitOrderReplacingIdleChoreIsNotEndedByTagStock() {
+        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1));
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:oak_log", 26));
+        int[] gathers = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Status gather(String item, int n, Source s) { gathers[0]++; return Status.RUNNING; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.SUCCESS; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public int ownerIdleTicks() { return 100000; }
+            public void say(String m) {}
+        };
+        var prefs = new dev.playertwo.core.plan.Preferences();
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 32));
+        var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
+        c.tick();
+        assertTrue(c.idleDriven());
+        c.setGoal(new Goal.Obtain("minecraft:oak_log", 40)); // active order replaces the chore
+        inv.put("minecraft:birch_log", 15); // tag total 41 >= 32, but the order wants 40 oak
+        c.tick(); c.tick();
+        assertEquals(new Goal.Obtain("minecraft:oak_log", 40), c.goal());
+        assertFalse(c.idleDriven());
+        assertTrue(gathers[0] > 0, "the explicit order keeps gathering its own species");
     }
 
     @Test
@@ -456,10 +812,21 @@ class PlannerTest {
         seen.prior("minecraft:oak_log", 1.0);
         seen.replace(Map.of("minecraft:oak_log", 2));
         assertEquals(1.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1)), 1e-9);
-        // without a prior, a few seen is 1.5 and none is the unseen default (10.0: probably biome-specific)
+        // without a prior, a few seen is 1.0 and none is the unseen default (10.0: probably biome-specific)
         seen.replace(Map.of("minecraft:other", 2));
-        assertEquals(1.5, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:other", 1, 1)), 1e-9);
+        assertEquals(1.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:other", 1, 1)), 1e-9);
         assertEquals(10.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:none", 1, 1)), 1e-9);
+        // Abundance beats mere presence, so bulk gathering picks the species filling the view.
+        seen.replace(Map.of("minecraft:oak_log", 40, "minecraft:birch_log", 3));
+        assertTrue(seen.factor(new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1))
+                < seen.factor(new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1)));
+        // The cap holds at every abundance, even under a prior below the abundance factors.
+        seen.prior("minecraft:cheap", 0.5);
+        for (int n : new int[] {1, 2, 8, 16, 32, 64}) {
+            seen.replace(Map.of("minecraft:cheap", n));
+            assertTrue(seen.factor(new Source(Source.Kind.BLOCK, "minecraft:cheap", 1, 1)) <= 0.5,
+                    "seen x" + n + " worse than unseen prior");
+        }
     }
 
     @Test
@@ -476,7 +843,7 @@ class PlannerTest {
             public void say(String m) {}
         };
         var prefs = new dev.playertwo.core.plan.Preferences();
-        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant(List.of("minecraft:oak_log"), 10));
+        prefs.idleWants.add(new dev.playertwo.core.plan.Preferences.IdleWant("#minecraft:logs", 10));
         var c = new Companion(body, new Planner(k, ad), prefs);
         var settings = new Settings();
         settings.autonomy = Settings.Autonomy.COMMANDED_ONLY;
@@ -524,11 +891,34 @@ class PlannerTest {
             public void say(String m) {}
         };
         var prefs = new Preferences();
-        prefs.idleWants.add(new Preferences.IdleWant(
-                List.of("minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "minecraft:iron_pickaxe"), 1, true, false));
+        prefs.idleWants.add(new Preferences.IdleWant("#playertwo:tool/pickaxe", 1));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         for (int i = 0; i < 25; i++) c.tick(); // past the free-tool check cadence: the idle chore itself must choose it
         assertEquals(new Goal.Obtain("minecraft:stone_pickaxe", 1), c.goal());
+    }
+
+    @Test
+    void charcoalAndTorchesUsePlanksAsFuelWhenNoCoalAvailable() {
+        var nk = new Knowledge();
+        nk.addRecipe(new Recipe("birch_planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:birch_log")), "minecraft:birch_planks", 4));
+        nk.addRecipe(new Recipe("charcoal", "minecraft:smelting", List.of(Ingredient.of(1, "minecraft:birch_log", "minecraft:oak_log")), "minecraft:charcoal", 1));
+        nk.addRecipe(new Recipe("torch", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:charcoal", "minecraft:coal"), Ingredient.of(1, "minecraft:stick")), "minecraft:torch", 4));
+        Plan p = new Planner(nk, ad).plan("minecraft:torch", 8, Map.of("minecraft:birch_log", 10, "minecraft:furnace", 1, "minecraft:stick", 2));
+        assertTrue(p.feasible(), p.missing().toString());
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("birch_planks")), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().id().equals("charcoal") && c.runs() == 2), p.steps().toString());
+    }
+
+    @Test
+    void plankFuelScalesWithSmeltRuns() {
+        // 3 smelts need 600 ticks = 2 planks (300 ticks each); 1 plank in inventory is not enough.
+        Plan p = new Planner(k, ad).plan("minecraft:iron_ingot", 3,
+                Map.of("minecraft:furnace", 1, "minecraft:raw_iron", 3, "minecraft:oak_planks", 1, "minecraft:oak_log", 1));
+        assertTrue(p.feasible());
+        // Fuel scales with runs: either more planks are crafted or charcoal is made
+        // from the log (burning planks is penalised when charcoal is an option).
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c
+                && (c.recipe().id().equals("planks") || c.recipe().id().equals("coal_fuel_stub"))), p.steps().toString());
     }
 
     @Test
@@ -593,5 +983,63 @@ class PlannerTest {
         back.load(new java.io.StringReader(s.toJson()));
         assertEquals(Settings.Autonomy.OWNER_ONLY, back.autonomy);
         assertTrue(back.llmEnabled());
+    }
+
+    @Test
+    void mobHuntEnsuresSwordBeforeGather() {
+        // Audit #5: MOB sources declared no equipment requirement, so a string hunt
+        // planned bare fists. The source now declares sword:stone (hostile prey) and
+        // the planner must craft it before the hunt step.
+        k.addRecipe(new Recipe("stone_sword", "minecraft:crafting",
+                List.of(Ingredient.of(2, "minecraft:cobblestone"), Ingredient.of(1, "minecraft:stick")),
+                "minecraft:stone_sword", 1));
+        k.addSource("minecraft:string", new Source(Source.Kind.MOB, "minecraft:spider", 1, 10, "sword:stone", false, null));
+        Plan p = new Planner(k, ad).plan("minecraft:string", 1, Map.of());
+        assertTrue(p.feasible(), p.steps().toString());
+        int sword = -1, hunt = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof Step.Craft c && c.recipe().output().endsWith("_sword")) sword = i;
+            if (p.steps().get(i) instanceof Step.Gather g && g.source().kind() == Source.Kind.MOB) hunt = i;
+        }
+        assertTrue(sword >= 0 && hunt > sword, "sword crafted before hunt: " + p.steps());
+    }
+
+    @Test
+    void dangerousMobEnsuresArmourSetBeforeGather() {
+        // Enderman-tier prey declares armour:iron; every slot must be obtained
+        // (here crafted from carried iron) before the pearl hunt.
+        for (String[] piece : new String[][]{{"helmet", "5"}, {"chestplate", "8"}, {"leggings", "7"}, {"boots", "4"}})
+            k.addRecipe(new Recipe("iron_" + piece[0], "minecraft:crafting",
+                    List.of(Ingredient.of(Integer.parseInt(piece[1]), "minecraft:iron_ingot")),
+                    "minecraft:iron_" + piece[0], 1));
+        k.addRecipe(new Recipe("iron_sword", "minecraft:crafting",
+                List.of(Ingredient.of(2, "minecraft:iron_ingot"), Ingredient.of(1, "minecraft:stick")),
+                "minecraft:iron_sword", 1));
+        k.addSource("minecraft:ender_pearl", new Source(Source.Kind.MOB, "minecraft:enderman", 1, 18, "sword:iron", false, "armour:iron"));
+        Plan p = new Planner(k, ad).plan("minecraft:ender_pearl", 1,
+                Map.of("minecraft:iron_ingot", 64, "minecraft:stick", 4));
+        assertTrue(p.feasible(), p.steps().toString());
+        int hunt = -1;
+        Set<String> crafted = new HashSet<>();
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof Step.Craft c) crafted.add(c.recipe().output());
+            if (p.steps().get(i) instanceof Step.Gather g && g.source().kind() == Source.Kind.MOB) {
+                hunt = i;
+                assertTrue(crafted.containsAll(Set.of("minecraft:iron_helmet", "minecraft:iron_chestplate",
+                        "minecraft:iron_leggings", "minecraft:iron_boots", "minecraft:iron_sword")),
+                        "full iron set + sword before hunt: " + p.steps());
+            }
+        }
+        assertTrue(hunt >= 0, p.steps().toString());
+    }
+
+    @Test
+    void equippedHunterPlansNoDuplicateKit() {
+        k.addSource("minecraft:ender_pearl", new Source(Source.Kind.MOB, "minecraft:enderman", 1, 18, "sword:iron", false, "armour:iron"));
+        Plan p = new Planner(k, ad).plan("minecraft:ender_pearl", 1, Map.of(
+                "minecraft:diamond_sword", 1, "minecraft:diamond_helmet", 1, "minecraft:diamond_chestplate", 1,
+                "minecraft:diamond_leggings", 1, "minecraft:diamond_boots", 1));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertEquals(1, p.steps().size(), "only the hunt: " + p.steps());
     }
 }

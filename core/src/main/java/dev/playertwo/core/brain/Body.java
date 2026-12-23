@@ -39,14 +39,25 @@ public interface Body {
     default Status chargeOrb(int lp) { return Status.FAILED; }
     /** Say what the smeltery nearby holds, or with {@code empty} cast it all back into solid form. */
     default Status smeltery(boolean empty) { return Status.FAILED; }
-    /** One step of harvesting ripe crops and replanting; FAILED when there is nothing to do. */
-    default Status farm() { return Status.FAILED; }
     /** One step of unloading surplus into a container; SUCCESS when done, FAILED if there is no container or it is full. */
     default Status unload() { return Status.FAILED; }
+    /**
+     * Auto-deposit policy excess at base storage: RUNNING while depositing, SUCCESS when
+     * nothing is due or it finished. {@code idle} = no active order (deposit a real load
+     * when passing base); otherwise only pack pressure interrupts a quantified goal.
+     */
+    default Status autoDeposit(boolean idle) { return Status.SUCCESS; }
     /** One step of taking items to the owner or a marked place. */
     default Status deliver(String item, int count, String to) { return Status.FAILED; }
     /** One step of walking to a marked place. */
     default Status goTo(String place) { return Status.FAILED; }
+
+    /** One step of returning to base/storage POI; driven only by the state check, never by a failed step. */
+    default Status returnToBase(String reason) { return Status.FAILED; }
+    /** Free inventory slots, for the base-return state check. */
+    default int freeSlots() { return Integer.MAX_VALUE; }
+    /** A base/storage POI is known and the companion is not already there. */
+    default boolean awayFromBase() { return false; }
     /** One step of long-range exploration (stronghold by eye, fortress sweep, or a cardinal leg). */
     default Status explore(Goal.Explore explore) { return Status.FAILED; }
     /** One step of looking through nearby containers. */
@@ -55,6 +66,8 @@ public interface Body {
     default Status dragonFight() { return Status.FAILED; }
     /** One tick of respawning the dragon at the exit portal; SUCCESS once a dragon is alive again. */
     default Status respawnDragon() { return Status.FAILED; }
+    /** One step of returning to a death spot and picking the dropped things / grave contents back up. */
+    default Status retrieve(Goal.Retrieve retrieve) { return Status.FAILED; }
     /** One step of enchanting at a table, paid for with the companion's own levels and lapis. */
     default Status enchant(String item, String enchantment) { return Status.FAILED; }
     /** One step of anvil repair/combine, paid for with the companion's own levels. */
@@ -67,6 +80,20 @@ public interface Body {
     default boolean scanDue() { return false; }
     /** One step of area work around where it was ordered; FAILED while there is nothing to do. */
     default Status job(Goal.Job job) { return Status.FAILED; }
+    /** A new ordered goal is starting: anchor wandering for it where the companion stands now. */
+    default void anchorGoal() {}
+    /** An idle chore is starting: anchor its wandering at the owner/base, not wherever
+     *  the last job ended, so chores cannot chain-walk away from the work area. */
+    default void anchorIdle() { anchorGoal(); }
+    /**
+     * Idle underground with no order: start (or continue) escaping to the surface instead
+     * of standing by or picking an idle chore. False at the surface, and false while a
+     * recently wedged escape is cooling down near here — the chore that follows must
+     * then fail fast with that blocked reason, not wander underground.
+     */
+    default boolean escapeIfUnderground() { return false; }
+    /** The last problem is resolved; don't keep reporting it as current. */
+    default void clearProblem() {}
     /** A build order is starting: anchor its placements where the companion stands now. */
     default void beginBuild(Goal.Build build) {}
     /**
@@ -116,4 +143,10 @@ public interface Body {
     default void keep(Map<String, Integer> kept) {}
     /** Trace line for the debug log (no-op unless the implementation records them). */
     default void debug(String line) {}
+    /**
+     * A meaningful decision for the failure-dump timeline: goal/order accepted or changed, plan
+     * chosen or replanned, step started/finished, idle entered/exited, or a stop with its reason.
+     * Implementations record it with tick and position; repeats collapse there.
+     */
+    default void decision(String action, String target, String reason) {}
 }
