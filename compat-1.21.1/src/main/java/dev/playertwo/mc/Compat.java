@@ -261,61 +261,112 @@ public final class Compat {
 
     /** Vanilla natural spawning is centred on real players only, so a companion alone
      *  never causes mobs to spawn (dark-arena scenario run 50969675241: prey=none for
-     *  198s). Player-like: attempt monster spawns around the companion under the same
-     *  conditions -- gamerule, difficulty, 24-48 block ring, biome spawn list,
-     *  placement rules (light etc.), monster cap -- only when no real player is near
-     *  enough for vanilla spawning to already cover the area. */
+     *  198s), and NaturalSpawner itself keys off the nearest real player, so it cannot
+     *  simply be called. This replicates vanilla NaturalSpawner + Mob.checkDespawn
+     *  semantics with the companion as the reference point: per spawnable chunk
+     *  (loaded, within 8 chunks), per category, cap = category max * spawnableChunks
+     *  / 289, persistent categories on the 400-tick cycle, random position in chunk
+     *  (Y random from min-build to surface), 24-128 distance gate, biome weighted
+     *  pick, pack spawning with shared group data, placement rules. Despawn mirrors
+     *  checkDespawn: >128 immediate when removeWhenFarAway, >32 random after 600
+     *  idle ticks, peaceful clears non-friendly, persistence/custom-name exempt.
+     *  Skipped entirely when a real player is within 128 (vanilla already covers
+     *  the area). Structure spawn overrides are not replicated; biome list only. */
     static void spawnAround(ServerLevel level, net.minecraft.core.BlockPos centre) {
-        if (level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) return;
         if (!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)) return;
         for (var p : level.players()) if (p.blockPosition().distSqr(centre) < 128 * 128) return;
-        var box = new net.minecraft.world.phys.AABB(centre).inflate(128);
-        // Player-like despawn: companion counts for spawning, so it must count for
-        // despawning too, else monsters accumulate past cap (segment snapshot
-        // monsters128=132 spiders128=15) and no new prey ever spawns.
-        for (var m : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box.inflate(64),
-                m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER
-                        && m.blockPosition().distSqr(centre) > 128 * 128 && !m.hasCustomName()))
-            m.discard();
-        long monsters = level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box,
-                m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER).size();
-        // Passive animals too (ranch herd exhausted, arrows segment prey none):
-        // vanilla passive cycle is slow with cap 10; run it on the same cadence
-        // check every ~400 game ticks.
-        boolean passiveCycle = level.getGameTime() % 400 < 20;
-        long passive = passiveCycle ? level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box,
-                m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.CREATURE).size() : 99;
-        if (monsters >= 70 && passive >= 10) return;
         var random = level.getRandom();
-        // surface arena: 3 attempts/20t gave monsters12 spiders0 in 12000t
-        for (int attempt = 0; attempt < 12; attempt++) {
-            double angle = random.nextDouble() * Math.PI * 2, dist = 24 + random.nextDouble() * 24;
-            int x = centre.getX() + (int) Math.round(Math.cos(angle) * dist);
-            int z = centre.getZ() + (int) Math.round(Math.sin(angle) * dist);
-            if (!level.hasChunkAt(new net.minecraft.core.BlockPos(x, centre.getY(), z))) continue;
-            int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z);
-            // In caves/arenas the surface height is the roof; also try the companion's own level.
-            for (int yy : new int[] {y, centre.getY()}) {
-                var pos = new net.minecraft.core.BlockPos(x, yy, z);
-                var category = passiveCycle && passive < 10 && attempt >= 9
-                        ? net.minecraft.world.entity.MobCategory.CREATURE
-                        : net.minecraft.world.entity.MobCategory.MONSTER;
-                if (category == net.minecraft.world.entity.MobCategory.MONSTER && monsters >= 70) continue;
+        boolean peaceful = level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL;
+        var box = new net.minecraft.world.phys.AABB(centre).inflate(160);
+        // Despawn (Mob.checkDespawn with companion as nearest-player stand-in).
+        for (var m : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class, box)) {
+            var category = m.getType().getCategory();
+            if (category == net.minecraft.world.entity.MobCategory.MISC) continue;
+            if (peaceful && !category.isFriendly()) { m.discard(); continue; }
+            if (m.isPersistenceRequired() || m.requiresCustomPersistence()) continue;
+            double distSqr = m.blockPosition().distSqr(centre);
+            if (distSqr > 128 * 128 && m.removeWhenFarAway(distSqr)) { m.discard(); continue; }
+            if (distSqr < 32 * 32) m.setNoActionTime(0);
+            else if (m.getNoActionTime() > 600 && random.nextInt(800) == 0
+                    && m.removeWhenFarAway(distSqr)) m.discard();
+        }
+        // Spawnable chunks: loaded chunks within simulation radius of companion.
+        int ccx = centre.getX() >> 4, ccz = centre.getZ() >> 4;
+        var chunks = new java.util.ArrayList<net.minecraft.world.level.chunk.LevelChunk>();
+        for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) {
+            var chunk = level.getChunkNow(ccx + dx, ccz + dz);
+            if (chunk != null) chunks.add(chunk);
+        }
+        if (chunks.isEmpty()) return;
+        // Category counts: non-persistent mobs within 128, as vanilla SpawnState.
+        var counts = new java.util.EnumMap<net.minecraft.world.entity.MobCategory, Integer>(
+                net.minecraft.world.entity.MobCategory.class);
+        for (var m : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
+                new net.minecraft.world.phys.AABB(centre).inflate(128))) {
+            if (m.isPersistenceRequired() || m.requiresCustomPersistence()) continue;
+            counts.merge(m.getType().getCategory(), 1, Integer::sum);
+        }
+        if (level.getGameTime() % 400 == 0)
+            com.mojang.logging.LogUtils.getLogger().info(
+                    "spawner chunks={} monster={}/{} creature={}/{}",
+                    chunks.size(),
+                    counts.getOrDefault(net.minecraft.world.entity.MobCategory.MONSTER, 0),
+                    net.minecraft.world.entity.MobCategory.MONSTER.getMaxInstancesPerChunk() * chunks.size() / 289,
+                    counts.getOrDefault(net.minecraft.world.entity.MobCategory.CREATURE, 0),
+                    net.minecraft.world.entity.MobCategory.CREATURE.getMaxInstancesPerChunk() * chunks.size() / 289);
+        boolean persistentCycle = level.getGameTime() % 400 == 0;
+        for (var category : net.minecraft.world.entity.MobCategory.values()) {
+            int maxPerChunk = category.getMaxInstancesPerChunk();
+            if (maxPerChunk <= 0) continue;
+            if (category.isPersistent() && !persistentCycle) continue;
+            if (!category.isFriendly() && peaceful) continue;
+            int cap = maxPerChunk * chunks.size() / 289;
+            if (counts.getOrDefault(category, 0) >= cap) continue;
+            for (var chunk : chunks) {
+                if (counts.getOrDefault(category, 0) >= cap) break;
+                int x = (chunk.getPos().x << 4) + random.nextInt(16);
+                int z = (chunk.getPos().z << 4) + random.nextInt(16);
+                int surfaceY = chunk.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) + 1;
+                int minY = level.getMinBuildHeight();
+                if (surfaceY <= minY) continue;
+                int y = minY + random.nextInt(surfaceY - minY);
+                var pos = new net.minecraft.core.BlockPos(x, y, z);
+                double distSqr = pos.distSqr(centre);
+                if (distSqr < 24 * 24 || distSqr > 128 * 128) continue;
                 var mobs = level.getBiome(pos).value().getMobSettings().getMobs(category);
                 if (mobs.isEmpty()) continue;
-                var pick = net.minecraft.util.random.WeightedRandom.getRandomItem(random, mobs.unwrap()).orElse(null);
+                var pick = net.minecraft.util.random.WeightedRandom
+                        .getRandomItem(random, mobs.unwrap()).orElse(null);
                 if (pick == null) continue;
-                var type = pick.type;
-                if (!net.minecraft.world.entity.SpawnPlacements.checkSpawnRules(type, level,
-                        net.minecraft.world.entity.MobSpawnType.NATURAL, pos, random)) continue;
-                var entity = type.create(level);
-                if (!(entity instanceof net.minecraft.world.entity.Mob mob)) continue;
-                mob.moveTo(x + 0.5, yy, z + 0.5, random.nextFloat() * 360, 0);
-                if (!level.noCollision(mob) || level.containsAnyLiquid(mob.getBoundingBox())) continue;
-                mob.finalizeSpawn(level, level.getCurrentDifficultyAt(pos),
-                        net.minecraft.world.entity.MobSpawnType.NATURAL, null);
-                if (level.addFreshEntity(mob)) { if (category == net.minecraft.world.entity.MobCategory.CREATURE) passive++; else monsters++; break; }
+                int pack = pick.minCount + (pick.maxCount > pick.minCount
+                        ? random.nextInt(1 + pick.maxCount - pick.minCount) : 0);
+                net.minecraft.world.entity.SpawnGroupData group = null;
+                int px = x, py = y, pz = z;
+                for (int i = 0; i < pack; i++) {
+                    if (counts.getOrDefault(category, 0) >= cap) break;
+                    if (i > 0) {
+                        px += random.nextInt(6) - random.nextInt(6);
+                        pz += random.nextInt(6) - random.nextInt(6);
+                        py = y + random.nextInt(3) - random.nextInt(3);
+                    }
+                    var ppos = new net.minecraft.core.BlockPos(px, py, pz);
+                    double pd = ppos.distSqr(centre);
+                    if (pd < 24 * 24 || pd > 128 * 128) continue;
+                    if (!level.hasChunkAt(ppos)) continue;
+                    if (!net.minecraft.world.entity.SpawnPlacements.checkSpawnRules(pick.type, level,
+                            net.minecraft.world.entity.MobSpawnType.NATURAL, ppos, random)) continue;
+                    var entity = pick.type.create(level);
+                    if (!(entity instanceof net.minecraft.world.entity.Mob mob)) continue;
+                    mob.moveTo(px + 0.5, py, pz + 0.5, random.nextFloat() * 360, 0);
+                    if (!mob.checkSpawnObstruction(level)) continue;
+                    group = mob.finalizeSpawn(level, level.getCurrentDifficultyAt(ppos),
+                            net.minecraft.world.entity.MobSpawnType.NATURAL, group);
+                    if (level.addFreshEntity(mob))
+                        counts.merge(category, 1, Integer::sum);
+                }
             }
         }
     }
+
 }

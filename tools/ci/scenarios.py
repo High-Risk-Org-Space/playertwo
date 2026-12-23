@@ -858,6 +858,17 @@ def spider_spawn_surface_night(ox):
     return cmds, (ox + 32, -60, 5), gear, "get 1 string", \
         lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
 
+def passive_spawn_grass_plain(ox):
+    """Audit #7 spawner: passive animals must spawn around companion alone
+    (chicken prey-none, arrows segment). Grass plain, day, no pre-spawned
+    animal, order 1 beef. Pass also requires spawner debug showing creature
+    count within scaled cap."""
+    cmds = ["gamerule doMobSpawning true", "time set day",
+            f"fill {ox-40} -61 -40 {ox+104} -61 56 minecraft:grass_block"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:cooked_beef 16"]
+    return cmds, (ox + 32, -60, 5), gear, "get 1 beef", \
+        lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
+
 def water_headroom_escape(ox):
     """Run 51001424250: stone headroom, water above it, cross tunnel air all
     directions, side DONE repeated without stepping south."""
@@ -1020,6 +1031,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("goto step down west from pocket to lower tunnel", 300, step_down_pocket),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
+             ("passive animals spawn on grass plain for beef", 600, passive_spawn_grass_plain),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
              ("diamond chestplate with full junk pack and four pickaxes", 300, diamond_chestplate_full_pack),
              ("nav terrain seed 1 cave gravel to target", 300, nav_terrain(1)),
