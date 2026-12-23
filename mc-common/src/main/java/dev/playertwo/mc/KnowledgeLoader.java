@@ -714,7 +714,7 @@ public final class KnowledgeLoader {
                     if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
                     if (prospectable) PROSPECTABLE_IDS.add(blockId);
-                    if (placedForm) SEEN.seenOnly(blockId); // dismantling: only when one is in sight
+                    if (placedForm && !prospectable) SEEN.seenOnly(blockId); // dismantling only; prospectable bulk (gravel) is searched unseen
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
