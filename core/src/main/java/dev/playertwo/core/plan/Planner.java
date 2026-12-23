@@ -154,7 +154,7 @@ public final class Planner {
             if (quick != null) r = r == null ? quick : cheaper(r, quick);
         }
         if (r == null) return new Plan(List.of(), List.of(item), Double.MAX_VALUE);
-        return new Plan(List.copyOf(r.steps), List.of(), r.cost);
+        return new Plan(consolidate(r.steps), List.of(), r.cost);
     }
 
     /** Returns a state in which {@code count} of {@code item} have been added to (and still are in) inventory, or null. */
@@ -949,6 +949,65 @@ public final class Planner {
             best = cheaper(best, t);
         }
         return best;
+    }
+
+    /**
+     * Requirement aggregation (docs/planner-aggregation-spec.md): the goal is
+     * one thing/set/base, so the plan gathers/crafts each item's total once.
+     * Depth-first recipe expansion produced same-item split steps (get 4
+     * planks now, 4 more later) and surplus replans were symptoms of that.
+     * Merge same item+source gathers and same-recipe crafts into the earliest
+     * step, total count/runs, only where dependency order is preserved: no
+     * intervening step produces the gathered item, a craft ingredient, or is
+     * a structure build. Splits forced by source availability (chest part,
+     * craft remainder) have different sources and stay split.
+     */
+    static List<Step> consolidate(List<Step> steps) {
+        List<Step> out = new ArrayList<>(steps);
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (int i = 0; i < out.size() && !changed; i++) {
+                for (int j = i + 1; j < out.size(); j++) {
+                    Step a = out.get(i), b = out.get(j);
+                    if (a instanceof Step.Gather ga && b instanceof Step.Gather gb
+                            && ga.item().equals(gb.item())
+                            && ga.source().kind() == gb.source().kind()
+                            && ga.source().id().equals(gb.source().id())
+                            && !blockedBetween(out, i, j, Set.of(ga.item()))) {
+                        out.set(i, new Step.Gather(ga.item(), ga.count() + gb.count(), ga.source()));
+                        out.remove(j);
+                        changed = true;
+                        break;
+                    }
+                    if (a instanceof Step.Craft ca && b instanceof Step.Craft cb
+                            && ca.recipe().id().equals(cb.recipe().id())
+                            && ca.support().equals(cb.support())) {
+                        Set<String> ingredients = new HashSet<>();
+                        for (Ingredient ing : ca.recipe().inputs()) ingredients.addAll(ing.alternatives());
+                        if (!blockedBetween(out, i, j, ingredients)) {
+                            out.set(i, new Step.Craft(ca.recipe(), ca.runs() + cb.runs(), ca.support()));
+                            out.remove(j);
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** An intervening step produces one of {@code items}, or builds a structure:
+     *  merging across it would move a step before its dependency. */
+    private static boolean blockedBetween(List<Step> steps, int i, int j, Set<String> items) {
+        for (int k = i + 1; k < j; k++) {
+            Step s = steps.get(k);
+            if (s instanceof Step.Build) return true;
+            if (s instanceof Step.Gather g && items.contains(g.item())) return true;
+            if (s instanceof Step.Craft c && items.contains(c.recipe().output())) return true;
+        }
+        return false;
     }
 
     private static State cheaper(State a, State b) { return a == null || b.cost < a.cost - 1e-9 ? b : a; }

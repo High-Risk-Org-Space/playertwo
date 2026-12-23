@@ -111,6 +111,27 @@ class PlannerTest {
     }
 
     @Test
+    void totalRequirementGatheredOnceNotSplitPerBranch() {
+        // Spec docs/planner-aggregation-spec.md: wooden pickaxe needs planks for
+        // sticks (2) and head (3) = 5 planks total. The plan must gather logs
+        // once and craft planks once with total runs, not get 4 planks now and
+        // more later per branch.
+        k.addRecipe(new Recipe("wooden_pickaxe", "minecraft:crafting",
+                List.of(Ingredient.of(3, "minecraft:oak_planks"), Ingredient.of(2, "minecraft:stick")),
+                "minecraft:wooden_pickaxe", 1));
+        Plan p = new Planner(k, ad).plan("minecraft:wooden_pickaxe", 1, Map.of());
+        assertTrue(p.feasible(), "" + p.steps());
+        var logGathers = p.steps().stream()
+                .filter(st -> st instanceof Step.Gather g && g.item().equals("minecraft:oak_log")).toList();
+        assertEquals(1, logGathers.size(), "logs gathered once, total: " + p.steps());
+        var plankCrafts = p.steps().stream()
+                .filter(st -> st instanceof Step.Craft c && c.recipe().id().equals("planks")).toList();
+        assertEquals(1, plankCrafts.size(), "planks crafted once, total runs: " + p.steps());
+        assertEquals(2, ((Step.Craft) plankCrafts.get(0)).runs(), "5 planks = 2 runs: " + p.steps());
+        assertEquals(2, ((Step.Gather) logGathers.get(0)).count(), "2 logs total: " + p.steps());
+    }
+
+    @Test
     void unknownModRecipeTypeIsUnsupportedNotGuessed() {
         k.addRecipe(new Recipe("mod", "weirdmod:vortex", List.of(Ingredient.of(1, "minecraft:oak_log")), "weirdmod:thing", 1));
         assertFalse(new Planner(k, ad).plan("weirdmod:thing", 1, Map.of()).feasible());
