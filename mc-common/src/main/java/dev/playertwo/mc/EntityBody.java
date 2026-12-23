@@ -2139,8 +2139,13 @@ final class EntityBody implements Body {
         // the planner priced the swim cells and the executor steers through them.
         boolean swimStep = level().getFluidState(nextPos).is(net.minecraft.tags.FluidTags.WATER)
                 || level().getFluidState(nextPos.above()).is(net.minecraft.tags.FluidTags.WATER);
+        // Dry node over water floor: place scaffold into the water (never lava)
+        // so the exit step has a floor top at surface level to mount. Excluding
+        // fluid floors left the body bobbing under the node, scaffold unplaced
+        // (swim-exit arena 51266205047 node 8,-57 floor 8,-58 water).
         if (!swimStep && !solid(floor) && level().getBlockState(floor).canBeReplaced()
-                && level().getFluidState(floor).isEmpty()) {
+                && (level().getFluidState(floor).isEmpty()
+                    || level().getFluidState(floor).is(net.minecraft.tags.FluidTags.WATER))) {
             String id = scaffoldItem();
             if (id == null) { placementNeeded(work); return; }
             // Standing at the edge of the previous cell, our body overlaps the floor cell and
