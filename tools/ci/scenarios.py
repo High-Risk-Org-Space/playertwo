@@ -732,7 +732,7 @@ def prospect_stair_water(ox):
     # Proof is escaping the pocket and reaching branch level (branch segment
     # done / ore mined), not branch-pattern luck finding the placed ore.
     return cmds, (ox + 3, -55, 5), gear, "get 1 raw iron", \
-        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1 or "branch segment done" in log
+        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1 or (y is not None and y >= -50)
 
 def candle_corridor(ox):
     """Segment 51351818595 diamond gear: trial chamber candle at feet cell,
