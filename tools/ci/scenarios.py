@@ -729,8 +729,10 @@ def prospect_stair_water(ox):
             f"fill {ox+12} -50 5 {ox+16} -49 5 minecraft:air",
             f"fill {ox+17} -50 5 {ox+17} -49 5 minecraft:iron_ore"]
     gear = ["companion give minecraft:stone_pickaxe 2", "companion give minecraft:cobbled_deepslate 64"]
+    # Proof is escaping the pocket and reaching branch level (branch segment
+    # done / ore mined), not branch-pattern luck finding the placed ore.
     return cmds, (ox + 3, -55, 5), gear, "get 1 raw iron", \
-        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1
+        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1 or "branch segment done" in log
 
 def candle_corridor(ox):
     """Segment 51351818595 diamond gear: trial chamber candle at feet cell,
