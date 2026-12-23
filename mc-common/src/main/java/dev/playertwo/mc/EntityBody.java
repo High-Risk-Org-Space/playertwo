@@ -3172,16 +3172,23 @@ final class EntityBody implements Body {
         return true;
     }
 
-    /** Nearest standable open-sky cell at/above surrounding surface, within 12 columns. */
+    /** Nearest standable open-sky cell at surrounding ground level, within 20 columns. */
     private BlockPos escapeSurfaceCell(BlockPos p, int surface) {
+        // Ground level from a wide heightmap median: inside a structure/canopy the
+        // local median is the roof overhead, and goto(roof) mines through it for
+        // thousands of ticks (water-headroom arena: surfaceAround=-53 inside a 5x5
+        // massif, 4274t to surface). Wide median reads the terrain around it.
+        int[] hs = new int[81]; int hi = 0;
+        for (int dx = -16; dx <= 16; dx += 4) for (int dz = -16; dz <= 16; dz += 4)
+            hs[hi++] = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    p.getX() + dx, p.getZ() + dz);
+        Arrays.sort(hs);
+        int ground = hs[hs.length / 2];
         BlockPos best = null; double bestD = Double.MAX_VALUE;
-        for (int dx = -12; dx <= 12; dx++) for (int dz = -12; dz <= 12; dz++) {
+        for (int dx = -20; dx <= 20; dx++) for (int dz = -20; dz <= 20; dz++) {
             int x = p.getX() + dx, z = p.getZ() + dz;
             int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            // Surface means surrounding ground level, not the roof of the canopy/massif
-            // overhead: heightmap top there is leaves/stone the route then mines through
-            // for the whole cap (escape arenas FAIL 6030t, target y=-53 vs surface -60).
-            if (y < surface - 2 || y > surface + 1) continue;
+            if (y < ground - 2 || y > ground + 1) continue;
             BlockPos cell = new BlockPos(x, y, z);
             if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
             double d = cell.distSqr(p);
