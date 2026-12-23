@@ -3106,6 +3106,10 @@ final class EntityBody implements Body {
         // branch run 50701169575, event ring escape/ascend stop in water).
         if (me.isInWater() && level().canSeeSky(me.blockPosition().above())) { escaping = false; escapeStair = false; pillarBase = null; detour = null; event("escape", "ascend", "stop", null, "in water under sky: swimming out instead"); dbg("in water under sky: swimming out instead of escaping up"); return false; }
         int surface = surfaceAround();
+        // Open sky and not enclosed is the escape goal met, whatever local heightmap
+        // median says (inside a massif it reads the roof, so ground level outside
+        // never counted as reached).
+        if (!enclosedHere() && level().canSeeSky(p.above()) && !me.isInWater()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
         if (p.getY() >= surface && !enclosedHere()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
         if (p.getY() >= surface && enclosedHere()) {
             // At surface height but roofed in (canopy/riverbank overhang, bow run
