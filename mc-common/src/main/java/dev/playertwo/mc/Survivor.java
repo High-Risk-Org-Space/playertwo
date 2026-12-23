@@ -642,7 +642,11 @@ final class Survivor {
      * mathematically passes through a crystal can still bury itself in its pillar.
      */
     String shotArcBlocked(Vec3 target, boolean flatOnly) {
-        Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
+        return shotArcBlockedFrom(new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ()), target, flatOnly);
+    }
+
+    /** Arc simulation from a candidate eye position, so callers can test angles before travelling to them. */
+    String shotArcBlockedFrom(Vec3 start, Vec3 target, boolean flatOnly) {
         Vec3 dir = aim(start, target, Vec3.ZERO, 3.0, flatOnly);
         Vec3 v = dir.scale(3.0);
         Vec3 pos = start;

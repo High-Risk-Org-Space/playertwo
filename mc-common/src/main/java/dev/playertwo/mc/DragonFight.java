@@ -657,11 +657,22 @@ final class DragonFight {
         if (!body.survivor().hasBow()) return done(Status.FAILED, "I need a bow and arrows for the crystals");
         String arcBlocked = body.survivor().shotArcBlocked(aim, cageStage == 3);
         if (arcBlocked != null) {
-            // The chosen arc buries itself in a block (the pillar) before reaching the crystal:
-            // rotating side is the answer, not a volley into obsidian.
-            body.dbg("dragon: arc blocked at " + arcBlocked + ", trying angle " + (crystalAngle + 1));
+            // Simulate candidate angles before travelling: walking 50-degree increments to discover
+            // each arc blocked burned the second fight's budget (run 51294341537, angles 0-8).
+            int chosen = -1;
+            for (int a = crystalAngle + 1; a <= 7; a++) {
+                int saved = crystalAngle;
+                crystalAngle = a;
+                Vec3 cand = crystalShotPoint(c, scale);
+                crystalAngle = saved;
+                int ground = topSolidY((int) Math.floor(cand.x), (int) Math.floor(cand.z), c.getBlockY());
+                Vec3 eye = new Vec3(cand.x, (ground == Integer.MIN_VALUE ? me.getY() : ground + 1) + 1.52, cand.z);
+                if (body.survivor().shotArcBlockedFrom(eye, aim, cageStage == 3) == null) { chosen = a; break; }
+            }
+            body.dbg("dragon: arc blocked at " + arcBlocked + ", simulated angles -> "
+                    + (chosen < 0 ? "none clear" : "angle " + chosen));
             crystalShots = 0;
-            crystalAngle++;
+            crystalAngle = chosen < 0 ? 8 : chosen;
             crystalShotAt = me.tickCount;
             return Status.RUNNING;
         }
