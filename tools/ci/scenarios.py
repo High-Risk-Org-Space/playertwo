@@ -700,9 +700,9 @@ def step_down_pocket(ox):
     body at -249.96,-31,-181.52 in 2-high deepslate pocket, plan node1
     -251,-32,-182 (west step-down, feet/head air, floor cobbled), dist
     oscillating 1.62-1.74, wedge replan/skip loop, skip never sticks.
-    Arena: obsidian massif, pocket east, open step-down west to lower
+    Arena: deepslate massif (segment material; obsidian version only proved overhang dig cost), pocket east, open step-down west to lower
     tunnel; exact goto west end must step down and arrive."""
-    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:obsidian",
+    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:deepslate",
             f"fill {ox+10} -49 5 {ox+12} -48 5 minecraft:air",
             f"fill {ox+2} -50 5 {ox+9} -49 5 minecraft:air"]
     gear = ["companion give minecraft:stone_pickaxe 2",
