@@ -191,7 +191,10 @@ public final class Companion {
             if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.unfinished() && body.tidyUp() == Status.RUNNING) return;
             Optional<Goal> tool = quickTick++ % 20 == 0 ? freeTool() : Optional.empty();
             if (tool.isPresent()) { start(tool.get(), true); quickCraft = true; }
-            else if (ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS) pickIdleChore().ifPresent(g -> start(g, true));
+            else if (ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS) {
+                if (body.autoDeposit(true) == Status.RUNNING) return;
+                pickIdleChore().ifPresent(g -> start(g, true));
+            }
         }
         else if (goal instanceof Goal.Unload) {
             Status st = body.unload();
@@ -253,6 +256,7 @@ public final class Companion {
                 if (body.unfinished() && body.tidyUp() == Status.RUNNING) return; // not with a tree half down
                 start(new Goal.Follow(), false); return;
             }
+            if (body.autoDeposit(false) == Status.RUNNING) return;
             tickObtain(o);
         }
     }

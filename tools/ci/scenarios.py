@@ -915,6 +915,31 @@ def diamond_chestplate_full_pack(ox):
             and inv.get("minecraft:stone_pickaxe", 0) >= 5 \
             and "birch_log" not in log and "missing ingredients" not in log
 
+def auto_deposit_full_pack(ox):
+    """Audit #6: pack full of junk near base, quantified goal get 4 stick (planks only
+    in the base chest: withdraw-before-gather). Must auto-deposit policy excess to the
+    chest first, keep planner spare pickaxes (2 iron + 2 stone) and the restock-marked
+    torch stock, then withdraw planks and craft. No unload order is given."""
+    cmds = [f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:oak_planks 10"]
+    gear = ["companion give minecraft:iron_pickaxe 2", "companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:torch 10", "companion restock 4 10",
+            "companion give minecraft:lapis_lazuli 127", "companion give minecraft:raw_copper 154",
+            "companion give minecraft:amethyst_block 43", "companion give minecraft:coal 46",
+            "companion give minecraft:redstone 40", "companion give minecraft:smooth_basalt 51",
+            "companion give minecraft:big_dripleaf 5", "companion give minecraft:rotten_flesh 5",
+            "companion give minecraft:bone 20", "companion give minecraft:leather 20",
+            "companion give minecraft:white_wool 20", "companion give minecraft:paper 20",
+            "companion give minecraft:feather 20", "companion give minecraft:sugar_cane 20",
+            "companion give minecraft:bamboo 20", "companion give minecraft:wheat_seeds 20",
+            "companion give minecraft:granite 64", "companion give minecraft:diorite 64"]
+    return cmds, (ox + 3, -60, 5), gear, "get 4 stick", \
+        lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4 \
+            and inv.get("minecraft:iron_pickaxe", 0) >= 2 and inv.get("minecraft:stone_pickaxe", 0) >= 2 \
+            and inv.get("minecraft:torch", 0) >= 10 \
+            and not inv.get("minecraft:lapis_lazuli") and not inv.get("minecraft:raw_copper")
+
+
 def hunt_around_wall(ox):
     """Segment 51149410533 bow: spider ~17 blocks away past a slope overhang,
     open stair route north, but dig-toward-prey mined the overhang grass
@@ -970,6 +995,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("restock a marked slot from a chest", 120, restock_from_chest),
              ("restock a marked slot by crafting", 120, restock_by_crafting),
              ("restock resumes after an active order", 120, restock_waits_for_order),
+             ("auto-deposit full junk pack at base, keep spares and restock stock, finish goal", 180, auto_deposit_full_pack),
              ("load a brewing stand", 90, brewing),
              ("die mid-order, respawn at spawn, retrieve its things and resume the order", 300, death_and_revival),
              ("dismiss removes the companion without respawning it", 60, dismiss_removes),

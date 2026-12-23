@@ -43,6 +43,12 @@ public interface Body {
     default Status farm() { return Status.FAILED; }
     /** One step of unloading surplus into a container; SUCCESS when done, FAILED if there is no container or it is full. */
     default Status unload() { return Status.FAILED; }
+    /**
+     * Auto-deposit policy excess at base storage: RUNNING while depositing, SUCCESS when
+     * nothing is due or it finished. {@code idle} = no active order (deposit a real load
+     * when passing base); otherwise only pack pressure interrupts a quantified goal.
+     */
+    default Status autoDeposit(boolean idle) { return Status.SUCCESS; }
     /** One step of taking items to the owner or a marked place. */
     default Status deliver(String item, int count, String to) { return Status.FAILED; }
     /** One step of walking to a marked place. */
