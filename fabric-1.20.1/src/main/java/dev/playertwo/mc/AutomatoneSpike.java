@@ -169,10 +169,14 @@ public final class AutomatoneSpike implements ModInitializer, EntityComponentIni
                 if (changes.length() > 0) changes.append(';');
                 changes.append(p.getX()).append(',').append(p.getY()).append(',').append(p.getZ())
                         .append(':').append(prev).append('>').append(id);
+                System.out.printf(java.util.Locale.ROOT, "[navblock] tick=%d at %d,%d,%d %s->%s%n",
+                        level.getGameTime(), p.getX(), p.getY(), p.getZ(), prev, id);
             }
         }
         lastBlocks.clear(); lastBlocks.putAll(now);
         IBaritone b = IBaritone.KEY.get(e);
+        System.out.printf(java.util.Locale.ROOT, "[navtrace] tick=%d pos=%.4f,%.4f,%.4f water=%d%n",
+                level.getGameTime(), e.getX(), e.getY(), e.getZ(), e.isInWater() ? 1 : 0);
         System.out.printf(java.util.Locale.ROOT,
                 "FAIRTRACE tick=%d pos=%.4f,%.4f,%.4f cell=%d,%d,%d yaw=%.2f pitch=%.2f "
                         + "vel=%.4f,%.4f,%.4f ground=%s pathing=%s inv=%s changes=[%s]%n",
@@ -221,6 +225,7 @@ public final class AutomatoneSpike implements ModInitializer, EntityComponentIni
             b.settings().allowPlace.set(true);
             b.settings().allowInventory.set(true);
             b.settings().allowSprint.set(true);
+            System.out.printf(java.util.Locale.ROOT, "[automatone] order-tick=%d%n", level.getGameTime());
             b.getCustomGoalProcess().setGoalAndPath(new GoalBlock(to));
             reply.accept("automatone: goto " + to + " from " + e.blockPosition());
             n++;
