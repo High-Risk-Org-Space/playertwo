@@ -408,6 +408,15 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
 
     private boolean ctrl() { return ctrlForTest || hasControlDown(); }
 
+    private Slot slotAt(double mouseX, double mouseY) {
+        for (Slot slot : menu.slots) {
+            if (!slot.isActive()) continue;
+            int x = leftPos + slot.x, y = topPos + slot.y;
+            if (mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16) return slot;
+        }
+        return null;
+    }
+
     @Override public boolean mouseClicked(double mouseX, double mouseY, int button) {
         // Tabs.
         for (int i = 0; i < 4; i++) {
@@ -420,8 +429,9 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
             }
         }
         if (plannerOpen) return super.mouseClicked(mouseX, mouseY, button);
-        if (menu.tab == 0 && ctrl() && hoveredSlot != null) {
-            int idx = hoveredSlot.index - CompanionMenu.BACKPACK;
+        Slot clicked = slotAt(mouseX, mouseY);
+        if (menu.tab == 0 && ctrl() && clicked != null) {
+            int idx = clicked.index - CompanionMenu.BACKPACK;
             if (idx >= 0 && idx < CompanionMenu.BACKPACK_SLOTS) {
                 send((button == 1 ? CompanionMenu.BTN_RESTOCK_CYCLE : CompanionMenu.BTN_RESTOCK_TOGGLE) + idx);
                 return true;
@@ -443,8 +453,8 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
                     return true;
                 }
             }
-            if (hoveredSlot != null && hoveredSlot.index >= CompanionMenu.PLAYER && hoveredSlot.hasItem()) {
-                selectedItem = hoveredSlot.getItem().copyWithCount(1);
+            if (clicked != null && clicked.index >= CompanionMenu.PLAYER && clicked.hasItem()) {
+                selectedItem = clicked.getItem().copyWithCount(1);
                 send(CompanionMenu.BTN_GET_ITEM + BuiltInRegistries.ITEM.getId(selectedItem.getItem()));
                 return true;
             }
