@@ -150,4 +150,38 @@ class ApproachPathTest {
         assertReaches(plan, target);
         for (int[] n : plan.nodes()) assertFalse(n[0] == 5 && Math.abs(n[2]) <= 2 && n[1] >= 12 && n[1] <= 20, "never stands in the lava wall");
     }
+
+    @Test
+    void segmentBudgetReturnsPartialPlanThatSplicesToTheGoal() {
+        // Long flat corridor: a tiny expansion budget cannot reach the goal, so the segment
+        // must end part-way (reachedGoal=false) strictly closer than the start, and repeated
+        // segments from each segment end must splice together into a full route.
+        World w = new World().carve(-2, 16, -2, 202, 17, 2);
+        int[] target = {200, 16, 0};
+        int[] at = {0, 16, 0};
+        int segments = 0;
+        while (true) {
+            Plan seg = ApproachPath.planSegment(w, at, target, 8, true, 400);
+            assertNotNull(seg, "a segment always makes progress on open ground");
+            int[] end = seg.nodes().get(seg.nodes().size() - 1);
+            assertTrue(Math.abs(end[0] - target[0]) < Math.abs(at[0] - target[0]),
+                    "segment ends closer to the goal than it started");
+            assertNeverStraightDownOrDigUp(seg, w);
+            at = end;
+            segments++;
+            if (seg.reachedGoal()) break;
+            assertTrue(segments < 50, "spliced segments converge instead of looping");
+        }
+        assertTrue(segments > 1, "the budget really did split the route: " + segments + " segments");
+        assertArrayEquals(target, at);
+    }
+
+    @Test
+    void segmentWithinBudgetReachesGoalDirectly() {
+        World w = new World().carve(-2, 16, -2, 12, 17, 2);
+        Plan seg = ApproachPath.planSegment(w, new int[]{0, 16, 0}, new int[]{10, 16, 0}, 8, true, 60_000);
+        assertNotNull(seg);
+        assertTrue(seg.reachedGoal());
+        assertArrayEquals(new int[]{10, 16, 0}, seg.nodes().get(seg.nodes().size() - 1));
+    }
 }

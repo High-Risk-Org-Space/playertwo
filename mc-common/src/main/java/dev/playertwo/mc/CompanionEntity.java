@@ -37,6 +37,10 @@ public class CompanionEntity extends CompanionBase {
     final Backpack inventory = new Backpack(45);
     private UUID owner;
     private EntityBody body;
+    /** Body's sprint intent on land (clear planned run); swimming sprint is derived in travel(). */
+    private boolean sprintWanted;
+
+    void setSprintWanted(boolean wanted) { sprintWanted = wanted; }
     private Companion brain;
 
     public CompanionEntity(EntityType<? extends PathfinderMob> type, Level level) {
@@ -124,7 +128,8 @@ public class CompanionEntity extends CompanionBase {
         double drive = Math.hypot(input.x, input.z);
         boolean swimming = isInWater() && drive > 1e-3;
         if (swimming) input = new net.minecraft.world.phys.Vec3(input.x * 0.98 / drive, input.y, input.z * 0.98 / drive);
-        if (swimming != isSprinting()) setSprinting(swimming);
+        boolean sprint = swimming || (sprintWanted && !isInWater());
+        if (sprint != isSprinting()) setSprinting(sprint);
         if (isInWater()) {
             var flow = level().getFluidState(blockPosition()).getFlow(level(), blockPosition());
             double len = Math.hypot(flow.x, flow.z);

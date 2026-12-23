@@ -292,18 +292,42 @@ final class EntityBody implements Body {
         if (me.blockPosition().distSqr(to) > 9 && me.tickCount >= navPlanFailedUntil) {
             if (!to.equals(navPlanTarget) || approachNodes == null) {
                 navPlanTarget = to.immutable();
-                var plan = dev.playertwo.core.nav.ApproachPath.planExact(voxelWorld(to.below()),
+                // Segmented calculation: bounded expansions per segment, partial segment
+                // spliced with the next while moving (below), so a 500-block goto neither
+                // waits on one whole-route search nor degrades to greedy steering when the
+                // budget runs out. Short gotos finish inside one segment as before.
+                var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
-                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null);
+                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                 if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach(); }
                 else {
                     approachNodes = plan.nodes(); approachTarget = to.immutable();
                     approachIndex = Math.min(1, plan.nodes().size() - 1);
                     approachPlacements = plan.placements(); approachStepSince = me.tickCount;
-                    event("nav", "travelNav", "astar-route", to, plan.nodes().size() + " nodes, " + plan.placements() + " placements");
+                    approachPartial = !plan.reachedGoal();
+                    event("nav", "travelNav", "astar-route", to, plan.nodes().size() + " nodes, " + plan.placements()
+                            + " placements" + (approachPartial ? ", segment (more to splice)" : ""));
                 }
             }
-            if (approachNodes != null && to.equals(approachTarget)) { followApproach(to.above(2)); return; } // work cell above target: route may dig target feet/head
+            if (approachNodes != null && to.equals(approachTarget)) {
+                // Precalculate the next segment once halfway through this one, from the
+                // segment's end node, and splice it on: movement never pauses for planning.
+                if (approachPartial && approachIndex >= approachNodes.size() / 2 && me.tickCount >= approachSpliceAt) {
+                    int[] end = approachNodes.get(approachNodes.size() - 1);
+                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()), end,
+                            new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
+                    if (next == null || next.nodes().size() < 2) {
+                        approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
+                    } else {
+                        approachNodes.addAll(next.nodes().subList(1, next.nodes().size()));
+                        approachPlacements += next.placements();
+                        approachPartial = !next.reachedGoal();
+                        event("nav", "travelNav", "astar-splice", to, "+" + (next.nodes().size() - 1) + " nodes"
+                                + (approachPartial ? ", segment (more to splice)" : ", route complete"));
+                    }
+                }
+                followApproach(to.above(2)); return;
+            } // work cell above target: route may dig target feet/head
         }
         BlockPos p = me.blockPosition();
         int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
@@ -1927,9 +1951,16 @@ final class EntityBody implements Body {
     private BlockPos approachTarget;
     private int approachIndex, approachReplans, approachStepSince, approachPlacements;
     private boolean approachRestockTried;
+    /** Current route is one segment of a longer goto; splice the next segment on while moving. */
+    private boolean approachPartial;
+    private int approachSpliceAt;
+    private double approachBestDist = Double.MAX_VALUE;
+    private int approachBestTick;
 
     private void clearApproach() {
         approachNodes = null; approachTarget = null; approachIndex = 0; approachReplans = 0; approachRestockTried = false;
+        approachPartial = false;
+        me.setSprintWanted(false);
     }
 
     /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
@@ -1962,6 +1993,7 @@ final class EntityBody implements Body {
             return;
         }
         approachNodes = plan.nodes();
+        approachPartial = false;
         approachTarget = work.immutable();
         approachIndex = Math.min(1, plan.nodes().size() - 1);
         approachPlacements = plan.placements();
@@ -1974,11 +2006,15 @@ final class EntityBody implements Body {
     /** Follow the planned route one cell at a time: dig what's in the way, place what's missing, step. */
     private void followApproach(BlockPos work) {
         if (approachNodes == null) { startApproach(work, true); return; }
-        while (approachIndex < approachNodes.size() && arrived(approachNodes.get(approachIndex))) {
+        while (approachIndex < approachNodes.size()
+                && (arrived(approachNodes.get(approachIndex)) || passedClearNode(approachNodes.get(approachIndex)))) {
             approachIndex++;
             approachStepSince = me.tickCount;
+            approachBestDist = Double.MAX_VALUE;
+            approachBestTick = me.tickCount;
             noteProgress();
         }
+        if (approachIndex >= approachNodes.size() && approachPartial) return; // segment end: travelNav splices the next
         if (approachIndex >= approachNodes.size()) {
             // Route walked: within reach now, or the world moved under us. Replanning is bounded,
             // and a block that still can't be reached after that is skipped, never looped on.
@@ -1993,6 +2029,33 @@ final class EntityBody implements Body {
                 startApproach(work, true);
             }
             return;
+        }
+        // Progress-based wedge detection: a step whose distance-to-node has not improved
+        // for 100 ticks (and is not a dig step, where progress is mining) is wedged --
+        // replan from here instead of burning the full 600t step timeout against a wall.
+        {
+            int[] n0 = approachNodes.get(Math.min(approachIndex, approachNodes.size() - 1));
+            double dist = Math.hypot(me.getX() - (n0[0] + 0.5), me.getZ() - (n0[2] + 0.5))
+                    + Math.abs(me.getY() - n0[1]);
+            if (dist < approachBestDist - 0.5) { approachBestDist = dist; approachBestTick = me.tickCount; }
+            boolean digging = solid(new BlockPos(n0[0], n0[1], n0[2])) || solid(new BlockPos(n0[0], n0[1] + 1, n0[2]));
+            if (!digging && approachIndex < approachNodes.size() && me.tickCount - approachBestTick > 100
+                    && me.tickCount - approachStepSince > 100) {
+                if (++approachReplans > 6) { skipApproach(work, "approach step wedged repeatedly"); return; }
+                dbg("approach step no progress: replanning to " + work.toShortString());
+                BlockPos keep = approachTarget;
+                int replans = approachReplans;
+                boolean partial = approachPartial;
+                clearApproach();
+                approachTarget = keep;
+                approachReplans = replans;
+                approachPartial = partial;
+                approachBestDist = Double.MAX_VALUE;
+                approachBestTick = me.tickCount;
+                if (partial) { navPlanTarget = null; } // travelNav re-segments from here
+                else startApproach(work, true);
+                return;
+            }
         }
         if (me.tickCount - approachStepSince > 600) {
             if (++approachReplans > 3) {
@@ -2079,7 +2142,46 @@ final class EntityBody implements Body {
         if (clearFalling(nextPos)) return; // never step under a gravel/sand column
         me.getNavigation().stop();
         if (next[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
-        me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
+        // Lookahead execution: over a clear level run (no dig, no place, solid floor, same
+        // height -- all read off the plan itself) steer for the far end of the run instead
+        // of stop-starting at every cell centre, and sprint it the way a player would.
+        // Dig/place/step cells keep the careful 0.7 single-cell step. The companion has no
+        // hunger to spend, so the cost that gates sprint is terrain, priced by the plan.
+        int runEnd = approachIndex;
+        while (runEnd + 1 < approachNodes.size() && runEnd - approachIndex < 12) {
+            int[] a = approachNodes.get(runEnd), b = approachNodes.get(runEnd + 1);
+            if (b[1] != a[1]) break;
+            // Straight only: steering for a far node around a corner presses the body into
+            // the corner wall and wedges the step (nav-perf wall/underground, 600t timeout).
+            if (runEnd > approachIndex) {
+                int[] p0 = approachNodes.get(runEnd - 1);
+                if (b[0] - a[0] != a[0] - p0[0] || b[2] - a[2] != a[2] - p0[2]) break;
+            }
+            BlockPos bp = new BlockPos(b[0], b[1], b[2]);
+            if (solid(bp) || solid(bp.above()) || !solid(bp.below())
+                    || !level().getFluidState(bp).isEmpty()) break;
+            runEnd++;
+        }
+        int run = runEnd - approachIndex;
+        // Aligned with the run line? Spawning (or landing) off-line and steering diagonally
+        // for the far node cuts the corner into whatever stands beside the route and wedges
+        // the step for its full 600t timeout (nav-perf wall/traverse40). Off-line, steer
+        // for the next node's centre first; lookahead starts once the body is on the line.
+        boolean aligned = false;
+        if (run >= 1) {
+            int[] far0 = approachNodes.get(runEnd);
+            double dx = Math.signum(far0[0] - next[0]), dz = Math.signum(far0[2] - next[2]);
+            double lateral = Math.abs((me.getX() - (next[0] + 0.5)) * dz - (me.getZ() - (next[2] + 0.5)) * dx);
+            aligned = lateral < 0.6;
+        }
+        if (run >= 1 && aligned && next[1] == prev[1]) {
+            int[] far = approachNodes.get(runEnd);
+            me.setSprintWanted(run >= 2 && me.onGround() && !me.isInWater());
+            me.getMoveControl().setWantedPosition(far[0] + 0.5, far[1], far[2] + 0.5, 1.0);
+        } else {
+            me.setSprintWanted(false);
+            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
+        }
     }
 
     private boolean arrived(int[] node) {
@@ -2090,6 +2192,12 @@ final class EntityBody implements Body {
         if (feet.getX() == node[0] && feet.getY() == node[1] && feet.getZ() == node[2]) return true;
         return Math.abs(me.getY() - node[1]) < 0.6
                 && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.45;
+    }
+
+    /** Sprinted/lookahead past a level node without centring on it: count it and keep moving. */
+    private boolean passedClearNode(int[] node) {
+        return me.onGround() && Math.abs(me.getY() - node[1]) < 0.6
+                && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
     }
 
     /** A planned placement with nothing to place: fetch blocks once, else replan digging-only. */

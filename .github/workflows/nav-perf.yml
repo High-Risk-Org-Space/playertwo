@@ -1,0 +1,33 @@
+name: nav-perf
+# SPIKE ONLY: shared navigation performance benchmark. Never on dev/main.
+on:
+  push:
+    branches: ["spike/nav-perf-pe", "spike/nav-perf-automatone", "spike/nav-perf-approach", "feat/nav-segmented-sprint"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nav-perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency: { group: "nav-perf-${{ github.ref }}", cancel-in-progress: true }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: gradle-
+      - name: Spike automatone jar (benchmark branch only)
+        if: github.ref_name == 'spike/nav-perf-automatone'
+        run: python3 tools/ci/spike_automatone.py
+      - name: Navigation performance benchmark
+        run: python3 -I tools/ci/nav_perf.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: nav-perf-log, path: ci-out/nav-perf-*.log, if-no-files-found: ignore }
