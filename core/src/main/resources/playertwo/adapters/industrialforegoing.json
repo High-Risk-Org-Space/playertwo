@@ -342,6 +342,9 @@
             "fuel_count": 4
           }
         ]
+      },
+      "readiness": {
+        "fitted": true
       }
     },
     "industrialforegoing:laser_drill_fluid": {
@@ -383,6 +386,9 @@
             "fuel_count": 4
           }
         ]
+      },
+      "readiness": {
+        "fitted": true
       }
     },
     "industrialforegoing:bioreactor": {

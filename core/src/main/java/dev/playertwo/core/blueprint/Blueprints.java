@@ -355,6 +355,34 @@ public final class Blueprints {
      * planner-built variants; the sustained fuel for a pool-scale craft is gathered by the
      * planner as carried charcoal (see {@link #charcoalForMana}).
      */
+    /** The generation layout that supplies a charge-fed station already standing dry
+     *  (readiness "charge"), anchored on that station; empty where none is known. */
+    public static Optional<Goal.Build> supplyLayoutFor(String station) { return manaSupplyFor(station); }
+
+    /** The layout of a levelled station at exactly {@code level} (a blood altar at tier
+     *  1, where {@link #forStation} builds tier 2 minimum): what an upgrade from that
+     *  level already has standing, so only the shortfall is gathered. */
+    public static Optional<Goal.Build> layoutAtLevel(String station, int level) {
+        if ("bloodmagic:altar".equals(station))
+            return Optional.of(bloodAltar(Math.max(1, Math.min(5, level))));
+        return forStation(station, level);
+    }
+
+    /** Cells of a supply layout that complete its station (an alfheim portal's pylon
+     *  pools): not gathered where the scan reports them already standing. */
+    public static java.util.Set<String> completionCells(Goal.Build build) {
+        return build.name().equals("alfheim mana supply")
+                ? java.util.Set.of("botania:mana_pool", "botania:natura_pylon") : java.util.Set.of();
+    }
+
+    /** Blocks whose drop-feed counts against a charge craft's gathered fuel: the
+     *  generation the charge declaration's fuel feeds (endoflames burning charcoal
+     *  into mana). A sourcelink's drop-feed makes source, not mana, and must not
+     *  shrink a mana craft's charcoal. */
+    public static boolean isDropFeedConsumer(String item) {
+        return item.equals("botania:endoflame");
+    }
+
     public static Optional<Goal.Build> manaSupplyFor(String station) {
         if (station == null) return Optional.empty();
         return switch (station) {
