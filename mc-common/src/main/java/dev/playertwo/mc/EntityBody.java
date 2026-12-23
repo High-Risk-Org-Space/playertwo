@@ -526,7 +526,7 @@ final class EntityBody implements Body {
         if (cm.matches()) {
             BlockPos to = new BlockPos(Integer.parseInt(cm.group(1)), Integer.parseInt(cm.group(2)), Integer.parseInt(cm.group(3)));
             escaping = false; // exact nav goal owns movement; escape must not override it
-            if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"exact target reached"); say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
+            if (me.blockPosition().equals(to)) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"exact target reached"); say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
             travelNav(to);
             return Status.RUNNING;
         }
