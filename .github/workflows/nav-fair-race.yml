@@ -15,11 +15,8 @@ jobs:
       fail-fast: false
       matrix:
         set:
-          - { name: base,            env: "" }
-          - { name: diag075,         env: "NAV_W_DIAG=0.75" }
-          - { name: diag05,          env: "NAV_W_DIAG=0.5" }
-          - { name: diag075-place,   env: "NAV_W_DIAG=0.75 NAV_W_PLACE=0.5 NAV_W_PILLAR=1" }
-          - { name: combo,           env: "NAV_W_DIG=1 NAV_W_DIG_BASE=0 NAV_W_PLACE=0.5 NAV_W_PILLAR=1 NAV_W_DIAG=0.75" }
+          - { name: diag09, env: "NAV_W_DIAG=0.9" }
+          - { name: diag085, env: "NAV_W_DIAG=0.85" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -33,7 +30,7 @@ jobs:
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
       - name: Fair-race weight sweep (${{ matrix.set.name }})
-        env: { NAV_FAIR_TRACE: "1", NAV_SAMPLES: "3" }
+        env: { NAV_FAIR_TRACE: "1", NAV_SAMPLES: "3", NAV_ARENAS: "cliff,city,underground,wall" }
         run: ${{ matrix.set.env }} python3 -I tools/ci/nav_fair_race.py
       - if: always()
         uses: actions/upload-artifact@v4
