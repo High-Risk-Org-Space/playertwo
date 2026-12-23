@@ -9216,6 +9216,7 @@ final class EntityBody implements Body {
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-24, -4, -24), c.offset(24, 8, 24))) {
             double d = p.distSqr(c);
             if (d >= bd || d <= 2) continue;
+            if (skipUntil.getOrDefault(p, 0) > me.tickCount) continue; // wedge-skipped stand cell: pick another
             if (!open(p) || !open(p.above()) || !solid(p.below()) || unsafe(p)) continue;
             boolean beside = false;
             for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
