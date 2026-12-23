@@ -5941,7 +5941,11 @@ final class EntityBody implements Body {
             double a = exploreBearing + tries * Math.PI / 3;
             // Anchor-centred spiral: current-position legs walked off the search area
             // (nav terrain seeds 2,3,4,6 target=null, pos 20-30 blocks from anchor).
-            int r = 16 + (searchLegs % 3) * 16;
+            // Radii cover the whole wander bound: prey spawns 24-128 out and is only
+            // acquired within scan radius, so legs stopping at 48 never search the
+            // annulus where most spawned prey stands (spider arena run 51278815063:
+            // nearest spider 84.7 away, cap full, sweep r<=48 for 12000 ticks).
+            int r = 16 + (searchLegs % 6) * 16;
             double cx = jobAnchor != null ? jobAnchor.getX() : me.getX();
             double cz = jobAnchor != null ? jobAnchor.getZ() : me.getZ();
             int x = (int) Math.floor(cx + Math.cos(a) * r), z = (int) Math.floor(cz + Math.sin(a) * r);
