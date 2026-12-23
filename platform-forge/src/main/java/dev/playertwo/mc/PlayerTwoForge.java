@@ -23,12 +23,18 @@ public final class PlayerTwoForge {
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, PlayerTwoCommon.ID);
     private static final RegistryObject<EntityType<CompanionEntity>> COMPANION = ENTITIES.register("companion",
             () -> EntityType.Builder.of(CompanionEntity::new, MobCategory.MISC).sized(0.6f, 1.8f).clientTrackingRange(10).build("companion"));
+    private static final DeferredRegister<net.minecraft.world.inventory.MenuType<?>> MENUS =
+            DeferredRegister.create(ForgeRegistries.MENU_TYPES, PlayerTwoCommon.ID);
+    private static final RegistryObject<net.minecraft.world.inventory.MenuType<CompanionMenu>> MENU = MENUS.register("companion",
+            () -> { CompanionMenu.TYPE = net.minecraftforge.common.extensions.IForgeMenuType.create(
+                    (id, inv, data) -> new CompanionMenu(id, inv)); return CompanionMenu.TYPE; });
 
     private static boolean serverRunning;
 
     public PlayerTwoForge() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ENTITIES.register(modBus);
+        MENUS.register(modBus);
         modBus.addListener(PlayerTwoForge::attributes);
         PlayerTwoCommon.init();
         MinecraftForge.EVENT_BUS.addListener((ServerStartedEvent e) -> { serverRunning = true; PlayerTwoCommon.serverStarted(e.getServer()); });
@@ -47,6 +53,7 @@ public final class PlayerTwoForge {
     }
 
     static EntityType<CompanionEntity> type() { CompanionEntity.TYPE = COMPANION.get(); return CompanionEntity.TYPE; }
+    static net.minecraft.world.inventory.MenuType<CompanionMenu> menuType() { CompanionMenu.TYPE = MENU.get(); return CompanionMenu.TYPE; }
 
     private static void attributes(EntityAttributeCreationEvent e) { e.put(type(), CompanionEntity.attributes().build()); }
 }

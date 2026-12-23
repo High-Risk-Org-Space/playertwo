@@ -15,8 +15,16 @@ import net.minecraft.world.item.ItemStack;
  */
 final class Backpack extends SimpleContainer {
     private int open;
+    /** GUI restock marks: a marked slot is reserved for its item (see Restock). Set by the entity. */
+    dev.playertwo.core.work.Restock restock;
 
     Backpack(int size) { super(size); open = 27; }
+
+    private boolean reservedForOther(int slot, ItemStack stack) {
+        if (restock == null) return false;
+        var mark = restock.at(slot);
+        return mark != null && !mark.item().equals(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+    }
 
     int open() { return open; }
     void open(int slots) { open = Math.min(slots, getContainerSize()); }
@@ -30,11 +38,20 @@ final class Backpack extends SimpleContainer {
             int move = Math.min(rest.getCount(), Math.min(in.getMaxStackSize(), getMaxStackSize()) - in.getCount());
             if (move > 0) { in.grow(move); rest.shrink(move); setChanged(); }
         }
+        // A marked slot takes its own item first, even beyond the grown-into slots.
+        if (restock != null) for (var e : restock.marks().entrySet()) {
+            int i = e.getKey();
+            if (i >= getContainerSize() || !getItem(i).isEmpty()
+                    || !e.getValue().item().equals(BuiltInRegistries.ITEM.getKey(rest.getItem()).toString())) continue;
+            setItem(i, rest);
+            return ItemStack.EMPTY;
+        }
         for (int i = 0; i < open && !rest.isEmpty(); i++) {
             // Split oversized stacks: setItem caps count at max stack size, so a
             // whole stack of 3 stone pickaxes in one slot silently lost 2 and the
-            // craft read as missing ingredients (arena run 51147585305).
-            if (getItem(i).isEmpty())
+            // craft read as missing ingredients (arena run 51147585305). A slot
+            // marked for restock of another item stays reserved for it.
+            if (getItem(i).isEmpty() && !reservedForOther(i, rest))
                 setItem(i, rest.split(Math.min(rest.getCount(), Math.min(rest.getMaxStackSize(), getMaxStackSize()))));
         }
         return rest.isEmpty() ? ItemStack.EMPTY : rest;

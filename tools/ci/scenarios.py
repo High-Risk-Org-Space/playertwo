@@ -295,6 +295,24 @@ def keeping(ox):
             "companion tell order keep 2", "companion tell order only torch", "companion tell order count 4", "companion tell order priority 10"]
     return [f"setblock {box} minecraft:chest"], (ox + 4, -60, 5), gear, None, probe(f"execute if data block {box} Items[{{id:\"minecraft:torch\"}}]", f"KEPT {ox}")
 
+def restock_from_chest(ox):
+    # Marked torch slot below target: idle chore withdraws from the chest, no crafting.
+    cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:torch 64"]
+    gear = ["companion give minecraft:torch 10", "companion restock 0 64"]
+    return cmds, (ox + 5, -60, 5), gear, "follow", lambda y, inv, log: inv.get("minecraft:torch", 0) >= 64
+
+def restock_by_crafting(ox):
+    # No chest stock: the planner crafts the shortfall for the marked stick slot.
+    gear = ["companion give minecraft:oak_planks 8", "companion give minecraft:stick 2", "companion restock 1 16"]
+    return [], (ox + 5, -60, 5), gear, "follow", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 16
+
+def restock_waits_for_order(ox):
+    # The order completes, then restock resumes and tops the marked slot up. (Non-preemption is
+    # structural: idle chores are only picked in the Follow branch of the brain tick.)
+    cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:torch 64"]
+    gear = ["companion give minecraft:torch 10", "companion give minecraft:oak_planks 4", "companion restock 0 64"]
+    return cmds, (ox + 5, -60, 5), gear, "get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4 and inv.get("minecraft:torch", 0) >= 64
+
 def stock_rule(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:oak_planks 4", "companion tell keep 4 stick"], "follow", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
 
@@ -916,6 +934,9 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("fill a chest from another", 120, linked("fill")),
              ("keep a chest stocked", 90, keeping),
              ("keep to a stock rule", 90, stock_rule),
+             ("restock a marked slot from a chest", 120, restock_from_chest),
+             ("restock a marked slot by crafting", 120, restock_by_crafting),
+             ("restock resumes after an active order", 120, restock_waits_for_order),
              ("load a brewing stand", 90, brewing),
              ("die mid-order, respawn at spawn, retrieve its things and resume the order", 300, death_and_revival),
              ("dismiss removes the companion without respawning it", 60, dismiss_removes),

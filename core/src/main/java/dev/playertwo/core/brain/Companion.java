@@ -144,6 +144,14 @@ public final class Companion {
     /** Give up the current job and move on to the next. */
     public void skip() { ended("cancelled", ""); next(); }
 
+    /** Drop one queued goal by position (GUI queue Cancel). False if there is no such entry. */
+    public boolean cancelQueued(int index) {
+        if (index < 0 || index >= queue.size()) return false;
+        var it = queue.iterator();
+        for (int i = 0; i <= index; i++) { it.next(); if (i == index) it.remove(); }
+        return true;
+    }
+
     private void next() {
         Goal g = queue.poll();
         start(g != null ? g : new Goal.Follow(), false);

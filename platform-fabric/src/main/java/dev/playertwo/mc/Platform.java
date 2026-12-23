@@ -202,5 +202,11 @@ final class Platform {
         return net.fabricmc.loader.api.FabricLoader.getInstance().getAllMods().stream().map(m -> m.getMetadata().getId() + " " + m.getMetadata().getVersion().getFriendlyString()).sorted().toList();
     }
 
+    /** Open the companion GUI for a player. */
+    static void openGui(ServerPlayer p, CompanionEntity c) {
+        p.openMenu(new net.minecraft.world.SimpleMenuProvider(
+                (id, inv, pl) -> CompanionMenu.server(id, inv, c), c.getName()));
+    }
+
     static boolean modLoaded(String id) { return net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded(id); }
 }

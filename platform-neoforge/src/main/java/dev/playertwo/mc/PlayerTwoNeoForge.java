@@ -23,11 +23,17 @@ public final class PlayerTwoNeoForge {
     private static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, PlayerTwoCommon.ID);
     private static final DeferredHolder<EntityType<?>, EntityType<CompanionEntity>> COMPANION = ENTITIES.register("companion",
             () -> EntityType.Builder.of(CompanionEntity::new, MobCategory.MISC).sized(0.6f, 1.8f).clientTrackingRange(10).build("companion"));
+    private static final DeferredRegister<net.minecraft.world.inventory.MenuType<?>> MENUS =
+            DeferredRegister.create(Registries.MENU, PlayerTwoCommon.ID);
+    private static final DeferredHolder<net.minecraft.world.inventory.MenuType<?>, net.minecraft.world.inventory.MenuType<CompanionMenu>> MENU =
+            MENUS.register("companion", () -> { CompanionMenu.TYPE = net.neoforged.neoforge.common.extensions.IMenuTypeExtension.create(
+                    (id, inv, data) -> new CompanionMenu(id, inv)); return CompanionMenu.TYPE; });
 
     private static boolean serverRunning;
 
     public PlayerTwoNeoForge(IEventBus modBus) {
         ENTITIES.register(modBus);
+        MENUS.register(modBus);
         modBus.addListener(PlayerTwoNeoForge::attributes);
         PlayerTwoCommon.init();
         NeoForge.EVENT_BUS.addListener((ServerStartedEvent e) -> { serverRunning = true; PlayerTwoCommon.serverStarted(e.getServer()); });
@@ -46,6 +52,7 @@ public final class PlayerTwoNeoForge {
     }
 
     static EntityType<CompanionEntity> type() { CompanionEntity.TYPE = COMPANION.get(); return CompanionEntity.TYPE; }
+    static net.minecraft.world.inventory.MenuType<CompanionMenu> menuType() { CompanionMenu.TYPE = MENU.get(); return CompanionMenu.TYPE; }
 
     private static void attributes(EntityAttributeCreationEvent e) { e.put(type(), CompanionEntity.attributes().build()); }
 }

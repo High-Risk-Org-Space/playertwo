@@ -222,6 +222,12 @@ public final class Compat {
 
     static boolean canUsePortal(Entity e) { return true; } // no such gate before 1.21
 
+    /** What a 2x2 crafting grid makes, or empty. */
+    static ItemStack craftResult(net.minecraft.world.level.Level level, net.minecraft.world.inventory.CraftingContainer grid) {
+        return level.getRecipeManager().getRecipeFor(net.minecraft.world.item.crafting.RecipeType.CRAFTING, grid, level)
+                .map(r -> r.assemble(grid, level.registryAccess())).orElse(ItemStack.EMPTY);
+    }
+
     /** Ask the destination's portal forcer to find or create the exit portal near a guess; its lowest block, or null. */
     static net.minecraft.core.BlockPos createExitPortal(ServerLevel dest, net.minecraft.core.BlockPos guess, net.minecraft.core.Direction.Axis axis) {
         var forcer = dest.getPortalForcer();

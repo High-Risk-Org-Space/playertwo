@@ -166,6 +166,28 @@ public final class ClientCheck {
 
     private static void sneak(boolean on) { mc().options.keyShift.setDown(on); }
 
+    /** Click at GUI-panel-relative coordinates on the companion screen. */
+    private static void clickGui(int x, int y) {
+        AbstractContainerScreen<?> s = (AbstractContainerScreen<?>) mc().screen;
+        s.mouseClicked(s.getGuiLeft() + x, s.getGuiTop() + y, 0);
+        s.mouseReleased(s.getGuiLeft() + x, s.getGuiTop() + y, 0);
+    }
+
+    private static void tab(int i) { clickGui(4 + i * 34 + 16, -14); }
+
+    private static void ctrl(boolean on) {
+        try {
+            var f = dev.playertwo.mc.client.CompanionScreen.class.getDeclaredField("ctrlForTest");
+            f.setAccessible(true);
+            f.setBoolean(null, on);
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }
+
+    private static boolean guiTab(int i) {
+        return mc().screen instanceof dev.playertwo.mc.client.CompanionScreen s
+                && ((CompanionMenu) s.getMenu()).tab == i;
+    }
+
     private static void useBlock(BlockPos pos) {
         mc().gameMode.useItemOn(mc().player, InteractionHand.MAIN_HAND, new BlockHitResult(Vec3.atCenterOf(pos).add(0, 0.5, 0), Direction.UP, pos, false));
     }
@@ -193,17 +215,38 @@ public final class ClientCheck {
 
     private static void add(String name, Runnable act, BooleanSupplier ok) { STEPS.add(new Step(name, act, ok)); }
 
+    // Old chest-menu pages, reached through the GUI Settings tab. Button order there:
+    // Settings, Preferences, Orders, Get, Jobs, Status, Five in a row.
     private static void menu(String name, int tab, String title) {
+        int button = switch (title) {
+            case "Jobs" -> 4; case "Orders" -> 2; case "Get" -> 3;
+            case "Settings" -> 0; case "Preferences" -> 1; case "Status" -> 5; default -> 0;
+        };
         add(name + " menu opens", ClientCheck::rightClickCompanion, () -> screenTitled("Player Two"));
-        add(name + " page opens", () -> click(tab, 0), () -> screenTitled(title));
+        add(name + " page opens", () -> { tab(3); clickGui(88, 40 + button * 24); }, () -> screenTitled(title));
     }
 
     private static void script() {
         add("companion spawns", () -> { command("gamerule doMobSpawning false"); command("gamerule doDaylightCycle false"); command("companion spawn"); },
                 () -> shown() != null && server(() -> companion() != null));
-        add("right-click opens the action menu", ClientCheck::rightClickCompanion, () -> screenTitled("Player Two"));
-        add("Stay tab", () -> click(1, 0), () -> goal(Goal.Stay.class));
-        add("Follow tab", () -> click(0, 0), () -> goal(Goal.Follow.class));
+        add("companion is given torches", () -> command("companion give minecraft:torch 10"),
+                () -> server(() -> companion().inventory.getItem(0).is(Items.TORCH)));
+        add("right-click opens the companion GUI", ClientCheck::rightClickCompanion,
+                () -> mc().screen instanceof dev.playertwo.mc.client.CompanionScreen && guiTab(0));
+        add("Stay button", () -> clickGui(92, 120), () -> goal(Goal.Stay.class));
+        add("Follow button", () -> clickGui(50, 120), () -> goal(Goal.Follow.class));
+        add("ctrl+click marks the torch slot for restock", () -> { ctrl(true); click(CompanionMenu.BACKPACK, 0); ctrl(false); },
+                () -> server(() -> companion().restock().at(0) != null && companion().restock().at(0).target() == 64));
+        add("ctrl+click again unmarks it", () -> { ctrl(true); click(CompanionMenu.BACKPACK, 0); ctrl(false); },
+                () -> server(() -> companion().restock().at(0) == null));
+        add("marked again for the screenshot", () -> { ctrl(true); click(CompanionMenu.BACKPACK, 0); ctrl(false); },
+                () -> server(() -> companion().restock().at(0) != null));
+        add("Tasks tab", () -> tab(1), () -> guiTab(1));
+        add("Status tab", () -> tab(2), () -> guiTab(2));
+        add("Planner popup opens", () -> clickGui(142, 186),
+                () -> mc().screen instanceof dev.playertwo.mc.client.CompanionScreen);
+        add("Settings tab", () -> tab(3), () -> guiTab(3));
+        add("back to Inventory tab", () -> tab(0), () -> guiTab(0));
 
         menu("jobs", 3, "Jobs");
         add("a job starts from its button", () -> click(0, 0), () -> mc().screen == null && !goal(Goal.Follow.class) && !goal(Goal.Stay.class));
