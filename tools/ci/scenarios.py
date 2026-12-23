@@ -718,6 +718,18 @@ def falling_column_branch(ox):
     return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
         lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
+def candle_corridor(ox):
+    """Segment 51351818595 diamond gear: trial chamber candle at feet cell,
+    nav routed step-up onto candle node, executor never centred, identical
+    approach replanned x1336, skip re-picked. Corridor with candle row at
+    feet level; exact goto beyond must step over decor, not wedge."""
+    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:waxed_copper_block",
+            f"fill {ox+2} -49 5 {ox+20} -48 5 minecraft:air",
+            f"fill {ox+8} -49 5 {ox+10} -49 5 minecraft:candle"]
+    gear = ["companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 3, -49, 5), gear, f"go to {ox+18} -49 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
 def step_down_pocket(ox):
     """Segments run 51237288886 geometry: diamond gear, chest fetch goto,
     body at -249.96,-31,-181.52 in 2-high deepslate pocket, plan node1
@@ -1244,6 +1256,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("craft sword stepping down off crafting table", 180, on_table_step_down),
              ("active goal runs without idle chores", 300, active_goal_no_idle),
              ("get 8 torch from birch charcoal", 300, torch_birch),
+             ("goto through candle corridor", 300, candle_corridor),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
