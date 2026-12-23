@@ -649,13 +649,13 @@ def falling_column_branch(ox):
     above, iron band beyond; must clear/support the column and get iron
     without suffocating."""
     cmds = [f"fill {ox} -61 0 {ox+34} -41 10 minecraft:stone",
-            f"fill {ox} -60 5 {ox+7} -59 5 minecraft:air",
-            f"fill {ox+8} -59 5 {ox+18} -52 5 minecraft:sand",
-            f"fill {ox+22} -60 4 {ox+32} -59 6 minecraft:iron_ore"]
+            f"fill {ox} -49 5 {ox+7} -48 5 minecraft:air",
+            f"fill {ox+8} -48 5 {ox+18} -42 5 minecraft:sand",
+            f"fill {ox+22} -49 4 {ox+32} -48 6 minecraft:iron_ore"]
     gear = ["companion give minecraft:stone_pickaxe 4", "companion give minecraft:stone_shovel 2",
             "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
             "companion give minecraft:crafting_table 1"]
-    return cmds, (ox + 2, -60, 5), gear, "get 3 raw_iron", \
+    return cmds, (ox + 2, -49, 5), gear, "get 3 raw_iron", \
         lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3 and "died of" not in log
 
 
