@@ -1,65 +1,103 @@
-"""Early stall/loop abort for simulation harnesses.
+"""Repo-wide early stall/loop abort for every simulation harness.
 
-Established no-progress cycle = same signature (position, goal, inventory)
-across polls while the log repeats the same action lines. Legitimate long
-work changes the signature: branch mining moves/gains ore, smelting changes
-inventory, travel changes position/dimension. Waiting with a changing
-progress counter (prospect advances, farm kills) resets via log progress.
+One detector for all scenario types (nav, goto, gather, craft, segment
+milestones, nav-perf): an established no-progress cycle fails fast with a
+dump reason instead of burning the cap. Three established patterns, all
+judged in game ticks while the progress signature (position, goal,
+inventory) is unchanged:
 
-Thresholds are game ticks (24000/day), never wall time: bow run
-50947131134 looped escape/hunt x13487 for 2715897 game ticks. A cycle
-repeated >=20 times over 2400 ticks (0.1 day), or 12000 ticks (0.5 day)
-of identical signature regardless, is established long before that.
-Wall time is reported for CI cost only.
+1. Identical plan/decision fingerprint replanned >=3 times (city doorway,
+   run 51274020802: identical 13-node NAVPLAN x5, then 4,909 idle ticks).
+2. Same action line repeated >=8 times over >=600 ticks (canopy loop,
+   run 50947131134: escape/hunt x13487).
+3. Pure stillness: signature unchanged for stall_ticks with no progress.
+
+Legitimate long work does not false-abort: branch mining moves/gains,
+smelting/growing/brewing change inventory or emit progress lines whose
+counters change, long travel changes position. A progress line only
+resets the clock when its exact text (counters included) is new; the
+identical progress line repeated is a repeat, not progress.
 """
 import re
 from collections import Counter
 
-LOOP_TICKS = 2400  # 0.1 game day
-STALL_TICKS = 12000  # 0.5 game day
-LOOP_REPEATS = 20
+LOOP_TICKS = 600
+LOOP_REPEATS = 8
+PLAN_REPEATS = 3
+PLAN_TICKS = 200
+STALL_TICKS = 2400  # 0.1 game day of identical signature, no progress
 
 _PROGRESS = re.compile(
     r"prospecting .* advances|farmed kill|Got \d+ minecraft:|mining .* broken|"
-    r"smelt|enchant|level \d+ now|checkpoint|milestone", re.I)
+    r"smelt|enchant|level \d+ now|checkpoint|milestone|growing|ripen|"
+    r"cooking|brewing|ferment|waiting .* \d|progress", re.I)
+_PLAN = re.compile(
+    r"NAVPLAN|plan for |step \d+/\d+|skipping .* for |approach step|"
+    r"wedged repeatedly|replanning to", re.I)
 _TS = re.compile(r"^\[[^\]]*\]\s*(\[[^\]]*\]\s*)*")
 _NUM = re.compile(r"-?\d+(\.\d+)?")
 
 
-def _norm(line):
+def _norm(line, keep_numbers=False):
     line = _TS.sub("", line.strip())
     line = re.sub(r"\[x\d+\]", "", line)
-    return _NUM.sub("#", line)[:160]
+    if not keep_numbers:
+        line = _NUM.sub("#", line)
+    return line[:200]
 
 
 class StallDetector:
-    def __init__(self, loop_ticks=LOOP_TICKS, stall_ticks=STALL_TICKS):
+    def __init__(self, loop_ticks=LOOP_TICKS, stall_ticks=STALL_TICKS,
+                 loop_repeats=LOOP_REPEATS, plan_repeats=PLAN_REPEATS):
         self.loop_ticks = loop_ticks
         self.stall_ticks = stall_ticks
+        self.loop_repeats = loop_repeats
+        self.plan_repeats = plan_repeats
         self.sig = None
         self.since = None
         self.lines = Counter()
+        self.plans = Counter()
+        self.progress_seen = set()
         self.polls = 0
+
+    def _reset(self, now, signature):
+        self.sig, self.since = signature, now
+        self.lines, self.plans, self.progress_seen, self.polls = Counter(), Counter(), set(), 0
 
     def observe(self, now, signature, new_log_lines=()):
         """Return abort reason or None. now = game tick; signature: progress state."""
         if signature != self.sig:
-            self.sig, self.since, self.lines, self.polls = signature, now, Counter(), 0
+            self._reset(now, signature)
             return None
         self.polls += 1
         for line in new_log_lines:
+            if "previous line repeated" in line or "snapshot pos=" in line or " diag " in line:
+                continue  # repeat markers/diag are not actions (run 50985839666)
             if _PROGRESS.search(line):
-                self.since, self.lines = now, Counter()
-                return None
+                exact = _norm(line, keep_numbers=True)
+                if exact not in self.progress_seen:
+                    self.progress_seen.add(exact)
+                    self.since, self.lines, self.plans = now, Counter(), Counter()
+                continue  # progress lines are never loop actions
+            if _PLAN.search(line):
+                self.plans[_norm(line, keep_numbers=True)] += 1
             n = _norm(line)
-            if n and "debug" in line and "Player Two @" not in line and "snapshot pos=" not in line and "previous line repeated" not in line and "diag " not in line:  # repeat markers/diag are not actions (diamond gear run 50985839666)
+            if n and "debug" in line and "Player Two @" not in line:
                 self.lines[n] += 1
         held = now - self.since
+        plan, plan_repeats = (self.plans.most_common(1) or [("", 0)])[0]
         top, repeats = (self.lines.most_common(1) or [("", 0)])[0]
-        if held >= self.loop_ticks and repeats >= LOOP_REPEATS:
-            return (f"established loop: same position/goal/inventory for {int(held)} game ticks ({held/24000:.2f} days), "
-                    f"action repeated x{repeats}: {top}")
+        aware = f"signature={signature!r}"
+        if held >= PLAN_TICKS and plan_repeats >= self.plan_repeats:
+            return (f"identical plan replanned x{plan_repeats} with no state change over "
+                    f"{int(held)} game ticks; aware: {aware}; progressing: no; "
+                    f"why: same decision fingerprint: {plan}")
+        if held >= self.loop_ticks and repeats >= self.loop_repeats:
+            return (f"established loop: same position/goal/inventory for {int(held)} game ticks, "
+                    f"action repeated x{repeats}: {top}; aware: {aware}; progressing: no")
         if held >= self.stall_ticks:
-            return (f"no progress: same position/goal/inventory for {int(held)} game ticks ({held/24000:.2f} days) "
-                    f"({self.polls} polls, top repeat x{repeats}: {top})")
+            return (f"no progress: same position/goal/inventory for {int(held)} game ticks "
+                    f"({self.polls} polls, top repeat x{repeats}: {top}, "
+                    f"identical plans x{plan_repeats}); aware: {aware}; progressing: no; "
+                    f"why: nav/action idle with unchanged state")
         return None
