@@ -26,9 +26,8 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>Plays fair, in the same sense as the rest of the companion (it only targets blocks it could see): an eye is
  * thrown through the ordinary item use a player would make, and only the eye entity's flight is observed — its
- * bearing, never any structure position. Fortress/stronghold blocks are counted only in chunks already loaded
- * (the ones its own area tickets and walking have brought in), sampled the way a player scanning the horizon
- * would notice them. Nothing here calls a structure lookup.
+ * bearing, never any structure position. Fortress/stronghold blocks are counted only when in line of
+ * sight in already-loaded chunks, the same sensing rule as SeenIndex. Nothing here calls a structure lookup.
  *
  * <p>Travel is ordinary walking in hops, with the chunks ahead held by {@link AreaKeeper#keepAhead} so new
  * ground exists before it is walked into. No teleporting: a leg that cannot be walked is sidestepped a few
@@ -453,6 +452,7 @@ final class Explorer {
                 for (int y = -28; y <= 28; y += 2) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                     var state = body.level().getBlockState(m);
+                    if (!body.visible(m)) continue; // one sensing rule: frames found when the room is exposed, not x-rayed
                     if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL)) portal = m.immutable();
                     else if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
                             && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE))
@@ -564,7 +564,10 @@ final class Explorer {
             for (int y = -16; y <= 16; y += 2) {
                 m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                 String id = BuiltInRegistries.BLOCK.getKey(body.level().getBlockState(m).getBlock()).toString();
-                if (wanted.contains(id)) { hits++; sx += m.getX(); sy += m.getY(); sz += m.getZ(); }
+                // One sensing rule: only structure blocks in line of sight count,
+                // same as SeenIndex. A fortress across a lava lake is visible; a
+                // stronghold under stone is found by eyes + digging, not sampling.
+                if (wanted.contains(id) && body.visible(m)) { hits++; sx += m.getX(); sy += m.getY(); sz += m.getZ(); }
             }
         }
         if (hits < need) return null;

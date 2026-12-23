@@ -12,6 +12,7 @@ public final class SeenIndex implements Availability {
     private final java.util.Set<String> seenOnly = new java.util.HashSet<>();
     private final java.util.Set<String> blocked = new java.util.HashSet<>();
     private final Map<String, Double> fetchCosts = new HashMap<>();
+    private final Map<String, Double> poiFactors = new HashMap<>();
 
     public SeenIndex(double unseenBlock, double unseenMob) { this.unseenBlock = unseenBlock; this.unseenMob = unseenMob; }
     // An unseen block with no common-everywhere prior is probably biome-specific (dead bush,
@@ -48,6 +49,12 @@ public final class SeenIndex implements Availability {
     /** Distance-priced storage fetch costs, refreshed by the platform layer before planning. */
     public void setFetchCosts(Map<String, Double> costs) { fetchCosts.clear(); fetchCosts.putAll(costs); }
 
+    /** Distance-priced factors for sources worked at a shared POI (ranch herd,
+     *  mine entrance, farm plot), keyed by source id, refreshed by the platform
+     *  layer from the POI registry before planning. A known production site
+     *  beats the unseen estimate; a far one prices its travel honestly. */
+    public void setPoiFactors(Map<String, Double> factors) { poiFactors.clear(); poiFactors.putAll(factors); }
+
     @Override
     public double fetchCost(String item) { return fetchCosts.getOrDefault(item, 0.1); }
 
@@ -66,6 +73,8 @@ public final class SeenIndex implements Availability {
         if (grown.contains(s.id())) return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
         if (seenOnly.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
+        Double poi = poiFactors.get(s.id());
+        if (poi != null && n == 0) return poi;
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
         // Abundance matters, not just presence: a shelter at spawn chose oak over the birch

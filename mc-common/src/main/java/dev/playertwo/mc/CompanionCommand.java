@@ -110,6 +110,25 @@ final class CompanionCommand {
                                 IntegerArgumentType.getInteger(c, "slot"), 0))
                                 .then(Commands.argument("target", IntegerArgumentType.integer(0, 64)).executes(c -> restock(c.getSource(),
                                         IntegerArgumentType.getInteger(c, "slot"), IntegerArgumentType.getInteger(c, "target"))))))
+                // Player-assigned POIs: stand where the mine/farm/ranch/base should be.
+                // /companion poi <kind> [name] | list | clear <kind> [name]
+                .then(Commands.literal("poi")
+                        .then(Commands.literal("list").executes(c -> poi(c.getSource(), "list", null, null)))
+                        .then(Commands.literal("clear")
+                                .then(Commands.argument("kind", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                        .executes(c -> poi(c.getSource(), "clear",
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "kind"), null))
+                                        .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                                .executes(c -> poi(c.getSource(), "clear",
+                                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "kind"),
+                                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"))))))
+                        .then(Commands.argument("kind", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                .executes(c -> poi(c.getSource(), "set",
+                                        com.mojang.brigadier.arguments.StringArgumentType.getString(c, "kind"), "main"))
+                                .then(Commands.argument("name", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                        .executes(c -> poi(c.getSource(), "set",
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "kind"),
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "name"))))))
                 .then(Commands.literal("revive").requires(src -> src.hasPermission(2)).executes(c -> {
                     var src = c.getSource();
                     String said = Graves.reviveHere(src.getLevel(), BlockPos.containing(src.getPosition()));
@@ -266,6 +285,18 @@ final class CompanionCommand {
     }
 
     /** The companion closest to where the command was run from, so /execute positioned picks one among several. */
+    private static int poi(CommandSourceStack src, String action, String kind, String name) {
+        var target = nearest(src);
+        if (target == null) { src.sendFailure(Component.literal("No companion.")); return 0; }
+        String said = switch (action) {
+            case "list" -> target.body().poiSummary();
+            case "clear" -> target.body().clearPoi(kind, name);
+            default -> target.body().assignPoi(kind, name, BlockPos.containing(src.getPosition()));
+        };
+        src.sendSuccess(() -> Component.literal(said), false);
+        return 1;
+    }
+
     private static CompanionEntity nearest(CommandSourceStack src) {
         return src.getLevel().getEntities(CompanionEntity.TYPE, e -> true).stream().map(e -> (CompanionEntity) e)
                 .min(Comparator.comparingDouble(e -> e.position().distanceToSqr(src.getPosition()))).orElse(null);
