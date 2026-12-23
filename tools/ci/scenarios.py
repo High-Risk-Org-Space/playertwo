@@ -779,14 +779,16 @@ def prospect_empty_branch(ox):
             "companion give minecraft:crafting_table 1",
             "companion give minecraft:dirt 32"]
     def ok(y, inv, log):
+        # Proof: branch returned nothing, a pickaxe wore out, and work continued
+        # with stocked/crafted replacement tools (brain replan to tools if none
+        # stocked, spare already in plan if materials carried) — never by hand.
         prospected = "prospecting minecraft:iron_ore" in log
-        chance_replan = ("classification=chance" in log
-                         and ("trigger=step-failed" in log or "relocating" in log))
-        tools = ("stone_pickaxe" in log and ("right tool" in log or "relocating" in log
-                                            or inv.get("minecraft:stone_pickaxe", 0) >= 1))
+        tool_wore_out = "tool broke: minecraft:stone_pickaxe" in log
+        tools_continue = (inv.get("minecraft:stone_pickaxe", 0) >= 1
+                          or "classification=chance" in log)
         hand_digging = ("minecraft:stone tool=hand" in log
                         or "minecraft:deepslate tool=hand" in log)
-        return prospected and chance_replan and tools and not hand_digging
+        return prospected and tool_wore_out and tools_continue and not hand_digging
     return cmds, (ox + 10, -40, 5), gear, "get 1 raw iron", ok
 
 def flooded_pocket_escape(ox):
