@@ -761,6 +761,48 @@ def river_craft(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 stone pickaxe", \
         lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
 
+def swim_cross_pool(ox):
+    """Audit rows 2/28: fluid was INF in ApproachPath, so crossing water needed
+    escapePool/swim patches or a bridge. Arena: bank, 8-wide 3-deep pool, far
+    bank; no scaffold carried, exact goto must swim (planner swim moves)."""
+    cmds = [f"fill {ox} -61 0 {ox+4} -60 10 minecraft:stone",
+            f"fill {ox+5} -61 0 {ox+12} -61 10 minecraft:stone",
+            f"fill {ox+5} -60 0 {ox+12} -58 10 minecraft:water",
+            f"fill {ox+13} -61 0 {ox+20} -60 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 2, -59, 5), gear, f"go to {ox+16} -59 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
+def flooded_escape_surface(ox):
+    """Audit rows 16/28/29: underground pool escape was escapePool + staircase
+    place/mine loops (run 50955323856). Arena: start submerged in a stone cave
+    pool, water column up to a dry ledge; exact goto to the ledge must swim up
+    through the column (goto(surfaceCell)), no digging, no death."""
+    cmds = [f"fill {ox} -61 0 {ox+16} -40 10 minecraft:stone",
+            f"fill {ox+2} -60 3 {ox+6} -50 7 minecraft:water",
+            f"fill {ox+2} -49 3 {ox+10} -48 7 minecraft:air",
+            f"fill {ox+7} -50 3 {ox+10} -50 7 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 4, -58, 5), gear, f"go to {ox+8} -49 5", \
+        lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
+
+def swim_exit_ledge(ox):
+    """Nav seed2 (build 51254598293): route pillared from shoreline, body
+    bobbing in water at node 196,-58,5 unable to mount 1-high step, replans
+    identical. Arena: start swimming, far bank feet 1 above water surface,
+    scaffold carried, exact goto onto bank."""
+    # v1 flat ledge PASS 360t (51257640740) did not reproduce: seed2 route
+    # pillared (12 placements, scaffold placed in water at node feet-1).
+    # v2: cliff bank 6 above water, goto top forces pillar placements from
+    # swimming start.
+    cmds = [f"fill {ox} -61 0 {ox+8} -61 10 minecraft:stone",
+            f"fill {ox} -60 0 {ox+8} -58 10 minecraft:water",
+            f"fill {ox+9} -61 0 {ox+16} -52 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1",
+            "companion give minecraft:cobblestone 64",
+            "companion give minecraft:dirt 64"]
+    return cmds, (ox + 3, -59, 5), gear, f"go to {ox+12} -51 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
 
 def ocean_no_base_return(ox):
     """Counter-arena (user correction 2026-12-23): 'get 1 stone pickaxe' in
@@ -1099,6 +1141,9 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("goto through falling sand column without suffocating", 300, falling_column_branch),
              ("withdraw from chest behind stone wall from cave tunnel", 300, chest_from_cave),
              ("goto step down west from pocket to lower tunnel", 300, step_down_pocket),
+             ("swim across pool to exact target without scaffold", 300, swim_cross_pool),
+             ("escape flooded cave pool by swimming to ledge", 300, flooded_escape_surface),
+             ("swim exit onto one-high ledge with scaffold", 300, swim_exit_ledge),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("passive animals spawn on grass plain for beef", 600, passive_spawn_grass_plain),

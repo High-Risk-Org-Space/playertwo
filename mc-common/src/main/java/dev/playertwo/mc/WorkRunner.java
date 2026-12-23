@@ -88,7 +88,13 @@ final class WorkRunner {
 
     private Status step(Order o) {
         switch (o.job()) {
-            case "farm": return blocks(o, this::ripe, this::harvestCrop);
+            case "farm": {
+                Status st = blocks(o, this::ripe, this::harvestCrop);
+                // Nothing ripe is not nothing to do: carried seeds on waterside soil
+                // are planted (body.farm), else a farm order on bare dirt rests forever
+                // standing by (farm_plant arena FAIL cap x2, seeds intact).
+                return st == Status.FAILED ? body.farm() : st;
+            }
             case "sugarcane": return blocks(o, (p, s) -> (s.is(Blocks.SUGAR_CANE) || s.is(Blocks.BAMBOO) || s.is(Blocks.CACTUS))
                     && level().getBlockState(p.below()).is(s.getBlock()) && !level().getBlockState(p.below(2)).is(s.getBlock()), (p, s) -> breakAt(p));
             case "melon": return blocks(o, (p, s) -> (s.is(Blocks.MELON) || s.is(Blocks.PUMPKIN)) && besideStem(p), (p, s) -> breakAt(p));
@@ -383,7 +389,7 @@ final class WorkRunner {
     private boolean reach(LivingEntity e) {
         me.getLookControl().setLookAt(e);
         if (me.distanceToSqr(e) <= 6) { me.getNavigation().stop(); return true; }
-        if (me.getNavigation().isDone()) me.getNavigation().moveTo(e, 1.1);
+        body.gotoEntity(e);
         return false;
     }
 
@@ -470,7 +476,7 @@ final class WorkRunner {
         ItemEntity ie = level().getEntitiesOfClass(ItemEntity.class, area(o), e -> e.isAlive() && !skip.containsKey(e.getUUID())
                 && o.allows(BuiltInRegistries.ITEM.getKey(e.getItem().getItem()).toString())).stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
         if (ie == null) return Status.FAILED;
-        if (me.distanceToSqr(ie) > 2 && me.getNavigation().isDone() && !me.getNavigation().moveTo(ie, 1.1)) skip.put(ie.getUUID(), me.tickCount + 600);
+        if (me.distanceToSqr(ie) > 2) body.gotoEntity(ie);
         if (me.distanceToSqr(ie) <= 4 && !ie.hasPickUpDelay() && ++wait > 40) { skip.put(ie.getUUID(), me.tickCount + 600); wait = 0; }
         return Status.RUNNING;
     }

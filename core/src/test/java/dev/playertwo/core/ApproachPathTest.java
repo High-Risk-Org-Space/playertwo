@@ -19,6 +19,7 @@ class ApproachPathTest {
         final Set<String> open = new HashSet<>();
         final Set<String> bedrock = new HashSet<>();
         final Set<String> lava = new HashSet<>();
+        final Set<String> water = new HashSet<>();
         int[] target;
 
         World carve(int x0, int y0, int z0, int x1, int y1, int z1) {
@@ -31,6 +32,7 @@ class ApproachPathTest {
         @Override public double clearCost(int x, int y, int z) {
             if (target != null && x == target[0] && y == target[1] && z == target[2]) return INF;
             if (bedrock.contains(key(x, y, z)) || lava.contains(key(x, y, z))) return INF;
+            if (water.contains(key(x, y, z))) return 0; // swimmable: passable, priced by swim cost
             return open.contains(key(x, y, z)) ? 0 : 8; // stone: diggable, at a price
         }
 
@@ -38,6 +40,8 @@ class ApproachPathTest {
             if (lava.contains(key(x, y - 1, z))) return INF;
             return open.contains(key(x, y - 1, z)) ? 4 : 0; // air below: place a block; stone below: stand
         }
+
+        @Override public boolean swimAt(int x, int y, int z) { return water.contains(key(x, y, z)); }
 
         @Override public boolean needsPlacement(int x, int y, int z) {
             return open.contains(key(x, y - 1, z)) && !lava.contains(key(x, y - 1, z));
@@ -149,6 +153,38 @@ class ApproachPathTest {
         Plan plan = ApproachPath.plan(w, new int[]{0, 16, 0}, target, 3.3, 6, true);
         assertReaches(plan, target);
         for (int[] n : plan.nodes()) assertFalse(n[0] == 5 && Math.abs(n[2]) <= 2 && n[1] >= 12 && n[1] <= 20, "never stands in the lava wall");
+    }
+
+    @Test
+    void swimsAcrossAPoolInsteadOfBridgingOrRefusing() {
+        // Bank, four-wide pool two deep, far bank. No scaffold blocks: the only routes are
+        // swimming the surface or tunnelling under the pool. Swimming must win on cost.
+        World w = new World().carve(-2, 16, -1, 2, 17, 1).carve(7, 16, -1, 10, 17, 1);
+        for (int x = 3; x <= 6; x++) for (int y = 15; y <= 16; y++) for (int z = -1; z <= 1; z++)
+            w.water.add(World.key(x, y, z));
+        w.carve(3, 17, -1, 6, 17, 1); // air over the surface
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{8, 16, 0}, 6, false);
+        assertNotNull(plan, "a pool is swimmable, not unreachable");
+        assertArrayEquals(new int[]{8, 16, 0}, plan.nodes().get(plan.nodes().size() - 1));
+        assertEquals(0, plan.placements(), "swimming places no blocks");
+        assertTrue(plan.nodes().stream().anyMatch(n -> w.swimAt(n[0], n[1], n[2])
+                || w.swimAt(n[0], n[1] + 1, n[2])), "route actually enters the water");
+        assertNeverStraightDownOrDigUp(plan, w);
+    }
+
+    @Test
+    void swimsUpThroughAFloodedCaveToTheSurface() {
+        // Underground pool: start submerged at y=10, water column up to y=15, dry ledge at
+        // y=16. Escape is goto(surfaceCell) with vertical swim moves, no staircase digging.
+        World w = new World();
+        for (int y = 10; y <= 15; y++) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
+            w.water.add(World.key(x, y, z));
+        w.carve(-1, 16, -1, 3, 17, 1); // air above water + ledge approach
+        w.open.remove(World.key(3, 15, 0)); // ledge floor stays stone
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 10, 0}, new int[]{3, 16, 0}, 6, false);
+        assertNotNull(plan, "flooded cave escape is a swim, not a dig");
+        assertArrayEquals(new int[]{3, 16, 0}, plan.nodes().get(plan.nodes().size() - 1));
+        assertEquals(0, plan.placements());
     }
 
     @Test

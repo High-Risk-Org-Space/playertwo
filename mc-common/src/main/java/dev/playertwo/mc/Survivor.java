@@ -196,7 +196,7 @@ final class Survivor {
         ServerPlayer owner = me.ownerPlayer();
         int slot = food();
         if (owner == null || slot < 0) return Status.SUCCESS;
-        if (me.distanceToSqr(owner) > 9) { me.getNavigation().moveTo(owner, 1.1); return Status.RUNNING; }
+        if (me.distanceToSqr(owner) > 9) { body.gotoEntity(owner); return Status.RUNNING; }
         ItemStack s = me.inventory.getItem(slot);
         owner.getFoodData().eat(Compat.nutrition(s), Compat.saturation(s));
         owner.level().playSound(null, owner.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 1f, 1f);
@@ -219,8 +219,7 @@ final class Survivor {
         }
         BlockPos to = water != null ? water : me.isInLava() || level.getBlockState(c).getBlock() instanceof BaseFireBlock ? clear : null;
         if (to == null) return Status.SUCCESS; // just burning, nothing to do about it
-        if (!me.getNavigation().moveTo(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.4) || me.isInLava())
-            me.getMoveControl().setWantedPosition(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.4);
+        body.travelNav(to); // goto water/clear cell: swim/dig routes included, no vanilla-only escape
         if (me.isInLava()) me.getJumpControl().jump();
         return Status.RUNNING;
     }
@@ -243,7 +242,7 @@ final class Survivor {
         ServerPlayer owner = me.ownerPlayer();
         Vec3 away = me.position().subtract(threat.position()).normalize().scale(8).add(me.position());
         if (owner != null && owner.level() == me.level() && owner.distanceTo(threat) > me.distanceTo(threat)) away = owner.position();
-        if (me.getNavigation().isDone()) me.getNavigation().moveTo(away.x, away.y, away.z, 1.4);
+        body.travelNav(BlockPos.containing(away));
         if (SettingsStore.SETTINGS.teleport && me.getHealth() < me.getMaxHealth() * 0.15 && owner != null && owner.onGround() && owner.level() == me.level())
             me.teleportTo(owner.getX(), owner.getY(), owner.getZ());
         return Status.RUNNING;

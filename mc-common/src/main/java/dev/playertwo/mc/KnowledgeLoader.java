@@ -714,7 +714,12 @@ public final class KnowledgeLoader {
                     if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
                     if (prospectable) PROSPECTABLE_IDS.add(blockId);
-                    if (placedForm && !prospectable) SEEN.seenOnly(blockId); // dismantling only; prospectable bulk (gravel) is searched unseen
+                    // Dismantling only: a worldgen material with a recipe (gravel from
+                    // flint, clay, melon) is generated in bulk, so unseen it must still
+                    // be plannable at exploring cost -- seenOnly made unseen gravel
+                    // infinite-cost and "get 2 flint" plan-failed standing in place
+                    // with a patch 35 blocks east (arena run 51269561219).
+                    if (placedForm && !prospectable && !isWorldgenMaterial(sample) && !ADAPTERS.isNaturalBlock(blockId)) SEEN.seenOnly(blockId);
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
