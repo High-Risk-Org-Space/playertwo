@@ -753,7 +753,7 @@ final class DragonFight {
             }
             // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
             if (cagePearlTries < 3 && body.count("minecraft:ender_pearl") > 0 && contiguousTop(cageStand) < cageStand.getY()) {
-                if (me.getY() > c.getY() - 4) {
+                if (me.getY() > c.getY() - 4 && !me.isInWall()) {
                     cageStage = 1;
                     body.dbg("dragon: pearled up to the cage y=" + (int) me.getY());
                     return Status.RUNNING;
@@ -807,10 +807,16 @@ final class DragonFight {
                 if (!avoidEndermen()) gotoPoint(stand);
                 return Status.RUNNING;
             }
-            if (me.getY() < c.getY() - 3.2) {
-                // Climb is a goto cell at cage height beside the pillar: unified navigation
-                // pillars/staircases there as costed moves, no hand-rolled platform executor.
-                body.travelNav(new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ()));
+            // Climb is a goto cell at cage height beside the pillar: unified navigation
+            // pillars/staircases there as costed moves, no hand-rolled platform executor.
+            // Height alone is not arrival (run 51271080744: nav displaced east into the
+            // obsidian pillar at y=74, height check entered bar-mining inWall and died);
+            // keep submitting the goto until the body is at the cell, not in the pillar.
+            BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ());
+            boolean atCageTop = Math.hypot(me.getX() - (cageTop.getX() + 0.5), me.getZ() - (cageTop.getZ() + 0.5)) <= 1.0
+                    && me.getY() >= cageTop.getY() - 0.5 && !me.isInWall();
+            if (!atCageTop) {
+                body.travelNav(cageTop);
                 return Status.RUNNING;
             }
             cageStage = 1;
@@ -818,6 +824,10 @@ final class DragonFight {
             return Status.RUNNING;
         }
         if (cageStage == 1) {
+            if (me.isInWall()) { // displaced into the pillar: goto back out, don't mine bars while suffocating
+                cageStage = 0;
+                return Status.RUNNING;
+            }
             activity = "mining the cage bars open";
             // Mine every bar in reach, not just until the line from up here is clear: that line slips
             // under the cage, but the shot from the ground goes through the bars themselves.
