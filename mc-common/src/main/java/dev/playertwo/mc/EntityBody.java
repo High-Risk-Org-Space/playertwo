@@ -2067,6 +2067,11 @@ final class EntityBody implements Body {
                 dbg("approach step no progress: replanning to " + work.toShortString()
                         + " node=" + n0[0] + "," + n0[1] + "," + n0[2] + " index=" + approachIndex + "/" + approachNodes.size()
                         + " dist=" + dist + " pos=" + me.blockPosition().toShortString()
+                        + " exact=" + me.getX() + "," + me.getY() + "," + me.getZ()
+                        + " prev=" + approachNodes.get(Math.max(0, approachIndex - 1))[0] + ","
+                        + approachNodes.get(Math.max(0, approachIndex - 1))[1] + ","
+                        + approachNodes.get(Math.max(0, approachIndex - 1))[2]
+                        + " onGround=" + me.onGround() + " motion=" + me.getDeltaMovement()
                         + " fallingAbove=" + fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]))
                         + " feet=" + blockName(new BlockPos(n0[0], n0[1], n0[2]))
                         + " head=" + blockName(new BlockPos(n0[0], n0[1] + 1, n0[2])));

@@ -695,6 +695,22 @@ def falling_column_branch(ox):
     return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
         lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
+def step_down_pocket(ox):
+    """Segments run 51237288886 geometry: diamond gear, chest fetch goto,
+    body at -249.96,-31,-181.52 in 2-high deepslate pocket, plan node1
+    -251,-32,-182 (west step-down, feet/head air, floor cobbled), dist
+    oscillating 1.62-1.74, wedge replan/skip loop, skip never sticks.
+    Arena: obsidian massif, pocket east, open step-down west to lower
+    tunnel; exact goto west end must step down and arrive."""
+    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:obsidian",
+            f"fill {ox+10} -49 5 {ox+12} -48 5 minecraft:air",
+            f"fill {ox+2} -50 5 {ox+9} -49 5 minecraft:air"]
+    gear = ["companion give minecraft:stone_pickaxe 2",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:dirt 64"]
+    return cmds, (ox + 11, -49, 5), gear, f"go to {ox+3} -50 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
+
 def ranch_cull(ox):
     """Base production: surplus cows culled for beef, breeding pair kept."""
     cmds = [f"summon minecraft:cow {ox+6} -60 4", f"summon minecraft:cow {ox+6} -60 6",
@@ -1001,6 +1017,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
              ("goto through falling sand column without suffocating", 300, falling_column_branch),
              ("withdraw from chest behind stone wall from cave tunnel", 300, chest_from_cave),
+             ("goto step down west from pocket to lower tunnel", 300, step_down_pocket),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
