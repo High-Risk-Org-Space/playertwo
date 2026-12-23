@@ -2215,7 +2215,13 @@ final class EntityBody implements Body {
         // On the ground at the node: mid-jump the feet cell passes through the pillar node
         // before the block is placed, and counting that would abandon the pillar half-built.
         // In water there is no ground: closeness to the swim node is arrival.
-        if (!me.onGround() && !me.isInWater()) return false;
+        // Dry node: must actually stand on it. In-water closeness counted a dry
+        // placed-floor node passed while bobbing beside it, advancing the route
+        // to an unmountable next node (swim-exit arena 51262094614 index3).
+        BlockPos np0 = new BlockPos(node[0], node[1], node[2]);
+        boolean swimNode = level().getFluidState(np0).is(net.minecraft.tags.FluidTags.WATER)
+                || level().getFluidState(np0.above()).is(net.minecraft.tags.FluidTags.WATER);
+        if (!me.onGround() && !(swimNode && me.isInWater())) return false;
         // Sand/gravel in feet or head is not arrival: the column is still falling
         // through the node and counting it steps the body into the pile.
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
@@ -2235,7 +2241,9 @@ final class EntityBody implements Body {
         // following node's cells while the body stayed blocked by this one
         // (arena run 51227517686 node=9 index7/17, x8 feet/head=sand).
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
-        return (me.onGround() || me.isInWater()) && Math.abs(me.getY() - node[1]) < 0.6
+        boolean swimNode = level().getFluidState(np).is(net.minecraft.tags.FluidTags.WATER)
+                || level().getFluidState(np.above()).is(net.minecraft.tags.FluidTags.WATER);
+        return (me.onGround() || (swimNode && me.isInWater())) && Math.abs(me.getY() - node[1]) < 0.6
                 && !solid(np) && !solid(np.above())
                 && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
     }
@@ -5697,7 +5705,13 @@ final class EntityBody implements Body {
 
     /** Walk to loose items nearby (our own mining drops land a few blocks away); skips drops we can't reach or take. */
     boolean approachDrops() {
-        if (!me.onGround() && !me.isInWater()) return false;
+        // Dry node: must actually stand on it. In-water closeness counted a dry
+        // placed-floor node passed while bobbing beside it, advancing the route
+        // to an unmountable next node (swim-exit arena 51262094614 index3).
+        BlockPos np0 = new BlockPos(node[0], node[1], node[2]);
+        boolean swimNode = level().getFluidState(np0).is(net.minecraft.tags.FluidTags.WATER)
+                || level().getFluidState(np0.above()).is(net.minecraft.tags.FluidTags.WATER);
+        if (!me.onGround() && !(swimNode && me.isInWater())) return false;
         skipDropUntil.values().removeIf(t -> t < me.tickCount);
         List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
                 e -> e.isAlive() && PrefsStore.PREFS.allowed(idOf(e.getItem())) && !skipDropUntil.containsKey(e.getId()));
