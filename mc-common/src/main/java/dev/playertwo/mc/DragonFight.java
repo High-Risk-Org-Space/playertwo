@@ -772,48 +772,6 @@ final class DragonFight {
                 cagePearlAt = me.tickCount;
                 return Status.RUNNING;
             }
-            int columnTop = contiguousTop(cageStand);
-            if (me.tickCount % 100 == 0)
-                body.dbg("dragon: cage0 pos=" + me.blockPosition().toShortString() + " columnTop=" + columnTop
-                        + " ground=" + me.onGround() + " arrived=" + arrived(stand, 0.4)
-                        + " dist=" + String.format("%.1f", Math.sqrt(me.position().distanceToSqr(stand))));
-            boolean headBlocked = !body.level().getBlockState(cageStand.above()).canBeReplaced()
-                    || !body.level().getBlockState(cageStand.above(2)).canBeReplaced()
-                    || body.scaffoldStanding() && me.getY() <= cageStand.getY() + 0.5 && !arrived(stand, 0.4);
-            if (me.onGround() && me.getY() <= cageStand.getY() + 1.5 && !arrived(stand, 0.4)
-                    && (columnTop > cageStand.getY() + 1 || headBlocked
-                        || columnTop >= cageStand.getY() && me.getY() <= cageStand.getY() + 0.5)) {
-                // Fell or was knocked off the pillar. The physical column blocks the stand spot whether
-                // or not it is still tracked as scaffold, and floating remnants block headroom, so mine
-                // the whole stand column clear before re-climbing.
-                activity = "clearing the old cage pillar";
-                if (me.position().distanceToSqr(stand) > 16) {
-                    // Knocked well away from the pillar: get back to it before trying to mine it.
-                    gotoPoint(safePoint(stand));
-                    return Status.RUNNING;
-                }
-                // The whole 3x3 platform footprint, top-down so removing the base doesn't drop columnTop and strand upper layers.
-                boolean clearable = false;
-                for (int y = Math.max(columnTop, cageStand.getY() + 4); y >= cageStand.getY(); y--)
-                    for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-                        BlockPos cell = new BlockPos(cageStand.getX() + dx, y, cageStand.getZ() + dz);
-                        var state = body.level().getBlockState(cell);
-                        if (state.isAir() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)) continue;
-                        clearable = true;
-                        if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) <= 4.5 * 4.5) {
-                            body.mineCell(cell);
-                            return Status.RUNNING;
-                        }
-                    }
-                // Nothing clearable: scaffoldStanding() counts tracked scaffold anywhere
-                // (run 51279506504: 231 island-wide), so this branch can fire with an
-                // already-clear column. Fall through to goto/climb instead of looping.
-                if (clearable) return Status.RUNNING;
-            }
-            if (contiguousTop(cageStand) < cageStand.getY() && !arrived(stand, 0.4)) {
-                if (!avoidEndermen()) gotoPoint(stand);
-                return Status.RUNNING;
-            }
             // Climb is a goto cell at cage height beside the pillar: unified navigation
             // pillars/staircases there as costed moves, no hand-rolled platform executor.
             // Height alone is not arrival (run 51271080744: nav displaced east into the
