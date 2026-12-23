@@ -177,6 +177,38 @@ class ApproachPathTest {
     }
 
     @Test
+    void diagonalMovesCrossOpenGroundWithoutStaircaseWaypoints() {
+        World w = new World().carve(-2, 16, -2, 12, 17, 12);
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{10, 16, 10}, 8, true);
+        assertNotNull(plan);
+        assertArrayEquals(new int[]{10, 16, 10}, plan.nodes().get(plan.nodes().size() - 1));
+        // Pure diagonal: 10 diagonal steps + start, not 20 cardinal waypoints.
+        assertEquals(11, plan.nodes().size(), "diagonal route node count");
+        for (int i = 1; i < plan.nodes().size(); i++) {
+            int[] a = plan.nodes().get(i - 1), b = plan.nodes().get(i);
+            assertEquals(1, Math.abs(b[0] - a[0]));
+            assertEquals(1, Math.abs(b[2] - a[2]));
+        }
+    }
+
+    @Test
+    void diagonalNeverCutsASolidCorner() {
+        // Open L: east arm and north arm, solid block filling the inside corner.
+        // A diagonal from the corner cell would clip the solid; route must stay cardinal.
+        World w = new World().carve(0, 16, 0, 10, 17, 0).carve(10, 16, 0, 10, 17, 10);
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{10, 16, 10}, 8, true);
+        assertNotNull(plan);
+        for (int i = 1; i < plan.nodes().size(); i++) {
+            int[] a = plan.nodes().get(i - 1), b = plan.nodes().get(i);
+            if (b[0] != a[0] && b[2] != a[2]) {
+                assertEquals(0, w.clearCost(b[0], b[1], a[2]), "corner column open");
+                assertEquals(0, w.clearCost(a[0], b[1], b[2]), "corner column open");
+            }
+        }
+        assertNeverStraightDownOrDigUp(plan, w);
+    }
+
+    @Test
     void segmentWithinBudgetReachesGoalDirectly() {
         World w = new World().carve(-2, 16, -2, 12, 17, 2);
         Plan seg = ApproachPath.planSegment(w, new int[]{0, 16, 0}, new int[]{10, 16, 0}, 8, true, 60_000);
