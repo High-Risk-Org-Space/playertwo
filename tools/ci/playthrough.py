@@ -248,7 +248,12 @@ SEGMENT_START_STATES = {
                       "minecraft:wooden_axe": 1, "minecraft:birch_planks": 8, "minecraft:birch_log": 4,
                       "minecraft:dirt": 16, "minecraft:cobblestone": 8, "minecraft:stick": 4},
              "chest": {"minecraft:birch_log": 8, "minecraft:cobblestone": 32}},
+    # Diamond spec: brand-new world any seed, items only. Iron pickaxe + full iron
+    # armour + iron sword/shield/bucket and working kit in inventory, bulk in chest
+    # beside spawn; no shelter/base/POI/world state carries over.
     "diamond": {"inv": {"minecraft:iron_pickaxe": 1, "minecraft:iron_sword": 1, "minecraft:shield": 1,
+                         "minecraft:iron_helmet": 1, "minecraft:iron_chestplate": 1,
+                         "minecraft:iron_leggings": 1, "minecraft:iron_boots": 1,
                          "minecraft:bucket": 1, "minecraft:crafting_table": 1, "minecraft:furnace": 1,
                          "minecraft:torch": 16, "minecraft:stone_pickaxe": 1, "minecraft:cobblestone": 32,
                          "minecraft:dirt": 16, "minecraft:birch_planks": 8, "minecraft:stick": 8,
