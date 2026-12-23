@@ -2,7 +2,7 @@ name: nav-terrain
 on:
   workflow_dispatch:
   push:
-    branches: ["feat/whole-chain-playthrough", "feat/nav-fluid-execution"]
+    branches: ["feat/whole-chain-playthrough", "feat/nav-fluid-execution", "feat/nav-cause-diagnosis"]
     paths: ["tools/ci/scenarios.py", "mc-common/src/main/java/dev/playertwo/mc/EntityBody.java", ".github/workflows/nav-terrain.yml"]
 permissions:
   contents: read
@@ -25,6 +25,7 @@ jobs:
       - name: Nav terrain seed
         env:
           SHARD: ${{ matrix.shard }}
+          NAV_W_DIAG: "0.75"
         run: HEAD_MESSAGE="[scenario:nav terrain seed $SHARD ]" python3 tools/ci/scenarios.py fabric-1.21.1
       - if: "!cancelled()"
         uses: actions/upload-artifact@v4

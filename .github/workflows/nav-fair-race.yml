@@ -16,15 +16,9 @@ jobs:
       matrix:
         set:
           - { name: base,            env: "" }
-          - { name: dig-cheap,       env: "NAV_W_DIG=1 NAV_W_DIG_BASE=0" }
-          - { name: dig-expensive,   env: "NAV_W_DIG=10" }
-          - { name: place-cheap,     env: "NAV_W_PLACE=0.5 NAV_W_PILLAR=1" }
-          - { name: place-expensive, env: "NAV_W_PLACE=12 NAV_W_PILLAR=13" }
-          - { name: pillar-cheap,    env: "NAV_W_PILLAR=1 NAV_W_PLACE=8" }
-          - { name: vertical,        env: "NAV_W_VERTICAL=2" }
-          - { name: diag-cheap,      env: "NAV_W_DIAG=0.75" }
-          - { name: swim,            env: "NAV_W_SWIM=2" }
-          - { name: falling-low,     env: "NAV_W_FALLING=0 NAV_W_FALLING_COL=0 NAV_W_FALLING_SUPPORT=0" }
+          - { name: diag075,         env: "NAV_W_DIAG=0.75" }
+          - { name: diag05,          env: "NAV_W_DIAG=0.5" }
+          - { name: diag075-place,   env: "NAV_W_DIAG=0.75 NAV_W_PLACE=0.5 NAV_W_PILLAR=1" }
           - { name: combo,           env: "NAV_W_DIG=1 NAV_W_DIG_BASE=0 NAV_W_PLACE=0.5 NAV_W_PILLAR=1 NAV_W_DIAG=0.75" }
     steps:
       - uses: actions/checkout@v4
@@ -39,7 +33,7 @@ jobs:
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
       - name: Fair-race weight sweep (${{ matrix.set.name }})
-        env: { NAV_FAIR_TRACE: "1", NAV_SAMPLES: "1" }
+        env: { NAV_FAIR_TRACE: "1", NAV_SAMPLES: "3" }
         run: ${{ matrix.set.env }} python3 -I tools/ci/nav_fair_race.py
       - if: always()
         uses: actions/upload-artifact@v4
