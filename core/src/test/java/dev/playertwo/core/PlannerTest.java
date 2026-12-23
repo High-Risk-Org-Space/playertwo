@@ -243,7 +243,7 @@ class PlannerTest {
     @Test
     void toolPrerequisiteIsPlannedBeforeTheBlockThatNeedsIt() {
         k.addRecipe(new Recipe("wpick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:oak_planks"), Ingredient.of(2, "minecraft:stick")), "minecraft:wooden_pickaxe", 1));
-        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addRecipe(new Recipe("spick", "playertwo:crafting_table", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
         k.clearSources("minecraft:raw_iron");
         k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 3, "pickaxe:stone"));
         Plan p = new Planner(k, ad).plan("minecraft:raw_iron", 2, Map.of());
@@ -303,7 +303,7 @@ class PlannerTest {
         // must craft one before the gather, not hand-dig deepslate.
         k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
         k.addSource("minecraft:flint", new Source(Source.Kind.BLOCK, "minecraft:gravel", 0.0833, 1.6, null, true));
-        Plan p = new Planner(k, ad).plan("minecraft:flint", 16, Map.of());
+        Plan p = new Planner(k, ad).plan("minecraft:flint", 16, Map.of("minecraft:cobblestone", 66, "minecraft:stick", 14, "minecraft:crafting_table", 1, "minecraft:gravel", 23));
         assertTrue(p.feasible(), p.steps().toString());
         int pick = -1, gather = -1;
         for (int i = 0; i < p.steps().size(); i++) {

@@ -1695,7 +1695,11 @@ final class EntityBody implements Body {
         // The tool this gather needs broke mid-job: fail at once so the brain re-plans with a
         // replacement, instead of prospecting by hand until it falls somewhere (iron segment
         // run 50611815808: pickaxes wore out branch-mining, hand-digging wandered to a fatal fall).
-        if (source.kind() == Source.Kind.BLOCK && source.tool() != null && KnowledgeLoader.TOOLS.acceptable(source.tool()).stream().noneMatch(t -> count(t) > 0)) {
+        // Prospectable gathers branch-mine host rock even when drop is by hand
+        // (gravel->flint): no pickaxe at all must fail right-tool for replan,
+        // not wander underground (segments 51241578378 tools={bow}).
+        String needTool = source.tool() != null ? source.tool() : source.prospectable() ? "pickaxe:stone" : null;
+        if (source.kind() == Source.Kind.BLOCK && needTool != null && KnowledgeLoader.TOOLS.acceptable(needTool).stream().noneMatch(t -> count(t) > 0)) {
             endJob(); fail("I don't have the right tool for " + source.id()); return Status.FAILED;
         }
         // Prospecting is bounded to the work area like wandering: branch-mining for an
