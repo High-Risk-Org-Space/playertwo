@@ -9237,6 +9237,18 @@ final class EntityBody implements Body {
         // heuristics below only swim-move-control or dig beside us; in a river
         // that never moved the mob and the craft failed x67 in a replan loop
         // (iron kit build run 51187920025, pos -198,62,-58 inWater nav idle).
+        if (me.isInWater() && scaffoldItem() != null) {
+            for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos side = me.blockPosition().relative(d);
+                if (scaffold.contains(side) && solid(side) && open(side.above())) {
+                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY() + 1, side.getZ() + 0.5, 1.0);
+                    if (me.horizontalCollision || me.getY() < side.getY() + 0.9) me.getJumpControl().jump();
+                    noteProgress(); return true;
+                }
+                if (level().getBlockState(side).canBeReplaced() && mayChange(side)
+                        && placeScaffold(side, scaffoldItem())) { noteProgress(); return true; }
+            }
+        }
         BlockPos stand = placeableStandCell();
         if (stand != null && me.blockPosition().distSqr(stand) > 2 && roomTries <= 600) { // then platform/dry fallthrough
             if (++roomTries > 2400) {
