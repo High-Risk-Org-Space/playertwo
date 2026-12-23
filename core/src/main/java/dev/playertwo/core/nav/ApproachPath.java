@@ -40,6 +40,9 @@ public final class ApproachPath {
 
         /** True when standing at this feet cell needs a placed block below it. */
         boolean needsPlacement(int x, int y, int z);
+
+        /** True when this cell is swimmable fluid (water): passable by swimming, no floor needed. Lava is never swimmable. */
+        default boolean swimAt(int x, int y, int z) { return false; }
     }
 
     /**
@@ -151,6 +154,22 @@ public final class ApproachPath {
                 if (headroom == 0 && feet == 0)
                     relax(world, node, up, g + 1 + PLACE_COST, target, reach, best, parent, placed, open, allowPlacement, true);
             }
+            // Swim moves: in water the body moves vertically as freely as horizontally --
+            // up toward air/the bank, down through a flooded cave. Only between cells that
+            // are swimmable or already open, never digging: a solid cell overhead in water
+            // still routes as a diagonal staircase, same as on land.
+            if (world.swimAt(node.x(), node.y(), node.z()) || world.swimAt(node.x(), node.y() + 1, node.z())) {
+                for (int dy : new int[]{1, -1}) {
+                    Node vert = new Node(node.x(), node.y() + dy, node.z());
+                    if (!inside(vert, minX, maxX, minY, maxY, minZ, maxZ)) continue;
+                    double feet = world.clearCost(vert.x(), vert.y(), vert.z());
+                    double head = world.clearCost(vert.x(), vert.y() + 1, vert.z());
+                    if (feet > 0 || head > 0) continue; // open or water only, no digging while swimming
+                    double support = support(world, vert, allowPlacement);
+                    if (Double.isInfinite(support)) continue;
+                    relax(world, node, vert, g + 1 + SWIM_COST + support, target, reach, best, parent, placed, open, allowPlacement);
+                }
+            }
             // No dig-straight-down move: the floor under the companion is never mined and
             // dropped through (lava, cave, or a long fall may be under it). Descending is the
             // horizontal dy=-1 staircase step above, which digs ahead-and-down diagonally
@@ -161,6 +180,8 @@ public final class ApproachPath {
 
     private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
     private static final double PLACE_COST = 4.0;
+    /** Extra effort per swum cell: slower than walking, cheaper than bridging over or tunnelling around. */
+    private static final double SWIM_COST = 2.0;
 
     private static void relax(VoxelWorld world, Node from, Node next, double g, int[] target, double reach,
                               Map<Node, Double> best, Map<Node, Node> parent, Map<Node, Integer> placed,
@@ -174,7 +195,8 @@ public final class ApproachPath {
         if (g >= best.getOrDefault(next, VoxelWorld.INF) - 1e-9) return;
         best.put(next, g);
         parent.put(next, from);
-        int extra = pillar || world.needsPlacement(next.x(), next.y(), next.z()) ? 1 : 0;
+        int extra = pillar || (!world.swimAt(next.x(), next.y(), next.z()) && !world.swimAt(next.x(), next.y() + 1, next.z())
+                && world.needsPlacement(next.x(), next.y(), next.z())) ? 1 : 0;
         placed.put(next, placed.getOrDefault(from, 0) + extra);
         open.add(new double[]{g + heuristic(next, target, reach), g, next.x(), next.y(), next.z()});
     }
@@ -185,6 +207,8 @@ public final class ApproachPath {
         double head = world.clearCost(next.x(), next.y() + 1, next.z());
         if (Double.isInfinite(feet) || Double.isInfinite(head)) return VoxelWorld.INF;
         double cost = 1 + feet + head;
+        if (world.swimAt(next.x(), next.y(), next.z())) cost += SWIM_COST;
+        if (world.swimAt(next.x(), next.y() + 1, next.z())) cost += SWIM_COST;
         if (dy == 1) {
             // Hopping up needs headroom over the cell we jump from, too.
             double headroom = world.clearCost(from.x(), from.y() + 2, from.z());
@@ -205,7 +229,9 @@ public final class ApproachPath {
             if (feet > 0 || head > 0) return VoxelWorld.INF;
             for (int y = next.y() + 2; y <= from.y() + 1; y++)
                 if (world.clearCost(next.x(), y, next.z()) > 0) return VoxelWorld.INF;
-            if (world.supportCost(next.x(), next.y(), next.z()) != 0) return VoxelWorld.INF;
+            // ...unless the landing is water, which breaks any fall.
+            if (!world.swimAt(next.x(), next.y(), next.z())
+                    && world.supportCost(next.x(), next.y(), next.z()) != 0) return VoxelWorld.INF;
         }
         double support = support(world, next, allowPlacement);
         if (Double.isInfinite(support)) return VoxelWorld.INF;
@@ -213,6 +239,8 @@ public final class ApproachPath {
     }
 
     private static double support(VoxelWorld world, Node node, boolean allowPlacement) {
+        // A swimming node needs no floor and no placed block: buoyancy is the support.
+        if (world.swimAt(node.x(), node.y(), node.z()) || world.swimAt(node.x(), node.y() + 1, node.z())) return 0;
         double support = world.supportCost(node.x(), node.y(), node.z());
         if (!allowPlacement && world.needsPlacement(node.x(), node.y(), node.z())) return VoxelWorld.INF;
         return support;

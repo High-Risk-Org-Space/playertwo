@@ -742,6 +742,30 @@ def river_craft(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 stone pickaxe", \
         lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
 
+def swim_cross_pool(ox):
+    """Audit rows 2/28: fluid was INF in ApproachPath, so crossing water needed
+    escapePool/swim patches or a bridge. Arena: bank, 8-wide 3-deep pool, far
+    bank; no scaffold carried, exact goto must swim (planner swim moves)."""
+    cmds = [f"fill {ox} -61 0 {ox+4} -60 10 minecraft:stone",
+            f"fill {ox+5} -61 0 {ox+12} -61 10 minecraft:stone",
+            f"fill {ox+5} -60 0 {ox+12} -58 10 minecraft:water",
+            f"fill {ox+13} -61 0 {ox+20} -60 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 2, -59, 5), gear, f"go to {ox+16} -59 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
+def flooded_escape_surface(ox):
+    """Audit rows 16/28/29: underground pool escape was escapePool + staircase
+    place/mine loops (run 50955323856). Arena: start submerged in a stone cave
+    pool, water column up to a dry ledge; exact goto to the ledge must swim up
+    through the column (goto(surfaceCell)), no digging, no death."""
+    cmds = [f"fill {ox} -61 0 {ox+16} -40 10 minecraft:stone",
+            f"fill {ox+2} -60 3 {ox+6} -50 7 minecraft:water",
+            f"fill {ox+2} -49 3 {ox+10} -48 7 minecraft:air",
+            f"fill {ox+7} -50 3 {ox+10} -50 7 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 4, -58, 5), gear, f"go to {ox+8} -49 5", \
+        lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
 def nav_terrain(seed):
     """Seeded random-terrain reachability: move to exact x,y,z only, no gather/
@@ -1001,6 +1025,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
              ("goto through falling sand column without suffocating", 300, falling_column_branch),
              ("withdraw from chest behind stone wall from cave tunnel", 300, chest_from_cave),
+             ("swim across pool to exact target without scaffold", 300, swim_cross_pool),
+             ("escape flooded cave pool by swimming to ledge", 300, flooded_escape_surface),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),

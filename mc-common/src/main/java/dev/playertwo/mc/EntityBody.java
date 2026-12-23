@@ -2110,8 +2110,11 @@ final class EntityBody implements Body {
         BlockPos nextPos = new BlockPos(next[0], next[1], next[2]);
         Vec3 c = Vec3.atBottomCenterOf(nextPos);
         me.getLookControl().setLookAt(c.x, c.y + 1, c.z);
-        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1) {
-            // Pillar step: clear headroom, jump, place a block underfoot.
+        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1
+                && !me.isInWater()
+                && level().getFluidState(nextPos).isEmpty()) {
+            // Pillar step: clear headroom, jump, place a block underfoot. (In water the
+            // same node delta is a swim-up move, steered below, not a pillar.)
             BlockPos headroom = new BlockPos(prev[0], prev[1] + 2, prev[2]);
             // Never dig straight up: mining the roof over our own head drops whatever is
             // above it (gravel, lava) onto us. The planner only pillars through open
@@ -2133,9 +2136,9 @@ final class EntityBody implements Body {
             }
             return;
         }
-        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] - 1) {
+        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] - 1 && !me.isInWater()) {
             // Never dig straight down through our own floor (lava/cave/long fall unseen
-            // below). The planner has no such move; if one ever appears, refuse it.
+            // below). The planner has no such move on land; in water it is a dive.
             skipApproach(work, "refusing dig-straight-down step to " + nextPos.toShortString());
             return;
         }
@@ -2157,11 +2160,12 @@ final class EntityBody implements Body {
             if (solid(cell)) { if (mineCell(cell)) noteProgress(); return; }
         }
         BlockPos floor = nextPos.below();
-        if (next[1] < prev[1] && !level().getFluidState(floor).isEmpty()) {
-            skipApproach(work, "step down into fluid at " + floor.toShortString() + ": not stepping in");
-            return;
-        }
-        if (!solid(floor) && level().getBlockState(floor).canBeReplaced()) {
+        // Stepping/swimming into water is a planned swim move now, not a refusal:
+        // the planner priced the swim cells and the executor steers through them.
+        boolean swimStep = level().getFluidState(nextPos).is(net.minecraft.tags.FluidTags.WATER)
+                || level().getFluidState(nextPos.above()).is(net.minecraft.tags.FluidTags.WATER);
+        if (!swimStep && !solid(floor) && level().getBlockState(floor).canBeReplaced()
+                && level().getFluidState(floor).isEmpty()) {
             String id = scaffoldItem();
             if (id == null) { placementNeeded(work); return; }
             // Standing at the edge of the previous cell, our body overlaps the floor cell and
@@ -2182,6 +2186,9 @@ final class EntityBody implements Body {
         if (clearFalling(nextPos)) return; // never step under a gravel/sand column
         me.getNavigation().stop();
         if (next[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
+        // Swimming: jump input is swim-up; without it buoyancy alone leaves the body
+        // bobbing under the next node. Dive steps (next below) steer down by wanted pos.
+        if (me.isInWater() && next[1] >= me.getY() - 0.5) me.getJumpControl().jump();
         // Lookahead execution: over a clear level run (no dig, no place, solid floor, same
         // height -- all read off the plan itself) steer for the far end of the run instead
         // of stop-starting at every cell centre, and sprint it the way a player would.
@@ -2227,7 +2234,8 @@ final class EntityBody implements Body {
     private boolean arrived(int[] node) {
         // On the ground at the node: mid-jump the feet cell passes through the pillar node
         // before the block is placed, and counting that would abandon the pillar half-built.
-        if (!me.onGround()) return false;
+        // In water there is no ground: closeness to the swim node is arrival.
+        if (!me.onGround() && !me.isInWater()) return false;
         // Sand/gravel in feet or head is not arrival: the column is still falling
         // through the node and counting it steps the body into the pile.
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
@@ -2247,7 +2255,7 @@ final class EntityBody implements Body {
         // following node's cells while the body stayed blocked by this one
         // (arena run 51227517686 node=9 index7/17, x8 feet/head=sand).
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
-        return me.onGround() && Math.abs(me.getY() - node[1]) < 0.6
+        return (me.onGround() || me.isInWater()) && Math.abs(me.getY() - node[1]) < 0.6
                 && !solid(np) && !solid(np.above())
                 && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
     }
@@ -2284,7 +2292,11 @@ final class EntityBody implements Body {
                     BlockPos p = new BlockPos(x, y, z);
                     if (p.equals(work)) return INF; // never dig the target as a passage
                     BlockState s = level().getBlockState(p);
-                    if (!s.getFluidState().isEmpty()) return INF;
+                    // Water is swimmable (priced by ApproachPath swim cost), lava never is.
+                    // Fluid=INF forced escapePool/swim/wayToAir patches around every pool
+                    // and flooded cave (audit rows 2/16/28/29).
+                    if (s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
+                    if (!s.getFluidState().isEmpty()) return 0.0;
                     if (s.getCollisionShape(level(), p).isEmpty()) return 0.0;
                     float hardness = s.getDestroySpeed(level(), p);
                     if (hardness < 0 || s.hasBlockEntity()) return INF;
@@ -2322,8 +2334,13 @@ final class EntityBody implements Body {
             }
 
             @Override public boolean needsPlacement(int x, int y, int z) {
+                if (swimAt(x, y, z) || swimAt(x, y + 1, z)) return false; // buoyancy, not a placed block
                 double support = supportCost(x, y, z);
                 return support > 0 && !Double.isInfinite(support);
+            }
+
+            @Override public boolean swimAt(int x, int y, int z) {
+                return level().getFluidState(new BlockPos(x, y, z)).is(net.minecraft.tags.FluidTags.WATER);
             }
         };
     }
