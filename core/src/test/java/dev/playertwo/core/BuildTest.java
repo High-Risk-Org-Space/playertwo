@@ -662,7 +662,7 @@ class BuildTest {
         Map<String, Integer> noFuel = new HashMap<>(inv);
         noFuel.remove("minecraft:charcoal");
         Plan charged = planner.plan("botania:terrasteel_ingot", 1, noFuel,
-                Set.of("botania:terra_plate", "botania:mana_500k"));
+                Set.of("botania:terra_plate", "botania:terra_plate|charge=500000"));
         assertTrue(charged.feasible(), charged.steps().toString());
         assertTrue(charged.steps().stream().noneMatch(st -> st instanceof dev.playertwo.core.plan.Step.Build));
         // And the companion works the plan: places the structure, then crafts on it.

@@ -25,6 +25,16 @@
         "centre": "reagent",
         "output": "output",
         "level": "sourceCost"
+      },
+      "readiness": {
+        "consumable": {
+          "items": [
+            "minecraft:charcoal",
+            "minecraft:coal"
+          ],
+          "per_unit": 133,
+          "cap": 64
+        }
       }
     },
     "ars_nouveau:imbuement": {
@@ -39,6 +49,16 @@
         "centre": "input",
         "output": "output",
         "level": "source"
+      },
+      "readiness": {
+        "consumable": {
+          "items": [
+            "minecraft:charcoal",
+            "minecraft:coal"
+          ],
+          "per_unit": 133,
+          "cap": 64
+        }
       }
     }
   },

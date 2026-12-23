@@ -302,28 +302,26 @@ public final class Planner {
             boolean supplyMissing = !standingNow.containsAll(adapters.supply(r.type()));
             boolean stationUsable = sup.station() != null && standingNow.contains(sup.station())
                     && (!ringNeeded || standingNow.contains(pedestal)) && !supplyMissing;
-            // A standing blood altar's tier is checked, not assumed: the scan reports
-            // "bloodmagic:altar@<tier>" from its rune rings, and a recipe declaring a
-            // higher tier builds the upgrade layout around the standing altar instead
-            // of planning a craft that fails at the altar. No tier report (older scan)
-            // keeps the old behaviour.
-            int standingTier = standingNow.stream()
-                    .filter(x -> x.startsWith("bloodmagic:altar@"))
-                    .mapToInt(x -> { try { return Integer.parseInt(x.substring("bloodmagic:altar@".length())); }
-                                     catch (NumberFormatException e) { return 0; } })
-                    .max().orElse(0);
-            boolean tierShort = "bloodmagic:altar".equals(sup.station()) && standingTier > 0 && r.heat() > standingTier;
+            // A levelled station's standing level is checked, not assumed (readiness
+            // "level": a blood altar's tier): the scan reports "station|level=<n>", and
+            // a recipe declaring a higher level builds the upgrade layout around the
+            // standing station instead of planning a craft that fails there. No level
+            // report (older scan) keeps the old behaviour.
+            var readiness = adapters.readiness(r.type());
+            int standingLevel = readiness.level() ? standingLevel(sup.station()) : 0;
+            boolean tierShort = readiness.level() && standingLevel > 0 && r.heat() > standingLevel;
             if (tierShort) stationUsable = false;
-            // A Botania station standing with an empty pool is not a working station: the
-            // planner supplies it (a generation line into its pool, both pools for the
-            // portal) instead of planning a craft that throws its inputs at a dry pool.
-            // Supplied already means endoflames standing by it (both sides of a portal),
-            // or pools the body reports charged enough for the craft (synthetic standing
-            // entries from the world scan: botania:mana_200k / botania:mana_500k).
-            if (stationUsable && dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(sup.station()).isPresent()
-                    && !manaSupplied(sup.station())
-                    && s.setups.add("botania:mana_supply:" + sup.station())) {
-                State supplied = buildManaSupply(sup.station(), s, stack, depth + 1);
+            // A charge-fed station standing dry is not a working station (readiness
+            // "charge": a Botania pool with no generation): the planner supplies it
+            // (the generation layout anchored on the standing station) instead of
+            // planning a craft that throws its inputs at a dry pool. Supplied already
+            // means a declared supplied-by entry standing, or charge the scan reports
+            // ("station|charge=<n>") covering the run.
+            if (stationUsable && readiness.charge() != null && readiness.charge().supply()
+                    && dev.playertwo.core.blueprint.Blueprints.supplyLayoutFor(sup.station()).isPresent()
+                    && !chargeSupplied(readiness.charge(), sup.station(), runs)
+                    && s.setups.add("charge_supply:" + sup.station())) {
+                State supplied = buildChargeSupply(sup.station(), s, stack, depth + 1);
                 // Nightly run 51089567794 (#138): a portal/altar just built from carried parts
                 // stands with empty pools a moment before they are filled (by a player, or the
                 // harness poll). If the supply line's own materials cannot be got here, refusing
@@ -405,52 +403,55 @@ public final class Planner {
             // a standing pot with no pumpkin to hand would cook a meal it cannot serve.
             if (s != null && !r.container().isEmpty())
                 s = obtainAny(new Ingredient(r.container(), 1), runs, s, stack, depth + 1);
-            // Create heat is modelled, not left to a prior refuel order: a heated basin
-            // recipe (heat 1) gathers a blaze burner to stand under the basin plus coal/
-            // charcoal (80 s a piece; a blaze cake also heats), a superheated one (heat 2)
-            // a burner plus a blaze cake — charcoal alone never superheats, so planning it
-            // would build a mixer that sits cold. Execution feeds the burner before the
-            // inputs go in (EntityBody), and tops it up while a long batch waits.
-            if (s != null && (r.type().equals("create:mixing") || r.type().equals("create:compacting")) && r.heat() > 0) {
-                if (!standingNow.contains(sup.station())) s = ensureHeld(List.of("create:blaze_burner"), s, stack, depth + 1);
-                if (s != null) s = obtainAny(new Ingredient(
-                        r.heat() >= 2 ? List.of("create:blaze_cake")
-                                     : List.of("minecraft:charcoal", "minecraft:coal", "create:blaze_cake"), 1),
-                        1, s, stack, depth + 1);
-            }
-            // Ars source is modelled by its sourceCost: gather charcoal to drop-feed a
-            // sourcelink (133 source a piece) when the station stands with an empty jar
-            // or is built powered. A full jar makes this a small carried surplus, not a
-            // failed craft at an empty jar.
-            if (s != null && r.type().startsWith("ars_nouveau:") && r.heat() > 0) {
-                int pieces = Math.min(64, Math.max(1, (r.heat() + 132) / 133));
-                s = obtainAny(new Ingredient(List.of("minecraft:charcoal", "minecraft:coal"), pieces), 1, s, stack, depth + 1);
+            // Declared consumable supply is gathered, not left to a prior refuel order
+            // (readiness "consumable"): Create heat gathers the tier's fuel for the
+            // recipe's heat level — charcoal at heat 1, a blaze cake at heat 2, since
+            // charcoal alone never superheats — plus the burner held where the basin
+            // is not standing; Ars source gathers charcoal per 133 declared source,
+            // capped, to drop-feed a sourcelink. Execution feeds the station before
+            // the inputs go in and tops it up while a long batch waits.
+            if (s != null && readiness.consumable() != null && r.heat() > 0) {
+                var consumable = readiness.consumable();
+                var tier = consumable.tierFor(r.heat());
+                if (tier != null) {
+                    if (!tier.held().isEmpty()
+                            && !(tier.heldOnlyWhenNotStanding() && standingNow.contains(sup.station())))
+                        s = ensureHeld(tier.held(), s, stack, depth + 1);
+                    if (s != null) s = obtainAny(new Ingredient(tier.items(), tier.count()), 1, s, stack, depth + 1);
+                } else if (consumable.perUnit() > 0) {
+                    int pieces = Math.min(consumable.cap(),
+                            Math.max(1, (r.heat() + consumable.perUnit() - 1) / consumable.perUnit()));
+                    s = obtainAny(new Ingredient(consumable.items(), pieces), 1, s, stack, depth + 1);
+                }
             }
             // Held-but-not-consumed items (a knife for a cutting board): any one of them will do.
             if (s != null && !sup.requires().isEmpty()) s = ensureHeld(sup.requires(), s, stack, depth + 1);
-            // Pool-scale mana is gathered, not hoped for: a terrasteel is 500,000 mana
-            // (~417 charcoal at 1,200 a charcoal) and opening a portal 200,000 (~167),
-            // against a build's 16-charcoal drop-feed. The planner gathers the rest as
-            // carried charcoal the craft drop-feeds the endoflames from while it waits,
-            // unless the body reports the pools already charged. Leftover charcoal
-            // stays carried; a pool part-charged the scan cannot credit is not assumed.
-            if (s != null) {
-                State fuelled = gatherManaCharcoal(sup.station(), runs, s, stack, depth + 1);
-                // Same fallback as the supply line above: charcoal that cannot be got here must
-                // not refuse a craft at a station already standing (its pools may be charged by
-                // the time the craft runs); a station still to be built keeps the requirement.
+            // Pool-scale charge is gathered, not hoped for (readiness "charge" with
+            // fuel): a terrasteel is 500,000 mana (~417 charcoal at 1,200 a charcoal)
+            // and opening a portal 200,000 (~167), against a build's 16-charcoal
+            // drop-feed. The planner gathers the rest as carried fuel the craft
+            // drop-feeds the generation from while it waits, less charge the scan
+            // reports already stored. Leftover fuel stays carried; a part-charged
+            // supply the scan cannot credit is not assumed.
+            if (s != null && readiness.charge() != null && readiness.charge().fuel() != null) {
+                State fuelled = gatherChargeFuel(readiness.charge(), sup.station(), runs, s, stack, depth + 1);
+                // Same fallback as the supply line above: fuel that cannot be got here must
+                // not refuse a craft at a station already standing (its supply may be charged
+                // by the time the craft runs); a station still to be built keeps the requirement.
                 if (fuelled != null) s = fuelled;
                 else if (sup.station() == null || !standingNow.contains(sup.station())) s = null;
             }
             if (s == null) continue;
             for (Ingredient ing : r.inputs()) {
-                // A laser lens is a fitted catalyst, not a consumed input: a standing
-                // ore laser base already holding the recipe's lens satisfies it (the
-                // world scan reports "station|lens=<id>"). Without this, building the
-                // drill consumed every lens and a following obtain order found no
-                // route to coal ore despite the fitted lenses (run 51145586092).
-                if (sup.station() != null && ing.alternatives().stream()
-                        .anyMatch(a -> standingNow.contains(sup.station() + "|lens=" + a))) continue;
+                // A fitted catalyst is not a consumed input (readiness "fitted": a
+                // laser lens): a standing station already holding the recipe's
+                // catalyst satisfies it (the world scan reports
+                // "station|fitted=<id>"). Without this, building the drill consumed
+                // every lens and a following obtain order found no route to coal ore
+                // despite the fitted lenses (run 51145586092).
+                if (readiness.fitted() && sup.station() != null && ing.alternatives().stream()
+                        .anyMatch(a -> standingNow.contains(sup.station() + "|fitted=" + a)
+                                || standingNow.contains(sup.station() + "|lens=" + a))) continue;
                 s = obtainAny(ing, runs, s, stack, depth + 1);
                 if (s == null) break;
             }
@@ -520,11 +521,13 @@ public final class Planner {
             // per run below (it is consumed, unlike a fitted capacitor);
             // only its default (a bowl) is a one-off setup piece.
             if (install.contains("$container") && !r.container().isEmpty()) continue;
-            // Orb-tier planning: an alchemy recipe declaring an orb tier gathers an
-            // orb of at least that tier, not the cheapest the group lists.
+            // Install-tier planning (readiness "install_tiers"): a recipe declaring
+            // a tier gathers an installed item of at least that tier (a blood orb),
+            // not the cheapest the group lists.
             List<String> group = AdapterRegistry.resolveInstall(install, r);
-            if (r.heat() > 0 && group.stream().anyMatch(Planner::isBloodOrb)) {
-                group = group.stream().filter(i -> orbTier(i) >= r.heat()).toList();
+            var installTiers = adapters.readiness(r.type()).installTiers();
+            if (r.heat() > 0 && group.stream().anyMatch(installTiers::containsKey)) {
+                group = group.stream().filter(i -> installTiers.getOrDefault(i, 0) >= r.heat()).toList();
                 if (group.isEmpty()) return null;
             }
             s = obtainAny(new Ingredient(group, 1), 1, s, stack, depth + 1);
@@ -564,51 +567,70 @@ public final class Planner {
         return Optional.empty();
     }
 
-    /** Whether a standing Botania station's pool is already supplied: endoflames by it
-     *  (both sides of an alfheim portal), or pools reported charged. */
-    private boolean manaSupplied(String station) {
-        if (standingNow.contains("botania:mana_200k") || standingNow.contains("botania:mana_500k"))
-            return true;
-        return station.equals("botania:alfheim_portal")
-                ? standingNow.contains("botania:alfheim_supplied")
-                : standingNow.contains("botania:endoflame");
+    /** Level the scan reported for a standing station ("station|level=<n>", or the
+     *  older "station@<n>"), 0 where it reported none. */
+    private int standingLevel(String station) {
+        if (station == null) return 0;
+        int best = 0;
+        for (String entry : standingNow) {
+            String value = null;
+            if (entry.startsWith(station + "|level=")) value = entry.substring(station.length() + 7);
+            else if (entry.startsWith(station + "@")) value = entry.substring(station.length() + 1);
+            if (value == null) continue;
+            try { best = Math.max(best, Integer.parseInt(value)); }
+            catch (NumberFormatException ignored) {}
+        }
+        return best;
     }
 
-    /** Plan the generation line that supplies a standing Botania station's empty pool. */
-    private State buildManaSupply(String station, State in, Deque<String> stack, int depth) {
-        var build = dev.playertwo.core.blueprint.Blueprints.manaSupplyFor(station);
+    /** Charge the scan reported stored for a standing station ("station|charge=<n>"), 0 where none. */
+    private long standingCharge(String station) {
+        if (station == null) return 0;
+        long best = 0;
+        for (String entry : standingNow) {
+            if (!entry.startsWith(station + "|charge=")) continue;
+            try { best = Math.max(best, Long.parseLong(entry.substring(station.length() + 8))); }
+            catch (NumberFormatException ignored) {}
+        }
+        return best;
+    }
+
+    /** Whether a standing charge-fed station is already supplied: a declared
+     *  supplied-by entry standing (generation by it, both sides of a portal), or
+     *  stored charge covering the run. */
+    private boolean chargeSupplied(AdapterRegistry.Readiness.Charge charge, String station, int runs) {
+        for (String entry : charge.suppliedBy()) if (standingNow.contains(entry)) return true;
+        long need = charge.opening() + charge.perRun() * runs;
+        return need > 0 && standingCharge(station) >= need;
+    }
+
+    /** Plan the generation layout that supplies a standing charge-fed station. */
+    private State buildChargeSupply(String station, State in, Deque<String> stack, int depth) {
+        var build = dev.playertwo.core.blueprint.Blueprints.supplyLayoutFor(station);
         if (build.isEmpty() || depth > MAX_DEPTH) return null;
         return raiseLayout(build.get(), null, 0, in, stack, depth);
     }
 
     /**
-     * Gather the carried charcoal a pool-scale Botania craft will drop-feed its endoflames
-     * while it waits on the pool, less the build's own drop-feed already gathered in this
-     * plan and less mana the body reports already in the pools. The charcoal is spent by
-     * the craft, so it leaves the planned inventory here; what a part-charged pool saves
-     * stays carried for the next craft instead of being assumed away.
+     * Gather the carried fuel a charge-fed craft will drop-feed its generation while it
+     * waits, less the build's own drop-feed already gathered in this plan and less
+     * charge the scan reports already stored. The fuel is spent by the craft, so it
+     * leaves the planned inventory here; what a part-charged supply saves stays carried
+     * for the next craft instead of being assumed away.
      */
-    private State gatherManaCharcoal(String station, int runs, State in, Deque<String> stack, int depth) {
-        long mana;
-        if ("botania:terra_plate".equals(station)) {
-            mana = dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA * runs;
-            if (standingNow.contains("botania:mana_500k"))
-                mana -= dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA;
-        } else if ("botania:alfheim_portal".equals(station)) {
-            mana = dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA
-                    + dev.playertwo.core.blueprint.Blueprints.ALFHEIM_TRADE_MANA * runs;
-            if (standingNow.contains("botania:mana_200k") || standingNow.contains("botania:mana_500k"))
-                mana -= dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA;
-        } else return in;
-        int dropFed = in.setups.stream().filter(k -> k.startsWith("botania:dropfed:"))
-                .mapToInt(k -> Integer.parseInt(k.substring("botania:dropfed:".length()))).sum();
-        int want = Math.max(0, dev.playertwo.core.blueprint.Blueprints.charcoalForMana(mana) - dropFed);
+    private State gatherChargeFuel(AdapterRegistry.Readiness.Charge charge, String station,
+            int runs, State in, Deque<String> stack, int depth) {
+        long need = charge.opening() + charge.perRun() * runs - standingCharge(station);
+        int dropFed = in.setups.stream().filter(k -> k.startsWith("dropfed:"))
+                .mapToInt(k -> Integer.parseInt(k.substring("dropfed:".length()))).sum();
+        int want = Math.max(0, (need <= 0 ? 0
+                : (int) Math.ceil(need / (double) Math.max(1, charge.fuelPerUnit()))) - dropFed);
         if (want == 0) return in;
-        State s = obtain("minecraft:charcoal", Math.max(in.have.getOrDefault("minecraft:charcoal", 0), want),
+        State s = obtain(charge.fuel(), Math.max(in.have.getOrDefault(charge.fuel(), 0), want),
                 in, stack, depth);
         if (s == null) return null;
-        s.have.merge("minecraft:charcoal", -want, Integer::sum);
-        s.setups.removeIf(k -> k.startsWith("botania:dropfed:")); // spent on this craft
+        s.have.merge(charge.fuel(), -want, Integer::sum);
+        s.setups.removeIf(k -> k.startsWith("dropfed:")); // spent on this craft
         return s;
     }
 
@@ -642,24 +664,25 @@ public final class Planner {
         // the standing one could run once ringed.
         if (station != null && standingNow.contains(station))
             materials.removeIf(e -> e.getKey().equals(station) && e.getValue() <= 1);
-        // An alfheim supply build carries pool/pylon cells so it can complete a portal
-        // missing one; when the body reports both pools already up, gathering another
-        // pair would only refuse routes the standing portal can run once supplied.
-        if (build.get().name().equals("alfheim mana supply") && standingNow.contains("botania:alfheim_pools"))
-            materials.removeIf(e -> e.getKey().equals("botania:mana_pool")
-                    || e.getKey().equals("botania:natura_pylon"));
-        // Upgrading a standing blood altar: its existing rings already stand, so only
-        // the shortfall to the wanted tier is gathered.
-        if ("bloodmagic:altar".equals(station)) {
-            int have = standingNow.stream().filter(x -> x.startsWith("bloodmagic:altar@"))
-                    .mapToInt(x -> { try { return Integer.parseInt(x.substring("bloodmagic:altar@".length())); }
-                                     catch (NumberFormatException e) { return 0; } }).max().orElse(0);
+        // A supply build carries cells that complete its station (an alfheim portal's
+        // pylon pools); when the body reports those cells already up
+        // ("<layout> complete" standing entry), gathering another set would only
+        // refuse routes the standing station can run once supplied.
+        if (standingNow.contains(build.get().name() + " complete"))
+            materials.removeIf(e -> dev.playertwo.core.blueprint.Blueprints.completionCells(build.get())
+                    .contains(e.getKey()));
+        // Upgrading a standing levelled station: its existing structure already
+        // stands, so only the shortfall to the wanted level is gathered.
+        if (station != null && level > 0) {
+            int have = standingLevel(station);
             if (have >= 1 && have < level) {
-                var standingMats = dev.playertwo.core.blueprint.Blueprints.materials(
-                        dev.playertwo.core.blueprint.Blueprints.bloodAltar(have));
-                materials.replaceAll(e -> Map.entry(e.getKey(),
-                        Math.max(0, e.getValue() - standingMats.getOrDefault(e.getKey(), 0))));
-                materials.removeIf(e -> e.getValue() <= 0);
+                var standingLayout = dev.playertwo.core.blueprint.Blueprints.layoutAtLevel(station, have);
+                if (standingLayout.isPresent()) {
+                    var standingMats = dev.playertwo.core.blueprint.Blueprints.materials(standingLayout.get());
+                    materials.replaceAll(e -> Map.entry(e.getKey(),
+                            Math.max(0, e.getValue() - standingMats.getOrDefault(e.getKey(), 0))));
+                    materials.removeIf(e -> e.getValue() <= 0);
+                }
             }
         }
         materials.sort(Comparator.comparingDouble((Map.Entry<String, Integer> e) -> estimates.of(e.getKey())).reversed());
@@ -679,8 +702,8 @@ public final class Planner {
         if (station != null) s.stations.add(station);
         int dropFed = dev.playertwo.core.blueprint.Blueprints.dropFedCharcoal(build.get());
         if (dropFed > 0 && build.get().placements().stream()
-                .anyMatch(pl -> pl.item().equals("botania:endoflame")))
-            s.setups.add("botania:dropfed:" + dropFed);
+                .anyMatch(pl -> dev.playertwo.core.blueprint.Blueprints.isDropFeedConsumer(pl.item())))
+            s.setups.add("dropfed:" + dropFed);
         return s;
     }
 
@@ -920,19 +943,6 @@ public final class Planner {
             best = cheaper(best, t);
         }
         return best;
-    }
-
-    private static boolean isBloodOrb(String id) { return orbTier(id) > 0; }
-
-    private static int orbTier(String id) {
-        return switch (id) {
-            case "bloodmagic:weakbloodorb" -> 1;
-            case "bloodmagic:apprenticebloodorb" -> 2;
-            case "bloodmagic:magicianbloodorb" -> 3;
-            case "bloodmagic:masterbloodorb" -> 4;
-            case "bloodmagic:archmagebloodorb" -> 5;
-            default -> 0;
-        };
     }
 
     private static State cheaper(State a, State b) { return a == null || b.cost < a.cost - 1e-9 ? b : a; }

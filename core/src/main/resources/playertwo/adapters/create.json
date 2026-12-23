@@ -27,6 +27,36 @@
         ],
         "output": "results",
         "level": "heatRequirement"
+      },
+      "readiness": {
+        "consumable": {
+          "tiers": [
+            {
+              "level": 1,
+              "items": [
+                "minecraft:charcoal",
+                "minecraft:coal",
+                "create:blaze_cake"
+              ],
+              "count": 1,
+              "held": [
+                "create:blaze_burner"
+              ],
+              "held_only_when_not_standing": true
+            },
+            {
+              "level": 2,
+              "items": [
+                "create:blaze_cake"
+              ],
+              "count": 1,
+              "held": [
+                "create:blaze_burner"
+              ],
+              "held_only_when_not_standing": true
+            }
+          ]
+        }
       }
     },
     "create:compacting": {
@@ -39,6 +69,36 @@
         ],
         "output": "results",
         "level": "heatRequirement"
+      },
+      "readiness": {
+        "consumable": {
+          "tiers": [
+            {
+              "level": 1,
+              "items": [
+                "minecraft:charcoal",
+                "minecraft:coal",
+                "create:blaze_cake"
+              ],
+              "count": 1,
+              "held": [
+                "create:blaze_burner"
+              ],
+              "held_only_when_not_standing": true
+            },
+            {
+              "level": 2,
+              "items": [
+                "create:blaze_cake"
+              ],
+              "count": 1,
+              "held": [
+                "create:blaze_burner"
+              ],
+              "held_only_when_not_standing": true
+            }
+          ]
+        }
       }
     },
     "create:crushing": {

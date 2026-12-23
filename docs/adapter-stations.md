@@ -108,6 +108,32 @@ checks the planner behaviour below for all 89; this file is the human-readable h
   mana, source, LP and heat around it are not modelled: if they are missing, execution fails
   at the station with a message.
 
+## Station readiness
+
+Standing is not always working. What else must be true of a station is declared
+per recipe type in its adapter pack under `readiness`, and the world scan reports
+station state as generic standing entries; the planner contains no per-mod
+readiness rules. `StationReadinessTest` pins the model.
+
+- **Level** (`"level": true`, blood altar): the scan reports
+  `station|level=<n>`; a recipe declaring a higher level builds the upgrade
+  layout around the standing station, gathering only the material shortfall
+  against the standing level.
+- **Fitted catalyst** (`"fitted": true`, IF laser drills): the scan reports
+  `station|fitted=<id>`; that input is credited, not gathered as a spare.
+- **Consumable supply** (`"consumable"`, Create heat and Ars source): supply
+  items gathered by recipe level — tiered items plus a held item where the
+  station is not standing (a blaze burner), or per unit of declared level
+  capped (a charcoal per 133 source).
+- **Charged supply** (`"charge"`, Botania mana): a dry standing station gets
+  its generation layout built beside it; declared supplied-by entries standing,
+  or reported `station|charge=<n>` covering opening + per-run draw, count as
+  supplied; fuel is gathered for the draw less the credit and the layout's
+  drop-feed.
+- **Install tiers** (`"install_tiers"`, blood orbs): installed items carry
+  tiers; a recipe declaring a level gathers an item of at least that tier, and
+  execution reads the same declaration.
+
 ## Per mod
 
 | Mod | Adapter types (mode: station) | Builds / places? | In-game scenario coverage | Gaps |

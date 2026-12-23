@@ -4,7 +4,18 @@
     "botania:mana_infusion": {
       "mode": "drop",
       "station": "botania:mana_pool",
-      "cost": 6
+      "cost": 6,
+      "readiness": {
+        "charge": {
+          "supplied_by": [
+            "botania:endoflame"
+          ],
+          "watch": [
+            "botania:endoflame",
+            "botania:mana_spreader"
+          ]
+        }
+      }
     },
     "botania:petal_apothecary": {
       "mode": "drop",
@@ -17,7 +28,21 @@
     "botania:terra_plate": {
       "mode": "drop",
       "station": "botania:terra_plate",
-      "cost": 6
+      "cost": 6,
+      "readiness": {
+        "charge": {
+          "fuel": "minecraft:charcoal",
+          "fuel_per_unit": 1200,
+          "per_run": 500000,
+          "supplied_by": [
+            "botania:endoflame"
+          ],
+          "watch": [
+            "botania:endoflame",
+            "botania:mana_spreader"
+          ]
+        }
+      }
     },
     "botania:elven_trade": {
       "mode": "drop",
@@ -25,7 +50,22 @@
       "cost": 6,
       "requires": [
         "botania:twig_wand"
-      ]
+      ],
+      "readiness": {
+        "charge": {
+          "fuel": "minecraft:charcoal",
+          "fuel_per_unit": 1200,
+          "per_run": 500,
+          "opening": 200000,
+          "supplied_by": [
+            "botania:alfheim_supplied"
+          ],
+          "watch": [
+            "botania:endoflame",
+            "botania:mana_spreader"
+          ]
+        }
+      }
     },
     "botania:runic_altar": {
       "mode": "drop",
@@ -36,7 +76,18 @@
       ],
       "requires": [
         "botania:twig_wand"
-      ]
+      ],
+      "readiness": {
+        "charge": {
+          "supplied_by": [
+            "botania:endoflame"
+          ],
+          "watch": [
+            "botania:endoflame",
+            "botania:mana_spreader"
+          ]
+        }
+      }
     },
     "botania:pure_daisy": {
       "mode": "transform",
