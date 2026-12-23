@@ -56,7 +56,8 @@ final class EntityBody implements Body {
 
     /** Progress for the gather step currently running. */
     private String jobKey;
-    private int jobBaseline, jobTicks;
+    private String jobItem;
+    private int jobBaseline, jobTicks, jobHaveMark;
     /** Where the current gather job started: wandering for it stays near here. */
     private BlockPos jobAnchor;
     private BlockPos target;
@@ -943,7 +944,11 @@ final class EntityBody implements Body {
         boolean gained = inv != wdInv, dug = mining != wdMining && mining > 0;
         if (moved) { wdAnchor = me.blockPosition(); }
         if (moved || gained || dug || station != null) wdProgressTick = t;
-        if (gained || dug) jobTicks = 0; // real work buys more time; walking around looking doesn't, so the brain re-plans for what's actually here
+        // Only gaining the wanted item buys more search time. Any inventory change or
+        // unrelated digging (pillaring/scaffold churn while searching for an unseen
+        // block) resetting the clock let one cobbled_deepslate search run a whole
+        // foundation milestone (segments 51206786809: job ticks 290/290 at cap).
+        if (jobItem != null && count(jobItem) > jobHaveMark) { jobHaveMark = count(jobItem); jobTicks = 0; }
         if (gained) stuckLevel = 0;
         wdInv = inv; wdMining = mining;
         // An approach route being followed is bounded work, not being stuck: its step timeout
@@ -1610,7 +1615,7 @@ final class EntityBody implements Body {
         if (stuckAbort()) { fail(below(6) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
-            if (!key.equals(jobKey)) { jobKey = key; jobBaseline = count(item); }
+            if (!key.equals(jobKey)) { jobKey = key; jobItem = item; jobBaseline = count(item); jobHaveMark = jobBaseline; }
             markWork();
             Status st = logistics.withdraw(item, count, jobBaseline);
             if (st != Status.RUNNING) jobKey = null;
@@ -1618,14 +1623,14 @@ final class EntityBody implements Body {
         }
         if (source.kind() == Source.Kind.PEER) {
             String key = item + "|" + count + "|peer";
-            if (!key.equals(jobKey)) { jobKey = key; jobBaseline = count(item); }
+            if (!key.equals(jobKey)) { jobKey = key; jobItem = item; jobBaseline = count(item); jobHaveMark = jobBaseline; }
             markWork();
             Status st = logistics.borrowFromPeer(item, count, jobBaseline);
             if (st != Status.RUNNING) jobKey = null;
             return st;
         }
         String key = item + "|" + count + "|" + source.kind() + "|" + source.id();
-        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobBaseline = count(item); jobTicks = 0; jobTotalTicks = 0; if (jobAnchor == null) {
+        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobItem = item; jobBaseline = count(item); jobHaveMark = jobBaseline; jobTicks = 0; jobTotalTicks = 0; if (jobAnchor == null) {
                 // Anchor the job at the shared POI for this work (ranch/farm/mine) so every
                 // companion works the same ground; only a first-ever job anchors here.
                 var poiKind = source.kind() == Source.Kind.RANCH ? dev.playertwo.core.work.Pois.Kind.RANCH
