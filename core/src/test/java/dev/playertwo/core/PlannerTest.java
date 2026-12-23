@@ -971,7 +971,7 @@ class PlannerTest {
         // planned bare fists. The source now declares sword:stone (hostile prey) and
         // the planner must craft it before the hunt step.
         k.addRecipe(new Recipe("stone_sword", "minecraft:crafting",
-                List.of(Ingredient.of(2, "#minecraft:stone_tool_materials"), Ingredient.of(1, "minecraft:stick")),
+                List.of(Ingredient.of(2, "minecraft:cobblestone"), Ingredient.of(1, "minecraft:stick")),
                 "minecraft:stone_sword", 1));
         k.addSource("minecraft:string", new Source(Source.Kind.MOB, "minecraft:spider", 1, 10, "sword:stone", false, null));
         Plan p = new Planner(k, ad).plan("minecraft:string", 1, Map.of());
