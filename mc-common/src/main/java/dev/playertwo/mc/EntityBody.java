@@ -315,7 +315,12 @@ final class EntityBody implements Body {
                         new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                 navLog("NAVPLAN gt=" + level().getGameTime() + " tick=" + me.tickCount + " kind=segment ms="
                         + (System.nanoTime() - navPlanT0) / 1_000_000.0 + " nodes=" + (plan == null ? -1 : plan.nodes().size())
-                        + " reached=" + (plan != null && plan.reachedGoal()));
+                        + " reached=" + (plan != null && plan.reachedGoal())
+                        + " cost=" + (plan == null ? -1 : plan.cost())
+                        + " placements=" + (plan == null ? -1 : plan.placements())
+                        + " route=" + (plan == null ? "null" : plan.nodes().stream()
+                            .map(n -> n[0] + "," + n[1] + "," + n[2])
+                            .collect(java.util.stream.Collectors.joining(";"))));
                 if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach(); }
                 else {
                     approachNodes = plan.nodes(); approachTarget = to.immutable();
@@ -336,7 +341,12 @@ final class EntityBody implements Body {
                             new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                     navLog("NAVPLAN gt=" + level().getGameTime() + " tick=" + me.tickCount + " kind=splice ms="
                             + (System.nanoTime() - navPlanT0) / 1_000_000.0 + " nodes=" + (next == null ? -1 : next.nodes().size())
-                            + " reached=" + (next != null && next.reachedGoal()));
+                            + " reached=" + (next != null && next.reachedGoal())
+                            + " cost=" + (next == null ? -1 : next.cost())
+                            + " placements=" + (next == null ? -1 : next.placements())
+                            + " route=" + (next == null ? "null" : next.nodes().stream()
+                                .map(n -> n[0] + "," + n[1] + "," + n[2])
+                                .collect(java.util.stream.Collectors.joining(";"))));
                     if (next == null || next.nodes().size() < 2) {
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
                     } else {

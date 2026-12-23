@@ -2,7 +2,7 @@ name: nav-fair-race
 # BENCHMARK ONLY: fair-race nav benchmark, ours lane. Never on dev/main.
 on:
   push:
-    branches: ["spike/nav-fair-race-ours"]
+    branches: ["spike/nav-fair-race-ours", "feat/nav-cause-diagnosis"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,7 +24,7 @@ jobs:
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
       - name: Fair-race navigation benchmark (ours)
-        env: { NAV_FAIR_TRACE: "1" }
+        env: { NAV_FAIR_TRACE: "1", NAV_ARENAS: "cliff,city,underground" }
         run: python3 -I tools/ci/nav_fair_race.py
       - if: always()
         uses: actions/upload-artifact@v4
