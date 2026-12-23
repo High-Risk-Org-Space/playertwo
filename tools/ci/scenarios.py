@@ -224,7 +224,7 @@ def chest_from_cave(ox):
             f"item replace block {ox+16} -60 5 container.0 with minecraft:oak_planks 10"]
     gear = ["companion give minecraft:stone_pickaxe 2", "companion give minecraft:dirt 64",
             "companion give minecraft:cobblestone 64"]
-    return cmds, (ox + 2, -60, 5), gear, "scan then get 4 stick", \
+    return cmds, (ox + 2, -60, 5), gear, "get 4 stick", \
         lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
 
 
