@@ -779,8 +779,8 @@ def ocean_no_base_return(ox):
 def mining_run_base_return(ox):
     """State check: mining run, wooden pickaxe wears past 90% while pack is
     full of junk (2 free slots) -> return base, deposit, restock, resume.
-    Base east with chest + oak logs; stone massif west. Goal 64 cobblestone
-    needs 64 durability > wooden pickaxe 59, so state check must fire before
+    Base east with chest + oak logs; stone massif west. Goal 128 cobblestone
+    needs 128 durability > wooden pickaxe 59, so state check must fire before
     the tool hits zero."""
     cmds = [f"fill {ox} -61 0 {ox+20} -50 10 minecraft:stone",
             f"fill {ox+44} -61 0 {ox+54} -60 10 minecraft:stone",
@@ -789,11 +789,11 @@ def mining_run_base_return(ox):
     junk = ["dirt","sand","gravel","andesite","diorite","granite","tuff","calcite",
             "sandstone","red_sand","clay_ball","flint","coal","raw_iron","raw_copper",
             "lapis_lazuli","redstone","quartz","amethyst_shard","bone","string",
-            "feather","leather","wheat_seeds"]
+            "feather","leather"]
     gear = ["companion give minecraft:wooden_pickaxe 1"] + \
            [f"companion give minecraft:{j} 64" for j in junk] + \
            [f"tp @e[type=playertwo:companion,distance=..24] {ox+24} -60 5"]
-    return cmds, (ox + 48, -59, 8), gear, "get 64 cobblestone", \
+    return cmds, (ox + 48, -59, 8), gear, "get 128 cobblestone", \
         lambda y, inv, log: inv.get("minecraft:cobblestone", 0) >= 64 and "base-trip" in log
 
 def nav_terrain(seed):
