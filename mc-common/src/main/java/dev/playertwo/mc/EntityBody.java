@@ -2011,8 +2011,12 @@ final class EntityBody implements Body {
     /** Follow the planned route one cell at a time: dig what's in the way, place what's missing, step. */
     private void followApproach(BlockPos work) {
         if (approachNodes == null) { startApproach(work, true); return; }
+        // Final node must be arrived at, not merely passed within radius: the
+        // body trails the route by a node, and radius-advance ended the route
+        // out of reach of the work cell (bridge-to-log run 51291878225).
         while (approachIndex < approachNodes.size()
-                && (arrived(approachNodes.get(approachIndex)) || passedClearNode(approachNodes.get(approachIndex)))) {
+                && (arrived(approachNodes.get(approachIndex))
+                    || approachIndex < approachNodes.size() - 1 && passedClearNode(approachNodes.get(approachIndex)))) {
             approachIndex++;
             approachStepSince = me.tickCount;
             approachBestDist = Double.MAX_VALUE;
