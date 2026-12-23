@@ -435,6 +435,26 @@ class PlannerTest {
     }
 
     @Test
+    void quantifiedWheatGrowsFromSeedAndChestBeatsGrowing() {
+        // "get 5 wheat" is the goal; sources price chest < ripe harvest < grow.
+        k.addSource("minecraft:wheat", new Source(Source.Kind.BLOCK, "minecraft:wheat", 1, 16));
+        k.addSource("minecraft:wheat", new Source(Source.Kind.GROW, "minecraft:wheat", 1, 6, "minecraft:wheat_seeds"));
+        k.addSource("minecraft:wheat_seeds", new Source(Source.Kind.BLOCK, "minecraft:short_grass", 0.3, 1));
+        var seen = new SeenIndex(); seen.grows("minecraft:wheat"); // no ripe crop in sight
+        var planner = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen);
+        Plan bare = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 8));
+        assertTrue(bare.feasible(), "bare plot: grow is plannable: " + bare.steps());
+        assertTrue(bare.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.GROW && g.count() == 5), "" + bare.steps());
+        Plan chest = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 8),
+                Set.of(), Map.of("minecraft:wheat", 5), Map.of(), Set.of());
+        assertTrue(chest.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.CHEST), "chest first: " + chest.steps());
+        assertTrue(chest.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.GROW), "no planting when chest covers it: " + chest.steps());
+    }
+
+    @Test
     void ranchFailureStillPlansWildHuntForSameAnimal() {
         // RANCH cow and MOB cow share the entity id: excluding the failed ranch route
         // by item|id alone also ruled out hunting wild cows, so cooked beef went

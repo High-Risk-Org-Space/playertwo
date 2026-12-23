@@ -42,7 +42,7 @@ public record Manage(Verb verb, String name, String value, int number) {
         if ((m = ORDER_SET.matcher(t)).matches()) return Optional.of(new Manage(Verb.ORDER_SET, m.group(2), m.group(3), m.group(1) == null ? 0 : Integer.parseInt(m.group(1))));
         if ((m = ORDER_ADD.matcher(t)).matches()) {
             var job = dev.playertwo.core.work.Jobs.named(m.group(1));
-            if (job.isPresent()) return Optional.of(new Manage(Verb.ORDER_ADD, job.get(), m.group(3) == null ? "" : m.group(3),
+            if (job.isPresent() && !dev.playertwo.core.work.Jobs.PRODUCTION.contains(job.get())) return Optional.of(new Manage(Verb.ORDER_ADD, job.get(), m.group(3) == null ? "" : m.group(3),
                     m.group(2) == null ? CommandParser.DEFAULT_RADIUS : Integer.parseInt(m.group(2))));
         }
         if ((m = SCHEDULE.matcher(t)).matches()) return Optional.of(new Manage(Verb.SCHEDULE, "", m.group(1), 0));

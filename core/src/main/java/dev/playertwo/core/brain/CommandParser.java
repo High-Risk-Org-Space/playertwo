@@ -77,7 +77,6 @@ public final class CommandParser {
         if (t.matches("(follow( me)?|come( here)?|come with me|guard( me)?|protect( me)?)")) return Optional.of(new Goal.Follow());
         if (t.matches("(stay|wait|stop|stay here|hold)")) return Optional.of(new Goal.Stay());
         if (t.matches("(flatten|level)( (the |this )?(area|ground|land))?")) return Optional.of(new Goal.Flatten());
-        if (t.matches("(farm|harvest|tend( the)? (crops|farm)|farm for me|harvest( the)? crops)")) return Optional.of(new Goal.Farm());
         if (t.matches("(unload|unload (your )?(inventory|stuff|items)|drop (it )?off|drop off (your )?(stuff|items|inventory)|empty (out )?(your )?(inventory|backpack)|store (your )?(stuff|items)|put (your )?(stuff|things|items) away|stash (your )?(stuff|items))")) return Optional.of(new Goal.Unload());
         if (t.matches("(refuel|fuel( up)?|feed)( (the |your )?(generators?|machines?|burners?|endoflames?))?")) return Optional.of(new Goal.Refuel());
         Matcher orb = Pattern.compile("^(?:charge|fill)(?: the| my| your)? (?:blood orb|soul network|orb)(?: (?:with )?(\\d+) ?(?:lp|life essence))?$").matcher(t);
@@ -207,7 +206,7 @@ public final class CommandParser {
         Matcher j = RADIUS.matcher(t);
         if (j.matches()) {
             var job = Jobs.named(j.group(1));
-            if (job.isPresent()) return Optional.of(new Goal.Job(job.get(), j.group(2) == null ? DEFAULT_RADIUS
+            if (job.isPresent() && !dev.playertwo.core.work.Jobs.PRODUCTION.contains(job.get())) return Optional.of(new Goal.Job(job.get(), j.group(2) == null ? DEFAULT_RADIUS
                     : Math.max(1, Math.min(dev.playertwo.core.work.Order.MAX_RADIUS, Integer.parseInt(j.group(2))))));
         }
         return Optional.empty();

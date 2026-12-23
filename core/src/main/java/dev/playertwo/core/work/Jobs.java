@@ -11,6 +11,12 @@ public final class Jobs {
     public static final List<String> ALL = List.of("farm", "trees", "sugarcane", "melon", "cocoa", "honey", "grass", "snow", "amethyst", "fish",
             "break", "use", "shear", "milk", "breed", "butcher", "collect", "torch", "extinguish", "guard", "fill", "empty", "provide", "keep",
             "haul", "sort", "brew", "refuel");
+    /** Production jobs: no longer orders. Producing is a quantified item goal ("get 5 wheat")
+     *  through the planner, which prices chest/ripe/grow/wild sources; a category order
+     *  naming no item or amount cannot be executed. Kept listed so legacy saved orders
+     *  and vague chat are recognised and clarified instead of silently run. */
+    public static final Set<String> PRODUCTION = Set.of("farm", "trees", "sugarcane", "melon", "cocoa",
+            "honey", "grass", "snow", "amethyst", "fish", "shear", "milk", "breed", "butcher");
     /** Jobs that move items between the work area and somewhere else, so they need a second place. */
     public static final Set<String> LINKED = Set.of("fill", "empty", "provide", "haul");
     /** Jobs that do nothing without a filter naming what they are about. */

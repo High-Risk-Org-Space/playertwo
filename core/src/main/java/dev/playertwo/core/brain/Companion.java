@@ -229,10 +229,8 @@ public final class Companion {
                         : e.kind().equals("end") ? "I'm in the end." : "Explored " + e.kind() + ".",
                 "I couldn't finish exploring", "");
         else if (goal instanceof Goal.Farm) {
-            // Nothing ripe for a while -> go back to following instead of idling at the field.
-            Status st = body.farm();
-            if (st != Status.FAILED) idleJobTicks = 0;
-            else if (++idleJobTicks > NOTHING_TICKS) { clearProblem(); finish("Nothing left to harvest."); }
+            // Legacy vague goal: producing needs an item and an amount.
+            finish("Tell me how many of what to get, like 'get 5 wheat'.");
         }
         else if (goal instanceof Goal.Job j) {
             Status st = body.job(j);

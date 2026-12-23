@@ -1875,12 +1875,14 @@ final class EntityBody implements Body {
             event("prospect", "gather", "wrong-dimension", me.blockPosition(), why);
             endJob(); fail(why); return Status.FAILED;
         }
-        if (prospectActive || me.tickCount - lastProspectTick < 400) jobTicks = 0; // branch-mining is the search; its own wedge/advance caps bound it
+        if (prospectActive || me.tickCount - lastProspectTick < 400) jobTicks = 0;
+        if (source.kind() == Source.Kind.GROW) jobTicks = 0; // waiting for a planted crop to ripen is progress; hard cap bounds it // branch-mining is the search; its own wedge/advance caps bound it
         if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
             case MOB: return huntStep(source, item, count);
             case RANCH: return ranchStep(source, item, count);
+            case GROW: return growStep(source, item, count);
             case INTERACT: return interactStep(source, item);
             default:
                 if (warned.put(source.kind().name(), true) == null) say("I can't do " + source.kind().name().toLowerCase(Locale.ROOT) + " sources yet.");
@@ -5885,73 +5887,64 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
-    private BlockPos cropTarget;
-
-    @Override
-    public Status farm() {
-        if (stuckAbort()) return Status.FAILED;
-        if (cropTarget != null) {
-            var st = level().getBlockState(cropTarget);
-            if (!(st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb) || !cb.isMaxAge(st)) cropTarget = null;
+    /**
+     * Quantified crop production for a Gather step: harvest ripe {@code src} crop,
+     * plant its seed (obtained by the planner) on farmland / tilled waterside soil,
+     * wait for ripening, until {@code want} more of {@code item} are carried.
+     * One source in the planner's cost order, not a vague farm order.
+     */
+    private Status growStep(Source src, String item, int want) {
+        if (approachDrops()) return Status.RUNNING;
+        Block cropBlock = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
+        int have = count(item) - jobBaseline;
+        BlockPos c = me.blockPosition();
+        BlockPos ripe = null; int growing = 0; double bestD = Double.MAX_VALUE;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -4; y <= 4; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
+            m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+            var st = level().getBlockState(m);
+            if (!st.is(cropBlock)) continue;
+            if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && cb.isMaxAge(st)) {
+                double d = x * x + y * y + z * z;
+                if (d < bestD) { bestD = d; ripe = m.immutable(); }
+            } else growing++;
         }
-        if (cropTarget == null) {
-            if (--scanCooldown > 0) return Status.RUNNING;
-            scanCooldown = 20;
-            if (approachDrops()) return Status.RUNNING;
-            BlockPos c = me.blockPosition(); double bestD = Double.MAX_VALUE;
-            BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-            for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -4; y <= 4; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
-                m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-                var st = level().getBlockState(m);
-                if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && cb.isMaxAge(st) && x * x + y * y + z * z < bestD) { bestD = x * x + y * y + z * z; cropTarget = m.immutable(); }
-            }
-            if (cropTarget != null) return Status.RUNNING;
-            // Nothing ripe: grow it. Plant carried seeds on farmland (tilling waterside
-            // dirt/grass first) so wheat for breeding/food is farmed, not only found.
-            int seedSlot = me.inventory.find(st -> idOf(st).endsWith("_seeds")
-                    || idOf(st).equals("minecraft:carrot") || idOf(st).equals("minecraft:potato"));
-            if (seedSlot < 0) return Status.FAILED;
-            BlockPos plot = null;
-            for (int x = -8; x <= 8 && plot == null; x++) for (int z = -8; z <= 8; z++) for (int y = -2; y <= 2; y++) {
-                BlockPos q = c.offset(x, y, z);
-                var below = level().getBlockState(q);
-                if (!level().getBlockState(q.above()).isAir()) continue;
-                if (below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) { plot = q; break; }
-                if ((below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
-                        && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0
-                        && nearWater(q)) { plot = q; break; }
-            }
-            if (plot == null) return Status.FAILED;
-            if (me.blockPosition().distSqr(plot) > 9) { gotoWithinReach(plot.above()); return Status.RUNNING; }
-            if (!level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
-                level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState(), 3);
-            var seedItem = me.inventory.getItem(seedSlot).getItem();
-            Block crop = net.minecraft.world.level.block.Block.byItem(seedItem);
-            if (crop == net.minecraft.world.level.block.Blocks.AIR) return Status.FAILED;
-            me.inventory.getItem(seedSlot).shrink(1);
-            level().setBlock(plot.above(), crop.defaultBlockState(), 3);
-            registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "crops", plot, 16, idOf(new ItemStack(seedItem)));
-            event("farm", "farm", "plant", plot.above(), idOf(new ItemStack(seedItem)));
+        if (ripe != null) {
+            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(ripe)) > REACH_SQ) { gotoWithinReach(ripe); return Status.RUNNING; }
+            me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
+            fakePlayer().gameMode.destroyBlock(ripe);
+            absorbFresh(new net.minecraft.world.phys.AABB(ripe).inflate(3.0));
+            // Replant the same plot while more are still wanted and a seed is carried.
+            var seedItem = BuiltInRegistries.ITEM.get(Compat.id(src.tool()));
+            if (have + 1 < want && !me.inventory.removeItemType(seedItem, 1).isEmpty())
+                level().setBlock(ripe, cropBlock.defaultBlockState(), 3);
+            event("grow", "growStep", "harvest", ripe, src.id() + " want=" + want);
             return Status.RUNNING;
         }
-        Vec3 center = Vec3.atCenterOf(cropTarget);
-        if (me.getEyePosition().distanceToSqr(center) > REACH_SQ) {
-            gotoWithinReach(cropTarget);
-            return Status.RUNNING;
+        if (have + growing >= want) return Status.RUNNING; // planted enough: wait for ripening
+        int seedSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
+        if (seedSlot < 0) { endJob(); fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }
+        // Nearest plantable plot: first-in-scan-order sent it 7 blocks to a cell it
+        // then stalled reaching, watchdog abort x8, seeds intact (run 51269975405).
+        BlockPos plot = null; double plotD = Double.MAX_VALUE;
+        for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = -2; y <= 2; y++) {
+            BlockPos q = c.offset(x, y, z);
+            var below = level().getBlockState(q);
+            if (!level().getBlockState(q.above()).isAir()) continue;
+            boolean ok = below.is(net.minecraft.world.level.block.Blocks.FARMLAND)
+                    || (below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
+                    && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0 && nearWater(q);
+            double d = q.distSqr(c);
+            if (ok && d < plotD) { plotD = d; plot = q; }
         }
-        me.getNavigation().stop();
-        var state = level().getBlockState(cropTarget);
-        var block = state.getBlock();
-        me.swing(InteractionHand.MAIN_HAND);
-        fakePlayer().gameMode.destroyBlock(cropTarget);
-        absorbFresh(new net.minecraft.world.phys.AABB(cropTarget).inflate(3.0));
-        // Replant with the matching seed: from what we carry (auto-loot just put it there), else from the ground.
-        var seed = block.asItem();
-        if (!me.inventory.removeItemType(seed, 1).isEmpty()) { level().setBlock(cropTarget, block.defaultBlockState(), 3); cropTarget = null; return Status.RUNNING; }
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(cropTarget).inflate(2.0))) {
-            if (ie.getItem().is(seed) && ie.isAlive()) { ie.getItem().shrink(1); if (ie.getItem().isEmpty()) ie.discard(); level().setBlock(cropTarget, block.defaultBlockState(), 3); break; }
-        }
-        cropTarget = null;
+        if (plot == null) { endJob(); fail("nowhere to plant " + src.tool() + " (farmland or waterside soil and a hoe)"); return Status.FAILED; }
+        if (me.blockPosition().distSqr(plot) > 9) { gotoWithinReach(plot.above()); return Status.RUNNING; }
+        if (!level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
+            level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState(), 3);
+        me.inventory.getItem(seedSlot).shrink(1);
+        level().setBlock(plot.above(), cropBlock.defaultBlockState(), 3);
+        registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "crops", plot, 16, src.tool());
+        event("grow", "growStep", "plant", plot.above(), src.tool() + " want=" + want);
         return Status.RUNNING;
     }
 

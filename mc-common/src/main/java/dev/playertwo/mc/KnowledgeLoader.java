@@ -647,6 +647,18 @@ public final class KnowledgeLoader {
         return found;
     }
 
+
+    private static final Map<Block, String> SEED_ITEMS = new HashMap<>();
+
+    /** The item that plants {@code crop} (wheat_seeds, carrot, potato...), or null. */
+    private static String seedItemFor(Block crop) {
+        return SEED_ITEMS.computeIfAbsent(crop, c -> {
+            for (var item : BuiltInRegistries.ITEM)
+                if (Block.byItem(item) == c) return BuiltInRegistries.ITEM.getKey(item).toString();
+            return null;
+        });
+    }
+
     private static void loadBlockSources(MinecraftServer server) {
         ServerLevel level = server.overworld();
         Set<String> generatedOres = generatedOreBlocks(server);
@@ -713,6 +725,14 @@ public final class KnowledgeLoader {
                     // bow plan died on cobweb tool (run 50771743158).
                     if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
+                    // Quantified production: the same crop as a GROW source (plant seed,
+                    // wait, harvest) so "get 5 wheat" on a bare plot is plannable, priced
+                    // after chest fetch and ripe harvest, instead of a vague farm order.
+                    if (block instanceof net.minecraft.world.level.block.CropBlock) {
+                        String seed = seedItemFor(block);
+                        if (seed != null) KNOWLEDGE.addSource(item,
+                                new Source(Source.Kind.GROW, blockId, Math.max(yield, 0.5), 6.0, seed));
+                    }
                     if (prospectable) PROSPECTABLE_IDS.add(blockId);
                     // Dismantling only: a worldgen material with a recipe (gravel from
                     // flint, clay, melon) is generated in bulk, so unseen it must still
