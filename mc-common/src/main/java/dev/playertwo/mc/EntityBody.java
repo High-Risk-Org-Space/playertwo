@@ -75,6 +75,10 @@ final class EntityBody implements Body {
     private final Map<String, Boolean> warned = new HashMap<>();
     private BlockPos station;
     private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
+    /** Decision trace: why each cell was skipped + state fingerprint; re-pick needs a state change, not a clock. */
+    private final dev.playertwo.core.nav.SkipRegistry skipRegistry = new dev.playertwo.core.nav.SkipRegistry();
+    private String cellFingerprint(BlockPos p) { return blockName(p.below())+"/"+blockName(p)+"/"+blockName(p.above())+"@"+me.blockPosition().toShortString(); }
+    private boolean skipBlocked(BlockPos p) { return skipRegistry.blocked(p.getX(),p.getY(),p.getZ(),cellFingerprint(p)) || skipRegistry.blocked(p.getX(),p.getY()+2,p.getZ(),cellFingerprint(p.above(2))) || navSkippedNear(p); }
     private double bestDist;
     private int noProgress;
     private int stationPhase, stationWait, stationTankSeen;
@@ -1991,6 +1995,8 @@ final class EntityBody implements Body {
     /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
     private void skipApproach(BlockPos work, String why) {
         dbg(why + ": skipping " + work.toShortString() + " for 5m");
+        skipRegistry.record(work.getX(), work.getY(), work.getZ(), me.tickCount, why, cellFingerprint(work));
+        event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + cellFingerprint(work) + " pos=" + me.blockPosition().toShortString());
         skipUntil.put(work, me.tickCount + 6000);
         if (navPlanTarget != null && work.equals(navPlanTarget.above(2))) {
             navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navPlanTarget = null;
@@ -9216,7 +9222,7 @@ final class EntityBody implements Body {
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-24, -4, -24), c.offset(24, 8, 24))) {
             double d = p.distSqr(c);
             if (d >= bd || d <= 2) continue;
-            if (skipUntil.getOrDefault(p, 0) > me.tickCount) continue; // wedge-skipped stand cell: pick another
+            if (skipBlocked(p)) continue; // skipped stand/work cell, state unchanged: pick another (key was stand, skip recorded at stand+2)
             if (!open(p) || !open(p.above()) || !solid(p.below()) || unsafe(p)) continue;
             boolean beside = false;
             for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
