@@ -1101,10 +1101,17 @@ final class EntityBody implements Body {
                         me.getBoundingBox().inflate(160),
                         e -> CompanionEntity.typeId(e).equals("minecraft:spider") && e.isAlive())
                 .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
+        var nearestCow = level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
+                        me.getBoundingBox().inflate(160),
+                        e -> CompanionEntity.typeId(e).equals("minecraft:cow") && e.isAlive())
+                .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
         out.add(Compat.spawnerStats()
                 + " nearestSpider=" + (nearestSpider == null ? "none"
                         : nearestSpider.blockPosition().toShortString()
-                                + " dist=" + String.format(Locale.ROOT, "%.1f", Math.sqrt(me.distanceToSqr(nearestSpider)))));
+                                + " dist=" + String.format(Locale.ROOT, "%.1f", Math.sqrt(me.distanceToSqr(nearestSpider))))
+                + " nearestCow=" + (nearestCow == null ? "none"
+                        : nearestCow.blockPosition().toShortString()
+                                + " dist=" + String.format(Locale.ROOT, "%.1f", Math.sqrt(me.distanceToSqr(nearestCow)))));
         out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=not-modelled"
                 + " air=" + me.getAirSupply() + " xpLevel=" + me.experience().level()
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
@@ -5945,7 +5952,12 @@ final class EntityBody implements Body {
             // acquired within scan radius, so legs stopping at 48 never search the
             // annulus where most spawned prey stands (spider arena run 51278815063:
             // nearest spider 84.7 away, cap full, sweep r<=48 for 12000 ticks).
-            int r = 16 + (searchLegs % 6) * 16;
+            // Enclosed: speculative search must not dig out of the enclosure to a
+            // far leg (dark arena run 51283571184: legs to r96 dug through walls,
+            // spider on roof at dist17 never acquired). Known-target goto may dig;
+            // a search waypoint may not. Cap enclosed legs at r48.
+            boolean enclosed = enclosedHere() || below(4);
+            int r = 16 + (searchLegs % (enclosed ? 3 : 6)) * 16;
             double cx = jobAnchor != null ? jobAnchor.getX() : me.getX();
             double cz = jobAnchor != null ? jobAnchor.getZ() : me.getZ();
             int x = (int) Math.floor(cx + Math.cos(a) * r), z = (int) Math.floor(cz + Math.sin(a) * r);
@@ -5958,7 +5970,7 @@ final class EntityBody implements Body {
                 event("explore", "wander", "search-leg", g, "systematic bearing sweep");
                 return true;
             }
-            if (enclosedHere() || below(4)) { // shaft/pocket: unified nav out to the leg
+            if (enclosed) { // shaft/pocket: unified nav out to the (near) leg
                 wanderTo = g; wanderUntil = me.tickCount + 1200;
                 exploreBearing = a + Math.PI / 3; searchLegs++;
                 travelNav(g); return true;

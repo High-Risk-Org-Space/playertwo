@@ -257,9 +257,10 @@ public final class Compat {
      *  the area). Structure spawn overrides are not replicated; biome list only. */
     // Debug counters for the failure dump: distinguishes spawn-too-far / too-rare / despawn.
     static long spawnAttempts, spawnOk, spawnRejectDist, spawnRejectRules, spawnRejectObstruct, spawnDespawns;
-    static int spawnChunks, spawnMonsterCap, spawnMonsterCount;
+    static int spawnChunks, spawnMonsterCap, spawnMonsterCount, spawnCreatureCap, spawnCreatureCount;
     static String spawnerStats() {
         return "spawner chunks=" + spawnChunks + " monster=" + spawnMonsterCount + "/" + spawnMonsterCap
+                + " creature=" + spawnCreatureCount + "/" + spawnCreatureCap
                 + " attempts=" + spawnAttempts + " spawned=" + spawnOk + " rejectDist=" + spawnRejectDist
                 + " rejectRules=" + spawnRejectRules + " rejectObstruct=" + spawnRejectObstruct
                 + " despawns=" + spawnDespawns;
@@ -310,6 +311,8 @@ public final class Compat {
         spawnChunks = chunks.size();
         spawnMonsterCap = net.minecraft.world.entity.MobCategory.MONSTER.getMaxInstancesPerChunk() * chunks.size() / 289;
         spawnMonsterCount = counts.getOrDefault(net.minecraft.world.entity.MobCategory.MONSTER, 0);
+        spawnCreatureCap = net.minecraft.world.entity.MobCategory.CREATURE.getMaxInstancesPerChunk() * chunks.size() / 289;
+        spawnCreatureCount = counts.getOrDefault(net.minecraft.world.entity.MobCategory.CREATURE, 0);
         boolean persistentCycle = level.getGameTime() % 400 == 0;
         for (var category : net.minecraft.world.entity.MobCategory.values()) {
             int maxPerChunk = category.getMaxInstancesPerChunk();
