@@ -2235,7 +2235,13 @@ final class EntityBody implements Body {
 
     /** Sprinted/lookahead past a level node without centring on it: count it and keep moving. */
     private boolean passedClearNode(int[] node) {
+        // Clear means clear: radius alone advanced past a node still full of
+        // fallen sand (body at its edge), and the executor then only dug the
+        // following node's cells while the body stayed blocked by this one
+        // (arena run 51227517686 node=9 index7/17, x8 feet/head=sand).
+        BlockPos np = new BlockPos(node[0], node[1], node[2]);
         return me.onGround() && Math.abs(me.getY() - node[1]) < 0.6
+                && !solid(np) && !solid(np.above())
                 && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
     }
 
