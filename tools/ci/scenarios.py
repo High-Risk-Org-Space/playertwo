@@ -828,7 +828,8 @@ def active_goal_no_idle(ox):
         start = log.rfind("goal-start target=Obtain[item=minecraft:cobblestone")
         if start < 0:
             start = log.find("Obtain[item=minecraft:cobblestone, count=64]")
-        return start >= 0 and "idle-enter" not in log[start:]
+        end = log.find("goal-finished", start)
+        return start >= 0 and end > start and "idle-enter" not in log[start:end]
     return cmds, (ox + 5, -60, 5), gear, "get 64 cobblestone", passed
 
 def flooded_retrieve(ox):
