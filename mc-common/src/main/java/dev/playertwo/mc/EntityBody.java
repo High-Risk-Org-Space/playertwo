@@ -6149,6 +6149,20 @@ final class EntityBody implements Body {
             event("grow", "growStep", "harvest", ripe, src.id() + " want=" + want);
             return Status.RUNNING;
         }
+        // Crops do not grow in darkness (brightness < 9): an underground plot
+        // sat unripe for the whole cap (wheat arena run 51451851219, y=-60,
+        // no light). Light the plot with a carried torch, like a player.
+        if (level().getMaxLocalRawBrightness(c) < 9 && count("minecraft:torch") > 0) {
+            for (BlockPos q : BlockPos.betweenClosed(c.offset(-2, -1, -2), c.offset(2, 0, 2))) {
+                if (!level().getBlockState(q).isAir()) continue;
+                var below = level().getBlockState(q.below());
+                if (below.isAir() || below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) continue;
+                level().setBlock(q, net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3);
+                removeItems("minecraft:torch", 1);
+                event("grow", "growStep", "torch", q, "light plot for " + item);
+                break;
+            }
+        }
         if (have + growing >= want) { patient(); pendingAbort = false; return Status.RUNNING; } // planted enough: waiting for ripening is the work
         int seedSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
         if (seedSlot < 0) { endJob(); fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }
