@@ -2115,6 +2115,12 @@ final class EntityBody implements Body {
         while (runEnd + 1 < approachNodes.size() && runEnd - approachIndex < 12) {
             int[] a = approachNodes.get(runEnd), b = approachNodes.get(runEnd + 1);
             if (b[1] != a[1]) break;
+            // Straight only: steering for a far node around a corner presses the body into
+            // the corner wall and wedges the step (nav-perf wall/underground, 600t timeout).
+            if (runEnd > approachIndex) {
+                int[] p0 = approachNodes.get(runEnd - 1);
+                if (b[0] - a[0] != a[0] - p0[0] || b[2] - a[2] != a[2] - p0[2]) break;
+            }
             BlockPos bp = new BlockPos(b[0], b[1], b[2]);
             if (solid(bp) || solid(bp.above()) || !solid(bp.below())
                     || !level().getFluidState(bp).isEmpty()) break;
