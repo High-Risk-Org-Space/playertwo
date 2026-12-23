@@ -6167,7 +6167,9 @@ final class EntityBody implements Body {
         if (have + growing >= want) { patient(); pendingAbort = false;
             if (me.tickCount % 400 == 0) event("grow", "growStep", "wait", c,
                     src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + level().getMaxLocalRawBrightness(c)
-                    + " want=" + want + " have=" + have);
+                    + " want=" + want + " have=" + have
+                    + " below=" + level().getBlockState(c.below()).getBlock()
+                    + " moisture=" + level().getBlockState(c.offset(1, -1, 0)).getOptionalValue(net.minecraft.world.level.block.FarmBlock.MOISTURE).orElse(-1));
             return Status.RUNNING; } // planted enough: waiting for ripening is the work
         int seedSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
         if (seedSlot < 0) { endJob(); fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }

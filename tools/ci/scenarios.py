@@ -849,7 +849,7 @@ def ranch_cull(ox):
 def farm_plant(ox):
     """Base production: carried seeds planted on tilled waterside soil."""
     # randomTickSpeed only shortens vanilla growth wait; planting/harvest is the proof.
-    cmds = ["gamerule randomTickSpeed 200", f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+    cmds = ["gamerule randomTickSpeed 200", "gamerule randomTickSpeed", f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
             f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
     gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1",
             "companion give minecraft:torch 4"]  # underground plot needs light to grow
