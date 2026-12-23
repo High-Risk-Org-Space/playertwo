@@ -635,6 +635,8 @@ final class EntityBody implements Body {
     private int portalStartedAt, portalScanAt, portalPhaseAt, portalAttempts, portalRetryAt, portalCooldownSeen;
     private boolean portalVanillaFailed;
 
+    private String lastDimension; // for the dimension-change decision event below
+
     String dimensionId() { return level().dimension().location().toString(); }
 
     /** Mid-trip to another dimension: its chunks must stay loaded even though the goal is only following. */
@@ -1421,6 +1423,19 @@ final class EntityBody implements Body {
     }
 
     void tickServer() {
+        // Dimension change on the same entity = portal crossing (death respawn is a new
+        // entity with its own die/respawn events). Record it as a decision event with
+        // reason, so a dump can distinguish portal crossing from death (dragon arena
+        // run 51291475860: respawn order started in overworld, cause indistinguishable).
+        String dim = dimensionId();
+        if (lastDimension == null) lastDimension = dim;
+        else if (!lastDimension.equals(dim)) {
+            String reason = "from " + lastDimension + " to " + dim + " health=" + (int) me.getHealth()
+                    + " portalTravelling=" + portalTravelling() + " portalTarget=" + portalTargetDim;
+            event("survival", "dimension", "change", me.blockPosition(), reason);
+            dbg("dimension change " + reason + " at " + me.blockPosition().toShortString());
+            lastDimension = dim;
+        }
         ServerPlayer owner = me.ownerPlayer();
         if (owner != null) {
             Vec3 p = owner.position();
@@ -2200,14 +2215,15 @@ final class EntityBody implements Body {
             if (!digging && approachIndex < approachNodes.size() && me.tickCount - approachBestTick > 100
                     && me.tickCount - approachStepSince > 100) {
                 if (++approachReplans > 6) { skipApproach(work, "approach step wedged repeatedly"); return; }
+                int[] pv = approachNodes.get(Math.max(0, approachIndex - 1));
                 dbg("approach step no progress: replanning to " + work.toShortString()
                         + " node=" + n0[0] + "," + n0[1] + "," + n0[2] + " index=" + approachIndex + "/" + approachNodes.size()
+                        + " prev=" + pv[0] + "," + pv[1] + "," + pv[2]
                         + " dist=" + dist + " pos=" + me.blockPosition().toShortString()
-                        + " exact=" + me.getX() + "," + me.getY() + "," + me.getZ()
-                        + " prev=" + approachNodes.get(Math.max(0, approachIndex - 1))[0] + ","
-                        + approachNodes.get(Math.max(0, approachIndex - 1))[1] + ","
-                        + approachNodes.get(Math.max(0, approachIndex - 1))[2]
-                        + " onGround=" + me.onGround() + " motion=" + me.getDeltaMovement()
+                        + " exact=" + String.format("%.2f,%.2f,%.2f", me.getX(), me.getY(), me.getZ())
+                        + " onGround=" + me.onGround() + " motion=" + me.getDeltaMovement() + " pillarBase=" + pillarBase
+                        + " floor=" + blockName(new BlockPos(n0[0], n0[1] - 1, n0[2]))
+                        + " prevFloor=" + blockName(new BlockPos(pv[0], pv[1] - 1, pv[2]))
                         + " fallingAbove=" + fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]))
                         + " feet=" + blockName(new BlockPos(n0[0], n0[1], n0[2]))
                         + " head=" + blockName(new BlockPos(n0[0], n0[1] + 1, n0[2]))
@@ -2297,6 +2313,17 @@ final class EntityBody implements Body {
             // Never dig straight down through our own floor (lava/cave/long fall unseen
             // below). The planner has no such move on land; in water it is a dive.
             skipApproach(work, "refusing dig-straight-down step to " + nextPos.toShortString());
+            return;
+        }
+        // Step-up from off-centre: body drifted outside the prev cell (passedClearNode
+        // radius) and hopping diagonally presses it into the scaffold corner forever
+        // (dragon arena 51289659793 prev31,70,21 exact30.56,70,21.20). Centre on the
+        // prev node first, as the pillar step does, then hop.
+        if (next[1] == prev[1] + 1 && !me.isInWater()
+                && Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5)) > 0.6
+                && Math.abs(me.getY() - prev[1]) < 0.6) {
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
             return;
         }
         // Horizontal step: dig the cells the body passes through, place a floor if the step
@@ -2530,6 +2557,11 @@ final class EntityBody implements Body {
                     // Fluid=INF forced escapePool/swim/wayToAir patches around every pool
                     // and flooded cave (audit rows 2/16/28/29).
                     if (s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
+                    // Portal blocks teleport: never a free passage cell unless the
+                    // goal is portal travel itself (dragon arena run 51283612736:
+                    // goto route crossed exit portal, respawn failed in overworld).
+                    if (!portalTravelling() && (s.is(net.minecraft.world.level.block.Blocks.END_PORTAL)
+                            || s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))) return INF;
                     if (!s.getFluidState().isEmpty()) return 0.0;
                     if (s.getCollisionShape(level(), p).isEmpty()) return 0.0;
                     float hardness = s.getDestroySpeed(level(), p);
@@ -3675,6 +3707,9 @@ final class EntityBody implements Body {
 
     boolean scaffoldStanding() { return !scaffold.isEmpty(); }
 
+    /** Own placed scaffold: never a gather target (dragon run 51299150917 gather mined its own staircase). */
+    boolean isScaffold(BlockPos p) { return scaffold.contains(p); }
+
     int scaffoldSize() { return scaffold.size(); }
 
     boolean placeScaffold(BlockPos pos, String id) {
@@ -3696,6 +3731,16 @@ final class EntityBody implements Body {
             BlockPos top = scaffold.peek();
             if (!SCAFFOLD_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); continue; }
             if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); scaffoldTarget = null; return Status.SUCCESS; }
+            // Already descended / fell off: scaffold far above a grounded body is
+            // abandoned, never reclimbed to recover. Reclimb goto placements reset
+            // the unreachable-pop timer below and looped place/mine at ground
+            // level, blocking the goal for >6000 ticks (dragon run 51297137492:
+            // stage3 teardown of cage-height scaffold from y64, mining air x1512).
+            if (me.onGround() && top.getY() > me.getY() + 4
+                    && !scaffold.contains(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ()))) {
+                dbg("scaffold: abandoning " + top.toShortString() + " above grounded body, teardown does not block goal");
+                scaffold.pop(); scaffoldTarget = null; continue;
+            }
             Vec3 c = Vec3.atCenterOf(top);
             double dist = me.getEyePosition().distanceToSqr(c);
             if (dist > REACH_SQ) {
