@@ -1,0 +1,36 @@
+name: nav-fair-race
+# BENCHMARK ONLY: fair-race nav benchmark, ours lane. Never on dev/main.
+on:
+  push:
+    branches: ["spike/nav-fair-race-ours"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nav-fair-race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency: { group: "nav-fair-race-${{ github.ref }}", cancel-in-progress: true }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: gradle-
+      - name: Fair-race navigation benchmark (ours)
+        env: { NAV_FAIR_TRACE: "1" }
+        run: python3 -I tools/ci/nav_fair_race.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nav-fair-race-ours
+          path: |
+            ci-out/nav-fair-*.log
+            ci-out/nav-fair-*.json
+          if-no-files-found: ignore

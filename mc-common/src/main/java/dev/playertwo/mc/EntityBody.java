@@ -40,6 +40,14 @@ import net.minecraft.world.phys.Vec3;
  */
 final class EntityBody implements Body {
     private static final double REACH_SQ = 3.6 * 3.6;
+    // BENCHMARK ONLY (spike/nav-fair-race-ours): per-tick nav trace, off unless
+    // NAV_FAIR_TRACE env or a nav-fair-trace.on marker file in/near the run dir.
+    static final boolean NAV_TRACE = System.getenv("NAV_FAIR_TRACE") != null
+            || java.nio.file.Files.exists(java.nio.file.Path.of("nav-fair-trace.on"))
+            || java.nio.file.Files.exists(java.nio.file.Path.of("fabric-1.20.1/run/nav-fair-trace.on"))
+            || java.nio.file.Files.exists(java.nio.file.Path.of("../nav-fair-trace.on"));
+    private BlockPos navGoalTarget;
+    private void navLog(String line) { if (NAV_TRACE) KnowledgeLoader.LOG.info("{}", line); }
     private static final int SCAN_RADIUS = 20;
     /** A gather step may go this long without any sign of progress (movement, loot, digging) before the brain re-plans... */
     private static final int GIVE_UP_TICKS = 20 * 60;
@@ -301,9 +309,13 @@ final class EntityBody implements Body {
                 // spliced with the next while moving (below), so a 500-block goto neither
                 // waits on one whole-route search nor degrades to greedy steering when the
                 // budget runs out. Short gotos finish inside one segment as before.
+                long navPlanT0 = System.nanoTime();
                 var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
                         new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
+                navLog("NAVPLAN gt=" + level().getGameTime() + " tick=" + me.tickCount + " kind=segment ms="
+                        + (System.nanoTime() - navPlanT0) / 1_000_000.0 + " nodes=" + (plan == null ? -1 : plan.nodes().size())
+                        + " reached=" + (plan != null && plan.reachedGoal()));
                 if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach(); }
                 else {
                     approachNodes = plan.nodes(); approachTarget = to.immutable();
@@ -319,8 +331,12 @@ final class EntityBody implements Body {
                 // segment's end node, and splice it on: movement never pauses for planning.
                 if (approachPartial && approachIndex >= approachNodes.size() / 2 && me.tickCount >= approachSpliceAt) {
                     int[] end = approachNodes.get(approachNodes.size() - 1);
+                    long navPlanT0 = System.nanoTime();
                     var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()), end,
                             new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
+                    navLog("NAVPLAN gt=" + level().getGameTime() + " tick=" + me.tickCount + " kind=splice ms="
+                            + (System.nanoTime() - navPlanT0) / 1_000_000.0 + " nodes=" + (next == null ? -1 : next.nodes().size())
+                            + " reached=" + (next != null && next.reachedGoal()));
                     if (next == null || next.nodes().size() < 2) {
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
                     } else {
@@ -526,7 +542,12 @@ final class EntityBody implements Body {
         if (cm.matches()) {
             BlockPos to = new BlockPos(Integer.parseInt(cm.group(1)), Integer.parseInt(cm.group(2)), Integer.parseInt(cm.group(3)));
             escaping = false; // exact nav goal owns movement; escape must not override it
-            if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"exact target reached"); say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
+            if (!to.equals(navGoalTarget)) {
+                navGoalTarget = to.immutable();
+                navLog("NAVGOAL gt=" + level().getGameTime() + " tick=" + me.tickCount + " target=" + to.toShortString()
+                        + " pos=" + me.blockPosition().toShortString());
+            }
+            if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"declared arrival distSqr=" + me.blockPosition().distSqr(to) + " block=" + me.blockPosition().toShortString()); navGoalTarget = null; say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
             travelNav(to);
             return Status.RUNNING;
         }
@@ -905,6 +926,9 @@ final class EntityBody implements Body {
     /** Record one detailed action for the failure dump: subsystem, caller, target, mining
      *  before/after, navigation state, position, reason. Repeats collapse in the ring. */
     void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason) {
+        navLog("NAVEVENT gt=" + level().getGameTime() + " tick=" + me.tickCount + " " + subsystem + "/" + caller + "/" + action
+                + " at=" + (at == null ? "" : at.toShortString()) + " pos=" + me.blockPosition().toShortString()
+                + " mining=" + miningBefore + "->" + miningAfter + " reason=" + (reason == null ? "" : reason));
         events.add(new EventRing.Event(me.tickCount, subsystem, caller, action,
                 at == null ? "" : at.toShortString(), miningBefore, miningAfter,
                 me.getNavigation().isDone() ? "idle" : "moving",
@@ -1297,6 +1321,15 @@ final class EntityBody implements Body {
     }
 
     void tickServer() {
+        if (NAV_TRACE) {
+            var v = me.getDeltaMovement();
+            navLog(String.format(java.util.Locale.ROOT,
+                    "NAVTRACE gt=%d tick=%d pos=%.4f,%.4f,%.4f block=%s vel=%.4f,%.4f,%.4f ground=%b water=%b sprint=%b navDone=%b mining=%.3f approach=%d/%d",
+                    level().getGameTime(), me.tickCount, me.getX(), me.getY(), me.getZ(),
+                    me.blockPosition().toShortString(), v.x, v.y, v.z, me.onGround(), me.isInWater(),
+                    me.isSprinting(), me.getNavigation().isDone(), mining, approachIndex,
+                    approachNodes == null ? 0 : approachNodes.size()));
+        }
         ServerPlayer owner = me.ownerPlayer();
         if (owner != null) {
             Vec3 p = owner.position();
@@ -2009,8 +2042,12 @@ final class EntityBody implements Body {
         if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
         if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
         BlockPos here = me.blockPosition();
+        long navPlanT0 = System.nanoTime();
         var plan = ApproachPath.plan(voxelWorld(work), new int[]{here.getX(), here.getY(), here.getZ()},
                 new int[]{work.getX(), work.getY(), work.getZ()}, 3.3, 6, allowPlacement);
+        navLog("NAVPLAN gt=" + level().getGameTime() + " tick=" + me.tickCount + " kind=approach ms="
+                + (System.nanoTime() - navPlanT0) / 1_000_000.0 + " nodes=" + (plan == null ? -1 : plan.nodes().size())
+                + " reached=" + (plan != null && plan.reachedGoal()));
         if (plan == null && allowPlacement) { startApproach(work, false); return; }
         if (plan == null) {
             skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
@@ -3405,6 +3442,9 @@ final class EntityBody implements Body {
         // the companion (inWall deaths, diamond run 50709466018).
         if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos))) return false;
         level().setBlock(pos, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
+        navLog("NAVEVENT gt=" + level().getGameTime() + " tick=" + me.tickCount + " nav/placeScaffold/placed at="
+                + pos.toShortString() + " pos=" + me.blockPosition().toShortString() + " mining=" + mining + "->" + mining
+                + " reason=" + id);
         dbg("scaffold: placed " + id + " at " + pos.toShortString());
         removeItems(id, 1);
         scaffold.push(pos.immutable());
