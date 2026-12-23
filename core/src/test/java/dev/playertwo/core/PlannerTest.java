@@ -713,14 +713,14 @@ class PlannerTest {
         k.addRecipe(new Recipe("charcoal_any", "minecraft:smelting",
                 List.of(Ingredient.of(1, "minecraft:oak_log", "minecraft:oak_wood",
                         "minecraft:spruce_log", "minecraft:spruce_wood", "minecraft:birch_log")),
-                "minecraft:charcoal", 1));
+                "minecraft:charcoal_block", 1));
         var seen = new SeenIndex();
         for (String sp : List.of("oak", "spruce", "birch")) seen.prior("minecraft:" + sp + "_log", 1.3);
         seen.replace(Map.of("minecraft:birch_log", 32));
         var prefs = new Preferences();
         prefs.preferred.addAll(List.of("oak", "spruce", "birch"));
         Plan p = new Planner(k, ad, prefs, new ToolCatalog(), seen)
-                .plan("minecraft:charcoal", 2, Map.of("minecraft:furnace", 1), Set.of("minecraft:furnace"));
+                .plan("minecraft:charcoal_block", 2, Map.of("minecraft:furnace", 1), Set.of("minecraft:furnace"));
         assertTrue(p.feasible(), "charcoal plan feasible: " + p);
         assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.item().equals("minecraft:birch_log")),
                 "birch in view wins over preferred unseen oak/spruce: " + p.steps());
