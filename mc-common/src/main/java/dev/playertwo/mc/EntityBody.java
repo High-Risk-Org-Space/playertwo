@@ -369,7 +369,7 @@ final class EntityBody implements Body {
     void travelNav(BlockPos to) {
         markWork();
         if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) return; // skip must stick (segments 51237288886)
-        if (me.blockPosition().distSqr(to) > 9 && me.tickCount >= navPlanFailedUntil) {
+        if (me.blockPosition().distSqr(to) > 0 && me.tickCount >= navPlanFailedUntil) { // exact plan even final cells: greedy final step stalls 1 short with no wedge accounting (seed54)
             if (!to.equals(navPlanTarget) || approachNodes == null) {
                 navPlanTarget = to.immutable();
                 // Segmented calculation: bounded expansions per segment, partial segment

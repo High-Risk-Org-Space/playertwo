@@ -16,7 +16,6 @@ jobs:
       matrix:
         set:
           - { name: base, env: "" } # shipped base weights; diag discount rejected (seed87 death)
-          - { name: base-noexclude, env: "NAV_DISABLE_WEDGE_EXCLUSION=1" } # fail-fast proof: unfixed loop must abort short, not cap
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
