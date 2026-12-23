@@ -582,6 +582,8 @@ final class EntityBody implements Body {
     private int portalStartedAt, portalScanAt, portalPhaseAt, portalAttempts, portalRetryAt, portalCooldownSeen;
     private boolean portalVanillaFailed;
 
+    private String lastDimension; // for the dimension-change decision event below
+
     String dimensionId() { return level().dimension().location().toString(); }
 
     /** Mid-trip to another dimension: its chunks must stay loaded even though the goal is only following. */
@@ -1318,6 +1320,19 @@ final class EntityBody implements Body {
     }
 
     void tickServer() {
+        // Dimension change on the same entity = portal crossing (death respawn is a new
+        // entity with its own die/respawn events). Record it as a decision event with
+        // reason, so a dump can distinguish portal crossing from death (dragon arena
+        // run 51291475860: respawn order started in overworld, cause indistinguishable).
+        String dim = dimensionId();
+        if (lastDimension == null) lastDimension = dim;
+        else if (!lastDimension.equals(dim)) {
+            String reason = "from " + lastDimension + " to " + dim + " health=" + (int) me.getHealth()
+                    + " portalTravelling=" + portalTravelling() + " portalTarget=" + portalTargetDim;
+            event("survival", "dimension", "change", me.blockPosition(), reason);
+            dbg("dimension change " + reason + " at " + me.blockPosition().toShortString());
+            lastDimension = dim;
+        }
         ServerPlayer owner = me.ownerPlayer();
         if (owner != null) {
             Vec3 p = owner.position();
