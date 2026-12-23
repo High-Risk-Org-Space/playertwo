@@ -47,6 +47,9 @@ public interface Body {
     default Status deliver(String item, int count, String to) { return Status.FAILED; }
     /** One step of walking to a marked place. */
     default Status goTo(String place) { return Status.FAILED; }
+
+    /** Blocked goal option: return to base/storage POI (dry ground, chest, station space). */
+    default Status returnToBase(String reason) { return Status.FAILED; }
     /** One step of long-range exploration (stronghold by eye, fortress sweep, or a cardinal leg). */
     default Status explore(Goal.Explore explore) { return Status.FAILED; }
     /** One step of looking through nearby containers. */

@@ -531,7 +531,15 @@ public final class Companion {
      * planner and re-planning as steps fail. Shared by Obtain and by a build gathering its
      * materials, so a build's blocks are got exactly the way asked-for items are.
      */
+    private boolean returningToBase;
     private PlanResult executePlan(String item, int count) {
+        if (returningToBase) {
+            Status rs = body.returnToBase(lastStepProblem);
+            if (rs == Status.RUNNING) return PlanResult.RUNNING;
+            returningToBase = false; planned = false;
+            body.decision("return-to-base-done", item, "status=" + rs + "; replanning at base");
+            return PlanResult.RUNNING;
+        }
         if (body.inventory().getOrDefault(item, 0) >= count) {
             if (body.tidyUp() == Status.RUNNING) return PlanResult.RUNNING; // finish the tree, take scaffolding down
             return PlanResult.DONE;
@@ -624,6 +632,16 @@ public final class Companion {
             // 50910470689: alfheim portal missing its west pool, craft waiting on it).
             if (s instanceof Step.Build && ++failures < 3) {
                 body.debug("build step failed, retrying the same structure: " + body.problem());
+                return PlanResult.RUNNING;
+            }
+            // Blocked here is not blocked everywhere: base return is a planner option
+            // (dry ground, chest tools/materials, station space) evaluated before
+            // replanning the identical plan in place (ocean stall 51263360061:
+            // craft stone_pickaxe failed "no room" x115, base never considered).
+            if (failures == 0 && body.returnToBase(body.problem()) == Status.RUNNING) {
+                returningToBase = true;
+                body.decision("return-to-base", item, "step blocked here: " + body.problem());
+                failures++;
                 return PlanResult.RUNNING;
             }
             planned = false;

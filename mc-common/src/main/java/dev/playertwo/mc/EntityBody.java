@@ -421,6 +421,20 @@ final class EntityBody implements Body {
     @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { markWork(); return survivor.react(r); }
     void attack(LivingEntity enemy) { survivor.fight(enemy); }
     Survivor survivor() { return survivor; }
+    private BlockPos baseReturnTarget;
+    @Override public Status returnToBase(String reason) {
+        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        if (base == null) base = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
+        if (base == null) { event("nav", "returnToBase", "no-base-poi", null, reason); return Status.FAILED; }
+        if (me.blockPosition().distSqr(base) <= 16) { baseReturnTarget = null; return Status.SUCCESS; }
+        if (!base.equals(baseReturnTarget)) {
+            baseReturnTarget = base.immutable();
+            event("nav", "returnToBase", "goto-base", base, "blocked: " + reason + " from " + me.blockPosition().toShortString()
+                    + " dist=" + Math.round(Math.sqrt(me.blockPosition().distSqr(base))));
+        }
+        travelNav(base);
+        return Status.RUNNING;
+    }
     @Override public Status dragonFight() { markWork(); return dragon.fight(); }
     @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
 
