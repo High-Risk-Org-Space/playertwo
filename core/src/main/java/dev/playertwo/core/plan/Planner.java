@@ -750,8 +750,9 @@ public final class Planner {
         int carriedWood = ready.have.entrySet().stream()
                 .filter(e -> e.getKey().endsWith("_planks") || e.getKey().endsWith("_log") || e.getKey().endsWith("_wood"))
                 .mapToInt(java.util.Map.Entry::getValue).sum();
+        final State readyState = ready;
         int sparesNeeded = Math.max(0, (minTier >= 2 ? 4 : 3)
-                - ok.stream().mapToInt(t -> ready.have.getOrDefault(t, 0)).sum());
+                - ok.stream().mapToInt(t -> readyState.have.getOrDefault(t, 0)).sum());
         if (carriedWood == 0 && carriedSticks < 2 * sparesNeeded) return ready; // spares themselves need sticks
         List<String> cheap = tools.atTier("pickaxe", 1);
         final State stocked = ready;
