@@ -6126,7 +6126,7 @@ final class EntityBody implements Body {
         Block cropBlock = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
         int have = count(item) - jobBaseline;
         BlockPos c = me.blockPosition();
-        BlockPos ripe = null; int growing = 0; double bestD = Double.MAX_VALUE;
+        BlockPos ripe = null; int growing = 0; int maxAge = -1; double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -4; y <= 4; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
             m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
@@ -6135,7 +6135,8 @@ final class EntityBody implements Body {
             if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && cb.isMaxAge(st)) {
                 double d = x * x + y * y + z * z;
                 if (d < bestD) { bestD = d; ripe = m.immutable(); }
-            } else growing++;
+            } else { growing++;
+                if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb) maxAge = Math.max(maxAge, cb.getAge(st)); }
         }
         if (ripe != null) {
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(ripe)) > REACH_SQ) { gotoWithinReach(ripe); return Status.RUNNING; }
@@ -6163,7 +6164,11 @@ final class EntityBody implements Body {
                 break;
             }
         }
-        if (have + growing >= want) { patient(); pendingAbort = false; return Status.RUNNING; } // planted enough: waiting for ripening is the work
+        if (have + growing >= want) { patient(); pendingAbort = false;
+            if (me.tickCount % 400 == 0) event("grow", "growStep", "wait", c,
+                    src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + level().getMaxLocalRawBrightness(c)
+                    + " want=" + want + " have=" + have);
+            return Status.RUNNING; } // planted enough: waiting for ripening is the work
         int seedSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
         if (seedSlot < 0) { endJob(); fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }
         // Nearest plantable plot: first-in-scan-order sent it 7 blocks to a cell it
