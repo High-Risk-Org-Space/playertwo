@@ -2281,6 +2281,9 @@ final class EntityBody implements Body {
 
     /** Path walked to its end: complete, not invalidated; may be planned again later. */
     private void completeApproach() {
+        if (commitment.active())
+            event("nav", "path", "complete", approachTarget,
+                    "index=" + approachIndex + " remaining=" + remainingKey(approachNodes, approachIndex));
         commitment.complete();
         approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
         approachReplans = 0; approachRestockTried = false;
@@ -2366,6 +2369,29 @@ final class EntityBody implements Body {
         // Final node must be arrived at, not merely passed within radius: the
         // body trails the route by a node, and radius-advance ended the route
         // out of reach of the work cell (bridge-to-log run 51291878225).
+        // String-pull execution can outrun the index: body passes nodes the
+        // index never consumed, then wedge detector invalidates the remaining
+        // path despite progress (audit 2: index node dist 12.6, body ahead).
+        // Advance to the farthest passed clear node in the pull window first;
+        // passedClearNode requires solid floor, so no placement is skipped.
+        for (int j = Math.min(approachNodes.size() - 2, approachIndex + 12); j > approachIndex; j--) {
+            if (approachNodes.get(j)[1] == approachNodes.get(j - 1)[1] && passedClearNode(approachNodes.get(j))) {
+                while (approachIndex <= j) {
+                    int[] doneNode = approachNodes.get(approachIndex);
+                    approachIndex++;
+                    event("nav", "path", "step", approachTarget,
+                            "executed=" + doneNode[0] + "," + doneNode[1] + "," + doneNode[2]
+                                    + " index=" + approachIndex + "/" + approachNodes.size()
+                                    + " remaining=" + remainingKey(approachNodes, approachIndex)
+                                    + " caught-up");
+                }
+                approachStepSince = me.tickCount;
+                approachBestDist = Double.MAX_VALUE;
+                approachBestTick = me.tickCount;
+                noteProgress();
+                break;
+            }
+        }
         while (approachIndex < approachNodes.size()
                 && (arrived(approachNodes.get(approachIndex))
                     // Level nodes only: a pillar node must not count mid-jump before its block lands.
@@ -2661,7 +2687,9 @@ final class EntityBody implements Body {
                     return;
                 }
             }
-            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp ? 1.2 : nextClear ? 1.0 : 0.7);
+            boolean swimDown = swimStep && me.isInWater() && next[1] < me.getY() - 0.5;
+            if (swimDown) { me.setSprintWanted(true); me.getLookControl().setLookAt(c.x, c.y, c.z); }
+            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp || swimDown ? 1.2 : nextClear ? 1.0 : 0.7);
         }
     }
 
