@@ -3,6 +3,8 @@ package dev.playertwo.core.nav;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -100,6 +102,7 @@ public final class ApproachPath {
         Map<Node, Double> best = new HashMap<>();
         Map<Node, Node> parent = new HashMap<>();
         Map<Node, Integer> placed = new HashMap<>();
+        Set<Node> pillared = new HashSet<>();
         // entries: [fScore, gScore, x, y, z]
         PriorityQueue<double[]> open = new PriorityQueue<>(Comparator.comparingDouble(a -> a[0]));
         best.put(from, 0.0);
@@ -139,7 +142,7 @@ public final class ApproachPath {
                     if (!inside(next, minX, maxX, minY, maxY, minZ, maxZ)) continue;
                     double step = stepCost(world, node, next, dy, allowPlacement);
                     if (Double.isInfinite(step)) continue;
-                    relax(world, node, next, g + step, target, reach, best, parent, placed, open, allowPlacement);
+                    relax(world, node, next, g + step, target, reach, best, parent, placed, open, allowPlacement, false, pillared);
                 }
             }
             // Pillar straight up: jump and place a block underfoot. The new feet cell is the old
@@ -148,11 +151,16 @@ public final class ApproachPath {
             // straight up (gravel/lava above it lands on the companion), so solid headroom
             // must route as a diagonal staircase step instead.
             Node up = new Node(node.x(), node.y() + 1, node.z());
-            if (allowPlacement && inside(up, minX, maxX, minY, maxY, minZ, maxZ)) {
+            // Pillar only from a real floor or an existing pillar chain: pillaring
+            // from a swim/air node over water creates a scaffold top above the
+            // surface the body cannot mount from swimming (nav seed2 shoreline,
+            // arena 51258345676 bobbing beside scaffold). Exit/staircase first.
+            if (allowPlacement && inside(up, minX, maxX, minY, maxY, minZ, maxZ)
+                    && (world.supportCost(node.x(), node.y(), node.z()) == 0 || pillared.contains(node))) {
                 double headroom = world.clearCost(node.x(), node.y() + 2, node.z());
                 double feet = world.clearCost(up.x(), up.y(), up.z());
                 if (headroom == 0 && feet == 0)
-                    relax(world, node, up, g + 1 + PLACE_COST, target, reach, best, parent, placed, open, allowPlacement, true);
+                    relax(world, node, up, g + 1 + PLACE_COST, target, reach, best, parent, placed, open, allowPlacement, true, pillared);
             }
             // Swim moves: in water the body moves vertically as freely as horizontally --
             // up toward air/the bank, down through a flooded cave. Only between cells that
@@ -167,7 +175,7 @@ public final class ApproachPath {
                     if (feet > 0 || head > 0) continue; // open or water only, no digging while swimming
                     double support = support(world, vert, allowPlacement);
                     if (Double.isInfinite(support)) continue;
-                    relax(world, node, vert, g + 1 + SWIM_COST + support, target, reach, best, parent, placed, open, allowPlacement);
+                    relax(world, node, vert, g + 1 + SWIM_COST + support, target, reach, best, parent, placed, open, allowPlacement, false, pillared);
                 }
             }
             // No dig-straight-down move: the floor under the companion is never mined and
@@ -185,14 +193,10 @@ public final class ApproachPath {
 
     private static void relax(VoxelWorld world, Node from, Node next, double g, int[] target, double reach,
                               Map<Node, Double> best, Map<Node, Node> parent, Map<Node, Integer> placed,
-                              PriorityQueue<double[]> open, boolean allowPlacement) {
-        relax(world, from, next, g, target, reach, best, parent, placed, open, allowPlacement, false);
-    }
-
-    private static void relax(VoxelWorld world, Node from, Node next, double g, int[] target, double reach,
-                              Map<Node, Double> best, Map<Node, Node> parent, Map<Node, Integer> placed,
-                              PriorityQueue<double[]> open, boolean allowPlacement, boolean pillar) {
+                              PriorityQueue<double[]> open, boolean allowPlacement, boolean pillar,
+                              Set<Node> pillared) {
         if (g >= best.getOrDefault(next, VoxelWorld.INF) - 1e-9) return;
+        if (pillar) pillared.add(next);
         best.put(next, g);
         parent.put(next, from);
         int extra = pillar || (!world.swimAt(next.x(), next.y(), next.z()) && !world.swimAt(next.x(), next.y() + 1, next.z())
