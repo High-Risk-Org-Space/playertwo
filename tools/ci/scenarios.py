@@ -1464,7 +1464,19 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("nav terrain seed 93 lava canopy to target", 300, nav_terrain(93)),
              ("nav terrain seed 94 trees sand to target", 300, nav_terrain(94)),
              ("nav terrain seed 95 underground pocket to target", 300, nav_terrain(95)),
-             ("nav terrain seed 96 cliff overhang to target", 300, nav_terrain(96))]
+             ("nav terrain seed 96 cliff overhang to target", 300, nav_terrain(96)),
+             ("nav terrain seed 97 cave gravel to target", 300, nav_terrain(97)),
+             ("nav terrain seed 98 water shoreline to target", 300, nav_terrain(98)),
+             ("nav terrain seed 99 lava canopy to target", 300, nav_terrain(99)),
+             ("nav terrain seed 100 trees sand to target", 300, nav_terrain(100)),
+             ("nav terrain seed 101 underground pocket to target", 300, nav_terrain(101)),
+             ("nav terrain seed 102 cliff overhang to target", 300, nav_terrain(102)),
+             ("nav terrain seed 103 cave gravel to target", 300, nav_terrain(103)),
+             ("nav terrain seed 104 water shoreline to target", 300, nav_terrain(104)),
+             ("nav terrain seed 105 lava canopy to target", 300, nav_terrain(105)),
+             ("nav terrain seed 106 trees sand to target", 300, nav_terrain(106)),
+             ("nav terrain seed 107 underground pocket to target", 300, nav_terrain(107)),
+             ("nav terrain seed 108 cliff overhang to target", 300, nav_terrain(108))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):

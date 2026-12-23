@@ -338,11 +338,14 @@ final class EntityBody implements Body {
                     if (next == null || next.nodes().size() < 2) {
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
                     } else {
+                        String remainingBefore = remainingKey(approachNodes, approachIndex);
                         approachNodes.addAll(next.nodes().subList(1, next.nodes().size()));
                         commitment.extend(planKey(approachNodes)); // same committed path, longer
                         approachPlacements += next.placements();
                         approachPartial = !next.reachedGoal();
                         event("nav", "travelNav", "astar-splice", to, "+" + (next.nodes().size() - 1) + " nodes"
+                                + " remainingBefore=" + remainingBefore
+                                + " remainingAfter=" + remainingKey(approachNodes, approachIndex)
                                 + (approachPartial ? ", segment (more to splice)" : ", route complete"));
                     }
                 }
@@ -2188,6 +2191,19 @@ final class EntityBody implements Body {
         return b.toString();
     }
 
+    /** Remaining-path fingerprint from index: hash + count, so logs can prove
+     *  executing a node only consumed it (remaining-after = remaining-before
+     *  minus that node) instead of rewriting the rest of the plan. */
+    private static String remainingKey(java.util.List<int[]> nodes, int from) {
+        if (nodes == null) return "none";
+        long h = 1469598103934665603L;
+        for (int i = Math.max(0, from); i < nodes.size(); i++) {
+            int[] n = nodes.get(i);
+            for (int v : n) { h ^= (v + 0x9e3779b97f4a7c15L); h *= 1099511628211L; }
+        }
+        return Long.toHexString(h) + "/" + Math.max(0, nodes.size() - Math.max(0, from));
+    }
+
     private String pathFingerprint(BlockPos dest, java.util.List<int[]> nodes) {
         StringBuilder b = new StringBuilder(me.blockPosition().toShortString())
                 .append('@').append(dest.toShortString());
@@ -2231,7 +2247,8 @@ final class EntityBody implements Body {
                 approachBestTick = me.tickCount;
                 approachPlaced.clear();
                 event("nav", "path", "commit", dest,
-                        nodes.size() + " steps, " + placements + " placements, reason=" + reason);
+                        nodes.size() + " steps, " + placements + " placements, remaining="
+                                + remainingKey(nodes, approachIndex) + " reason=" + reason);
                 return true;
             }
         }
@@ -2240,7 +2257,9 @@ final class EntityBody implements Body {
     /** Situation changed: end the committed path with a recorded reason. */
     private void clearApproach(String reason) {
         if (commitment.active())
-            event("nav", "path", "invalidate", approachTarget, "reason=" + reason);
+            event("nav", "path", "invalidate", approachTarget,
+                    "index=" + approachIndex + " remaining=" + remainingKey(approachNodes, approachIndex)
+                            + " reason=" + reason);
         commitment.invalidate(reason);
         approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
         approachReplans = 0; approachRestockTried = false;
@@ -2342,7 +2361,12 @@ final class EntityBody implements Body {
                     || (approachIndex < approachNodes.size() - 1 // final node: arrived() only, radius counts adjacent cell
                         && approachNodes.get(approachIndex)[1] == approachNodes.get(Math.max(0, approachIndex - 1))[1]
                         && passedClearNode(approachNodes.get(approachIndex))))) {
+            int[] doneNode = approachNodes.get(approachIndex);
             approachIndex++;
+            event("nav", "path", "step", approachTarget,
+                    "executed=" + doneNode[0] + "," + doneNode[1] + "," + doneNode[2]
+                            + " index=" + approachIndex + "/" + approachNodes.size()
+                            + " remaining=" + remainingKey(approachNodes, approachIndex));
             approachStepSince = me.tickCount;
             approachBestDist = Double.MAX_VALUE;
             approachBestTick = me.tickCount;
