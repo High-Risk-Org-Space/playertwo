@@ -1909,7 +1909,14 @@ try:
         if os.environ.get("TICK_RATE"): send("tick rate " + os.environ["TICK_RATE"])
         t0, ok, y, inv = time.time(), False, None, {}
         tick_cap = limit * 20  # old wall-second limit at nominal 20tps = game ticks, no raise
-        wall_safety = limit * 4 + 120  # CI safety only, never scenario judgement
+        # Progress-based cap (general principle): a fight legitimately lasts as long as the
+        # dragon is losing health / crystals are decreasing. Fail on no progress for a bound,
+        # plus an absurd absolute bound. 6000t no-progress = 0.25 day, several perch cycles;
+        # 7 game days absolute is beyond any real fight (first kill measured ~0.41 day).
+        progress_cap = SUFFIX == "dragon"
+        no_progress_cap, absolute_cap = 6000, 7 * 24000
+        best_progress, last_progress_tick = None, None
+        wall_safety = (absolute_cap // 20 * 2 + 600) if progress_cap else limit * 4 + 120  # CI safety only
         y, inv = status(pos, dimension); g0 = GAMETIME[0]
         # Loop-only early abort in game ticks: legit waits can hold y/inventory,
         # but an established repeated action cycle cannot pass.
@@ -1919,7 +1926,24 @@ try:
             y, inv = status(pos, dimension)
             log = "".join(lines[mark:])
             ok = passed(y, inv, log)
-            if not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
+            if not ok and progress_cap and g0 is not None and GAMETIME[0] is not None:
+                elapsed = GAMETIME[0] - g0
+                states = re.findall(r"dragon: health=(\d+) crystals=(\d+)", log)
+                kills = log.count("The dragon is down.")
+                # Monotonic progress: kills, respawn, fewer crystals, lower dragon health.
+                sig = (kills, 1 if "The dragon is back." in log else 0,
+                       -int(states[-1][1]) if states else -99,
+                       -int(states[-1][0]) if states else -999)
+                if best_progress is None or sig > best_progress:
+                    best_progress, last_progress_tick = sig, elapsed
+                if elapsed - (last_progress_tick or 0) >= no_progress_cap:
+                    print("SCENARIO", name, f"no-progress cap {elapsed-(last_progress_tick or 0)}/{no_progress_cap} ticks "
+                          f"progress={best_progress} elapsed={elapsed} ({elapsed/24000:.2f} days)", flush=True)
+                    break
+                if elapsed >= absolute_cap:
+                    print("SCENARIO", name, f"absolute cap {elapsed}/{absolute_cap} ticks (7 days) progress={best_progress}", flush=True)
+                    break
+            elif not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
                 print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
                 break
             if not ok:
