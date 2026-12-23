@@ -14,34 +14,59 @@ import java.util.*;
 public final class Pois {
     public enum Kind { BASE, FARM, RANCH, MINE, CONSTRUCTION, STATION, STORAGE, PORTAL }
 
-    public record Poi(Kind kind, String name, Spot at, int radius, String detail) {
+    public record Poi(Kind kind, String name, Spot at, int radius, String detail, boolean assigned) {
+        public Poi(Kind kind, String name, Spot at, int radius, String detail) {
+            this(kind, name, at, radius, detail, false);
+        }
         public JsonObject toJson() {
             JsonObject o = new JsonObject();
             o.addProperty("kind", kind.name()); o.addProperty("name", name); o.add("at", at.toJson());
             o.addProperty("radius", radius); o.addProperty("detail", detail);
+            o.addProperty("assigned", assigned);
             return o;
         }
         public static Poi fromJson(JsonObject o) {
             return new Poi(Kind.valueOf(o.get("kind").getAsString()), o.get("name").getAsString(),
                     Spot.fromJson(o.getAsJsonObject("at")), o.has("radius") ? o.get("radius").getAsInt() : 16,
-                    o.has("detail") ? o.get("detail").getAsString() : "");
+                    o.has("detail") ? o.get("detail").getAsString() : "",
+                    o.has("assigned") && o.get("assigned").getAsBoolean());
         }
     }
 
     private final List<Poi> pois = new ArrayList<>();
 
-    /** Register or move the named POI; one entry per kind+name. */
+    /** Register or move the named POI; one entry per kind+name. Automatic
+     *  registration never moves a player-assigned POI: the player's chosen
+     *  mine/farm/ranch location stands until the player clears it. */
     public void register(Kind kind, String name, Spot at, int radius, String detail) {
+        if (pois.stream().anyMatch(p -> p.kind() == kind && p.name().equals(name) && p.assigned())) return;
         pois.removeIf(p -> p.kind() == kind && p.name().equals(name));
         pois.add(new Poi(kind, name, at, radius, detail));
     }
 
+    /** Player assignment: this is where work of this kind happens. */
+    public void assign(Kind kind, String name, Spot at, int radius) {
+        pois.removeIf(p -> p.kind() == kind && p.name().equals(name));
+        pois.add(new Poi(kind, name, at, radius, "player-assigned", true));
+    }
+
+    public boolean remove(Kind kind, String name) {
+        return pois.removeIf(p -> p.kind() == kind && (name == null || p.name().equals(name)));
+    }
+
+    public List<Poi> ofKind(Kind kind) {
+        return pois.stream().filter(p -> p.kind() == kind).toList();
+    }
+
     public List<Poi> all() { return List.copyOf(pois); }
 
-    /** Nearest POI of a kind in a dimension to a spot, if any. */
+    /** The POI of a kind to work at: a player-assigned one in this dimension
+     *  wins over any automatic one; otherwise nearest in dimension. */
     public Optional<Poi> nearest(Kind kind, Spot from) {
-        return pois.stream().filter(p -> p.kind() == kind && p.at().dim().equals(from.dim()))
-                .min(Comparator.comparingDouble(p -> dist2(p.at(), from)));
+        var inDim = pois.stream().filter(p -> p.kind() == kind && p.at().dim().equals(from.dim())).toList();
+        return inDim.stream().filter(Poi::assigned)
+                .min(Comparator.comparingDouble(p -> dist2(p.at(), from)))
+                .or(() -> inDim.stream().min(Comparator.comparingDouble(p -> dist2(p.at(), from))));
     }
 
     public Optional<Poi> named(Kind kind, String name) {

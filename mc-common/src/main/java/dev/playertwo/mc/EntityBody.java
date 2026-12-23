@@ -724,6 +724,16 @@ final class EntityBody implements Body {
      * Returns why not, when neither is within reach; on success portalEntry/portalApproach are set.
      */
     private String scanPortal(boolean netherRoute) {
+        // Remembered portal POI first: memory, verified against the world.
+        var remembered = WorldData.get(level().getServer()).pois(me.ownerId()).named(
+                dev.playertwo.core.work.Pois.Kind.PORTAL, netherRoute ? "nether" : "end");
+        if (remembered.isPresent() && remembered.get().at().dim().equals(dimensionId())) {
+            BlockPos at = WorldData.pos(remembered.get().at());
+            if (level().hasChunkAt(at) && isPortalBlock(at)) {
+                BlockPos approach = approachFor(at, portalAxis(at));
+                if (approach != null) { portalEntry = at; portalApproach = approach; portalIgnite = null; return ""; }
+            }
+        }
         BlockPos c = me.blockPosition();
         List<BlockPos> lit = new ArrayList<>(), obsidian = new ArrayList<>();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -732,6 +742,7 @@ final class EntityBody implements Body {
                 for (int y = -PORTAL_HEIGHT; y <= PORTAL_HEIGHT; y++) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                     BlockState s = level().getBlockState(m);
+                    if (!visible(m)) continue; // one sensing rule: no portal x-ray
                     if (netherRoute && s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL)
                             && !level().getBlockState(m.below()).is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))
                         lit.add(m.immutable());
@@ -745,6 +756,8 @@ final class EntityBody implements Body {
             BlockPos approach = approachFor(entry, portalAxis(entry));
             if (approach == null) continue;
             portalEntry = entry; portalApproach = approach; portalIgnite = null;
+            registerPoi(dev.playertwo.core.work.Pois.Kind.PORTAL,
+                    netherRoute ? "nether" : "end", entry, 8, "");
             return "";
         }
         if (!netherRoute) return "there's no end portal near me";
@@ -1394,10 +1407,12 @@ final class EntityBody implements Body {
             // cave ore behind stone is not knowledge a player would have.
             if (!s.isAir() && visible(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s))) counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
         }
+        // One sensing rule: mobs count only with line of sight, same as blocks.
         for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(24))) {
-            if (e != me) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
+            if (e != me && me.hasLineOfSight(e)) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
         }
         seen.replace(counts);
+        refreshPoiFactors();
         seen.setBlocked(KnowledgeLoader.blockedHere(level()));
     }
 
@@ -1625,6 +1640,55 @@ final class EntityBody implements Body {
         return poi.map(p -> WorldData.pos(p.at())).orElse(null);
     }
 
+    /** Price sources worked at a shared POI by distance to that POI, so the
+     *  planner prefers the known ranch/mine/farm over unseen searching, and
+     *  prices a far site honestly. Quantified goals only: this changes source
+     *  cost, never invents a goal. */
+    void refreshPoiFactors() {
+        var pois = WorldData.get(level().getServer()).pois(me.ownerId());
+        Map<String, Double> factors = new HashMap<>();
+        var here = WorldData.spot(level(), me.blockPosition());
+        for (var poi : pois.all()) {
+            if (!poi.at().dim().equals(here.dim())) continue;
+            double d = Math.sqrt(poi.at().x() - here.x() == 0 && poi.at().z() - here.z() == 0 ? 0
+                    : Math.pow(poi.at().x() - here.x(), 2) + Math.pow(poi.at().z() - here.z(), 2));
+            double factor = 0.5 + d / 64.0;
+            switch (poi.kind()) {
+                case RANCH -> factors.merge(poi.name(), factor, Math::min);
+                case FARM -> { if (!poi.detail().isEmpty()) factors.merge(poi.detail(), factor, Math::min); }
+                case MINE -> factors.merge("poi:mine", factor, Math::min);
+                default -> { }
+            }
+        }
+        // Prospectable sources share the mine POI price under their own ids.
+        Double mine = factors.remove("poi:mine");
+        if (mine != null) for (String id : KnowledgeLoader.PROSPECTABLE_IDS) factors.merge(id, mine, Math::min);
+        seen.setPoiFactors(factors);
+    }
+
+    /** Player assignment entry point (/companion poi). */
+    String assignPoi(String kindName, String name, BlockPos at) {
+        dev.playertwo.core.work.Pois.Kind kind;
+        try { kind = dev.playertwo.core.work.Pois.Kind.valueOf(kindName.toUpperCase(java.util.Locale.ROOT)); }
+        catch (IllegalArgumentException e) { return "unknown POI kind " + kindName + " (base farm ranch mine construction station storage portal)"; }
+        var data = WorldData.get(level().getServer());
+        data.pois(me.ownerId()).assign(kind, name, WorldData.spot(level(), at), 32);
+        data.changed();
+        event("poi", "assignPoi", kind.name().toLowerCase(java.util.Locale.ROOT), at, name);
+        return kind.name().toLowerCase(java.util.Locale.ROOT) + " '" + name + "' set at " + at.toShortString()
+                + " - work of that kind happens there until cleared";
+    }
+
+    String clearPoi(String kindName, String name) {
+        dev.playertwo.core.work.Pois.Kind kind;
+        try { kind = dev.playertwo.core.work.Pois.Kind.valueOf(kindName.toUpperCase(java.util.Locale.ROOT)); }
+        catch (IllegalArgumentException e) { return "unknown POI kind " + kindName; }
+        var data = WorldData.get(level().getServer());
+        boolean removed = data.pois(me.ownerId()).remove(kind, name);
+        if (removed) data.changed();
+        return removed ? "cleared " + kindName + (name == null ? "" : " '" + name + "'") : "no such POI";
+    }
+
     String poiSummary() {
         var all = WorldData.get(level().getServer()).pois(me.ownerId()).all();
         if (all.isEmpty()) return "none";
@@ -1679,7 +1743,11 @@ final class EntityBody implements Body {
                 // Anchor the job at the shared POI for this work (ranch/farm/mine) so every
                 // companion works the same ground; only a first-ever job anchors here.
                 var poiKind = source.kind() == Source.Kind.RANCH ? dev.playertwo.core.work.Pois.Kind.RANCH
-                        : source.prospectable() ? dev.playertwo.core.work.Pois.Kind.MINE : null;
+                        : source.prospectable() ? dev.playertwo.core.work.Pois.Kind.MINE
+                        : source.kind() == Source.Kind.BLOCK && (KnowledgeLoader.grows(
+                                BuiltInRegistries.BLOCK.get(Compat.id(source.id())))
+                                || BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS))
+                                ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : poiAt(poiKind);
                 jobAnchor = poi != null ? poi : me.blockPosition();
             } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
@@ -3815,7 +3883,23 @@ final class EntityBody implements Body {
      * just-built machine's own drive hides its station from where the builder stands
      * (crushing wheels behind their gearboxes), and walkTo sorts out the approach.
      */
-    BlockPos findStation(Block block) { return findBlock(Set.of(block), true); }
+    BlockPos findStation(Block block) {
+        BlockPos seenAt = findBlock(Set.of(block), false);
+        if (seenAt != null) {
+            registerPoi(dev.playertwo.core.work.Pois.Kind.STATION,
+                    BuiltInRegistries.BLOCK.getKey(block).toString(), seenAt, 8, "");
+            return seenAt;
+        }
+        // Not in sight: a remembered station POI is memory, not x-ray. Verify
+        // the block still stands there before trusting it.
+        var poi = WorldData.get(level().getServer()).pois(me.ownerId()).named(
+                dev.playertwo.core.work.Pois.Kind.STATION, BuiltInRegistries.BLOCK.getKey(block).toString());
+        if (poi.isPresent() && poi.get().at().dim().equals(dimensionId())) {
+            BlockPos at = WorldData.pos(poi.get().at());
+            if (level().hasChunkAt(at) && level().getBlockState(at).is(block)) return at;
+        }
+        return null;
+    }
 
     /**
      * The best visible block of any of these. Ordinary things: nearest, low first. Trees: finish the one we're in. Ores: finish
@@ -3965,6 +4049,11 @@ final class EntityBody implements Body {
     @Override
     public void beginBuild(Goal.Build build) {
         buildAnchor = me.blockPosition();
+        var construction = WorldData.get(level().getServer()).pois(me.ownerId())
+                .named(dev.playertwo.core.work.Pois.Kind.CONSTRUCTION, build.name());
+        if (construction.isPresent() && construction.get().assigned()
+                && construction.get().at().dim().equals(dimensionId()))
+            buildAnchor = WorldData.pos(construction.get().at());
         buildUnderground = false;
         if (build.name().equals("shelter")) chooseShelterSite();
         // A mana supply line is anchored on the standing station it supplies (its
@@ -9376,9 +9465,17 @@ final class EntityBody implements Body {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) { // upward scan: visible target on slope/pillar 11-16 above start (nav seeds 2,3,6)
             String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
-            // Close counts even occluded: a just-built machine's own drive hides its station
-            // block from where the builder ends up standing (crushing wheels behind gearboxes).
-            if (id != null && !found.contains(id) && (m.distSqr(c) <= 144 || visible(m))) found.add(id);
+            // One sensing rule: visible only. A station hidden behind its own
+            // machine is remembered via its STATION POI below, not x-rayed.
+            if (id != null && !found.contains(id) && visible(m)) found.add(id);
+        }
+        for (var poi : WorldData.get(level().getServer()).pois(me.ownerId())
+                .ofKind(dev.playertwo.core.work.Pois.Kind.STATION)) {
+            if (!poi.at().dim().equals(dimensionId()) || found.contains(poi.name())) continue;
+            BlockPos at = WorldData.pos(poi.at());
+            if (at.distSqr(c) <= (double) SCAN_RADIUS * SCAN_RADIUS && level().hasChunkAt(at)
+                    && BuiltInRegistries.BLOCK.getKey(level().getBlockState(at).getBlock()).toString().equals(poi.name()))
+                found.add(poi.name());
         }
         if (found.contains("bloodmagic:altar") && BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
             BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
