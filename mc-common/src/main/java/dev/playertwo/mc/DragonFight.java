@@ -791,17 +791,22 @@ final class DragonFight {
                     return Status.RUNNING;
                 }
                 // The whole 3x3 platform footprint, top-down so removing the base doesn't drop columnTop and strand upper layers.
+                boolean clearable = false;
                 for (int y = Math.max(columnTop, cageStand.getY() + 4); y >= cageStand.getY(); y--)
                     for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
                         BlockPos cell = new BlockPos(cageStand.getX() + dx, y, cageStand.getZ() + dz);
                         var state = body.level().getBlockState(cell);
                         if (state.isAir() || state.is(Blocks.BEDROCK) || state.is(Blocks.OBSIDIAN)) continue;
+                        clearable = true;
                         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) <= 4.5 * 4.5) {
                             body.mineCell(cell);
                             return Status.RUNNING;
                         }
                     }
-                return Status.RUNNING;
+                // Nothing clearable: scaffoldStanding() counts tracked scaffold anywhere
+                // (run 51279506504: 231 island-wide), so this branch can fire with an
+                // already-clear column. Fall through to goto/climb instead of looping.
+                if (clearable) return Status.RUNNING;
             }
             if (contiguousTop(cageStand) < cageStand.getY() && !arrived(stand, 0.4)) {
                 if (!avoidEndermen()) gotoPoint(stand);
