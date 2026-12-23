@@ -1288,6 +1288,16 @@ final class EntityBody implements Body {
             mineCell(buried); // buried to the waist (escape staircase, run 50684716663): dig out, don't suffocate in place
             return;
         }
+        if (me.isInWall() && fs.getCollisionShape(level(), buried).isEmpty()
+                && hs.getCollisionShape(level(), head).isEmpty()) {
+            // Own cells are open but the bounding box overlaps a neighbouring
+            // column (drifted against an obsidian pillar while mining cage bars
+            // at 39,74,0, dragon arena run 51275610503, suffocated in place):
+            // centre on our own cell, away from the overlapping column.
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(buried.getX() + 0.5, me.getY(), buried.getZ() + 0.5, 1.0);
+            return;
+        }
         if (!hs.getCollisionShape(level(), head).isEmpty() && (me.isInWall() || hs.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) {
             if (hs.getDestroySpeed(level(), head) >= 0) mineCell(head);
             for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
