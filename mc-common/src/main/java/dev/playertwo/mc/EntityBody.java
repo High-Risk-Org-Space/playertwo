@@ -3520,12 +3520,20 @@ final class EntityBody implements Body {
             me.getNavigation().stop();
             // Never dig the end of a bridge from on top of it: step back first.
             if (top.equals(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ())) && open(top.below()) && open(top.below(2)) && open(top.below(3))) {
+                boolean stepped = false;
                 for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                     BlockPos back = top.relative(dir);
                     if (open(back) || !open(back.above()) || !open(back.above(2))) continue;
                     me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
-                    return Status.RUNNING;
+                    stepped = true;
+                    break;
                 }
+                if (stepped) return Status.RUNNING;
+                // No safe step-back: leave the block under our feet. Mining it
+                // drops the body off the bridge it just built (bridge-to-log
+                // run 51293384750, log in hand at t=192, fell to y=-56).
+                scaffold.pop();
+                continue;
             }
             if (mineCell(top)) scaffold.pop();
             return Status.RUNNING;
