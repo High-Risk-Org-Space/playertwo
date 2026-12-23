@@ -654,6 +654,17 @@ final class DragonFight {
         }
         me.getNavigation().stop();
         if (!body.survivor().hasBow()) return done(Status.FAILED, "I need a bow and arrows for the crystals");
+        String arcBlocked = body.survivor().shotArcBlocked(aim, cageStage == 3);
+        if (arcBlocked != null) {
+            // The chosen arc buries itself in a block (the pillar) before reaching the crystal:
+            // rotating side is the answer, not a volley into obsidian.
+            body.dbg("dragon: arc blocked at " + arcBlocked + ", trying angle " + (crystalAngle + 1));
+            crystalShots = 0;
+            crystalAngle++;
+            crystalShotAt = me.tickCount;
+            return Status.RUNNING;
+        }
+        if (crystalShots >= 4 && me.tickCount - crystalShotAt <= 160) return Status.RUNNING; // volley in flight, wait
         if (crystalShots >= 4 && me.tickCount - crystalShotAt > 160) {
             // Four shots and it's still there: the angle is wrong, take another side of the pillar
             // rather than emptying the quiver into the obsidian.

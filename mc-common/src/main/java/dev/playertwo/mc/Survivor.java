@@ -636,6 +636,31 @@ final class Survivor {
         return true;
     }
 
+    /**
+     * Simulate the chosen arc with block collision. Returns the blocking cell, or null if the arc
+     * reaches the target neighbourhood clear. The aim solver alone is obstacle-blind: a lob that
+     * mathematically passes through a crystal can still bury itself in its pillar.
+     */
+    String shotArcBlocked(Vec3 target, boolean flatOnly) {
+        Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
+        Vec3 dir = aim(start, target, Vec3.ZERO, 3.0, flatOnly);
+        Vec3 v = dir.scale(3.0);
+        Vec3 pos = start;
+        for (int t = 0; t < 160; t++) {
+            Vec3 next = pos.add(v);
+            if (next.distanceToSqr(target) < 2.25) return null;
+            var hit = body.level().clip(new net.minecraft.world.level.ClipContext(pos, next,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, me));
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK)
+                return hit.getBlockPos().toShortString();
+            pos = next;
+            v = v.scale(0.99).add(0, -0.05, 0);
+            if (v.y < 0 && pos.y < Math.min(start.y, target.y) - 24) break;
+        }
+        return null;
+    }
+
     /** Launch direction for an arrow of the given speed to pass through a moving point, drop and drag included. */
     private static Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed, boolean flatOnly) {
         Vec3 flat = new Vec3(target.x - start.x, 0, target.z - start.z);
