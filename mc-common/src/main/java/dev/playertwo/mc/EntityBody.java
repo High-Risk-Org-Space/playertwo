@@ -3085,11 +3085,15 @@ final class EntityBody implements Body {
         // and is not enclosed overhead: walled in on every side well below the
         // surrounding ground is still underground (shaft arena run 51277802095,
         // ascend/mineStep looped x24, dirt never placed).
-        boolean walledIn = true;
-        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL)
-            if (open(p.relative(d)) && open(p.relative(d).above())) { walledIn = false; break; }
+        boolean openGroundNeighbour = false;
+        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos side = p.relative(d);
+            int sideGround = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    side.getX(), side.getZ());
+            if (open(side) && open(side.above()) && sideGround <= p.getY() + 2) { openGroundNeighbour = true; break; }
+        }
         if (!enclosedHere() && level().canSeeSky(p.above()) && !me.isInWater()
-                && (p.getY() >= surface - 2 || !walledIn)) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
+                && (p.getY() >= surface - 2 || openGroundNeighbour)) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
         if (p.getY() >= surface && !enclosedHere()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
         if (p.getY() >= surface && enclosedHere()) {
             // At surface height but roofed in (canopy/riverbank overhang, bow run
@@ -3174,6 +3178,12 @@ final class EntityBody implements Body {
             int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             if (y < ground - 2 || y > ground + 1) continue;
             BlockPos cell = new BlockPos(x, y, z);
+            // The destination is somewhere else: in a shaft through a dirt block
+            // the wide median is the flat ground around it and the nearest
+            // in-band cell was the companion's own shaft cell -- goto nowhere,
+            // staircase digs a side cell, ascend declares surface, loop
+            // (run 51280101538). Tunnel out to a cell columns away instead.
+            if (Math.abs(dx) + Math.abs(dz) < 3 && y <= p.getY() + 2) continue;
             if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
             double d = cell.distSqr(p);
             if (d < bestD) { bestD = d; best = cell; }
