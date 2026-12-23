@@ -255,6 +255,16 @@ public final class Compat {
      *  idle ticks, peaceful clears non-friendly, persistence/custom-name exempt.
      *  Skipped entirely when a real player is within 128 (vanilla already covers
      *  the area). Structure spawn overrides are not replicated; biome list only. */
+    // Debug counters for the failure dump: distinguishes spawn-too-far / too-rare / despawn.
+    static long spawnAttempts, spawnOk, spawnRejectDist, spawnRejectRules, spawnRejectObstruct, spawnDespawns;
+    static int spawnChunks, spawnMonsterCap, spawnMonsterCount;
+    static String spawnerStats() {
+        return "spawner chunks=" + spawnChunks + " monster=" + spawnMonsterCount + "/" + spawnMonsterCap
+                + " attempts=" + spawnAttempts + " spawned=" + spawnOk + " rejectDist=" + spawnRejectDist
+                + " rejectRules=" + spawnRejectRules + " rejectObstruct=" + spawnRejectObstruct
+                + " despawns=" + spawnDespawns;
+    }
+
     static void spawnAround(ServerLevel level, net.minecraft.core.BlockPos centre) {
         if (!level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_DOMOBSPAWNING)) return;
         for (var p : level.players()) if (p.blockPosition().distSqr(centre) < 128 * 128) return;
@@ -268,10 +278,10 @@ public final class Compat {
             if (peaceful && !category.isFriendly()) { m.discard(); continue; }
             if (m.isPersistenceRequired() || m.requiresCustomPersistence()) continue;
             double distSqr = m.blockPosition().distSqr(centre);
-            if (distSqr > 128 * 128 && m.removeWhenFarAway(distSqr)) { m.discard(); continue; }
+            if (distSqr > 128 * 128 && m.removeWhenFarAway(distSqr)) { m.discard(); spawnDespawns++; continue; }
             if (distSqr < 32 * 32) m.setNoActionTime(0);
             else if (m.getNoActionTime() > 600 && random.nextInt(800) == 0
-                    && m.removeWhenFarAway(distSqr)) m.discard();
+                    && m.removeWhenFarAway(distSqr)) { m.discard(); spawnDespawns++; }
         }
         // Spawnable chunks: loaded chunks within simulation radius of companion.
         int ccx = centre.getX() >> 4, ccz = centre.getZ() >> 4;
@@ -297,6 +307,9 @@ public final class Compat {
                     net.minecraft.world.entity.MobCategory.MONSTER.getMaxInstancesPerChunk() * chunks.size() / 289,
                     counts.getOrDefault(net.minecraft.world.entity.MobCategory.CREATURE, 0),
                     net.minecraft.world.entity.MobCategory.CREATURE.getMaxInstancesPerChunk() * chunks.size() / 289);
+        spawnChunks = chunks.size();
+        spawnMonsterCap = net.minecraft.world.entity.MobCategory.MONSTER.getMaxInstancesPerChunk() * chunks.size() / 289;
+        spawnMonsterCount = counts.getOrDefault(net.minecraft.world.entity.MobCategory.MONSTER, 0);
         boolean persistentCycle = level.getGameTime() % 400 == 0;
         for (var category : net.minecraft.world.entity.MobCategory.values()) {
             int maxPerChunk = category.getMaxInstancesPerChunk();
@@ -316,7 +329,8 @@ public final class Compat {
                 int y = minY + random.nextInt(surfaceY - minY);
                 var pos = new net.minecraft.core.BlockPos(x, y, z);
                 double distSqr = pos.distSqr(centre);
-                if (distSqr < 24 * 24 || distSqr > 128 * 128) continue;
+                spawnAttempts++;
+                if (distSqr < 24 * 24 || distSqr > 128 * 128) { spawnRejectDist++; continue; }
                 var mobs = level.getBiome(pos).value().getMobSettings().getMobs(category);
                 if (mobs.isEmpty()) continue;
                 var pick = net.minecraft.util.random.WeightedRandom
@@ -338,15 +352,17 @@ public final class Compat {
                     if (pd < 24 * 24 || pd > 128 * 128) continue;
                     if (!level.hasChunkAt(ppos)) continue;
                     if (!net.minecraft.world.entity.SpawnPlacements.checkSpawnRules(pick.type, level,
-                            net.minecraft.world.entity.MobSpawnType.NATURAL, ppos, random)) continue;
+                            net.minecraft.world.entity.MobSpawnType.NATURAL, ppos, random)) { spawnRejectRules++; continue; }
                     var entity = pick.type.create(level);
                     if (!(entity instanceof net.minecraft.world.entity.Mob mob)) continue;
                     mob.moveTo(px + 0.5, py, pz + 0.5, random.nextFloat() * 360, 0);
-                    if (!mob.checkSpawnObstruction(level)) continue;
+                    if (!mob.checkSpawnObstruction(level)) { spawnRejectObstruct++; continue; }
                     group = mob.finalizeSpawn(level, level.getCurrentDifficultyAt(ppos),
                             net.minecraft.world.entity.MobSpawnType.NATURAL, group, null);
-                    if (level.addFreshEntity(mob))
+                    if (level.addFreshEntity(mob)) {
                         counts.merge(category, 1, Integer::sum);
+                        spawnOk++;
+                    }
                 }
             }
         }

@@ -1097,6 +1097,14 @@ final class EntityBody implements Body {
                 + " spiders128=" + level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
                         me.getBoundingBox().inflate(128),
                         e -> CompanionEntity.typeId(e).equals("minecraft:spider")).size());
+        var nearestSpider = level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
+                        me.getBoundingBox().inflate(160),
+                        e -> CompanionEntity.typeId(e).equals("minecraft:spider") && e.isAlive())
+                .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
+        out.add(Compat.spawnerStats()
+                + " nearestSpider=" + (nearestSpider == null ? "none"
+                        : nearestSpider.blockPosition().toShortString()
+                                + " dist=" + String.format(Locale.ROOT, "%.1f", Math.sqrt(me.distanceToSqr(nearestSpider)))));
         out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=not-modelled"
                 + " air=" + me.getAirSupply() + " xpLevel=" + me.experience().level()
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
