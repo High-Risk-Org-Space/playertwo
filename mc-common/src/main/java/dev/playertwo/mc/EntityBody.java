@@ -2123,6 +2123,17 @@ final class EntityBody implements Body {
             skipApproach(work, "refusing dig-straight-down step to " + nextPos.toShortString());
             return;
         }
+        // Step-up from off-centre: body drifted outside the prev cell (passedClearNode
+        // radius) and hopping diagonally presses it into the scaffold corner forever
+        // (dragon arena 51289659793 prev31,70,21 exact30.56,70,21.20). Centre on the
+        // prev node first, as the pillar step does, then hop.
+        if (next[1] == prev[1] + 1 && !me.isInWater() && me.onGround()
+                && Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5)) > 0.6
+                && Math.abs(me.getY() - prev[1]) < 0.6) {
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
+            return;
+        }
         // Horizontal step: dig the cells the body passes through, place a floor if the step
         // crosses air, then walk (hopping up a step).
         List<BlockPos> dig = new ArrayList<>();
