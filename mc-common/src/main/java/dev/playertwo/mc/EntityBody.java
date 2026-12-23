@@ -905,6 +905,13 @@ final class EntityBody implements Body {
     /** Record one detailed action for the failure dump: subsystem, caller, target, mining
      *  before/after, navigation state, position, reason. Repeats collapse in the ring. */
     void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason) {
+        // Also to the debug log (dbg suppresses consecutive identical lines for
+        // 100t): the stall detector reads log lines live, the ring only reaches
+        // the post-stall dump — registerPoi x19435 (segment 51304101027) was
+        // counted in the dump but invisible to any detector while it repeated.
+        dbg("decision-event " + subsystem + "/" + caller + "/" + action
+                + (at == null ? "" : " @ " + at.toShortString())
+                + (reason == null || reason.isEmpty() ? "" : " " + reason));
         events.add(new EventRing.Event(me.tickCount, subsystem, caller, action,
                 at == null ? "" : at.toShortString(), miningBefore, miningAfter,
                 me.getNavigation().isDone() ? "idle" : "moving",
@@ -917,6 +924,9 @@ final class EntityBody implements Body {
 
     /** Brain decision (goal/plan/step/idle/stop) recorded with tick, position and reason. */
     @Override public void decision(String action, String target, String reason) {
+        dbg("decision-event decision/brain/" + action
+                + (target == null || target.isEmpty() ? "" : " " + target)
+                + (reason == null || reason.isEmpty() ? "" : " " + reason));
         events.add(new EventRing.Event(me.tickCount, "decision", "brain", action,
                 target == null ? "" : target, -1, -1,
                 me.getNavigation().isDone() ? "idle" : "moving",
@@ -1613,7 +1623,7 @@ final class EntityBody implements Body {
     // ---- shared POIs: work at the base/farm/ranch/mine, not wherever we stand ----
     void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) {
         var data = WorldData.get(level().getServer());
-        data.pois(me.ownerId()).register(kind, name, WorldData.spot(level(), at), radius, detail);
+        if (!data.pois(me.ownerId()).register(kind, name, WorldData.spot(level(), at), radius, detail)) return;
         data.changed();
         event("poi", "registerPoi", kind.name().toLowerCase(java.util.Locale.ROOT), at, name + " " + detail);
     }

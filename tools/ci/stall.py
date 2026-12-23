@@ -8,6 +8,9 @@ inventory) is unchanged:
 
 1. Identical plan/decision fingerprint replanned >=3 times (city doorway,
    run 51274020802: identical 13-node NAVPLAN x5, then 4,909 idle ticks).
+   Decision/registration events count the same as plans (segment
+   51304101027: registerPoi x19435 — ring-only events never reached this
+   detector, and the fingerprint regex matched plan/nav lines only).
 2. Same action line repeated >=8 times over >=600 ticks (canopy loop,
    run 50947131134: escape/hunt x13487).
 3. Pure stillness: signature unchanged for stall_ticks with no progress.
@@ -34,6 +37,9 @@ _PROGRESS = re.compile(
 _PLAN = re.compile(
     r"NAVPLAN|plan for |step \d+/\d+|skipping .* for |approach step|"
     r"wedged repeatedly|replanning to", re.I)
+# Any identical decision/registration event repeated with no state change is
+# the same established loop as an identical replan, whatever subsystem made it.
+_DECISION = re.compile(r"decision-event|registerPoi", re.I)
 _TS = re.compile(r"^\[[^\]]*\]\s*(\[[^\]]*\]\s*)*")
 _NUM = re.compile(r"-?\d+(\.\d+)?")
 
@@ -57,12 +63,14 @@ class StallDetector:
         self.since = None
         self.lines = Counter()
         self.plans = Counter()
+        self.decisions = Counter()
         self.progress_seen = set()
         self.polls = 0
 
     def _reset(self, now, signature):
         self.sig, self.since = signature, now
-        self.lines, self.plans, self.progress_seen, self.polls = Counter(), Counter(), set(), 0
+        self.lines, self.plans, self.decisions = Counter(), Counter(), Counter()
+        self.progress_seen, self.polls = set(), 0
 
     def observe(self, now, signature, new_log_lines=()):
         """Return abort reason or None. now = game tick; signature: progress state."""
@@ -73,11 +81,13 @@ class StallDetector:
         for line in new_log_lines:
             if "previous line repeated" in line or "snapshot pos=" in line or " diag " in line:
                 continue  # repeat markers/diag are not actions (run 50985839666)
+            if _DECISION.search(line):
+                self.decisions[_norm(line, keep_numbers=True)] += 1
             if _PROGRESS.search(line):
                 exact = _norm(line, keep_numbers=True)
                 if exact not in self.progress_seen:
                     self.progress_seen.add(exact)
-                    self.since, self.lines, self.plans = now, Counter(), Counter()
+                    self.since, self.lines, self.plans, self.decisions = now, Counter(), Counter(), Counter()
                 continue  # progress lines are never loop actions
             if _PLAN.search(line):
                 self.plans[_norm(line, keep_numbers=True)] += 1
@@ -86,8 +96,13 @@ class StallDetector:
                 self.lines[n] += 1
         held = now - self.since
         plan, plan_repeats = (self.plans.most_common(1) or [("", 0)])[0]
+        decision, decision_repeats = (self.decisions.most_common(1) or [("", 0)])[0]
         top, repeats = (self.lines.most_common(1) or [("", 0)])[0]
         aware = f"signature={signature!r}"
+        if held >= PLAN_TICKS and decision_repeats >= self.plan_repeats:
+            return (f"identical decision event repeated x{decision_repeats} with no state change over "
+                    f"{int(held)} game ticks; aware: {aware}; progressing: no; "
+                    f"why: same decision fingerprint: {decision}")
         if held >= PLAN_TICKS and plan_repeats >= self.plan_repeats:
             return (f"identical plan replanned x{plan_repeats} with no state change over "
                     f"{int(held)} game ticks; aware: {aware}; progressing: no; "

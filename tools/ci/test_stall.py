@@ -85,3 +85,30 @@ for t in range(0, 6000, 300):
     sig = ((13, -49 + t // 3000, 5), "GoTo", (("sand", t // 600),))
     assert d.observe(t, sig, [f"debug mining sand broken count={t//300}"]) is None
 print("falling-sand clearing: no abort")
+
+# registerPoi repeat (segment 51304101027): identical registration decision
+# event every poll (dbg emits at most every 100t), signature unchanged,
+# nav idle underground. Was x19435 counted only in the post-stall dump;
+# must abort in hundreds of ticks.
+d = StallDetector(); sig = ((-4, 18, -163), "Obtain[feather]", (("feather", 3),))
+reason = None
+for t in range(0, 19435, 100):
+    reason = d.observe(t, sig, ["[t] debug decision-event poi/registerPoi/ranch @ -19, 18, -155 minecraft:chicken herd=7"])
+    if reason: break
+assert reason and t <= 400, (reason, t)
+print(f"registerPoi repeat aborted at {t} game ticks: {reason}")
+
+# Any subsystem: identical brain decision repeated, no state change.
+d = StallDetector(); sig = ((10, 64, 10), "Obtain[iron_ingot]", ())
+reason = None
+for t in range(0, 6000, 100):
+    reason = d.observe(t, sig, ["[t] debug decision-event decision/brain/plan-failed iron_ingot have=0 need=1"])
+    if reason: break
+assert reason and t <= 400, (reason, t)
+print(f"identical decision aborted at {t} game ticks")
+
+# Legit decision events with changing counters/targets: no abort.
+d = StallDetector(); sig = ((10, 64, 10), "Obtain[cobblestone]", ())
+for t in range(0, 6000, 100):
+    assert d.observe(t, sig, [f"[t] debug decision-event mining/mineCell/progress @ {10+t//100}, 64, 10 progress={t}"]) is None
+print("changing decision events: no abort")

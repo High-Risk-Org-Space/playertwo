@@ -30,10 +30,21 @@ public final class Pois {
 
     private final List<Poi> pois = new ArrayList<>();
 
-    /** Register or move the named POI; one entry per kind+name. */
-    public void register(Kind kind, String name, Spot at, int radius, String detail) {
-        pois.removeIf(p -> p.kind() == kind && p.name().equals(name));
+    /** Register or move the named POI; one entry per kind+name. Returns false when
+     *  the identical kind+name+cell is already registered (detail refreshed in
+     *  memory only): callers re-register every tick while working at a POI
+     *  (ranch herd, segment 51304101027 registerPoi x19435), and an unchanged
+     *  registration is not a decision, an event, or a state change. */
+    public boolean register(Kind kind, String name, Spot at, int radius, String detail) {
+        for (int i = 0; i < pois.size(); i++) {
+            Poi old = pois.get(i);
+            if (old.kind() == kind && old.name().equals(name)) {
+                pois.set(i, new Poi(kind, name, at, radius, detail));
+                return !old.at().equals(at);
+            }
+        }
         pois.add(new Poi(kind, name, at, radius, detail));
+        return true;
     }
 
     public List<Poi> all() { return List.copyOf(pois); }
