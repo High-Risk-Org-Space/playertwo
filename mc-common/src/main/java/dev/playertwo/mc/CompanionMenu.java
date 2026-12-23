@@ -385,7 +385,7 @@ public final class CompanionMenu extends AbstractContainerMenu {
             data.changed();
             sp.sendSystemMessage(Component.literal("<" + companion.getName().getString() + "> Order " + o.describe() + "."));
             companion.brain().setGoal(new Goal.Duty());
-        else if (job.equals("refuel")) companion.brain().setGoal(new Goal.Refuel());
+        } else if (job.equals("refuel")) companion.brain().setGoal(new Goal.Refuel());
         else companion.brain().setGoal(new Goal.Job(job, dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS));
     }
 
