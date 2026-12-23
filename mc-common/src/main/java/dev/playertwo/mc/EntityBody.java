@@ -2828,22 +2828,22 @@ final class EntityBody implements Body {
      * True while there is falling material to clear or still in transit.
      */
     private boolean clearFalling(BlockPos dest) {
-        for (int dy = 0; dy <= 2; dy++) {
+        // Exhaust the whole falling column over the destination from beside the
+        // step, lowest first, before stepping in: checking only dest..dest+3 let
+        // the rest of the column fall later into feet/head, and the body rode
+        // the fallen pile up suffocating (arena run 51220445850 health 20->14,
+        // pos climbed tunnel y-49 to y-45). A solid non-falling roof supports
+        // whatever is above it, so the scan stops there.
+        for (int dy = 0; dy <= 12; dy++) {
             BlockPos cell = dest.above(dy);
-            if (level().getBlockState(cell).getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+            BlockState st = level().getBlockState(cell);
+            if (st.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+                if (dy > 2) event("escape", "clearFalling", "dig-overhead", cell,
+                        "falling column over step, digging it from beside");
                 mineCell(cell);
                 return true;
             }
-        }
-        // More above, with air under it down to headroom: it is about to fall through.
-        // Waiting beside it forever looped escape at 25,50,56 (iron run 50984888260,
-        // stuck level 84, tunnel cells open all directions): dig the falling block
-        // itself from beside the step, like a player clearing a gravel pocket.
-        if (level().getBlockState(dest.above(3)).getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                && open(dest.above(2))) {
-            event("escape", "clearFalling", "dig-overhead", dest.above(3), "falling block over step, digging it");
-            mineCell(dest.above(3));
-            return true;
+            if (!st.getCollisionShape(level(), cell).isEmpty()) return false; // solid roof
         }
         return false;
     }
