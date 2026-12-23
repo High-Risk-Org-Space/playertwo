@@ -9236,7 +9236,7 @@ final class EntityBody implements Body {
         // that never moved the mob and the craft failed x67 in a replan loop
         // (iron kit build run 51187920025, pos -198,62,-58 inWater nav idle).
         BlockPos stand = placeableStandCell();
-        if (stand != null && me.blockPosition().distSqr(stand) > 2) {
+        if (stand != null && me.blockPosition().distSqr(stand) > 2 && roomTries <= 600) { // then platform/dry fallthrough
             if (++roomTries > 2400) {
                 roomTries = 0;
                 fail("there's no room to set anything down here");
