@@ -2210,7 +2210,10 @@ final class EntityBody implements Body {
         int maxEnd = approachIndex;
         while (maxEnd + 1 < approachNodes.size() && maxEnd - approachIndex < 12) {
             int[] a = approachNodes.get(maxEnd), b = approachNodes.get(maxEnd + 1);
-            if (Math.abs(b[1] - a[1]) > 1 || (b[0] == a[0] && b[2] == a[2])) break; // pillar/drop: careful step
+            // Level only: string-pulling at speed across step-up bridge nodes
+            // overshot the edge into lava beside the route (seed 63, died at
+            // 13.87,-56.45,3.18). Steps keep the careful single-cell step.
+            if (b[1] != a[1]) break;
             BlockPos bp = new BlockPos(b[0], b[1], b[2]);
             if (solid(bp) || solid(bp.above()) || !solid(bp.below())
                     || !level().getFluidState(bp).isEmpty()) break;
