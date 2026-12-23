@@ -767,6 +767,28 @@ def prospect_no_pickaxe(ox):
     return cmds, (ox + 2, -60, 5), gear, "get 1 raw iron", \
         lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1
 
+def prospect_empty_branch(ox):
+    """Plan-stability audit 3: stone massif with NO iron ore. Branch mining
+    returns nothing and wears the pickaxe out; the plan must change only for
+    that recorded chance outcome (relocate, or replan to a replacement
+    pickaxe from carried materials), never hand-digging host rock."""
+    cmds = [f"fill {ox+4} -61 0 {ox+34} -41 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1",
+            "companion give minecraft:cobblestone 16",
+            "companion give minecraft:stick 8",
+            "companion give minecraft:crafting_table 1",
+            "companion give minecraft:dirt 32"]
+    def ok(y, inv, log):
+        prospected = "prospecting minecraft:iron_ore" in log
+        chance_replan = ("classification=chance" in log
+                         and ("trigger=step-failed" in log or "relocating" in log))
+        tools = ("stone_pickaxe" in log and ("right tool" in log or "relocating" in log
+                                            or inv.get("minecraft:stone_pickaxe", 0) >= 1))
+        hand_digging = ("minecraft:stone tool=hand" in log
+                        or "minecraft:deepslate tool=hand" in log)
+        return prospected and chance_replan and tools and not hand_digging
+    return cmds, (ox + 10, -40, 5), gear, "get 1 raw iron", ok
+
 def flooded_pocket_escape(ox):
     """Segment 51390435321: escape surface route and another travelNav
     target alternated x39, dig progress reset, no movement owner.
@@ -1352,6 +1374,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("craft chest station across gap", 300, station_across_gap),
              ("flooded pocket escape owns nav", 300, flooded_pocket_escape),
              ("prospect with no pickaxe crafts one", 300, prospect_no_pickaxe),
+             ("empty branch mine replans to tools not hand digging", 300, prospect_empty_branch),
              ("goto across scaffold bridge", 300, scaffold_bridge_goto),
              ("teardown transit scaffold no place-mine loop", 300, teardown_transit_scaffold),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),

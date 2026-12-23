@@ -184,6 +184,73 @@ class RoadmapTest {
     }
 
     @Test
+    void planChangesRecordTriggerAndClassification() throws java.io.IOException {
+        // Plan stability audit: executing a step must not alter the remaining plan
+        // without a recorded trigger. A surplus gather yield and an empty-branch
+        // (prospectable) failure are chance outcomes; both replans must say so,
+        // with remaining-plan fingerprint, and the next plan-chosen must carry it.
+        AdapterRegistry ad = new AdapterRegistry();
+        try (var r = new java.io.InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/minecraft.json"))) { ad.load(r); }
+        Knowledge k = new Knowledge();
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3));
+        k.addRecipe(new Recipe("planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_log")), "minecraft:oak_planks", 4));
+        k.addRecipe(new Recipe("table", "minecraft:crafting", List.of(Ingredient.of(4, "minecraft:oak_planks")), "minecraft:crafting_table", 1));
+        k.addRecipe(new Recipe("stick", "minecraft:crafting", List.of(Ingredient.of(2, "minecraft:oak_planks")), "minecraft:stick", 4));
+        k.addRecipe(new Recipe("pick", "playertwo:crafting_table",
+                List.of(Ingredient.of(3, "minecraft:oak_planks"), Ingredient.of(2, "minecraft:stick")), "minecraft:wooden_pickaxe", 1));
+        List<String> decisions = new ArrayList<>();
+        Fake f = new Fake() {
+            @Override public void decision(String action, String target, String reason) {
+                decisions.add(action + " " + target + " " + reason);
+            }
+            @Override public Status gather(String item, int count, Source source) {
+                inv.merge(item, 9, Integer::sum); // one tree, surplus yield
+                return Status.SUCCESS;
+            }
+            @Override public Status craft(Recipe r, int runs, RecipeSupport s) {
+                for (var in : r.inputs()) {
+                    String use = in.alternatives().stream().filter(a -> inv.getOrDefault(a, 0) >= in.count() * runs).findFirst().orElse(null);
+                    if (use == null) return Status.FAILED;
+                    inv.merge(use, -in.count() * runs, Integer::sum);
+                }
+                inv.merge(r.output(), r.outputCount() * runs, Integer::sum);
+                return Status.SUCCESS;
+            }
+        };
+        var c = new Companion(f, new Planner(k, ad));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:wooden_pickaxe", 1));
+        for (int i = 0; i < 20 && !(c.goal() instanceof Goal.Follow); i++) c.tick();
+        assertTrue(decisions.stream().anyMatch(d -> d.contains("replan")
+                && d.contains("trigger=gather-yield") && d.contains("classification=chance")
+                && d.contains("remaining-before=")), decisions.toString());
+        assertTrue(decisions.stream().anyMatch(d -> d.contains("plan-chosen")
+                && d.contains("trigger=gather-yield") && d.contains("plan=[")), decisions.toString());
+
+        // Empty branch: prospectable gather fails, replan is chance, not hand-digging.
+        Knowledge k2 = new Knowledge();
+        k2.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 10, "pickaxe:stone", true));
+        List<String> decisions2 = new ArrayList<>();
+        Fake f2 = new Fake() {
+            @Override public void decision(String action, String target, String reason) {
+                decisions2.add(action + " " + target + " " + reason);
+            }
+            @Override public Status gather(String item, int count, Source source) {
+                problem = "branch exhausted, no minecraft:iron_ore exposed";
+                return Status.FAILED;
+            }
+        };
+        f2.inv.put("minecraft:stone_pickaxe", 1);
+        var c2 = new Companion(f2, new Planner(k2, ad));
+        c2.settings(s);
+        c2.setGoal(new Goal.Obtain("minecraft:raw_iron", 1));
+        for (int i = 0; i < 5; i++) c2.tick();
+        assertTrue(decisions2.stream().anyMatch(d -> d.contains("replan")
+                && d.contains("trigger=step-failed") && d.contains("classification=chance")
+                && d.contains("branch exhausted")), decisions2.toString());
+    }
+
+    @Test
     void fightingPausesTheJobWhichThenResumes() {
         Fake f = new Fake();
         Companion c = companion(f);
