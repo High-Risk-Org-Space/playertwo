@@ -288,7 +288,6 @@ final class EntityBody implements Body {
 
     private BlockPos navPlanTarget;
     private int navPlanFailedUntil;
-    private int navOwnerUntil;
     private BlockPos navSkipTarget;
     private int navSkipUntil;
     /** Exact goto to near p was skipped after repeated wedges: caller should fail/replan, not retry. */
@@ -296,19 +295,23 @@ final class EntityBody implements Body {
     /** Move to exact cell over terrain: voxel A* dig/stair/bridge/pillar route
      *  (ApproachPath exact goal), greedy travelNav only if no plan exists.
      *  Greedy heuristics plateaued nav terrain at 31/48 across three patches. */
-    void travelNav(BlockPos to) {
+    void travelNav(BlockPos to) { travelNav(to, false); }
+
+    /** Exact goto with path commitment: the committed path executes step by
+     *  step; a different target does not replace it on a timer (alternating
+     *  callers replanned both routes x39, segment 51390435321). Only
+     *  survival preemption, completion, or invalidation with a recorded
+     *  reason ends the committed path. */
+    void travelNav(BlockPos to, boolean preempt) {
         markWork();
         if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) return; // skip must stick (segments 51237288886)
-        // One movement owner: two callers alternating targets each tick
-        // (escape surface vs flee/dry cell, segment 51390435321 x39) replanned
-        // both routes and reset dig progress, moving nowhere. The first
-        // target owns navigation for 2s; a different target then takes over
-        // only if it is still being asked for.
-        if (navPlanTarget != null && !to.equals(navPlanTarget) && approachNodes != null
-                && me.tickCount < navOwnerUntil) return;
+        if (approachNodes != null && commitment.active() && !to.equals(approachTarget)) {
+            if (!preempt || approachPreemptive) { followApproach(approachWork); return; }
+            clearApproach("survival preemption: target changed to " + to.toShortString());
+            navPlanTarget = null;
+        }
         if (me.blockPosition().distSqr(to) > 0 && me.tickCount >= navPlanFailedUntil) { // exact plan even final cells; greedy west step stalled 1 short
             if (!to.equals(navPlanTarget) || approachNodes == null) {
-                navPlanTarget = to.immutable(); navOwnerUntil = me.tickCount + 40;
                 // Segmented calculation: bounded expansions per segment, partial segment
                 // spliced with the next while moving (below), so a 500-block goto neither
                 // waits on one whole-route search nor degrades to greedy steering when the
@@ -316,12 +319,11 @@ final class EntityBody implements Body {
                 var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
                         new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
-                if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach(); }
-                else {
-                    approachNodes = plan.nodes(); approachTarget = to.immutable();
-                    approachIndex = Math.min(1, plan.nodes().size() - 1);
-                    approachPlacements = plan.placements(); approachStepSince = me.tickCount;
-                    approachPartial = !plan.reachedGoal();
+                if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach("no route to exact target"); }
+                else if (commitPath(to, to.above(2), plan.nodes(), plan.placements(), !plan.reachedGoal(),
+                        "exact goto planned")) {
+                    approachPreemptive = preempt;
+                    navPlanTarget = to.immutable();
                     event("nav", "travelNav", "astar-route", to, plan.nodes().size() + " nodes, " + plan.placements()
                             + " placements" + (approachPartial ? ", segment (more to splice)" : ""));
                 }
@@ -337,6 +339,7 @@ final class EntityBody implements Body {
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
                     } else {
                         approachNodes.addAll(next.nodes().subList(1, next.nodes().size()));
+                        commitment.extend(planKey(approachNodes)); // same committed path, longer
                         approachPlacements += next.placements();
                         approachPartial = !next.reachedGoal();
                         event("nav", "travelNav", "astar-splice", to, "+" + (next.nodes().size() - 1) + " nodes"
@@ -465,7 +468,7 @@ final class EntityBody implements Body {
         if (!work.equals(gotoReachTarget)) {
             gotoReachTarget = work.immutable(); gotoReachBest = dist; gotoReachProgressAt = me.tickCount;
         } else if (dist < gotoReachBest - 0.25) { gotoReachBest = dist; gotoReachProgressAt = me.tickCount; }
-        if (approachNodes != null && work.equals(approachTarget)) { followApproach(work); return false; }
+        if (approachNodes != null && commitment.active()) { followApproach(work); return false; } // committed path continues
         // Walking but not closing (path ended under a cliff, circling a ravine):
         // the component escalates itself to a dig/bridge/pillar route. Callers
         // used to each watch their own stall timer and escalate by hand.
@@ -1939,7 +1942,7 @@ final class EntityBody implements Body {
     }
 
     private void endJob() { if (jobKey != null) event("gather", "endJob", "end", target, jobKey);
-        jobKey = null; target = null; detour = null; resetMining("endJob", "job ended"); cellProgress.clear(); restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach(); me.getNavigation().stop(); }
+        jobKey = null; target = null; detour = null; resetMining("endJob", "job ended"); cellProgress.clear(); restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach("job ended"); me.getNavigation().stop(); }
 
     private Status mineStep(Source src) {
         // Prospectable ore with no pickaxe at all (all broken mid-plan,
@@ -2085,7 +2088,7 @@ final class EntityBody implements Body {
             }
             if (detour == null && isBulk(state)) lastBulk = work;
             if (tool.isEmpty()) cleanEmpty();
-            if (detour != null) detour = null; else { if (work.equals(approachTarget)) clearApproach(); target = null; scanCooldown = 0; }
+            if (detour != null) detour = null; else { if (work.equals(approachTarget)) completeApproach(); target = null; scanCooldown = 0; }
             resetMining("mineStep", "block broken");
             cellProgress.remove(work);
         }
@@ -2148,7 +2151,7 @@ final class EntityBody implements Body {
                 reason + " escaping=" + escaping + " miningAt=" + miningAt);
         if (target != null) { dbg("give up on " + target.toShortString() + " (skip 30s): " + reason); skipUntil.put(target, me.tickCount + 600); }
         target = null; detour = null; resetMining("giveUp", reason); scanCooldown = Math.min(scanCooldown, 5);
-        clearApproach();
+        clearApproach("give up: " + reason);
     }
 
     // ---- approach: dig / bridge / pillar to a block walking can't reach ---------------------
@@ -2165,9 +2168,96 @@ final class EntityBody implements Body {
 
     private boolean approachBackingUp;
 
-    private void clearApproach() {
-        approachNodes = null; approachTarget = null; approachIndex = 0; approachReplans = 0; approachRestockTried = false;
+    // Path commitment (2026-12-24 correction): navigation plans once and
+    // each step continues the same path; replan only when the situation
+    // changed, with the reason recorded. approachTarget is the committed
+    // destination, approachWork the work cell the executor must not dig.
+    private final dev.playertwo.core.nav.PathCommitment commitment = new dev.playertwo.core.nav.PathCommitment();
+    private BlockPos approachWork;
+    /** Committed path is itself survival (escape/flee): later survival
+     *  targets continue it instead of replanning every tick as the
+     *  recomputed surface/away cell moves. */
+    private boolean approachPreemptive;
+    /** Blocks this path placed and expects to still be there until its step
+     *  is passed; removal is a world change under the committed path. */
+    private final java.util.Map<BlockPos, String> approachPlaced = new java.util.HashMap<>();
+
+    private static String planKey(java.util.List<int[]> nodes) {
+        StringBuilder b = new StringBuilder();
+        for (int[] n : nodes) b.append(n[0]).append(',').append(n[1]).append(',').append(n[2]).append(';');
+        return b.toString();
+    }
+
+    private String pathFingerprint(BlockPos dest, java.util.List<int[]> nodes) {
+        StringBuilder b = new StringBuilder(me.blockPosition().toShortString())
+                .append('@').append(dest.toShortString());
+        if (nodes.size() > 1) {
+            int[] n = nodes.get(1);
+            BlockPos step = new BlockPos(n[0], n[1], n[2]);
+            b.append('|').append(blockName(step.below())).append('/')
+             .append(blockName(step)).append('/').append(blockName(step.above()));
+        }
+        return b.toString();
+    }
+
+    /** Commit a freshly planned path, or refuse it. Returns true when the
+     *  caller should execute approachNodes (new commit or same path
+     *  continuing); false when a different committed path keeps executing
+     *  or the identical plan was already invalidated on this state. */
+    private boolean commitPath(BlockPos dest, BlockPos work, java.util.List<int[]> nodes,
+                               int placements, boolean partial, String reason) {
+        var decision = commitment.request(dest.toShortString(), planKey(nodes), pathFingerprint(dest, nodes));
+        switch (decision) {
+            case CONTINUE -> { return approachNodes != null; }
+            case TARGET_CHANGE -> {
+                event("nav", "path", "target-change-refused", dest,
+                        "committed path to " + commitment.activeTarget() + " continues; new target waits or preempts");
+                return false;
+            }
+            case IDENTICAL_REPLAN -> {
+                skipApproach(work, "identical path replanned on unchanged state (last invalidation: "
+                        + commitment.lastInvalidationReason() + ")");
+                return false;
+            }
+            default -> {
+                approachNodes = nodes;
+                approachTarget = dest.immutable();
+                approachWork = work.immutable();
+                approachIndex = Math.min(1, nodes.size() - 1);
+                approachPlacements = placements;
+                approachPartial = partial;
+                approachStepSince = me.tickCount;
+                approachBestDist = Double.MAX_VALUE;
+                approachBestTick = me.tickCount;
+                approachPlaced.clear();
+                event("nav", "path", "commit", dest,
+                        nodes.size() + " steps, " + placements + " placements, reason=" + reason);
+                return true;
+            }
+        }
+    }
+
+    /** Situation changed: end the committed path with a recorded reason. */
+    private void clearApproach(String reason) {
+        if (commitment.active())
+            event("nav", "path", "invalidate", approachTarget, "reason=" + reason);
+        commitment.invalidate(reason);
+        approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
+        approachReplans = 0; approachRestockTried = false;
         approachPartial = false; approachBackingUp = false;
+        approachPlaced.clear();
+        approachPreemptive = false;
+        me.setSprintWanted(false);
+    }
+
+    /** Path walked to its end: complete, not invalidated; may be planned again later. */
+    private void completeApproach() {
+        commitment.complete();
+        approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
+        approachReplans = 0; approachRestockTried = false;
+        approachPartial = false; approachBackingUp = false;
+        approachPlaced.clear();
+        approachPreemptive = false;
         me.setSprintWanted(false);
     }
 
@@ -2181,7 +2271,7 @@ final class EntityBody implements Body {
             navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navPlanTarget = null;
         }
         if (work.equals(target)) { target = null; detour = null; resetMining("skipApproach", why); scanCooldown = Math.min(scanCooldown, 5); }
-        clearApproach();
+        clearApproach("skipped: " + why);
     }
 
     /** Real progress on an approach step: the watchdog should not call this stuck. */
@@ -2195,6 +2285,15 @@ final class EntityBody implements Body {
      * minutes so the scan picks another instead of looping back to the same unreachable ore.
      */
     private void startApproach(BlockPos work, boolean allowPlacement) {
+        // Committed path continues: a caller asking again for the same work
+        // does not replan; a different work waits for the committed path.
+        if (approachNodes != null && commitment.active()) {
+            if (work.equals(approachWork) || work.equals(approachTarget)) { followApproach(approachWork); return; }
+            event("nav", "path", "target-change-refused", work,
+                    "committed path to " + commitment.activeTarget() + " continues");
+            followApproach(approachWork);
+            return;
+        }
         if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
         if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
         BlockPos here = me.blockPosition();
@@ -2209,12 +2308,8 @@ final class EntityBody implements Body {
             skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
             return;
         }
-        approachNodes = plan.nodes();
-        approachPartial = false;
-        approachTarget = work.immutable();
-        approachIndex = Math.min(1, plan.nodes().size() - 1);
-        approachPlacements = plan.placements();
-        approachStepSince = me.tickCount;
+        if (!commitPath(work, work, plan.nodes(), plan.placements(), false,
+                allowPlacement ? "approach planned" : "approach planned digging only")) return;
         me.getNavigation().stop();
         dbg("approach to " + work.toShortString() + ": " + plan.nodes().size() + " steps, "
                 + plan.placements() + " blocks to place" + (allowPlacement ? "" : " (digging only)"));
@@ -2223,6 +2318,21 @@ final class EntityBody implements Body {
     /** Follow the planned route one cell at a time: dig what's in the way, place what's missing, step. */
     private void followApproach(BlockPos work) {
         if (approachNodes == null) { startApproach(work, true); return; }
+        // Execute the committed path, whatever cell the caller named: a
+        // different work is a target change, not a silent path swap.
+        if (approachWork != null) work = approachWork;
+        // World changed under the committed path: a block this path placed
+        // for its current step was removed before the step was taken
+        // (teardown mined the approach floor, segment 51425012327).
+        // Invalidate with that reason; the identical replan is then banned
+        // instead of re-placing the same cell forever.
+        for (var e : approachPlaced.entrySet()) {
+            if (!e.getValue().endsWith(":" + blockName(e.getKey()))) {
+                clearApproach("world changed under committed path: placed " + e.getValue()
+                        + " at " + e.getKey().toShortString() + " removed before step taken");
+                return;
+            }
+        }
         // Final node must be arrived at, not merely passed within radius: the
         // body trails the route by a node, and radius-advance ended the route
         // out of reach of the work cell (bridge-to-log run 51291878225).
@@ -2244,7 +2354,8 @@ final class EntityBody implements Body {
             // and a block that still can't be reached after that is skipped, never looped on.
             boolean far = me.getEyePosition().distanceToSqr(Vec3.atCenterOf(work)) > REACH_SQ;
             int replans = approachReplans;
-            clearApproach();
+            if (far) clearApproach("route ended out of reach of work cell");
+            else completeApproach();
             if (far && replans + 1 > 3) {
                 skipApproach(work, "approach keeps ending out of reach");
             } else if (far) {
@@ -2292,7 +2403,8 @@ final class EntityBody implements Body {
                 BlockPos keep = approachTarget;
                 int replans = approachReplans;
                 boolean partial = approachPartial;
-                clearApproach();
+                clearApproach("step blocked: no distance improvement for 100 ticks at node "
+                        + n0[0] + "," + n0[1] + "," + n0[2]);
                 approachTarget = keep;
                 approachReplans = replans;
                 approachPartial = partial;
@@ -2317,7 +2429,7 @@ final class EntityBody implements Body {
             dbg("approach step wedged: replanning to " + work.toShortString());
             BlockPos keep = approachTarget;
             int replans = approachReplans;
-            clearApproach();
+            clearApproach("step blocked: 600 ticks on one step");
             approachTarget = keep;
             approachReplans = replans;
             if (navPlanTarget != null && navPlanTarget.equals(keep)) navPlanTarget = null; // exact goto re-segments
@@ -2359,7 +2471,7 @@ final class EntityBody implements Body {
             if (pillarBase == null) {
                 if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + scaffoldItem()); }
             } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
-                boolean placed = placeScaffold(pillarBase, scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) noteProgress();
+                boolean placed = placeScaffold(pillarBase, scaffoldItem()); if (placed) approachPlaced.put(pillarBase.immutable(), scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) noteProgress();
                 pillarBase = null;
             } else if (me.tickCount - pillarSince > 30) {
                 dbg("pillar timeout base=" + pillarBase.toShortString() + " y=" + me.getY() + " onGround=" + me.onGround()); pillarBase = null; // jump went nowhere
@@ -2444,7 +2556,7 @@ final class EntityBody implements Body {
                 me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
                 return;
             }
-            if (placeScaffold(floor, id)) noteProgress();
+            if (placeScaffold(floor, id)) { approachPlaced.put(floor.immutable(), id); noteProgress(); }
             else skipApproach(work, "scaffold placement refused at " + floor.toShortString());
             return;
         }
@@ -2597,7 +2709,7 @@ final class EntityBody implements Body {
         dbg("no blocks to place and none to collect: replanning to " + work.toShortString() + " digging only");
         BlockPos keep = approachTarget;
         int replans = approachReplans;
-        clearApproach();
+        clearApproach("no scaffold blocks to place: replanning digging only");
         approachTarget = keep;
         approachReplans = replans;
         approachRestockTried = true;
@@ -3502,7 +3614,7 @@ final class EntityBody implements Body {
         BlockPos surfaceCell = escapeSurfaceCell(p, surface);
         if (surfaceCell != null && me.tickCount >= navPlanFailedUntil) {
             detour = null;
-            travelNav(surfaceCell);
+            travelNav(surfaceCell, true); // escape preempts any committed path
             if (approachNodes != null) { noteProgress(); return true; }
         }
         if (escapeStair) { escapeStairStep(p); return true; }
@@ -4477,7 +4589,7 @@ final class EntityBody implements Body {
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildBestDist = Double.MAX_VALUE;
         buildPrepTarget = null; buildPrepIdleTicks = 0; buildPrepBestDist = Double.MAX_VALUE;
         buildDeposited = false; buildDepositTicks = 0;
-        buildSkipUntil.clear(); clearApproach();
+        buildSkipUntil.clear(); clearApproach("build reset");
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildFormAttempts = 0; buildSidesteps = 0; buildBestDist = Double.MAX_VALUE;
         buildRemainingCache = Map.of();
         sparkAttempts = 0;
@@ -5886,7 +5998,7 @@ final class EntityBody implements Body {
             }
             buildIdleTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
             buildSkipUntil.clear();
-            if (cell.equals(approachTarget)) clearApproach();
+            if (cell.equals(approachTarget)) completeApproach();
             dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell));
             nearbyUntil = 0; // what we just built is a station the next plan must see, not a stale scan
             if (pourWater) giveItem("minecraft:bucket", 1); // the emptied bucket comes back
@@ -5924,7 +6036,7 @@ final class EntityBody implements Body {
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (level().hasChunkAt(cell)) cells.add(cell);
         }
-        if (approachTarget != null && !cells.contains(approachTarget)) clearApproach();
+        if (approachTarget != null && !cells.contains(approachTarget)) clearApproach("build target no longer needed");
         buildSkipUntil.values().removeIf(t -> t < me.tickCount);
         List<BlockPos> open = cells.stream()
                 .filter(cell -> !buildSkipUntil.containsKey(cell)
@@ -5993,7 +6105,7 @@ final class EntityBody implements Body {
             event("build", "build", "rotate-cell", cell, "no progress, trying another cell");
             dbg("build " + build.name() + ": no progress toward " + cell.toShortString() + ", trying another cell");
             buildSkipUntil.put(cell.immutable(), me.tickCount + 600);
-            if (cell.equals(approachTarget)) clearApproach();
+            if (cell.equals(approachTarget)) clearApproach("build cell no progress, trying another");
             me.getNavigation().stop();
             buildTarget = null; buildIdleTicks = 0; buildTargetTicks = 0;
             return Status.RUNNING;

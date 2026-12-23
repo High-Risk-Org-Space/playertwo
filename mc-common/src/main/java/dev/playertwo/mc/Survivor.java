@@ -219,7 +219,7 @@ final class Survivor {
         }
         BlockPos to = water != null ? water : me.isInLava() || level.getBlockState(c).getBlock() instanceof BaseFireBlock ? clear : null;
         if (to == null) return Status.SUCCESS; // just burning, nothing to do about it
-        body.travelNav(to); // goto water/clear cell: swim/dig routes included, no vanilla-only escape
+        body.travelNav(to, true); // survival preempts committed path; goto water/clear cell: swim/dig routes included, no vanilla-only escape
         if (me.isInLava()) me.getJumpControl().jump();
         return Status.RUNNING;
     }
@@ -242,7 +242,7 @@ final class Survivor {
         ServerPlayer owner = me.ownerPlayer();
         Vec3 away = me.position().subtract(threat.position()).normalize().scale(8).add(me.position());
         if (owner != null && owner.level() == me.level() && owner.distanceTo(threat) > me.distanceTo(threat)) away = owner.position();
-        body.travelNav(BlockPos.containing(away));
+        body.travelNav(BlockPos.containing(away), true); // flee preempts; committed flee path then continues
         if (SettingsStore.SETTINGS.teleport && me.getHealth() < me.getMaxHealth() * 0.15 && owner != null && owner.onGround() && owner.level() == me.level())
             me.teleportTo(owner.getX(), owner.getY(), owner.getZ());
         return Status.RUNNING;

@@ -745,9 +745,13 @@ def teardown_transit_scaffold(ox):
     def ok(y, inv, log):
         import re, collections
         placed = collections.Counter(re.findall(r"scaffold: placed \S+ at (-?\d+, -?\d+, -?\d+)", log))
+        # Path commitment: one planned path executed in sequence; the same
+        # approach target is not replanned over and over on unchanged state.
+        approaches = collections.Counter(re.findall(r"approach to (-?\d+, -?\d+, -?\d+):", log))
         return (inv.get("minecraft:birch_log", 0) >= 1
                 and inv.get("minecraft:cobblestone", 0) >= 1
-                and (not placed or max(placed.values()) <= 2))
+                and (not placed or max(placed.values()) <= 2)
+                and (not approaches or max(approaches.values()) <= 3))
     return cmds, (ox + 2, -60, 5), gear, "get 1 birch log then get 1 cobblestone", ok
 
 def prospect_no_pickaxe(ox):
