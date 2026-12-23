@@ -223,7 +223,15 @@ public final class Planner {
                 if (greedy && ++tried > MAX_ALTERNATIVES) break;
                 State s = in.copy();
                 int actions = (int) Math.ceil(need / Math.max(src.yield(), 0.01));
-                if (src.kind() == Source.Kind.INTERACT || src.kind() == Source.Kind.RANCH || src.kind() == Source.Kind.GROW) {
+                if (src.kind() == Source.Kind.GROW) {
+                    // Seed is revolving: harvest returns seed and the executor
+                    // replants, so one seed grows any amount sequentially.
+                    // Demanding one seed per wanted item upfront sent the
+                    // companion searching grass/fern for 2 extra seeds while
+                    // holding 3, instead of planting (wheat arena 51448994276).
+                    s = obtain(src.tool(), 1, s, stack, depth + 1);
+                    if (s == null) continue;
+                } else if (src.kind() == Source.Kind.INTERACT || src.kind() == Source.Kind.RANCH) {
                     // The tool field names an item consumed by the interaction (bucket -> milk
                     // bucket; breeding food -> a grown surplus animal to butcher).
                     s = obtain(src.tool(), actions, s, stack, depth + 1);

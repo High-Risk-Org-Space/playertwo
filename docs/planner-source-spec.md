@@ -54,3 +54,8 @@ source prices, seen counts), measured against this spec.
 Plan steps chosen, each candidate source's price and seen count, inventory
 (seeds/hoe), plot availability, and the recorded reason for every replan
 with cause class. "Chose hay" without those numbers is not a diagnosis.
+
+Seed is revolving: harvest returns seed and the plot is replanted, so one
+seed grows any quantified amount sequentially. The planner must not demand
+one seed per wanted item upfront; holding 3 seeds for 5 wheat means plant
+now, not search grass for 2 more seeds first.

@@ -463,6 +463,13 @@ class PlannerTest {
         assertTrue(seenHay.steps().stream().anyMatch(st -> st instanceof Step.Gather g
                 && g.source().id().equals("minecraft:hay_block")), "seen hay wins: " + seenHay.steps());
         seen.replace(Map.of());
+        // Seed is revolving: 3 seeds held for 5 wheat means plant now, not
+        // search grass for 2 more seeds first (arena run 51448994276).
+        Plan revolving = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 3, "minecraft:stone_hoe", 1));
+        assertTrue(revolving.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.GROW && g.count() == 5), "" + revolving.steps());
+        assertTrue(revolving.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.item().equals("minecraft:wheat_seeds")), "no upfront seed search: " + revolving.steps());
         Plan chest = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 8),
                 Set.of(), Map.of("minecraft:wheat", 5), Map.of(), Set.of());
         assertTrue(chest.steps().stream().anyMatch(st -> st instanceof Step.Gather g
