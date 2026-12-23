@@ -2,14 +2,14 @@ name: nav-perf
 # SPIKE ONLY: shared navigation performance benchmark. Never on dev/main.
 on:
   push:
-    branches: ["spike/nav-perf-pe", "spike/nav-perf-automatone", "spike/nav-perf-approach"]
+    branches: ["spike/nav-fair-race-pe", "spike/nav-perf-pe", "spike/nav-perf-automatone", "spike/nav-perf-approach"]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   nav-perf:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     concurrency: { group: "nav-perf-${{ github.ref }}", cancel-in-progress: true }
     steps:
       - uses: actions/checkout@v4

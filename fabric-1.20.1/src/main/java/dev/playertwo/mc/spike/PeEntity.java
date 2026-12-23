@@ -72,6 +72,39 @@ public class PeEntity extends LivingEntity implements IAutomatone, IInventoryPro
         }
         super.tick();
         updateSwingTime();
+        if (!level().isClientSide && NAV_TRACE) navTrace();
+    }
+
+    // SPIKE fair-race harness instrumentation (ours, not PlayerEngine internals):
+    // per-tick position trace + block-change observation in a 5x5x5 box around
+    // the entity, so dig/place timing can be derived externally. Enabled by
+    // NAV_TRACE=1 in the server process environment.
+    private static final boolean NAV_TRACE = "1".equals(System.getenv("NAV_TRACE"));
+    private final java.util.Map<Long, Integer> navBlocks = new java.util.HashMap<>();
+
+    private void navTrace() {
+        long tick = level().getGameTime();
+        System.out.printf("[navtrace] tick=%d pos=%.3f,%.3f,%.3f water=%d%n",
+                tick, getX(), getY(), getZ(), isInWater() ? 1 : 0);
+        var bp = blockPosition();
+        boolean first = navBlocks.isEmpty();
+        var seen = new java.util.HashSet<Long>();
+        for (int dx = -2; dx <= 2; dx++) for (int dy = -1; dy <= 3; dy++) for (int dz = -2; dz <= 2; dz++) {
+            var pos = bp.offset(dx, dy, dz);
+            long key = pos.asLong();
+            seen.add(key);
+            var state = level().getBlockState(pos);
+            int id = net.minecraft.world.level.block.Block.getId(state);
+            Integer old = navBlocks.put(key, id);
+            if (!first && old != null && old != id) {
+                var oldState = net.minecraft.world.level.block.Block.stateById(old);
+                System.out.printf("[navblock] tick=%d at %d,%d,%d %s->%s%n", tick,
+                        pos.getX(), pos.getY(), pos.getZ(),
+                        net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(oldState.getBlock()),
+                        net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()));
+            }
+        }
+        navBlocks.keySet().retainAll(seen);
     }
 
     @Override
@@ -124,11 +157,14 @@ public class PeEntity extends LivingEntity implements IAutomatone, IInventoryPro
                     .getKey(s.getItem())).append('=').append(s.getCount()).append(", ");
         }
         return "[pespike] status @ " + blockPosition().getX() + ", " + blockPosition().getY() + ", "
-                + blockPosition().getZ() + " health=" + getHealth() + " inv={" + inv + "}";
+                + blockPosition().getZ() + String.format(" posf=%.2f,%.2f,%.2f rot=%.1f,%.1f",
+                        getX(), getY(), getZ(), getYRot(), getXRot())
+                + " health=" + getHealth() + " inv={" + inv + "}";
     }
 
     void order(String line) {
         ensureController();
+        System.out.println("[pespike] order-tick=" + level().getGameTime());
         System.out.println("[pespike] order: " + line);
         System.out.println("[pespike] commands=" + controller.getCommandExecutor().allCommands());
         System.out.println("[pespike] prefix=" + controller.getCommandExecutor().getCommandPrefix());
