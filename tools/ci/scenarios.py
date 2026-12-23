@@ -728,6 +728,32 @@ def scaffold_bridge_goto(ox):
     return cmds, (ox + 2, -60, 5), gear, f"go to {ox+9} -60 5", \
         lambda y, inv, log: "exact target reached" in log or "Arrived" in log
 
+def teardown_transit_scaffold(ox):
+    """Segment 51425012327: teardown of own staircase placed an approach
+    floor to reach the stair top, that floor became the new stack top and
+    was mined next tick, place/mine x7840 to cap. Log high across a gap
+    (scaffold staircase up), then cobblestone back at the start platform:
+    teardown/job switch must complete without any scaffold cell being
+    placed repeatedly."""
+    cmds = [f"fill {ox+2} -61 5 {ox+3} -61 5 minecraft:birch_planks",
+            f"fill {ox+2} -61 8 {ox+3} -61 8 minecraft:stone",
+            f"setblock {ox+7} -55 5 minecraft:birch_log",
+            f"setblock {ox+7} -54 5 minecraft:birch_log"]
+    gear = ["companion give minecraft:dirt 32",
+            "companion give minecraft:stone_axe 1",
+            "companion give minecraft:stone_pickaxe 1"]
+    def ok(y, inv, log):
+        import re, collections
+        placed = collections.Counter(re.findall(r"scaffold: placed \S+ at (-?\d+, -?\d+, -?\d+)", log))
+        # Path commitment: one planned path executed in sequence; the same
+        # approach target is not replanned over and over on unchanged state.
+        approaches = collections.Counter(re.findall(r"approach to (-?\d+, -?\d+, -?\d+):", log))
+        return (inv.get("minecraft:birch_log", 0) >= 1
+                and inv.get("minecraft:cobblestone", 0) >= 1
+                and (not placed or max(placed.values()) <= 2)
+                and (not approaches or max(approaches.values()) <= 3))
+    return cmds, (ox + 2, -60, 5), gear, "get 1 birch log then get 1 cobblestone", ok
+
 def prospect_no_pickaxe(ox):
     """Segment 51401104787: diamond pickaxe plan, all pickaxes broken,
     hand-mining scaffold loop to cap instead of failing step to replan a
@@ -1327,6 +1353,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("flooded pocket escape owns nav", 300, flooded_pocket_escape),
              ("prospect with no pickaxe crafts one", 300, prospect_no_pickaxe),
              ("goto across scaffold bridge", 300, scaffold_bridge_goto),
+             ("teardown transit scaffold no place-mine loop", 300, teardown_transit_scaffold),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
