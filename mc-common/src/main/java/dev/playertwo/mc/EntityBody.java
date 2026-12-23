@@ -2231,7 +2231,8 @@ final class EntityBody implements Body {
                 approachBestTick = me.tickCount;
                 approachPlaced.clear();
                 event("nav", "path", "commit", dest,
-                        nodes.size() + " steps, " + placements + " placements, reason=" + reason);
+                        nodes.size() + " steps, " + placements + " placements, reason=" + reason
+                        + " route=" + planKey(nodes));
                 return true;
             }
         }
@@ -2240,7 +2241,10 @@ final class EntityBody implements Body {
     /** Situation changed: end the committed path with a recorded reason. */
     private void clearApproach(String reason) {
         if (commitment.active())
-            event("nav", "path", "invalidate", approachTarget, "reason=" + reason);
+            event("nav", "path", "invalidate", approachTarget, "reason=" + reason
+                    + " index=" + approachIndex + "/" + (approachNodes == null ? 0 : approachNodes.size())
+                    + " remainingRoute=" + (approachNodes == null ? ""
+                            : planKey(approachNodes.subList(Math.min(approachIndex, approachNodes.size()), approachNodes.size()))));
         commitment.invalidate(reason);
         approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
         approachReplans = 0; approachRestockTried = false;
@@ -2252,6 +2256,9 @@ final class EntityBody implements Body {
 
     /** Path walked to its end: complete, not invalidated; may be planned again later. */
     private void completeApproach() {
+        if (commitment.active())
+            event("nav", "path", "complete", approachTarget,
+                    "index=" + approachIndex + "/" + (approachNodes == null ? 0 : approachNodes.size()));
         commitment.complete();
         approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
         approachReplans = 0; approachRestockTried = false;

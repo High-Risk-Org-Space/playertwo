@@ -54,6 +54,9 @@ public final class Companion {
     /** Ordered Obtain that exhausted its routes: when (in {@link #clock}) to replan it from scratch. */
     private long retryAt;
     private Step lastStep;
+    /** Plan-stability audit: inventory of the step's item when the step started,
+     *  so a gather's actual yield vs planned count is in the step outcome. */
+    private int stepStartHave;
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
     private final Map<String, Long> givenUp = new HashMap<>();
     private long clock;
@@ -234,7 +237,11 @@ public final class Companion {
         else if (goal instanceof Goal.GoTo g) {
             Status st = body.goTo(g.place());
             if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
-            else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
+            else if (st == Status.FAILED) {
+            body.decision("plan-after-step", item, "failed=" + s
+                    + " remainingDiscarded=" + steps + " problem=" + body.problem()
+                    + (s instanceof Step.Gather g ? " yield=" + (body.inventory().getOrDefault(g.item(), 0) - stepStartHave)
+                            + " plannedCount=" + g.count() : "")); trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
         else if (goal instanceof Goal.DragonFight) once(body.dragonFight(), "The dragon is down.", "I couldn't finish the dragon fight", "");
@@ -643,13 +650,21 @@ public final class Companion {
             body.debug("plan for " + count + "x " + item + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
             body.decision("plan-chosen", item, "have=" + body.inventory().getOrDefault(item, 0) + " need=" + count
                     + " steps=" + p.steps().size() + " cost=" + Math.round(p.cost())
-                    + (p.steps().isEmpty() ? "" : " first=" + p.steps().get(0)));
+                    + " plan=" + p.steps());
         }
         Step s = steps.peek();
-        if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
+        if (s == null) {
+            // Plan exhausted but goal unmet: executing every planned step did
+            // not reach the goal (yield shortfall). Record why we replan.
+            body.decision("replan", item, "plan steps exhausted, have="
+                    + body.inventory().getOrDefault(item, 0) + " need=" + count);
+            planned = false; return PlanResult.RUNNING;
+        }
         if (s != lastStep) {
             lastStep = s; body.debug("step " + s);
-            body.decision("step-start", item, String.valueOf(s));
+            stepStartHave = s instanceof Step.Gather g ? body.inventory().getOrDefault(g.item(), 0) : -1;
+            body.decision("step-start", item, s + " remainingBefore=" + steps
+                    + (stepStartHave >= 0 ? " haveBefore=" + stepStartHave : ""));
         }
         Status st;
         if (s instanceof Step.Gather g) st = body.gather(g.item(), g.count(), g.source());
@@ -667,8 +682,16 @@ public final class Companion {
         if (st == Status.SUCCESS) {
             steps.poll(); failures = 0; lastStepProblem = ""; lastStepProblemItem = "";
             // Felling a whole tree or ore vein yields more than one step asked for: re-plan so we don't gather it again.
-            if (s instanceof Step.Gather g && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item())))
-                planned = false;
+            boolean sameItemLater = s instanceof Step.Gather g
+                    && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item()));
+            if (sameItemLater) planned = false;
+            // Plan-stability: remainingAfter must equal remainingBefore minus
+            // the completed step; a full replan here is recorded with the
+            // gather's actual yield so self-induced vs chance is decidable.
+            body.decision("plan-after-step", item, "completed=" + s
+                    + " remainingAfter=" + steps + " replanNext=" + !planned
+                    + (s instanceof Step.Gather g ? " yield=" + (body.inventory().getOrDefault(g.item(), 0) - stepStartHave)
+                            + " plannedCount=" + g.count() + " sameItemLater=" + sameItemLater : ""));
         }
         else if (st == Status.FAILED) {
             // Spare digging pickaxes are best-effort stock, not the goal: a spare craft
