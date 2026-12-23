@@ -896,8 +896,13 @@ public final class Planner {
             }
             List<String> byRank = new ArrayList<>(alts);
             byRank.removeIf(a -> !reachable(a) && in.stored.getOrDefault(a, 0) == 0 && in.peerSpares.getOrDefault(a, 0) == 0);
-            byRank.sort(Comparator.comparingInt(prefs::rank)
-                    .thenComparingDouble(a -> estimates.of(a) * altFactor(a) * ing.countFor(a) * runs).thenComparing(a -> a));
+            // Availability first, preference as tie-break: ranking by preference
+            // first truncated the tried alternatives to oak/spruce forms, so a
+            // birch forest's charcoal route was never even tried (segment
+            // 51341988802 torch cycle). What is in view wins; preference only
+            // orders equals.
+            byRank.sort(Comparator.comparingDouble((String a) -> estimates.of(a) * altFactor(a) * ing.countFor(a) * runs)
+                    .thenComparingInt(prefs::rank).thenComparing(a -> a));
             State best = null;
             for (String a : byRank) {
                 if (goodEnough(best)) break;
@@ -932,7 +937,8 @@ public final class Planner {
         // Try the best-ranked few; later alternatives only win if strictly cheaper.
         List<String> byRank = new ArrayList<>(alts);
         byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0 && s.peerSpares.getOrDefault(a, 0) == 0);
-        byRank.sort(Comparator.comparingInt(prefs::rank).thenComparingDouble(a -> estimates.of(a) * altFactor(a)).thenComparing(a -> a));
+        byRank.sort(Comparator.comparingDouble((String a) -> estimates.of(a) * altFactor(a))
+                .thenComparingInt(prefs::rank).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {
             if (goodEnough(best)) break;
