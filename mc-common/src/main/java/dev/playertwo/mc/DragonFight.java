@@ -469,9 +469,10 @@ final class DragonFight {
             return Status.RUNNING;
         }
         me.getNavigation().stop();
-        if (body.survivor().hasBow() && me.distanceTo(dragon) < 60) {
+        if (body.survivor().hasBow() && me.distanceTo(dragon) < 40) {
             Vec3 aim = dragon.getBoundingBox().getCenter();
-            if (body.survivor().shootAt(aim, dragon.getDeltaMovement(), true))
+            // Flat arc only: a lob at a moving dragon at long range almost never connects.
+            if (body.survivor().shootAt(aim, dragon.getDeltaMovement(), true, true))
                 body.dbg("dragon: bow shot at circling dragon, health=" + (int) dragon.getHealth() + " range=" + (int) me.distanceTo(dragon));
         }
         return Status.RUNNING;
