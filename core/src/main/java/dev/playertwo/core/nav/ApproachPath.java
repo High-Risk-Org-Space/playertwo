@@ -183,7 +183,7 @@ public final class ApproachPath {
     private static final double PLACE_COST = weight("PLACE", 4.0);
     private static final double PILLAR_COST = weight("PILLAR", 1.0 + PLACE_COST);
     private static final double VERTICAL_COST = weight("VERTICAL", 0.0);
-    private static final double DIAG_MULT = weight("DIAG", 1.0);
+    private static final double DIAG_MULT = weight("DIAG", 0.75);
 
     private static void relax(VoxelWorld world, Node from, Node next, double g, int[] target, double reach,
                               Map<Node, Double> best, Map<Node, Node> parent, Map<Node, Integer> placed,
