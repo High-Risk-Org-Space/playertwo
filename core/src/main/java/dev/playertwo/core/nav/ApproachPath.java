@@ -66,6 +66,17 @@ public final class ApproachPath {
         return plan(world, start, target, reach, margin, allowPlacement, false);
     }
 
+    /**
+     * As {@link #plan}, but cells in {@code excluded} ("x,y,z" feet cells) are never routed
+     * through: a wedged step is recorded in the skip registry and the replan must change route
+     * instead of returning the identical route from the identical state (city doorway wedge,
+     * run 51274020802: same 13-node route cost 12.828 replanned x5 into the same wall corner).
+     */
+    public static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin,
+                            boolean allowPlacement, java.util.Set<String> excluded) {
+        return plan(world, start, target, reach, margin, allowPlacement, false, 60_000, false, excluded);
+    }
+
     /** Exact feet-cell goal (move to x,y,z): route ends standing in target cell, not within reach of it. */
     public static Plan planExact(VoxelWorld world, int[] start, int[] target, int margin, boolean allowPlacement) {
         return plan(world, start, target, 0, margin, allowPlacement, true);
@@ -84,12 +95,24 @@ public final class ApproachPath {
         return plan(world, start, target, 0, margin, allowPlacement, true, maxExpansions, true);
     }
 
+    /** As {@link #planSegment}, excluding wedged feet cells ("x,y,z") from the route. */
+    public static Plan planSegment(VoxelWorld world, int[] start, int[] target, int margin,
+                                   boolean allowPlacement, int maxExpansions, java.util.Set<String> excluded) {
+        return plan(world, start, target, 0, margin, allowPlacement, true, maxExpansions, true, excluded);
+    }
+
     private static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin, boolean allowPlacement, boolean exact) {
         return plan(world, start, target, reach, margin, allowPlacement, exact, 60_000, false);
     }
 
     private static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin,
                              boolean allowPlacement, boolean exact, int maxExpansions, boolean allowPartial) {
+        return plan(world, start, target, reach, margin, allowPlacement, exact, maxExpansions, allowPartial, java.util.Set.of());
+    }
+
+    private static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin,
+                             boolean allowPlacement, boolean exact, int maxExpansions, boolean allowPartial,
+                             java.util.Set<String> excluded) {
         int minX = Math.min(start[0], target[0]) - margin, maxX = Math.max(start[0], target[0]) + margin;
         int minY = Math.min(start[1], target[1]) - margin, maxY = Math.max(start[1], target[1]) + margin;
         int minZ = Math.min(start[2], target[2]) - margin, maxZ = Math.max(start[2], target[2]) + margin;
@@ -139,6 +162,7 @@ public final class ApproachPath {
                 for (int dy = -3; dy <= 1; dy++) {
                     Node next = new Node(node.x() + d[0], node.y() + dy, node.z() + d[1]);
                     if (!inside(next, minX, maxX, minY, maxY, minZ, maxZ)) continue;
+                    if (excluded.contains(next.x() + "," + next.y() + "," + next.z())) continue; // wedged cell: route must change
                     if (d[0] != 0 && d[1] != 0 && !cornerOpen(world, node, next)) continue;
                     double step = stepCost(world, node, next, dy, allowPlacement);
                     if (Double.isInfinite(step)) continue;
@@ -151,7 +175,8 @@ public final class ApproachPath {
             // straight up (gravel/lava above it lands on the companion), so solid headroom
             // must route as a diagonal staircase step instead.
             Node up = new Node(node.x(), node.y() + 1, node.z());
-            if (allowPlacement && inside(up, minX, maxX, minY, maxY, minZ, maxZ)) {
+            if (allowPlacement && inside(up, minX, maxX, minY, maxY, minZ, maxZ)
+                    && !excluded.contains(up.x() + "," + up.y() + "," + up.z())) {
                 double headroom = world.clearCost(node.x(), node.y() + 2, node.z());
                 double feet = world.clearCost(up.x(), up.y(), up.z());
                 if (headroom == 0 && feet == 0)

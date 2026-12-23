@@ -83,6 +83,33 @@ final class EntityBody implements Body {
     private final Map<String, Boolean> warned = new HashMap<>();
     private BlockPos station;
     private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
+    /** Why each cell was skipped + state fingerprint; re-pick/replan needs a state change, not a clock
+     *  (decision-traceability SkipRegistry, reused for wedge accounting: city doorway run 51274020802
+     *  replanned the identical 13-node route x5 into the same wall corner, then idled out the cap). */
+    private final dev.playertwo.core.nav.SkipRegistry skipRegistry = new dev.playertwo.core.nav.SkipRegistry();
+    private String cellFingerprint(BlockPos p) { return blockName(p.below()) + "/" + blockName(p) + "/" + blockName(p.above()) + "@" + me.blockPosition().toShortString(); }
+    /** Wedged feet cells still in the state they wedged in: planner must route around them.
+     *  Fingerprint includes companion cell, so moving on lifts the exclusion (re-pick on change). */
+    private java.util.Set<String> wedgeExclusions() {
+        java.util.Set<String> out = new HashSet<>();
+        for (var e : skipRegistry.entries().entrySet()) {
+            if (!e.getValue().reason().startsWith("WEDGE")) continue;
+            String[] c = e.getKey().split(",");
+            BlockPos p = new BlockPos(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]));
+            if (e.getValue().fingerprint().equals(cellFingerprint(p))) out.add(e.getKey());
+        }
+        return out;
+    }
+    /** Record a wedged step prev->next with reason code; false when next is the exact goal cell
+     *  itself (cannot exclude the goal: caller skips with reason instead of replanning identically). */
+    private boolean recordWedge(int[] prev, int[] next, String code) {
+        BlockPos np = new BlockPos(next[0], next[1], next[2]);
+        String reason = code + " edge=" + prev[0] + "," + prev[1] + "," + prev[2] + "->" + np.toShortString();
+        skipRegistry.record(np.getX(), np.getY(), np.getZ(), me.tickCount, reason, cellFingerprint(np));
+        event("nav", "followApproach", "wedge-skip", np, "reason=" + reason + " fingerprint=" + cellFingerprint(np)
+                + " pos=" + me.blockPosition().toShortString());
+        return navPlanTarget == null || !np.equals(navPlanTarget);
+    }
     private double bestDist;
     private int noProgress;
     private int stationPhase, stationWait, stationTankSeen;
@@ -294,6 +321,7 @@ final class EntityBody implements Body {
     private int navPlanFailedUntil;
     private BlockPos navSkipTarget;
     private int navSkipUntil;
+    private String navSkipReason = "";
     /** Exact goto to near p was skipped after repeated wedges: caller should fail/replan, not retry. */
     boolean navSkippedNear(BlockPos p) { return navSkipTarget != null && me.tickCount < navSkipUntil && navSkipTarget.distSqr(p) <= 9; }
     /** Move to exact cell over terrain: voxel A* dig/stair/bridge/pillar route
@@ -312,7 +340,7 @@ final class EntityBody implements Body {
                 long navPlanT0 = System.nanoTime();
                 var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
-                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
+                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000, wedgeExclusions());
                 navLog("NAVPLAN gt=" + level().getGameTime() + " tick=" + me.tickCount + " kind=segment ms="
                         + (System.nanoTime() - navPlanT0) / 1_000_000.0 + " nodes=" + (plan == null ? -1 : plan.nodes().size())
                         + " reached=" + (plan != null && plan.reachedGoal())
@@ -338,7 +366,7 @@ final class EntityBody implements Body {
                     int[] end = approachNodes.get(approachNodes.size() - 1);
                     long navPlanT0 = System.nanoTime();
                     var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()), end,
-                            new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
+                            new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000, wedgeExclusions());
                     navLog("NAVPLAN gt=" + level().getGameTime() + " tick=" + me.tickCount + " kind=splice ms="
                             + (System.nanoTime() - navPlanT0) / 1_000_000.0 + " nodes=" + (next == null ? -1 : next.nodes().size())
                             + " reached=" + (next != null && next.reachedGoal())
@@ -558,6 +586,14 @@ final class EntityBody implements Body {
                         + " pos=" + me.blockPosition().toShortString());
             }
             if (me.blockPosition().equals(to)) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"declared arrival distSqr=" + me.blockPosition().distSqr(to) + " block=" + me.blockPosition().toShortString()); navGoalTarget = null; say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
+            // Idle-with-skip is a failure, not progress: city doorway wedged, skipped for
+            // 6000t, and goTo returned RUNNING standing still until the cap (51274020802).
+            if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) {
+                event("nav", "goTo", "skipped", to, "reason=" + navSkipReason + " pos=" + me.blockPosition().toShortString());
+                fail("can't get to " + to.toShortString() + ": " + navSkipReason);
+                navGoalTarget = null;
+                return Status.FAILED;
+            }
             travelNav(to);
             return Status.RUNNING;
         }
@@ -2030,9 +2066,12 @@ final class EntityBody implements Body {
     /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
     private void skipApproach(BlockPos work, String why) {
         dbg(why + ": skipping " + work.toShortString() + " for 5m");
+        skipRegistry.record(work.getX(), work.getY(), work.getZ(), me.tickCount, why, cellFingerprint(work));
+        event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + cellFingerprint(work)
+                + " pos=" + me.blockPosition().toShortString());
         skipUntil.put(work, me.tickCount + 6000);
         if (navPlanTarget != null && work.equals(navPlanTarget.above(2))) {
-            navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navPlanTarget = null;
+            navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navSkipReason = why; navPlanTarget = null;
         }
         if (work.equals(target)) { target = null; detour = null; resetMining("skipApproach", why); scanCooldown = Math.min(scanCooldown, 5); }
         clearApproach();
@@ -2054,7 +2093,7 @@ final class EntityBody implements Body {
         BlockPos here = me.blockPosition();
         long navPlanT0 = System.nanoTime();
         var plan = ApproachPath.plan(voxelWorld(work), new int[]{here.getX(), here.getY(), here.getZ()},
-                new int[]{work.getX(), work.getY(), work.getZ()}, 3.3, 6, allowPlacement);
+                new int[]{work.getX(), work.getY(), work.getZ()}, 3.3, 6, allowPlacement, wedgeExclusions());
         navLog("NAVPLAN gt=" + level().getGameTime() + " tick=" + me.tickCount + " kind=approach ms="
                 + (System.nanoTime() - navPlanT0) / 1_000_000.0 + " nodes=" + (plan == null ? -1 : plan.nodes().size())
                 + " reached=" + (plan != null && plan.reachedGoal()));
@@ -2121,6 +2160,10 @@ final class EntityBody implements Body {
                     || fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]));
             if (!digging && approachIndex < approachNodes.size() && me.tickCount - approachBestTick > 100
                     && me.tickCount - approachStepSince > 100) {
+                // Record the wedged cell before replanning: exclusion forces a different
+                // route (or a bounded skip), never the identical route from identical state.
+                boolean excludable = recordWedge(approachNodes.get(Math.max(0, approachIndex - 1)), n0, "WEDGE_NO_PROGRESS");
+                if (!excludable) { skipApproach(work, "WEDGE_GOAL_CELL step wedged at goal cell " + n0[0] + "," + n0[1] + "," + n0[2]); return; }
                 if (++approachReplans > 6) { skipApproach(work, "approach step wedged repeatedly"); return; }
                 dbg("approach step no progress: replanning to " + work.toShortString()
                         + " node=" + n0[0] + "," + n0[1] + "," + n0[2] + " index=" + approachIndex + "/" + approachNodes.size()
@@ -2154,6 +2197,9 @@ final class EntityBody implements Body {
                 && !(approachIndex < approachNodes.size()
                         && fallingColumnAbove(new BlockPos(approachNodes.get(approachIndex)[0],
                                 approachNodes.get(approachIndex)[1], approachNodes.get(approachIndex)[2])))) {
+            boolean excludable = recordWedge(approachNodes.get(Math.max(0, approachIndex - 1)),
+                    approachNodes.get(approachIndex), "WEDGE_TIMEOUT");
+            if (!excludable) { skipApproach(work, "WEDGE_GOAL_CELL step timed out at goal cell"); return; }
             if (++approachReplans > 3) {
                 skipApproach(work, "approach step wedged repeatedly");
                 return;

@@ -209,6 +209,31 @@ class ApproachPathTest {
     }
 
     @Test
+    void excludedWedgedCellForcesDifferentRoute() {
+        // City doorway wedge (run 51274020802): identical route replanned x5 because the
+        // wedged cell was never excluded. Excluding it must change the route, not repeat it.
+        World w = new World().carve(-2, 16, -2, 12, 17, 2);
+        Plan plain = ApproachPath.planSegment(w, new int[]{0, 16, 0}, new int[]{10, 16, 0}, 8, true, 60_000);
+        assertNotNull(plain);
+        int[] wedged = plain.nodes().get(2);
+        String key = wedged[0] + "," + wedged[1] + "," + wedged[2];
+        Plan rerouted = ApproachPath.planSegment(w, new int[]{0, 16, 0}, new int[]{10, 16, 0}, 8, true, 60_000,
+                java.util.Set.of(key));
+        assertNotNull(rerouted, "route around the wedged cell exists (dig/step around)");
+        assertTrue(rerouted.reachedGoal());
+        for (int[] n : rerouted.nodes())
+            assertFalse(n[0] == wedged[0] && n[1] == wedged[1] && n[2] == wedged[2],
+                    "rerouted plan must not contain the excluded wedged cell " + key);
+        assertNotEquals(plain.nodes().stream().map(java.util.Arrays::toString).toList(),
+                rerouted.nodes().stream().map(java.util.Arrays::toString).toList(),
+                "replan after wedge must not be the identical route");
+        // Excluding the goal cell itself: no exact route (caller skips with reason).
+        Plan blocked = ApproachPath.planSegment(w, new int[]{0, 16, 0}, new int[]{10, 16, 0}, 8, true, 60_000,
+                java.util.Set.of("10,16,0"));
+        assertTrue(blocked == null || !blocked.reachedGoal(), "excluded goal cannot be reached exactly");
+    }
+
+    @Test
     void segmentWithinBudgetReachesGoalDirectly() {
         World w = new World().carve(-2, 16, -2, 12, 17, 2);
         Plan seg = ApproachPath.planSegment(w, new int[]{0, 16, 0}, new int[]{10, 16, 0}, 8, true, 60_000);

@@ -2,7 +2,7 @@ name: nav-fair-race
 # BENCHMARK ONLY: fair-race nav benchmark + cost-weight sweep. Never on dev/main.
 on:
   push:
-    branches: ["spike/nav-fair-race-ours", "feat/nav-cause-diagnosis"]
+    branches: ["spike/nav-fair-race-ours", "feat/nav-cause-diagnosis", "feat/city-doorway-wedge"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,8 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         set:
-          - { name: diag09, env: "NAV_W_DIAG=0.9" }
-          - { name: diag085, env: "NAV_W_DIAG=0.85" }
+          - { name: base, env: "" } # shipped base weights; diag discount rejected (seed87 death)
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
