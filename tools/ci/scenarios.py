@@ -767,6 +767,20 @@ def flooded_escape_surface(ox):
     return cmds, (ox + 4, -58, 5), gear, f"go to {ox+8} -49 5", \
         lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
+def swim_exit_ledge(ox):
+    """Nav seed2 (build 51254598293): route pillared from shoreline, body
+    bobbing in water at node 196,-58,5 unable to mount 1-high step, replans
+    identical. Arena: start swimming, far bank feet 1 above water surface,
+    scaffold carried, exact goto onto bank."""
+    cmds = [f"fill {ox} -61 0 {ox+8} -61 10 minecraft:stone",
+            f"fill {ox} -60 0 {ox+8} -58 10 minecraft:water",
+            f"fill {ox+9} -61 0 {ox+16} -58 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1",
+            "companion give minecraft:cobblestone 64",
+            "companion give minecraft:dirt 64"]
+    return cmds, (ox + 3, -59, 5), gear, f"go to {ox+12} -57 5", \
+        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+
 def nav_terrain(seed):
     """Seeded random-terrain reachability: move to exact x,y,z only, no gather/
     planner/search. Kit: stone tools, dirt+cobble scaffold, 2 water buckets.
@@ -1027,6 +1041,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("withdraw from chest behind stone wall from cave tunnel", 300, chest_from_cave),
              ("swim across pool to exact target without scaffold", 300, swim_cross_pool),
              ("escape flooded cave pool by swimming to ledge", 300, flooded_escape_surface),
+             ("swim exit onto one-high ledge with scaffold", 300, swim_exit_ledge),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
