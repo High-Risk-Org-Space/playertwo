@@ -832,6 +832,18 @@ def active_goal_no_idle(ox):
         return start >= 0 and end > start and "idle-enter" not in log[start:end]
     return cmds, (ox + 5, -60, 5), gear, "get 64 cobblestone", passed
 
+def torch_birch(ox):
+    """Foundation segment 51341988802: birch forest, torch plan cycled
+    coal/oak/spruce, never birch charcoal, exclusions cleared into identical
+    cycle to cap. Birch trees + furnace carried, order 8 torch."""
+    cmds = []
+    for tx in (ox + 8, ox + 12):
+        cmds += [f"fill {tx - 1} -54 4 {tx + 1} -52 6 minecraft:birch_leaves[distance=1]",
+                 f"fill {tx} -60 5 {tx} -53 5 minecraft:birch_log"]
+    gear = ["companion give minecraft:furnace 1", "companion give minecraft:stone_pickaxe 1"]
+    return cmds, (ox + 5, -60, 5), gear, "get 8 torch", \
+        lambda y, inv, log: inv.get("minecraft:torch", 0) >= 8
+
 def flooded_retrieve(ox):
     """Dev segment 51324405446: died drowning in a flooded pocket, respawned
     above, retrieve route's swim-down node was refused as dig-straight-down
@@ -1231,6 +1243,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("craft chest standing on the crafting table", 180, on_table_craft),
              ("craft sword stepping down off crafting table", 180, on_table_step_down),
              ("active goal runs without idle chores", 300, active_goal_no_idle),
+             ("get 8 torch from birch charcoal", 300, torch_birch),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
