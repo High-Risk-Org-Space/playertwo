@@ -772,13 +772,17 @@ def swim_exit_ledge(ox):
     bobbing in water at node 196,-58,5 unable to mount 1-high step, replans
     identical. Arena: start swimming, far bank feet 1 above water surface,
     scaffold carried, exact goto onto bank."""
+    # v1 flat ledge PASS 360t (51257640740) did not reproduce: seed2 route
+    # pillared (12 placements, scaffold placed in water at node feet-1).
+    # v2: cliff bank 6 above water, goto top forces pillar placements from
+    # swimming start.
     cmds = [f"fill {ox} -61 0 {ox+8} -61 10 minecraft:stone",
             f"fill {ox} -60 0 {ox+8} -58 10 minecraft:water",
-            f"fill {ox+9} -61 0 {ox+16} -58 10 minecraft:stone"]
+            f"fill {ox+9} -61 0 {ox+16} -52 10 minecraft:stone"]
     gear = ["companion give minecraft:stone_pickaxe 1",
             "companion give minecraft:cobblestone 64",
             "companion give minecraft:dirt 64"]
-    return cmds, (ox + 3, -59, 5), gear, f"go to {ox+12} -57 5", \
+    return cmds, (ox + 3, -59, 5), gear, f"go to {ox+12} -51 5", \
         lambda y, inv, log: "exact target reached" in log or "Arrived" in log
 
 def nav_terrain(seed):
