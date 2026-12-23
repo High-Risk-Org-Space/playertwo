@@ -37,6 +37,53 @@ public final class AdapterRegistry {
     private final Map<String, List<String>> supplies = new HashMap<>();
     /** Connections a type's station needs, by kind name (the six-side model; see MachineConnections). */
     private final Map<String, List<dev.playertwo.core.machine.MachineConnections.Kind>> connections = new HashMap<>();
+    /** Station readiness a type declares (see {@link Readiness}); absent where standing is enough. */
+    private final Map<String, Readiness> readiness = new HashMap<>();
+
+    /**
+     * What must be true of a station beyond standing before a recipe type runs, declared
+     * by the pack instead of re-encoded per mod in the planner. The world scan reports
+     * station state as generic standing entries and the planner reads only those:
+     * <ul>
+     *   <li>{@code level}: the station has a level (a blood altar's tier), reported as
+     *       {@code station|level=<n>}; the recipe's declared level is the minimum, and a
+     *       standing station below it is upgraded by building its layout at that level,
+     *       gathering only the material shortfall against the standing level.</li>
+     *   <li>{@code fitted}: an input alternative already fitted in the standing station
+     *       (a laser lens), reported as {@code station|fitted=<id>}, satisfies that
+     *       ingredient — it is a catalyst the station holds, not a carried spare.</li>
+     *   <li>{@code consumable}: supply items gathered for the run, by recipe level
+     *       (Create heat: charcoal at heat 1, a blaze cake at heat 2, plus the burner
+     *       held where the station is not standing) or per unit of declared level
+     *       (Ars source: a charcoal per 133, capped).</li>
+     *   <li>{@code charge}: the station draws on a charged supply (Botania mana): a
+     *       generation layout is built beside a dry standing station, standing
+     *       {@code suppliedBy} entries or a reported {@code station|charge=<n>} credit
+     *       count as supplied, and fuel is gathered for {@code opening + perRun*runs}
+     *       less the credit and the layout's own drop-feed.</li>
+     *   <li>{@code installTiers}: install-group items carry tiers (blood orbs); the
+     *       recipe's declared level is the minimum tier gathered.</li>
+     * </ul>
+     */
+    public record Readiness(boolean level, boolean fitted, Consumable consumable, Charge charge,
+                            Map<String, Integer> installTiers) {
+        /** Supply gathered per run: the highest tier at or under the recipe level, or
+         *  {@code perUnit} of level in items where tiers are not declared. */
+        public record Consumable(List<Tier> tiers, List<String> items, int perUnit, int cap) {
+            public record Tier(int level, List<String> items, int count, List<String> held,
+                               boolean heldOnlyWhenNotStanding) {}
+            /** The tier applying at {@code level}, or null where none does. */
+            public Tier tierFor(int level) {
+                Tier best = null;
+                for (Tier t : tiers) if (t.level() <= level && (best == null || t.level() > best.level())) best = t;
+                return best;
+            }
+        }
+        /** A charged supply the station draws on; {@code fuel} null where generation alone is planned. */
+        public record Charge(String fuel, int fuelPerUnit, long perRun, long opening,
+                             List<String> suppliedBy, List<String> watch, boolean supply) {}
+        public static final Readiness NONE = new Readiness(false, false, null, null, Map.of());
+    }
 
     /** One cell of a setup, as an offset from the station block. */
     public record Cell(int x, int y, int z) {}
@@ -265,6 +312,8 @@ public final class AdapterRegistry {
                     }
                     connections.put(e.getKey(), List.copyOf(kinds));
                 } else connections.remove(e.getKey());
+                if (t.has("readiness")) readiness.put(e.getKey(), readiness(t.getAsJsonObject("readiness")));
+                else readiness.remove(e.getKey());
             }
         }
         if (o.has("station_aliases"))
@@ -337,6 +386,60 @@ public final class AdapterRegistry {
             for (var e : o.getAsJsonObject("tool_hints").entrySet()) toolHints.put(e.getKey(), e.getValue().getAsString());
         }
     }
+
+    private static Readiness readiness(JsonObject o) {
+        Readiness.Consumable consumable = null;
+        if (o.has("consumable")) {
+            JsonObject c = o.getAsJsonObject("consumable");
+            List<Readiness.Consumable.Tier> tiers = new ArrayList<>();
+            if (c.has("tiers")) for (JsonElement el : c.getAsJsonArray("tiers")) {
+                JsonObject t = el.getAsJsonObject();
+                tiers.add(new Readiness.Consumable.Tier(
+                        t.has("level") ? t.get("level").getAsInt() : 0,
+                        strings(t.get("items")),
+                        t.has("count") ? t.get("count").getAsInt() : 1,
+                        t.has("held") ? strings(t.get("held")) : List.of(),
+                        t.has("held_only_when_not_standing") && t.get("held_only_when_not_standing").getAsBoolean()));
+            }
+            consumable = new Readiness.Consumable(List.copyOf(tiers),
+                    c.has("items") ? strings(c.get("items")) : List.of(),
+                    c.has("per_unit") ? c.get("per_unit").getAsInt() : 0,
+                    c.has("cap") ? c.get("cap").getAsInt() : Integer.MAX_VALUE);
+        }
+        Readiness.Charge charge = null;
+        if (o.has("charge")) {
+            JsonObject c = o.getAsJsonObject("charge");
+            charge = new Readiness.Charge(
+                    c.has("fuel") ? c.get("fuel").getAsString() : null,
+                    c.has("fuel_per_unit") ? c.get("fuel_per_unit").getAsInt() : 1,
+                    c.has("per_run") ? c.get("per_run").getAsLong() : 0,
+                    c.has("opening") ? c.get("opening").getAsLong() : 0,
+                    c.has("supplied_by") ? strings(c.get("supplied_by")) : List.of(),
+                    c.has("watch") ? strings(c.get("watch")) : List.of(),
+                    !c.has("supply") || c.get("supply").getAsBoolean());
+        }
+        Map<String, Integer> installTiers = new HashMap<>();
+        if (o.has("install_tiers"))
+            for (var e : o.getAsJsonObject("install_tiers").entrySet())
+                installTiers.put(e.getKey(), e.getValue().getAsInt());
+        return new Readiness(
+                o.has("level") && o.get("level").getAsBoolean(),
+                o.has("fitted") && o.get("fitted").getAsBoolean(),
+                consumable, charge, Map.copyOf(installTiers));
+    }
+
+    /** Tier an install item carries under any type's declared install tiers (a blood
+     *  orb), 0 where it carries none. Execution reads the same declaration the
+     *  planner gathered by, instead of its own copy of the tier table. */
+    public int installTier(String item) {
+        int best = 0;
+        for (Readiness r : readiness.values())
+            best = Math.max(best, r.installTiers().getOrDefault(item, 0));
+        return best;
+    }
+
+    /** Readiness this type declares for its station; {@link Readiness#NONE} where standing is enough. */
+    public Readiness readiness(String recipeType) { return readiness.getOrDefault(recipeType, Readiness.NONE); }
 
     private static List<String> strings(JsonElement e) {
         List<String> out = new ArrayList<>();
@@ -505,12 +608,9 @@ public final class AdapterRegistry {
         for (RecipeSupport s : types.values()) if (s.station() != null) out.add(s.station());
         out.addAll(pedestals.values());
         supplies.values().forEach(out::addAll);
-        // Botania's mana supply blocks: the planner checks whether a standing station's
-        // pool already has endoflames generating into it before supplying it itself.
-        if (types.keySet().stream().anyMatch(t -> t.startsWith("botania:"))) {
-            out.add("botania:endoflame");
-            out.add("botania:mana_spreader");
-        }
+        // Blocks a declared charge supply is recognised by (generation standing beside a
+        // station counts as supplied), so the world scan must report them too.
+        for (Readiness r : readiness.values()) if (r.charge() != null) out.addAll(r.charge().watch());
         return out;
     }
 

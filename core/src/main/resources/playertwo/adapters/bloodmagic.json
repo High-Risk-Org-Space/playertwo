@@ -13,6 +13,9 @@
         "output": "output",
         "level": "upgradeLevel",
         "level_base": 1
+      },
+      "readiness": {
+        "level": true
       }
     },
     "bloodmagic:alchemytable": {
@@ -36,6 +39,15 @@
             "bloodmagic:weakbloodorb"
           ]
         ]
+      },
+      "readiness": {
+        "install_tiers": {
+          "bloodmagic:weakbloodorb": 1,
+          "bloodmagic:apprenticebloodorb": 2,
+          "bloodmagic:magicianbloodorb": 3,
+          "bloodmagic:masterbloodorb": 4,
+          "bloodmagic:archmagebloodorb": 5
+        }
       }
     }
   }

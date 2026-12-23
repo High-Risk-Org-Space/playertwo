@@ -5792,13 +5792,10 @@ final class EntityBody implements Body {
     }
 
     /** Blood orb tiers by item id, highest first: the order installs and charging prefer. */
-    private static final List<String> BLOOD_ORBS = List.of(
-            "bloodmagic:archmagebloodorb", "bloodmagic:masterbloodorb", "bloodmagic:magicianbloodorb",
-            "bloodmagic:apprenticebloodorb", "bloodmagic:weakbloodorb");
-
+    /** Tier of an installed item (a blood orb), from the adapter pack's declared
+     *  install tiers — the same table the planner gathered by. */
     private static int orbTier(String id) {
-        int i = BLOOD_ORBS.indexOf(id);
-        return i < 0 ? 0 : BLOOD_ORBS.size() - i;
+        return KnowledgeLoader.ADAPTERS.installTier(id);
     }
 
     /** Bound to a soul network: Blood Magic writes a "binding" compound (owner id and name) on the stack. */
@@ -5835,14 +5832,11 @@ final class EntityBody implements Body {
             // Highest-tier bound orb carried; an unbound one is a reason, not a silent skip.
             ItemStack orb = ItemStack.EMPTY;
             boolean unbound = false;
-            for (String id : BLOOD_ORBS) {
-                for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-                    ItemStack s = me.inventory.getItem(i);
-                    if (s.isEmpty() || !idOf(s).equals(id)) continue;
-                    if (orbBound(s)) { orb = s; break; }
-                    unbound = true;
-                }
-                if (!orb.isEmpty()) break;
+            for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+                ItemStack s = me.inventory.getItem(i);
+                if (s.isEmpty() || orbTier(idOf(s)) == 0) continue;
+                if (!orbBound(s)) { unbound = true; continue; }
+                if (orb.isEmpty() || orbTier(idOf(s)) > orbTier(idOf(orb))) orb = s;
             }
             if (orb.isEmpty()) {
                 fail(unbound ? "the blood orb isn't bound: right-click it yourself first, I can't bind it for you"
@@ -6844,7 +6838,10 @@ final class EntityBody implements Body {
         }
         if (found.contains("bloodmagic:altar") && BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
             BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
-            if (altar != null) found.add("bloodmagic:altar@" + bloodAltarTier(altar));
+            if (altar != null) {
+                found.add("bloodmagic:altar@" + bloodAltarTier(altar));
+                found.add("bloodmagic:altar|level=" + bloodAltarTier(altar));
+            }
         }
         // A standing ore laser base's fitted lens, so the planner credits it as the
         // recipe's catalyst instead of demanding a carried spare (run 51145586092).
@@ -6852,7 +6849,10 @@ final class EntityBody implements Body {
                 && BuiltInRegistries.BLOCK.containsKey(Compat.id("industrialforegoing:ore_laser_base"))) {
             BlockPos base = findStation(BuiltInRegistries.BLOCK.get(Compat.id("industrialforegoing:ore_laser_base")));
             String lens = fittedLens(base);
-            if (lens != null) found.add("industrialforegoing:ore_laser_base|lens=" + lens);
+            if (lens != null) {
+                found.add("industrialforegoing:ore_laser_base|lens=" + lens);
+                found.add("industrialforegoing:ore_laser_base|fitted=" + lens);
+            }
         }
         // Standing heat-tiered casing (a blast furnace): report the heat its casing
         // actually reaches, so a too-cold furnace plans an in-place upgrade and a hot
@@ -6911,7 +6911,14 @@ final class EntityBody implements Body {
         }
         if (poolTotal >= dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA) found.add("botania:mana_200k");
         if (poolTotal >= dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA) found.add("botania:mana_500k");
+        // Generic charge credit (readiness "charge"): stored mana the planner can
+        // subtract from a pool-scale craft's gathered charcoal.
+        if (poolTotal > 0) {
+            found.add("botania:terra_plate|charge=" + poolTotal);
+            found.add("botania:alfheim_portal|charge=" + poolTotal);
+        }
         if (poolsBoth) found.add("botania:alfheim_pools");
+        if (poolsBoth) found.add("alfheim mana supply complete");
         if (poolsBoth && flowerWest && flowerEast) found.add("botania:alfheim_supplied");
         return nearby = found;
     }
