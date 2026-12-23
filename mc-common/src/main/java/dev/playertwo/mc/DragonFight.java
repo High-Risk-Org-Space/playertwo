@@ -742,7 +742,9 @@ final class DragonFight {
         // end stone into the island instead of climbing). Column + margin.
         int need = (c.getBlockY() - cageStand.getY() + 2) * 2;
         if (cageStage == 0) {
-            if (body.scaffoldCount() < need && !body.scaffoldStanding()) {
+            // Tracked scaffold elsewhere is not blocks in hand (run 51281921307:
+            // cobblestone=4, scaffold tracked=67, gather skipped, climb starved).
+            if (body.scaffoldCount() < need) {
                 if (gatherScaffold(need)) return Status.RUNNING;
                 if (body.scaffoldCount() < c.getBlockY() - cageStand.getY())
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
