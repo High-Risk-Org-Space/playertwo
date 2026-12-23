@@ -1,5 +1,5 @@
 name: nav-fair-race
-# BENCHMARK ONLY: fair-race nav benchmark, ours lane. Never on dev/main.
+# BENCHMARK ONLY: fair-race nav benchmark + cost-weight sweep. Never on dev/main.
 on:
   push:
     branches: ["spike/nav-fair-race-ours", "feat/nav-cause-diagnosis"]
@@ -10,7 +10,22 @@ jobs:
   nav-fair-race:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    concurrency: { group: "nav-fair-race-${{ github.ref }}", cancel-in-progress: true }
+    concurrency: { group: "nav-fair-race-${{ github.ref }}-${{ matrix.set.name }}", cancel-in-progress: true }
+    strategy:
+      fail-fast: false
+      matrix:
+        set:
+          - { name: base,            env: "" }
+          - { name: dig-cheap,       env: "NAV_W_DIG=1 NAV_W_DIG_BASE=0" }
+          - { name: dig-expensive,   env: "NAV_W_DIG=10" }
+          - { name: place-cheap,     env: "NAV_W_PLACE=0.5 NAV_W_PILLAR=1" }
+          - { name: place-expensive, env: "NAV_W_PLACE=12 NAV_W_PILLAR=13" }
+          - { name: pillar-cheap,    env: "NAV_W_PILLAR=1 NAV_W_PLACE=8" }
+          - { name: vertical,        env: "NAV_W_VERTICAL=2" }
+          - { name: diag-cheap,      env: "NAV_W_DIAG=0.75" }
+          - { name: swim,            env: "NAV_W_SWIM=2" }
+          - { name: falling-low,     env: "NAV_W_FALLING=0 NAV_W_FALLING_COL=0 NAV_W_FALLING_SUPPORT=0" }
+          - { name: combo,           env: "NAV_W_DIG=1 NAV_W_DIG_BASE=0 NAV_W_PLACE=0.5 NAV_W_PILLAR=1 NAV_W_DIAG=0.75" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -23,13 +38,13 @@ jobs:
             ~/.gradle/loom-cache
           key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
           restore-keys: gradle-
-      - name: Fair-race navigation benchmark (ours)
-        env: { NAV_FAIR_TRACE: "1", NAV_ARENAS: "cliff,city,underground" }
-        run: python3 -I tools/ci/nav_fair_race.py
+      - name: Fair-race weight sweep (${{ matrix.set.name }})
+        env: { NAV_FAIR_TRACE: "1", NAV_SAMPLES: "1" }
+        run: ${{ matrix.set.env }} python3 -I tools/ci/nav_fair_race.py
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nav-fair-race-ours
+          name: nav-fair-race-${{ matrix.set.name }}
           path: |
             ci-out/nav-fair-*.log
             ci-out/nav-fair-*.json

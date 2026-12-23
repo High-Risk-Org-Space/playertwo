@@ -155,7 +155,7 @@ public final class ApproachPath {
                 double headroom = world.clearCost(node.x(), node.y() + 2, node.z());
                 double feet = world.clearCost(up.x(), up.y(), up.z());
                 if (headroom == 0 && feet == 0)
-                    relax(world, node, up, g + 1 + PLACE_COST, target, reach, best, parent, placed, open, allowPlacement, true);
+                    relax(world, node, up, g + PILLAR_COST, target, reach, best, parent, placed, open, allowPlacement, true);
             }
             // No dig-straight-down move: the floor under the companion is never mined and
             // dropped through (lava, cave, or a long fall may be under it). Descending is the
@@ -174,7 +174,16 @@ public final class ApproachPath {
                 && world.clearCost(from.x(), next.y(), next.z()) == 0
                 && world.clearCost(from.x(), next.y() + 1, next.z()) == 0;
     }
-    private static final double PLACE_COST = 4.0;
+    // Cost weights, parameterised for measured sweeps (env NAV_W_*; defaults = shipped values).
+    public static double weight(String name, double dflt) {
+        String v = System.getenv("NAV_W_" + name);
+        if (v == null) v = System.getProperty("nav.w." + name.toLowerCase());
+        try { return v == null ? dflt : Double.parseDouble(v); } catch (NumberFormatException e) { return dflt; }
+    }
+    private static final double PLACE_COST = weight("PLACE", 4.0);
+    private static final double PILLAR_COST = weight("PILLAR", 1.0 + PLACE_COST);
+    private static final double VERTICAL_COST = weight("VERTICAL", 0.0);
+    private static final double DIAG_MULT = weight("DIAG", 1.0);
 
     private static void relax(VoxelWorld world, Node from, Node next, double g, int[] target, double reach,
                               Map<Node, Double> best, Map<Node, Node> parent, Map<Node, Integer> placed,
@@ -198,7 +207,8 @@ public final class ApproachPath {
         double feet = world.clearCost(next.x(), next.y(), next.z());
         double head = world.clearCost(next.x(), next.y() + 1, next.z());
         if (Double.isInfinite(feet) || Double.isInfinite(head)) return VoxelWorld.INF;
-        double cost = Math.hypot(next.x() - from.x(), next.z() - from.z()) + feet + head;
+        double horiz = Math.hypot(next.x() - from.x(), next.z() - from.z());
+        double cost = (horiz > 1 ? horiz * DIAG_MULT : horiz) + feet + head + Math.abs(dy) * VERTICAL_COST;
         if (dy == 1) {
             // Hopping up needs headroom over the cell we jump from, too.
             double headroom = world.clearCost(from.x(), from.y() + 2, from.z());

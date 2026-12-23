@@ -2383,13 +2383,16 @@ final class EntityBody implements Body {
                     BlockPos p = new BlockPos(x, y, z);
                     if (p.equals(work)) return INF; // never dig the target as a passage
                     BlockState s = level().getBlockState(p);
-                    if (!s.getFluidState().isEmpty()) return INF;
+                    if (!s.getFluidState().isEmpty()) {
+                        double swim = dev.playertwo.core.nav.ApproachPath.weight("SWIM", Double.POSITIVE_INFINITY);
+                        return s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA) ? INF : swim;
+                    }
                     if (s.getCollisionShape(level(), p).isEmpty()) return 0.0;
                     float hardness = s.getDestroySpeed(level(), p);
                     if (hardness < 0 || s.hasBlockEntity()) return INF;
                     if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) return INF;
                     if (unsafe(p)) return INF; // lava in or beside the cell would flow into the dig
-                    double cost = 2 + hardness * 4;
+                    double cost = dev.playertwo.core.nav.ApproachPath.weight("DIG_BASE", 2) + hardness * dev.playertwo.core.nav.ApproachPath.weight("DIG", 4);
                     if (own.contains(p)) cost += 24; // don't dig our own bridge or pillar out from under the route
                     if (s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
                         // Falling blocks refill the hole and suffocate: price the whole
@@ -2400,7 +2403,7 @@ final class EntityBody implements Body {
                         for (int dy = 1; dy <= 8; dy++)
                             if (level().getBlockState(p.above(dy)).getBlock() instanceof net.minecraft.world.level.block.FallingBlock) column++;
                             else break;
-                        cost += 6 + 8.0 * column;
+                        cost += dev.playertwo.core.nav.ApproachPath.weight("FALLING", 6) + dev.playertwo.core.nav.ApproachPath.weight("FALLING_COL", 8) * column;
                     }
                     return cost;
                 });
@@ -2412,11 +2415,11 @@ final class EntityBody implements Body {
                     BlockState s = level().getBlockState(floor);
                     if (!s.getCollisionShape(level(), floor).isEmpty())
                         // Standing on sand/gravel: the floor itself can fall away.
-                        return s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? 12.0 : 0.0;
+                        return s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? dev.playertwo.core.nav.ApproachPath.weight("FALLING_SUPPORT", 12) : 0.0;
                     if (!s.canBeReplaced() || s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
                     for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
                         if (level().getFluidState(floor.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return INF;
-                    return 4.0; // bridge/pillar block placed into air (or water) beside no lava
+                    return dev.playertwo.core.nav.ApproachPath.weight("PLACE", 4); // bridge/pillar block placed into air (or water) beside no lava
                 });
             }
 
