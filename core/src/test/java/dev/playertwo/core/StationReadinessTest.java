@@ -109,7 +109,9 @@ class StationReadinessTest {
                 "botania:terrasteel_ingot", 1));
         var planner = new Planner(k, ad);
         // Dry standing plate: supply layout planned, charcoal gathered for the run.
-        Plan dry = planner.plan("botania:terrasteel_ingot", 1, Map.of("minecraft:oak_log", 1),
+        Plan dry = planner.plan("botania:terrasteel_ingot", 1,
+                Map.of("minecraft:oak_log", 1, "botania:mana_pool", 1, "botania:mana_spreader", 1,
+                        "botania:endoflame", 4, "minecraft:dirt", 4),
                 Set.of("botania:terra_plate"));
         assertTrue(dry.feasible(), dry.steps().toString());
         assertTrue(dry.steps().stream().anyMatch(s -> s instanceof Step.Build b
