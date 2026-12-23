@@ -6076,7 +6076,7 @@ final class EntityBody implements Body {
             // (order retained) instead of wandering the cave until the job times out.
             if (startEscape("ranch")) { jobTicks = 0; return Status.RUNNING; }
             BlockPos ranch = poiAt(dev.playertwo.core.work.Pois.Kind.RANCH);
-            if (ranch != null && me.blockPosition().distSqr(ranch) > 32 * 32) { travel(ranch); return Status.RUNNING; }
+            if (ranch != null && me.blockPosition().distSqr(ranch) > 32) { travelNav(ranch); return Status.RUNNING; }
             wander(); return Status.RUNNING;
         }
         escaping = false; // a herd is here: ranch it where it stands
