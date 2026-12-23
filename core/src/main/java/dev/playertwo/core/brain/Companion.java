@@ -286,7 +286,7 @@ public final class Companion {
                     "deposit=" + us + " freeSlots=" + body.freeSlots() + "; resuming, planner restocks tools");
             return true;
         }
-        if (clock % 20 != 0) return false;
+        if (clock % 5 != 0) return false;
         boolean worn = !body.wornOut().isEmpty();
         boolean full = body.freeSlots() <= 2;
         if (!worn || !full) { baseTripArmed = true; return false; }
