@@ -35,12 +35,17 @@ public class CompanionEntity extends CompanionBase {
 
     /** 45 slots; how many it fills by itself grows with experience. */
     final Backpack inventory = new Backpack(45);
+    /** GUI restock marks on backpack slots (ctrl+click in the companion GUI). */
+    private final dev.playertwo.core.work.Restock restock = new dev.playertwo.core.work.Restock();
+
+    dev.playertwo.core.work.Restock restock() { return restock; }
     private UUID owner;
     private EntityBody body;
     private Companion brain;
 
     public CompanionEntity(EntityType<? extends PathfinderMob> type, Level level) {
         super(type, level);
+        inventory.restock = restock;
         moveControl = new SwimMoveControl(this);
         setPersistenceRequired();
         // Held and worn items are the companion's own; they leave only with its grave.
@@ -254,8 +259,48 @@ public class CompanionEntity extends CompanionBase {
         return hit;
     }
 
+    /**
+     * Restock tidy: the marked item belongs in its marked slot. Move it there from other backpack
+     * slots (up to target), and move a different item the player left in a marked slot out to a free
+     * slot. The topping-up itself is the stock-rule idle chore (see EntityBody.stockRules).
+     */
+    void tidyRestock() {
+        for (var e : restock.marks().entrySet()) {
+            int slot = e.getKey();
+            if (slot >= inventory.getContainerSize()) continue;
+            ItemStack in = inventory.getItem(slot);
+            String want = e.getValue().item();
+            if (!in.isEmpty() && !BuiltInRegistries.ITEM.getKey(in.getItem()).toString().equals(want)) {
+                for (int i = 0; i < inventory.getContainerSize(); i++) {
+                    if (i != slot && inventory.getItem(i).isEmpty() && restock.at(i) == null) {
+                        inventory.setItem(i, in);
+                        inventory.setItem(slot, ItemStack.EMPTY);
+                        in = ItemStack.EMPTY;
+                        break;
+                    }
+                }
+            }
+            if (in.isEmpty() || in.getCount() < e.getValue().target()) {
+                for (int i = 0; i < inventory.getContainerSize(); i++) {
+                    if (i == slot) continue;
+                    ItemStack s = inventory.getItem(i);
+                    if (s.isEmpty() || !BuiltInRegistries.ITEM.getKey(s.getItem()).toString().equals(want)) continue;
+                    int room = Math.min(e.getValue().target(), s.getMaxStackSize()) - (in.isEmpty() ? 0 : in.getCount());
+                    if (room <= 0) break;
+                    int move = Math.min(room, s.getCount());
+                    if (in.isEmpty()) { in = s.copyWithCount(move); inventory.setItem(slot, in); }
+                    else in.grow(move);
+                    s.shrink(move);
+                    if (s.isEmpty()) inventory.setItem(i, ItemStack.EMPTY);
+                    if (in.getCount() >= e.getValue().target()) break;
+                }
+            }
+        }
+    }
+
     /** Things that happen on a slower beat: growth, the bond with its owner, keeping the area loaded while working. */
     private void slowTick() {
+        tidyRestock();
         var server = ((net.minecraft.server.level.ServerLevel) level()).getServer();
         applyProgress();
         if (walkedFrom != null) progress.train(Progress.Stat.SPEED, Math.min(10, position().distanceTo(walkedFrom)));
@@ -331,7 +376,7 @@ public class CompanionEntity extends CompanionBase {
         if (owner == null) owner = sp.getUUID();
         if (!sp.getUUID().equals(owner) && !sp.hasPermissions(2)) return net.minecraft.world.InteractionResult.PASS;
         if (sp.isShiftKeyDown()) { quickPlayer = sp.getUUID(); quickUntil = tickCount + 200; } // next container they open gets the unload
-        else ActionMenu.open(sp, this);
+        else Platform.openGui(sp, this);
         return net.minecraft.world.InteractionResult.SUCCESS;
     }
 
@@ -448,6 +493,7 @@ public class CompanionEntity extends CompanionBase {
         o.add("xp", experience.toJson());
         o.addProperty("role", role.name());
         o.addProperty("skin", skin());
+        o.add("restock", restock.toJson());
         return o;
     }
 
@@ -456,6 +502,7 @@ public class CompanionEntity extends CompanionBase {
         if (o.has("xp")) experience.load(o.getAsJsonObject("xp"));
         for (Role r : Role.values()) if (o.has("role") && r.name().equals(o.get("role").getAsString())) role = r;
         if (o.has("skin")) setSkin(o.get("skin").getAsInt());
+        if (o.has("restock")) restock.load(o.getAsJsonArray("restock"));
         applyProgress();
         if (brain != null) brain.load(o); else saved = o;
     }

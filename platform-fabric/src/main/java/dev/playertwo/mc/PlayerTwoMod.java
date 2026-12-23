@@ -17,6 +17,8 @@ public final class PlayerTwoMod implements ModInitializer {
         CompanionEntity.TYPE = FabricEntityTypeBuilder.create(MobCategory.MISC, CompanionEntity::new)
                 .dimensions(EntityDimensions.fixed(0.6f, 1.8f)).trackRangeBlocks(80).build();
         Registry.register(BuiltInRegistries.ENTITY_TYPE, Compat.id(PlayerTwoCommon.ID, "companion"), CompanionEntity.TYPE);
+        CompanionMenu.TYPE = Registry.register(BuiltInRegistries.MENU, Compat.id(PlayerTwoCommon.ID, "companion"),
+                new net.minecraft.world.inventory.MenuType<>(CompanionMenu::new, net.minecraft.world.flag.FeatureFlags.DEFAULT_FLAGS));
         FabricDefaultAttributeRegistry.register(CompanionEntity.TYPE, CompanionEntity.attributes());
 
         PlayerTwoCommon.init();

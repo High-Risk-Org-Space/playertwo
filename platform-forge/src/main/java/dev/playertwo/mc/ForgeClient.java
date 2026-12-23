@@ -23,6 +23,8 @@ final class ForgeClient {
 
     static void init(IEventBus modBus) {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers e) -> e.registerEntityRenderer(PlayerTwoForge.type(), CompanionRenderer::new));
+        modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent e) -> e.enqueueWork(() ->
+                net.minecraft.client.gui.screens.MenuScreens.register(PlayerTwoForge.menuType(), dev.playertwo.mc.client.CompanionScreen::new)));
         if (!ModList.get().isLoaded("jei")) return;
         modBus.addListener((RegisterKeyMappingsEvent e) -> e.register(ASK));
         MinecraftForge.EVENT_BUS.addListener((ScreenEvent.KeyPressed.Post e) -> {
