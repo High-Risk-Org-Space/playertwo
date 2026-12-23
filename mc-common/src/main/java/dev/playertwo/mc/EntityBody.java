@@ -2047,7 +2047,13 @@ final class EntityBody implements Body {
             double dist = Math.hypot(me.getX() - (n0[0] + 0.5), me.getZ() - (n0[2] + 0.5))
                     + Math.abs(me.getY() - n0[1]);
             if (dist < approachBestDist - 0.5) { approachBestDist = dist; approachBestTick = me.tickCount; }
-            boolean digging = solid(new BlockPos(n0[0], n0[1], n0[2])) || solid(new BlockPos(n0[0], n0[1] + 1, n0[2]));
+            // Clearing a falling column over the next node is progress too: the body
+            // holds position beside the step while the column is exhausted, so
+            // distance does not improve. Without this the wedge detector replanned
+            // the exact goto into a reach-approach over the column and the body
+            // rode the fallen sand up suffocating (arena run 51223029050).
+            boolean digging = solid(new BlockPos(n0[0], n0[1], n0[2])) || solid(new BlockPos(n0[0], n0[1] + 1, n0[2]))
+                    || fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]));
             if (!digging && approachIndex < approachNodes.size() && me.tickCount - approachBestTick > 100
                     && me.tickCount - approachStepSince > 100) {
                 if (++approachReplans > 6) { skipApproach(work, "approach step wedged repeatedly"); return; }
@@ -2066,7 +2072,10 @@ final class EntityBody implements Body {
                 return;
             }
         }
-        if (me.tickCount - approachStepSince > 600) {
+        if (me.tickCount - approachStepSince > 600
+                && !(approachIndex < approachNodes.size()
+                        && fallingColumnAbove(new BlockPos(approachNodes.get(approachIndex)[0],
+                                approachNodes.get(approachIndex)[1], approachNodes.get(approachIndex)[2])))) {
             if (++approachReplans > 3) {
                 skipApproach(work, "approach step wedged repeatedly");
                 return;
@@ -2840,6 +2849,16 @@ final class EntityBody implements Body {
         me.getNavigation().stop();
         Vec3 c = Vec3.atBottomCenterOf(me.blockPosition());
         me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
+    }
+
+    /** True while a falling column still stands over {@code dest} under no solid roof. */
+    private boolean fallingColumnAbove(BlockPos dest) {
+        for (int dy = 0; dy <= 12; dy++) {
+            BlockState st = level().getBlockState(dest.above(dy));
+            if (st.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) return true;
+            if (!st.getCollisionShape(level(), dest.above(dy)).isEmpty()) return false;
+        }
+        return false;
     }
 
     private boolean clearFalling(BlockPos dest) {
