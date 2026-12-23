@@ -305,6 +305,12 @@ final class EntityBody implements Body {
     void travelNav(BlockPos to, boolean preempt) {
         markWork();
         if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) return; // skip must stick (segments 51237288886)
+        // Skip recorded at work=to.above(2) must stick here too: escape
+        // re-requested the banned identical path x41 in audit 2 run
+        // 51444077622 because only navSkipTarget was checked and it is set
+        // only when navPlanTarget still equals to. No replan, no re-skip
+        // churn; caller falls back (escape staircase) or fails/replans.
+        if (skipBlocked(to.above(2)) || skipUntil.getOrDefault(to.above(2), 0) > me.tickCount) return;
         if (approachNodes != null && commitment.active() && !to.equals(approachTarget)) {
             if (!preempt || approachPreemptive) { followApproach(approachWork); return; }
             clearApproach("survival preemption: target changed to " + to.toShortString());
@@ -1051,7 +1057,11 @@ final class EntityBody implements Body {
         // 100t): the stall detector reads log lines live, the ring only reaches
         // the post-stall dump — registerPoi x19435 (segment 51304101027) was
         // counted in the dump but invisible to any detector while it repeated.
-        dbg("decision-event " + subsystem + "/" + caller + "/" + action
+        // Not dbg(): identical-line suppression hid replanned identical
+        // commits from the log (audit 2 run 51444077622, 44 step events with
+        // no commit line), so the decision trace could not prove why the
+        // remaining path changed. Every decision event is logged.
+        DebugLog.log(me.getName().getString(), "decision-event " + subsystem + "/" + caller + "/" + action
                 + (at == null ? "" : " @ " + at.toShortString())
                 + (reason == null || reason.isEmpty() ? "" : " " + reason));
         events.add(new EventRing.Event(me.tickCount, subsystem, caller, action,
@@ -1066,7 +1076,7 @@ final class EntityBody implements Body {
 
     /** Brain decision (goal/plan/step/idle/stop) recorded with tick, position and reason. */
     @Override public void decision(String action, String target, String reason) {
-        dbg("decision-event decision/brain/" + action
+        DebugLog.log(me.getName().getString(), "decision-event decision/brain/" + action
                 + (target == null || target.isEmpty() ? "" : " " + target)
                 + (reason == null || reason.isEmpty() ? "" : " " + reason));
         events.add(new EventRing.Event(me.tickCount, "decision", "brain", action,
@@ -2314,6 +2324,7 @@ final class EntityBody implements Body {
             return;
         }
         if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
+        if (skipBlocked(work) || skipUntil.getOrDefault(work, 0) > me.tickCount) return; // skipped approach not re-picked unchanged (audit 2)
         if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
         BlockPos here = me.blockPosition();
         // Reach 3.1, not 3.3: eye reach is 3.6, and a route ending at 3.3 left
