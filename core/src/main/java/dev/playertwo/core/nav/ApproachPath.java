@@ -103,6 +103,7 @@ public final class ApproachPath {
         Map<Node, Node> parent = new HashMap<>();
         Map<Node, Integer> placed = new HashMap<>();
         Set<Node> pillared = new HashSet<>();
+        Set<Node> placedFloor = new HashSet<>();
         // entries: [fScore, gScore, x, y, z]
         PriorityQueue<double[]> open = new PriorityQueue<>(Comparator.comparingDouble(a -> a[0]));
         best.put(from, 0.0);
@@ -140,9 +141,17 @@ public final class ApproachPath {
                 for (int dy = -3; dy <= 1; dy++) {
                     Node next = new Node(node.x() + d[0], node.y() + dy, node.z() + d[1]);
                     if (!inside(next, minX, maxX, minY, maxY, minZ, maxZ)) continue;
+                    // Step-up only from standing ground (real/placed floor, pillar
+                    // chain) or swimming (water exit): from an unsupported air node
+                    // over water the placed floor top is above the surface and
+                    // unmountable, body bobs beside it (arena 51260786688).
+                    if (dy == 1 && !world.swimAt(node.x(), node.y(), node.z())
+                            && !world.swimAt(node.x(), node.y() + 1, node.z())
+                            && world.supportCost(node.x(), node.y(), node.z()) > 0
+                            && !placedFloor.contains(node) && !pillared.contains(node)) continue;
                     double step = stepCost(world, node, next, dy, allowPlacement);
                     if (Double.isInfinite(step)) continue;
-                    relax(world, node, next, g + step, target, reach, best, parent, placed, open, allowPlacement, false, pillared);
+                    relax(world, node, next, g + step, target, reach, best, parent, placed, open, allowPlacement, false, pillared, placedFloor);
                 }
             }
             // Pillar straight up: jump and place a block underfoot. The new feet cell is the old
@@ -160,7 +169,7 @@ public final class ApproachPath {
                 double headroom = world.clearCost(node.x(), node.y() + 2, node.z());
                 double feet = world.clearCost(up.x(), up.y(), up.z());
                 if (headroom == 0 && feet == 0)
-                    relax(world, node, up, g + 1 + PLACE_COST, target, reach, best, parent, placed, open, allowPlacement, true, pillared);
+                    relax(world, node, up, g + 1 + PLACE_COST, target, reach, best, parent, placed, open, allowPlacement, true, pillared, placedFloor);
             }
             // Swim moves: in water the body moves vertically as freely as horizontally --
             // up toward air/the bank, down through a flooded cave. Only between cells that
@@ -175,7 +184,7 @@ public final class ApproachPath {
                     if (feet > 0 || head > 0) continue; // open or water only, no digging while swimming
                     double support = support(world, vert, allowPlacement);
                     if (Double.isInfinite(support)) continue;
-                    relax(world, node, vert, g + 1 + SWIM_COST + support, target, reach, best, parent, placed, open, allowPlacement, false, pillared);
+                    relax(world, node, vert, g + 1 + SWIM_COST + support, target, reach, best, parent, placed, open, allowPlacement, false, pillared, placedFloor);
                 }
             }
             // No dig-straight-down move: the floor under the companion is never mined and
@@ -194,7 +203,7 @@ public final class ApproachPath {
     private static void relax(VoxelWorld world, Node from, Node next, double g, int[] target, double reach,
                               Map<Node, Double> best, Map<Node, Node> parent, Map<Node, Integer> placed,
                               PriorityQueue<double[]> open, boolean allowPlacement, boolean pillar,
-                              Set<Node> pillared) {
+                              Set<Node> pillared, Set<Node> placedFloor) {
         if (g >= best.getOrDefault(next, VoxelWorld.INF) - 1e-9) return;
         if (pillar) pillared.add(next);
         best.put(next, g);
@@ -202,6 +211,7 @@ public final class ApproachPath {
         int extra = pillar || (!world.swimAt(next.x(), next.y(), next.z()) && !world.swimAt(next.x(), next.y() + 1, next.z())
                 && world.needsPlacement(next.x(), next.y(), next.z())) ? 1 : 0;
         placed.put(next, placed.getOrDefault(from, 0) + extra);
+        if (extra > 0 && (pillar || from.x() != next.x() || from.z() != next.z())) placedFloor.add(next);
         open.add(new double[]{g + heuristic(next, target, reach), g, next.x(), next.y(), next.z()});
     }
 
