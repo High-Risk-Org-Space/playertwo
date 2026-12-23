@@ -644,20 +644,21 @@ def flooded_descent_diamond(ox):
 
 def falling_column_branch(ox):
     """Segments run 51208549097 geometry: 5 of 6 deaths inWall under sand/gravel
-    while prospecting (digging sand head cell, column refills). Arena: branch
-    tunnel east through a sand column occupying the head layer with more sand
-    above, iron band beyond; must clear/support the column and get iron
-    without suffocating."""
-    cmds = [f"fill {ox} -61 0 {ox+34} -41 10 minecraft:stone",
+    while digging (sand head cell, column refills; safety reflex and dig step
+    mine different cells same tick, progress resets). Arena: obsidian massif,
+    one tunnel east blocked by a sand column in the head layer with more sand
+    above; exact goto beyond it must clear/support the column, not suffocate.
+    First version (prospect for iron) went around the column, health 20,
+    inWallTicks=0, cap on branch pattern -- not a reproduction."""
+    cmds = [f"fill {ox} -61 0 {ox+24} -41 10 minecraft:obsidian",
             f"fill {ox} -49 5 {ox+7} -48 5 minecraft:air",
-            f"fill {ox+8} -48 5 {ox+18} -42 5 minecraft:sand",
-            f"fill {ox+22} -49 4 {ox+32} -48 6 minecraft:iron_ore"]
-    gear = ["companion give minecraft:stone_pickaxe 4", "companion give minecraft:stone_shovel 2",
-            "companion give minecraft:cobblestone 64", "companion give minecraft:stick 64",
-            "companion give minecraft:crafting_table 1"]
-    return cmds, (ox + 2, -49, 5), gear, "get 3 raw_iron", \
-        lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3 and "died of" not in log
-
+            f"fill {ox+8} -48 5 {ox+13} -42 5 minecraft:sand",
+            f"fill {ox+8} -49 5 {ox+13} -49 5 minecraft:air",
+            f"fill {ox+14} -49 5 {ox+20} -48 5 minecraft:air"]
+    gear = ["companion give minecraft:stone_pickaxe 2", "companion give minecraft:stone_shovel 2",
+            "companion give minecraft:cobblestone 64", "companion give minecraft:dirt 64"]
+    return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
+        lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
 def ranch_cull(ox):
     """Base production: surplus cows culled for beef, breeding pair kept."""
@@ -960,7 +961,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
-             ("branch through falling sand column for iron without suffocating", 300, falling_column_branch),
+             ("goto through falling sand column without suffocating", 300, falling_column_branch),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
