@@ -211,6 +211,22 @@ def from_chest_unscanned(ox):
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:oak_log 4"]
     return cmds, (ox + 3, -60, 5), [], "get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
 
+def chest_from_cave(ox):
+    """Segments run 51229987772 geometry: base-kit chest fetch failed x15
+    'can't get out from underground to reach storage' -- withdraw walkTo is
+    vanilla-only, no dig/stair route out of a cave. Arena: chest with planks
+    on a stone massif top, companion in a tunnel inside it; order stick must
+    dig/stair out to the chest and withdraw."""
+    cmds = [f"fill {ox} -61 0 {ox+20} -52 10 minecraft:stone",
+            f"fill {ox} -60 5 {ox+6} -59 5 minecraft:air",
+            f"setblock {ox+16} -51 5 minecraft:chest",
+            f"item replace block {ox+16} -51 5 container.0 with minecraft:oak_planks 10"]
+    gear = ["companion give minecraft:stone_pickaxe 2", "companion give minecraft:dirt 64",
+            "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 2, -60, 5), gear, "scan then get 4 stick", \
+        lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
+
+
 def deliver(ox):
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest"]
     return cmds, (ox + 6, -60, 5), ["companion give minecraft:cobblestone 8", "companion tell mark depot"], "bring 8 cobblestone to depot", lambda y, inv, log: "Delivered." in log and not inv.get("minecraft:cobblestone")
@@ -983,6 +999,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),
              ("goto through falling sand column without suffocating", 300, falling_column_branch),
+             ("withdraw from chest on massif top from cave tunnel", 300, chest_from_cave),
              ("spider spawns around companion alone in dark arena for string", 600, spider_spawn),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
