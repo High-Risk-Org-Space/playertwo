@@ -2688,7 +2688,13 @@ final class EntityBody implements Body {
                 }
             }
             boolean swimDown = swimStep && me.isInWater() && next[1] < me.getY() - 0.5;
-            if (swimDown) { me.setSprintWanted(true); me.getLookControl().setLookAt(c.x, c.y, c.z); }
+            if (swimDown) {
+                me.setSprintWanted(true); me.getLookControl().setLookAt(c.x, c.y, c.z);
+                // Wanted-Y alone does not dive a buoyant fake player (audit 2
+                // flooded pocket, body held at y=-52.80 over node -54);
+                // Survivor's swim-down applies downward velocity directly.
+                me.setDeltaMovement(me.getDeltaMovement().x, -0.15, me.getDeltaMovement().z);
+            }
             me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp || swimDown ? 1.2 : nextClear ? 1.0 : 0.7);
         }
     }
