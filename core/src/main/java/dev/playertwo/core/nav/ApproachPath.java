@@ -42,8 +42,17 @@ public final class ApproachPath {
         boolean needsPlacement(int x, int y, int z);
     }
 
-    /** Nodes from start (inclusive) to a standable cell within reach of the target (inclusive). */
-    public record Plan(List<int[]> nodes, int placements, double cost) {}
+    /**
+     * Nodes from start (inclusive) to a standable cell within reach of the target (inclusive).
+     * A segmented plan that ran out of calculation budget before reaching the goal has
+     * {@code reachedGoal=false} and ends at the best node found; the caller follows it and
+     * splices the next segment on while moving, so long-range travel never waits for a
+     * whole-route calculation and never falls back to greedy steering just because the
+     * goal is far or the terrain between is not yet known.
+     */
+    public record Plan(List<int[]> nodes, int placements, double cost, boolean reachedGoal) {
+        public Plan(List<int[]> nodes, int placements, double cost) { this(nodes, placements, cost, true); }
+    }
 
     private record Node(int x, int y, int z) {}
 
@@ -62,7 +71,25 @@ public final class ApproachPath {
         return plan(world, start, target, 0, margin, allowPlacement, true);
     }
 
+    /**
+     * One segment of a long-range exact-goal route: same search as {@link #planExact}, but
+     * bounded to {@code maxExpansions} node expansions. If the budget runs out before the
+     * goal, the plan ends at the best node reached, chosen by incremental cost backoff --
+     * the expanded node with the lowest estimated cost-to-go, ties broken by the cheaper
+     * cost-so-far -- and is flagged {@code reachedGoal=false} for splicing. Returns null
+     * only when no node beyond the start could be expanded at all.
+     */
+    public static Plan planSegment(VoxelWorld world, int[] start, int[] target, int margin,
+                                   boolean allowPlacement, int maxExpansions) {
+        return plan(world, start, target, 0, margin, allowPlacement, true, maxExpansions, true);
+    }
+
     private static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin, boolean allowPlacement, boolean exact) {
+        return plan(world, start, target, reach, margin, allowPlacement, exact, 60_000, false);
+    }
+
+    private static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin,
+                             boolean allowPlacement, boolean exact, int maxExpansions, boolean allowPartial) {
         int minX = Math.min(start[0], target[0]) - margin, maxX = Math.max(start[0], target[0]) + margin;
         int minY = Math.min(start[1], target[1]) - margin, maxY = Math.max(start[1], target[1]) + margin;
         int minZ = Math.min(start[2], target[2]) - margin, maxZ = Math.max(start[2], target[2]) + margin;
@@ -76,6 +103,8 @@ public final class ApproachPath {
         placed.put(from, 0);
         open.add(new double[]{heuristic(from, target, reach), 0, from.x(), from.y(), from.z()});
         int expansions = 0;
+        Node bestPartial = null;
+        double bestPartialH = Double.MAX_VALUE, bestPartialG = Double.MAX_VALUE;
         while (!open.isEmpty()) {
             double[] cur = open.poll();
             Node node = new Node((int) cur[2], (int) cur[3], (int) cur[4]);
@@ -87,7 +116,19 @@ public final class ApproachPath {
                 for (Node n = node; n != null; n = parent.get(n)) nodes.add(0, new int[]{n.x(), n.y(), n.z()});
                 return new Plan(nodes, placed.getOrDefault(node, 0), g);
             }
-            if (++expansions > 60_000) return null;
+            // Incremental cost backoff bookkeeping: remember the expanded node closest to
+            // the goal, so a budget-exhausted segment still ends somewhere worth walking to.
+            double h = heuristic(node, target, reach);
+            if (!node.equals(from) && (h < bestPartialH - 1e-9
+                    || (Math.abs(h - bestPartialH) <= 1e-9 && g < bestPartialG))) {
+                bestPartial = node; bestPartialH = h; bestPartialG = g;
+            }
+            if (++expansions > maxExpansions) {
+                if (!allowPartial || bestPartial == null) return null;
+                List<int[]> nodes = new ArrayList<>();
+                for (Node n = bestPartial; n != null; n = parent.get(n)) nodes.add(0, new int[]{n.x(), n.y(), n.z()});
+                return new Plan(nodes, placed.getOrDefault(bestPartial, 0), bestPartialG, false);
+            }
             // Horizontal neighbours: step down, level, step up, or drop through open air.
             for (int[] d : DIRS) {
                 for (int dy = -3; dy <= 1; dy++) {
