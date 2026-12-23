@@ -277,7 +277,7 @@ public final class Compat {
         int ccx = centre.getX() >> 4, ccz = centre.getZ() >> 4;
         var chunks = new java.util.ArrayList<net.minecraft.world.level.chunk.LevelChunk>();
         for (int dx = -8; dx <= 8; dx++) for (int dz = -8; dz <= 8; dz++) {
-            var chunk = level.getChunkNow(ccx + dx, ccz + dz);
+            var chunk = level.getChunkSource().getChunkNow(ccx + dx, ccz + dz);
             if (chunk != null) chunks.add(chunk);
         }
         if (chunks.isEmpty()) return;
