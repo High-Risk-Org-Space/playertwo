@@ -17,7 +17,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.AABB;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -213,7 +212,10 @@ public final class AutomatoneSpike implements ModInitializer, EntityComponentIni
     }
 
     private static List<CompanionEntity> companions(ServerLevel level) {
-        return level.getEntitiesOfClass(CompanionEntity.class, new AABB(-30000000, -2048, -30000000, 30000000, 2048, 30000000));
+        // Entity-type index, NOT a huge-AABB scan: the latter per tick (trace)
+        // dropped the server to ~7 TPS in run 51241455123.
+        return level.getEntities(CompanionEntity.TYPE, e -> true).stream()
+                .map(e -> (CompanionEntity) e).toList();
     }
 
     private static int gotoAll(ServerLevel level, BlockPos to, java.util.function.Consumer<String> reply) {

@@ -89,7 +89,7 @@ def status():
         ma = re.search(r"state pos=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+) cell=(-?\d+),(-?\d+),(-?\d+) "
                        r"yaw=(-?[\d.]+) pitch=(-?[\d.]+) health=[\d.]+ inv=(\S+)", l)
         if ma:
-            inv = ma[9].replace(":", "=") if ma[9] != "empty" else ""
+            inv = re.sub(r":(\d+)(,|$)", r"=\1\2", ma[9]) if ma[9] != "empty" else ""
             return ((int(ma[4]), int(ma[5]), int(ma[6])),
                     tuple(float(ma[i]) for i in (1, 2, 3)),
                     (float(ma[7]), float(ma[8])), inv)
