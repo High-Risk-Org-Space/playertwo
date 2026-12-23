@@ -3523,8 +3523,14 @@ final class EntityBody implements Body {
                 boolean stepped = false;
                 for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                     BlockPos back = top.relative(dir);
-                    if (open(back) || !open(back.above()) || !open(back.above(2))) continue;
-                    me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
+                    // Same-level landing, or step up onto a solid block beside
+                    // the scaffold (the platform the bridge started from).
+                    if (!open(back) && open(back.above()) && open(back.above(2))) {
+                        me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
+                    } else if (!open(back.above()) && open(back.above(2)) && open(back.above(3))) {
+                        if (me.onGround()) me.getJumpControl().jump();
+                        me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 2, back.getZ() + 0.5, 1.0);
+                    } else continue;
                     stepped = true;
                     break;
                 }
