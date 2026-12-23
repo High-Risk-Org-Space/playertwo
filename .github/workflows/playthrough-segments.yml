@@ -31,7 +31,7 @@ on:
         description: "Segment to run alone from a prior checkpoint (all = full chain)"
         type: choice
         default: all
-        options: [all, foundation, iron, diamond, branches, enchant, nether, pearls, finale]
+        options: [all, foundation, iron, diamond, branches, finale]
       checkpoint_run_id:
         description: "Prior run id holding the checkpoint artifact(s) for a single segment"
         default: ""
@@ -229,7 +229,7 @@ jobs:
   # ender-pearl hunting in the overworld do not depend on each other.
   branches:
     needs: diamond
-    if: "!cancelled() && (((inputs.segment == '' || inputs.segment == 'all') && needs.diamond.result == 'success') || inputs.segment == 'branches' || inputs.segment == matrix.segment)"
+    if: "!cancelled() && (((inputs.segment == '' || inputs.segment == 'all') && needs.diamond.result == 'success') || inputs.segment == 'branches')"
     strategy:
       fail-fast: false
       matrix:
@@ -266,7 +266,7 @@ jobs:
         env:
           SEGMENT: ${{ env.SEGMENT_NAME }}
           CHECKPOINT_IN: ${{ (inputs.checkpoint_run_id != '' || inputs.segment == '' || inputs.segment == 'all') && env.CHECKPOINT_IN_DIR || '' }}
-          CHECKPOINT_SPAWN: ${{ (inputs.checkpoint_run_id == '' && inputs.segment != '' && inputs.segment != 'all') && 'defined' || '' }}
+          CHECKPOINT_SPAWN: ${{ (inputs.checkpoint_run_id == '' && inputs.segment == 'branches') && 'defined' || '' }}
           CHECKPOINT_OUT: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
           MERGE_IN: ${{ env.MERGE_IN_DIRS }}
           TOTAL_MINUTES: "40"
