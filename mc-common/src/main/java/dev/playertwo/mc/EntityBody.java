@@ -1949,6 +1949,8 @@ final class EntityBody implements Body {
     /** Current route is one segment of a longer goto; splice the next segment on while moving. */
     private boolean approachPartial;
     private int approachSpliceAt;
+    private double approachBestDist = Double.MAX_VALUE;
+    private int approachBestTick;
 
     private void clearApproach() {
         approachNodes = null; approachTarget = null; approachIndex = 0; approachReplans = 0; approachRestockTried = false;
@@ -2003,6 +2005,8 @@ final class EntityBody implements Body {
                 && (arrived(approachNodes.get(approachIndex)) || passedClearNode(approachNodes.get(approachIndex)))) {
             approachIndex++;
             approachStepSince = me.tickCount;
+            approachBestDist = Double.MAX_VALUE;
+            approachBestTick = me.tickCount;
             noteProgress();
         }
         if (approachIndex >= approachNodes.size() && approachPartial) return; // segment end: travelNav splices the next
@@ -2020,6 +2024,33 @@ final class EntityBody implements Body {
                 startApproach(work, true);
             }
             return;
+        }
+        // Progress-based wedge detection: a step whose distance-to-node has not improved
+        // for 100 ticks (and is not a dig step, where progress is mining) is wedged --
+        // replan from here instead of burning the full 600t step timeout against a wall.
+        {
+            int[] n0 = approachNodes.get(Math.min(approachIndex, approachNodes.size() - 1));
+            double dist = Math.hypot(me.getX() - (n0[0] + 0.5), me.getZ() - (n0[2] + 0.5))
+                    + Math.abs(me.getY() - n0[1]);
+            if (dist < approachBestDist - 0.5) { approachBestDist = dist; approachBestTick = me.tickCount; }
+            boolean digging = solid(new BlockPos(n0[0], n0[1], n0[2])) || solid(new BlockPos(n0[0], n0[1] + 1, n0[2]));
+            if (!digging && approachIndex < approachNodes.size() && me.tickCount - approachBestTick > 100
+                    && me.tickCount - approachStepSince > 100) {
+                if (++approachReplans > 6) { skipApproach(work, "approach step wedged repeatedly"); return; }
+                dbg("approach step no progress: replanning to " + work.toShortString());
+                BlockPos keep = approachTarget;
+                int replans = approachReplans;
+                boolean partial = approachPartial;
+                clearApproach();
+                approachTarget = keep;
+                approachReplans = replans;
+                approachPartial = partial;
+                approachBestDist = Double.MAX_VALUE;
+                approachBestTick = me.tickCount;
+                if (partial) { navPlanTarget = null; } // travelNav re-segments from here
+                else startApproach(work, true);
+                return;
+            }
         }
         if (me.tickCount - approachStepSince > 600) {
             if (++approachReplans > 3) {
