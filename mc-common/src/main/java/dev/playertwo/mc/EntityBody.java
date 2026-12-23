@@ -2127,7 +2127,7 @@ final class EntityBody implements Body {
         // radius) and hopping diagonally presses it into the scaffold corner forever
         // (dragon arena 51289659793 prev31,70,21 exact30.56,70,21.20). Centre on the
         // prev node first, as the pillar step does, then hop.
-        if (next[1] == prev[1] + 1 && !me.isInWater() && me.onGround()
+        if (next[1] == prev[1] + 1 && !me.isInWater()
                 && Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5)) > 0.6
                 && Math.abs(me.getY() - prev[1]) < 0.6) {
             me.getNavigation().stop();
