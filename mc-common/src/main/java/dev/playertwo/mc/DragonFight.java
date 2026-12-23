@@ -671,7 +671,9 @@ final class DragonFight {
         if (body.survivor().shootAt(aim, Vec3.ZERO, true, cageStage == 3)) {
             if (crystalShots == 0) crystalShotAt = me.tickCount; // volley start; the lob takes ~110 ticks to land
             crystalShots++;
-            body.dbg("dragon: shot at crystal " + c.blockPosition().toShortString() + " range=" + (int) blast + " shot=" + crystalShots);
+            body.dbg("dragon: shot at crystal " + c.blockPosition().toShortString() + " range=" + (int) blast
+                    + " shot=" + crystalShots + " from=" + me.blockPosition().toShortString()
+                    + " point=" + BlockPos.containing(point).toShortString() + " angle=" + crystalAngle);
         }
         return Status.RUNNING;
     }

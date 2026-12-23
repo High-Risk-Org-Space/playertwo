@@ -1964,6 +1964,7 @@ final class EntityBody implements Body {
     /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
     private void skipApproach(BlockPos work, String why) {
         dbg(why + ": skipping " + work.toShortString() + " for 5m");
+        event("gather", "skipApproach", "skip", work, why + " pos=" + me.blockPosition().toShortString());
         skipUntil.put(work, me.tickCount + 6000);
         if (work.equals(target)) { target = null; detour = null; resetMining("skipApproach", why); scanCooldown = Math.min(scanCooldown, 5); }
         clearApproach();
@@ -3080,8 +3081,15 @@ final class EntityBody implements Body {
         int surface = surfaceAround();
         // Open sky and not enclosed is the escape goal met, whatever local heightmap
         // median says (inside a massif it reads the roof, so ground level outside
-        // never counted as reached).
-        if (!enclosedHere() && level().canSeeSky(p.above()) && !me.isInWater()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
+        // never counted as reached). But the bottom of an open shaft also sees sky
+        // and is not enclosed overhead: walled in on every side well below the
+        // surrounding ground is still underground (shaft arena run 51277802095,
+        // ascend/mineStep looped x24, dirt never placed).
+        boolean walledIn = true;
+        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL)
+            if (open(p.relative(d)) && open(p.relative(d).above())) { walledIn = false; break; }
+        if (!enclosedHere() && level().canSeeSky(p.above()) && !me.isInWater()
+                && (p.getY() >= surface - 2 || !walledIn)) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
         if (p.getY() >= surface && !enclosedHere()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
         if (p.getY() >= surface && enclosedHere()) {
             // At surface height but roofed in (canopy/riverbank overhang, bow run
