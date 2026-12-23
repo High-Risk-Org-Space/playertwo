@@ -27,6 +27,10 @@ on:
       seed:
         description: "World seed"
         default: "777"
+      only_segment_finale:
+        description: "Run finale alone from its defined checkpoint spawn state (parallel segment testing)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -58,7 +62,7 @@ jobs:
 
   foundation:
     needs: marker
-    if: "!cancelled() && (github.event_name == 'workflow_dispatch' || needs.marker.outputs.run == 'true')"
+    if: "!cancelled() && !inputs.only_segment_finale && (github.event_name == 'workflow_dispatch' || needs.marker.outputs.run == 'true')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env: { SEGMENT_NAME: foundation, CHECKPOINT_IN_DIR: "", MERGE_IN_DIRS: "" }
@@ -258,18 +262,25 @@ jobs:
 
   finale:
     needs: branches
-    if: "!cancelled() && needs.branches.result == 'success'"
+    if: "!cancelled() && (inputs.only_segment_finale || needs.branches.result == 'success')"
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    env: { SEGMENT_NAME: finale, CHECKPOINT_IN_DIR: checkpoint-enchant, MERGE_IN_DIRS: "checkpoint-nether,checkpoint-pearls" }
+    env:
+      SEGMENT_NAME: finale
+      CHECKPOINT_IN_DIR: ${{ inputs.only_segment_finale && '' || 'checkpoint-enchant' }}
+      MERGE_IN_DIRS: ${{ inputs.only_segment_finale && '' || 'checkpoint-nether,checkpoint-pearls' }}
+      CHECKPOINT_SPAWN_NAME: ${{ inputs.only_segment_finale && 'finale' || '' }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
+      - if: "!inputs.only_segment_finale"
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-enchant, path: checkpoint-enchant }
-      - uses: actions/download-artifact@v4
+      - if: "!inputs.only_segment_finale"
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-nether, path: checkpoint-nether }
-      - uses: actions/download-artifact@v4
+      - if: "!inputs.only_segment_finale"
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-pearls, path: checkpoint-pearls }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
@@ -286,6 +297,7 @@ jobs:
           CHECKPOINT_IN: ${{ env.CHECKPOINT_IN_DIR }}
           CHECKPOINT_OUT: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
           MERGE_IN: ${{ env.MERGE_IN_DIRS }}
+          CHECKPOINT_SPAWN: ${{ env.CHECKPOINT_SPAWN_NAME }}
           TOTAL_MINUTES: "40"
         run: |
           echo "segment $SEGMENT (checkpoint in: ${CHECKPOINT_IN:-fresh world}, merge: ${MERGE_IN:-none})" | tee -a "$GITHUB_STEP_SUMMARY"

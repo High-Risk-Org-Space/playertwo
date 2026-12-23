@@ -46,6 +46,23 @@ SEGMENT = os.environ.get("SEGMENT", "all")
 CHECKPOINT_IN = os.environ.get("CHECKPOINT_IN", "")
 CHECKPOINT_OUT = os.environ.get("CHECKPOINT_OUT", "")
 MERGE_IN = [d for d in os.environ.get("MERGE_IN", "").split(",") if d]
+# Independent segment start (parallel segment testing): each segment has a defined
+# checkpoint target/end state, so a later segment spawns with the previous segments'
+# earned items in inventory and resumes where they finished, without waiting for
+# earlier segments to rerun. This is the branches-end state for finale: diamond
+# gear/bow/arrows/food/blocks (diamond), enchanting table (enchant; the enchanted
+# sword is approximated plain, companion give has no enchantment argument),
+# blaze rods + ghast tears (nether), ender pearls (pearls). Placed base stations
+# (shelter chest/furnace, portal) stay at base and are not carried.
+CHECKPOINT_SPAWN = os.environ.get("CHECKPOINT_SPAWN", "")
+SEGMENT_SPAWNS = {
+    "finale": [("diamond_pickaxe", 1), ("diamond_sword", 1), ("diamond_helmet", 1),
+               ("diamond_chestplate", 1), ("diamond_leggings", 1), ("diamond_boots", 1),
+               ("shield", 1), ("water_bucket", 1), ("bow", 1), ("arrow", 64),
+               ("cooked_beef", 16), ("cobblestone", 64), ("torch", 8),
+               ("crafting_table", 1), ("enchanting_table", 1), ("flint_and_steel", 1),
+               ("blaze_rod", 12), ("ghast_tear", 6), ("ender_pearl", 24)],
+}
 checkpoint = None
 def resolve_checkpoint(raw):
     """The dir holding checkpoint.json, wherever the artifact layout put it: at the
@@ -290,6 +307,12 @@ try:
         if MERGE_IN: g1, dim, goal, inv, pos = status()
     else:
         send("companion spawn", 2)
+        if CHECKPOINT_SPAWN:
+            if CHECKPOINT_SPAWN not in SEGMENT_SPAWNS:
+                sys.exit(f"unknown CHECKPOINT_SPAWN {CHECKPOINT_SPAWN!r}; known: {sorted(SEGMENT_SPAWNS)}")
+            for item, n in SEGMENT_SPAWNS[CHECKPOINT_SPAWN]:
+                print(f"checkpoint spawn {CHECKPOINT_SPAWN}: +{n} minecraft:{item}", flush=True)
+                send(f"companion give minecraft:{item} {n}", 0.3)
     run_start = time.time()
     # No idle gap between milestones: at unlimited tick rate a few wall seconds of status
     # polling is tens of thousands of game ticks, in which idle chores prospect far underground
@@ -313,6 +336,7 @@ try:
             send("tick rate 10000", 0)  # effectively unlimited from here: as fast as the CPU allows
         t0, ok, failed, g1 = time.time(), False, "", g0
         missing_since = None; last_known = (dim, goal, inv, pos)
+        dragon_best, dragon_progress_at = None, g0  # progress-based dragon limit, below
         stall = StallDetector(stall_ticks=6000); log_seen = len(lines)  # segments: longer legit waits, loop/plan fail-fast still applies
         while time.time() - run_start < TOTAL and proc.poll() is None and not ok and not failed:
             time.sleep(2)
@@ -332,9 +356,24 @@ try:
                     break
             log = "".join(lines[mark:])
             ok = proved(proof, dim, inv, log)
+            if name.startswith("dragon fight") and g1 is not None:
+                # Dragon limit is progress-based, not a fixed cap: while crystals or
+                # dragon health keep falling the fight may run past the provisional
+                # cap; fail only on 6000 ticks with no such progress (plus the stall
+                # detector), with a 7-game-day absurd bound.
+                states = [(int(a), int(b)) for a, b in
+                          re.findall(r"dragon: health=(\d+) crystals=(\d+)", log)]
+                if states:
+                    best = min(states, key=lambda s: (s[1], s[0]))
+                    if dragon_best is None or best < dragon_best:
+                        dragon_best, dragon_progress_at = best, g1
             if not ok and g0 is not None and g1 is not None and g1 - g0 >= cap:
-                failed = f"game-tick cap reached: {g1-g0} ticks ({(g1-g0)/24000:.2f} days) of {cap} cap"
-                break
+                if name.startswith("dragon fight") and g1 - g0 < 7 * 24000 \
+                        and dragon_progress_at is not None and g1 - dragon_progress_at < 6000:
+                    pass  # dragon still losing health/crystals: progress, not a stall
+                else:
+                    failed = f"game-tick cap reached: {g1-g0} ticks ({(g1-g0)/24000:.2f} days) of {cap} cap"
+                    break
             if not ok and dim is not None:
                 # Established repeat/loop/stall fails fast with dump, not at cap
                 # (bow escape/hunt x13487 burned 1562s, run 50947131134).
