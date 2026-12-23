@@ -6187,7 +6187,15 @@ final class EntityBody implements Body {
             boolean ok = below.is(net.minecraft.world.level.block.Blocks.FARMLAND)
                     || (below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
                     && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0 && nearWater(q);
-            double d = q.distSqr(c);
+            // Prefer the waterside plot over the nearest grass: dry farmland
+            // (moisture 0) grows so slowly the crop sat at age 0 for the whole
+            // cap (wheat arena run 51460963386). Score by water distance first.
+            int waterDist = 99;
+            for (int wx = -4; wx <= 4; wx++) for (int wz = -4; wz <= 4; wz++)
+                if (!level().getFluidState(q.offset(wx, 0, wz)).isEmpty()
+                        || !level().getFluidState(q.offset(wx, 1, wz)).isEmpty())
+                    waterDist = Math.min(waterDist, Math.abs(wx) + Math.abs(wz));
+            double d = waterDist * 100.0 + q.distSqr(c);
             if (ok && d < plotD) { plotD = d; plot = q; }
         }
         if (plot == null) { endJob(); fail("nowhere to plant " + src.tool() + " (farmland or waterside soil and a hoe)"); return Status.FAILED; }
