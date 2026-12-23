@@ -754,13 +754,6 @@ final class DragonFight {
         // end stone into the island instead of climbing). Column + margin.
         int need = (c.getBlockY() - cageStand.getY() + 2) * 2;
         if (cageStage == 0) {
-            // Tracked scaffold elsewhere is not blocks in hand (run 51281921307:
-            // cobblestone=4, scaffold tracked=67, gather skipped, climb starved).
-            if (body.scaffoldCount() < need) {
-                if (gatherScaffold(need)) return Status.RUNNING;
-                if (body.scaffoldCount() < c.getBlockY() - cageStand.getY())
-                    return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
-            }
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
             if (me.getY() <= cageStand.getY() + 1 && me.position().distanceToSqr(stand) > 36) {
                 // Knocked well away from the pillar (or off the island edge): get back to it first.
@@ -788,6 +781,14 @@ final class DragonFight {
                 cagePearlTries++;
                 cagePearlAt = me.tickCount;
                 return Status.RUNNING;
+            }
+            // Gather only for the climb fallback: pearl-first needs no blocks, and
+            // gathering first failed the fight when no end stone was visible nearby
+            // (run 51287480267). Tracked scaffold elsewhere is not blocks in hand.
+            if (body.scaffoldCount() < need) {
+                if (gatherScaffold(need)) return Status.RUNNING;
+                if (body.scaffoldCount() < c.getBlockY() - cageStand.getY())
+                    return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
             }
             // Climb is a goto cell at cage height beside the pillar: unified navigation
             // pillars/staircases there as costed moves, no hand-rolled platform executor.
