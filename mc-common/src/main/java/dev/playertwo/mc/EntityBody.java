@@ -2155,12 +2155,12 @@ final class EntityBody implements Body {
             }
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
             if (pillarBase == null) {
-                if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); }
+                if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + scaffoldItem()); }
             } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
-                if (placeScaffold(pillarBase, scaffoldItem())) noteProgress();
+                boolean placed = placeScaffold(pillarBase, scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) noteProgress();
                 pillarBase = null;
             } else if (me.tickCount - pillarSince > 30) {
-                pillarBase = null; // the jump went nowhere; the step timeout replans if it keeps happening
+                dbg("pillar timeout base=" + pillarBase.toShortString() + " y=" + me.getY() + " onGround=" + me.onGround()); pillarBase = null; // jump went nowhere
             }
             return;
         }
