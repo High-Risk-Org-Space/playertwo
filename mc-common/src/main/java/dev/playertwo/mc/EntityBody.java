@@ -93,7 +93,10 @@ final class EntityBody implements Body {
     private java.util.Set<String> wedgeExclusions() {
         java.util.Set<String> out = new HashSet<>();
         for (var e : skipRegistry.entries().entrySet()) {
-            if (!e.getValue().reason().startsWith("WEDGE")) continue;
+            // Only a REPEAT wedge in identical state excludes: a first wedge is often
+            // transient (falling-column clearing, step timing) and excluding it rerouted
+            // the falling arena over the column into cumulative skip (build 51287510360).
+            if (!e.getValue().reason().startsWith("WEDGE_REPEAT")) continue;
             String[] c = e.getKey().split(",");
             BlockPos p = new BlockPos(Integer.parseInt(c[0]), Integer.parseInt(c[1]), Integer.parseInt(c[2]));
             if (e.getValue().fingerprint().equals(cellFingerprint(p))) out.add(e.getKey());
@@ -102,13 +105,20 @@ final class EntityBody implements Body {
     }
     /** Record a wedged step prev->next with reason code; false when next is the exact goal cell
      *  itself (cannot exclude the goal: caller skips with reason instead of replanning identically). */
+    private BlockPos lastWedgeBody;
     private boolean recordWedge(int[] prev, int[] next, String code) {
         BlockPos np = new BlockPos(next[0], next[1], next[2]);
-        String reason = code + " edge=" + prev[0] + "," + prev[1] + "," + prev[2] + "->" + np.toShortString();
-        skipRegistry.record(np.getX(), np.getY(), np.getZ(), me.tickCount, reason, cellFingerprint(np));
-        event("nav", "followApproach", "wedge-skip", np, "reason=" + reason + " fingerprint=" + cellFingerprint(np)
+        String fp = cellFingerprint(np);
+        var old = skipRegistry.get(np.getX(), np.getY(), np.getZ());
+        boolean repeat = old != null && old.reason().startsWith("WEDGE") && old.fingerprint().equals(fp);
+        String reason = (repeat ? "WEDGE_REPEAT " : "WEDGE_ONCE ") + code
+                + " edge=" + prev[0] + "," + prev[1] + "," + prev[2] + "->" + np.toShortString();
+        skipRegistry.record(np.getX(), np.getY(), np.getZ(), me.tickCount, reason, fp);
+        lastWedgeBody = me.blockPosition().immutable();
+        event("nav", "followApproach", "wedge-skip", np, "reason=" + reason + " fingerprint=" + fp
                 + " pos=" + me.blockPosition().toShortString());
-        return navPlanTarget == null || !np.equals(navPlanTarget);
+        // Goal cell cannot be excluded; skip only once the identical-state loop is proven.
+        return !repeat || navPlanTarget == null || !np.equals(navPlanTarget);
     }
     private double bestDist;
     private int noProgress;
@@ -2126,6 +2136,12 @@ final class EntityBody implements Body {
             approachBestDist = Double.MAX_VALUE;
             approachBestTick = me.tickCount;
             noteProgress();
+            // Progress away from the last wedge cell is not cumulative failure: transient
+            // wedges along a long route (falling column) must not sum into a skip.
+            if (lastWedgeBody != null && me.blockPosition().distSqr(lastWedgeBody) > 4) {
+                approachReplans = 0;
+                lastWedgeBody = null;
+            }
         }
         if (approachIndex >= approachNodes.size() && approachPartial) return; // segment end: travelNav splices the next
         if (approachIndex >= approachNodes.size()) {
