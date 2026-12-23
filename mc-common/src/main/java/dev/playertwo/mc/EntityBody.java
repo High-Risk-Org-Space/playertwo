@@ -1984,11 +1984,12 @@ final class EntityBody implements Body {
         if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
         if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
         BlockPos here = me.blockPosition();
-        // Reach 2.8, not 3.3: eye reach is 3.6, and a route ending at 3.3 left
+        // Reach 3.1, not 3.3: eye reach is 3.6, and a route ending at 3.3 left
         // the body offset/fallen just out of reach, replanning to a 5-minute
-        // skip (bridge-to-log arena run 51281699069, ended at 69,-56).
+        // skip (bridge-to-log run 51281699069). 2.8 forced one extra bridge
+        // node the executor fell from (run 51283463657); 3.1 keeps margin both ways.
         var plan = ApproachPath.plan(voxelWorld(work), new int[]{here.getX(), here.getY(), here.getZ()},
-                new int[]{work.getX(), work.getY(), work.getZ()}, 2.8, 6, allowPlacement);
+                new int[]{work.getX(), work.getY(), work.getZ()}, 3.1, 6, allowPlacement);
         if (plan == null && allowPlacement) { startApproach(work, false); return; }
         if (plan == null) {
             skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
