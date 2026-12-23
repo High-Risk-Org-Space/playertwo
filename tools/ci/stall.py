@@ -66,17 +66,34 @@ class StallDetector:
         self.decisions = Counter()
         self.progress_seen = set()
         self.polls = 0
+        self.sig_seen = {}  # signature -> last tick seen (cycle detection)
 
     def _reset(self, now, signature):
         self.sig, self.since = signature, now
         self.lines, self.plans, self.decisions = Counter(), Counter(), Counter()
         self.progress_seen, self.polls = set(), 0
+        # sig_seen survives resets (pruned by age in observe): clearing it
+        # here destroyed the cycle memory the oscillation check needs.
+        self.sig_seen[signature] = now
 
     def observe(self, now, signature, new_log_lines=()):
         """Return abort reason or None. now = game tick; signature: progress state."""
         if signature != self.sig:
-            self._reset(now, signature)
-            return None
+            # Revisiting a recently-seen signature is a cycle, not progress:
+            # place/mine scaffold toggled dirt 15<->16 every ~15 ticks, so
+            # the signature changed each cycle and counters reset, letting
+            # an established loop run to cap (segment 51425012327 x7840).
+            # Keep counters/progress_seen across oscillation; only a
+            # genuinely new signature (or one not seen for a while, e.g.
+            # returning to base after a trip) resets the episode.
+            last = self.sig_seen.get(signature)
+            if last is None or now - last > 2000:
+                self._reset(now, signature)
+                return None
+            self.sig = signature
+        self.sig_seen[signature] = now
+        if len(self.sig_seen) > 512:
+            self.sig_seen = {k: v for k, v in self.sig_seen.items() if now - v <= 2000}
         self.polls += 1
         for line in new_log_lines:
             if "previous line repeated" in line or "snapshot pos=" in line or " diag " in line:

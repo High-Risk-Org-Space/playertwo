@@ -112,3 +112,27 @@ d = StallDetector(); sig = ((10, 64, 10), "Obtain[cobblestone]", ())
 for t in range(0, 6000, 100):
     assert d.observe(t, sig, [f"[t] debug decision-event mining/mineCell/progress @ {10+t//100}, 64, 10 progress={t}"]) is None
 print("changing decision events: no abort")
+
+# Scaffold place/mine oscillation (segment 51425012327): inventory toggles
+# dirt 15<->16 every poll, identical decision events repeat. Signature
+# change each cycle must not reset the detector; abort in hundreds of ticks.
+d = StallDetector(stall_ticks=6000)
+reason = None
+for i, t in enumerate(range(0, 168000, 100)):
+    sig = ("overworld", (-41, 70, -18), "Obtain[iron_pickaxe]",
+           (("dirt", 15 + i % 2), ("raw_iron", 3)))
+    lines = ["[t] debug decision-event mining/mineCell/broken @ -40, 68, -18 air",
+             "[t] debug scaffold: placed minecraft:dirt at -40, 68, -18"] * 5
+    reason = d.observe(t, sig, lines)
+    if reason: break
+assert reason and t <= 1000, (reason, t)
+print(f"scaffold oscillation aborted at {t} game ticks: {reason}")
+
+# Returning to an old signature after a long trip is not a cycle: no abort.
+d = StallDetector()
+base = ((0, 64, 0), "Obtain[iron]", (("dirt", 15),))
+assert d.observe(0, base, []) is None
+for t in range(600, 60000, 600):
+    assert d.observe(t, ((t // 600, 64, 0), "Obtain[iron]", (("dirt", 15),)), []) is None
+assert d.observe(60000, base, []) is None
+print("return to base signature: no abort")

@@ -456,6 +456,12 @@ final class EntityBody implements Body {
             me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
             return false;
         }
+        // A skipped approach is not re-picked unchanged: skipApproach
+        // recorded the wedge, but this entry never read it, so teardown
+        // re-approached -39,68,-20 x52 after every skip, placing/mining
+        // the same floor cell (segment 51425012327). No churn while
+        // skipped; callers that can abandon (teardown) or fail do so.
+        if (skipBlocked(work)) return false;
         if (!work.equals(gotoReachTarget)) {
             gotoReachTarget = work.immutable(); gotoReachBest = dist; gotoReachProgressAt = me.tickCount;
         } else if (dist < gotoReachBest - 0.25) { gotoReachBest = dist; gotoReachProgressAt = me.tickCount; }
@@ -2397,7 +2403,7 @@ final class EntityBody implements Body {
         if (clearFalling(nextPos)) { holdPosition(); return; }
         for (BlockPos cell : dig) {
             if (cell.equals(work)) continue; // the plan never digs the target itself
-            if (scaffold.contains(cell)) continue; // own scaffold: step on/over, never mine it back
+            if (isScaffold(cell)) continue; // own scaffold: step on/over, never mine it back
             if (solid(cell)) {
                 if (mineCell(cell)) noteProgress();
                 // Press forward while mining, the way a player tunnels: collision holds
@@ -2600,7 +2606,7 @@ final class EntityBody implements Body {
 
     /** The world as the approach pathfinder sees it, with per-plan caching of cell costs. */
     private ApproachPath.VoxelWorld voxelWorld(BlockPos work) {
-        Set<BlockPos> own = new HashSet<>(scaffold);
+        Set<BlockPos> own = new HashSet<>(scaffold); own.addAll(transitScaffold);
         Map<Long, Double> clearCache = new HashMap<>(), supportCache = new HashMap<>();
         return new ApproachPath.VoxelWorld() {
             private long key(int x, int y, int z) { return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF); }
@@ -3779,6 +3785,16 @@ final class EntityBody implements Body {
 
     private BlockPos scaffoldTarget;
     private double scaffoldBestDist;
+    /** Scaffold placed by navigation while a teardown was running: transit
+     *  infrastructure, abandoned in place, never a teardown target. Mining
+     *  it made teardown and approach place/mine the same floor cell x7840
+     *  (segment 51425012327: floor -40,68,-18 placed to reach stair top
+     *  -39,68,-20 became new stack top and was mined next tick). */
+    private final java.util.Set<BlockPos> transitScaffold = new java.util.HashSet<>();
+    /** Scaffold that existed when the current teardown began; only these
+     *  are reclaimed, so the target set strictly shrinks. Null = no
+     *  teardown in progress. */
+    private java.util.Set<BlockPos> teardownTargets;
     private int scaffoldProgressTick;
     private String scaffoldJob;
     private boolean tearingScaffold;
@@ -3786,7 +3802,7 @@ final class EntityBody implements Body {
     boolean scaffoldStanding() { return !scaffold.isEmpty(); }
 
     /** Own placed scaffold: never a gather target (dragon run 51299150917 gather mined its own staircase). */
-    boolean isScaffold(BlockPos p) { return scaffold.contains(p); }
+    boolean isScaffold(BlockPos p) { return scaffold.contains(p) || transitScaffold.contains(p); }
 
     int scaffoldSize() { return scaffold.size(); }
 
@@ -3805,10 +3821,27 @@ final class EntityBody implements Body {
 
     /** Take the pillar back down (top first, so we step down one block at a time) and recover the blocks. */
     Status tearDownScaffold() {
+        // Stale snapshot (scaffold cleared by escape/teleport since): start fresh.
+        if (teardownTargets != null && scaffold.stream().noneMatch(teardownTargets::contains)) teardownTargets = null;
+        if (teardownTargets == null) teardownTargets = new java.util.HashSet<>(scaffold);
         while (!scaffold.isEmpty()) {
             BlockPos top = scaffold.peek();
-            if (!SCAFFOLD_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); continue; }
-            if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); scaffoldTarget = null; return Status.SUCCESS; }
+            if (!teardownTargets.contains(top)) {
+                // Placed by navigation during this teardown (approach floor
+                // to reach the stair top): transit infrastructure. Set it
+                // aside abandoned; mining it reverted the top and approach
+                // re-placed it, x7840 (segment 51425012327).
+                scaffold.pop(); transitScaffold.add(top); continue;
+            }
+            if (skipBlocked(top)) {
+                // Approach to this scaffold wedged and was skipped: abandon
+                // it like other unreachable scaffold instead of re-approaching
+                // unchanged after every skip (x52, segment 51425012327).
+                dbg("scaffold: abandoning skip-blocked " + top.toShortString() + ", teardown moves on");
+                scaffold.pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
+            }
+            if (!SCAFFOLD_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); teardownTargets.remove(top); continue; }
+            if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); teardownTargets = null; scaffoldTarget = null; return Status.SUCCESS; }
             // Already descended / fell off: scaffold far above a grounded body is
             // abandoned, never reclimbed to recover. Reclimb goto placements reset
             // the unreachable-pop timer below and looped place/mine at ground
@@ -3817,7 +3850,7 @@ final class EntityBody implements Body {
             if (me.onGround() && top.getY() > me.getY() + 4
                     && !scaffold.contains(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ()))) {
                 dbg("scaffold: abandoning " + top.toShortString() + " above grounded body, teardown does not block goal");
-                scaffold.pop(); scaffoldTarget = null; continue;
+                scaffold.pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
             Vec3 c = Vec3.atCenterOf(top);
             double dist = me.getEyePosition().distanceToSqr(c);
@@ -3825,7 +3858,7 @@ final class EntityBody implements Body {
                 if (!top.equals(scaffoldTarget) || dist < scaffoldBestDist - 0.25) {
                     scaffoldTarget = top; scaffoldBestDist = dist; scaffoldProgressTick = me.tickCount;
                 } else if (me.tickCount - scaffoldProgressTick > 60) {
-                    scaffold.pop(); scaffoldTarget = null; continue; // out of reach (e.g. fell off the pillar)
+                    scaffold.pop(); teardownTargets.remove(top); scaffoldTarget = null; continue; // out of reach (e.g. fell off the pillar)
                 }
                 gotoWithinReach(top);
                 return Status.RUNNING;
@@ -3852,13 +3885,14 @@ final class EntityBody implements Body {
                 // No safe step-back: leave the block under our feet. Mining it
                 // drops the body off the bridge it just built (bridge-to-log
                 // run 51293384750, log in hand at t=192, fell to y=-56).
-                scaffold.pop();
+                scaffold.pop(); teardownTargets.remove(top);
                 continue;
             }
-            if (mineCell(top)) scaffold.pop();
+            if (mineCell(top)) { scaffold.pop(); teardownTargets.remove(top); }
             return Status.RUNNING;
         }
         scaffoldTarget = null;
+        teardownTargets = null;
         return Status.SUCCESS;
     }
 
