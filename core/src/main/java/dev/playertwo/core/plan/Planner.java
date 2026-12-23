@@ -750,7 +750,9 @@ public final class Planner {
         int carriedWood = ready.have.entrySet().stream()
                 .filter(e -> e.getKey().endsWith("_planks") || e.getKey().endsWith("_log") || e.getKey().endsWith("_wood"))
                 .mapToInt(java.util.Map.Entry::getValue).sum();
-        if (carriedSticks < 16 && carriedWood == 0) return ready;
+        int sparesNeeded = Math.max(0, (minTier >= 2 ? 4 : 3)
+                - ok.stream().mapToInt(t -> ready.have.getOrDefault(t, 0)).sum());
+        if (carriedWood == 0 && carriedSticks < 2 * sparesNeeded) return ready; // spares themselves need sticks
         List<String> cheap = tools.atTier("pickaxe", 1);
         final State stocked = ready;
         int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
@@ -789,7 +791,7 @@ public final class Planner {
         }
         // 16 sticks make eight replacement pickaxes; more only bloats the plan and
         // inserts a log chain ahead of the goal when sticks are short.
-        if (withSpares.have.getOrDefault("minecraft:stick", 0) < 16
+        if (withSpares.have.getOrDefault("minecraft:stick", 0) < 16 && carriedWood > 0
                 && prefs.allowed("minecraft:stick") && reachable("minecraft:stick") && !stack.contains("minecraft:stick")) {
             State s = obtain("minecraft:stick", 16, withSpares, stack, depth);
             if (s != null) return s;
