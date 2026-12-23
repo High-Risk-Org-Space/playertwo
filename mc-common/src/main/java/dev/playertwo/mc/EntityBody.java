@@ -2023,7 +2023,10 @@ final class EntityBody implements Body {
     private void followApproach(BlockPos work) {
         if (approachNodes == null) { startApproach(work, true); return; }
         while (approachIndex < approachNodes.size()
-                && (arrived(approachNodes.get(approachIndex)) || passedClearNode(approachNodes.get(approachIndex)))) {
+                && (arrived(approachNodes.get(approachIndex))
+                    // Level nodes only: a pillar node must not count mid-jump before its block lands.
+                    || (approachNodes.get(approachIndex)[1] == approachNodes.get(Math.max(0, approachIndex - 1))[1]
+                        && passedClearNode(approachNodes.get(approachIndex))))) {
             approachIndex++;
             approachStepSince = me.tickCount;
             approachBestDist = Double.MAX_VALUE;
@@ -2278,7 +2281,11 @@ final class EntityBody implements Body {
         // following node's cells while the body stayed blocked by this one
         // (arena run 51227517686 node=9 index7/17, x8 feet/head=sand).
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
-        return me.onGround() && Math.abs(me.getY() - node[1]) < 0.6
+        // Airborne counts: sprint-jumping over a level node is passing it. Requiring
+        // onGround left the index ~13 blocks behind the body on long500, steering
+        // backwards to a stale far node and wedge-replanning every ~17 blocks
+        // (run 51240817616 long500 3530t vs 1546t grounded sprint).
+        return Math.abs(me.getY() - node[1]) < 1.4
                 && !solid(np) && !solid(np.above())
                 && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
     }
