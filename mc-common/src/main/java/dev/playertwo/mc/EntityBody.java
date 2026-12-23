@@ -1535,9 +1535,7 @@ final class EntityBody implements Body {
         BlockPos dry = nearestDrySpot();
         if (dry == null) return;
         if (!giveUp) {
-            if (held >= 260 && escapePool(dry)) return;
-            me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
-            if (me.horizontalCollision) me.getJumpControl().jump();
+            travelNav(dry); // goto dry cell: swim/exit/dig-step costed in one plan
             return;
         }
         waterFrom = null;
@@ -2560,9 +2558,7 @@ final class EntityBody implements Body {
             BlockPos dry = nearestDrySpot();
             if (dry != null && ++prospectDryTicks <= 1200) {
                 noteProgress();
-                if (prospectDryTicks > 260 && escapePool(dry)) return true;
-                me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
-                if (me.horizontalCollision) me.getJumpControl().jump();
+                travelNav(dry);
                 return true;
             }
         } else if (me.onGround()) prospectDryTicks = 0; // bobbing out of the water for a tick is not dry ground
@@ -9243,7 +9239,6 @@ final class EntityBody implements Body {
                     return false;
                 }
                 noteProgress(); // bounded above; swimming to shore is the work, not being stuck
-                if (roomTries > 260 && escapePool(dry)) return true; // dig/place a step out of a steep bank
                 // Dry ground exists on paper but cannot be reached from this pool
                 // (lush-cave water, diamond gear run 50939837490: escape placed and
                 // mined the same dirt steps in the water for the whole cap). Make
@@ -9268,8 +9263,7 @@ final class EntityBody implements Body {
                     }
                     pdir = pdir.getClockWise();
                 }
-                me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
-                if (me.horizontalCollision) me.getJumpControl().jump();
+                travelNav(dry); // goto dry cell through unified navigation (swim/exit/dig)
                 return true;
             }
         }
@@ -9290,11 +9284,7 @@ final class EntityBody implements Body {
                 noteProgress();
                 if (below(4) && ascend()) return true;
                 BlockPos dry = nearestDrySpot();
-                if (dry != null && dry.distSqr(me.blockPosition()) > 2) {
-                    if (me.getNavigation().isDone() && !me.getNavigation().moveTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0))
-                        me.getMoveControl().setWantedPosition(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5, 1.0);
-                    if (me.horizontalCollision) me.getJumpControl().jump();
-                }
+                if (dry != null && dry.distSqr(me.blockPosition()) > 2) travelNav(dry);
             }
             return true;
         }
