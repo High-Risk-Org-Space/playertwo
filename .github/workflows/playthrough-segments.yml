@@ -28,10 +28,16 @@ on:
         description: "World seed"
         default: "777"
       segment:
-        description: "all = chained segments; branches = enchant/nether/pearls in parallel from defined diamond-end checkpoint spawn"
-        default: "all"
+        description: "Segment to run alone from a prior checkpoint (all = full chain)"
+        type: choice
+        default: all
+        options: [all, foundation, iron, diamond, branches, enchant, nether, pearls, finale]
+      checkpoint_run_id:
+        description: "Prior run id holding the checkpoint artifact(s) for a single segment"
+        default: ""
 permissions:
   contents: read
+  actions: read
 env:
   WORLD_SEED: ${{ inputs.seed || '777' }}
 jobs:
@@ -61,7 +67,7 @@ jobs:
 
   foundation:
     needs: marker
-    if: "!cancelled() && ((github.event_name == 'workflow_dispatch' && inputs.segment != 'branches') || needs.marker.outputs.run == 'true')"
+    if: "!cancelled() && ((github.event_name == 'workflow_dispatch' && (inputs.segment == 'all' || inputs.segment == 'foundation')) || (github.event_name != 'workflow_dispatch' && needs.marker.outputs.run == 'true'))"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env: { SEGMENT_NAME: foundation, CHECKPOINT_IN_DIR: "", MERGE_IN_DIRS: "" }
@@ -109,7 +115,7 @@ jobs:
     # Explicit: on workflow_dispatch the marker job is skipped, and the implicit
     # success() then skips every downstream job despite foundation succeeding
     # (run 50600823700). Gate on the direct predecessor instead.
-    if: "!cancelled() && needs.foundation.result == 'success'"
+    if: "!cancelled() && (((inputs.segment == '' || inputs.segment == 'all') && needs.foundation.result == 'success') || (inputs.segment == 'iron' && inputs.checkpoint_run_id != ''))"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env: { SEGMENT_NAME: iron, CHECKPOINT_IN_DIR: checkpoint-in, MERGE_IN_DIRS: "" }
@@ -118,8 +124,16 @@ jobs:
       # before it is wiped (run 50599843214: iron died on missing checkpoint.json).
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
+      - if: inputs.checkpoint_run_id == ''
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-foundation, path: checkpoint-in }
+      - if: inputs.checkpoint_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-foundation
+          path: checkpoint-in
+          run-id: ${{ inputs.checkpoint_run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -158,15 +172,23 @@ jobs:
 
   diamond:
     needs: iron
-    if: "!cancelled() && needs.iron.result == 'success'"
+    if: "!cancelled() && (((inputs.segment == '' || inputs.segment == 'all') && needs.iron.result == 'success') || (inputs.segment == 'diamond' && inputs.checkpoint_run_id != ''))"
     runs-on: ubuntu-latest
     timeout-minutes: 55
     env: { SEGMENT_NAME: diamond, CHECKPOINT_IN_DIR: checkpoint-in, MERGE_IN_DIRS: "" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
+      - if: inputs.checkpoint_run_id == ''
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-iron, path: checkpoint-in }
+      - if: inputs.checkpoint_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-iron
+          path: checkpoint-in
+          run-id: ${{ inputs.checkpoint_run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -207,7 +229,7 @@ jobs:
   # ender-pearl hunting in the overworld do not depend on each other.
   branches:
     needs: diamond
-    if: "!cancelled() && needs.diamond.result == 'success'"
+    if: "!cancelled() && (((inputs.segment == '' || inputs.segment == 'all') && needs.diamond.result == 'success') || inputs.segment == 'branches' || inputs.segment == matrix.segment)"
     strategy:
       fail-fast: false
       matrix:
@@ -221,8 +243,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
+      - if: inputs.checkpoint_run_id == '' && (inputs.segment == '' || inputs.segment == 'all')
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-diamond, path: checkpoint-in }
+      - if: inputs.checkpoint_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-diamond
+          path: checkpoint-in
+          run-id: ${{ inputs.checkpoint_run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -235,7 +265,8 @@ jobs:
       - name: Run segment
         env:
           SEGMENT: ${{ env.SEGMENT_NAME }}
-          CHECKPOINT_IN: ${{ env.CHECKPOINT_IN_DIR }}
+          CHECKPOINT_IN: ${{ (inputs.checkpoint_run_id != '' || inputs.segment == '' || inputs.segment == 'all') && env.CHECKPOINT_IN_DIR || '' }}
+          CHECKPOINT_SPAWN: ${{ (inputs.checkpoint_run_id == '' && inputs.segment != '' && inputs.segment != 'all') && 'defined' || '' }}
           CHECKPOINT_OUT: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
           MERGE_IN: ${{ env.MERGE_IN_DIRS }}
           TOTAL_MINUTES: "40"
@@ -261,19 +292,43 @@ jobs:
 
   finale:
     needs: branches
-    if: "!cancelled() && needs.branches.result == 'success'"
+    if: "!cancelled() && (((inputs.segment == '' || inputs.segment == 'all') && needs.branches.result == 'success') || (inputs.segment == 'finale' && inputs.checkpoint_run_id != ''))"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env: { SEGMENT_NAME: finale, CHECKPOINT_IN_DIR: checkpoint-enchant, MERGE_IN_DIRS: "checkpoint-nether,checkpoint-pearls" }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - uses: actions/download-artifact@v4
+      - if: inputs.checkpoint_run_id == ''
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-enchant, path: checkpoint-enchant }
-      - uses: actions/download-artifact@v4
+      - if: inputs.checkpoint_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-enchant
+          path: checkpoint-enchant
+          run-id: ${{ inputs.checkpoint_run_id }}
+          github-token: ${{ github.token }}
+      - if: inputs.checkpoint_run_id == ''
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-nether, path: checkpoint-nether }
-      - uses: actions/download-artifact@v4
+      - if: inputs.checkpoint_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-nether
+          path: checkpoint-nether
+          run-id: ${{ inputs.checkpoint_run_id }}
+          github-token: ${{ github.token }}
+      - if: inputs.checkpoint_run_id == ''
+        uses: actions/download-artifact@v4
         with: { name: checkpoint-pearls, path: checkpoint-pearls }
+      - if: inputs.checkpoint_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: checkpoint-pearls
+          path: checkpoint-pearls
+          run-id: ${{ inputs.checkpoint_run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -310,57 +365,3 @@ jobs:
           path: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
           if-no-files-found: error
 
-
-  # Parallel branches from the defined diamond-end checkpoint spawn: each branch starts
-  # with the diamond segment's defined end state in inventory, resuming where diamond
-  # finished, without waiting for foundation/iron/diamond in the same run. Segment
-  # proof only, never whole-chain proof.
-  branches-defined:
-    if: github.event_name == 'workflow_dispatch' && inputs.segment == 'branches'
-    strategy:
-      fail-fast: false
-      matrix:
-        segment: [enchant, nether, pearls]
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      SEGMENT_NAME: ${{ matrix.segment }}
-    steps:
-      - uses: actions/checkout@v4
-        with: { persist-credentials: false }
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "25" }
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/loom-cache
-          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
-          restore-keys: gradle-
-      - name: Run segment from defined checkpoint spawn
-        env:
-          SEGMENT: ${{ env.SEGMENT_NAME }}
-          CHECKPOINT_IN: ""
-          CHECKPOINT_SPAWN: defined
-          CHECKPOINT_OUT: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
-          MERGE_IN: ""
-          TOTAL_MINUTES: "50"
-        run: |
-          echo "segment $SEGMENT (defined diamond-end checkpoint spawn)" | tee -a "$GITHUB_STEP_SUMMARY"
-          python3 tools/ci/playthrough.py fabric-1.21.1
-      - if: "!cancelled()"
-        uses: actions/upload-artifact@v4
-        with:
-          name: segment-logs-${{ env.SEGMENT_NAME }}
-          retention-days: 7
-          path: |
-            ci-out/playthrough-*
-            ci-out/failure-*
-          if-no-files-found: ignore
-      - if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: checkpoint-${{ env.SEGMENT_NAME }}
-          retention-days: 7
-          path: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
-          if-no-files-found: error
