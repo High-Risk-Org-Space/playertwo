@@ -237,11 +237,7 @@ public final class Companion {
         else if (goal instanceof Goal.GoTo g) {
             Status st = body.goTo(g.place());
             if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
-            else if (st == Status.FAILED) {
-            body.decision("plan-after-step", item, "failed=" + s
-                    + " remainingDiscarded=" + steps + " problem=" + body.problem()
-                    + (s instanceof Step.Gather g ? " yield=" + (body.inventory().getOrDefault(g.item(), 0) - stepStartHave)
-                            + " plannedCount=" + g.count() : "")); trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
+            else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
         else if (goal instanceof Goal.DragonFight) once(body.dragonFight(), "The dragon is down.", "I couldn't finish the dragon fight", "");
@@ -694,6 +690,10 @@ public final class Companion {
                             + " plannedCount=" + g.count() + " sameItemLater=" + sameItemLater : ""));
         }
         else if (st == Status.FAILED) {
+            body.decision("plan-after-step", item, "failed=" + s
+                    + " remainingDiscarded=" + steps + " problem=" + body.problem()
+                    + (s instanceof Step.Gather g ? " yield=" + (body.inventory().getOrDefault(g.item(), 0) - stepStartHave)
+                            + " plannedCount=" + g.count() : ""));
             // Spare digging pickaxes are best-effort stock, not the goal: a spare craft
             // that cannot fit must not terminal-fail diamond gear while an iron/diamond
             // pickaxe is in hand (runs 50670030712, 50674713198). Skip it, keep the plan.
