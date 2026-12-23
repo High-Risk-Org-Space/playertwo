@@ -708,7 +708,7 @@ def step_down_pocket(ox):
     gear = ["companion give minecraft:stone_pickaxe 2",
             "companion give minecraft:cobblestone 64", "companion give minecraft:dirt 64"]
     return cmds, (ox + 11, -49, 5), gear, f"go to {ox+3} -50 5", \
-        lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+        lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
 
 def ranch_cull(ox):
@@ -804,7 +804,7 @@ def nav_terrain(seed):
                 "companion give minecraft:stone_shovel 1", "companion give minecraft:dirt 64",
                 "companion give minecraft:cobblestone 64", "companion give minecraft:water_bucket 2"]
         return cmds, (ox + 2, heights[2] + 1, 5), gear, f"go to {tx} {ty} 5", \
-            lambda y, inv, log: "exact target reached" in log or "Arrived" in log
+            lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
     return build
 
 def canopy_hunt(ox):
@@ -1891,6 +1891,15 @@ try:
             y, inv = status(pos, dimension)
             log = "".join(lines[mark:])
             ok = passed(y, inv, log)
+            # Death during a navigation arena is failure, full stop: reaching the
+            # target after respawn/retrieve has zero relevance (seed87 burned
+            # pillaring, respawned, looped). End immediately with the cause.
+            # death_and_revival is exempt by name: death is its subject.
+            if (name.startswith("nav terrain") or name.startswith("goto through")) and "died of" in log:
+                cause = next((l.strip()[-300:] for l in log.splitlines() if "diag died of" in l), "died")
+                print("SCENARIO", name, "FAIL death:", cause, flush=True)
+                ok = False
+                break
             if not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
                 print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
                 break

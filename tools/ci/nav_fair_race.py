@@ -336,6 +336,10 @@ def run_sample(name, ox, fills, start, target, cap, clear_box, probes, sample_id
             if time.time() - t0 > 60: outcome = "FAIL no-goal-issued"; break
             continue
         g0 = goal["gt"]
+        died = next((l for l in seg if "diag died of" in l), None)
+        if died:
+            outcome, end_gt = "FAIL death: " + died.strip()[-300:], g0
+            break
         exact = next((t for t in trace if t["gt"] >= g0 and t["block"] == target), None)
         if exact:
             outcome, end_gt = "PASS exact-arrival", exact["gt"]; break
