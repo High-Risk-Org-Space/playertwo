@@ -703,6 +703,33 @@ class PlannerTest {
     }
 
     @Test
+    void ingredientAlternativesFollowAvailabilityBeforePreference() {
+        // Segment 51341988802: birch forest, torch plan cycled oak/spruce
+        // charcoal to cap. Preference rank sorted before availability and the
+        // tried-alternatives truncation (4) held only oak/spruce forms, so
+        // birch charcoal was never tried. What is in view must rank first.
+        for (String sp : List.of("spruce", "birch"))
+            k.addSource("minecraft:" + sp + "_log", new Source(Source.Kind.BLOCK, "minecraft:" + sp + "_log", 1, 1));
+        k.addRecipe(new Recipe("charcoal_any", "minecraft:smelting",
+                List.of(Ingredient.of(1, "minecraft:oak_log", "minecraft:oak_wood",
+                        "minecraft:spruce_log", "minecraft:spruce_wood", "minecraft:birch_log")),
+                "minecraft:charcoal", 1));
+        var seen = new SeenIndex();
+        for (String sp : List.of("oak", "spruce", "birch")) seen.prior("minecraft:" + sp + "_log", 1.3);
+        seen.replace(Map.of("minecraft:birch_log", 32));
+        var prefs = new Preferences();
+        prefs.preferred.addAll(List.of("oak", "spruce", "birch"));
+        Plan p = new Planner(k, ad, prefs, new ToolCatalog(), seen)
+                .plan("minecraft:charcoal", 2, Map.of("minecraft:furnace", 1), Set.of("minecraft:furnace"));
+        assertTrue(p.feasible(), "charcoal plan feasible: " + p);
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.item().equals("minecraft:birch_log")),
+                "birch in view wins over preferred unseen oak/spruce: " + p.steps());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                        && (g.item().equals("minecraft:oak_log") || g.item().equals("minecraft:spruce_log"))),
+                "no unseen preferred species gathered: " + p.steps());
+    }
+
+    @Test
     void idleLogChoreEndsWhenAnotherSpeciesMeetsTheTagStock() {
         // Seed 2026: 26 oak carried, idle chore Obtain oak_log x32; finishing the tree
         // in tidy brought the mixed log total past 32, but the chore kept gathering oak
