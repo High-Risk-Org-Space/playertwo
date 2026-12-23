@@ -2127,7 +2127,18 @@ final class EntityBody implements Body {
             runEnd++;
         }
         int run = runEnd - approachIndex;
-        if (run >= 1 && next[1] == prev[1]) {
+        // Aligned with the run line? Spawning (or landing) off-line and steering diagonally
+        // for the far node cuts the corner into whatever stands beside the route and wedges
+        // the step for its full 600t timeout (nav-perf wall/traverse40). Off-line, steer
+        // for the next node's centre first; lookahead starts once the body is on the line.
+        boolean aligned = false;
+        if (run >= 1) {
+            int[] far0 = approachNodes.get(runEnd);
+            double dx = Math.signum(far0[0] - next[0]), dz = Math.signum(far0[2] - next[2]);
+            double lateral = Math.abs((me.getX() - (next[0] + 0.5)) * dz - (me.getZ() - (next[2] + 0.5)) * dx);
+            aligned = lateral < 0.6;
+        }
+        if (run >= 1 && aligned && next[1] == prev[1]) {
             int[] far = approachNodes.get(runEnd);
             me.setSprintWanted(run >= 2 && me.onGround() && !me.isInWater());
             me.getMoveControl().setWantedPosition(far[0] + 0.5, far[1], far[2] + 0.5, 1.0);
