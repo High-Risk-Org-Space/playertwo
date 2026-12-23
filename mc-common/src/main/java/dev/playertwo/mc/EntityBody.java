@@ -2067,7 +2067,10 @@ final class EntityBody implements Body {
                 approachPartial = partial;
                 approachBestDist = Double.MAX_VALUE;
                 approachBestTick = me.tickCount;
-                if (partial) { navPlanTarget = null; } // travelNav re-segments from here
+                // Exact goto stays exact: replanning as a reach-approach to
+                // work=target.above(2) routed over the sand column the exact
+                // route was tunnelling through (arena run 51224304497).
+                if (partial || (navPlanTarget != null && navPlanTarget.equals(keep))) navPlanTarget = null;
                 else startApproach(work, true);
                 return;
             }
@@ -2086,7 +2089,8 @@ final class EntityBody implements Body {
             clearApproach();
             approachTarget = keep;
             approachReplans = replans;
-            startApproach(work, true);
+            if (navPlanTarget != null && navPlanTarget.equals(keep)) navPlanTarget = null; // exact goto re-segments
+            else startApproach(work, true);
             return;
         }
         int[] prev = approachNodes.get(Math.max(0, approachIndex - 1));
