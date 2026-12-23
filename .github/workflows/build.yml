@@ -66,7 +66,7 @@ jobs:
             [ -f "out/playertwo-$m-$VERSION.jar" ] || { echo "::error::missing out/playertwo-$m-$VERSION.jar"; failed=1; }
           done
           exit $failed
-      - if: github.ref == 'refs/heads/dev' && success()
+      - if: success() # jars downloadable from every green gate, not only dev publishes
         uses: actions/upload-artifact@v4
         with: { name: jars, retention-days: 7, path: out/*.jar, if-no-files-found: error }
 

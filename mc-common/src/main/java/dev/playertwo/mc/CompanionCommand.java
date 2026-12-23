@@ -92,9 +92,15 @@ final class CompanionCommand {
                 .then(Commands.literal("menu").executes(c -> {
                     if (!(c.getSource().getEntity() instanceof net.minecraft.server.level.ServerPlayer sp)) return 0;
                     var mine = CompanionChat.companionOf(sp);
-                    if (mine.isPresent()) ActionMenu.open(sp, mine.get()); else PageMenu.open(sp, null, PageMenu.Page.LISTS);
+                    if (mine.isPresent()) Platform.openGui(sp, mine.get()); else PageMenu.open(sp, null, PageMenu.Page.LISTS);
                     return 1;
                 }))
+                // Same marking as ctrl+click in the GUI, for keyboards/scripts: restock <backpack slot> [target]
+                .then(Commands.literal("restock")
+                        .then(Commands.argument("slot", IntegerArgumentType.integer(0, 44)).executes(c -> restock(c.getSource(),
+                                IntegerArgumentType.getInteger(c, "slot"), 0))
+                                .then(Commands.argument("target", IntegerArgumentType.integer(0, 64)).executes(c -> restock(c.getSource(),
+                                        IntegerArgumentType.getInteger(c, "slot"), IntegerArgumentType.getInteger(c, "target"))))))
                 .then(Commands.literal("revive").requires(src -> src.hasPermission(2)).executes(c -> {
                     var src = c.getSource();
                     String said = Graves.reviveHere(src.getLevel(), BlockPos.containing(src.getPosition()));
@@ -181,6 +187,27 @@ final class CompanionCommand {
                     .then(Commands.literal("list").executes(c -> { c.getSource().sendSuccess(() -> Component.literal(l.name() + ": " + l.set()), false); return 1; })));
         }
         return root;
+    }
+
+    /** Toggle/set a restock mark on a backpack slot; target 0 toggles (default full stack, 1 for tools). */
+    private static int restock(CommandSourceStack src, int slot, int target) {
+        var target0 = nearest(src);
+        if (target0 == null) { src.sendFailure(Component.literal("No companion.")); return 0; }
+        ItemStack in = target0.inventory.getItem(slot);
+        var marks = target0.restock();
+        if (target > 0) {
+            String item = marks.at(slot) != null ? marks.at(slot).item()
+                    : in.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(in.getItem()).toString();
+            if (item.isEmpty()) { src.sendFailure(Component.literal("Slot " + slot + " is empty; nothing to restock.")); return 0; }
+            marks.set(slot, item, target);
+        } else if (!marks.toggle(slot, in.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(in.getItem()).toString(),
+                in.isEmpty() ? 64 : in.getMaxStackSize())) {
+            src.sendSuccess(() -> Component.literal("Slot " + slot + " no longer restocked."), false);
+            return 1;
+        }
+        var mark = marks.at(slot);
+        src.sendSuccess(() -> Component.literal("Keeping slot " + slot + " stocked: " + mark.item() + " x " + mark.target() + "."), false);
+        return 1;
     }
 
     private static boolean isPrivileged(CommandSourceStack src) {

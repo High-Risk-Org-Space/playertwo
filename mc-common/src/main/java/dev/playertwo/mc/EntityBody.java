@@ -163,7 +163,10 @@ final class EntityBody implements Body {
     @Override public Map<String, Integer> peerSpares() { return logistics.peerSpares(); }
     @Override public Status borrow(String item, int count) { return gather(item, count, new Source(Source.Kind.PEER, dev.playertwo.core.plan.Planner.PEER, 1, 0.05)); }
     Status withdraw(String item, int count, int baseline) { return logistics.withdraw(item, count, baseline); }
-    @Override public Map<String, Integer> stockRules() { return WorldData.get(level().getServer()).storage(me.ownerId()).stockRules(); }
+    /** Player stock rules plus GUI restock marks on backpack slots: one standing-goal mechanism for both. */
+    @Override public Map<String, Integer> stockRules() {
+        return me.restock().stockRules(WorldData.get(level().getServer()).storage(me.ownerId()).stockRules());
+    }
     @Override public long dayTime() { return level().getDayTime(); }
     @Override public Status job(Goal.Job job) { return runner.job(job); }
     @Override public Status explore(Goal.Explore explore) { return explorer.explore(explore); }

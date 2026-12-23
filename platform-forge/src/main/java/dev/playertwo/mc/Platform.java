@@ -215,5 +215,11 @@ final class Platform {
         return net.minecraftforge.fml.ModList.get().getMods().stream().map(m -> m.getModId() + " " + m.getVersion()).sorted().toList();
     }
 
+    /** Open the companion GUI for a player. */
+    static void openGui(net.minecraft.server.level.ServerPlayer p, CompanionEntity c) {
+        net.minecraftforge.network.NetworkHooks.openScreen(p, new net.minecraft.world.SimpleMenuProvider(
+                (id, inv, pl) -> CompanionMenu.server(id, inv, c), c.getName()), buf -> {});
+    }
+
     static boolean modLoaded(String id) { return net.minecraftforge.fml.ModList.get().isLoaded(id); }
 }

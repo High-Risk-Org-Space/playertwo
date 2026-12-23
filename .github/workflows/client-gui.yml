@@ -1,0 +1,30 @@
+name: client-gui
+# Real Forge client on a virtual display (tools/ci/client_test.sh): menus, GUI tabs,
+# ctrl+click restock marking, JEI key, paid revival. Screenshots land in the artifact.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/companion-gui]
+permissions:
+  contents: read
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: gradle-
+      - name: Run the client check
+        run: bash tools/ci/client_test.sh
+      - if: "!cancelled()"
+        uses: actions/upload-artifact@v4
+        with: { name: client-screenshots, retention-days: 14, path: ci-out/, if-no-files-found: ignore }
