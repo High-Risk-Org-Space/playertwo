@@ -829,10 +829,10 @@ final class EntityBody implements Body {
             me.getMoveControl().setWantedPosition(at.x, at.y, at.z, 1.0);
             return false;
         }
-        if (me.getNavigation().isDone()) {
-            if (!me.getNavigation().moveTo(at.x, at.y, at.z, 1.0))
-                me.getMoveControl().setWantedPosition(at.x, at.y, at.z, 1.0);
-        }
+        // Getting to the approach cell is a goto through unified navigation
+        // (the portal may sit in a cave/wall/water vanilla pathing can't
+        // cross); only the final step through the plane is direct steering.
+        travelNav(portalApproach);
         return false;
     }
 
@@ -5718,23 +5718,21 @@ final class EntityBody implements Body {
         drops.sort(Comparator.comparingDouble(me::distanceToSqr));
         for (ItemEntity ie : drops) {
             double d = me.distanceToSqr(ie);
-            if (ie.getId() == dropTargetId) {
-                if (d < dropBestDist - 0.25) { dropBestDist = d; dropProgressTick = me.tickCount; }
-                else if (me.tickCount - dropProgressTick > 60) {
-                    skipDropUntil.put(ie.getId(), me.tickCount + 600);
-                    dropTargetId = -1;
-                    continue;
-                }
-                if (!me.getNavigation().isDone()) return true;
-            }
-            var path = me.getNavigation().createPath(ie.blockPosition(), 1);
-            if (path == null || !path.canReach() && (path.getEndNode() == null || path.getEndNode().asBlockPos().distSqr(ie.blockPosition()) > 4)
-                    || !me.getNavigation().moveTo(path, 1.0)) {
+            if (ie.getId() != dropTargetId) { dropTargetId = ie.getId(); dropBestDist = d; dropProgressTick = me.tickCount; }
+            else if (d < dropBestDist - 0.25) { dropBestDist = d; dropProgressTick = me.tickCount; }
+            else if (me.tickCount - dropProgressTick > 200) {
+                // Unified navigation had its chance (digging plateaus distance,
+                // hence 200t not 60t): this drop is not coming to hand, skip it.
                 skipDropUntil.put(ie.getId(), me.tickCount + 600);
-                if (ie.getId() == dropTargetId) dropTargetId = -1;
+                dropTargetId = -1;
                 continue;
             }
-            if (ie.getId() != dropTargetId) { dropTargetId = ie.getId(); dropBestDist = d; dropProgressTick = me.tickCount; }
+            // The drop's cell is a goto destination like any other: walk, swim,
+            // dig or bridge there through the one navigation component instead
+            // of vanilla-path-or-skip, which abandoned drops across a ledge,
+            // in a pool, or behind the wall just mined through.
+            if (d > 2.25) travelNav(ie.blockPosition());
+            else me.getNavigation().stop(); // pickup radius: let it come to hand
             return true;
         }
         return false;
@@ -6007,11 +6005,7 @@ final class EntityBody implements Body {
             me.getNavigation().stop(); patient(); return true;
         }
         dropWaitId = -1;
-        if (me.getNavigation().isDone()) {
-            var path = me.getNavigation().createPath(drop.blockPosition(), 1);
-            if (path == null) return false;
-            me.getNavigation().moveTo(path, 1.2);
-        }
+        travelNav(drop.blockPosition()); // goto the drop cell: swim/dig/bridge as the route prices it
         return true;
     }
 
@@ -6844,29 +6838,14 @@ final class EntityBody implements Body {
     boolean walkTo(BlockPos p) {
         Vec3 c = Vec3.atCenterOf(p);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
-        if (me.getEyePosition().distanceToSqr(c) <= REACH_SQ) { me.getNavigation().stop(); return true; }
-        if (me.getNavigation().isDone() && (me.onGround() || me.isInWater())) {
-            // Path to a standable cell within reach, not at the solid block itself: plain
-            // moveTo(centre) ends wherever the pathfinder gives up, which can leave a station
-            // just out of reach for ever (iron segment run 50604823642: crafting table placed
-            // on a slope cell, sword craft wedged, watchdog abort, 27 tables crafted in a loop).
-            var path = me.isInWater() ? null : pathTo(p);
-            if (path != null && me.getNavigation().moveTo(path, 1.0)) return false;
-            // No vanilla path (cave, wall, cliff): goto an adjacent cell through
-            // unified navigation, which digs/stairs/bridges there. Vanilla-only
-            // walkTo stranded chest fetch underground (segments 51229987772).
-            escaping = false; // goto owns movement; escape must not override it
-            BlockPos best = null;
-            for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    BlockPos a = p.relative(d).above(dy);
-                    if (best == null || a.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition())) best = a;
-                }
-            }
-            if (best != null) travelNav(best);
-            else me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
-        }
-        return false;
+        // "Within reach of this cell" is gotoWithinReach's whole contract:
+        // standable spot, walk/dig/bridge/pillar/swim costed in one plan.
+        // walkTo's own vanilla-first-then-adjacent-cell escalation stranded
+        // chest fetch underground (segments 51229987772) and left stations
+        // just out of reach when moveTo(centre) gave up short (iron segment
+        // run 50604823642).
+        escaping = false; // goto owns movement; escape must not override it
+        return gotoWithinReach(p);
     }
 
     /** The registry item behind an identity; a qualified id names its base item plus a fluid. */
