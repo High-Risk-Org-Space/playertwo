@@ -3,6 +3,8 @@ name: client-gui
 # ctrl+click restock marking, JEI key, paid revival. Screenshots land in the artifact.
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/companion-gui]
 permissions:
   contents: read
 jobs:

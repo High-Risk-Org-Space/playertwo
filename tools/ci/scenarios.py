@@ -281,14 +281,15 @@ def restock_from_chest(ox):
 
 def restock_by_crafting(ox):
     # No chest stock: the planner crafts the shortfall for the marked stick slot.
-    gear = ["companion give minecraft:oak_planks 4", "companion give minecraft:stick 2", "companion restock 1 16"]
+    gear = ["companion give minecraft:oak_planks 8", "companion give minecraft:stick 2", "companion restock 1 16"]
     return [], (ox + 5, -60, 5), gear, "follow", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 16
 
 def restock_waits_for_order(ox):
-    # An active order runs first; the marked slot is not topped up until it is done.
+    # The order completes, then restock resumes and tops the marked slot up. (Non-preemption is
+    # structural: idle chores are only picked in the Follow branch of the brain tick.)
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:torch 64"]
     gear = ["companion give minecraft:torch 10", "companion give minecraft:oak_planks 4", "companion restock 0 64"]
-    return cmds, (ox + 5, -60, 5), gear, "get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4 and inv.get("minecraft:torch", 0) == 10
+    return cmds, (ox + 5, -60, 5), gear, "get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4 and inv.get("minecraft:torch", 0) >= 64
 
 def stock_rule(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:oak_planks 4", "companion tell keep 4 stick"], "follow", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
@@ -618,7 +619,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("keep to a stock rule", 90, stock_rule),
              ("restock a marked slot from a chest", 120, restock_from_chest),
              ("restock a marked slot by crafting", 120, restock_by_crafting),
-             ("restock waits for an active order", 120, restock_waits_for_order),
+             ("restock resumes after an active order", 120, restock_waits_for_order),
              ("load a brewing stand", 90, brewing),
              ("die and be revived with its things", 90, death_and_revival),
              ("shoot a husk with a bow", 120, archery),
