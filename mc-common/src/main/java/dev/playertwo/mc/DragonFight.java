@@ -760,6 +760,20 @@ final class DragonFight {
                 if (!avoidEndermen()) gotoPoint(safePoint(stand));
                 return Status.RUNNING;
             }
+            // Pearl landed elevated but below stage-1 height (run 51292627677:
+            // landed 31,75,23, crystal y80, stage check y>76 false, arrived(stand)
+            // false -> goto back down to stand, re-pearl x3, scaffold burned
+            // 64->14 climbing, fight failed gathering). Already up: short goto
+            // to cage top, never back down to re-pearl.
+            BlockPos cageTopCell = new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ());
+            if (me.getY() > cageStand.getY() + 4 && !me.isInWall()
+                    && Math.hypot(me.getX() - (cageTopCell.getX() + 0.5), me.getZ() - (cageTopCell.getZ() + 0.5)) <= 4.0) {
+                boolean atTop = Math.hypot(me.getX() - (cageTopCell.getX() + 0.5), me.getZ() - (cageTopCell.getZ() + 0.5)) <= 1.0
+                        && me.getY() >= cageTopCell.getY() - 0.5;
+                if (atTop) { cageStage = 1; body.dbg("dragon: at cage height y=" + (int) me.getY()); }
+                else body.travelNav(cageTopCell);
+                return Status.RUNNING;
+            }
             // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
             // No contiguousTop gate: once nav scaffold stands at the stand cell that
             // gate blocked pearl-first entirely (run 51282715876, zero pearl throws,
@@ -787,8 +801,11 @@ final class DragonFight {
             // (run 51287480267). Tracked scaffold elsewhere is not blocks in hand.
             if (body.scaffoldCount() < need) {
                 if (gatherScaffold(need)) return Status.RUNNING;
-                if (body.scaffoldCount() < c.getBlockY() - cageStand.getY())
+                if (body.scaffoldCount() < c.getBlockY() - cageStand.getY()) {
+                    body.dbg("dragon: scaffold fail count=" + body.scaffoldCount() + " need=" + need
+                            + " height=" + (c.getBlockY() - cageStand.getY()) + " at=" + me.blockPosition().toShortString());
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
+                }
             }
             // Climb is a goto cell at cage height beside the pillar: unified navigation
             // pillars/staircases there as costed moves, no hand-rolled platform executor.
