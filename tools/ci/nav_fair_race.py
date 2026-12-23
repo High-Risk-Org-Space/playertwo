@@ -94,45 +94,50 @@ def fill_cmds(fills):
             x = xe + 1
     return cmds
 
+def F(x1, y1, z1, x2, y2, z2, b): return (x1, y1, z1, x2, y2, z2, b)
 def plat(ox, x1): return [(ox - 4, 63, -8, ox + x1, 63, 18, "minecraft:stone")]
 
-def city_fills(ox):
-    """~120-block built course, start (ox+2,64,5) goal (ox+122,64,5).
-    Street corridor z=1..9 between building rows; doorway wall, market
-    stalls, stairs up to a raised plaza/roof with a 1-wide gap, stairs
-    down, alley S-bend, offset doorway, stalls, final street."""
-    f = [(ox - 4, 63, -8, ox + 132, 63, 18, "minecraft:stone")]
-    # building rows flanking the street (solid fronts, no ground route through)
-    f += [(ox + 6, 64, -4, ox + 128, 70, 0, "minecraft:stone_bricks"),
-          (ox + 6, 64, 10, ox + 128, 70, 14, "minecraft:stone_bricks")]
-    # doorway wall across street at x+18, door at z=5 (2 high), lintel above
-    f += [(ox + 18, 64, 1, ox + 18, 68, 9, "minecraft:stone_bricks"),
-          (ox + 18, 64, 5, ox + 18, 65, 5, "minecraft:air")]
-    # market stalls: crate blocks + awning posts/tops, street stays passable
-    for sx, sz in [(24, 3), (24, 7), (30, 5), (36, 3), (36, 7)]:
-        f += [(ox + sx, 64, sz, ox + sx + 1, 64, sz, "minecraft:oak_planks"),
-              (ox + sx, 66, sz, ox + sx + 1, 66, sz, "minecraft:oak_planks")]
-    # raised plaza/roof x+46..+66 at y67 (walk surface y68), side walls seal
-    # the street so the route is up/over/down (or dig through, engine's choice)
-    f += [(ox + 46, 64, 1, ox + 66, 67, 9, "minecraft:stone_bricks")]
-    # stairs up west side: steps y64..67 at x+42..+45 (full street width)
-    for i in range(4):
-        f += [(ox + 42 + i, 64, 1, ox + 42 + i, 64 + i, 9, "minecraft:stone_bricks")]
-    # rooftop gap: 1-wide trench across plaza at x+56, down to street level
-    f += [(ox + 56, 64, 1, ox + 56, 67, 9, "minecraft:air")]
-    # stairs down east side x+67..+70
-    for i in range(4):
-        f += [(ox + 67 + i, 64, 1, ox + 67 + i, 67 - i, 9, "minecraft:stone_bricks")]
-    # alley S-bend: wall x+78 leaves gap z=7..9; wall x+88 leaves gap z=1..3
-    f += [(ox + 78, 64, 1, ox + 78, 68, 6, "minecraft:stone_bricks"),
-          (ox + 88, 64, 4, ox + 88, 68, 9, "minecraft:stone_bricks")]
-    # offset doorway wall x+98, door at z=8
-    f += [(ox + 98, 64, 1, ox + 98, 68, 9, "minecraft:stone_bricks"),
-          (ox + 98, 64, 8, ox + 98, 65, 8, "minecraft:air")]
-    # final stalls
-    for sx, sz in [(106, 3), (106, 7), (112, 5), (118, 3)]:
-        f += [(ox + sx, 64, sz, ox + sx + 1, 64, sz, "minecraft:oak_planks"),
-              (ox + sx, 66, sz, ox + sx + 1, 66, sz, "minecraft:oak_planks")]
+def city_fills():
+    """City course, origin (2000,64,0), start (2002,64,5), goal (2122,64,5):
+    120 blocks east. Perimeter walls z=-8 and z=18 (y64-70, BEDROCK boundary; run 51241061697 showed PE digging through stone-brick perimeter and bypassing the course outside). Market stalls
+    x10-27 (counters z2-3/z8-9 y64, posts, roofs y67, barrels in street
+    z4-7). Cross wall x30 (z-7..17,y64-69) doorway z5 y64-65. Alley x31-51
+    between solid buildings z-7..1 and z9..17 (y64-70), barrels/cobble in
+    alley z2-8. Cross wall x52 doorway z6. Stairs x54-58 z4-6 up 1/step to
+    rooftop A x59-78 (solid y64-68, stand y69). Rooftop gap x79-82 (street
+    y64 below, enclosed pocket). Rooftop B x83-100 (stand y69). Stairs down
+    x101-104 z4-6 to street. Cross wall x112 doorway z8. Market stalls
+    x114-120. Goal x122. All coords relative +2000 x, y/z absolute."""
+    ox = 2000; f = []
+    R = lambda x1, y1, z1, x2, y2, z2, b: f.append(F(ox+x1, y1, z1, ox+x2, y2, z2, b))
+    R(-4, 63, -12, 128, 63, 22, "minecraft:stone")                    # ground
+    R(-4, 64, -8, 128, 70, -8, "minecraft:bedrock")                   # perimeter S (boundary)
+    R(-4, 64, 18, 128, 70, 18, "minecraft:bedrock")                   # perimeter N (boundary)
+    def stall(x1, x2):
+        for z1, z2 in ((2, 3), (8, 9)):
+            R(x1, 64, z1, x2, 64, z2, "minecraft:oak_planks")         # counter
+            for px in (x1, x2):
+                for pz in (z1, z2): R(px, 65, pz, px, 66, pz, "minecraft:oak_log")
+            R(x1-1, 67, z1-1, x2+1, 67, z2+1, "minecraft:oak_planks") # roof
+    stall(10, 16); stall(20, 26); stall(114, 120)
+    for bx, bz in ((14, 5), (18, 6), (23, 5), (38, 3), (42, 7), (46, 4), (110, 6), (117, 5)):
+        R(bx, 64, bz, bx, 64, bz, "minecraft:barrel")                 # crates
+    R(30, 64, -7, 30, 69, 17, "minecraft:stone_bricks")               # cross wall 1
+    R(30, 64, 5, 30, 65, 5, "minecraft:air")                          # doorway z5
+    R(31, 64, -7, 51, 70, 1, "minecraft:stone_bricks")                # alley bldg S
+    R(31, 64, 9, 51, 70, 17, "minecraft:stone_bricks")                # alley bldg N
+    R(40, 64, 5, 40, 64, 5, "minecraft:cobblestone")                  # alley block
+    R(52, 64, -7, 52, 69, 17, "minecraft:stone_bricks")               # cross wall 2
+    R(52, 64, 6, 52, 65, 6, "minecraft:air")                          # doorway z6
+    for i, x in enumerate(range(54, 59)):                             # stairs up
+        R(x, 64, 4, x, 64+i, 6, "minecraft:stone")
+    R(59, 64, -7, 78, 68, 17, "minecraft:stone_bricks")               # rooftop A (stand 69)
+    # gap x79-82: street at y64 between rooftops
+    R(83, 64, -7, 100, 68, 17, "minecraft:stone_bricks")              # rooftop B (stand 69)
+    for i, x in enumerate(range(101, 105)):                           # stairs down
+        R(x, 64, 4, x, 67-i, 6, "minecraft:stone")
+    R(112, 64, -7, 112, 69, 17, "minecraft:stone_bricks")             # cross wall 3
+    R(112, 64, 8, 112, 65, 8, "minecraft:air")                        # doorway z8
     return f
 
 # name, origin_x, fills, start, goal, cap_ticks, clear_box, probes[(pos,block)]
@@ -159,10 +164,10 @@ ARENAS = [
     ("long500", 1000, [(996, 63, -8, 1560, 63, 18, "minecraft:stone")],
      (1002, 64, 5), (1502, 64, 5), 6000, (996, 64, -8, 1560, 80, 18),
      [((1502, 63, 5), "minecraft:stone"), ((1502, 64, 5), "minecraft:air")]),
-    ("city", 2000, city_fills(2000),
-     (2002, 64, 5), (2122, 64, 5), 3600, (1996, 64, -8, 2132, 82, 18),
-     [((2018, 64, 5), "minecraft:air"), ((2056, 67, 5), "minecraft:air"),
-      ((2050, 67, 5), "minecraft:stone_bricks"), ((2122, 64, 5), "minecraft:air"),
+    ("city", 2000, city_fills(),
+     (2002, 64, 5), (2122, 64, 5), 6000, (1996, 62, -12, 2128, 72, 22),
+     [((2030, 64, 5), "minecraft:air"), ((2060, 68, 5), "minecraft:stone_bricks"),
+      ((2080, 64, 5), "minecraft:air"), ((2122, 64, 5), "minecraft:air"),
       ((2122, 63, 5), "minecraft:stone")]),
 ]
 
@@ -275,7 +280,17 @@ def run_sample(name, ox, fills, start, target, cap, clear_box, probes, sample_id
     # reset arena: clear region, rebuild deterministic layout
     for c in fill_cmds([clear_box + ("minecraft:air",)]): send(c, 0.25)
     build_cmds = fill_cmds(fills)
-    arena_hash = hashlib.sha256("\n".join(build_cmds).encode()).hexdigest()[:16]
+    # shared-spec hash: final applied cells (PE lane method, identical both lanes)
+    cells = {}
+    for x1, y1, z1, x2, y2, z2, b in fills:
+        for x in range(min(x1, x2), max(x1, x2) + 1):
+            for y in range(min(y1, y2), max(y1, y2) + 1):
+                for z in range(min(z1, z2), max(z1, z2) + 1):
+                    if b == "minecraft:air": cells.pop((x, y, z), None)
+                    else: cells[(x, y, z)] = b
+    _h = hashlib.sha256()
+    for k in sorted(cells): _h.update(f"{k[0]},{k[1]},{k[2]}={cells[k]}\n".encode())
+    arena_blocks, arena_hash = len(cells), _h.hexdigest()[:16]
     for c in build_cmds: send(c, 0.25)
     # in-world probe verification of the built layout
     mark = len(snapshot())
@@ -345,7 +360,7 @@ def run_sample(name, ox, fills, start, target, cap, clear_box, probes, sample_id
     phases = analyse(trace, events, plans, goal, start, target, end_gt) if goal else {"error": "no goal"}
     result = dict(engine=ENGINE, arena=name, sample=sample_idx, outcome=outcome,
                    start=start, target=target, cap_ticks=cap,
-                   arena_hash=arena_hash, probes=f"{probe_ok}/{len(probes)}",
+                   arena_hash=arena_hash, arena_blocks=arena_blocks, probes=f"{probe_ok}/{len(probes)}",
                    gametime_pre_goal=g_pre,
                    goal_gt=goal["gt"] if goal else None,
                    exact_ticks=(end_gt - goal["gt"]) if (goal and outcome and outcome.startswith("PASS")) else None,
