@@ -1936,6 +1936,14 @@ final class EntityBody implements Body {
         jobKey = null; target = null; detour = null; resetMining("endJob", "job ended"); cellProgress.clear(); restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach(); me.getNavigation().stop(); }
 
     private Status mineStep(Source src) {
+        // Prospectable ore with no pickaxe at all (all broken mid-plan,
+        // segment 51401104787 hand-mining scaffold to cap): fail the step
+        // so the brain replans with a pickaxe crafted first. Hand-wandering
+        // after ore that needs a pickaxe to drop is never progress.
+        if (src.prospectable() && inventory().keySet().stream().noneMatch(id -> id.endsWith("_pickaxe"))) {
+            event("gather", "mineStep", "no-pickaxe", null, src.id());
+            endJob(); fail("I need a pickaxe to mine " + src.id()); return Status.FAILED;
+        }
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
         if (restocking && restock()) { noProgress = 0; return Status.RUNNING; }
         if (tearingScaffold) {
