@@ -718,6 +718,20 @@ def falling_column_branch(ox):
     return cmds, (ox + 2, -49, 5), gear, f"go to {ox+18} -49 5", \
         lambda y, inv, log: ("exact target reached" in log or "Arrived" in log) and "died of" not in log
 
+def station_across_gap(ox):
+    """Segment 51380627413: craft chest, station approach wedged/skipped,
+    scaffold place/mine loop x3610, same station re-picked to cap.
+    Crafting table on pillar across a gap, table+planks carried; must place
+    own station beside instead of looping to the unreachable one."""
+    cmds = [f"fill {ox+2} -61 5 {ox+2} -61 5 minecraft:birch_planks",
+            f"fill {ox+6} -61 5 {ox+6} -58 5 minecraft:birch_planks",
+            f"setblock {ox+6} -57 5 minecraft:crafting_table"]
+    gear = ["companion give minecraft:crafting_table 1",
+            "companion give minecraft:birch_planks 12",
+            "companion give minecraft:dirt 7"]
+    return cmds, (ox + 2, -60, 5), gear, "get 1 chest", \
+        lambda y, inv, log: inv.get("minecraft:chest", 0) >= 1
+
 def prospect_stair_water(ox):
     """Segment 51368828185: prospecting iron below branch level, water over
     head cell blocked stair-up all headings, relocate rotated in place x105.
@@ -1274,6 +1288,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("get 8 torch from birch charcoal", 300, torch_birch),
              ("goto through candle corridor", 300, candle_corridor),
              ("prospect stair up under water pocket", 300, prospect_stair_water),
+             ("craft chest station across gap", 300, station_across_gap),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),
