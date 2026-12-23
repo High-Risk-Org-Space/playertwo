@@ -189,7 +189,7 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
         text(g, "->", CompanionMenu.CRAFT_X + 38, CompanionMenu.CRAFT_Y + 13, GREY);
         text(g, "Craft", CompanionMenu.CRAFT_X, CompanionMenu.CRAFT_Y - 11, DARK);
         text(g, "Backpack " + (menu.page() + 1) + "/2", 8, CompanionMenu.BACKPACK_Y - 13, DARK);
-        smallText(g, "Ctrl+click a slot to keep it stocked", 64, CompanionMenu.BACKPACK_Y - 11, GREY);
+        smallText(g, "Ctrl+click to keep stocked", 74, CompanionMenu.BACKPACK_Y - 11, GREY);
         for (int r = 0; r < 3; r++) for (int c = 0; c < 9; c++)
             slotBg(g, leftPos + 8 + c * 18, topPos + CompanionMenu.BACKPACK_Y + r * 18);
     }
