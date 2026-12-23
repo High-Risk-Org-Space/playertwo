@@ -2056,7 +2056,11 @@ final class EntityBody implements Body {
                         + " dist=" + dist + " pos=" + me.blockPosition().toShortString()
                         + " fallingAbove=" + fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]))
                         + " feet=" + blockName(new BlockPos(n0[0], n0[1], n0[2]))
-                        + " head=" + blockName(new BlockPos(n0[0], n0[1] + 1, n0[2])));
+                        + " head=" + blockName(new BlockPos(n0[0], n0[1] + 1, n0[2]))
+                        + " floor=" + blockName(new BlockPos(n0[0], n0[1] - 1, n0[2]))
+                        + String.format(" exact=%.2f,%.2f,%.2f motion=%.2f,%.2f,%.2f ground=%s scaffold=%s",
+                                me.getX(), me.getY(), me.getZ(), me.getDeltaMovement().x,
+                                me.getDeltaMovement().y, me.getDeltaMovement().z, me.onGround(), scaffold));
                 BlockPos keep = approachTarget;
                 int replans = approachReplans;
                 boolean partial = approachPartial;
