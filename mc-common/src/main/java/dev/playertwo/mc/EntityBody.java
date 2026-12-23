@@ -402,16 +402,40 @@ final class EntityBody implements Body {
      * owns movement. Callers submit a goal cell; they do not steer, watch stall timers, or
      * escalate from vanilla movement to digging by hand.
      */
+    private BlockPos gotoReachTarget;
+    private double gotoReachBest = Double.MAX_VALUE;
+    private int gotoReachProgressAt;
+
     boolean gotoWithinReach(BlockPos work) {
-        if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(work)) <= REACH_SQ
+        double dist = me.getEyePosition().distanceToSqr(Vec3.atCenterOf(work));
+        if (dist <= REACH_SQ
                 && !me.blockPosition().equals(work) && !me.blockPosition().below().equals(work)) {
             me.getNavigation().stop();
+            gotoReachTarget = null;
             return true;
         }
-        if (approachNodes != null && work.equals(approachTarget)) followApproach(work);
-        else if (!me.isInWater() && pathTo(work) != null && me.getNavigation().moveTo(pathTo(work), 1.0)) {
-            // Plain walking route exists: cheapest plan the planner would choose anyway.
-        } else startApproach(work, true);
+        if (!work.equals(gotoReachTarget)) {
+            gotoReachTarget = work.immutable(); gotoReachBest = dist; gotoReachProgressAt = me.tickCount;
+        } else if (dist < gotoReachBest - 0.25) { gotoReachBest = dist; gotoReachProgressAt = me.tickCount; }
+        if (approachNodes != null && work.equals(approachTarget)) { followApproach(work); return false; }
+        // Walking but not closing (path ended under a cliff, circling a ravine):
+        // the component escalates itself to a dig/bridge/pillar route. Callers
+        // used to each watch their own stall timer and escalate by hand.
+        if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater())) {
+            me.getNavigation().stop();
+            gotoReachProgressAt = me.tickCount;
+            startApproach(work, true);
+            return false;
+        }
+        if (!me.getNavigation().isDone()) return false; // walking route already owns movement
+        if (!me.onGround() && !me.isInWater()) return false; // plan from where we land
+        var path = me.isInWater() ? null : pathTo(work);
+        // Walk when the path reaches, or at least ends much closer than we stand
+        // (the foot of the cliff): digging starts from there, not across the valley.
+        boolean walk = path != null && (reachesBlock(path, work)
+                || path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(work) < me.blockPosition().distSqr(work) - 4);
+        if (walk) me.getNavigation().moveTo(path, 1.0);
+        else startApproach(work, true); // dig/bridge/pillar/swim the rest, costed in one plan
         return false;
     }
 
@@ -1790,40 +1814,13 @@ final class EntityBody implements Body {
         double dist = me.getEyePosition().distanceToSqr(center);
         if (dist > REACH_SQ) {
             if (dist < bestDist - 0.25) { bestDist = dist; noProgress = 0; } else noProgress++;
-            // Nothing is unreachable in Minecraft: if walking won't bring it into reach, dig a
-            // staircase or tunnel to it, bridge across, or pillar up — planned as one route and
-            // followed step by step. The old climb/bridge/give-up cycle pillared toward ore it
-            // still couldn't reach, tore the pillar down, and re-targeted the same ore until
-            // the watchdog aborted the job (issue #64).
-            if (!escaping && detour == null && !me.isInWater() && approachTarget != null && approachTarget.equals(work)) {
-                followApproach(work);
-                return Status.RUNNING;
-            }
-            if (me.getNavigation().isDone()) {
-                if (!me.onGround() && !me.isInWater()) return Status.RUNNING; // GroundPathNavigation.createPath always returns null mid-jump or falling
-                var path = detour == null && !me.isInWater() ? pathTo(work) : me.getNavigation().createPath(work, 2);
-                // Walk when the path reaches, or at least ends much closer than we stand (the
-                // foot of the cliff): digging starts from there, not from across the valley.
-                boolean walk = path != null && (reachesBlock(path, work)
-                        || path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(work) < me.blockPosition().distSqr(work) - 4);
-                if (walk) {
-                    if ((!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone()) && !dropAhead(center))
-                        me.getMoveControl().setWantedPosition(center.x, center.y - me.getY() <= 1.5 ? center.y : me.getY(), center.z, 1.0); // path ended short of reach: walk the last bit
-                } else if (!escaping && detour == null && !me.isInWater()) {
-                    startApproach(work, true);
-                } else if (path != null) {
-                    me.getNavigation().moveTo(path, 1.0);
-                } else if (++noProgress > 60) {
-                    giveUp("no path and no approach, noProgress=" + noProgress);
-                }
-            } else if (noProgress > 80 && !escaping && detour == null && !me.isInWater()) {
-                // Walking, but the block gets no closer (path ended under a cliff, circling a
-                // ravine): stop and dig/build the rest of the way.
-                me.getNavigation().stop();
-                startApproach(work, true);
-            } else if (noProgress > 200) {
-                giveUp("not closing on target, noProgress=" + noProgress); // in water or clearing a detour: skip it a while
-            }
+            // Nothing is unreachable in Minecraft: the goal cell goes to the one
+            // navigation component, which walks, digs a staircase or tunnel,
+            // bridges, pillars or swims as the route prices it, and escalates
+            // itself when walking stops closing. Callers do not steer, watch
+            // stall timers, or hand-escalate vanilla movement to digging.
+            gotoWithinReach(work);
+            if (noProgress > 900) giveUp("not closing on target, noProgress=" + noProgress);
             return Status.RUNNING;
         }
         me.getNavigation().stop();
@@ -4156,19 +4153,7 @@ final class EntityBody implements Body {
         double dist = me.getEyePosition().distanceToSqr(c);
         if (!cell.equals(buildPrepTarget)) { buildPrepTarget = cell; buildPrepBestDist = Double.MAX_VALUE; buildPrepIdleTicks = 0; }
         if (dist < buildPrepBestDist - 0.25) { buildPrepBestDist = dist; buildPrepIdleTicks = 0; }
-        if (cell.equals(approachTarget) && approachNodes != null) { followApproach(cell); return true; }
-        if (++buildPrepIdleTicks > 160 && !me.isInWater()) {
-            me.getNavigation().stop();
-            startApproach(cell, true); // dig/bridge/pillar to the tree or dirt that has to go
-            buildPrepIdleTicks = 0;
-            return true;
-        }
-        if (me.getNavigation().isDone()) {
-            var path = me.isInWater() ? me.getNavigation().createPath(cell, 2) : pathTo(cell);
-            if (path != null && me.getNavigation().moveTo(path, 1.0)) return true;
-            if (!me.isInWater() && (me.onGround() || me.isInWater())) startApproach(cell, true);
-            else me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
-        }
+        gotoWithinReach(cell); // dig/bridge/pillar/swim to the tree or dirt that has to go
         return true;
     }
 
@@ -5273,9 +5258,7 @@ final class EntityBody implements Body {
                     && feet.getY() >= buildAnchor.getY() && feet.getY() <= buildAnchor.getY() + 1
                     && !level().getBlockState(feet.above(2)).getCollisionShape(level(), feet.above(2)).isEmpty();
             if (inside && ++buildExitTicks <= 200) {
-                BlockPos out = buildAnchor.offset(0, 0, maxZ + 2);
-                if (me.getNavigation().isDone() && !me.getNavigation().moveTo(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 1.0))
-                    me.getMoveControl().setWantedPosition(out.getX() + 0.5, out.getY(), out.getZ() + 0.5, 0.8);
+                travelNav(buildAnchor.offset(0, 0, maxZ + 2)); // goto the doorway side, through unified navigation
                 return Status.RUNNING;
             }
             // Fuel first: a vibration chamber must burn before its controller can boot.
@@ -5557,26 +5540,7 @@ final class EntityBody implements Body {
             return Status.RUNNING;
         }
         if (dist > 24 * 24) { travel(cell); return Status.RUNNING; }
-        if (approaching) { followApproach(cell); return Status.RUNNING; }
-        if (me.getNavigation().isDone()) {
-            if (!me.onGround() && !me.isInWater()) return Status.RUNNING; // plan from where we land
-            var path = me.isInWater() ? me.getNavigation().createPath(cell, 2) : pathTo(cell);
-            boolean walk = path != null && (reachesBlock(path, cell)
-                    || path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(cell) < me.blockPosition().distSqr(cell) - 4);
-            if (walk) {
-                if ((!me.getNavigation().moveTo(path, 1.0) || me.getNavigation().isDone()) && !dropAhead(c))
-                    me.getMoveControl().setWantedPosition(c.x, c.y - me.getY() <= 1.5 ? c.y : me.getY(), c.z, 1.0);
-            } else if (!me.isInWater()) {
-                startApproach(cell, true); // dig/bridge/pillar the rest of the way, as gathering does
-            } else {
-                // Swim at the surface toward the site, not at a cell up the cliff: wanting
-                // y=72 from y=62 in a lake just bobs against the bank (run 50665843862).
-                me.getMoveControl().setWantedPosition(c.x, Math.min(c.y, me.getY() + 0.5), c.z, 1.0);
-            }
-        } else if (buildIdleTicks > 80 && !me.isInWater()) {
-            me.getNavigation().stop(); // walking, but the cell gets no closer: dig/build instead
-            startApproach(cell, true);
-        }
+        gotoWithinReach(cell); // walk/dig/bridge/pillar/swim to the cell, escalation inside the component
         return Status.RUNNING;
     }
 
