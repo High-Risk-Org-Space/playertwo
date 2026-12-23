@@ -10,6 +10,11 @@ public final class ToolCatalog {
     public static final List<String> TIERS = List.of("wood", "stone", "iron", "diamond", "netherite");
     private static final List<String> VANILLA_PREFIX = List.of("wooden", "stone", "iron", "diamond", "netherite");
     private static final List<String> KINDS = List.of("pickaxe", "axe", "shovel", "hoe", "sword");
+    /** Armour slots are equipment kinds too, so {@code helmet:iron} names a requirement the
+     *  same way {@code pickaxe:iron} does. Tier ladder maps onto armour materials:
+     *  wood=leather, stone=chainmail/golden, iron, diamond, netherite. */
+    public static final List<String> ARMOUR_SLOTS = List.of("helmet", "chestplate", "leggings", "boots");
+    private static final List<String> ARMOUR_PREFIX = List.of("leather", "chainmail", "iron", "diamond", "netherite");
 
     /** kind -> tier index -> items */
     private final Map<String, List<Set<String>>> tools = new HashMap<>();
@@ -17,6 +22,10 @@ public final class ToolCatalog {
     public ToolCatalog() {
         for (String kind : KINDS) {
             for (int t = 0; t < TIERS.size(); t++) register(kind, t, "minecraft:" + VANILLA_PREFIX.get(t) + "_" + kind);
+        }
+        for (String slot : ARMOUR_SLOTS) {
+            for (int t = 0; t < TIERS.size(); t++) register(slot, t, "minecraft:" + ARMOUR_PREFIX.get(t) + "_" + slot);
+            register(slot, 1, "minecraft:golden_" + slot);
         }
     }
 
