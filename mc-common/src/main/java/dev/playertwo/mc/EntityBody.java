@@ -288,6 +288,7 @@ final class EntityBody implements Body {
 
     private BlockPos navPlanTarget;
     private int navPlanFailedUntil;
+    private int navOwnerUntil;
     private BlockPos navSkipTarget;
     private int navSkipUntil;
     /** Exact goto to near p was skipped after repeated wedges: caller should fail/replan, not retry. */
@@ -298,9 +299,16 @@ final class EntityBody implements Body {
     void travelNav(BlockPos to) {
         markWork();
         if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) return; // skip must stick (segments 51237288886)
+        // One movement owner: two callers alternating targets each tick
+        // (escape surface vs flee/dry cell, segment 51390435321 x39) replanned
+        // both routes and reset dig progress, moving nowhere. The first
+        // target owns navigation for 2s; a different target then takes over
+        // only if it is still being asked for.
+        if (navPlanTarget != null && !to.equals(navPlanTarget) && approachNodes != null
+                && me.tickCount < navOwnerUntil) return;
         if (me.blockPosition().distSqr(to) > 0 && me.tickCount >= navPlanFailedUntil) { // exact plan even final cells; greedy west step stalled 1 short
             if (!to.equals(navPlanTarget) || approachNodes == null) {
-                navPlanTarget = to.immutable();
+                navPlanTarget = to.immutable(); navOwnerUntil = me.tickCount + 40;
                 // Segmented calculation: bounded expansions per segment, partial segment
                 // spliced with the next while moving (below), so a 500-block goto neither
                 // waits on one whole-route search nor degrades to greedy steering when the
