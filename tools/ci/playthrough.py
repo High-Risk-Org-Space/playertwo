@@ -33,6 +33,13 @@ checkpoint and MERGE_IN=<dir,dir> adds the other branches' earned inventory delt
 (end minus start inventory in their checkpoint.json) via companion give, logged line by
 line; the world and gear come from the base checkpoint. The default SEGMENT=all is the
 single-run whole chain, kept as the final integration proof.
+
+Defined checkpoint spawn (parallel segment testing): CHECKPOINT_SPAWN=defined starts a
+segment in a fresh world with its predecessor segment's defined end state in inventory
+(see DEFINED_SPAWN), so segments run in parallel without waiting for earlier segments
+to pass in the same run. Each segment's target/end state is defined by its milestones;
+the next segment spawns with those items, resuming where it finished. This is segment
+proof only, never whole-chain proof.
 """
 import json, os, re, shutil, subprocess, sys, threading, time, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -45,6 +52,7 @@ RUN = ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
 SEGMENT = os.environ.get("SEGMENT", "all")
 CHECKPOINT_IN = os.environ.get("CHECKPOINT_IN", "")
 CHECKPOINT_OUT = os.environ.get("CHECKPOINT_OUT", "")
+CHECKPOINT_SPAWN = os.environ.get("CHECKPOINT_SPAWN", "")
 MERGE_IN = [d for d in os.environ.get("MERGE_IN", "").split(",") if d]
 checkpoint = None
 def resolve_checkpoint(raw):
@@ -235,6 +243,27 @@ if SEGMENT != "all":
     if SEGMENT not in SEGMENTS: sys.exit(f"unknown SEGMENT {SEGMENT!r}; known: {sorted(SEGMENTS)}")
     MILESTONES = [m for m in MILESTONES if m[0] in SEGMENTS[SEGMENT]]
 
+# Defined end state of each segment = the items its milestones prove, plus the base kit
+# carried from earlier segments. A segment spawned with CHECKPOINT_SPAWN=defined starts
+# with its predecessor's defined end state in inventory (xp = levels earned mining and
+# smelting through that segment, needed for enchanting). Logged line by line at spawn.
+DEFINED_SPAWN = {
+    # Predecessor: diamond (diamond pickaxe/gear, bow, 64 arrow, 16 cooked beef,
+    # 64 cobblestone) over iron (iron pickaxe/sword, shield, bucket) over foundation
+    # (chest, furnace, stone sword, 8 torch, bed).
+    "enchant": (30, [("diamond_pickaxe", 1), ("diamond_sword", 1), ("diamond_helmet", 1),
+                     ("diamond_chestplate", 1), ("diamond_leggings", 1), ("diamond_boots", 1),
+                     ("bow", 1), ("arrow", 64), ("cooked_beef", 16), ("cobblestone", 64),
+                     ("iron_pickaxe", 1), ("iron_sword", 1), ("shield", 1), ("bucket", 1),
+                     ("stone_sword", 1), ("chest", 1), ("furnace", 1), ("crafting_table", 1),
+                     ("torch", 8), ("white_bed", 1)]),
+}
+DEFINED_SPAWN["nether"] = DEFINED_SPAWN["enchant"]
+DEFINED_SPAWN["pearls"] = DEFINED_SPAWN["enchant"]
+if CHECKPOINT_SPAWN == "defined" and SEGMENT not in DEFINED_SPAWN:
+    sys.exit(f"CHECKPOINT_SPAWN=defined has no defined predecessor state for SEGMENT {SEGMENT!r}; "
+             f"known: {sorted(DEFINED_SPAWN)}")
+
 # A failure the companion reports itself ends the milestone at once instead of burning its cap:
 # the queued remainder of a chained order cannot prove the milestone once one link has failed.
 # Only the companion's own say-lines count: a debug "problem: I couldn't find or reach enough
@@ -290,6 +319,16 @@ try:
         if MERGE_IN: g1, dim, goal, inv, pos = status()
     else:
         send("companion spawn", 2)
+        if CHECKPOINT_SPAWN == "defined":
+            xp, items = DEFINED_SPAWN[SEGMENT]
+            print(f"defined checkpoint spawn for segment {SEGMENT}: predecessor end state "
+                  f"xp={xp} items={items}", flush=True)
+            send(f"companion xp {xp}", 0.5)
+            for item, n in items:
+                print(f"defined spawn: +{n} minecraft:{item}", flush=True)
+                send(f"companion give minecraft:{item} {n}", 0.25)
+            g1, dim, goal, inv, pos = status()
+            print(f"defined spawn loaded at {pos} in {dim} goal={goal} inv={inv}", flush=True)
     run_start = time.time()
     # No idle gap between milestones: at unlimited tick rate a few wall seconds of status
     # polling is tens of thousands of game ticks, in which idle chores prospect far underground
@@ -298,7 +337,8 @@ try:
     # the way a player standing there would.
     # First order immediately after spawn, before idle chores move the anchor: shelter builds
     # where the companion stands, and a slope anchor got it stuck on its own roof (run 50594830806).
-    if not checkpoint: g1, dim, goal, inv, pos = None, None, "", {}, None
+    if not checkpoint and CHECKPOINT_SPAWN != "defined":
+        g1, dim, goal, inv, pos = None, None, "", {}, None
     start_inv = dict(inv)
     for name, order, cap_days, proof in MILESTONES:
         cap = int(float(CAP_OVERRIDE) * 24000) if CAP_OVERRIDE else cap_days * 24000

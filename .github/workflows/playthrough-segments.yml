@@ -229,7 +229,7 @@ jobs:
   # ender-pearl hunting in the overworld do not depend on each other.
   branches:
     needs: diamond
-    if: "!cancelled() && (((inputs.segment == '' || inputs.segment == 'all') && needs.diamond.result == 'success') || (inputs.segment == 'branches' && inputs.checkpoint_run_id != ''))"
+    if: "!cancelled() && (((inputs.segment == '' || inputs.segment == 'all') && needs.diamond.result == 'success') || inputs.segment == 'branches')"
     strategy:
       fail-fast: false
       matrix:
@@ -243,7 +243,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - if: inputs.checkpoint_run_id == ''
+      - if: inputs.checkpoint_run_id == '' && (inputs.segment == '' || inputs.segment == 'all')
         uses: actions/download-artifact@v4
         with: { name: checkpoint-diamond, path: checkpoint-in }
       - if: inputs.checkpoint_run_id != ''
@@ -265,7 +265,8 @@ jobs:
       - name: Run segment
         env:
           SEGMENT: ${{ env.SEGMENT_NAME }}
-          CHECKPOINT_IN: ${{ env.CHECKPOINT_IN_DIR }}
+          CHECKPOINT_IN: ${{ (inputs.checkpoint_run_id != '' || inputs.segment == '' || inputs.segment == 'all') && env.CHECKPOINT_IN_DIR || '' }}
+          CHECKPOINT_SPAWN: ${{ (inputs.checkpoint_run_id == '' && inputs.segment == 'branches') && 'defined' || '' }}
           CHECKPOINT_OUT: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
           MERGE_IN: ${{ env.MERGE_IN_DIRS }}
           TOTAL_MINUTES: "40"
