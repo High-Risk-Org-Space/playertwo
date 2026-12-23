@@ -12,6 +12,7 @@ import dev.playertwo.core.report.EventRing;
 import dev.playertwo.core.report.MovementTrail;
 import dev.playertwo.core.report.SnapshotWindow;
 import dev.playertwo.core.survival.MobTactics;
+import dev.playertwo.core.work.InventoryPolicy;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -8674,110 +8675,94 @@ final class EntityBody implements Body {
      * Slots holding damageable items that must stay: the best non-worn-out copy of each tool/armour category,
      * worn-out tools, backpacks, and any copy reserved by {@code reserved}.
      */
+    /** The one inventory policy: reserved + stock rules/restock targets + role keeps. */
+    InventoryPolicy policy() {
+        return InventoryPolicy.of(reservedItems(), stockRules(), scaffoldItem());
+    }
+
+    /**
+     * Slots holding damageable items that must stay: the policy's copy count of each
+     * tool/armour category (best first — four pickaxes is the planner's prospecting kit,
+     * not surplus), worn-out tools, backpacks, and any copy reserved by {@code reserved}.
+     */
     private Set<Integer> protectedToolSlots(Map<String, Integer> reserved) {
-        Map<String, Integer> bestSlot = new HashMap<>();
-        Map<String, Long> bestScore = new HashMap<>();
+        InventoryPolicy policy = policy();
+        Map<String, List<Integer>> byCat = new HashMap<>();
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || !s.isDamageableItem() || Backpack.isBag(s) || isWornOut(s)) continue;
-            String cat = toolCategory(s);
-            long score = toolScore(s);
-            if (s.getItem() instanceof net.minecraft.world.item.ArmorItem a) {
+            ItemStack st = me.inventory.getItem(i);
+            if (st.isEmpty() || !st.isDamageableItem() || Backpack.isBag(st) || isWornOut(st)) continue;
+            if (st.getItem() instanceof net.minecraft.world.item.ArmorItem a) {
                 ItemStack worn = me.getItemBySlot(a.getEquipmentSlot());
-                if (!worn.isEmpty() && !isWornOut(worn) && toolScore(worn) >= score) continue;
+                if (!worn.isEmpty() && !isWornOut(worn) && toolScore(worn) >= toolScore(st)) continue;
             }
-            if (!bestScore.containsKey(cat) || score > bestScore.get(cat)) {
-                bestScore.put(cat, score);
-                bestSlot.put(cat, i);
-            }
+            byCat.computeIfAbsent(toolCategory(st), k -> new ArrayList<>()).add(i);
         }
-        Set<Integer> keep = new HashSet<>(bestSlot.values());
+        Set<Integer> keep = new HashSet<>();
+        byCat.forEach((cat, slots) -> {
+            slots.sort((x, y) -> Long.compare(toolScore(me.inventory.getItem(y)), toolScore(me.inventory.getItem(x))));
+            for (int i = 0; i < Math.min(policy.keepCopies(cat), slots.size()); i++) keep.add(slots.get(i));
+        });
         Map<String, Integer> resLeft = new HashMap<>(reserved);
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || !s.isDamageableItem()) continue;
-            if (Backpack.isBag(s) || isWornOut(s)) { keep.add(i); continue; }
-            String id = idOf(s);
+            ItemStack st = me.inventory.getItem(i);
+            if (st.isEmpty() || !st.isDamageableItem()) continue;
+            if (Backpack.isBag(st) || isWornOut(st)) { keep.add(i); continue; }
+            String id = idOf(st);
             int need = resLeft.getOrDefault(id, 0);
-            if (need > 0 && !keep.contains(i)) {
+            if (need > 0) {
                 keep.add(i);
-                resLeft.put(id, need - s.getCount());
-            } else if (keep.contains(i) && need > 0) {
-                resLeft.put(id, need - s.getCount());
+                resLeft.put(id, need - st.getCount());
             }
         }
         return keep;
     }
 
     /**
-     * What stays on the worker: the best tool/armour of each category, worn-out tools, backpacks, and one stack of scaffolding/food/torches/arrows.
-     * Duplicate or superseded tools and everything else are surplus.
+     * Excess over the one inventory policy, per slot: what deposit puts away. Reserved
+     * plan inputs, restock targets and planner spare tools are policy keeps, never surplus.
      */
     Map<Integer, Integer> surplus() {
-        String scaffold = scaffoldItem();
-        int keepScaffold = scaffold == null ? 0 : 64, keepFood = 16, keepTorches = 32, keepArrows = 64;
-        Set<Integer> protectedTools = protectedToolSlots(kept);
+        InventoryPolicy policy = policy();
+        Set<Integer> protectedTools = protectedToolSlots(reservedItems());
+        Map<String, Integer> keepLeft = new HashMap<>();
+        int keepFood = policy.keepFood();
         Map<Integer, Integer> out = new LinkedHashMap<>();
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || Backpack.isBag(s)) continue;
-            if (s.isDamageableItem()) {
-                if (!protectedTools.contains(i)) out.put(i, s.getCount());
+            ItemStack st = me.inventory.getItem(i);
+            if (st.isEmpty() || Backpack.isBag(st)) continue;
+            if (st.isDamageableItem()) {
+                if (!protectedTools.contains(i)) out.put(i, st.getCount());
                 continue;
             }
-            int n = s.getCount();
-            String id = idOf(s);
-            if (id.equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
-            else if (id.equals("minecraft:torch")) { int k = Math.min(keepTorches, n); keepTorches -= k; n -= k; }
-            else if (id.equals("minecraft:arrow")) { int k = Math.min(keepArrows, n); keepArrows -= k; n -= k; }
-            else if (Compat.nutrition(s) > 0 && !kept.containsKey(id)) { int k = Math.min(keepFood, n); keepFood -= k; n -= k; }
+            String id = idOf(st);
+            int n = st.getCount();
+            int keep = keepLeft.computeIfAbsent(id, policy::keepOf);
+            if (keep > 0) { int k = Math.min(keep, n); keepLeft.put(id, keep - k); n -= k; }
+            if (n > 0 && Compat.nutrition(st) > 0 && keepFood > 0) {
+                int k = Math.min(keepFood, n); keepFood -= k; n -= k;
+            }
             if (n > 0) out.put(i, n);
         }
         return out;
     }
 
-    /** Items this companion can safely hand off to a same-owner peer without breaking reserves or ping-ponging. */
+    /** Items this companion can safely hand off to a same-owner peer: the same policy excess, packed bags included. */
     Map<String, Integer> spareItems() {
-        String scaffold = scaffoldItem();
-        int keepScaffold = scaffold == null ? 0 : 64, keepFood = 16, keepTorches = 32, keepArrows = 64;
-        Map<String, Integer> reserved = reservedItems();
-        Set<Integer> protectedTools = protectedToolSlots(reserved);
         Map<String, Integer> out = new LinkedHashMap<>();
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || Backpack.isBag(s)) continue;
-            String id = idOf(s);
-            if (s.isDamageableItem()) {
-                if (!protectedTools.contains(i)) out.merge(id, s.getCount(), Integer::sum);
+        surplus().forEach((slot, n) -> out.merge(idOf(me.inventory.getItem(slot)), n, Integer::sum));
+        InventoryPolicy policy = policy();
+        Map<String, Integer> held = inventory();
+        for (ItemStack st : me.inventory.packed()) {
+            if (st.isEmpty() || Backpack.isBag(st)) continue;
+            String id = idOf(st);
+            if (st.isDamageableItem()) {
+                if (!isWornOut(st) && hasBetterOrEqualTool(st)
+                        && held.getOrDefault(id, 0) > policy.keepOf(id)) out.merge(id, st.getCount(), Integer::sum);
                 continue;
             }
-            int n = s.getCount();
-            int res = reserved.getOrDefault(id, 0);
-            if (res > 0) { int k = Math.min(res, n); reserved.put(id, res - k); n -= k; }
-            if (id.equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
-            else if (id.equals("minecraft:torch")) { int k = Math.min(keepTorches, n); keepTorches -= k; n -= k; }
-            else if (id.equals("minecraft:arrow")) { int k = Math.min(keepArrows, n); keepArrows -= k; n -= k; }
-            else if (Compat.nutrition(s) > 0) { int k = Math.min(keepFood, n); keepFood -= k; n -= k; }
-            if (n > 0) out.merge(id, n, Integer::sum);
-        }
-        for (ItemStack s : me.inventory.packed()) {
-            if (s.isEmpty() || Backpack.isBag(s)) continue;
-            String id = idOf(s);
-            if (s.isDamageableItem()) {
-                if (isWornOut(s)) continue;
-                int res = reserved.getOrDefault(id, 0);
-                if (res > 0) { reserved.put(id, res - s.getCount()); continue; }
-                if (hasBetterOrEqualTool(s)) out.merge(id, s.getCount(), Integer::sum);
-                continue;
-            }
-            int n = s.getCount();
-            int res = reserved.getOrDefault(id, 0);
-            if (res > 0) { int k = Math.min(res, n); reserved.put(id, res - k); n -= k; }
-            if (id.equals(scaffold) && keepScaffold > 0) { int k = Math.min(keepScaffold, n); keepScaffold -= k; n -= k; }
-            else if (id.equals("minecraft:torch")) { int k = Math.min(keepTorches, n); keepTorches -= k; n -= k; }
-            else if (id.equals("minecraft:arrow")) { int k = Math.min(keepArrows, n); keepArrows -= k; n -= k; }
-            else if (Compat.nutrition(s) > 0) { int k = Math.min(keepFood, n); keepFood -= k; n -= k; }
-            if (n > 0) out.merge(id, n, Integer::sum);
+            int excess = policy.excess(id, held.getOrDefault(id, 0));
+            int give = Math.min(excess, st.getCount());
+            if (give > 0) { out.merge(id, give, Integer::sum); held.put(id, held.get(id) - give); }
         }
         return out;
     }
@@ -8825,11 +8810,49 @@ final class EntityBody implements Body {
     @Override
     public Status unload() { markWork(); return logistics.unload(); }
 
-    /** Once the slots are cleared, bring out what the backpacks hold that should go to storage too. */
+    /** Once the slots are cleared, bring out what the backpacks hold that is policy excess too. */
     boolean unpackSurplus() {
-        String scaffold = scaffoldItem();
-        return me.inventory.unpack(s -> !Backpack.isBag(s) && (!s.isDamageableItem() || (!isWornOut(s) && hasBetterOrEqualTool(s)))
-                && Compat.nutrition(s) == 0 && !idOf(s).equals(scaffold) && !idOf(s).equals("minecraft:torch") && !idOf(s).equals("minecraft:arrow"));
+        InventoryPolicy policy = policy();
+        Map<String, Integer> held = inventory();
+        return me.inventory.unpack(st -> !Backpack.isBag(st)
+                && (st.isDamageableItem()
+                        ? !isWornOut(st) && hasBetterOrEqualTool(st) && held.getOrDefault(idOf(st), 0) > policy.keepOf(idOf(st))
+                        : policy.excess(idOf(st), held.getOrDefault(idOf(st), 0)) > 0 && Compat.nutrition(st) == 0));
+    }
+
+    private int autoDepositCooldownUntil;
+    private boolean autoDepositing;
+
+    /**
+     * Auto-deposit excess at base storage under the one inventory policy. Due when the
+     * pack is full (freeSlots<=1) during a quantified goal, or when idle near storage
+     * carrying a real load of excess. RUNNING while depositing; SUCCESS when nothing is
+     * due or the deposit finished/failed (failure cools down so the goal proceeds and
+     * the toss cascade remains the last resort). Reserved/restock/kit keeps never go.
+     */
+    @Override
+    public Status autoDeposit(boolean idle) {
+        if (me.tickCount < autoDepositCooldownUntil) return Status.SUCCESS;
+        Map<Integer, Integer> excess = surplus();
+        if (excess.isEmpty()) { autoDepositing = false; return Status.SUCCESS; }
+        boolean packPressure = freeSlots() <= 1;
+        if (!autoDepositing) {
+            if (idle ? excess.size() < 4 : !packPressure) return Status.SUCCESS;
+            logistics.glance();
+            if (Containers.around(level(), me.blockPosition(), Logistics.RANGE, 8).isEmpty()) {
+                autoDepositCooldownUntil = me.tickCount + 600;
+                return Status.SUCCESS;
+            }
+            autoDepositing = true;
+            dbg("auto-deposit: " + excess.size() + " excess stacks, freeSlots=" + freeSlots() + (idle ? " (idle at base)" : " (pack full)"));
+            event("inventory", "auto-deposit", "start", null, excess.size() + " stacks freeSlots=" + freeSlots());
+        }
+        Status st = logistics.unload();
+        if (st == Status.RUNNING) return Status.RUNNING;
+        autoDepositing = false;
+        if (st == Status.FAILED) autoDepositCooldownUntil = me.tickCount + 1200;
+        else event("inventory", "auto-deposit", "done", null, "excess deposited");
+        return Status.SUCCESS;
     }
 
     /** Unloading as part of another job. */
