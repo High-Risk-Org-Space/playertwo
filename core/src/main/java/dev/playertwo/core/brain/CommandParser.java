@@ -275,6 +275,12 @@ public final class CommandParser {
             if (n.equals("empty_cell")) return Optional.of("techreborn:cell");
         }
         List<String> variants = new ArrayList<>(List.of(n));
+        // Display names invert the id: "eye of ender" is minecraft:ender_eye,
+        // "block of iron" is minecraft:iron_block. Without this the whole chained
+        // order fails to parse and a fallback rewrites it (finale run 51445934093:
+        // "get 20 eye of ender then get 28 glass" became glass x20).
+        int of = n.indexOf("_of_");
+        if (of > 0) variants.add(n.substring(of + 4) + "_" + n.substring(0, of));
         if (n.endsWith("s")) variants.add(n.substring(0, n.length() - 1));
         if (n.endsWith("es")) variants.add(n.substring(0, n.length() - 2));
         for (String v : variants) {

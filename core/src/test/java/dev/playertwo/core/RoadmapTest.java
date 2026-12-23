@@ -297,7 +297,11 @@ class RoadmapTest {
 
     @Test
     void chatUnderstandsSequencesJobsAndManagement() {
-        var parser = new CommandParser(List.of("minecraft:torch", "minecraft:bread", "minecraft:oak_log"));
+        var parser = new CommandParser(List.of("minecraft:torch", "minecraft:bread", "minecraft:oak_log",
+                "minecraft:ender_eye", "minecraft:glass"));
+        // Display name inverts the id; the chained order must survive whole, in order.
+        assertEquals(List.of(new Goal.Obtain("minecraft:ender_eye", 20), new Goal.Obtain("minecraft:glass", 28)),
+                parser.parseOrder("get 20 eye of ender then get 28 glass").orElseThrow().goals());
         var o = parser.parseOrder("get 8 torches then unload; collect drops 6").orElseThrow();
         assertEquals(List.of(new Goal.Obtain("minecraft:torch", 8), new Goal.Unload(), new Goal.Job("collect", 6)), o.goals());
         assertFalse(o.append());
