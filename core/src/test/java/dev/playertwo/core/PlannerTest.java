@@ -964,4 +964,62 @@ class PlannerTest {
         assertEquals(Settings.Autonomy.OWNER_ONLY, back.autonomy);
         assertTrue(back.llmEnabled());
     }
+
+    @Test
+    void mobHuntEnsuresSwordBeforeGather() {
+        // Audit #5: MOB sources declared no equipment requirement, so a string hunt
+        // planned bare fists. The source now declares sword:stone (hostile prey) and
+        // the planner must craft it before the hunt step.
+        k.addRecipe(new Recipe("stone_sword", "minecraft:crafting",
+                List.of(Ingredient.of(2, "#minecraft:stone_tool_materials"), Ingredient.of(1, "minecraft:stick")),
+                "minecraft:stone_sword", 1));
+        k.addSource("minecraft:string", new Source(Source.Kind.MOB, "minecraft:spider", 1, 10, "sword:stone", false, null));
+        Plan p = new Planner(k, ad).plan("minecraft:string", 1, Map.of());
+        assertTrue(p.feasible(), p.steps().toString());
+        int sword = -1, hunt = -1;
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof Step.Craft c && c.recipe().output().endsWith("_sword")) sword = i;
+            if (p.steps().get(i) instanceof Step.Gather g && g.source().kind() == Source.Kind.MOB) hunt = i;
+        }
+        assertTrue(sword >= 0 && hunt > sword, "sword crafted before hunt: " + p.steps());
+    }
+
+    @Test
+    void dangerousMobEnsuresArmourSetBeforeGather() {
+        // Enderman-tier prey declares armour:iron; every slot must be obtained
+        // (here crafted from carried iron) before the pearl hunt.
+        for (String[] piece : new String[][]{{"helmet", "5"}, {"chestplate", "8"}, {"leggings", "7"}, {"boots", "4"}})
+            k.addRecipe(new Recipe("iron_" + piece[0], "minecraft:crafting",
+                    List.of(Ingredient.of(Integer.parseInt(piece[1]), "minecraft:iron_ingot")),
+                    "minecraft:iron_" + piece[0], 1));
+        k.addRecipe(new Recipe("iron_sword", "minecraft:crafting",
+                List.of(Ingredient.of(2, "minecraft:iron_ingot"), Ingredient.of(1, "minecraft:stick")),
+                "minecraft:iron_sword", 1));
+        k.addSource("minecraft:ender_pearl", new Source(Source.Kind.MOB, "minecraft:enderman", 1, 18, "sword:iron", false, "armour:iron"));
+        Plan p = new Planner(k, ad).plan("minecraft:ender_pearl", 1,
+                Map.of("minecraft:iron_ingot", 64, "minecraft:stick", 4));
+        assertTrue(p.feasible(), p.steps().toString());
+        int hunt = -1;
+        Set<String> crafted = new HashSet<>();
+        for (int i = 0; i < p.steps().size(); i++) {
+            if (p.steps().get(i) instanceof Step.Craft c) crafted.add(c.recipe().output());
+            if (p.steps().get(i) instanceof Step.Gather g && g.source().kind() == Source.Kind.MOB) {
+                hunt = i;
+                assertTrue(crafted.containsAll(Set.of("minecraft:iron_helmet", "minecraft:iron_chestplate",
+                        "minecraft:iron_leggings", "minecraft:iron_boots", "minecraft:iron_sword")),
+                        "full iron set + sword before hunt: " + p.steps());
+            }
+        }
+        assertTrue(hunt >= 0, p.steps().toString());
+    }
+
+    @Test
+    void equippedHunterPlansNoDuplicateKit() {
+        k.addSource("minecraft:ender_pearl", new Source(Source.Kind.MOB, "minecraft:enderman", 1, 18, "sword:iron", false, "armour:iron"));
+        Plan p = new Planner(k, ad).plan("minecraft:ender_pearl", 1, Map.of(
+                "minecraft:diamond_sword", 1, "minecraft:diamond_helmet", 1, "minecraft:diamond_chestplate", 1,
+                "minecraft:diamond_leggings", 1, "minecraft:diamond_boots", 1));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertEquals(1, p.steps().size(), "only the hunt: " + p.steps());
+    }
 }

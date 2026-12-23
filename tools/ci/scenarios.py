@@ -502,6 +502,26 @@ def enderman_farm(ox):
                      lambda inv: inv.get("minecraft:arrow", 0) >= 16)
     return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 ender pearl", passed
 
+def string_sword_first(ox):
+    """Audit #5: get 1 string with materials but no weapon. Planner must ensure a
+    sword (hostile prey requirement) before hunting the spider, not fists."""
+    cmds = ["time set night", f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:cobblestone 16", "companion give minecraft:stick 4",
+            "companion give minecraft:oak_planks 16", "companion give minecraft:cooked_beef 4"]
+    return cmds, (ox + 3, -60, 5), gear, "get 1 string", \
+        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1 and any(k.endswith("_sword") for k in inv)
+
+def pearl_armour_first(ox):
+    """Audit #5: get 1 ender pearl with iron but no kit. Planner must ensure iron
+    armour set + iron sword before hunting the enderman."""
+    spawn = lambda n: f"summon minecraft:enderman {ox+10} -60 5 {{PersistenceRequired:1b}}"
+    gear = ["companion give minecraft:iron_ingot 64", "companion give minecraft:stick 4",
+            "companion give minecraft:oak_planks 16", "companion give minecraft:cobblestone 64",
+            "companion give minecraft:cooked_beef 8", "companion give minecraft:carved_pumpkin 1"]
+    passed = farming("minecraft:enderman", "minecraft:ender_pearl", 1, 16, spawn,
+                     lambda inv: inv.get("minecraft:iron_sword", 0) >= 1)
+    return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 ender pearl", passed
+
 def blaze_arena(ox):
     # A spawner room: cover pillars, a spawner to anchor on (it needs a player nearby to run, so
     # replacements stand in for its output), walls to fight around.
@@ -1021,6 +1041,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
                              ["minecraft:smithing_table 1", "minecraft:netherite_upgrade_smithing_template 1",
                               "minecraft:diamond_pickaxe 1", "minecraft:netherite_ingot 1"], "minecraft:netherite_pickaxe")),
              ("farm endermen in melee under a canopy for an ender pearl", 300, enderman_farm),
+             ("get string ensures sword before spider hunt", 300, string_sword_first),
+             ("get ender pearl ensures armour before enderman hunt", 600, pearl_armour_first),
              ("farm blazes at a spawner for two blaze rods", 360, blaze_farm),
              ("shoot a ghast and recover its tear", 300, ghast_farm),
              ("break off, heal and resume farming blazes", 300, blaze_heal_farm),

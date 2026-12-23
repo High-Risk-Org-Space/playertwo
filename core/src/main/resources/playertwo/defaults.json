@@ -65,7 +65,27 @@
     {
       "tag": "#playertwo:tool/pickaxe/iron",
       "stock": 1
+    },
+    {
+      "tag": "#playertwo:tool/sword",
+      "stock": 1
+    },
+    {
+      "tag": "#playertwo:tool/helmet",
+      "stock": 1
+    },
+    {
+      "tag": "#playertwo:tool/chestplate",
+      "stock": 1
+    },
+    {
+      "tag": "#playertwo:tool/leggings",
+      "stock": 1
+    },
+    {
+      "tag": "#playertwo:tool/boots",
+      "stock": 1
     }
   ],
-  "idle_wants_v": 5
+  "idle_wants_v": 6
 }

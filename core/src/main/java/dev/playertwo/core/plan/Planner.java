@@ -229,6 +229,20 @@ public final class Planner {
                     s = obtain(src.tool(), actions, s, stack, depth + 1);
                     if (s == null) continue;
                     s.have.merge(src.tool(), -actions, Integer::sum);
+                } else if (src.kind() == Source.Kind.MOB && (src.tool() != null || src.armour() != null)) {
+                    // Equipment adequacy for the prey, declared on the source from the
+                    // mob's traits (hostile/damage/health): a sword, not fists, for a
+                    // hunt, and an armour set before a dangerous mob (enderman tier).
+                    // Ensured through the same tool machinery as a block gather, so
+                    // crafting/fetching the kit is ordinary planner work.
+                    if (src.armour() != null) {
+                        s = ensureArmour(src.armour(), s, stack, depth + 1);
+                        if (s == null) continue;
+                    }
+                    if (src.tool() != null) {
+                        s = ensureTool(src.tool(), s, stack, depth + 1, false);
+                        if (s == null) continue;
+                    }
                 } else if (src.kind() == Source.Kind.BLOCK && (src.tool() != null || src.prospectable())) {
                     // Equipment adequacy is about the method, not only the drop: a
                     // prospectable gather searches by branch-mining host rock, which
@@ -786,6 +800,21 @@ public final class Planner {
             if (s != null) return s;
         }
         return withSpares;
+    }
+
+    /** Make sure a full armour set meeting {@code requirement} (e.g. armour:iron) is held:
+     *  one piece per slot at that tier or better, obtained like any other planned item. */
+    private State ensureArmour(String requirement, State in, Deque<String> stack, int depth) {
+        String[] p = requirement.split(":");
+        String tier = p.length > 1 ? p[1] : "wood";
+        State s = in;
+        for (String slot : ToolCatalog.ARMOUR_SLOTS) {
+            List<String> ok = tools.acceptable(slot + ":" + tier);
+            if (ok.isEmpty()) continue;
+            s = ensureHeld(ok, s, stack, depth);
+            if (s == null) return null;
+        }
+        return s;
     }
 
     /** Like a tool: one of {@code alts} must be in inventory afterwards, and stays there. */

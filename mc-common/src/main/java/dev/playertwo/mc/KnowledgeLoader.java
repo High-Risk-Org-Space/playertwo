@@ -798,6 +798,16 @@ public final class KnowledgeLoader {
                     for (ItemStack drop : Compat.mobLoot(server, level, living, origin, killer)) if (!drop.isEmpty()) totals.merge(id(drop), drop.getCount(), Integer::sum);
                 String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
+                // Equipment adequacy declared from the mob's own traits, like a block's
+                // tool requirement: any kill wants a sword rather than fists, a hostile
+                // wants stone tier, and a dangerous mob (hard-hitting or very tough:
+                // enderman/blaze tier) wants an iron sword and a full iron armour set
+                // ensured by the planner before the hunt starts.
+                boolean hostile = living instanceof net.minecraft.world.entity.monster.Enemy;
+                double dmg = living.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+                boolean dangerous = hostile && (dmg >= 6.0 || living.getMaxHealth() >= 40.0);
+                String weapon = dangerous ? "sword:iron" : hostile ? "sword:stone" : "sword:wood";
+                String armour = dangerous ? "armour:iron" : null;
                 for (var e : totals.entrySet()) {
                     double yield = e.getValue() / (double) samples;
                     // Nor from hunting witches for their sticks, or wither skeletons for
@@ -809,7 +819,7 @@ public final class KnowledgeLoader {
                                     "minecraft:raw_copper", "minecraft:arrow").contains(e.getKey())
                             && !(typeId.equals("minecraft:mooshroom") && e.getKey().equals("minecraft:beef"))
                             && !(e.getKey().equals("minecraft:string") && !typeId.equals("minecraft:spider")))
-                        KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost));
+                        KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost, weapon, false, armour));
                         // A breedable animal is a ranch, not just prey: feathers/beef/wool come
                         // from breeding with its food and butchering the surplus, cheaper than
                         // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
@@ -854,6 +864,20 @@ public final class KnowledgeLoader {
     /** Modded pickaxes/axes/etc. count toward tool requirements by their durability tier. */
     private static void registerTools() {
         for (Item item : BuiltInRegistries.ITEM) {
+            if (item instanceof ArmorItem armourItem) {
+                String slot = switch (armourItem.getEquipmentSlot()) {
+                    case HEAD -> "helmet"; case CHEST -> "chestplate";
+                    case LEGS -> "leggings"; case FEET -> "boots"; default -> null;
+                };
+                if (slot == null) continue;
+                String id = BuiltInRegistries.ITEM.getKey(item).toString();
+                int tier = id.contains("netherite") ? 4 : id.contains("diamond") ? 3
+                        : id.contains("iron") ? 2 : id.contains("chainmail") || id.contains("golden") || id.contains("gold") ? 1
+                        : id.contains("leather") ? 0
+                        : armourItem.getDefense() >= 6 ? 3 : armourItem.getDefense() >= 4 ? 2 : armourItem.getDefense() >= 2 ? 1 : 0;
+                TOOLS.register(slot, tier, id);
+                continue;
+            }
             String kind = item instanceof PickaxeItem ? "pickaxe" : item instanceof AxeItem ? "axe" : item instanceof ShovelItem ? "shovel"
                     : item instanceof HoeItem ? "hoe" : item instanceof SwordItem ? "sword" : null;
             if (kind == null || !(item instanceof TieredItem t)) continue;
