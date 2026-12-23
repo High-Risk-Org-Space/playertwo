@@ -2168,6 +2168,11 @@ final class EntityBody implements Body {
             if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(floor))) {
                 event("approach", "followApproach", "step-back", floor, "body overlaps scaffold floor cell");
                 me.getNavigation().stop();
+                // Fallen below route level: stepping back is a step up, needs the
+                // hop -- without it the body presses against the scaffold floor
+                // side until the wedge detector replans the same route
+                // (bridge-to-log run 51284996740, body 69,-56 node 70,-55).
+                if (prev[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
                 me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
                 return;
             }
