@@ -6149,7 +6149,7 @@ final class EntityBody implements Body {
             event("grow", "growStep", "harvest", ripe, src.id() + " want=" + want);
             return Status.RUNNING;
         }
-        if (have + growing >= want) return Status.RUNNING; // planted enough: wait for ripening
+        if (have + growing >= want) { patient(); pendingAbort = false; return Status.RUNNING; } // planted enough: waiting for ripening is the work
         int seedSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
         if (seedSlot < 0) { endJob(); fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }
         // Nearest plantable plot: first-in-scan-order sent it 7 blocks to a cell it
@@ -6157,6 +6157,10 @@ final class EntityBody implements Body {
         BlockPos plot = null; double plotD = Double.MAX_VALUE;
         for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = -2; y <= 2; y++) {
             BlockPos q = c.offset(x, y, z);
+            // Never plant at/under our own feet: the crop is trampled and the
+            // seed recovered, then the watchdog aborts the wait (wheat arena
+            // run 51450191816: plant 2,-60,5 at own cell, seeds still 3).
+            if (q.above().equals(c) || q.equals(c.below())) continue;
             var below = level().getBlockState(q);
             if (!level().getBlockState(q.above()).isAir()) continue;
             boolean ok = below.is(net.minecraft.world.level.block.Blocks.FARMLAND)
