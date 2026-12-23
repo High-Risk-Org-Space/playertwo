@@ -1636,7 +1636,11 @@ final class EntityBody implements Body {
         // legitimate work); every other gather gets out of the shaft first. Clearing
         // escaping for MOB here cancelled the ascent a prey-less hunt had just started,
         // so the order wandered underground until it failed (seed 42).
+        // Chest fetch is a goto to a known cell: unified navigation digs/stairs
+        // there directly, escape ascent must not preempt it (segments run
+        // 51229987772 chest fetch failed x15 underground).
         if (escaping && source.kind() != Source.Kind.MOB && source.kind() != Source.Kind.RANCH
+                && source.kind() != Source.Kind.CHEST
                 && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; }
         // Generated ore is dug for, not refused: a watchdog abort relocates the branch
         // pattern instead of failing the gather back to a planner exclusion. Only an
@@ -6819,8 +6823,20 @@ final class EntityBody implements Body {
             // just out of reach for ever (iron segment run 50604823642: crafting table placed
             // on a slope cell, sword craft wedged, watchdog abort, 27 tables crafted in a loop).
             var path = me.isInWater() ? null : pathTo(p);
-            if (path == null || !me.getNavigation().moveTo(path, 1.0))
-                me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
+            if (path != null && me.getNavigation().moveTo(path, 1.0)) return false;
+            // No vanilla path (cave, wall, cliff): goto an adjacent cell through
+            // unified navigation, which digs/stairs/bridges there. Vanilla-only
+            // walkTo stranded chest fetch underground (segments 51229987772).
+            escaping = false; // goto owns movement; escape must not override it
+            BlockPos best = null;
+            for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos a = p.relative(d).above(dy);
+                    if (best == null || a.distSqr(me.blockPosition()) < best.distSqr(me.blockPosition())) best = a;
+                }
+            }
+            if (best != null) travelNav(best);
+            else me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
         }
         return false;
     }
