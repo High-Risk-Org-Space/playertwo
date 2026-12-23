@@ -110,7 +110,7 @@ plat = lambda ox, x1: [F(ox-4, 63, -8, ox+x1, 63, 18, "minecraft:stone")]
 
 def city_fills():
     """City course, origin (2000,64,0), start (2002,64,5), goal (2122,64,5):
-    120 blocks east. Perimeter walls z=-8 and z=18 (y64-70). Market stalls
+    120 blocks east. Perimeter walls z=-8 and z=18 (y64-70, BEDROCK boundary; run 51241061697 showed PE digging through stone-brick perimeter and bypassing the course outside). Market stalls
     x10-27 (counters z2-3/z8-9 y64, posts, roofs y67, barrels in street
     z4-7). Cross wall x30 (z-7..17,y64-69) doorway z5 y64-65. Alley x31-51
     between solid buildings z-7..1 and z9..17 (y64-70), barrels/cobble in
@@ -122,8 +122,8 @@ def city_fills():
     ox = 2000; f = []
     R = lambda x1, y1, z1, x2, y2, z2, b: f.append(F(ox+x1, y1, z1, ox+x2, y2, z2, b))
     R(-4, 63, -12, 128, 63, 22, "minecraft:stone")                    # ground
-    R(-4, 64, -8, 128, 70, -8, "minecraft:stone_bricks")              # perimeter S
-    R(-4, 64, 18, 128, 70, 18, "minecraft:stone_bricks")              # perimeter N
+    R(-4, 64, -8, 128, 70, -8, "minecraft:bedrock")                   # perimeter S (boundary)
+    R(-4, 64, 18, 128, 70, 18, "minecraft:bedrock")                   # perimeter N (boundary)
     def stall(x1, x2):
         for z1, z2 in ((2, 3), (8, 9)):
             R(x1, 64, z1, x2, 64, z2, "minecraft:oak_planks")         # counter
@@ -313,21 +313,23 @@ def sample(spec, idx):
     build_arena(spec)  # rebuilt between samples
     place_companion(start)
     trace.clear(); block_events.clear()
+    if ENGINE == "pe":
+        send(f"tp @e[type=playertwo:pe_companion] {start[0]+0.5} {start[1]} {start[2]+0.5} {START_YAW} {START_PITCH}", 0.15)
     t_order = issue_goal(start, goal)
-    t0 = time.time(); ok = False; t_end = None; last = None
+    t0 = time.time(); ok = False; t_end = None; last = None; reason = "wall-safety"
     while proc.poll() is None:
         time.sleep(0.2)
         if trace:
             last = trace[-1]
             bx, by, bz = math.floor(last[1]), math.floor(last[2]), math.floor(last[3])
             if (bx, by, bz) == goal and last[0] >= t_order:
-                ok, t_end = True, last[0]; break
+                ok, t_end, reason = True, last[0], "arrival"; break
             if last[0] - t_order >= cap:
-                t_end = last[0]; break
-        if time.time() - t0 > cap/20*1.5 + 90:  # wall safety only
+                t_end, reason = last[0], "cap"; break
+        if time.time() - t0 > cap/20*5 + 120:  # wall safety only (TPS collapse headroom)
             t_end = last[0] if last else t_order; break
     ticks = t_end - t_order
-    print(f"NAVPERF {ENGINE} {name} sample{idx} {'PASS' if ok else 'FAIL'} ticks={ticks} cap_ticks={cap} "
+    print(f"NAVPERF {ENGINE} {name} sample{idx} {'PASS' if ok else 'FAIL'} ticks={ticks} cap_ticks={cap} end={reason} eff_tps={round(ticks/(time.time()-t0),2)} "
           f"order_tick={t_order} end_tick={t_end} end_pos={last[1:4] if last else None} goal={goal}", flush=True)
     phases(f"{name}/s{idx}", start, goal, t_order, t_end, ok)
     if not ok:
