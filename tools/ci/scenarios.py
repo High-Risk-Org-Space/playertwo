@@ -234,15 +234,15 @@ def deliver(ox):
 
 def farm_order(ox):
     cmds = [f"fill {ox+4} -61 4 {ox+6} -61 6 minecraft:farmland", f"fill {ox+4} -60 4 {ox+6} -60 6 minecraft:wheat[age=7]"]
-    return cmds, (ox + 2, -60, 5), [], "order farm 5", lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 7
+    return cmds, (ox + 2, -60, 5), [], "get 5 wheat", lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5
 
 def tree_job(ox):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[distance=1]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:dirt 12"], "chop trees 6", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 7
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:dirt 12"], "get 7 oak log", lambda y, inv, log: inv.get("minecraft:oak_log", 0) >= 7
 
 def shearing(ox):
     cmds = [f"summon minecraft:sheep {ox+6} -60 5 {{NoAI:1b}}"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:shears 1"], "shear 8", lambda y, inv, log: any(k.endswith("_wool") for k in inv)
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:shears 1"], "get 1 white wool", lambda y, inv, log: any(k.endswith("_wool") for k in inv)
 
 def collecting(ox):
     cmds = [f'summon minecraft:item {ox+8} -60 7 {{Item:{{id:"minecraft:apple",Count:1b,count:1}}}}']
@@ -267,24 +267,24 @@ def gone(ox, kind):
 
 def fishing(ox):
     cmds = [f"fill {ox+6} -62 3 {ox+9} -61 7 minecraft:water"]
-    return cmds, (ox + 3, -60, 5), ["companion give minecraft:fishing_rod 1"], "fish 8", lambda y, inv, log: any(k != "minecraft:fishing_rod" for k in inv)
+    return cmds, (ox + 3, -60, 5), ["companion give minecraft:fishing_rod 1"], "get 1 cod", lambda y, inv, log: any(k != "minecraft:fishing_rod" for k in inv)
 
 def milking(ox):
     cmds = [f"summon minecraft:cow {ox+6} -60 5 {{NoAI:1b}}"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:bucket 1"], "milk 8", lambda y, inv, log: inv.get("minecraft:milk_bucket", 0) >= 1
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:bucket 1"], "get 1 milk bucket", lambda y, inv, log: inv.get("minecraft:milk_bucket", 0) >= 1
 
 def breeding(ox):
     cmds = [f"summon minecraft:cow {ox+6} -60 4 {{NoAI:1b}}", f"summon minecraft:cow {ox+6} -60 6 {{NoAI:1b}}"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:wheat 4"], "breed 8", lambda y, inv, log: inv.get("minecraft:wheat", 0) <= 2
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:wheat 4"], "get 1 beef", lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
 
 def cane(ox):
     cmds = [f"setblock {ox+7} -61 5 minecraft:water", f"setblock {ox+6} -61 5 minecraft:sand",
             f"setblock {ox+6} -60 5 minecraft:sugar_cane", f"setblock {ox+6} -59 5 minecraft:sugar_cane"]
-    return cmds, (ox + 2, -60, 5), [], "sugarcane 8", lambda y, inv, log: inv.get("minecraft:sugar_cane", 0) >= 1
+    return cmds, (ox + 2, -60, 5), [], "get 1 sugar cane", lambda y, inv, log: inv.get("minecraft:sugar_cane", 0) >= 1
 
 def pumpkins(ox):
     cmds = [f"setblock {ox+6} -61 5 minecraft:farmland", f"setblock {ox+6} -60 5 minecraft:attached_pumpkin_stem[facing=east]", f"setblock {ox+7} -60 5 minecraft:pumpkin"]
-    return cmds, (ox + 2, -60, 5), [], "pumpkin 8", lambda y, inv, log: inv.get("minecraft:pumpkin", 0) >= 1
+    return cmds, (ox + 2, -60, 5), [], "get 1 pumpkin", lambda y, inv, log: inv.get("minecraft:pumpkin", 0) >= 1
 
 def filled(block, item):
     return f"item replace block {block} container.0 with {item}"
@@ -371,27 +371,27 @@ def archery(ox):
 
 def butchering(ox):
     cmds = [f"summon minecraft:cow {ox+6+i%3} -60 {3+i//3*2} {{NoAI:1b}}" for i in range(6)]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_sword 1"], "butcher 8", lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_sword 1"], "get 1 beef", lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
 
 def cocoa(ox):
     cmds = [f"setblock {ox+7} -60 5 minecraft:jungle_log", f"setblock {ox+6} -60 5 minecraft:cocoa[age=2,facing=east]"]
-    return cmds, (ox + 2, -60, 5), [], "cocoa 8", lambda y, inv, log: inv.get("minecraft:cocoa_beans", 0) >= 1
+    return cmds, (ox + 2, -60, 5), [], "get 1 cocoa beans", lambda y, inv, log: inv.get("minecraft:cocoa_beans", 0) >= 1
 
 def honey(ox):
     cmds = [f"setblock {ox+6} -60 5 minecraft:campfire", f"setblock {ox+6} -59 5 minecraft:beehive[honey_level=5]"]
-    return cmds, (ox + 3, -60, 5), ["companion give minecraft:glass_bottle 1"], "honey 8", lambda y, inv, log: inv.get("minecraft:honey_bottle", 0) >= 1
+    return cmds, (ox + 3, -60, 5), ["companion give minecraft:glass_bottle 1"], "get 1 honey bottle", lambda y, inv, log: inv.get("minecraft:honey_bottle", 0) >= 1
 
 def snow(ox):
     cmds = [f"fill {ox+5} -60 4 {ox+6} -60 6 minecraft:snow[layers=1]"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "snow 8", lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 3
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "get 3 snowball", lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 3
 
 def weeding(ox):
     cmds = [f"setblock {ox+6} -60 5 minecraft:tall_grass[half=lower]", f"setblock {ox+6} -59 5 minecraft:tall_grass[half=upper]"]
-    return cmds, (ox + 2, -60, 5), [], "grass 8", probe(f"execute unless block {ox+6} -60 5 minecraft:tall_grass", f"WEEDED {ox}")
+    return cmds, (ox + 2, -60, 5), [], "get 1 wheat seeds", lambda y, inv, log: inv.get("minecraft:wheat_seeds", 0) >= 1
 
 def amethyst(ox):
     cmds = [f"setblock {ox+6} -60 5 minecraft:amethyst_cluster[facing=up]"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "amethyst 8", lambda y, inv, log: inv.get("minecraft:amethyst_shard", 0) >= 1
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "get 1 amethyst shard", lambda y, inv, log: inv.get("minecraft:amethyst_shard", 0) >= 1
 
 def lighting(ox):
     return [], (ox + 5, -60, 5), ["companion give minecraft:torch 8"], "torch 6", lambda y, inv, log: inv.get("minecraft:torch", 0) <= 6
@@ -706,11 +706,22 @@ def ranch_cull(ox):
 
 def farm_plant(ox):
     """Base production: carried seeds planted on tilled waterside soil."""
-    cmds = [f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+    # randomTickSpeed only shortens vanilla growth wait; planting/harvest is the proof.
+    cmds = ["gamerule randomTickSpeed 200", f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
             f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
     gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1"]
-    return cmds, (ox + 2, -60, 5), gear, "order farm 5", \
-        lambda y, inv, log: inv.get("minecraft:wheat_seeds", 0) < 8
+    return cmds, (ox + 2, -60, 5), gear, "get 5 wheat", \
+        lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5
+
+def farm_chest(ox):
+    """Quantified source order: chest wheat beats planting (seeds stay intact)."""
+    cmds = [f"setblock {ox+6} -60 5 minecraft:chest",
+            f"item replace block {ox+6} -60 5 container.0 with minecraft:wheat 5",
+            f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+            f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
+    gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 5 wheat", \
+        lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5 and inv.get("minecraft:wheat_seeds", 0) == 8
 
 def pool_craft(ox):
     """Diamond gear run 50939837490 geometry: companion in a cave pool, dry
@@ -976,7 +987,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("fetch from a far chest without a scan order", 180, from_storage_far),
              ("use chest materials without scanning first", 120, from_chest_unscanned),
              ("take items to a marked place", 90, deliver),
-             ("harvest a field under a work order", 150, farm_order),
+             ("get 5 wheat from a ripe field", 150, farm_order),
              ("fell a tree as a job", 240, tree_job),
              ("shear a sheep", 90, shearing),
              ("pick up drops under a work order", 90, collecting),
@@ -1037,7 +1048,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape),
              ("tunnel sideways when water sits above the escape headroom cell", 300, water_headroom_escape),
              ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
-             ("plant carried wheat seeds on waterside soil", 120, farm_plant),
+             ("get 5 wheat from bare waterside soil", 180, farm_plant),
+             ("get 5 wheat from chest, no planting", 120, farm_chest),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("descend through flooded cave to diamond level", 300, flooded_descent_diamond),

@@ -121,7 +121,13 @@ public final class CompanionChat {
             var goals = dev.playertwo.core.llm.BundledModel.load(parser).map(m -> m.goals(command)).orElse(java.util.List.of());
             if (!goals.isEmpty()) order = Optional.of(new CommandParser.Order(goals, false));
         }
-        if (order.isEmpty()) { TelemetrySender.unrecognised(); return "<" + c.getName().getString() + "> I didn't understand that."; }
+        if (order.isEmpty()) {
+            String t = command.trim().toLowerCase(java.util.Locale.ROOT).replaceFirst("^order\\s+", "").replaceFirst("\\s+\\d+$", "");
+            if (dev.playertwo.core.work.Jobs.named(t).map(dev.playertwo.core.work.Jobs.PRODUCTION::contains).orElse(false)
+                    || t.matches("farm|harvest.*|tend.*|hunt.*|gather.*"))
+                return "<" + c.getName().getString() + "> Tell me how many of what to get, like 'get 5 wheat'.";
+            TelemetrySender.unrecognised(); return "<" + c.getName().getString() + "> I didn't understand that.";
+        }
         AreaKeeper.wakeHere(c); // the chunk may be unloaded; an order must wake it or it never runs
         var goals = order.get().goals();
         boolean queued = order.get().append();

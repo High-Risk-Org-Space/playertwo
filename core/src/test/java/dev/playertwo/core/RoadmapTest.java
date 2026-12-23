@@ -306,7 +306,7 @@ class RoadmapTest {
                 parser.parseOrder("bring me 4 bread").orElseThrow().goals());
         assertEquals(4, parser.parseOrder("request 64 torch, 8 bread into home").orElseThrow().goals().size());
         assertEquals(new Goal.GoTo("home"), parser.parse("go home").orElseThrow());
-        assertEquals(new Goal.Farm(), parser.parse("farm").orElseThrow());
+        assertTrue(parser.parse("farm").isEmpty()); // vague: needs item + amount
         assertEquals(new Goal.Job("collect", 8), parser.parse("collect drops").orElseThrow());
         assertEquals(new Goal.Obtain("minecraft:oak_log", 1), parser.parse("collect oak log").orElseThrow());
         assertTrue(parser.parseOrder("get 8 torches then dance").isEmpty());

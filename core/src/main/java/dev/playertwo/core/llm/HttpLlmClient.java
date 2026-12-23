@@ -93,7 +93,6 @@ public final class HttpLlmClient implements LlmClient {
             case "guard" -> Optional.of(new Goal.Follow()); // older models: following includes defending
             case "flatten" -> Optional.of(new Goal.Flatten());
             case "refuel" -> Optional.of(new Goal.Refuel());
-            case "farm" -> Optional.of(new Goal.Farm());
             case "unload" -> Optional.of(new Goal.Unload());
             case "build" -> dev.playertwo.core.blueprint.Blueprints.named(o.has("structure") ? o.get("structure").getAsString() : "").map(Goal.class::cast);
             case "encode_pattern" -> resolver.resolve(o.get("item").getAsString()).map(Goal.EncodePattern::new);

@@ -35,6 +35,6 @@ class ParserCoverageTest {
     private static boolean matches(Goal g, JsonObject gold) {
         String k = gold.get("goal").getAsString();
         if (g instanceof Goal.Obtain o) return k.equals("obtain") && o.item().equals(gold.get("item").getAsString()) && o.count() == gold.get("count").getAsInt();
-        return switch (k) { case "follow" -> g instanceof Goal.Follow; case "stay" -> g instanceof Goal.Stay; case "guard" -> g instanceof Goal.Follow; /* following includes defending */ case "farm" -> g instanceof Goal.Farm; default -> false; };
+        return switch (k) { case "follow" -> g instanceof Goal.Follow; case "stay" -> g instanceof Goal.Stay; case "guard" -> g instanceof Goal.Follow; /* following includes defending */ case "farm" -> false; // vague production label: no goal without item + amount default -> false; };
     }
 }

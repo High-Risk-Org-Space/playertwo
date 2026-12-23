@@ -70,8 +70,8 @@ public final class CompanionMenu extends AbstractContainerMenu {
 
     public static final List<String> GET_PRESETS = List.of("minecraft:iron_ingot", "minecraft:oak_log", "minecraft:torch", "minecraft:bread");
     /** The 18 job categories on the Tasks tab: real jobs, in menu order. */
-    public static final List<String> JOB_CATEGORIES = List.of("farm", "trees", "fish", "guard", "breed", "butcher",
-            "shear", "milk", "honey", "torch", "sort", "refuel", "haul", "collect", "sugarcane", "melon", "cocoa", "grass");
+    // Area services only: producing is a quantified Get (item + amount) through the planner.
+    public static final List<String> JOB_CATEGORIES = List.of("guard", "torch", "sort", "refuel", "haul", "collect");
 
     private final CompanionEntity companion; // null on the client
     private final Container display;
@@ -385,7 +385,6 @@ public final class CompanionMenu extends AbstractContainerMenu {
             data.changed();
             sp.sendSystemMessage(Component.literal("<" + companion.getName().getString() + "> Order " + o.describe() + "."));
             companion.brain().setGoal(new Goal.Duty());
-        } else if (job.equals("farm")) companion.brain().setGoal(new Goal.Farm());
         else if (job.equals("refuel")) companion.brain().setGoal(new Goal.Refuel());
         else companion.brain().setGoal(new Goal.Job(job, dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS));
     }
