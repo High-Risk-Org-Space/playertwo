@@ -1984,8 +1984,11 @@ final class EntityBody implements Body {
         if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
         if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
         BlockPos here = me.blockPosition();
+        // Reach 2.8, not 3.3: eye reach is 3.6, and a route ending at 3.3 left
+        // the body offset/fallen just out of reach, replanning to a 5-minute
+        // skip (bridge-to-log arena run 51281699069, ended at 69,-56).
         var plan = ApproachPath.plan(voxelWorld(work), new int[]{here.getX(), here.getY(), here.getZ()},
-                new int[]{work.getX(), work.getY(), work.getZ()}, 3.3, 6, allowPlacement);
+                new int[]{work.getX(), work.getY(), work.getZ()}, 2.8, 6, allowPlacement);
         if (plan == null && allowPlacement) { startApproach(work, false); return; }
         if (plan == null) {
             skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
@@ -3162,6 +3165,14 @@ final class EntityBody implements Body {
 
     /** Nearest standable open-sky cell at surrounding ground level, within 20 columns. */
     private BlockPos escapeSurfaceCell(BlockPos p, int surface) {
+        // Open shaft: the way out is up our own column to surrounding ground
+        // level; the planner prices pillaring vs staircase in one plan. The
+        // wide-median cell sent it tunnelling sideways through the dirt block,
+        // wedging on the tunnel step (run 51281699069).
+        if (level().canSeeSky(p.above()) && surface > p.getY() + 2) {
+            BlockPos top = new BlockPos(p.getX(), surface, p.getZ());
+            if (open(top) && open(top.above())) return top;
+        }
         // Ground level from a wide heightmap median: inside a structure/canopy the
         // local median is the roof overhead, and goto(roof) mines through it for
         // thousands of ticks (water-headroom arena: surfaceAround=-53 inside a 5x5
