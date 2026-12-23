@@ -545,7 +545,7 @@ final class Explorer {
             body.fakePlayer().gameMode.destroyBlock(cell);
             return Status.RUNNING;
         }
-        me.getNavigation().moveTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5, 1.0);
+        body.travelNav(feet); // goto(frameCell) through unified navigation, not a vanilla hop
         return Status.RUNNING;
     }
 

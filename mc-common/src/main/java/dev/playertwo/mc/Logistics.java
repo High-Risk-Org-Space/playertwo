@@ -115,7 +115,7 @@ final class Logistics {
                 .orElse(null);
         if (peer == null) { body.fail("no companion nearby has " + id + " to spare"); return Status.FAILED; }
         if (me.distanceToSqr(peer) > 9) {
-            me.getNavigation().moveTo(peer, 1.0);
+            body.gotoEntity(peer);
             me.getLookControl().setLookAt(peer);
             return Status.RUNNING;
         }

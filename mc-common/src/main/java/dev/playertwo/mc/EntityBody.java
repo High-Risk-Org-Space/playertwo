@@ -415,6 +415,14 @@ final class EntityBody implements Body {
         return false;
     }
 
+    private BlockPos gotoEntityTarget;
+    /** Goto a moving entity's cell through unified navigation, retargeting only when it moved. */
+    void gotoEntity(net.minecraft.world.entity.Entity e) {
+        BlockPos cell = e.blockPosition();
+        if (gotoEntityTarget == null || gotoEntityTarget.distSqr(cell) > 9) gotoEntityTarget = cell.immutable();
+        if (me.distanceToSqr(e) > 6.0) travelNav(gotoEntityTarget);
+    }
+
     private BlockPos travelTo;
     private int travelSeen, travelProgress;
     private double travelBest;
@@ -1488,7 +1496,7 @@ final class EntityBody implements Body {
         if (SettingsStore.SETTINGS.teleport && owner.onGround() && (d > 24 * 24 || me.tickCount - followStillSince > 100)) {
             me.teleportTo(owner.getX(), owner.getY(), owner.getZ()); me.getNavigation().stop(); scaffold.clear(); followFrom = null;
         }
-        else if (d > comfortable * comfortable) me.getNavigation().moveTo(owner, 1.1);
+        else if (d > comfortable * comfortable) gotoEntity(owner);
         else me.getNavigation().stop();
         me.getLookControl().setLookAt(owner);
         return Status.RUNNING;
@@ -3276,7 +3284,7 @@ final class EntityBody implements Body {
         }
         Vec3 c = Vec3.atCenterOf(restockAt);
         if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) {
-            if (me.getNavigation().isDone() && (me.onGround() || me.isInWater()) && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) { skipUntil.put(restockAt, me.tickCount + 600); restockAt = null; }
+            gotoWithinReach(restockAt);
             return true;
         }
         me.getNavigation().stop();
@@ -3449,7 +3457,7 @@ final class EntityBody implements Body {
                 } else if (me.tickCount - scaffoldProgressTick > 60) {
                     scaffold.pop(); scaffoldTarget = null; continue; // out of reach (e.g. fell off the pillar)
                 }
-                if (me.getNavigation().isDone() && (me.onGround() || me.isInWater())) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
+                gotoWithinReach(top);
                 return Status.RUNNING;
             }
             scaffoldTarget = null;
@@ -3847,11 +3855,10 @@ final class EntityBody implements Body {
         Vec3 c = Vec3.atCenterOf(work);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         double dist = me.getEyePosition().distanceToSqr(c);
-        if ((dist > REACH_SQ && c.y - me.getEyeY() > 2.8 && Math.hypot(c.x - me.getX(), c.z - me.getZ()) <= 4.0 || pillarBase != null) && detour == null && climbToward(work)) return Status.RUNNING;
         if (dist > REACH_SQ) {
             if (dist < bestDist - 0.25) { bestDist = dist; noProgress = 0; }
             else if (++noProgress > 80) { skipUntil.put(flattenTarget, me.tickCount + 1200); flattenTarget = null; flattenSkipped++; return Status.RUNNING; }
-            if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, me.getY(), c.z, 1.0);
+            gotoWithinReach(work); // pillar/stair/walk costed in one plan; no climbToward special case
             return Status.RUNNING;
         }
         me.getNavigation().stop();
@@ -5621,7 +5628,7 @@ final class EntityBody implements Body {
                         && nearWater(q)) { plot = q; break; }
             }
             if (plot == null) return Status.FAILED;
-            if (me.blockPosition().distSqr(plot) > 9) { me.getNavigation().moveTo(plot.getX() + 0.5, plot.getY(), plot.getZ() + 0.5, 1.0); return Status.RUNNING; }
+            if (me.blockPosition().distSqr(plot) > 9) { gotoWithinReach(plot.above()); return Status.RUNNING; }
             if (!level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
                 level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState(), 3);
             var seedItem = me.inventory.getItem(seedSlot).getItem();
@@ -5635,7 +5642,7 @@ final class EntityBody implements Body {
         }
         Vec3 center = Vec3.atCenterOf(cropTarget);
         if (me.getEyePosition().distanceToSqr(center) > REACH_SQ) {
-            if (me.getNavigation().isDone()) me.getNavigation().moveTo(center.x, cropTarget.getY(), center.z, 1.0);
+            gotoWithinReach(cropTarget);
             return Status.RUNNING;
         }
         me.getNavigation().stop();
@@ -5668,7 +5675,7 @@ final class EntityBody implements Body {
             var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS), e -> e.getType() == type && e.isAlive());
             if (near.isEmpty()) { wander(); return Status.RUNNING; }
             var animal = near.stream().min(java.util.Comparator.comparingDouble(me::distanceToSqr)).get();
-            if (me.distanceToSqr(animal) > 4.0) { me.getNavigation().moveTo(animal, 1.0); return Status.RUNNING; }
+            if (me.distanceToSqr(animal) > 4.0) { gotoEntity(animal); return Status.RUNNING; }
             me.getNavigation().stop();
             ServerPlayer fake = fakePlayer();
             fake.setPos(me.getX(), me.getY(), me.getZ());
@@ -5707,7 +5714,7 @@ final class EntityBody implements Body {
                 }
                 if (stand == null) { skipUntil.put(target, me.tickCount + 600); target = null; return Status.RUNNING; }
             }
-            if (me.getNavigation().isDone()) me.getNavigation().moveTo(stand.getX() + 0.5, stand.getY(), stand.getZ() + 0.5, 1.0);
+            travelNav(stand);
             return Status.RUNNING;
         }
         me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
@@ -6060,7 +6067,7 @@ final class EntityBody implements Body {
         var ready = adults.stream().filter(e -> e.getAge() == 0 && e.canFallInLove()).toList();
         if (foodSlot >= 0 && ready.size() >= 2) {
             var a = ready.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
-            if (me.distanceToSqr(a) > 4.0) { me.getNavigation().moveTo(a, 1.1); return Status.RUNNING; }
+            if (me.distanceToSqr(a) > 4.0) { gotoEntity(a); return Status.RUNNING; }
             me.getNavigation().stop();
             var fake = fakePlayer();
             fake.setPos(me.getX(), me.getY(), me.getZ());
@@ -6082,7 +6089,7 @@ final class EntityBody implements Body {
         // Young growing / breeding cooldown: stay with the herd, drops collected above.
         patient();
         var nearest = herd.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
-        if (me.distanceToSqr(nearest) > 64) me.getNavigation().moveTo(nearest, 1.0); else me.getNavigation().stop();
+        if (me.distanceToSqr(nearest) > 64) gotoEntity(nearest); else me.getNavigation().stop();
         return Status.RUNNING;
     }
 
@@ -6253,7 +6260,7 @@ final class EntityBody implements Body {
         me.setSprinting(true); // a teleported enderman is re-acquired at a run, not a stroll
         lookAtLegs(enemy);
         lastFought = enemy;
-        if (me.distanceToSqr(enemy) > 6.0) { me.getNavigation().moveTo(enemy, 1.2); return; }
+        if (me.distanceToSqr(enemy) > 6.0) { gotoEntity(enemy); return; }
         me.getNavigation().stop();
         swingAt(enemy);
     }
@@ -8086,7 +8093,7 @@ final class EntityBody implements Body {
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         // The dagger only reaches an altar within about two blocks.
         if (me.position().distanceToSqr(c) > 1.6 * 1.6) {
-            if (me.getNavigation().isDone()) me.getNavigation().moveTo(c.x, c.y, c.z, 1.0);
+            gotoWithinReach(altar);
             return Status.RUNNING;
         }
         me.getNavigation().stop();
@@ -9319,8 +9326,7 @@ final class EntityBody implements Body {
             dbg("no room to set anything down here: heading for dry ground at " + best.toShortString());
         }
         if (me.blockPosition().distSqr(roomTarget) <= 4) { roomTarget = null; return false; }
-        if (me.getNavigation().isDone() && (me.onGround() || me.isInWater()))
-            me.getNavigation().moveTo(roomTarget.getX() + 0.5, roomTarget.getY(), roomTarget.getZ() + 0.5, 1.0);
+        travelNav(roomTarget);
         return true;
     }
     private Set<String> nearby = Set.of();

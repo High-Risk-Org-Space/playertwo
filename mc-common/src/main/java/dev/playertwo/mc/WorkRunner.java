@@ -383,7 +383,7 @@ final class WorkRunner {
     private boolean reach(LivingEntity e) {
         me.getLookControl().setLookAt(e);
         if (me.distanceToSqr(e) <= 6) { me.getNavigation().stop(); return true; }
-        if (me.getNavigation().isDone()) me.getNavigation().moveTo(e, 1.1);
+        body.gotoEntity(e);
         return false;
     }
 
@@ -470,7 +470,7 @@ final class WorkRunner {
         ItemEntity ie = level().getEntitiesOfClass(ItemEntity.class, area(o), e -> e.isAlive() && !skip.containsKey(e.getUUID())
                 && o.allows(BuiltInRegistries.ITEM.getKey(e.getItem().getItem()).toString())).stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
         if (ie == null) return Status.FAILED;
-        if (me.distanceToSqr(ie) > 2 && me.getNavigation().isDone() && !me.getNavigation().moveTo(ie, 1.1)) skip.put(ie.getUUID(), me.tickCount + 600);
+        if (me.distanceToSqr(ie) > 2) body.gotoEntity(ie);
         if (me.distanceToSqr(ie) <= 4 && !ie.hasPickUpDelay() && ++wait > 40) { skip.put(ie.getUUID(), me.tickCount + 600); wait = 0; }
         return Status.RUNNING;
     }
