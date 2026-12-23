@@ -45,7 +45,9 @@ final class Logistics {
     void glance() {
         // Full fetch range: base storage a short walk away must be known before planning,
         // or the companion gathers what a chest already holds.
-        for (BlockPos p : Containers.around(body.level(), me.blockPosition(), RANGE, SCAN_HEIGHT)) Containers.observe(body.level(), p, me.ownerId());
+        var near = Containers.around(body.level(), me.blockPosition(), RANGE, SCAN_HEIGHT);
+        for (BlockPos p : near) Containers.observe(body.level(), p, me.ownerId());
+        if (!near.isEmpty()) body.noteStorage(near.get(0));
     }
 
     /** Walk round the containers nearby and look into each. */

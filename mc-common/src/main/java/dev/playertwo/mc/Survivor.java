@@ -225,8 +225,15 @@ final class Survivor {
         return Status.RUNNING;
     }
 
+    private LivingEntity fleeLogged;
     private Status flee() {
-        if (threat == null) return Status.SUCCESS;
+        if (threat == null) { fleeLogged = null; return Status.SUCCESS; }
+        if (fleeLogged != threat) {
+            fleeLogged = threat;
+            body.event("survival", "flee", "flee-threat", threat.blockPosition(),
+                    CompanionEntity.typeId(threat) + " dist=" + Math.round(me.distanceTo(threat))
+                    + " health=" + Math.round(me.getHealth()) + "/" + Math.round(me.getMaxHealth()));
+        }
         if (MobTactics.avertGaze(MobTactics.Species.of(CompanionEntity.typeId(threat)), false)) {
             int pumpkin = me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:carved_pumpkin"));
             if (pumpkin >= 0 && me.getItemBySlot(EquipmentSlot.HEAD).isEmpty())

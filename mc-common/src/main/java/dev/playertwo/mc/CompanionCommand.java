@@ -316,7 +316,8 @@ final class CompanionCommand {
         for (int left = n; left > 0; ) {
             int chunk = Math.min(left, new ItemStack(item).getMaxStackSize());
             ItemStack stack = new ItemStack(item, chunk);
-            if (fluid != null) stack = Compat.withFluid(stack, fluid, src.getServer());
+            if (fluid != null && fluid.startsWith("damage")) stack.setDamageValue(Integer.parseInt(fluid.substring(6)));
+            else if (fluid != null) stack = Compat.withFluid(stack, fluid, src.getServer());
             target.inventory.addItem(stack);
             left -= chunk;
         }

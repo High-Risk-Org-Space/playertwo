@@ -75,6 +75,10 @@ final class EntityBody implements Body {
     private final Map<String, Boolean> warned = new HashMap<>();
     private BlockPos station;
     private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
+    /** Decision trace: why each cell was skipped + state fingerprint; re-pick needs a state change, not a clock. */
+    private final dev.playertwo.core.nav.SkipRegistry skipRegistry = new dev.playertwo.core.nav.SkipRegistry();
+    private String cellFingerprint(BlockPos p) { return blockName(p.below())+"/"+blockName(p)+"/"+blockName(p.above())+"@"+me.blockPosition().toShortString(); }
+    private boolean skipBlocked(BlockPos p) { return skipRegistry.blocked(p.getX(),p.getY(),p.getZ(),cellFingerprint(p)) || skipRegistry.blocked(p.getX(),p.getY()+2,p.getZ(),cellFingerprint(p.above(2))) || navSkippedNear(p); }
     private double bestDist;
     private int noProgress;
     private int stationPhase, stationWait, stationTankSeen;
@@ -254,7 +258,7 @@ final class EntityBody implements Body {
         }
     }
 
-    int freeSlots() {
+    @Override public int freeSlots() {
         int free = 0;
         for (int i = 0; i < me.inventory.open(); i++) if (me.inventory.getItem(i).isEmpty()) free++;
         return free;
@@ -417,6 +421,25 @@ final class EntityBody implements Body {
     @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { markWork(); return survivor.react(r); }
     void attack(LivingEntity enemy) { survivor.fight(enemy); }
     Survivor survivor() { return survivor; }
+    private BlockPos baseReturnTarget;
+    @Override public boolean awayFromBase() {
+        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        if (base == null) base = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
+        return base != null && me.blockPosition().distSqr(base) > 16;
+    }
+    @Override public Status returnToBase(String reason) {
+        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        if (base == null) base = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
+        if (base == null) { event("nav", "returnToBase", "no-base-poi", null, reason); return Status.FAILED; }
+        if (me.blockPosition().distSqr(base) <= 16) { baseReturnTarget = null; return Status.SUCCESS; }
+        if (!base.equals(baseReturnTarget)) {
+            baseReturnTarget = base.immutable();
+            event("nav", "returnToBase", "goto-base", base, "state-check: " + reason + " from " + me.blockPosition().toShortString()
+                    + " dist=" + Math.round(Math.sqrt(me.blockPosition().distSqr(base))));
+        }
+        travelNav(base);
+        return Status.RUNNING;
+    }
     @Override public Status dragonFight() { markWork(); return dragon.fight(); }
     @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
 
@@ -1628,6 +1651,14 @@ final class EntityBody implements Body {
         event("poi", "registerPoi", kind.name().toLowerCase(java.util.Locale.ROOT), at, name + " " + detail);
     }
 
+    /** Observed storage is base storage: register STORAGE POI so blocked-goal
+     *  base return has somewhere to go even without a shelter build. */
+    void noteStorage(BlockPos at) {
+        BlockPos known = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
+        if (known == null || !known.equals(at))
+            registerPoi(dev.playertwo.core.work.Pois.Kind.STORAGE, "storage chest", at, 8, "observed");
+    }
+
     /** Nearest shared POI of a kind in this dimension, or null. */
     BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) {
         var poi = WorldData.get(level().getServer()).pois(me.ownerId())
@@ -2001,6 +2032,8 @@ final class EntityBody implements Body {
     /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
     private void skipApproach(BlockPos work, String why) {
         dbg(why + ": skipping " + work.toShortString() + " for 5m");
+        skipRegistry.record(work.getX(), work.getY(), work.getZ(), me.tickCount, why, cellFingerprint(work));
+        event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + cellFingerprint(work) + " pos=" + me.blockPosition().toShortString());
         skipUntil.put(work, me.tickCount + 6000);
         if (navPlanTarget != null && work.equals(navPlanTarget.above(2))) {
             navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navPlanTarget = null;
@@ -9228,7 +9261,7 @@ final class EntityBody implements Body {
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-24, -4, -24), c.offset(24, 8, 24))) {
             double d = p.distSqr(c);
             if (d >= bd || d <= 2) continue;
-            if (skipUntil.getOrDefault(p, 0) > me.tickCount) continue; // wedge-skipped stand cell: pick another
+            if (skipBlocked(p)) continue; // skipped stand/work cell, state unchanged: pick another (key was stand, skip recorded at stand+2)
             if (!open(p) || !open(p.above()) || !solid(p.below()) || unsafe(p)) continue;
             boolean beside = false;
             for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
