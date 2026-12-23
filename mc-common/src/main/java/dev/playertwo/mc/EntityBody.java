@@ -2202,7 +2202,12 @@ final class EntityBody implements Body {
             me.getMoveControl().setWantedPosition(far[0] + 0.5, far[1], far[2] + 0.5, 1.0);
         } else {
             me.setSprintWanted(false);
-            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
+            // Swim-exit: mounting a dry node whose floor top is above the water
+            // surface needs momentum + swim jump, like a player exiting water.
+            // At careful 0.7 the body bobs beside the scaffold/bank top forever
+            // and replans the identical route (nav seed2, arena 51258345676).
+            boolean swimExit = me.isInWater() && !swimStep && next[1] > me.getY() - 0.5;
+            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit ? 1.0 : 0.7);
         }
     }
 
