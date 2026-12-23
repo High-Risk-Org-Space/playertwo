@@ -297,6 +297,7 @@ public final class Companion {
         baseTripPhase = 1;
         body.decision("base-trip", String.valueOf(goal),
                 "state check: wornOut=" + body.wornOut() + " freeSlots=" + body.freeSlots() + "; returning to base");
+        body.debug("base-trip state check: wornOut=" + body.wornOut() + " freeSlots=" + body.freeSlots());
         return true;
     }
 

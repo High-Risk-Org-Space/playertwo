@@ -785,6 +785,8 @@ def mining_run_base_return(ox):
     cmds = [f"fill {ox} -61 0 {ox+20} -50 10 minecraft:stone",
             f"fill {ox+44} -61 0 {ox+54} -60 10 minecraft:stone",
             f"setblock {ox+48} -59 5 minecraft:chest",
+            f"setblock {ox+49} -59 5 minecraft:chest",
+            f"fill {ox+52} -60 0 {ox+56} -55 10 minecraft:stone",
             f"fill {ox+50} -59 2 {ox+50} -55 2 minecraft:oak_log"]
     junk = ["dirt","sand","gravel","andesite","diorite","granite","tuff","calcite",
             "sandstone","red_sand","clay_ball","flint","coal","raw_iron","raw_copper",
