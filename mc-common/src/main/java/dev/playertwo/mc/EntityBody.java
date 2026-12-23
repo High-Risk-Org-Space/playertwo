@@ -9287,6 +9287,13 @@ final class EntityBody implements Body {
                 return true;
             }
         }
+        // One-cell platform over water: extend it so a station cell exists beside us.
+        if (scaffoldItem() != null) for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos q = me.blockPosition().relative(d);
+            if (open(q) && level().getBlockState(q.below()).canBeReplaced() && mayChange(q.below())) {
+                if (placeScaffold(q.below(), scaffoldItem())) { noteProgress(); return true; }
+            }
+        }
         BlockPos side = me.blockPosition().relative(pdir);
         BlockState s = level().getBlockState(side);
         if (s.isAir() || unsafe(side) || s.getDestroySpeed(level(), side) < 0 || !level().getBlockState(side.below()).isSolid()) {
