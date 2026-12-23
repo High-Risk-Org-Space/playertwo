@@ -2289,6 +2289,11 @@ final class EntityBody implements Body {
                     // Fluid=INF forced escapePool/swim/wayToAir patches around every pool
                     // and flooded cave (audit rows 2/16/28/29).
                     if (s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
+                    // Portal blocks teleport: never a free passage cell unless the
+                    // goal is portal travel itself (dragon arena run 51283612736:
+                    // goto route crossed exit portal, respawn failed in overworld).
+                    if (!portalTravelling() && (s.is(net.minecraft.world.level.block.Blocks.END_PORTAL)
+                            || s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))) return INF;
                     if (!s.getFluidState().isEmpty()) return 0.0;
                     if (s.getCollisionShape(level(), p).isEmpty()) return 0.0;
                     float hardness = s.getDestroySpeed(level(), p);
