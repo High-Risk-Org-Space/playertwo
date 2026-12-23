@@ -6175,7 +6175,7 @@ final class EntityBody implements Body {
 
         if (huntPrey != null && huntPrey.isAlive() && me.tickCount - huntProgressAt > 600) {
             dbg("no progress on " + src.id() + " for 30 s; breaking off to re-acquire");
-            huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 600;
+            huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 12000;
             huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;
         }
         LivingEntity prey = acquirePrey(src, species);
