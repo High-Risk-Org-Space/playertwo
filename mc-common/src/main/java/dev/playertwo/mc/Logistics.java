@@ -162,7 +162,11 @@ final class Logistics {
             body.fail("couldn't reach storage at " + at.toShortString() + " for " + id);
             return Status.FAILED;
         }
-        if (body.navSkippedNear(at)) { withdrawKey = null; body.fail("couldn't reach storage at " + at.toShortString() + " for " + id); return Status.FAILED; }
+        // A storage cell approach already skipped (wedged route, state
+        // unchanged) must not be re-picked: segment 51351818595 re-approached
+        // the same barrel x1336 after skipApproach. Fail so the brain
+        // excludes storage and replans gathering/crafting instead.
+        if (body.navSkippedNear(at) || body.skipBlocked(at)) { withdrawKey = null; body.fail("couldn't reach storage at " + at.toShortString() + " for " + id); return Status.FAILED; }
         if (!body.walkTo(at)) return Status.RUNNING;
         me.swing(InteractionHand.MAIN_HAND);
         int need = count - (body.count(id) - baseline);

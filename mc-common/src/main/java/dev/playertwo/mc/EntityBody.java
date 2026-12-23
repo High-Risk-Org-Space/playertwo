@@ -79,7 +79,7 @@ final class EntityBody implements Body {
     /** Decision trace: why each cell was skipped + state fingerprint; re-pick needs a state change, not a clock. */
     private final dev.playertwo.core.nav.SkipRegistry skipRegistry = new dev.playertwo.core.nav.SkipRegistry();
     private String cellFingerprint(BlockPos p) { return blockName(p.below())+"/"+blockName(p)+"/"+blockName(p.above())+"@"+me.blockPosition().toShortString(); }
-    private boolean skipBlocked(BlockPos p) { return skipRegistry.blocked(p.getX(),p.getY(),p.getZ(),cellFingerprint(p)) || skipRegistry.blocked(p.getX(),p.getY()+2,p.getZ(),cellFingerprint(p.above(2))) || navSkippedNear(p); }
+    boolean skipBlocked(BlockPos p) { return skipRegistry.blocked(p.getX(),p.getY(),p.getZ(),cellFingerprint(p)) || skipRegistry.blocked(p.getX(),p.getY()+2,p.getZ(),cellFingerprint(p.above(2))) || navSkippedNear(p); }
     private double bestDist;
     private int noProgress;
     private int stationPhase, stationWait, stationTankSeen;
@@ -2603,7 +2603,14 @@ final class EntityBody implements Body {
                     if (!portalTravelling() && (s.is(net.minecraft.world.level.block.Blocks.END_PORTAL)
                             || s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))) return INF;
                     if (!s.getFluidState().isEmpty()) return 0.0;
-                    if (s.getCollisionShape(level(), p).isEmpty()) return 0.0;
+                    var shape = s.getCollisionShape(level(), p);
+                    if (shape.isEmpty()) return 0.0;
+                    // Decor at or below step height (candle, carpet, pressure
+                    // plate) is walked over, not dug or stepped onto as a
+                    // node: segment 51351818595 routed step-up onto a candle
+                    // node the executor could never centre on, replanning the
+                    // identical approach x1336.
+                    if (shape.bounds().maxY <= 0.6) return 0.0;
                     float hardness = s.getDestroySpeed(level(), p);
                     if (hardness < 0 || s.hasBlockEntity()) return INF;
                     if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) return INF;
