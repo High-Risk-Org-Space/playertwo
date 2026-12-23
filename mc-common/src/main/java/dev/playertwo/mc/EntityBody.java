@@ -5802,19 +5802,37 @@ final class EntityBody implements Body {
         return dx * dx + dz * dz <= WANDER_BOUND * WANDER_BOUND;
     }
 
+    /**
+     * One navigation component A->B whatever the purpose: wander chooses the
+     * destination (bound, bearing, forest heading); getting there is always
+     * travelNav, ticked every tick until arrival or the destination's time
+     * budget runs out. No vanilla-first hop stage: vanilla pathing failing
+     * from a shaft/pocket/shoreline is exactly where the unified planner's
+     * dig/stair/swim moves are needed, and a hop that succeeds is just the
+     * cheapest route the planner would have chosen.
+     */
+    private boolean wanderGoto(BlockPos g, int ticks) {
+        wanderTo = g.immutable();
+        wanderUntil = me.tickCount + ticks;
+        me.getNavigation().stop();
+        travelNav(wanderTo);
+        return true;
+    }
+
     /** Short hops around the current spot: searching for something already counted nearby but not visible. */
     private boolean wanderLocal() {
         if (wanderTo != null) {
-            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil || me.getNavigation().isDone()) wanderTo = null; else return true;
+            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil) wanderTo = null;
+            else { travelNav(wanderTo); return true; }
         }
         if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return true;
         for (int tries = 0; tries < 6; tries++) {
             double a = me.getRandom().nextDouble() * Math.PI * 2, r = 6 + me.getRandom().nextInt(7);
             int x = (int) Math.floor(me.getX() + Math.cos(a) * r), z = (int) Math.floor(me.getZ() + Math.sin(a) * r);
+            if (!level().hasChunk(x >> 4, z >> 4)) continue; // destination must be known ground, not unloaded guesswork
             BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
             if (!withinWanderBound(g)) continue;
-            var path = me.getNavigation().createPath(g, 1);
-            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = g; wanderUntil = me.tickCount + 200; return true; }
+            return wanderGoto(g, 400);
         }
         wanderCooldown = me.tickCount + 40;
         return false;
@@ -5824,12 +5842,13 @@ final class EntityBody implements Body {
         if (wanderTo != null) {
             if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil) wanderTo = null;
             else {
-                // Destination is a goto through unified navigation: vanilla pathing
-                // fails from inside a shaft/roofed pocket and the gather source then
-                // cycles species forever (iron build 51157568971, dirt shaft at
-                // 15,59,92, forest headings unreachable by path). travelNav digs/
-                // staircases out when walking cannot.
-                if (me.getNavigation().isDone()) travelNav(wanderTo);
+                // Destination is a goto through unified navigation, ticked every
+                // tick: vanilla pathing fails from inside a shaft/roofed pocket
+                // and the gather source then cycles species forever (iron build
+                // 51157568971, dirt shaft at 15,59,92, forest headings
+                // unreachable by path). travelNav digs/staircases out when
+                // walking cannot.
+                travelNav(wanderTo);
                 return true;
             }
         }
@@ -5842,15 +5861,15 @@ final class EntityBody implements Body {
             BlockPos back = new BlockPos(jobAnchor.getX(),
                     level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, jobAnchor.getX(), jobAnchor.getZ()),
                     jobAnchor.getZ());
-            var path = me.getNavigation().createPath(back, 1);
-            if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = back; wanderUntil = me.tickCount + 600; return true; }
-            // No path back to the job anchor (dark-forest dirt roof, run 50971743432:
-            // anchor 109 blocks away, beyond the 96 bound, back-path failed and the
-            // companion stood in place while the brain cleared exclusions and re-chose
-            // the same gravel). Fall through to local exploration instead of standing:
-            // a player who cannot get back still searches where they are.
-            dbg("no path back to job anchor " + jobAnchor.toShortString() + "; exploring locally instead");
-            event("explore", "wander", "anchor-unreachable", jobAnchor, "outside wander bound, no back path");
+            // Back to the anchor is a goto like any other: unified navigation
+            // digs/staircases/swims out of the dark-forest dirt roof that made
+            // the vanilla back-path fail and left the companion standing while
+            // the brain re-chose the same gravel (run 50971743432, anchor 109
+            // blocks away). Only an anchor in unloaded chunks is not a known
+            // destination; then explore locally instead of standing.
+            if (level().hasChunk(back.getX() >> 4, back.getZ() >> 4)) return wanderGoto(back, 2400);
+            dbg("job anchor chunk unloaded " + jobAnchor.toShortString() + "; exploring locally instead");
+            event("explore", "wander", "anchor-unloaded", jobAnchor, "outside wander bound, anchor chunk unloaded");
         }
         if (forLogs) {
             BlockPos h = forestHeading();
@@ -5863,21 +5882,12 @@ final class EntityBody implements Body {
                 // Exploring is still wandering for this job: a 48-block heading that
                 // ignores the bound, repeated per species/chore, walked companions
                 // 1000+ blocks into unloaded chunks (#68 base/iron outcomes).
-                if (!withinWanderBound(g)) { exploreBearing += Math.PI / 3; wanderCooldown = me.tickCount + 40; return false; }
-                var path = me.getNavigation().createPath(g, 1);
-                if (path != null && me.getNavigation().moveTo(path, 1.0)) {
-                    wanderTo = g; wanderUntil = me.tickCount + 900;
-                    dbg("no trees in sight; exploring for a forest toward " + g.toShortString());
-                    event("explore", "wander", "forest", g, "no trees in sight");
-                    return true;
-                }
-                exploreBearing += Math.PI / 3;
+                if (!withinWanderBound(g) || !level().hasChunk(x >> 4, z >> 4)) { exploreBearing += Math.PI / 3; wanderCooldown = me.tickCount + 40; return false; }
+                dbg("no trees in sight; exploring for a forest toward " + g.toShortString());
+                event("explore", "wander", "forest", g, "no trees in sight");
+                return wanderGoto(g, 1200);
             }
-            if (h != null && withinWanderBound(h)) {
-                var path = me.getNavigation().createPath(h, 1);
-                if (path != null && me.getNavigation().moveTo(path, 1.0)) { wanderTo = h; wanderUntil = me.tickCount + 600; return true; }
-                wanderTo = h; wanderUntil = me.tickCount + 1200; travelNav(h); return true; // unified nav goto
-            }
+            if (h != null && withinWanderBound(h)) return wanderGoto(h, 1200);
         }
         // Systematic search legs, not random hops: random 12-26 hops missed a gravel
         // patch 40 blocks east for 2520 ticks (arena run 50977653931) and stood beyond
@@ -5891,20 +5901,12 @@ final class EntityBody implements Body {
             double cx = jobAnchor != null ? jobAnchor.getX() : me.getX();
             double cz = jobAnchor != null ? jobAnchor.getZ() : me.getZ();
             int x = (int) Math.floor(cx + Math.cos(a) * r), z = (int) Math.floor(cz + Math.sin(a) * r);
+            if (!level().hasChunk(x >> 4, z >> 4)) continue; // known ground only
             BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
             if (!withinWanderBound(g)) continue;
-            var path = me.getNavigation().createPath(g, 1);
-            if (path != null && me.getNavigation().moveTo(path, 1.0)) {
-                wanderTo = g; wanderUntil = me.tickCount + 600;
-                exploreBearing = a + Math.PI / 3; searchLegs++;
-                event("explore", "wander", "search-leg", g, "systematic bearing sweep");
-                return true;
-            }
-            if (enclosedHere() || below(4)) { // shaft/pocket: unified nav out to the leg
-                wanderTo = g; wanderUntil = me.tickCount + 1200;
-                exploreBearing = a + Math.PI / 3; searchLegs++;
-                travelNav(g); return true;
-            }
+            exploreBearing = a + Math.PI / 3; searchLegs++;
+            event("explore", "wander", "search-leg", g, "systematic bearing sweep");
+            return wanderGoto(g, 1200);
         }
         exploreBearing += Math.PI / 3;
         wanderCooldown = me.tickCount + 40; // nowhere reachable right now: stand still instead of turning on the spot
