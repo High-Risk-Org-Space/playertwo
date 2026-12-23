@@ -22,24 +22,14 @@ Pass = every milestone. usage: playthrough.py <gradle-module> [gradle flags...] 
 Env: WORLD_SEED (default 777), MILESTONE_DAYS (override every per-milestone cap, game days),
 TOTAL_MINUTES (whole-run wall CI safety limit only, default 80; never milestone judgement).
 
-Segments (multi-VM): SEGMENT=<name> runs only that segment's milestones (see SEGMENTS);
-CHECKPOINT_IN=<dir> restores a previous segment's completed state (world save +
-config/playertwo + checkpoint.json) instead of a fresh world, and CHECKPOINT_OUT=<dir>
-saves that state again when the segment passes, so each segment starts from the previous
-milestone's completed state and proves its own milestones start-to-finish in the real
-world. Nothing is seeded beyond that earned state. Parallel branches from one checkpoint
-(enchant / nether / pearls after diamond) diverge, so the finale starts from the enchant
-checkpoint and MERGE_IN=<dir,dir> adds the other branches' earned inventory deltas
-(end minus start inventory in their checkpoint.json) via companion give, logged line by
-line; the world and gear come from the base checkpoint. The default SEGMENT=all is the
-single-run whole chain, kept as the final integration proof.
-
-Defined checkpoint spawn (parallel segment testing): CHECKPOINT_SPAWN=defined starts a
-segment in a fresh world with its predecessor segment's defined end state in inventory
-(see DEFINED_SPAWN), so segments run in parallel without waiting for earlier segments
-to pass in the same run. Each segment's target/end state is defined by its milestones;
-the next segment spawns with those items, resuming where it finished. This is segment
-proof only, never whole-chain proof.
+Segments (spec: tools/ci/SEGMENTS.md): a checkpoint is items only — inventory plus
+chest storage, never a world snapshot or seed. SEGMENT=<name> runs only that segment's
+milestones (see SEGMENTS), spawning in a brand-new world (any seed; world/seed must not
+matter) with its defined starting inventory/chest (SEGMENT_START_STATES) and defined
+target, so every segment runs in parallel across varied seeds and all failures surface
+in one go; no segment gates another. CHECKPOINT_OUT saves the segment end state for
+comparison with the next segment's defined start. The default SEGMENT=all in a fresh
+world with nothing seeded is the unseeded start-to-finish run, kept as final proof only.
 """
 import json, os, re, shutil, subprocess, sys, threading, time, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -50,9 +40,10 @@ MOD, FLAGS = sys.argv[1], sys.argv[2:]
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
 RUN = ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
 SEGMENT = os.environ.get("SEGMENT", "all")
+SEGMENT_START = os.environ.get("SEGMENT_START", "defined")  # defined | checkpoint | fresh
+if os.environ.get("CHECKPOINT_SPAWN") == "defined": SEGMENT_START = "defined"  # alias used by segment lanes
 CHECKPOINT_IN = os.environ.get("CHECKPOINT_IN", "")
 CHECKPOINT_OUT = os.environ.get("CHECKPOINT_OUT", "")
-CHECKPOINT_SPAWN = os.environ.get("CHECKPOINT_SPAWN", "")
 MERGE_IN = [d for d in os.environ.get("MERGE_IN", "").split(",") if d]
 checkpoint = None
 def resolve_checkpoint(raw):
@@ -239,30 +230,45 @@ SEGMENTS = {
     "finale": ["eyes of ender and glass", "find the stronghold", "enter the end",
                "dragon fight", "respawn the dragon", "dragon fight again"],
 }
+# Defined checkpoint states: each segment's input is the previous segment's defined
+# end state (items in inventory, bulk in a chest beside spawn), and its target is its
+# milestone list. Segments therefore start independently and run in parallel; a failure
+# in shelter/iron no longer hides diamond/branches/finale failures. Quantities are the
+# milestone outputs plus the working kit a player would be carrying at that point.
+_DIAMOND_KIT = {"minecraft:diamond_pickaxe": 1, "minecraft:diamond_sword": 1,
+                "minecraft:diamond_helmet": 1, "minecraft:diamond_chestplate": 1,
+                "minecraft:diamond_leggings": 1, "minecraft:diamond_boots": 1,
+                "minecraft:bow": 1, "minecraft:arrow": 64, "minecraft:cooked_beef": 16,
+                "minecraft:cobblestone": 64, "minecraft:shield": 1, "minecraft:bucket": 1,
+                "minecraft:crafting_table": 1, "minecraft:furnace": 1, "minecraft:torch": 16,
+                "minecraft:dirt": 32, "minecraft:stick": 8}
+SEGMENT_START_STATES = {
+    "foundation": {"inv": {}, "chest": {}},
+    "iron": {"inv": {"minecraft:crafting_table": 1, "minecraft:chest": 1, "minecraft:furnace": 1,
+                      "minecraft:stone_sword": 1, "minecraft:torch": 8, "minecraft:stone_pickaxe": 1,
+                      "minecraft:wooden_axe": 1, "minecraft:birch_planks": 8, "minecraft:birch_log": 4,
+                      "minecraft:dirt": 16, "minecraft:cobblestone": 8, "minecraft:stick": 4},
+             "chest": {"minecraft:birch_log": 8, "minecraft:cobblestone": 32}},
+    "diamond": {"inv": {"minecraft:iron_pickaxe": 1, "minecraft:iron_sword": 1, "minecraft:shield": 1,
+                         "minecraft:iron_helmet": 1, "minecraft:iron_chestplate": 1,
+                         "minecraft:iron_leggings": 1, "minecraft:iron_boots": 1,
+                         "minecraft:bucket": 1, "minecraft:crafting_table": 1, "minecraft:furnace": 1,
+                         "minecraft:torch": 16, "minecraft:stone_pickaxe": 1, "minecraft:cobblestone": 32,
+                         "minecraft:dirt": 16, "minecraft:birch_planks": 8, "minecraft:stick": 8,
+                         "minecraft:cooked_beef": 8},
+                "chest": {"minecraft:cobblestone": 64, "minecraft:birch_log": 16}},
+    "enchant": {"inv": dict(_DIAMOND_KIT), "chest": {"minecraft:cobblestone": 64}},
+    "nether": {"inv": dict(_DIAMOND_KIT), "chest": {"minecraft:cobblestone": 64}},
+    "pearls": {"inv": dict(_DIAMOND_KIT), "chest": {"minecraft:cobblestone": 64}},
+    "finale": {"inv": {**_DIAMOND_KIT, "minecraft:blaze_rod": 12, "minecraft:ghast_tear": 6,
+                        "minecraft:ender_pearl": 24, "minecraft:flint_and_steel": 1,
+                        "minecraft:obsidian": 10, "minecraft:enchanting_table": 1,
+                        "minecraft:lapis_lazuli": 3},
+               "chest": {"minecraft:cobblestone": 64}},
+}
 if SEGMENT != "all":
     if SEGMENT not in SEGMENTS: sys.exit(f"unknown SEGMENT {SEGMENT!r}; known: {sorted(SEGMENTS)}")
     MILESTONES = [m for m in MILESTONES if m[0] in SEGMENTS[SEGMENT]]
-
-# Defined end state of each segment = the items its milestones prove, plus the base kit
-# carried from earlier segments. A segment spawned with CHECKPOINT_SPAWN=defined starts
-# with its predecessor's defined end state in inventory (xp = levels earned mining and
-# smelting through that segment, needed for enchanting). Logged line by line at spawn.
-DEFINED_SPAWN = {
-    # Predecessor: diamond (diamond pickaxe/gear, bow, 64 arrow, 16 cooked beef,
-    # 64 cobblestone) over iron (iron pickaxe/sword, shield, bucket) over foundation
-    # (chest, furnace, stone sword, 8 torch, bed).
-    "enchant": (30, [("diamond_pickaxe", 1), ("diamond_sword", 1), ("diamond_helmet", 1),
-                     ("diamond_chestplate", 1), ("diamond_leggings", 1), ("diamond_boots", 1),
-                     ("bow", 1), ("arrow", 64), ("cooked_beef", 16), ("cobblestone", 64),
-                     ("iron_pickaxe", 1), ("iron_sword", 1), ("shield", 1), ("bucket", 1),
-                     ("stone_sword", 1), ("chest", 1), ("furnace", 1), ("crafting_table", 1),
-                     ("torch", 8), ("white_bed", 1)]),
-}
-DEFINED_SPAWN["nether"] = DEFINED_SPAWN["enchant"]
-DEFINED_SPAWN["pearls"] = DEFINED_SPAWN["enchant"]
-if CHECKPOINT_SPAWN == "defined" and SEGMENT not in DEFINED_SPAWN:
-    sys.exit(f"CHECKPOINT_SPAWN=defined has no defined predecessor state for SEGMENT {SEGMENT!r}; "
-             f"known: {sorted(DEFINED_SPAWN)}")
 
 # A failure the companion reports itself ends the milestone at once instead of burning its cap:
 # the queued remainder of a chained order cannot prove the milestone once one link has failed.
@@ -319,16 +325,27 @@ try:
         if MERGE_IN: g1, dim, goal, inv, pos = status()
     else:
         send("companion spawn", 2)
-        if CHECKPOINT_SPAWN == "defined":
-            xp, items = DEFINED_SPAWN[SEGMENT]
-            print(f"defined checkpoint spawn for segment {SEGMENT}: predecessor end state "
-                  f"xp={xp} items={items}", flush=True)
-            send(f"companion xp {xp}", 0.5)
-            for item, n in items:
-                print(f"defined spawn: +{n} minecraft:{item}", flush=True)
-                send(f"companion give minecraft:{item} {n}", 0.25)
+        if SEGMENT != "all" and SEGMENT_START == "defined":
+            state = SEGMENT_START_STATES[SEGMENT]
+            for _ in range(45):
+                g1, dim, goal, inv, pos = status()
+                if dim is not None: break
+                time.sleep(2)
+            if dim is None: sys.exit("defined-start companion never loaded after spawn")
+            print(f"defined checkpoint start segment={SEGMENT} target={SEGMENTS[SEGMENT]} "
+                  f"inv={state['inv']} chest={state['chest']} at {pos} in {dim}", flush=True)
+            for item, n in sorted(state["inv"].items()):
+                send(f"execute in {dim} run companion give {item} {n}", 0.3)
+            if state["chest"]:
+                cx, cy, cz = pos[0] + 2, pos[1], pos[2]
+                send(f"execute in {dim} run setblock {cx} {cy} {cz} minecraft:chest", 0.5)
+                items = ",".join(
+                    '{Slot:%d,id:"%s",count:%d}' % (i, item, n)
+                    for i, (item, n) in enumerate(sorted(state["chest"].items())))
+                send(f"execute in {dim} run data merge block {cx} {cy} {cz} {{Items:[{items}]}}", 0.5)
+                print(f"defined checkpoint chest at {cx},{cy},{cz}: {state['chest']}", flush=True)
             g1, dim, goal, inv, pos = status()
-            print(f"defined spawn loaded at {pos} in {dim} goal={goal} inv={inv}", flush=True)
+            print(f"defined checkpoint loaded inv={inv}", flush=True)
     run_start = time.time()
     # No idle gap between milestones: at unlimited tick rate a few wall seconds of status
     # polling is tens of thousands of game ticks, in which idle chores prospect far underground
@@ -337,7 +354,7 @@ try:
     # the way a player standing there would.
     # First order immediately after spawn, before idle chores move the anchor: shelter builds
     # where the companion stands, and a slope anchor got it stuck on its own roof (run 50594830806).
-    if not checkpoint and CHECKPOINT_SPAWN != "defined":
+    if not checkpoint and not (SEGMENT != "all" and SEGMENT_START == "defined"):
         g1, dim, goal, inv, pos = None, None, "", {}, None
     start_inv = dict(inv)
     for name, order, cap_days, proof in MILESTONES:
