@@ -4155,6 +4155,12 @@ final class EntityBody implements Body {
      */
     BlockPos findStation(Block block) {
         BlockPos seenAt = findBlock(Set.of(block), false);
+        // A station whose approach already wedged/skipped (segment
+        // 51380627413: scaffold place/mine loop x3610 to base-kit cap) is
+        // not re-picked while state is unchanged; placing a carried station
+        // beside us is the ordinary alternative.
+        if (seenAt != null && skipBlocked(seenAt)
+                && me.getEyePosition().distanceToSqr(Vec3.atCenterOf(seenAt)) > REACH_SQ) seenAt = null;
         if (seenAt != null) {
             registerPoi(dev.playertwo.core.work.Pois.Kind.STATION,
                     BuiltInRegistries.BLOCK.getKey(block).toString(), seenAt, 8, "");
@@ -4166,7 +4172,7 @@ final class EntityBody implements Body {
                 dev.playertwo.core.work.Pois.Kind.STATION, BuiltInRegistries.BLOCK.getKey(block).toString());
         if (poi.isPresent() && poi.get().at().dim().equals(dimensionId())) {
             BlockPos at = WorldData.pos(poi.get().at());
-            if (level().hasChunkAt(at) && level().getBlockState(at).is(block)) return at;
+            if (level().hasChunkAt(at) && level().getBlockState(at).is(block) && !skipBlocked(at)) return at;
         }
         return null;
     }
@@ -6839,6 +6845,14 @@ final class EntityBody implements Body {
             }
             stationPhase = 0; stationWait = 0; produced = 0; stationTankSeen = 0;
             KnowledgeLoader.LOG.debug("station {} for {} at {}", sup.station(), r.id(), station);
+        }
+        if (skipBlocked(station)
+                && me.getEyePosition().distanceToSqr(Vec3.atCenterOf(station)) > REACH_SQ) {
+            // Approach to this station already wedged and was skipped; do not
+            // re-approach it unchanged. Release it so the next tick places a
+            // carried station (or fails honestly if none is carried).
+            releaseStation();
+            return Status.RUNNING;
         }
         // Menu-only stations (crafting table, stonecutter, smithing table) have no inventory to
         // insert into: stand at the placed/found station and work the recipe by hand, as a player
