@@ -43,4 +43,27 @@ d = StallDetector(); sig = ((-313, 13, -37), "Obtain[diamond_leggings]", ())
 for t in range(0, 6000, 600):
     assert d.observe(t, sig, ["[playertwo] debug [Player Two] (previous line repeated 99 more times)"] * 30) is None
 print("repeat markers: no abort")
+
+# City doorway identical-replan loop (51274020802): same wedge node+pos
+# every ~102t must abort at the 3rd repeat, not burn 4909 idle ticks.
+d = StallDetector(); sig = ((2111, 64, 8), "GoTo[2122,64,5]", ())
+wedge = "[t] debug [Player Two] approach step no progress: replanning to 2122, 66, 5 node=2113,64,8 index=2/13 dist=1.84 pos=2111, 64, 8 exact=2111.7,64.0,8.11"
+assert d.observe(1033, sig, [wedge]) is None
+assert d.observe(1135, sig, [wedge]) is None
+reason = d.observe(1237, sig, [wedge])
+assert reason and "identical-replan loop" in reason, reason
+print(f"city identical-replan aborted at 1237 game ticks: {reason}")
+
+# Transient wedges at successive nodes (falling column) never abort.
+d = StallDetector()
+for i, x in enumerate((9, 11, 13, 14)):
+    line = f"[t] debug approach step no progress: replanning to 18, -47, 5 node={x},-49,5 pos={x-2}, -49, 5"
+    assert d.observe(249 + i * 150, ((x - 2, -49, 5), "GoTo", ()), [line]) is None
+print("transient successive wedges: no abort")
+
+# Runtime IDENTICAL_REPLAN_LOOP event aborts immediately with its reason.
+d = StallDetector()
+reason = d.observe(1237, sig, ["debug IDENTICAL_REPLAN_LOOP: identical plan x3 to 2122, 64, 5"])
+assert reason and "IDENTICAL_REPLAN_LOOP" in reason, reason
+print("runtime identical-replan event: immediate abort")
 print("stall detector OK (game ticks)")

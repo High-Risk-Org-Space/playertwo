@@ -91,6 +91,8 @@ final class EntityBody implements Body {
     /** Wedged feet cells still in the state they wedged in: planner must route around them.
      *  Fingerprint includes companion cell, so moving on lifts the exclusion (re-pick on change). */
     private java.util.Set<String> wedgeExclusions() {
+        // Diagnostic only (fail-fast proof): reproduce the unfixed identical-replan loop.
+        if (System.getenv("NAV_DISABLE_WEDGE_EXCLUSION") != null) return java.util.Set.of();
         java.util.Set<String> out = new HashSet<>();
         for (var e : skipRegistry.entries().entrySet()) {
             // Only a REPEAT wedge in identical state excludes: a first wedge is often
@@ -119,6 +121,33 @@ final class EntityBody implements Body {
                 + " pos=" + me.blockPosition().toShortString());
         // Goal cell cannot be excluded; skip only once the identical-state loop is proven.
         return !repeat || navPlanTarget == null || !np.equals(navPlanTarget);
+    }
+    // Identical-replan fail-fast: 3rd identical plan fingerprint (route+target) from the
+    // same body cell aborts with reason instead of burning the cap (old city: identical
+    // 13-node route at ticks 1033/1135/1237/1339, then idle to 6000). One identical
+    // replan can be transient; the second is a repeat wedge whose exclusion must change
+    // the route; a third proves the loop. Bound ~204t of no-progress, not 4909 idle.
+    private String lastPlanFingerprint;
+    private BlockPos lastPlanBody;
+    private int identicalPlans;
+    /** True when this plan is the 3rd identical one from unchanged state: caller aborts. */
+    private boolean identicalPlanLoop(BlockPos target, java.util.List<int[]> nodes) {
+        if (nodes == null) return false;
+        StringBuilder sb = new StringBuilder(target.toShortString());
+        for (int[] n : nodes) sb.append(';').append(n[0]).append(',').append(n[1]).append(',').append(n[2]);
+        String fp = sb.toString();
+        BlockPos body = me.blockPosition();
+        if (fp.equals(lastPlanFingerprint) && body.equals(lastPlanBody)) identicalPlans++;
+        else { lastPlanFingerprint = fp; lastPlanBody = body.immutable(); identicalPlans = 1; }
+        if (identicalPlans < 3) return false;
+        event("nav", "travelNav", "identical-replan-loop", target,
+                "reason=IDENTICAL_REPLAN_LOOP plans=" + identicalPlans + " nodes=" + nodes.size()
+                        + " pos=" + body.toShortString() + " tick=" + me.tickCount);
+        dbg("IDENTICAL_REPLAN_LOOP: identical plan x" + identicalPlans + " to " + target.toShortString()
+                + " from " + body.toShortString() + ", aborting instead of idling to cap");
+        identicalPlans = 0;
+        lastPlanFingerprint = null;
+        return true;
     }
     private double bestDist;
     private int noProgress;
@@ -360,7 +389,10 @@ final class EntityBody implements Body {
                             .map(n -> n[0] + "," + n[1] + "," + n[2])
                             .collect(java.util.stream.Collectors.joining(";"))));
                 if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach(); }
-                else {
+                else if (identicalPlanLoop(to, plan.nodes())) {
+                    skipApproach(to.above(2), "IDENTICAL_REPLAN_LOOP identical route replanned x3 from " + me.blockPosition().toShortString());
+                    return;
+                } else {
                     approachNodes = plan.nodes(); approachTarget = to.immutable();
                     approachIndex = Math.min(1, plan.nodes().size() - 1);
                     approachPlacements = plan.placements(); approachStepSince = me.tickCount;
@@ -2110,6 +2142,10 @@ final class EntityBody implements Body {
         if (plan == null && allowPlacement) { startApproach(work, false); return; }
         if (plan == null) {
             skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
+            return;
+        }
+        if (identicalPlanLoop(work, plan.nodes())) {
+            skipApproach(work, "IDENTICAL_REPLAN_LOOP identical route replanned x3 from " + me.blockPosition().toShortString());
             return;
         }
         approachNodes = plan.nodes();

@@ -32,6 +32,18 @@ def _norm(line):
     return _NUM.sub("#", line)[:160]
 
 
+# Identical-replan fail-fast (city doorway, run 51274020802): identical
+# 13-node route replanned at ticks 1033/1135/1237/1339 from unchanged body
+# cell 2111,64,8, then nav idle 4909 ticks to cap. One identical replan can
+# be transient (falling-column clearing); second is a repeat wedge whose
+# exclusion must change the route; third identical plan/wedge from same
+# state is a proven loop -- abort then (~204t of no-progress), not at cap.
+IDENTICAL_REPLAN_LIMIT = 3
+_WEDGE = re.compile(r"approach step (?:no progress|wedged): replanning to ([-\d, ]+) node=([-\d,]+).*?pos=([-\d, ]+)")
+_PLAN = re.compile(r"NAVPLAN .*?route=([-\d,;]+)")
+_ABORT = re.compile(r"IDENTICAL_REPLAN_LOOP.*")
+
+
 class StallDetector:
     def __init__(self, loop_ticks=LOOP_TICKS, stall_ticks=STALL_TICKS):
         self.loop_ticks = loop_ticks
@@ -40,9 +52,23 @@ class StallDetector:
         self.since = None
         self.lines = Counter()
         self.polls = 0
+        self.nav_repeats = Counter()
 
     def observe(self, now, signature, new_log_lines=()):
         """Return abort reason or None. now = game tick; signature: progress state."""
+        # Nav identical-replan loop: checked regardless of signature polls,
+        # because the wedge period (~102t) is far below the generic bounds.
+        for line in new_log_lines:
+            m = _ABORT.search(line)
+            if m:
+                return f"identical-replan loop abort at {int(now)} game ticks: {m[0][:160]}"
+            m = _WEDGE.search(line) or _PLAN.search(line)
+            if m:
+                key = m[0] if _PLAN.search(line) else f"wedge to={m[1].strip()} node={m[2]} pos={m[3].strip()}"
+                self.nav_repeats[key] += 1
+                if self.nav_repeats[key] >= IDENTICAL_REPLAN_LIMIT:
+                    return (f"identical-replan loop: same plan/wedge x{self.nav_repeats[key]} "
+                            f"from unchanged state at {int(now)} game ticks: {key[:160]}")
         if signature != self.sig:
             self.sig, self.since, self.lines, self.polls = signature, now, Counter(), 0
             return None

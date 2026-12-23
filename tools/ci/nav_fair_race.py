@@ -174,7 +174,13 @@ ARENAS = [
 TRACE_RE = re.compile(r"NAVTRACE gt=(\d+) tick=(\d+) pos=([-\d.]+),([-\d.]+),([-\d.]+) block=(-?\d+), (-?\d+), (-?\d+) "
                       r"vel=([-\d.]+),([-\d.]+),([-\d.]+) ground=(\w+) water=(\w+) sprint=(\w+) navDone=(\w+) mining=([-\d.]+) approach=(\d+)/(\d+)")
 EVENT_RE = re.compile(r"NAVEVENT gt=(\d+) tick=(\d+) (\S+)/(\S+)/(\S+) at=([-\d, ]*) pos=([-\d, ]*) mining=([-\d.]+)->([-\d.]+) reason=(.*)")
-PLAN_RE = re.compile(r"NAVPLAN gt=(\d+) tick=(\d+) kind=(\S+) ms=([-\d.]+) nodes=(-?\d+) reached=(\w+)")
+PLAN_RE = re.compile(r"NAVPLAN gt=(\d+) tick=(\d+) kind=(\S+) ms=([-\d.]+) nodes=(-?\d+) reached=(\w+)(?: cost=[-\d.]+ placements=-?\d+ route=(\S+))?")
+# Fail-fast bounds (city doorway 51274020802: identical route x5 every ~102t,
+# then 4909 idle ticks to cap; fixed city legit same-block span ~220t):
+# 3rd identical plan route, runtime identical-replan abort event, or 400t
+# in one block with goal active = FAIL immediately with reason, not cap.
+IDENTICAL_PLAN_LIMIT = 3
+NAV_IDLE_BLOCK_TICKS = 400
 GOAL_RE = re.compile(r"NAVGOAL gt=(\d+) tick=(\d+) target=(-?\d+), (-?\d+), (-?\d+)")
 
 def parse_segment(seg_lines):
@@ -197,7 +203,7 @@ def parse_segment(seg_lines):
         m = PLAN_RE.search(l)
         if m:
             plans.append(dict(gt=int(m[1]), tick=int(m[2]), kind=m[3], ms=float(m[4]),
-                              nodes=int(m[5]), reached=m[6] == "true"))
+                              nodes=int(m[5]), reached=m[6] == "true", route=m[7]))
             continue
         m = GOAL_RE.search(l)
         if m and goal is None:
@@ -339,6 +345,29 @@ def run_sample(name, ox, fills, start, target, cap, clear_box, probes, sample_id
         died = next((l for l in seg if "diag died of" in l), None)
         if died:
             outcome, end_gt = "FAIL death: " + died.strip()[-300:], g0
+            break
+        abort = next((e for e in events if e["action"] in ("identical-replan-loop", "skipped") and e["gt"] >= g0), None)
+        if abort:
+            outcome = f"FAIL {abort['action']}: {abort['reason']}"
+            end_gt = abort["gt"]
+            break
+        routes = [p["route"] for p in plans if p.get("route") and p["gt"] >= g0]
+        repeated = next((r for r in set(routes) if routes.count(r) >= IDENTICAL_PLAN_LIMIT), None)
+        if repeated:
+            outcome = f"FAIL identical-replan-loop: identical plan route x{routes.count(repeated)} route={repeated[:120]}"
+            end_gt = max(p["gt"] for p in plans if p.get("route") == repeated)
+            break
+        idle_run, idle_block = 0, None
+        for t in trace:
+            if t["gt"] < g0:
+                continue
+            idle_run = idle_run + 1 if t["block"] == idle_block else 1
+            idle_block = t["block"]
+            if idle_run >= NAV_IDLE_BLOCK_TICKS:
+                outcome = f"FAIL nav-idle-loop: same block {idle_block} for {idle_run} ticks with goal active"
+                end_gt = t["gt"]
+                break
+        if outcome:
             break
         exact = next((t for t in trace if t["gt"] >= g0 and t["block"] == target), None)
         if exact:
