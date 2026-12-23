@@ -161,7 +161,7 @@ public final class Companion {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
-                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; owner idle, no active order" : "; ordered/queued goal"));
+                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
@@ -172,6 +172,19 @@ public final class Companion {
         if (idle) body.anchorIdle(); else body.anchorGoal();
         idleJobTicks = 0; retryAt = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
+    }
+
+    /** Idle gate inputs, recorded on idle-enter: no active/queued/resume goal,
+     *  autonomy allows, owner idle, post-failure hold passed. */
+    private boolean idleGateOpen() {
+        return goal instanceof Goal.Follow && queue.isEmpty() && !resume.finite()
+                && settings.autonomy != Settings.Autonomy.COMMANDED_ONLY
+                && ticks >= idleHoldUntil;
+    }
+    private String idleGateReason() {
+        return "idle gate: goal=" + goal + " queue=" + queue.size() + " resume=" + resume
+                + " autonomy=" + settings.autonomy + " ownerIdleTicks=" + body.ownerIdleTicks()
+                + " holdUntil=" + idleHoldUntil + " ticks=" + ticks;
     }
 
     public void tick() {
@@ -188,11 +201,18 @@ public final class Companion {
             // underground too, so this never abandons an owner who is down there.
             if (body.escapeIfUnderground()) return;
             body.followOwner(4.0);
-            if (settings.autonomy == Settings.Autonomy.COMMANDED_ONLY) return;
-            if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.unfinished() && body.tidyUp() == Status.RUNNING) return;
+            // One idle gate for every idle entry (free tool, tidy, deposit, chore):
+            // idle reuses task behaviours only when there is no active goal, order
+            // or queued work. Segment 51331149527: idle chores consumed the
+            // foundation cap after shelter finished without chest; freeTool also
+            // bypassed owner-idle/hold checks entirely.
+            if (!idleGateOpen()) return;
+            // Free-tool quick craft is not a chore: it may run while following
+            // (no active goal/order, gate above), without waiting for owner idle.
             Optional<Goal> tool = quickTick++ % 20 == 0 ? freeTool() : Optional.empty();
             if (tool.isPresent()) { start(tool.get(), true); quickCraft = true; }
-            else if (ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS) {
+            else if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS) {
+                if (body.unfinished() && body.tidyUp() == Status.RUNNING) return;
                 if (body.autoDeposit(true) == Status.RUNNING) return;
                 pickIdleChore().ifPresent(g -> start(g, true));
             }
@@ -789,11 +809,17 @@ public final class Companion {
     private boolean buildSkipChest;
     /** The shelter bed could not be got here (no wool): build without it; respawn stays world spawn. */
     private boolean buildSkipBed;
+    /** Exact build materials whose obtain failed once while other materials were still
+     *  missing: deferred, retried after the rest is gathered (segment 51331149527:
+     *  chest species chain failed in a birch forest, shelter built without chest,
+     *  milestone proof unpassable while idle chores burned the cap; logs carried
+     *  later would have crafted it). */
+    private final Set<String> buildDeferred = new HashSet<>();
 
     private void tickBuild(Goal.Build b) {
         if (buildSeen != b) {
             buildSeen = b; buildResolved = null; buildChoice.clear(); buildTried.clear();
-            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false; buildSkipBed = false;
+            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false; buildSkipBed = false; buildDeferred.clear();
             body.beginBuild(b);
         }
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
@@ -811,6 +837,9 @@ public final class Companion {
         for (var e : new TreeMap<>(remaining).entrySet()) {
             int have = inv.getOrDefault(e.getKey(), 0);
             if (have >= e.getValue()) continue;
+            boolean othersMissing = remaining.entrySet().stream().anyMatch(o ->
+                    !o.getKey().equals(e.getKey()) && inv.getOrDefault(o.getKey(), 0) < o.getValue());
+            if (buildDeferred.contains(e.getKey()) && othersMissing) continue;
             // Gather what's missing through the planner, exactly like an Obtain for it.
             // A build material that isn't here (oak logs for shelter planks, run
             // 50687676642) must fail over to the next material kind in a few tries,
@@ -831,6 +860,12 @@ public final class Companion {
                         body.debug("build shelter: no bed gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
                                 .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish());
+                    } else if (group == null && !buildDeferred.contains(e.getKey()) && othersMissing) {
+                        // Defer once: gather the rest first, then retry this material
+                        // with whatever that brought in, before giving up on it.
+                        buildDeferred.add(e.getKey());
+                        body.debug("build material " + e.getKey() + " deferred until other materials gathered (" + planProblem + ")");
+                        continue;
                     } else if (group == null && b.name().equals("shelter") && e.getKey().equals("minecraft:chest") && !buildSkipChest) {
                         buildSkipChest = true;
                         body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");
