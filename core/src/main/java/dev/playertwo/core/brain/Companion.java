@@ -289,6 +289,8 @@ public final class Companion {
         if (clock % 5 != 0) return false;
         boolean worn = !body.wornOut().isEmpty();
         boolean full = body.freeSlots() <= 2;
+        if (worn || full) body.debug("base-trip check worn=" + body.wornOut() + " freeSlots=" + body.freeSlots()
+                + " away=" + body.awayFromBase() + " armed=" + baseTripArmed + " goal=" + goal);
         if (!worn || !full) { baseTripArmed = true; return false; }
         if (!baseTripArmed || !body.awayFromBase()) return false;
         if (goal instanceof Goal.Follow || goal instanceof Goal.Stay
