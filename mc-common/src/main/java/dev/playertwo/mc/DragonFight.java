@@ -756,7 +756,10 @@ final class DragonFight {
                 return Status.RUNNING;
             }
             // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
-            if (cagePearlTries < 3 && body.count("minecraft:ender_pearl") > 0 && contiguousTop(cageStand) < cageStand.getY()) {
+            // No contiguousTop gate: once nav scaffold stands at the stand cell that
+            // gate blocked pearl-first entirely (run 51282715876, zero pearl throws,
+            // nav step-up wedged beside the pillar at y69-71).
+            if (cagePearlTries < 3 && body.count("minecraft:ender_pearl") > 0) {
                 if (me.getY() > c.getY() - 4 && !me.isInWall()) {
                     cageStage = 1;
                     body.dbg("dragon: pearled up to the cage y=" + (int) me.getY());
