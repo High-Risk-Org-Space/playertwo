@@ -233,8 +233,8 @@ public final class ClientCheck {
                 () -> server(() -> companion().inventory.getItem(0).is(Items.TORCH)));
         add("right-click opens the companion GUI", ClientCheck::rightClickCompanion,
                 () -> mc().screen instanceof dev.playertwo.mc.client.CompanionScreen && guiTab(0));
-        add("Stay button", () -> clickGui(110, 120), () -> goal(Goal.Stay.class));
-        add("Follow button", () -> clickGui(56, 120), () -> goal(Goal.Follow.class));
+        add("Stay button", () -> clickGui(92, 120), () -> goal(Goal.Stay.class));
+        add("Follow button", () -> clickGui(50, 120), () -> goal(Goal.Follow.class));
         add("ctrl+click marks the torch slot for restock", () -> { ctrl(true); click(CompanionMenu.BACKPACK, 0); ctrl(false); },
                 () -> server(() -> companion().restock().at(0) != null && companion().restock().at(0).target() == 64));
         add("ctrl+click again unmarks it", () -> { ctrl(true); click(CompanionMenu.BACKPACK, 0); ctrl(false); },

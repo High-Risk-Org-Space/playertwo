@@ -64,10 +64,12 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
         super.init();
         inventoryWidgets.clear(); tasksWidgets.clear(); statusWidgets.clear(); settingsWidgets.clear(); plannerWidgets.clear();
         // Inventory tab
-        add(inventoryWidgets, 30, CompanionMenu.MODE_Y, 52, "Follow", CompanionMenu.BTN_FOLLOW);
-        add(inventoryWidgets, 84, CompanionMenu.MODE_Y, 52, "Stay", CompanionMenu.BTN_STAY);
-        add(inventoryWidgets, 122, CompanionMenu.BACKPACK_Y - 22, 46, "Unload", CompanionMenu.BTN_UNLOAD);
-        add(inventoryWidgets, 8, CompanionMenu.BACKPACK_Y - 22, 30, "Page", CompanionMenu.BTN_PAGE);
+        add(inventoryWidgets, 30, CompanionMenu.MODE_Y, 40, "Follow", CompanionMenu.BTN_FOLLOW);
+        add(inventoryWidgets, 72, CompanionMenu.MODE_Y, 40, "Stay", CompanionMenu.BTN_STAY);
+        add(inventoryWidgets, 114, CompanionMenu.MODE_Y, 54, "Unload", CompanionMenu.BTN_UNLOAD);
+        Button page = Button.builder(Component.literal("Page"), btn -> send(CompanionMenu.BTN_PAGE))
+                .bounds(leftPos + 138, topPos + CompanionMenu.BACKPACK_Y - 16, 30, 14).build();
+        inventoryWidgets.add(page); addRenderableWidget(page);
         // Tasks tab: Add for Get, queue cancels
         Button add = Button.builder(Component.literal("Add"), btn -> {
             int amount = amount();
@@ -86,14 +88,14 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
             tasksWidgets.add(cancel); addRenderableWidget(cancel);
         }
         // Status tab
-        Button planner = Button.builder(Component.literal("Planner"), btn -> plannerOpen = true)
+        Button planner = Button.builder(Component.literal("Planner"), btn -> { plannerOpen = true; menu.overlay = true; })
                 .bounds(leftPos + 116, topPos + 176, 52, 20).build();
         statusWidgets.add(planner); addRenderableWidget(planner);
         // Planner overlay
         Button cancelGoal = Button.builder(Component.literal("Cancel goal"), btn -> send(CompanionMenu.BTN_CANCEL_GOAL))
                 .bounds(leftPos + 44, topPos + 238, 66, 20).build();
         plannerWidgets.add(cancelGoal); addRenderableWidget(cancelGoal);
-        Button close = Button.builder(Component.literal("Close"), btn -> plannerOpen = false)
+        Button close = Button.builder(Component.literal("Close"), btn -> { plannerOpen = false; menu.overlay = false; })
                 .bounds(leftPos + 114, topPos + 238, 44, 20).build();
         plannerWidgets.add(close); addRenderableWidget(close);
         // Settings tab: the full pages that predate this screen (nothing lost)
@@ -112,6 +114,9 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
     private void syncWidgets() {
         inventoryWidgets.forEach(b -> b.visible = menu.tab == 0 && !plannerOpen);
         tasksWidgets.forEach(b -> b.visible = menu.tab == 1 && !plannerOpen);
+        for (int i = 0; i < 4 && i + 1 < tasksWidgets.size(); i++)
+            if (menu.display(CompanionMenu.D_QUEUE + i).isEmpty()
+                    || i == 0 && menu.data(CompanionMenu.DATA_MODE) != 2) tasksWidgets.get(i + 1).visible = false;
         if (amountBox != null) amountBox.visible = menu.tab == 1 && !plannerOpen;
         statusWidgets.forEach(b -> b.visible = menu.tab == 2 && !plannerOpen);
         settingsWidgets.forEach(b -> b.visible = menu.tab == 3 && !plannerOpen);
@@ -157,6 +162,7 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
             smallText(g, TAB_NAMES[i], 4 + i * 34 + 16 - font.width(TAB_NAMES[i]) / 4, -9, DARK);
         }
         panel(g, leftPos, topPos, imageWidth, imageHeight);
+        if (plannerOpen) return;
         text(g, title.getString(), 8, 5, DARK);
         if (menu.tab == 0) inventoryBg(g, mouseX, mouseY);
         else if (menu.tab == 1) tasksBg(g);
@@ -182,8 +188,8 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
         slotBg(g, leftPos + CompanionMenu.RESULT_X, topPos + CompanionMenu.RESULT_Y);
         text(g, "->", CompanionMenu.CRAFT_X + 38, CompanionMenu.CRAFT_Y + 13, GREY);
         text(g, "Craft", CompanionMenu.CRAFT_X, CompanionMenu.CRAFT_Y - 11, DARK);
-        smallText(g, "Ctrl+click a slot to keep it stocked", 30, CompanionMenu.MODE_Y + 22, GREY);
-        text(g, "Backpack " + (menu.page() + 1) + "/2", 44, CompanionMenu.BACKPACK_Y - 16, DARK);
+        text(g, "Backpack " + (menu.page() + 1) + "/2", 8, CompanionMenu.BACKPACK_Y - 13, DARK);
+        smallText(g, "Ctrl+click a slot to keep it stocked", 64, CompanionMenu.BACKPACK_Y - 11, GREY);
         for (int r = 0; r < 3; r++) for (int c = 0; c < 9; c++)
             slotBg(g, leftPos + 8 + c * 18, topPos + CompanionMenu.BACKPACK_Y + r * 18);
     }
@@ -212,8 +218,8 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
         float yaw = (float) Math.atan((cx - mouseX) / 40f) * 20f;
         float pitch = (float) Math.atan((bottom - 40 - mouseY) / 40f) * 20f;
         float oldBody = e.yBodyRot, oldYaw = e.getYRot(), oldPitch = e.getXRot(), oldHead = e.yHeadRot;
-        e.yBodyRot = 180 + yaw;
-        e.setYRot(180 + yaw);
+        e.yBodyRot = yaw;
+        e.setYRot(yaw);
         e.setXRot(-pitch);
         e.yHeadRot = e.getYRot();
         var dispatcher = minecraft.getEntityRenderDispatcher();
@@ -424,6 +430,7 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
             if (mouseX >= x && mouseX < x + 32 && mouseY >= y && mouseY < y + 30) {
                 menu.tab = i;
                 plannerOpen = false;
+                menu.overlay = false;
                 syncWidgets();
                 return true;
             }

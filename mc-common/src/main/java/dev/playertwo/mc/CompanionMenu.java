@@ -80,6 +80,7 @@ public final class CompanionMenu extends AbstractContainerMenu {
     private final int[] data = new int[DATA_COUNT];
     private int page; // backpack page: 0 = rows 1-3, 1 = rows 4-5
     public int tab; // client only: 0 Inventory, 1 Tasks, 2 Status, 3 Settings
+    public boolean overlay; // client only: planner popup open, hide slots under it
     private String getItem = GET_PRESETS.get(0);
     private long lastRefresh = -100;
 
@@ -121,8 +122,12 @@ public final class CompanionMenu extends AbstractContainerMenu {
             });
         }
         for (int r = 0; r < 3; r++) for (int c = 0; c < 9; c++)
-            addSlot(new Slot(inv, c + r * 9 + 9, 8 + c * 18, PLAYER_Y + r * 18));
-        for (int c = 0; c < 9; c++) addSlot(new Slot(inv, c, 8 + c * 18, HOTBAR_Y));
+            addSlot(new Slot(inv, c + r * 9 + 9, 8 + c * 18, PLAYER_Y + r * 18) {
+                @Override public boolean isActive() { return !overlay; }
+            });
+        for (int c = 0; c < 9; c++) addSlot(new Slot(inv, c, 8 + c * 18, HOTBAR_Y) {
+            @Override public boolean isActive() { return !overlay; }
+        });
         for (int i = 0; i < DISPLAY_SLOTS; i++)
             addSlot(new Slot(display, i, -1000, -1000) {
                 @Override public boolean isActive() { return false; }
