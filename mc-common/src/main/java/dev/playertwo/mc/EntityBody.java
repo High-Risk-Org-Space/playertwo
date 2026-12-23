@@ -1545,58 +1545,9 @@ final class EntityBody implements Body {
         me.getNavigation().stop();
     }
 
-    /** Dig a 1-block step out of a steep bank or place a scaffold block to climb out; true while actively mining. */
-    private boolean escapePool(BlockPos dry) {
-        int waterY = me.getBlockY();
-        while (waterY < me.getBlockY() + 4 && !level().getFluidState(new BlockPos(me.getBlockX(), waterY + 1, me.getBlockZ())).isEmpty()) waterY++;
-        double dx = dry.getX() + 0.5 - me.getX(), dz = dry.getZ() + 0.5 - me.getZ();
-        List<net.minecraft.core.Direction> dirs = new ArrayList<>();
-        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            if (dx * d.getStepX() + dz * d.getStepZ() >= 0) dirs.add(d);
-        }
-        dirs.sort(Comparator.comparingDouble((net.minecraft.core.Direction d) -> -(dx * d.getStepX() + dz * d.getStepZ())));
-        BlockPos base = new BlockPos(me.getBlockX(), waterY, me.getBlockZ());
-        for (var d : dirs) {
-            BlockPos ahead = base.relative(d);
-            BlockPos step = ahead.above(), head = ahead.above(2);
-            BlockPos blocker = solid(step) ? step : solid(head) ? head : null;
-            if (blocker != null && canDigPoolBlock(blocker)) {
-                me.getNavigation().stop();
-                mineCell(blocker);
-                return true;
-            }
-        }
-        String id = scaffoldItem();
-        if (id != null) {
-            for (var d : dirs) {
-                BlockPos ahead = base.relative(d);
-                if (level().getBlockState(ahead).canBeReplaced() && !solid(ahead.above()) && !solid(ahead.above(2))
-                        && (within == null || within.test(ahead))
-                        && !me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(ahead))
-                        && placeScaffold(ahead, id)) {
-                    me.getNavigation().stop();
-                    return false;
-                }
-            }
-            BlockPos floor = base.below();
-            if (level().getBlockState(floor).canBeReplaced() && me.getY() >= floor.getY() + 1.0
-                    && (within == null || within.test(floor))
-                    && placeScaffold(floor, id)) {
-                me.getNavigation().stop();
-                return false;
-            }
-        }
-        return false;
-    }
 
     boolean solid(BlockPos p) { return !level().getBlockState(p).getCollisionShape(level(), p).isEmpty(); }
 
-    private boolean canDigPoolBlock(BlockPos p) {
-        if (scaffold.contains(p)) return false; // own platform/step: mining it loops place/mine (run 50947769846)
-        BlockState st = level().getBlockState(p);
-        return st.getDestroySpeed(level(), p) >= 0 && !st.hasBlockEntity() && !unsafe(p)
-                && mayChange(p) && (within == null || within.test(p));
-    }
 
     private BlockPos nearestDrySpot() {
         BlockPos c = me.blockPosition(), best = null; double bd = Double.MAX_VALUE;
