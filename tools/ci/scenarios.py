@@ -816,6 +816,21 @@ def on_table_step_down(ox):
     return cmds, (ox + 5, -59, 5), gear, "get 1 stone sword", \
         lambda y, inv, log: inv.get("minecraft:stone_sword", 0) >= 1
 
+def active_goal_no_idle(ox):
+    """Idle reuses task behaviours, never during an active goal: order 64
+    cobblestone from a stone wall; no idle-enter after the order's goal-start."""
+    cmds = [f"fill {ox} -61 0 {ox+12} -61 10 minecraft:stone",
+            f"fill {ox+8} -60 0 {ox+12} -55 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1"]
+    def passed(y, inv, log):
+        if inv.get("minecraft:cobblestone", 0) < 64:
+            return False
+        start = log.rfind("goal-start target=Obtain[item=minecraft:cobblestone")
+        if start < 0:
+            start = log.find("Obtain[item=minecraft:cobblestone, count=64]")
+        return start >= 0 and "idle-enter" not in log[start:]
+    return cmds, (ox + 5, -60, 5), gear, "get 64 cobblestone", passed
+
 def flooded_retrieve(ox):
     """Dev segment 51324405446: died drowning in a flooded pocket, respawned
     above, retrieve route's swim-down node was refused as dig-straight-down
@@ -1214,6 +1229,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),
              ("craft sword stepping down off crafting table", 180, on_table_step_down),
+             ("active goal runs without idle chores", 300, active_goal_no_idle),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
              ("get stone pickaxe in ocean does not trigger base return", 300, ocean_no_base_return),
              ("mining run worn tool full pack returns to base", 600, mining_run_base_return),

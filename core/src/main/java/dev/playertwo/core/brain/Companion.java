@@ -161,7 +161,7 @@ public final class Companion {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
-                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; owner idle, no active order" : "; ordered/queued goal"));
+                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
@@ -172,6 +172,19 @@ public final class Companion {
         if (idle) body.anchorIdle(); else body.anchorGoal();
         idleJobTicks = 0; retryAt = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
+    }
+
+    /** Idle gate inputs, recorded on idle-enter: no active/queued/resume goal,
+     *  autonomy allows, owner idle, post-failure hold passed. */
+    private boolean idleGateOpen() {
+        return goal instanceof Goal.Follow && queue.isEmpty() && !resume.finite()
+                && settings.autonomy != Settings.Autonomy.COMMANDED_ONLY
+                && ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS;
+    }
+    private String idleGateReason() {
+        return "idle gate: goal=" + goal + " queue=" + queue.size() + " resume=" + resume
+                + " autonomy=" + settings.autonomy + " ownerIdleTicks=" + body.ownerIdleTicks()
+                + " holdUntil=" + idleHoldUntil + " ticks=" + ticks;
     }
 
     public void tick() {
@@ -188,11 +201,16 @@ public final class Companion {
             // underground too, so this never abandons an owner who is down there.
             if (body.escapeIfUnderground()) return;
             body.followOwner(4.0);
-            if (settings.autonomy == Settings.Autonomy.COMMANDED_ONLY) return;
-            if (body.ownerIdleTicks() >= IDLE_AFTER_TICKS && body.unfinished() && body.tidyUp() == Status.RUNNING) return;
+            // One idle gate for every idle entry (free tool, tidy, deposit, chore):
+            // idle reuses task behaviours only when there is no active goal, order
+            // or queued work. Segment 51331149527: idle chores consumed the
+            // foundation cap after shelter finished without chest; freeTool also
+            // bypassed owner-idle/hold checks entirely.
+            if (!idleGateOpen()) return;
+            if (body.unfinished() && body.tidyUp() == Status.RUNNING) return;
             Optional<Goal> tool = quickTick++ % 20 == 0 ? freeTool() : Optional.empty();
             if (tool.isPresent()) { start(tool.get(), true); quickCraft = true; }
-            else if (ticks >= idleHoldUntil && body.ownerIdleTicks() >= IDLE_AFTER_TICKS) {
+            else {
                 if (body.autoDeposit(true) == Status.RUNNING) return;
                 pickIdleChore().ifPresent(g -> start(g, true));
             }
