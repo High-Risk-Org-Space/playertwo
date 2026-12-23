@@ -742,6 +742,15 @@ public final class Planner {
         // pickaxes and 64 sticks before mining gold ore already in view made the
         // iron-tier route lose to prospecting nether gold ore in the overworld (#68).
         if (!digging || !p[0].equals("pickaxe") || minTier < 1) return ready;
+        // Spares are best-effort from carried materials only: stocking sticks
+        // via a log-species gather chain ahead of the goal wandered oak->
+        // spruce->birch->jungle->bamboo with a stone pickaxe already held
+        // (gravel arena run 51247550152). Replacements re-plan on breakage.
+        int carriedSticks = ready.have.getOrDefault("minecraft:stick", 0);
+        int carriedWood = ready.have.entrySet().stream()
+                .filter(e -> e.getKey().endsWith("_planks") || e.getKey().endsWith("_log") || e.getKey().endsWith("_wood"))
+                .mapToInt(java.util.Map.Entry::getValue).sum();
+        if (carriedSticks < 16 && carriedWood == 0) return ready;
         List<String> cheap = tools.atTier("pickaxe", 1);
         final State stocked = ready;
         int held = cheap.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
