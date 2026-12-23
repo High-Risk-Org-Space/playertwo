@@ -1,0 +1,32 @@
+name: nav-fair-race
+# SPIKE ONLY: fair-race navigation benchmark, Automatone lane. Never on dev/main.
+on:
+  push:
+    branches: ["spike/nav-fair-race-automatone"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  nav-fair-race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    concurrency: { group: "nav-fair-race-${{ github.ref }}", cancel-in-progress: true }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
+          restore-keys: gradle-
+      - name: Spike automatone jar (benchmark branch only)
+        run: python3 tools/ci/spike_automatone.py
+      - name: Fair-race navigation benchmark (Automatone)
+        run: python3 -I tools/ci/nav_fair_race.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: nav-fair-race-log, path: ci-out/nav-fair-race-*.log, if-no-files-found: ignore }
