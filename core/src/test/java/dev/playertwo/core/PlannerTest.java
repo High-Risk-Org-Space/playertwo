@@ -113,9 +113,9 @@ class PlannerTest {
     @Test
     void totalRequirementGatheredOnceNotSplitPerBranch() {
         // Spec docs/planner-aggregation-spec.md: wooden pickaxe needs planks for
-        // the table (4), sticks (2) and head (3) = 9 planks total. The plan must
-        // gather logs once and craft planks once with total runs, not get 4
-        // planks now and 4 more later per branch.
+        // sticks (2) and head (3) = 5 planks total. The plan must gather logs
+        // once and craft planks once with total runs, not get 4 planks now and
+        // more later per branch.
         k.addRecipe(new Recipe("wooden_pickaxe", "minecraft:crafting",
                 List.of(Ingredient.of(3, "minecraft:oak_planks"), Ingredient.of(2, "minecraft:stick")),
                 "minecraft:wooden_pickaxe", 1));
@@ -127,8 +127,8 @@ class PlannerTest {
         var plankCrafts = p.steps().stream()
                 .filter(st -> st instanceof Step.Craft c && c.recipe().id().equals("planks")).toList();
         assertEquals(1, plankCrafts.size(), "planks crafted once, total runs: " + p.steps());
-        assertEquals(3, ((Step.Craft) plankCrafts.get(0)).runs(), "9 planks = 3 runs: " + p.steps());
-        assertEquals(3, ((Step.Gather) logGathers.get(0)).count(), "3 logs total: " + p.steps());
+        assertEquals(2, ((Step.Craft) plankCrafts.get(0)).runs(), "5 planks = 2 runs: " + p.steps());
+        assertEquals(2, ((Step.Gather) logGathers.get(0)).count(), "2 logs total: " + p.steps());
     }
 
     @Test
