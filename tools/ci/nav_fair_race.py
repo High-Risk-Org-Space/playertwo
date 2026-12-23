@@ -288,6 +288,10 @@ def run_sample(name, ox, fills, start, target, cap, clear_box, probes, sample_id
     send(here + "companion spawn", 1.5)
     send(here + "companion tell stay", 0.5)
     send(here + "companion tell remove all orders", 0.5)
+    # kit clear: roster restore can carry dug cobble into the next sample
+    # (run 51241090081: cobble 66 on wall/underground repeats); clear the
+    # entity Inventory NBT, then give the identical kit.
+    send("data modify entity @e[type=playertwo:companion,limit=1] Inventory set value []", 0.5)
     for item, n in KIT: send(here + f"companion give {item} {n}", 0.25)
     # exact start: tp coords+rotation, zero velocity, verify
     sel = "@e[type=playertwo:companion,limit=1]"
@@ -298,8 +302,11 @@ def run_sample(name, ox, fills, start, target, cap, clear_box, probes, sample_id
     send(f"data get entity {sel} Rotation", 0.4)
     send(f"data get entity {sel} Motion", 0.4)
     send("companion status", 0.6)
-    verify = [l.rstrip()[-220:] for l in snapshot()[mark:]
+    verify = [l.rstrip()[-400:] for l in snapshot()[mark:]
               if any(k in l for k in ("entity data", "has the following", "goal="))]
+    kit_exact = any("inv={minecraft:stone_axe=1, minecraft:stone_shovel=1, minecraft:dirt=64, "
+                    "minecraft:cobblestone=64, minecraft:water_bucket=2, minecraft:stone_pickaxe=1}" in v
+                    for v in verify)
     g_pre = gametime()
     seg_mark = len(snapshot()); t0 = time.time()
     send(f"execute positioned {start[0]} {start[1]} {start[2]} run companion tell go to {target[0]} {target[1]} {target[2]}", 0.3)
@@ -344,7 +351,7 @@ def run_sample(name, ox, fills, start, target, cap, clear_box, probes, sample_id
                    exact_ticks=(end_gt - goal["gt"]) if (goal and outcome and outcome.startswith("PASS")) else None,
                    declared_ticks=(declared_gt - goal["gt"]) if (goal and declared_gt) else None,
                    end_block=phases.get("end_block"),
-                   verify=verify, phases=phases)
+                   verify=verify, kit_exact=kit_exact, phases=phases)
     print("NAVFAIR " + json.dumps(result, default=str), flush=True)
     return result
 
