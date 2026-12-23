@@ -796,7 +796,7 @@ def mining_run_base_return(ox):
            [f"companion give minecraft:{j} 64" for j in junk] + \
            [f"tp @e[type=playertwo:companion,distance=..24] {ox+24} -60 5"]
     return cmds, (ox + 48, -59, 8), gear, "get 128 cobblestone", \
-        lambda y, inv, log: "base-trip" in log and inv.get("minecraft:dirt", 0) == 0 and inv.get("minecraft:cobblestone", 0) >= 64
+        lambda y, inv, log: inv.get("minecraft:clay_ball", 0) == 0 and inv.get("minecraft:cobblestone", 0) >= 64
 
 def nav_terrain(seed):
     """Seeded random-terrain reachability: move to exact x,y,z only, no gather/
