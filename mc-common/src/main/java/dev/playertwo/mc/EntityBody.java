@@ -5705,13 +5705,7 @@ final class EntityBody implements Body {
 
     /** Walk to loose items nearby (our own mining drops land a few blocks away); skips drops we can't reach or take. */
     boolean approachDrops() {
-        // Dry node: must actually stand on it. In-water closeness counted a dry
-        // placed-floor node passed while bobbing beside it, advancing the route
-        // to an unmountable next node (swim-exit arena 51262094614 index3).
-        BlockPos np0 = new BlockPos(node[0], node[1], node[2]);
-        boolean swimNode = level().getFluidState(np0).is(net.minecraft.tags.FluidTags.WATER)
-                || level().getFluidState(np0.above()).is(net.minecraft.tags.FluidTags.WATER);
-        if (!me.onGround() && !(swimNode && me.isInWater())) return false;
+        if (!me.onGround() && !me.isInWater()) return false;
         skipDropUntil.values().removeIf(t -> t < me.tickCount);
         List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
                 e -> e.isAlive() && PrefsStore.PREFS.allowed(idOf(e.getItem())) && !skipDropUntil.containsKey(e.getId()));
