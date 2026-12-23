@@ -9,7 +9,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -100,7 +99,8 @@ public final class CompanionMenu extends AbstractContainerMenu {
             addSlot(new Slot(armour, i, ARMOUR_X, ARMOUR_Y + i * 18) {
                 @Override public boolean isActive() { return tab == 0; }
                 @Override public boolean mayPlace(ItemStack s) {
-                    return slot == EquipmentSlot.OFFHAND || Mob.getEquipmentSlotForItem(s) == slot;
+                    return slot == EquipmentSlot.OFFHAND || s.getItem() instanceof net.minecraft.world.item.ArmorItem a && a.getEquipmentSlot() == slot
+                            || slot == EquipmentSlot.CHEST && s.is(Items.ELYTRA);
                 }
                 @Override public int getMaxStackSize() { return slot == EquipmentSlot.OFFHAND ? 64 : 1; }
             });
