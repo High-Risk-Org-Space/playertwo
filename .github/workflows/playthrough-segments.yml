@@ -28,7 +28,6 @@ on:
         options: [all, foundation, iron, diamond, branches, enchant, nether, pearls, finale]
 permissions:
   contents: read
-env:
 jobs:
   marker:
     if: github.event_name != 'workflow_dispatch'
