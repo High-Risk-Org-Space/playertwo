@@ -1955,9 +1955,11 @@ final class EntityBody implements Body {
     private double approachBestDist = Double.MAX_VALUE;
     private int approachBestTick;
 
+    private boolean approachBackingUp;
+
     private void clearApproach() {
         approachNodes = null; approachTarget = null; approachIndex = 0; approachReplans = 0; approachRestockTried = false;
-        approachPartial = false;
+        approachPartial = false; approachBackingUp = false;
         me.setSprintWanted(false);
     }
 
@@ -2237,7 +2239,22 @@ final class EntityBody implements Body {
             // body jumps pressed against the scaffold side and never gets on
             // top (bridge-to-log run 51286127823, body 5,-56 node 6,-55).
             boolean stepUp = next[1] > me.getY() + 0.5;
-            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp ? 1.0 : 0.7);
+            // Pressed against the step with no run-up, jump cycles in place with
+            // zero horizontal motion (bridge-to-log run 51288644230, exact
+            // 5.70,-55.98 pressed at scaffold edge x=6.0). Back to the previous
+            // node's centre first, then charge the step like a player.
+            double nodeFlat = Math.hypot(me.getX() - c.x, me.getZ() - c.z);
+            double prevFlat = Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5));
+            if (stepUp && !me.isInWater() && nodeFlat < 1.1 && prevFlat > 0.4) approachBackingUp = true;
+            if (approachBackingUp) {
+                if (prevFlat < 0.35 || !stepUp) approachBackingUp = false;
+                else {
+                    if (prev[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
+                    me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 1.0);
+                    return;
+                }
+            }
+            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp ? 1.2 : 0.7);
         }
     }
 
