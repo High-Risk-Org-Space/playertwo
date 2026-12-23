@@ -1069,6 +1069,8 @@ final class EntityBody implements Body {
                 + " health=" + me.getHealth() + " fall=" + me.fallDistance + " motionY=" + String.format(Locale.ROOT, "%.2f", me.getDeltaMovement().y)
                 + " tools=" + toolDurability()
                 + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem()
+                + " navSkip=" + (navSkipTarget == null ? "none" : navSkipTarget.toShortString() + " until" + navSkipUntil)
+                + " planFailedUntil=" + navPlanFailedUntil + " approach=" + (approachNodes == null ? "none" : approachNodes.size() + " nodes")
                 + " hunt=" + huntKey + " prey=" + (huntPrey == null ? "none" : huntPrey.blockPosition().toShortString() + "/" + (int) huntPrey.getHealth() + "hp")
                 + " drop=" + (lastDropAt == null ? "none" : lastDropAt.toShortString()) + " inv=" + inventory();
     }
@@ -5883,7 +5885,16 @@ final class EntityBody implements Body {
 
     private boolean wander(boolean forLogs) {
         if (wanderTo != null) {
-            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil) wanderTo = null;
+            if (me.blockPosition().distSqr(wanderTo) < 9) {
+                // Dwell at the leg endpoint scanning: prey spawns 24-128 out on the
+                // 400t cycle and is acquired within scan radius; sweeping leg-to-leg
+                // with no dwell never lets an encounter accumulate (passive arena
+                // run 51289170755 nearestCow dist93.9 after 12000t of legs).
+                wanderTo = null; wanderCooldown = Math.max(wanderCooldown, me.tickCount + 200);
+                event("explore", "wander", "search-dwell", me.blockPosition(), "scanning at leg endpoint");
+                return true;
+            }
+            if (me.tickCount > wanderUntil) wanderTo = null;
             else {
                 // Destination is a goto through unified navigation: vanilla pathing
                 // fails from inside a shaft/roofed pocket and the gather source then
@@ -5961,7 +5972,12 @@ final class EntityBody implements Body {
             double cx = jobAnchor != null ? jobAnchor.getX() : me.getX();
             double cz = jobAnchor != null ? jobAnchor.getZ() : me.getZ();
             int x = (int) Math.floor(cx + Math.cos(a) * r), z = (int) Math.floor(cz + Math.sin(a) * r);
-            BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+            // Enclosed leg Y is the anchor floor, not the heightmap: heightmap is the
+            // roof top, so legs dug onto the roof and goto-prey from there idled
+            // (dark arena run 51289170755 pos14,-55,-28 prey below dist19.2).
+            int gy = enclosed ? (jobAnchor != null ? jobAnchor.getY() : me.blockPosition().getY())
+                    : level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            BlockPos g = new BlockPos(x, gy, z);
             if (!withinWanderBound(g)) continue;
             var path = me.getNavigation().createPath(g, 1);
             if (path != null && me.getNavigation().moveTo(path, 1.0)) {
@@ -6265,6 +6281,16 @@ final class EntityBody implements Body {
         if (species == MobTactics.Species.OTHER && me.distanceToSqr(prey) > 6.0 && !canShoot
                 && me.getHealth() / me.getMaxHealth() >= 0.35) {
             BlockPos preyCell = prey.blockPosition();
+            if (navSkippedNear(preyCell)) {
+                // Goto to this prey was wedge-skipped: travelNav returns silently
+                // until expiry and the watchdog fails the step every 100t in place
+                // (dark arena run 51289170755 can't-get-to x10, nav idle). Ignore
+                // this prey and search for another instead of idling on the skip.
+                event("hunt", "goto-prey-skipped", src.id(), preyCell, "nav skip active; ignoring prey, searching");
+                huntIgnoreId = prey.getId(); huntIgnoreUntil = me.tickCount + 600;
+                huntPrey = null; huntWaitSince = me.tickCount;
+                return Status.RUNNING;
+            }
             if (huntNavTarget == null || huntNavTarget.distSqr(preyCell) > 9) huntNavTarget = preyCell;
             event("hunt", "goto-prey", src.id(), huntNavTarget, "unified navigation to prey");
             travelNav(huntNavTarget);

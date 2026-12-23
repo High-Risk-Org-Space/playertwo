@@ -275,12 +275,15 @@ public final class Compat {
     // Debug counters for the failure dump: distinguishes spawn-too-far / too-rare / despawn.
     static long spawnAttempts, spawnOk, spawnRejectDist, spawnRejectRules, spawnRejectObstruct, spawnDespawns;
     static int spawnChunks, spawnMonsterCap, spawnMonsterCount, spawnCreatureCap, spawnCreatureCount;
+    static final java.util.Map<String,Integer> spawnOkByCategory = new java.util.TreeMap<>();
+    static String spawnCreatureSpecies = "";
     static String spawnerStats() {
         return "spawner chunks=" + spawnChunks + " monster=" + spawnMonsterCount + "/" + spawnMonsterCap
                 + " creature=" + spawnCreatureCount + "/" + spawnCreatureCap
                 + " attempts=" + spawnAttempts + " spawned=" + spawnOk + " rejectDist=" + spawnRejectDist
                 + " rejectRules=" + spawnRejectRules + " rejectObstruct=" + spawnRejectObstruct
-                + " despawns=" + spawnDespawns;
+                + " despawns=" + spawnDespawns + " spawnedByCat=" + spawnOkByCategory
+                + " creatureSpecies=" + spawnCreatureSpecies;
     }
 
     static void spawnAround(ServerLevel level, net.minecraft.core.BlockPos centre) {
@@ -330,6 +333,12 @@ public final class Compat {
         spawnMonsterCount = counts.getOrDefault(net.minecraft.world.entity.MobCategory.MONSTER, 0);
         spawnCreatureCap = net.minecraft.world.entity.MobCategory.CREATURE.getMaxInstancesPerChunk() * chunks.size() / 289;
         spawnCreatureCount = counts.getOrDefault(net.minecraft.world.entity.MobCategory.CREATURE, 0);
+        var species = new java.util.TreeMap<String,Integer>();
+        for (var m : level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
+                new net.minecraft.world.phys.AABB(centre).inflate(128)))
+            if (m.getType().getCategory() == net.minecraft.world.entity.MobCategory.CREATURE)
+                species.merge(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(m.getType()).toString(), 1, Integer::sum);
+        spawnCreatureSpecies = species.toString();
         boolean persistentCycle = level.getGameTime() % 400 == 0;
         for (var category : net.minecraft.world.entity.MobCategory.values()) {
             int maxPerChunk = category.getMaxInstancesPerChunk();
@@ -381,7 +390,7 @@ public final class Compat {
                             net.minecraft.world.entity.MobSpawnType.NATURAL, group);
                     if (level.addFreshEntity(mob)) {
                         counts.merge(category, 1, Integer::sum);
-                        spawnOk++;
+                        spawnOk++; spawnOkByCategory.merge(category.name(), 1, Integer::sum);
                     }
                 }
             }
