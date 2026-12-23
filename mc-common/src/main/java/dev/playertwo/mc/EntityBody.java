@@ -420,6 +420,7 @@ final class EntityBody implements Body {
     // suffocation, retrieve trips and tool breakage (segments run 51208549097:
     // deaths x6, wedged x558, tool broke x222, stair phaseTicks 97910).
     private long retrieveTotalTicks, inWallTicks, toolBreakTotal;
+    private int suffocationTick = -1;
     private boolean retrieveTook;
     private double retrieveBest;
     private String retrieveKey;
@@ -1249,7 +1250,7 @@ final class EntityBody implements Body {
      * than taking a cave/cliff drop at full damage.
      */
     private void safetyReflex() {
-        if (me.isInWall()) inWallTicks++;
+        if (me.isInWall()) { inWallTicks++; suffocationTick = me.tickCount; }
         BlockPos head = me.blockPosition().above();
         BlockState hs = level().getBlockState(head);
         BlockPos buried = me.blockPosition();
@@ -2248,7 +2249,17 @@ final class EntityBody implements Body {
                     if (unsafe(p)) return INF; // lava in or beside the cell would flow into the dig
                     double cost = 2 + hardness * 4;
                     if (own.contains(p)) cost += 24; // don't dig our own bridge or pillar out from under the route
-                    if (s.is(BlockTags.SAND) || s.is(net.minecraft.world.level.block.Blocks.GRAVEL)) cost += 6; // falling blocks refill the hole
+                    if (s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
+                        // Falling blocks refill the hole and suffocate: price the whole
+                        // column above, not one block, so routes go around/under a
+                        // sand/gravel column instead of climbing into it (segments
+                        // run 51208549097: 5 inWall deaths; arena health 20->16).
+                        int column = 0;
+                        for (int dy = 1; dy <= 8; dy++)
+                            if (level().getBlockState(p.above(dy)).getBlock() instanceof net.minecraft.world.level.block.FallingBlock) column++;
+                            else break;
+                        cost += 6 + 8.0 * column;
+                    }
                     return cost;
                 });
             }
@@ -2257,7 +2268,9 @@ final class EntityBody implements Body {
                 return supportCache.computeIfAbsent(key(x, y, z), k -> {
                     BlockPos floor = new BlockPos(x, y - 1, z);
                     BlockState s = level().getBlockState(floor);
-                    if (!s.getCollisionShape(level(), floor).isEmpty()) return 0.0;
+                    if (!s.getCollisionShape(level(), floor).isEmpty())
+                        // Standing on sand/gravel: the floor itself can fall away.
+                        return s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? 12.0 : 0.0;
                     if (!s.canBeReplaced() || s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
                     for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
                         if (level().getFluidState(floor.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return INF;
@@ -2633,6 +2646,11 @@ final class EntityBody implements Body {
 
     /** Break one adjacent block with the best tool; false while it's still in progress. */
     boolean mineCell(BlockPos cell) {
+        // Suffocating: the reflex digs the head/buried cell this tick; any other
+        // mining same tick switches the shared progress cell and neither dig
+        // completes while the column refills (inWall deaths, run 51208549097).
+        if (me.tickCount == suffocationTick && !cell.equals(me.blockPosition().above())
+                && !cell.equals(me.blockPosition())) return false;
         BlockState st = level().getBlockState(cell);
         if (st.isAir() || !st.getFluidState().isEmpty()) return true;
         Vec3 c = Vec3.atCenterOf(cell);
@@ -2705,6 +2723,11 @@ final class EntityBody implements Body {
             return Dig.WORKING;
         }
         BlockPos feet = me.blockPosition();
+        // Support-before-dig: clear a falling column over the destination from
+        // beside the step BEFORE removing the cells that support it. Clearing
+        // after mining let the column fall into the head cell and refill it
+        // (segments run 51208549097 inWall deaths digging sand head cell).
+        if (clearFalling(dest)) return Dig.WORKING;
         for (BlockPos cell : cells) {
             BlockState st = level().getBlockState(cell);
             if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
