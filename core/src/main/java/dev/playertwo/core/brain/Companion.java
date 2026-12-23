@@ -677,10 +677,25 @@ public final class Companion {
         }
         if (st == Status.SUCCESS) {
             steps.poll(); failures = 0; lastStepProblem = ""; lastStepProblemItem = "";
-            // Felling a whole tree or ore vein yields more than one step asked for: re-plan so we don't gather it again.
+            // Felling a whole tree or ore vein can yield more than the step
+            // asked for: only then is the remaining plan wrong. Exact yield
+            // must not discard B/C and replan (plan stability, audit 1:
+            // yield=plannedCount replanned an identical plan twice). Replan
+            // only when what is in hand already covers every later gather
+            // of the same item, so those steps are genuinely redundant.
             boolean sameItemLater = s instanceof Step.Gather g
                     && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item()));
-            if (sameItemLater) planned = false;
+            if (s instanceof Step.Gather g && sameItemLater) {
+                int laterTotal = steps.stream()
+                        .filter(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item()))
+                        .mapToInt(next -> ((Step.Gather) next).count()).sum();
+                // Surplus is yield beyond what the step planned to add, not
+                // inventory in hand: that stock is earmarked for the crafts
+                // between here and the later gather.
+                int expectedDelta = Math.max(0, g.count() - Math.max(0, stepStartHave));
+                int surplus = body.inventory().getOrDefault(g.item(), 0) - Math.max(0, stepStartHave) - expectedDelta;
+                if (surplus >= laterTotal) planned = false;
+            }
             // Plan-stability: remainingAfter must equal remainingBefore minus
             // the completed step; a full replan here is recorded with the
             // gather's actual yield so self-induced vs chance is decidable.

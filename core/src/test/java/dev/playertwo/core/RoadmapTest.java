@@ -184,6 +184,44 @@ class RoadmapTest {
     }
 
     @Test
+    void exactYieldGatherKeepsRemainingPlan() throws java.io.IOException {
+        // Plan stability: doing A must not change B/C. A gather yielding
+        // exactly its planned count, with a later gather of the same item,
+        // keeps the remaining plan; only surplus covering later gathers
+        // replans (replansWhenGatherYieldsEnoughForLaterSteps).
+        AdapterRegistry ad = new AdapterRegistry();
+        try (var r = new java.io.InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/minecraft.json"))) { ad.load(r); }
+        Knowledge k = new Knowledge();
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3));
+        k.addRecipe(new Recipe("planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_log")), "minecraft:oak_planks", 4));
+        k.addRecipe(new Recipe("table", "minecraft:crafting", List.of(Ingredient.of(4, "minecraft:oak_planks")), "minecraft:crafting_table", 1));
+        k.addRecipe(new Recipe("stick", "minecraft:crafting", List.of(Ingredient.of(2, "minecraft:oak_planks")), "minecraft:stick", 4));
+        k.addRecipe(new Recipe("pick", "playertwo:crafting_table",
+                List.of(Ingredient.of(3, "minecraft:oak_planks"), Ingredient.of(2, "minecraft:stick")), "minecraft:wooden_pickaxe", 1));
+        int[] plans = {0};
+        Fake f = new Fake() {
+            @Override public void decision(String action, String target, String reason) {
+                if (action.equals("plan-chosen")) plans[0]++;
+            }
+            @Override public Status craft(Recipe r, int runs, RecipeSupport s) {
+                for (var in : r.inputs()) {
+                    String use = in.alternatives().stream().filter(a -> inv.getOrDefault(a, 0) >= in.count() * runs).findFirst().orElse(null);
+                    if (use == null) return Status.FAILED;
+                    inv.merge(use, -in.count() * runs, Integer::sum);
+                }
+                inv.merge(r.output(), r.outputCount() * runs, Integer::sum);
+                return Status.SUCCESS;
+            }
+        };
+        var c = new Companion(f, new Planner(k, ad));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:wooden_pickaxe", 1));
+        for (int i = 0; i < 20 && !(c.goal() instanceof Goal.Follow); i++) c.tick();
+        assertEquals(1, f.inv.getOrDefault("minecraft:wooden_pickaxe", 0));
+        assertEquals(1, plans[0], "exact-yield steps must not discard and replan the remaining plan");
+    }
+
+    @Test
     void fightingPausesTheJobWhichThenResumes() {
         Fake f = new Fake();
         Companion c = companion(f);
