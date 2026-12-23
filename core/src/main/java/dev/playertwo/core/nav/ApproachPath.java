@@ -130,10 +130,16 @@ public final class ApproachPath {
                 return new Plan(nodes, placed.getOrDefault(bestPartial, 0), bestPartialG, false);
             }
             // Horizontal neighbours: step down, level, step up, or drop through open air.
+            // Diagonals are first-class costed moves (a player runs diagonally, not in a
+            // staircase of cell centres), but only through an already-open corner: both
+            // orthogonal columns beside the diagonal must be clear at feet and head, so a
+            // diagonal never cuts a solid corner and never digs diagonally -- digging
+            // stays cardinal, where support-before-dig and falling-column clearing apply.
             for (int[] d : DIRS) {
                 for (int dy = -3; dy <= 1; dy++) {
                     Node next = new Node(node.x() + d[0], node.y() + dy, node.z() + d[1]);
                     if (!inside(next, minX, maxX, minY, maxY, minZ, maxZ)) continue;
+                    if (d[0] != 0 && d[1] != 0 && !cornerOpen(world, node, next)) continue;
                     double step = stepCost(world, node, next, dy, allowPlacement);
                     if (Double.isInfinite(step)) continue;
                     relax(world, node, next, g + step, target, reach, best, parent, placed, open, allowPlacement);
@@ -159,7 +165,15 @@ public final class ApproachPath {
         return null;
     }
 
-    private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+
+    /** Both orthogonal columns beside a diagonal step already open at the landing feet/head. */
+    private static boolean cornerOpen(VoxelWorld world, Node from, Node next) {
+        return world.clearCost(next.x(), next.y(), from.z()) == 0
+                && world.clearCost(next.x(), next.y() + 1, from.z()) == 0
+                && world.clearCost(from.x(), next.y(), next.z()) == 0
+                && world.clearCost(from.x(), next.y() + 1, next.z()) == 0;
+    }
     private static final double PLACE_COST = 4.0;
 
     private static void relax(VoxelWorld world, Node from, Node next, double g, int[] target, double reach,
@@ -184,7 +198,7 @@ public final class ApproachPath {
         double feet = world.clearCost(next.x(), next.y(), next.z());
         double head = world.clearCost(next.x(), next.y() + 1, next.z());
         if (Double.isInfinite(feet) || Double.isInfinite(head)) return VoxelWorld.INF;
-        double cost = 1 + feet + head;
+        double cost = Math.hypot(next.x() - from.x(), next.z() - from.z()) + feet + head;
         if (dy == 1) {
             // Hopping up needs headroom over the cell we jump from, too.
             double headroom = world.clearCost(from.x(), from.y() + 2, from.z());

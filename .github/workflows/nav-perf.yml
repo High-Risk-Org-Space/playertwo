@@ -2,7 +2,7 @@ name: nav-perf
 # SPIKE ONLY: shared navigation performance benchmark. Never on dev/main.
 on:
   push:
-    branches: ["spike/nav-perf-pe", "spike/nav-perf-automatone", "spike/nav-perf-approach", "feat/nav-segmented-sprint"]
+    branches: ["spike/nav-perf-pe", "spike/nav-perf-automatone", "spike/nav-perf-approach", "feat/nav-segmented-sprint", "feat/nav-fluid-execution"]
   workflow_dispatch:
 permissions:
   contents: read

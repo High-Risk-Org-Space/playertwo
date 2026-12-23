@@ -2035,7 +2035,10 @@ final class EntityBody implements Body {
     private void followApproach(BlockPos work) {
         if (approachNodes == null) { startApproach(work, true); return; }
         while (approachIndex < approachNodes.size()
-                && (arrived(approachNodes.get(approachIndex)) || passedClearNode(approachNodes.get(approachIndex)))) {
+                && (arrived(approachNodes.get(approachIndex))
+                    // Level nodes only: a pillar node must not count mid-jump before its block lands.
+                    || (approachNodes.get(approachIndex)[1] == approachNodes.get(Math.max(0, approachIndex - 1))[1]
+                        && passedClearNode(approachNodes.get(approachIndex))))) {
             approachIndex++;
             approachStepSince = me.tickCount;
             approachBestDist = Double.MAX_VALUE;
@@ -2181,7 +2184,15 @@ final class EntityBody implements Body {
         if (clearFalling(nextPos)) { holdPosition(); return; }
         for (BlockPos cell : dig) {
             if (cell.equals(work)) continue; // the plan never digs the target itself
-            if (solid(cell)) { if (mineCell(cell)) noteProgress(); return; }
+            if (solid(cell)) {
+                if (mineCell(cell)) noteProgress();
+                // Press forward while mining, the way a player tunnels: collision holds
+                // the body at the wall, and the step into the opened cell starts from
+                // motion instead of a standstill. Falling columns already returned
+                // above with holdPosition, so this never presses under a column.
+                me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.6);
+                return;
+            }
         }
         BlockPos floor = nextPos.below();
         if (next[1] < prev[1] && !level().getFluidState(floor).isEmpty()) {
@@ -2209,46 +2220,70 @@ final class EntityBody implements Body {
         if (clearFalling(nextPos)) return; // never step under a gravel/sand column
         me.getNavigation().stop();
         if (next[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
-        // Lookahead execution: over a clear level run (no dig, no place, solid floor, same
-        // height -- all read off the plan itself) steer for the far end of the run instead
-        // of stop-starting at every cell centre, and sprint it the way a player would.
-        // Dig/place/step cells keep the careful 0.7 single-cell step. The companion has no
-        // hunger to spend, so the cost that gates sprint is terrain, priced by the plan.
-        int runEnd = approachIndex;
-        while (runEnd + 1 < approachNodes.size() && runEnd - approachIndex < 12) {
-            int[] a = approachNodes.get(runEnd), b = approachNodes.get(runEnd + 1);
+        // Fluid execution: string-pull the route. Over clear nodes (no dig, no place,
+        // solid floor -- read off the plan itself) steer for the farthest node whose
+        // sampled corridor from the body is open, instead of stop-starting at every
+        // cell centre. Turns and single steps are fine when the corridor proves the
+        // line is clear; a blocked corridor shortens the pull, which replaces the old
+        // straight-and-aligned restriction that wedged on corners (nav-perf
+        // wall/traverse40). Sprint the run the way a player would, sprint-jumping
+        // clear level stretches; the companion has no hunger to spend, so terrain
+        // priced by the plan is what gates speed.
+        int maxEnd = approachIndex;
+        while (maxEnd + 1 < approachNodes.size() && maxEnd - approachIndex < 12) {
+            int[] a = approachNodes.get(maxEnd), b = approachNodes.get(maxEnd + 1);
+            // Level only: string-pulling at speed across step-up bridge nodes
+            // overshot the edge into lava beside the route (seed 63, died at
+            // 13.87,-56.45,3.18). Steps keep the careful single-cell step.
             if (b[1] != a[1]) break;
-            // Straight only: steering for a far node around a corner presses the body into
-            // the corner wall and wedges the step (nav-perf wall/underground, 600t timeout).
-            if (runEnd > approachIndex) {
-                int[] p0 = approachNodes.get(runEnd - 1);
-                if (b[0] - a[0] != a[0] - p0[0] || b[2] - a[2] != a[2] - p0[2]) break;
-            }
             BlockPos bp = new BlockPos(b[0], b[1], b[2]);
             if (solid(bp) || solid(bp.above()) || !solid(bp.below())
                     || !level().getFluidState(bp).isEmpty()) break;
-            runEnd++;
+            maxEnd++;
+        }
+        int runEnd = approachIndex;
+        // The step into the next node must itself be level to pull through it.
+        for (int e = next[1] == prev[1] ? maxEnd : approachIndex; e > approachIndex; e--) {
+            if (corridorClear(approachNodes.get(e))) { runEnd = e; break; }
         }
         int run = runEnd - approachIndex;
-        // Aligned with the run line? Spawning (or landing) off-line and steering diagonally
-        // for the far node cuts the corner into whatever stands beside the route and wedges
-        // the step for its full 600t timeout (nav-perf wall/traverse40). Off-line, steer
-        // for the next node's centre first; lookahead starts once the body is on the line.
-        boolean aligned = false;
+        boolean nextClear = !solid(nextPos) && !solid(nextPos.above()) && solid(nextPos.below());
         if (run >= 1) {
-            int[] far0 = approachNodes.get(runEnd);
-            double dx = Math.signum(far0[0] - next[0]), dz = Math.signum(far0[2] - next[2]);
-            double lateral = Math.abs((me.getX() - (next[0] + 0.5)) * dz - (me.getZ() - (next[2] + 0.5)) * dx);
-            aligned = lateral < 0.6;
-        }
-        if (run >= 1 && aligned && next[1] == prev[1]) {
             int[] far = approachNodes.get(runEnd);
-            me.setSprintWanted(run >= 2 && me.onGround() && !me.isInWater());
+            boolean sprint = run >= 2 && !me.isInWater();
+            me.setSprintWanted(sprint);
+            // No sprint-jump: measured slower than grounded sprint in this executor
+            // (long500 2154t jumping vs 1546t grounded, runs 51242113091/51209227655);
+            // the arc plus move-control steering loses what the jump gains.
             me.getMoveControl().setWantedPosition(far[0] + 0.5, far[1], far[2] + 0.5, 1.0);
         } else {
             me.setSprintWanted(false);
-            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
+            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, nextClear ? 1.0 : 0.7);
         }
+    }
+
+    /** Sampled straight line body -> node centre: feet/head open and floor solid all the way. */
+    private boolean corridorClear(int[] node) {
+        double x0 = me.getX(), y0 = me.getY(), z0 = me.getZ();
+        double x1 = node[0] + 0.5, y1 = node[1], z1 = node[2] + 0.5;
+        double dist = Math.hypot(x1 - x0, z1 - z0);
+        int steps = Math.max(1, (int) Math.ceil(dist / 0.25));
+        for (int i = 1; i <= steps; i++) {
+            double t = (double) i / steps;
+            double x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
+            BlockPos feet = BlockPos.containing(x, y + 0.1, z);
+            if (solid(feet) || solid(feet.above())) return false;
+            // Floor within one step below the line: a drop or gap on the line means the
+            // pull would steer over air the plan intended to bridge or step around.
+            if (!solid(feet.below()) && !solid(feet.below(2))) return false;
+            // No fluid under the line either: floor two below with lava between
+            // steered the body over a lava canopy it then fell into (seed 63,
+            // run 51243071554, died of lava at 12.40,-56.63,6.70).
+            if (!level().getFluidState(feet).isEmpty()
+                    || !level().getFluidState(feet.below()).isEmpty()
+                    || !level().getFluidState(feet.below(2)).isEmpty()) return false;
+        }
+        return true;
     }
 
     private boolean arrived(int[] node) {
@@ -2274,7 +2309,11 @@ final class EntityBody implements Body {
         // following node's cells while the body stayed blocked by this one
         // (arena run 51227517686 node=9 index7/17, x8 feet/head=sand).
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
-        return me.onGround() && Math.abs(me.getY() - node[1]) < 0.6
+        // Airborne counts: sprint-jumping over a level node is passing it. Requiring
+        // onGround left the index ~13 blocks behind the body on long500, steering
+        // backwards to a stale far node and wedge-replanning every ~17 blocks
+        // (run 51240817616 long500 3530t vs 1546t grounded sprint).
+        return Math.abs(me.getY() - node[1]) < 1.4
                 && !solid(np) && !solid(np.above())
                 && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
     }
