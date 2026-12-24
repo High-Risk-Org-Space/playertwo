@@ -1912,7 +1912,7 @@ final class EntityBody implements Body {
                                 ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : poiAt(poiKind);
                 jobAnchor = poi != null ? poi : me.blockPosition();
-            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); searchPlan = null; searchLegTarget = null; event("gather", "gather", "job-switch", null, key); }
+            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); searchPlan = null; searchLegTarget = null; prospectMoveTarget = null; event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
@@ -3098,6 +3098,8 @@ final class EntityBody implements Body {
     private int prospectWedgedTotal, prospectRelocateTotal;
     private net.minecraft.core.Direction pdir = net.minecraft.core.Direction.NORTH;
     private BlockPos prospectCursor;
+    private BlockPos prospectMoveTarget;
+    private int prospectMoveTick;
 
     private boolean prospecting(String id) { return id.equals(prospectId) && me.tickCount - lastProspectTick < 400 && prospectBlocked < 8 && prospectAdvances < 3000; }
 
@@ -3109,7 +3111,17 @@ final class EntityBody implements Body {
         prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
         resetMining("prospect", "relocate: " + reason);
         registerPoi(dev.playertwo.core.work.Pois.Kind.MINE, String.valueOf(prospectId), me.blockPosition(), 64, reason);
-        dbg("prospecting " + prospectId + " relocating (" + reason + ") at " + me.blockPosition().toShortString() + " heading " + pdir);
+        // Relocation moves to new ground, never rotates in place on the same
+        // flooded/wedged spot (iron12345 segments 51520524990: relocating
+        // 33,62,-8 -> 35,62,-6 -> 31,62,-6, branch level y=17 never reached).
+        BlockPos from = me.blockPosition();
+        int tx = from.getX() + pdir.getStepX() * 48, tz = from.getZ() + pdir.getStepZ() * 48;
+        int ty = level().hasChunk(tx >> 4, tz >> 4)
+                ? level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
+                : from.getY();
+        prospectMoveTarget = new BlockPos(tx, ty, tz);
+        prospectMoveTick = me.tickCount;
+        dbg("prospecting " + prospectId + " relocating (" + reason + ") at " + from.toShortString() + " heading " + pdir + " to " + prospectMoveTarget.toShortString());
         event("prospect", "prospect", "relocate", null, reason);
     }
 
@@ -3178,6 +3190,18 @@ final class EntityBody implements Body {
             if (prospectBlocked >= 8) relocateProspect("wedged");
         }
         BlockPos p = me.blockPosition();
+        if (prospectMoveTarget != null) {
+            if (p.distSqr(prospectMoveTarget) <= 9 || me.tickCount - prospectMoveTick > 2400) {
+                event("prospect", "prospect", "relocate-arrived", prospectMoveTarget,
+                        p.distSqr(prospectMoveTarget) <= 9 ? "arrived" : "expired");
+                prospectMoveTarget = null;
+                prospectAdvanceTick = me.tickCount;
+            } else {
+                noteProgress();
+                travelNav(prospectMoveTarget);
+                return true;
+            }
+        }
         // Digging a staircase while swimming goes nowhere: mining is slow afloat, the current
         // drifts the dig off its cells, and every direction wedges in turn until the watchdog
         // aborts the gather (iron segment run 50609471757, flooded cave at 10,62,-152, both
