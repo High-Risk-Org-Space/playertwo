@@ -1,11 +1,11 @@
-package dev.playertwo.mc;
+package dev.playertwo.mc.category.inventory;
 
 import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.world.item.ItemStack;
 
 /** The inside of a backpack item, whichever mod made it; each loader reaches it its own way. */
-interface Bag {
+public interface Bag {
     /** Returns what didn't fit. */
     ItemStack put(ItemStack in);
 

@@ -1,5 +1,7 @@
 package dev.playertwo.mc;
 
+import dev.playertwo.mc.category.inventory.Bag;
+
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.storage.Storage;
 import net.minecraft.nbt.CompoundTag;

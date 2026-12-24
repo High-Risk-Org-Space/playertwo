@@ -1,4 +1,4 @@
-package dev.playertwo.core.explore;
+package dev.playertwo.core.category.finding;
 
 import java.util.ArrayList;
 import java.util.List;

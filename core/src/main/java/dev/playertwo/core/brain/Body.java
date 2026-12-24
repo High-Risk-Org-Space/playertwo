@@ -81,7 +81,7 @@ public interface Body {
     /** Come to the owner; SUCCESS on arrival, never teleports. */
     default Status comeToOwner(double comfortableDistance) { return Status.FAILED; }
     Status stay();
-    /** One step of sleeping in a bed; SUCCESS when asleep/woke, FAILED with problem() reason (day, no bed). */
+    /** Platform implementation of interaction at a bed; SUCCESS when asleep/woke, FAILED with problem() reason (day, no bed). Call via {@link #interact}. */
     default Status sleep() { return Status.FAILED; }
     /** One step of clearing everything above the marked level; SUCCESS when nothing is left, FAILED if some of it can't be removed. */
     default Status flatten() { return Status.FAILED; }
@@ -128,9 +128,28 @@ public interface Body {
     default Status respawnDragon() { return Status.FAILED; }
     /** One step of returning to a death spot and picking the dropped things / grave contents back up. */
     default Status retrieve(Goal.Retrieve retrieve) { return Status.FAILED; }
-    /** One step of enchanting at a table, paid for with the companion's own levels and lapis. */
+    /**
+     * One step of the interaction category: use a standing block.
+     * {@code station} names the block kind ("enchanting_table", "anvil",
+     * "grindstone", "bed"); {@code item} is what is put into it (empty for a
+     * bed); {@code option} is the choice made there (wanted enchantment path,
+     * "combine"/"repair", or empty). Goals compose this category; there is no
+     * enchanting executor above this dispatch. The goal-named methods below
+     * are the platform implementation behind it until EntityBody is split
+     * into per-category components (docs/category-regroup-spec.md).
+     */
+    default Status interact(String station, String item, String option) {
+        return switch (station) {
+            case "enchanting_table" -> enchant(item, option);
+            case "anvil" -> anvil(item, "combine".equals(option));
+            case "grindstone" -> grindstone(item);
+            case "bed" -> sleep();
+            default -> Status.FAILED;
+        };
+    }
+    /** Platform implementation of interaction at an enchanting table. Call via {@link #interact}. */
     default Status enchant(String item, String enchantment) { return Status.FAILED; }
-    /** One step of anvil repair/combine, paid for with the companion's own levels. */
+    /** Platform implementation of interaction at an anvil. Call via {@link #interact}. */
     default Status anvil(String item, boolean combine) { return Status.FAILED; }
     /** A prerequisite only the body can derive (anvil repair material from the damaged item). */
     record Need(java.util.List<String> alternatives, int count) {}
@@ -144,7 +163,7 @@ public interface Body {
     default String experienceItem() { return null; }
     /** Use carried experience items until {@code levels} is reached. */
     default Status gainLevels(int levels) { return Status.FAILED; }
-    /** One step of stripping enchantments at a grindstone. */
+    /** Platform implementation of interaction at a grindstone. Call via {@link #interact}. */
     default Status grindstone(String item) { return Status.FAILED; }
     /** One step of encoding a carried blank AE2 pattern for {@code item} and fitting it into a nearby pattern provider. */
     default Status encodePattern(String item) { return Status.FAILED; }

@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import dev.playertwo.core.blueprint.Blueprints;
 import dev.playertwo.core.machine.MachineConnections;
-import dev.playertwo.core.machine.MachineGroupLayout;
+import dev.playertwo.core.category.placing.MachineGroupLayout;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 

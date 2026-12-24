@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.playertwo.core.brain.CommandParser;
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.brain.GoalCodec;
-import dev.playertwo.core.explore.Exploration;
-import dev.playertwo.core.explore.Exploration.Bearing;
-import dev.playertwo.core.explore.Exploration.Point;
+import dev.playertwo.core.category.finding.Exploration;
+import dev.playertwo.core.category.finding.Exploration.Bearing;
+import dev.playertwo.core.category.finding.Exploration.Point;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 

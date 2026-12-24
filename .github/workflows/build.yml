@@ -53,7 +53,7 @@ jobs:
           python3 -I tools/ci/check_scenarios.py || failed=1
           sh ./gradlew --no-daemon --console=plain :core:test || failed=1
           node --test tools/telemetry/test/worker.test.mjs
-          python3 tools/ci/test_dump_format.py && python3 tools/ci/test_stall.py || failed=1
+          python3 tools/ci/test_dump_format.py && python3 tools/ci/test_stall.py && python3 tools/ci/test_shard_scenarios.py || failed=1
           mkdir out
           for m in $LOADER_MODULES; do
             flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge
@@ -73,12 +73,19 @@ jobs:
         with: { name: jars, retention-days: 7, path: out/*.jar, if-no-files-found: error }
 
   # ---- intention-based tests ----
-  scenario:
+  # Matched scenarios are sharded 4-10 per machine, at most 10 machines at
+  # once (tools/ci/shard_scenarios.py). The whole-chain playthrough without a
+  # scenario regex is one run and stays a single shard.
+  scenario-prepare:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 120 # the whole-chain playthrough alone may use 100 of these
-    concurrency: { group: "scenario-${{ github.ref }}", cancel-in-progress: true }
+    timeout-minutes: 10
     permissions: { contents: read, pull-requests: read }
+    outputs:
+      run: ${{ steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough' }}
+      module: ${{ steps.marker.outputs.module }}
+      set: ${{ steps.marker.outputs.set }}
+      matrix: ${{ steps.shard.outputs.matrix || steps.shard-playthrough.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -96,10 +103,38 @@ jobs:
               gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[] | .title, (.body // "")' || true
             fi
           } | python3 -I tools/ci/markers.py >> "$GITHUB_OUTPUT"
-      - if: (steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough')
+      - id: shard
+        if: steps.marker.outputs.regex != ''
+        env:
+          REGEX: ${{ steps.marker.outputs.regex }}
+          MODULE: ${{ steps.marker.outputs.module }}
+          SCENARIO_SET: ${{ steps.marker.outputs.set }}
+        run: |
+          matrix=$(python3 tools/ci/shard_scenarios.py --module "$MODULE" --set "$SCENARIO_SET" --regex "$REGEX")
+          echo "shards: $matrix" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - id: shard-playthrough
+        if: steps.marker.outputs.regex == '' && steps.marker.outputs.set == 'playthrough'
+        run: echo 'matrix={"include":[{"shard":1,"count":1,"regex":""}]}' >> "$GITHUB_OUTPUT"
+
+  scenario:
+    needs: scenario-prepare
+    if: needs.scenario-prepare.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120 # the whole-chain playthrough alone may use 100 of these
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix: ${{ fromJSON(needs.scenario-prepare.outputs.matrix) }}
+    concurrency: { group: "scenario-${{ github.ref }}-${{ matrix.shard }}", cancel-in-progress: true }
+    permissions: { contents: read, pull-requests: read }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - if: needs.scenario-prepare.outputs.run == 'true'
         uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
-      - if: (steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough')
+      - if: needs.scenario-prepare.outputs.run == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -112,26 +147,26 @@ jobs:
       # pack manifest scripts' hash plus scenario set/module (loader+version);
       # jars live only in this CI cache, never in the repo. A partial restore
       # still helps: entries are per version id and hash-verified.
-      - if: steps.marker.outputs.regex != ''
+      - if: matrix.regex != ''
         id: mod-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/playertwo/mod-jars
-          key: mod-jars-v1-${{ runner.os }}-${{ steps.marker.outputs.set }}-${{ steps.marker.outputs.module }}-${{ hashFiles('tools/ci/forge_pack.sh', 'tools/ci/pack_mods.py', 'tools/ci/mods_test.sh', 'tools/ci/mod_cache.py', 'tools/dev/resolve_mods.py') }}
+          key: mod-jars-v1-${{ runner.os }}-${{ needs.scenario-prepare.outputs.set }}-${{ needs.scenario-prepare.outputs.module }}-${{ hashFiles('tools/ci/forge_pack.sh', 'tools/ci/pack_mods.py', 'tools/ci/mods_test.sh', 'tools/ci/mod_cache.py', 'tools/dev/resolve_mods.py') }}
           restore-keys: |
-            mod-jars-v1-${{ runner.os }}-${{ steps.marker.outputs.set }}-${{ steps.marker.outputs.module }}-
+            mod-jars-v1-${{ runner.os }}-${{ needs.scenario-prepare.outputs.set }}-${{ needs.scenario-prepare.outputs.module }}-
             mod-jars-v1-${{ runner.os }}-
       - name: Run the matching scenarios only
-        if: (steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough')
+        if: needs.scenario-prepare.outputs.run == 'true'
         env:
-          REGEX: ${{ steps.marker.outputs.regex }}
-          MODULE: ${{ steps.marker.outputs.module }}
-          SCENARIO_SET: ${{ steps.marker.outputs.set }}
-          TICK_RATE: ${{ (steps.marker.outputs.set == 'outcomes' || steps.marker.outputs.set == 'dragon') && '10000' || '' }}
-          RANDOM_TICK: ${{ steps.marker.outputs.set == 'outcomes' && '30' || '' }}
+          REGEX: ${{ matrix.regex }}
+          MODULE: ${{ needs.scenario-prepare.outputs.module }}
+          SCENARIO_SET: ${{ needs.scenario-prepare.outputs.set }}
+          TICK_RATE: ${{ (needs.scenario-prepare.outputs.set == 'outcomes' || needs.scenario-prepare.outputs.set == 'dragon') && '10000' || '' }}
+          RANDOM_TICK: ${{ needs.scenario-prepare.outputs.set == 'outcomes' && '30' || '' }}
         run: |
           flags=; [ "$MODULE" = forge-1.20.1 ] && flags=-PwithForge
-          echo "scenario regex: $REGEX on $MODULE ${SCENARIO_SET:+(set $SCENARIO_SET)}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "scenario shard ${{ matrix.shard }} (${{ matrix.count }} tests) regex: $REGEX on $MODULE ${SCENARIO_SET:+(set $SCENARIO_SET)}" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "mod-jar cache: exact-hit=${{ steps.mod-cache.outputs.cache-hit }} restored-key=${{ steps.mod-cache.outputs.cache-matched-key }}" | tee -a "$GITHUB_STEP_SUMMARY"
           # Mod sets need their mods installed, the way the nightly installs them: the pack set is
           # the production Forge server, the named sets are Fabric dev servers with that mod.
@@ -149,9 +184,9 @@ jobs:
             tinkers) HEAD_MESSAGE="[scenario:$REGEX]" bash tools/ci/mods_test.sh 1.20.1 hephaestus ;;
             *) HEAD_MESSAGE="[scenario:$REGEX]" python3 tools/ci/scenarios.py "$MODULE" $flags ;;
           esac
-      - if: "!cancelled() && (steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough')"
+      - if: "!cancelled() && needs.scenario-prepare.outputs.run == 'true'"
         uses: actions/upload-artifact@v4
-        with: { name: scenario-logs, retention-days: 7, path: ci-out/, if-no-files-found: ignore }
+        with: { name: "scenario-logs-${{ matrix.shard }}", retention-days: 7, path: ci-out/, if-no-files-found: ignore }
 
   # ---- publish: dev only ----
   publish:
