@@ -1045,7 +1045,7 @@ public final class KnowledgeLoader {
                 var dmgAttr = living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
                 double dmg = dmgAttr == null ? 0.0 : dmgAttr.getValue();
                 boolean dangerous = hostile && (dmg >= 6.0 || living.getMaxHealth() >= 40.0);
-                String weapon = dangerous ? "sword:iron" : hostile ? "sword:stone" : "sword:wood";
+                String weapon = dangerous ? "weapon:iron" : hostile ? "weapon:stone" : "weapon:wood";
                 String armour = dangerous ? "armour:iron" : null;
                 // Ranch food is derived once, isolated: a failure here must
                 // never abort the mob's remaining loot sources (cow leather

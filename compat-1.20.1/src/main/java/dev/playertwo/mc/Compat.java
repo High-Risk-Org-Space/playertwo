@@ -48,6 +48,11 @@ public final class Compat {
     /** Hunger points it restores, or 0 if it isn't food. */
     public static int nutrition(ItemStack s) { var f = s.getItem().getFoodProperties(); return f == null ? 0 : f.getNutrition(); }
     public static float saturation(ItemStack s) { var f = s.getItem().getFoodProperties(); return f == null ? 0 : f.getSaturationModifier(); }
+    /** True when eating it can apply a harmful effect, derived from its food data. */
+    public static boolean harmfulFood(ItemStack s) {
+        var f = s.getItem().getFoodProperties();
+        return f != null && f.getEffects().stream().anyMatch(e -> e.getFirst().getEffect().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL);
+    }
 
     public static net.minecraft.nbt.CompoundTag parseTag(String snbt) throws com.mojang.brigadier.exceptions.CommandSyntaxException { return net.minecraft.nbt.TagParser.parseTag(snbt); }
 
