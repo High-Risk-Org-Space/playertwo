@@ -368,3 +368,12 @@ short_grass/fern exist: double-plant blocks are skipped whole, most
 likely a variant-sampling exception discarding the block. Fix:
 per-state sampling isolation so one bad variant never discards a
 block's other states.
+
+Sampling notes prove tall_grass/large_fern are generated, both half
+states sampled, yet no drops from any tool variant: their loot does
+not materialise through getDrops at the sampling origin. General
+fallback: when sampling yields nothing, derive drops from the
+block's loot-table data (item entries, chance and tool conditions),
+so data-declared drops are sources even when sampling cannot see
+them. Packed ice/blue ice remain silk-gated in that data and are
+not claimed.

@@ -1033,6 +1033,7 @@ public final class KnowledgeLoader {
                   }
                 }
                 if (totals.isEmpty() && GENERATED_BLOCKS.contains(blockId)) SAMPLING_NOTES.add(blockId + " generated but no sampled drops states=" + states);
+                if (totals.isEmpty()) lootTableFallback(server, blockId, totals);
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
                 // Bulk worldgen material (gravel/dirt/sand/base stone) is prospectable
@@ -1130,6 +1131,60 @@ public final class KnowledgeLoader {
                 SAMPLING_NOTES.add(block + ": " + ex);
             }
         }
+    }
+
+
+    /** Data-declared drops when sampling sees none (double plants):
+     *  parse the block loot table's item entries with chance/tool
+     *  conditions into the same totals shape sampling produces. */
+    private static void lootTableFallback(net.minecraft.server.MinecraftServer server, String blockId, Map<String, double[]> totals) {
+        try {
+            var id = Compat.id(blockId);
+            var res = server.getResourceManager().getResource(
+                    Compat.id(id.getNamespace() + ":loot_table/blocks/" + id.getPath() + ".json"));
+            if (res.isEmpty()) return;
+            try (var in = res.get().open()) {
+                var root = com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+                collectLootEntries(root, 1.0, false, totals);
+            }
+        } catch (Exception e) {
+            SAMPLING_NOTES.add(blockId + " loot-table fallback: " + e);
+        }
+    }
+
+    private static void collectLootEntries(com.google.gson.JsonElement el, double chance, boolean shearsOnly, Map<String, double[]> totals) {
+        if (el.isJsonArray()) { for (var c : el.getAsJsonArray()) collectLootEntries(c, chance, shearsOnly, totals); return; }
+        if (!el.isJsonObject()) return;
+        var obj = el.getAsJsonObject();
+        if (obj.has("conditions"))
+            for (var c : obj.getAsJsonArray("conditions")) {
+                if (!c.isJsonObject()) continue;
+                var cond = c.getAsJsonObject();
+                String type = cond.has("condition") ? cond.get("condition").getAsString() : "";
+                if (type.endsWith("random_chance") && cond.has("chance")) chance *= cond.get("chance").getAsDouble();
+                if (type.endsWith("random_chance_with_enchanted_bonus") && cond.has("unenchanted_chance"))
+                    chance *= cond.get("unenchanted_chance").getAsDouble();
+                if (type.endsWith("match_tool") && cond.toString().contains("shears")) shearsOnly = true;
+                if (type.endsWith("inverted") && cond.toString().contains("shears")) shearsOnly = false;
+                if (type.endsWith("match_tool") && cond.toString().contains("silk_touch")) chance = 0; // silk-only: not planner-representable
+            }
+        String type = obj.has("type") ? obj.get("type").getAsString() : "";
+        if (type.endsWith(":item") && obj.has("name") && chance > 0) {
+            double count = 1.0;
+            if (obj.has("functions"))
+                for (var f : obj.getAsJsonArray("functions"))
+                    if (f.isJsonObject() && f.getAsJsonObject().has("count")) {
+                        var n = f.getAsJsonObject().get("count");
+                        count = n.isJsonPrimitive() ? n.getAsDouble()
+                                : (n.getAsJsonObject().get("min").getAsDouble() + n.getAsJsonObject().get("max").getAsDouble()) / 2;
+                    }
+            double y = chance * count;
+            var t = totals.computeIfAbsent(obj.get("name").getAsString(), x -> new double[3]);
+            if (!shearsOnly) t[2] = Math.max(t[2], y);
+            if (y > t[0]) { t[0] = y; t[1] = shearsOnly ? 2 : 0; }
+        }
+        for (var e : obj.entrySet())
+            if (!e.getKey().equals("conditions")) collectLootEntries(e.getValue(), chance, shearsOnly, totals);
     }
 
     private static final net.minecraft.tags.TagKey<Block> ORES = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, Compat.id("c:ores"));
