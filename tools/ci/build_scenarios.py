@@ -94,7 +94,7 @@ def register_build_scenarios(scenarios, probe):
 _send = None  # scenarios.py's command sender, handed in at registration
 
 
-def _build_then_use(name, gear, order, want, supply, cmds=(), pos=None, refill=False):
+def _build_then_use(name, gear, order, want, supply, cmds=(), pos=None, refill=False, formed=False):
     """Build a modded structure from carried materials, then use it in the same order chain.
 
     Power is the harness's, as with every standing-station scenario: `supply(anchor)` runs once
@@ -113,7 +113,7 @@ def _build_then_use(name, gear, order, want, supply, cmds=(), pos=None, refill=F
                 state["supplied"] = True
                 for cmd in supply(tuple(int(m[i]) for i in (1, 2, 3))):
                     _send(cmd)
-        return inv.get(want, 0) >= 1
+        return inv.get(want, 0) >= 1 and (not formed or f"build {name}: formed pattern verified" in log)
     def build(ox):
         return list(cmds(ox) if callable(cmds) else cmds), pos(ox) if pos else (ox + 5, -60, 5), \
             [f"companion give {g}" for g in gear], order, passed
@@ -165,7 +165,7 @@ def register_modded_build_scenarios(mod_scenarios, send):
                                "build a terra plate then get 1 botania:terrasteel_ingot",
                                "botania:terrasteel_ingot",
                                lambda a: [f"summon botania:spark {a[0]}.5 {a[1] + 1.25} {a[2]}.5"],
-                               cmds)(ox)
+                               cmds, formed=True)(ox)
 
     def alfheim_portal(ox):
         gear = ["botania:livingwood_log 8", "botania:glimmering_livingwood_log 3", "botania:alfheim_portal 1",
