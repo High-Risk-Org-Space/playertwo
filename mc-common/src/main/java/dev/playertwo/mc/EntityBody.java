@@ -2022,7 +2022,10 @@ final class EntityBody implements Body {
                 && !surfaceHere() && !escaping && !me.isInWater() && startEscape("search")) return Status.RUNNING;
         if (searchPlan == null) {
             BlockPos origin = jobAnchor != null ? jobAnchor : me.blockPosition();
-            searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ());
+            // Habitat targeting: bearings ordered by per-biome habitat
+            // derivation; coverage/exhaustion semantics stay SearchPlan's.
+            searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ(),
+                    (x, z) -> KnowledgeLoader.habitatScore(level(), src.id(), x, z));
             searchLegTarget = null;
             event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + searchPlan.describe());
         }
@@ -6518,8 +6521,18 @@ final class EntityBody implements Body {
         int slot = me.inventory.find(s -> s.is(toolItem));
         if (slot < 0) { endJob(); fail("I need a " + src.tool()); return Status.FAILED; }
         if (BuiltInRegistries.ENTITY_TYPE.containsKey(rl) && !BuiltInRegistries.BLOCK.containsKey(rl)) {
-            var type = BuiltInRegistries.ENTITY_TYPE.get(rl);
-            var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS), e -> e.getType() == type && e.isAlive());
+            // Variant acceptance: any species/block variant registered as an
+            // interact source for this item+tool satisfies the step (bee nest
+            // planned, beehive in sight must not search away, run 51564598021;
+            // cow planned, goat in sight likewise).
+            var variantTypes = new java.util.HashSet<net.minecraft.world.entity.EntityType<?>>();
+            for (Source o : KnowledgeLoader.KNOWLEDGE.sourcesFor(item))
+                if (o.kind() == Source.Kind.INTERACT && java.util.Objects.equals(o.tool(), src.tool())
+                        && BuiltInRegistries.ENTITY_TYPE.containsKey(Compat.id(o.id()))
+                        && !BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
+                    variantTypes.add(BuiltInRegistries.ENTITY_TYPE.get(Compat.id(o.id())));
+            var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS),
+                    e -> variantTypes.contains(e.getType()) && e.isAlive());
             if (near.isEmpty()) return searchStep(src, true);
             var animal = near.stream().min(java.util.Comparator.comparingDouble(me::distanceToSqr)).get();
             if (me.distanceToSqr(animal) > 4.0) { gotoEntity(animal); return Status.RUNNING; }
@@ -6537,14 +6550,39 @@ final class EntityBody implements Body {
             keepOrDrop(out.isEmpty() ? stackOf(item, 1) : out);
             return Status.RUNNING;
         }
-        // Fluid source block: the block disappears, the container fills.
-        if (target != null && !level().getBlockState(target).getFluidState().isSource()) target = null;
+        // Block interact: fluid source blocks are bucketed (block disappears,
+        // container fills); any other block is right-clicked with the tool
+        // through the real interaction (hive + bottle/shears, modded blocks).
+        boolean fluidBlock = !BuiltInRegistries.BLOCK.get(rl).defaultBlockState().getFluidState().isEmpty();
+        if (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) target = null;
         if (target == null) {
             if (--scanCooldown > 0) { if (searchLegTarget != null) return searchStep(src, false); return Status.RUNNING; }
             scanCooldown = 20;
-            target = findBlock(BuiltInRegistries.BLOCK.get(rl));
-            while (target != null && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(BuiltInRegistries.BLOCK.get(rl)); }
+            var variantBlocks = new java.util.HashSet<Block>();
+            for (Source o : KnowledgeLoader.KNOWLEDGE.sourcesFor(item))
+                if (o.kind() == Source.Kind.INTERACT && java.util.Objects.equals(o.tool(), src.tool())
+                        && BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
+                    variantBlocks.add(BuiltInRegistries.BLOCK.get(Compat.id(o.id())));
+            if (variantBlocks.isEmpty()) variantBlocks.add(BuiltInRegistries.BLOCK.get(rl));
+            target = findBlock(variantBlocks);
+            while (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(variantBlocks); }
             if (target == null) return searchStep(src, false);
+        }
+        if (!fluidBlock) {
+            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
+                gotoWithinReach(target);
+                return Status.RUNNING;
+            }
+            int before = count(item);
+            useOn(target, src.tool());
+            absorbFresh(new net.minecraft.world.phys.AABB(target).inflate(3.0));
+            event("gather", "interactStep", "block-use", target, src.id() + " with " + src.tool());
+            if (count(item) <= before) {
+                String why = src.id() + " gave no " + item + " with " + src.tool() + " (not ready?)";
+                target = null; endJob(); fail(why); return Status.FAILED;
+            }
+            target = null;
+            return Status.RUNNING;
         }
         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
             // Lava is bucketed from beside it, never by walking into it.

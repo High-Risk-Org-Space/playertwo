@@ -14,8 +14,8 @@ cannot/not proven.
 | Navigate any terrain | Partial | A* refuses lava/portal/block-entity/fluid cells; greedy fallback second path; nav suite no audited pass |
 | Dig any block, right tool | Partial | Passage digging drops without right tool; no shears kind; guards in callers not mineCell |
 | Place any block | Cannot as stated | Scaffold material list; default-state placement, no support/orientation; no place order |
-| Find/search any item/block/mob/habitat | Partial | SEEN-class blocks no search route; habitat dimension-level, no biome targeting; ring bound 264 |
-| Gather/harvest | Partial | Source exception tables; hardcoded area-harvest jobs; no planner shear/collect |
+| Find/search any item/block/mob/habitat | Partial | Biome habitat targeting + derived search routes (find-gather lane); ring bound 264, exhaustion budget |
+| Gather/harvest | Partial | Interact sources interaction-sampled (milk/shear/honey); mob loot exclusion + generated-crafted tables remain; hardcoded area-harvest jobs |
 | Hunt/kill any mob | Partial | Tactics table 3 species; bosses excluded; loot-item exclusion table |
 | Lure animals | Cannot | No tempt/lead/pen mechanism at all |
 | Breed/ranch | Partial | Herd where found, >=2 ready adults within 48; never brought home |

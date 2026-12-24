@@ -81,7 +81,13 @@ public final class SeenIndex implements Availability {
         if (grown.contains(s.id()) && s.search() == Source.Search.SEEN)
             return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
         if (grown.contains(s.id()) && n > 0) return 0.02; // ripe in sight still cheapest
-        if (seenOnly.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
+        // Seen-only dismantling must not override a declared search route
+        // (sugar cane WATERSIDE yet seenOnly-registered, run 51566413246):
+        // derivation already routes placed-only forms to SEEN.
+        if (seenOnly.contains(s.id()) && s.search() == Source.Search.SEEN && n == 0)
+            return Double.POSITIVE_INFINITY;
+        // SEEN search alone does not price infinite: default-constructed
+        // sources carry SEEN, dismantling-only is the seenOnly set above.
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         Double poi = poiFactors.get(s.id());
         if (poi != null && n == 0) return poi;
