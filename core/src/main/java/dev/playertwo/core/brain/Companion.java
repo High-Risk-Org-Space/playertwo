@@ -606,6 +606,7 @@ public final class Companion {
      *  unchanged state after a failure are refused at production, not executed. */
     private String lastPlanKey = "", lastPlanFingerprint = "";
     private boolean lastPlanFailed;
+    private int exclusionGeneration;
 
     /**
      * One tick of getting {@code count} of {@code item} into the inventory, planning through the
@@ -634,7 +635,7 @@ public final class Companion {
                 body.debug("plan for " + item + " infeasible only through excluded sources; clearing and retrying");
                 body.decision("replan", item, "only excluded sources remained; state changed ("
                         + body.stateFingerprint() + "), clearing exclusions and retrying");
-                failedSources.clear();
+                failedSources.clear(); exclusionGeneration++;
                 return PlanResult.RUNNING;
             }
             if (!p.feasible()) {
@@ -649,7 +650,7 @@ public final class Companion {
                 return PlanResult.FAILED;
             }
             String planKey = item + "x" + count + p.steps();
-            String fingerprint = body.stateFingerprint() + "|" + body.inventory() + "|excluded=" + new java.util.TreeSet<>(failedSources);
+            String fingerprint = body.stateFingerprint() + "|" + body.inventory() + "|excludedGen=" + exclusionGeneration + new java.util.TreeSet<>(failedSources);
             if (lastPlanFailed && planKey.equals(lastPlanKey) && fingerprint.equals(lastPlanFingerprint)) {
                 planProblem = "I'm stuck on " + item + ": " + (lastStepProblem.isEmpty() ? "the same plan failed on unchanged state" : lastStepProblem);
                 body.decision("replan-identical-refused", item,
@@ -741,6 +742,7 @@ public final class Companion {
                 return PlanResult.RUNNING;
             }
             boolean newRoute = !toolFailure && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().kind() + "|" + g.source().id());
+            if (newRoute) exclusionGeneration++;
             if (!toolFailure && s instanceof Step.Gather g) {
                 // No oak here means no oak in any form: without this, charcoal for torches
                 // re-planned through oak_wood, stripped_oak_log and stripped_oak_wood, each a
