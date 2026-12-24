@@ -860,8 +860,10 @@ public final class KnowledgeLoader {
                     // Quantified production: the same crop as a GROW source (plant seed,
                     // wait, harvest) so "get 5 wheat" on a bare plot is plannable, priced
                     // after chest fetch and ripe harvest, instead of a vague farm order.
-                    if (block instanceof net.minecraft.world.level.block.CropBlock) {
-                        String seed = seedItemFor(block);
+                    if (grows(block)) {
+                        String seed = block instanceof net.minecraft.world.level.block.CropBlock
+                                ? seedItemFor(block)
+                                : BuiltInRegistries.ITEM.getKey(block.asItem()).toString();
                         // Ripe yield, not an average over growth ages: wheat yields 1
                         // per plant at harvest. Averaging priced grow at 12/wheat and
                         // unseen hay search won (audit 3 run 51443388421).
@@ -918,8 +920,10 @@ public final class KnowledgeLoader {
 
     /** Crops and the like: worth something only once grown. (Cane and cactus are takeable at any age.) */
     static boolean grows(Block block) {
-        return block instanceof net.minecraft.world.level.block.CropBlock
-                || (block instanceof net.minecraft.world.level.block.BushBlock || block instanceof net.minecraft.world.level.block.CocoaBlock) && age(block.defaultBlockState()) != null;
+        return age(block.defaultBlockState()) != null
+                && (block instanceof net.minecraft.world.level.block.BonemealableBlock
+                || block instanceof net.minecraft.world.level.block.BushBlock
+                || block instanceof net.minecraft.world.level.block.CocoaBlock);
     }
 
     static boolean ripe(BlockState s) {
@@ -927,6 +931,8 @@ public final class KnowledgeLoader {
         var age = age(s);
         return age == null || s.getValue(age).equals(Collections.max(age.getPossibleValues()));
     }
+
+    static int ageValue(BlockState s) { var a = age(s); return a == null ? -1 : s.getValue(a); }
 
     private static net.minecraft.world.level.block.state.properties.IntegerProperty age(BlockState s) {
         for (var p : s.getProperties())

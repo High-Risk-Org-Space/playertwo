@@ -58,6 +58,20 @@ final class Survivor {
 
     Survivor(CompanionEntity me, EntityBody body) { this.me = me; this.body = body; }
 
+    /** Tactics traits derived from the mob itself: height, flight, ranged attack, fire
+     *  immunity, and class-derived projectile immunity / deflectable projectile / explosion /
+     *  gaze-aggro. No species id table; a modded mob with these traits gets these tactics. */
+    static MobTactics.Traits traitsOf(LivingEntity e) {
+        boolean flying = e instanceof net.minecraft.world.entity.FlyingMob
+                || e instanceof net.minecraft.world.entity.animal.FlyingAnimal;
+        boolean ranged = e instanceof net.minecraft.world.entity.monster.RangedAttackMob;
+        boolean projectileImmune = e instanceof net.minecraft.world.entity.monster.EnderMan;
+        boolean deflectable = e instanceof net.minecraft.world.entity.monster.Ghast;
+        boolean explosive = e instanceof net.minecraft.world.entity.monster.Creeper;
+        return new MobTactics.Traits(e.getBbHeight() >= 2.5, flying, ranged, e.fireImmune(),
+                projectileImmune, deflectable, explosive, projectileImmune);
+    }
+
     Vitals feel() {
         if (!SettingsStore.SETTINGS.survival) return Vitals.CALM;
         if (me.tickCount - armourAt >= 40) { armourAt = me.tickCount; wearArmour(); }
@@ -70,7 +84,7 @@ final class Survivor {
         List<Mob> hostile = level.getEntitiesOfClass(Mob.class, me.getBoundingBox().inflate(32), m -> m.isAlive() && m instanceof Enemy
                 && !(m instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)
                 && (m.getTarget() == me || o != null && (m.getTarget() == o || o.getLastHurtByMob() == m) || me.getLastHurtByMob() == m)
-                && (me.distanceToSqr(m) <= 144 || MobTactics.Species.of(CompanionEntity.typeId(m)) != MobTactics.Species.OTHER));
+                && (me.distanceToSqr(m) <= 144 || traitsOf(m).highThreat() || traitsOf(m).shelterMelee()));
         threat = hostile.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
         if (me.tickCount % 20 < 5) fire = nearbyFire();
         BlockPos at = me.blockPosition();
@@ -233,7 +247,7 @@ final class Survivor {
                     CompanionEntity.typeId(threat) + " dist=" + Math.round(me.distanceTo(threat))
                     + " health=" + Math.round(me.getHealth()) + "/" + Math.round(me.getMaxHealth()));
         }
-        if (MobTactics.avertGaze(MobTactics.Species.of(CompanionEntity.typeId(threat)), false)) {
+        if (MobTactics.avertGaze(traitsOf(threat), false)) {
             int pumpkin = me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:carved_pumpkin"));
             if (pumpkin >= 0 && me.getItemBySlot(EquipmentSlot.HEAD).isEmpty())
                 me.setItemSlot(EquipmentSlot.HEAD, me.inventory.removeItem(pumpkin, 1));
@@ -259,20 +273,20 @@ final class Survivor {
         body.noteFought(enemy);
         if (enemy.getHealth() < lastFightHealth) { lastFightHealth = enemy.getHealth(); body.patient(); }
         if (!enemy.isAlive()) lastFightHealth = Float.MAX_VALUE;
-        MobTactics.Species species = MobTactics.Species.of(CompanionEntity.typeId(enemy));
+        MobTactics.Traits traits = traitsOf(enemy);
         int ranged = me.inventory.find(s -> s.getItem() instanceof TridentItem || modded(s)
                 || (s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) && body.count("minecraft:arrow") > 0);
         Entity fireball = incomingFireball();
         int attackers = attackers();
         double flat = Math.hypot(enemy.getX() - me.getX(), enemy.getZ() - me.getZ());
-        var situation = MobTactics.Situation.of(species)
+        var situation = MobTactics.Situation.of(traits)
                 .health(me.getHealth() / me.getMaxHealth()).food(hasFood())
                 .distance(flat).heightAbove(enemy.getY() - me.getY())
                 .meleeWeapon(me.inventory.find(s -> s.getItem() instanceof SwordItem || s.getItem() instanceof AxeItem) >= 0)
                 .snowballs(body.count("minecraft:snowball")).blocks(body.scaffoldItem() != null)
                 .attackers(attackers)
                 .lowCeiling(lowCeiling()).spawner(spawnerNear() != null)
-                .dropNearby(attackers == 0 && !species.drop().isEmpty() && body.dropNear(species.drop(), 20))
+                .dropNearby(false) // drop recovery is huntStep intent, not a species drop table
                 .lineOfSight(me.hasLineOfSight(enemy));
         if (ranged >= 0 && (me.inventory.getItem(ranged).getItem() instanceof BowItem
                 || me.inventory.getItem(ranged).getItem() instanceof CrossbowItem)) situation.bow(body.count("minecraft:arrow"));
@@ -284,19 +298,19 @@ final class Survivor {
             case DEFLECT -> deflect(enemy, fireball);
             case RETREAT_HEAL -> retreatHeal(enemy);
             case BREAK_LINE_OF_SIGHT -> { moveAway(enemy, 10, 1.4); eatIfHurt(); }
-            case RECOVER_DROP -> { if (!body.approachDrop(species.drop(), 24)) body.patient(); }
+            case RECOVER_DROP -> body.patient();
             case SHELTER_MELEE -> shelterMelee(enemy);
             case SNOWBALL -> { throwSnowball(enemy); strafeStep(enemy, 11); }
-            case SHOOT -> { if (ranged >= 0) shoot(enemy, ranged); if (species != MobTactics.Species.OTHER) strafeStep(enemy, band(species, enemy)); }
-            case KEEP_RANGE -> keepRange(enemy, band(species, enemy));
-            case HOLD -> { me.getNavigation().stop(); lookAt(enemy, species); body.stillPatient(); }
+            case SHOOT -> { if (ranged >= 0) shoot(enemy, ranged); if (traits.ranged()) strafeStep(enemy, band(traits, enemy)); }
+            case KEEP_RANGE -> keepRange(enemy, band(traits, enemy));
+            case HOLD -> { me.getNavigation().stop(); lookAt(enemy, traits); body.stillPatient(); }
             case SWING -> body.swingAt(enemy);
             default -> {
-                if (species == MobTactics.Species.ENDERMAN && canopy != null && lowCeiling()
+                if (traits.shelterMelee() && canopy != null && lowCeiling()
                         && me.blockPosition().distSqr(canopy) <= 2 && flat < 28 && me.tickCount - canopyReadyAt < 300) {
-                    me.getNavigation().stop(); lookAt(enemy, species); body.stillPatient();
+                    me.getNavigation().stop(); lookAt(enemy, traits); body.stillPatient();
                 } else {
-                    if (species == MobTactics.Species.ENDERMAN && canopy != null && me.tickCount - canopyReadyAt >= 300) canopy = null;
+                    if (traits.shelterMelee() && canopy != null && me.tickCount - canopyReadyAt >= 300) canopy = null;
                     body.meleeHit(enemy);
                 }
             }
@@ -308,12 +322,12 @@ final class Survivor {
         return Status.RUNNING;
     }
 
-    private double band(MobTactics.Species species, LivingEntity enemy) {
-        return species == MobTactics.Species.GHAST ? Math.max(16, Math.min(28, enemy.getY() - me.getY())) : 11;
+    private double band(MobTactics.Traits traits, LivingEntity enemy) {
+        return traits.flying() && traits.ranged() && !traits.fireImmune() ? Math.max(16, Math.min(28, enemy.getY() - me.getY())) : 11;
     }
 
-    private void lookAt(LivingEntity enemy, MobTactics.Species species) {
-        me.getLookControl().setLookAt(enemy.getX(), enemy.getY() + enemy.getBbHeight() * MobTactics.aimHeight(species), enemy.getZ());
+    private void lookAt(LivingEntity enemy, MobTactics.Traits traits) {
+        me.getLookControl().setLookAt(enemy.getX(), enemy.getY() + enemy.getBbHeight() * MobTactics.aimHeight(traits), enemy.getZ());
     }
 
     private int attackers() {
@@ -338,7 +352,7 @@ final class Survivor {
 
     /** Hit a ghast's fireball back at it, the way a player swings at it. */
     private void deflect(LivingEntity enemy, Entity fireball) {
-        lookAt(enemy, MobTactics.Species.GHAST);
+        lookAt(enemy, traitsOf(enemy));
         if (fireball == null || me.tickCount - deflectAt < 10) { strafe(enemy, fireball); return; }
         deflectAt = me.tickCount;
         me.swing(InteractionHand.MAIN_HAND);
@@ -361,7 +375,7 @@ final class Survivor {
         Vec3 side = new Vec3(-away.z * strafeDir, 0, away.x * strafeDir);
         Vec3 to = me.position().add(side.scale(5)).add(away.scale(1.5));
         moveToward(to, 1.4);
-        lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+        lookAt(enemy, traitsOf(enemy));
     }
 
     /** Keep moving sideways at fighting range between shots, so bursts are aimed at where we were. */
@@ -376,7 +390,7 @@ final class Survivor {
         if (!me.hasLineOfSight(enemy)) {
             if (me.horizontalCollision) strafe(enemy, null);
             else moveToward(new Vec3(enemy.getX(), me.getY(), enemy.getZ()), 1.3);
-            lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+            lookAt(enemy, traitsOf(enemy));
             return;
         }
         Vec3 away = me.position().subtract(enemy.position()); away = new Vec3(away.x, 0, away.z);
@@ -384,7 +398,7 @@ final class Survivor {
         Vec3 to = new Vec3(enemy.getX(), me.getY(), enemy.getZ()).add(away.normalize().scale(band));
         if (me.horizontalCollision) strafe(enemy, null);
         else moveToward(to, 1.3);
-        lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+        lookAt(enemy, traitsOf(enemy));
     }
 
     private void moveAway(LivingEntity enemy, double blocks, double speed) {
@@ -432,7 +446,7 @@ final class Survivor {
             if (canopyReturnSince == 0) canopyReturnSince = me.tickCount;
             if (me.tickCount - canopyReturnSince < 100) {
                 moveToward(new Vec3(canopy.getX() + 0.5, canopy.getY(), canopy.getZ() + 0.5), 1.3);
-                lookAt(enemy, MobTactics.Species.ENDERMAN);
+                lookAt(enemy, traitsOf(enemy));
                 if (me.distanceToSqr(enemy) <= 10.5) body.swingAt(enemy);
                 body.stillPatient();
                 return;
@@ -443,7 +457,7 @@ final class Survivor {
         if (canopy == null || canopy.distSqr(feet) > 4) { canopy = feet; canopyAt = 0; canopyReadyAt = me.tickCount; }
         me.getNavigation().stop();
         body.stillPatient();
-        lookAt(enemy, MobTactics.Species.ENDERMAN);
+        lookAt(enemy, traitsOf(enemy));
         // Build the canopy over where we stand, one block every few ticks.
         if (me.tickCount - canopyAt >= 4) {
             canopyAt = me.tickCount;
@@ -482,7 +496,7 @@ final class Survivor {
 
     /** Snowballs hurt a blaze (and only a blaze) — no fire, no arrows spent. */
     private void throwSnowball(LivingEntity enemy) {
-        lookAt(enemy, MobTactics.Species.BLAZE);
+        lookAt(enemy, traitsOf(enemy));
         body.patient();
         if (me.tickCount - shotAt < 12) return;
         int slot = me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:snowball"));
@@ -506,13 +520,13 @@ final class Survivor {
         double dist = me.distanceTo(enemy);
         double ticks = Math.min(30, dist / Math.max(0.5, shotSpeed));
         Vec3 v = enemy.getDeltaMovement();
-        return enemy.position().add(v.x * ticks, enemy.getBbHeight() * MobTactics.aimHeight(MobTactics.Species.of(CompanionEntity.typeId(enemy))) + v.y * ticks * 0.5, v.z * ticks);
+        return enemy.position().add(v.x * ticks, enemy.getBbHeight() * MobTactics.aimHeight(Survivor.traitsOf(enemy)) + v.y * ticks * 0.5, v.z * ticks);
     }
 
     private void shoot(LivingEntity enemy, int slot) {
-        if (MobTactics.Species.of(CompanionEntity.typeId(enemy)) == MobTactics.Species.OTHER) me.getNavigation().stop();
+        if (!traitsOf(enemy).ranged()) me.getNavigation().stop();
         body.patient();
-        lookAt(enemy, MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+        lookAt(enemy, traitsOf(enemy));
         ItemStack weapon = me.inventory.getItem(slot);
         me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
         if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return;

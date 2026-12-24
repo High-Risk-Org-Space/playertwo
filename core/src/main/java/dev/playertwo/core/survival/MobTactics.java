@@ -19,27 +19,16 @@ package dev.playertwo.core.survival;
 public final class MobTactics {
     private MobTactics() {}
 
-    public enum Species {
-        ENDERMAN, BLAZE, GHAST, OTHER;
-
-        public static Species of(String typeId) {
-            return switch (typeId == null ? "" : typeId) {
-                case "minecraft:enderman" -> ENDERMAN;
-                case "minecraft:blaze" -> BLAZE;
-                case "minecraft:ghast" -> GHAST;
-                default -> OTHER;
-            };
-        }
-
-        /** The drop a farm of this species is usually after, or empty for anything else. */
-        public String drop() {
-            return switch (this) {
-                case ENDERMAN -> "minecraft:ender_pearl";
-                case BLAZE -> "minecraft:blaze_rod";
-                case GHAST -> "minecraft:ghast_tear";
-                case OTHER -> "";
-            };
-        }
+    /** Traits derived from the mob itself (height, flight, ranged attack, fire immunity,
+     *  projectile immunity, deflectable projectile, explosion) — never a species table.
+     *  Any mob, vanilla or modded, with these traits gets these tactics. */
+    public record Traits(boolean tall, boolean flying, boolean ranged, boolean fireImmune,
+                         boolean projectileImmune, boolean deflectableProjectile, boolean explosive,
+                         boolean gazeAngers) {
+        public static final Traits GENERIC = new Traits(false,false,false,false,false,false,false,false);
+        public boolean shelterMelee() { return tall && projectileImmune; }
+        public boolean snowballVulnerable() { return fireImmune && ranged; }
+        public boolean highThreat() { return flying && ranged || explosive; }
     }
 
     public enum Move {
@@ -80,20 +69,20 @@ public final class MobTactics {
      * @param dropNearby  the farmed drop is lying on the ground within reach of a walk
      * @param lineOfSight we can see the target (and it can see us)
      */
-    public record Situation(Species species, double health, boolean food, double distance, double heightAbove,
+    public record Situation(Traits traits, double health, boolean food, double distance, double heightAbove,
                             boolean meleeWeapon, boolean bow, int arrows, int snowballs, boolean blocks,
                             int attackers, boolean projectile, boolean projectileNear, boolean lowCeiling,
                             boolean spawner, boolean dropNearby, boolean lineOfSight) {
-        public static Builder of(Species species) { return new Builder(species); }
+        public static Builder of(Traits traits) { return new Builder(traits); }
 
         /** Test-friendly construction with the common case filled in. */
         public static final class Builder {
-            private final Species species;
+            private final Traits traits;
             private double health = 1, distance = 8, heightAbove;
             private boolean food, meleeWeapon = true, bow, blocks, projectile, projectileNear, lowCeiling, spawner, dropNearby, lineOfSight = true;
             private int arrows, snowballs, attackers = 1;
 
-            private Builder(Species species) { this.species = species; }
+            private Builder(Traits traits) { this.traits = traits; }
             public Builder health(double v) { health = v; return this; }
             public Builder food(boolean v) { food = v; return this; }
             public Builder distance(double v) { distance = v; return this; }
@@ -109,7 +98,7 @@ public final class MobTactics {
             public Builder dropNearby(boolean v) { dropNearby = v; return this; }
             public Builder lineOfSight(boolean v) { lineOfSight = v; return this; }
             public Situation build() {
-                return new Situation(species, health, food, distance, heightAbove, meleeWeapon, bow, arrows, snowballs,
+                return new Situation(traits, health, food, distance, heightAbove, meleeWeapon, bow, arrows, snowballs,
                         blocks, attackers, projectile, projectileNear, lowCeiling, spawner, dropNearby, lineOfSight);
             }
         }
@@ -117,11 +106,11 @@ public final class MobTactics {
 
     /** Below this a farm breaks off to heal; ranged species and crowds raise the bar. */
     public static double retreatHealth(Situation s) {
-        return retreatHealth(s.species(), s.attackers(), s.spawner());
+        return retreatHealth(s.traits(), s.attackers(), s.spawner());
     }
 
-    public static double retreatHealth(Species species, int attackers, boolean spawner) {
-        return species == Species.BLAZE || species == Species.GHAST || attackers >= 3 || spawner && attackers >= 2 ? 0.5 : 0.35;
+    public static double retreatHealth(Traits traits, int attackers, boolean spawner) {
+        return traits.highThreat() || attackers >= 3 || spawner && attackers >= 2 ? 0.5 : 0.35;
     }
 
     /** Healed enough to go back in. Hysteresis, so it does not yo-yo on the threshold. */
@@ -130,29 +119,27 @@ public final class MobTactics {
     public static Move decide(Situation s) {
         // A fireball already in flight outranks everything except being nearly dead.
         if (s.projectile() && s.health() >= 0.2) {
-            if (s.species() == Species.GHAST && s.projectileNear() && s.meleeWeapon()) return Move.DEFLECT;
+            if (s.traits().deflectableProjectile() && s.projectileNear() && s.meleeWeapon()) return Move.DEFLECT;
             return Move.STRAFE;
         }
         // The farming loop: break off and heal while there is still a fight to come back to.
         if (s.health() < retreatHealth(s) && (s.food() || s.health() < 0.25)) return Move.RETREAT_HEAL;
         if (s.dropNearby() && s.attackers() == 0) return Move.RECOVER_DROP;
 
-        return switch (s.species()) {
-            case ENDERMAN -> enderman(s);
-            case BLAZE -> blaze(s);
-            case GHAST -> ghast(s);
-            case OTHER -> generic(s);
-        };
+        if (s.traits().shelterMelee()) return shelter(s);
+        if (s.traits().flying() && s.traits().ranged()) return s.traits().fireImmune() ? fireRanged(s) : flyingRanged(s);
+        if (s.traits().explosive()) return explosive(s);
+        return generic(s);
     }
 
-    private static Move enderman(Situation s) {
+    private static Move shelter(Situation s) {
         // Projectiles never land on it, so the bow stays away however tempting the range looks.
         // Under (or able to build) a two-block ceiling: that is the whole fight.
         if (s.lowCeiling() || s.blocks()) return s.distance() <= 3.2 ? Move.SHELTER_MELEE : Move.MELEE;
         return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
     }
 
-    private static Move blaze(Situation s) {
+    private static Move fireRanged(Situation s) {
         // A spawner crowd in the open is how blaze farms end: get out of sight, pick them off singly.
         if (s.attackers() >= 3 && s.lineOfSight()) return Move.BREAK_LINE_OF_SIGHT;
         if (s.snowballs() > 0 && s.distance() >= 4 && s.distance() <= 18 && s.lineOfSight()) return Move.SNOWBALL;
@@ -168,7 +155,7 @@ public final class MobTactics {
         return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
     }
 
-    private static Move ghast(Situation s) {
+    private static Move flyingRanged(Situation s) {
         boolean overhead = s.heightAbove() > 6 && s.distance() < 6;
         if (s.bow() && s.arrows() > 0) {
             // Not underneath it: its fireball splashes there and the tear falls wherever it dies.
@@ -180,6 +167,12 @@ public final class MobTactics {
         return Move.HOLD;
     }
 
+    private static Move explosive(Situation s) {
+        // Never stand in blast reach: shoot it, or hit-and-retreat band.
+        if (s.bow() && s.arrows() > 0 && s.lineOfSight() && s.distance() > 4) return Move.SHOOT;
+        return s.distance() <= 3.5 ? Move.KEEP_RANGE : Move.MELEE;
+    }
+
     private static Move generic(Situation s) {
         if (s.bow() && s.arrows() > 0 && s.distance() > 5 && s.distance() <= 20 && s.lineOfSight()) return Move.SHOOT;
         return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
@@ -189,12 +182,12 @@ public final class MobTactics {
      * Eye contact is what angers an enderman. While hunting one we look at its legs; while merely
      * passing one we look away entirely. (A carved pumpkin is the wearable version of the same trick.)
      */
-    public static boolean avertGaze(Species species, boolean huntingIt) {
-        return species == Species.ENDERMAN && !huntingIt;
+    public static boolean avertGaze(Traits traits, boolean huntingIt) {
+        return traits.gazeAngers() && !huntingIt;
     }
 
     /** Where on the target to aim the eyes: legs for an enderman, centre mass for the rest. */
-    public static double aimHeight(Species species) {
-        return species == Species.ENDERMAN ? 0.4 : 0.5;
+    public static double aimHeight(Traits traits) {
+        return traits.gazeAngers() ? 0.4 : 0.5;
     }
 }
