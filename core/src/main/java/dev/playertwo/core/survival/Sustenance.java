@@ -63,9 +63,10 @@ public final class Sustenance {
             if (o.harmful() || o.deathSave() || o.curesEffects()) continue;
             if (o.kind() != UseHeldItem.Kind.EAT && o.kind() != UseHeldItem.Kind.DRINK) continue;
             if (o.nutrition() <= 0 && o.instantHeal() <= 0) continue;
-            // Value: instant heal always counts; nutrition counts only up to
-            // the hunger deficit, plus regeneration it enables when hurt.
-            double score = o.instantHeal()
+            // Value: instant heal counts only when hurt (at full health it is
+            // wasted, so a hungry companion eats food, not a healing potion);
+            // nutrition counts only up to the hunger deficit.
+            double score = (health < 0.9 ? o.instantHeal() : 0)
                     + Math.min(o.nutrition(), Math.max(0, Hunger.MAX - hunger)) * (health < 0.9 ? 0.5 : 0.2)
                     + o.saturation() * 0.1;
             if (score > bestScore) { bestScore = score; best = o; }
