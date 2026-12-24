@@ -278,3 +278,5 @@ harness supports per mod — tinkers (smeltery) and botania (terra plate)
 — two mods/shapes build-then-use with formed-pattern log required; the
 coke oven's formed verification already logged in pack run 51592661284
 before the harness abort, and its planner derivation is unit-proven.
+Tinkers-set smeltery falsifier passed (run 51594954041): build from
+declared recipe, formed pattern verified, iron melted.
