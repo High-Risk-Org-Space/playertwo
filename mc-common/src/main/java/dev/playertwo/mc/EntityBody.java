@@ -7352,9 +7352,21 @@ final class EntityBody implements Body {
      * assembles nothing hands every taken stack back and fails with the recipe named.
      */
     private boolean menuCraft(Recipe r, net.minecraft.world.item.crafting.Recipe<?> game, int runs) {
-        var ingredients = game.getIngredients();
-        if (ingredients.isEmpty() || ingredients.stream().allMatch(net.minecraft.world.item.crafting.Ingredient::isEmpty)) {
-            dbg("menuCraft " + r.id() + ": game recipe exposes no ingredient slots");
+        // Ingredient slots as alternatives per slot. Smithing (and special crafting)
+        // recipes expose no ingredients through the vanilla interface — template/base/
+        // addition live in the data file, which is where the core recipe read them
+        // from — so those slots come from the core recipe, in menu order.
+        List<List<String>> slots = new ArrayList<>();
+        for (var ing : game.getIngredients())
+            slots.add(ing.isEmpty() ? List.of()
+                    : Arrays.stream(ing.getItems()).map(EntityBody::qualifiedId).distinct().toList());
+        if (slots.stream().allMatch(List::isEmpty)) {
+            slots.clear();
+            for (Ingredient in : r.inputs())
+                for (int i = 0; i < in.count(); i++) slots.add(in.alternatives());
+        }
+        if (slots.isEmpty()) {
+            dbg("menuCraft " + r.id() + ": no ingredient slots from game or core recipe");
             return false;
         }
         for (int run = 0; run < runs; run++) {
@@ -7362,9 +7374,9 @@ final class EntityBody implements Body {
             // two slots never promise the same last item.
             Map<String, Integer> virtual = inventory();
             List<ItemStack> taken = new ArrayList<>();
-            for (var ing : ingredients) {
-                if (ing.isEmpty()) { taken.add(ItemStack.EMPTY); continue; }
-                String pick = Arrays.stream(ing.getItems()).map(EntityBody::qualifiedId).distinct()
+            for (var alternatives : slots) {
+                if (alternatives.isEmpty()) { taken.add(ItemStack.EMPTY); continue; }
+                String pick = alternatives.stream()
                         .filter(id -> virtual.getOrDefault(id, 0) > 0)
                         .max(Comparator.comparingInt(id -> virtual.getOrDefault(id, 0))).orElse(null);
                 if (pick == null) { taken.forEach(this::keepOrDrop); return false; }
@@ -7386,7 +7398,7 @@ final class EntityBody implements Body {
                     keepOrDrop(new ItemStack(in.getItem().getCraftingRemainingItem()));
             }
             // Adapter extra inputs the game recipe does not list are still owed.
-            int gameSlots = (int) ingredients.stream().filter(i -> !i.isEmpty()).count();
+            int gameSlots = (int) slots.stream().filter(a -> !a.isEmpty()).count();
             int coreSlots = r.inputs().stream().mapToInt(Ingredient::count).sum();
             if (coreSlots > gameSlots) {
                 Map<String, Integer> extra = chooseInputs(r, 1);
@@ -10482,7 +10494,13 @@ final class EntityBody implements Body {
             String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
             // One sensing rule: visible only. A station hidden behind its own
             // machine is remembered via its STATION POI below, not x-rayed.
-            if (id != null && !found.contains(id) && visible(m)) found.add(id);
+            if (id != null && !found.contains(id) && visible(m)) {
+                found.add(id);
+                // A seen interaction station is remembered, so enchanting still finds
+                // its table after walking around the bookshelf ring that occludes it.
+                if (KnowledgeLoader.ADAPTERS.interactionStations().contains(id))
+                    registerPoi(dev.playertwo.core.work.Pois.Kind.STATION, id, m.immutable(), 8, "");
+            }
         }
         for (var poi : WorldData.get(level().getServer()).pois(me.ownerId())
                 .ofKind(dev.playertwo.core.work.Pois.Kind.STATION)) {
