@@ -361,6 +361,20 @@ final class EntityBody implements Body {
         if (!vertical && !me.getNavigation().isDone()) return;
         Vec3 c = Vec3.atBottomCenterOf(to);
         if (!vertical && me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
+        if (to.getY() - p.getY() > 1) {
+            // Climb before pillar/restock: adjacent climbable column is the route.
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                BlockPos cpos = p.offset(dx, 0, dz);
+                if (level().getBlockState(cpos).is(BlockTags.CLIMBABLE)
+                        || level().getBlockState(cpos.above()).is(BlockTags.CLIMBABLE)) {
+                    me.getNavigation().stop();
+                    me.getMoveControl().setWantedPosition(cpos.getX() + 0.5, to.getY(), cpos.getZ() + 0.5, 0.9);
+                    me.getJumpControl().jump();
+                    event("nav", "travelNav", "climb", to, "climbing climbable column " + cpos.toShortString());
+                    return;
+                }
+            }
+        }
         if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1) {
             if (me.isInWater() && !solid(p.above(2))) { // pillar jump cannot work swimming: swim up toward target
                 me.getJumpControl().jump();
@@ -2728,6 +2742,7 @@ final class EntityBody implements Body {
         for (BlockPos cell : dig) {
             if (cell.equals(work)) continue; // the plan never digs the target itself
             if (isScaffold(cell)) continue; // own scaffold: step on/over, never mine it back
+            if (level().getBlockState(cell).is(BlockTags.CLIMBABLE)) continue; // climb through, never mine the ladder
             if (solid(cell)) {
                 if (mineCell(cell)) noteProgress();
                 // Press forward while mining, the way a player tunnels: collision holds
@@ -2950,6 +2965,7 @@ final class EntityBody implements Body {
                     if (!portalTravelling() && (s.is(net.minecraft.world.level.block.Blocks.END_PORTAL)
                             || s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))) return INF;
                     if (!s.getFluidState().isEmpty()) return 0.0;
+                    if (s.is(BlockTags.CLIMBABLE)) return 0.0; // passable climb route, never dug as passage
                     var shape = s.getCollisionShape(level(), p);
                     if (shape.isEmpty()) return 0.0;
                     // Decor at or below step height (candle, carpet, pressure
