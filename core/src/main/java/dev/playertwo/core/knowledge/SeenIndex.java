@@ -108,7 +108,7 @@ public final class SeenIndex implements Availability {
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         Double poi = poiFactors.get(s.id());
         if (poi != null && n == 0) return poi;
-        if (s.kind() == Source.Kind.RANCH) return n > 0 ? 0.35 : 0.5; // unseen herd still production search, not hunt
+        if (s.kind() == Source.Kind.RANCH) return n > 0 ? 0.35 : 1.0; // unseen herd still production search, not hunt
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
         // Abundance matters, not just presence: a shelter at spawn chose oak over the birch
