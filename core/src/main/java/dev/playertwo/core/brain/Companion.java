@@ -175,7 +175,7 @@ public final class Companion {
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
                 "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
-        prereqIndex = 0; prereqDone = false;
+        prereqIndex = 0; prereqDone = false; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -399,6 +399,9 @@ public final class Companion {
 
     private int prereqIndex;
     private boolean prereqDone;
+    private int levelBlockerTried;
+    private boolean gainingLevels;
+    private int obtainingLevels; // experience items still to obtain, 0 = not obtaining
 
     /**
      * An interaction's prerequisites come first, obtained through the planner storage-first
@@ -406,8 +409,10 @@ public final class Companion {
      * standing nearby or carried counts; otherwise the first alternative is obtained), and
      * the declared consumables (lapis, blaze powder). Prerequisites are adapter data
      * (AdapterRegistry.Interaction), not per-goal tables in the brain. What cannot be
-     * obtained here still goes to the body, which fails naming the missing prerequisite —
-     * experience levels and anvil repair material are the body's to name, not item plans.
+     * obtained here still goes to the body, which fails naming the missing prerequisite.
+     * Prerequisites only the body can derive (anvil repair material) arrive through
+     * {@link Body#interactionNeeds}; a level blocker is obtained the same way, as
+     * experience items the body then uses, with one retry of the interaction.
      */
     private void tickInteract(String name, String item, int itemCount,
                               java.util.function.Supplier<Status> act, String failed) {
@@ -420,6 +425,8 @@ public final class Companion {
                 needs.add(Map.entry(declared.station(), 1));
             if (declared != null)
                 declared.consumes().forEach((id, n) -> needs.add(Map.entry(List.of(id), n)));
+            for (Body.Need dyn : body.interactionNeeds(name, item))
+                if (!dyn.alternatives().isEmpty()) needs.add(Map.entry(dyn.alternatives(), dyn.count()));
             while (prereqIndex < needs.size()) {
                 var need = needs.get(prereqIndex);
                 boolean stationNeed = declared != null && need.getKey().equals(declared.station());
@@ -429,7 +436,10 @@ public final class Companion {
                 if (satisfied) { prereqIndex++; continue; }
                 body.decision("interact-prerequisite", name,
                         "obtaining " + need.getValue() + "x " + need.getKey() + " before " + name);
-                switch (executePlan(need.getKey().get(0), need.getValue())) {
+                String chosen = need.getKey().stream().max(java.util.Comparator.comparingInt(id ->
+                        body.inventory().getOrDefault(id, 0) + body.stored().getOrDefault(id, 0)))
+                        .orElse(need.getKey().get(0));
+                switch (executePlan(chosen, need.getValue())) {
                     case DONE -> { planned = false; prereqIndex++; }
                     case FAILED -> { planned = false; prereqDone = true; }
                     case RUNNING -> { return; }
@@ -438,7 +448,35 @@ public final class Companion {
             }
             if (prereqIndex >= needs.size()) prereqDone = true;
         }
-        once(act.get(), "", failed, "");
+        if (obtainingLevels > 0) {
+            switch (executePlan(body.experienceItem(), obtainingLevels)) {
+                case DONE -> { planned = false; obtainingLevels = 0; gainingLevels = true; }
+                case FAILED -> { planned = false; obtainingLevels = 0; once(Status.FAILED, "", failed, ""); }
+                case RUNNING -> {}
+            }
+            return;
+        }
+        if (gainingLevels) {
+            switch (body.gainLevels(body.levelBlocker())) {
+                case RUNNING -> { return; }
+                case SUCCESS -> gainingLevels = false;
+                case FAILED -> { gainingLevels = false; once(Status.FAILED, "", failed, ""); return; }
+            }
+        }
+        Status st = act.get();
+        if (st == Status.FAILED && body.levelBlocker() > Math.max(body.experienceLevel(), levelBlockerTried)
+                && body.experienceItem() != null) {
+            levelBlockerTried = body.levelBlocker();
+            long points = dev.playertwo.core.progress.Experience.pointsForLevel(body.levelBlocker())
+                    - dev.playertwo.core.progress.Experience.pointsForLevel(body.experienceLevel());
+            int bottles = (int) Math.max(1, points / 7 + 2);
+            body.decision("interact-prerequisite", name,
+                    "obtaining " + bottles + "x " + body.experienceItem() + " for level "
+                            + body.levelBlocker() + " before retrying " + name);
+            obtainingLevels = body.inventory().getOrDefault(body.experienceItem(), 0) + bottles;
+            return;
+        }
+        once(st, "", failed, "");
     }
 
     /** Say what went wrong and why, preferring what the body actually saw. */

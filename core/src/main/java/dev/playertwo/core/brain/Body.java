@@ -76,6 +76,18 @@ public interface Body {
     default Status enchant(String item, String enchantment) { return Status.FAILED; }
     /** One step of anvil repair/combine, paid for with the companion's own levels. */
     default Status anvil(String item, boolean combine) { return Status.FAILED; }
+    /** A prerequisite only the body can derive (anvil repair material from the damaged item). */
+    record Need(java.util.List<String> alternatives, int count) {}
+    /** Dynamic prerequisites for an interaction, beyond adapter-declared station/consumables. */
+    default java.util.List<Need> interactionNeeds(String name, String item) { return java.util.List.of(); }
+    /** Levels the last interaction failed for want of, or -1 when levels were not the blocker. */
+    default int levelBlocker() { return -1; }
+    /** Current experience level. */
+    default int experienceLevel() { return 0; }
+    /** Item whose use grants experience, derived by the platform; null when none exists. */
+    default String experienceItem() { return null; }
+    /** Use carried experience items until {@code levels} is reached. */
+    default Status gainLevels(int levels) { return Status.FAILED; }
     /** One step of stripping enchantments at a grindstone. */
     default Status grindstone(String item) { return Status.FAILED; }
     /** One step of encoding a carried blank AE2 pattern for {@code item} and fitting it into a nearby pattern provider. */

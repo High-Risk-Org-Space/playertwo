@@ -760,16 +760,77 @@ final class Survivor {
         return a;
     }
 
+    /**
+     * Equip primitive: loadout choice is the core component over derived pieces
+     * (defense, toughness, enchant protection, shield block), not raw defense
+     * in this caller. Worn pieces compete too, so a better carried piece swaps in.
+     */
     private void wearArmour() {
+        List<dev.playertwo.core.survival.EquipAdequacy.Piece> pieces = new ArrayList<>();
+        Map<String, ItemStack> stackBySlotItem = new HashMap<>();
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (!(s.getItem() instanceof ArmorItem armour) || !PrefsStore.PREFS.allowed(EntityBody.idOf(s))) continue;
-            EquipmentSlot slot = armour.getEquipmentSlot();
-            ItemStack worn = me.getItemBySlot(slot);
-            if (!worn.isEmpty() && (!(worn.getItem() instanceof ArmorItem w) || w.getDefense() >= armour.getDefense())) continue;
-            me.setItemSlot(slot, s.copy());
-            me.inventory.setItem(i, worn.copy());
+            ItemStack stack = me.inventory.getItem(i);
+            if (!stack.isEmpty() && PrefsStore.PREFS.allowed(EntityBody.idOf(stack)))
+                addPiece(pieces, stackBySlotItem, stack);
         }
+        for (EquipmentSlot slot : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+                EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND)) {
+            ItemStack worn = me.getItemBySlot(slot);
+            if (!worn.isEmpty()) addPiece(pieces, stackBySlotItem, worn);
+        }
+        var loadout = dev.playertwo.core.survival.EquipAdequacy.chooseLoadout(pieces);
+        for (var e : loadout.entrySet()) {
+            EquipmentSlot slot = switch (e.getKey()) {
+                case "helmet" -> EquipmentSlot.HEAD;
+                case "chestplate" -> EquipmentSlot.CHEST;
+                case "leggings" -> EquipmentSlot.LEGS;
+                case "boots" -> EquipmentSlot.FEET;
+                case "offhand" -> EquipmentSlot.OFFHAND;
+                default -> null;
+            };
+            if (slot == null) continue;
+            ItemStack chosen = stackBySlotItem.get(e.getKey() + "|" + e.getValue().item() + "|" + e.getValue().durabilityLeft());
+            ItemStack worn = me.getItemBySlot(slot);
+            if (chosen == null || chosen == worn) continue;
+            // Swap: chosen may sit in the pack or (already) in the slot.
+            for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+                if (me.inventory.getItem(i) == chosen) {
+                    me.setItemSlot(slot, chosen.copy());
+                    me.inventory.setItem(i, worn.copy());
+                    body.decision("equip", e.getValue().item(),
+                            "wearing " + e.getValue().item() + " in " + e.getKey()
+                                    + " (protection-derived loadout)");
+                    break;
+                }
+            }
+        }
+    }
+
+    private void addPiece(List<dev.playertwo.core.survival.EquipAdequacy.Piece> pieces,
+                          Map<String, ItemStack> stackBySlotItem, ItemStack stack) {
+        String slot;
+        double armour = 0, toughness = 0;
+        boolean blocks = stack.getUseAnimation() == net.minecraft.world.item.UseAnim.BLOCK;
+        if (stack.getItem() instanceof ArmorItem armourItem) {
+            slot = switch (armourItem.getEquipmentSlot()) {
+                case HEAD -> "helmet"; case CHEST -> "chestplate";
+                case LEGS -> "leggings"; case FEET -> "boots"; default -> null;
+            };
+            if (slot == null) return;
+            armour = armourItem.getDefense();
+            toughness = armourItem.getToughness();
+        } else if (blocks) {
+            slot = "offhand";
+        } else return;
+        double enchantProtection = Compat.enchantments(stack).entrySet().stream()
+                .filter(en -> en.getKey().contains("protection"))
+                .mapToInt(Map.Entry::getValue).sum();
+        String item = EntityBody.idOf(stack);
+        double durabilityLeft = stack.isDamageableItem()
+                ? 1.0 - (double) stack.getDamageValue() / Math.max(1, stack.getMaxDamage()) : 1.0;
+        pieces.add(new dev.playertwo.core.survival.EquipAdequacy.Piece(item, slot, 0,
+                armour, toughness, enchantProtection, blocks, durabilityLeft));
+        stackBySlotItem.putIfAbsent(slot + "|" + item + "|" + durabilityLeft, stack);
     }
 
     private BlockPos nearbyFire() {
@@ -799,10 +860,9 @@ final class Survivor {
     }
 
     boolean placeTorch(BlockPos p) {
-        var level = body.level();
-        if (body.count("minecraft:torch") == 0 || !level.getBlockState(p).isAir() || !Blocks.TORCH.defaultBlockState().canSurvive(level, p) || !body.mayChange(p)) return false;
-        level.setBlock(p, Blocks.TORCH.defaultBlockState(), 3);
-        body.removeItems("minecraft:torch", 1);
+        // Place primitive owns support/state; caller states intent only.
+        if (body.count("minecraft:torch") == 0 || !body.level().getBlockState(p).isAir()) return false;
+        if (!body.placeCell(p, "minecraft:torch", null)) return false;
         feltAt = -100;
         return true;
     }

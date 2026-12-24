@@ -24,6 +24,8 @@ final class EnchantWork {
     private final EntityBody body;
     private final CompanionEntity me;
     private String activeKey;
+    /** Levels the last interaction failed for want of; -1 when levels were not the blocker. */
+    int levelBlocker = -1;
     private BlockPos target;
     private int ticks;
 
@@ -38,6 +40,7 @@ final class EnchantWork {
     }
 
     private Status done(Status st) {
+        if (st == Status.SUCCESS) levelBlocker = -1;
         activeKey = null; target = null;
         body.releaseStation();
         return st;
@@ -144,7 +147,10 @@ final class EnchantWork {
                     ? "the " + words(item) + " I have is already enchanted (a grindstone would strip it)"
                     : "I've nothing unenchanted to enchant" + (item.isEmpty() ? "" : ": no " + words(item)));
         if (body.count("minecraft:lapis_lazuli") == 0) return fail("I need lapis lazuli to enchant");
-        if (me.experience().level() == 0) return fail("I need experience levels first; I have none");
+        if (me.experience().level() == 0) {
+            levelBlocker = 1;
+            return fail("I need experience levels first; I have none");
+        }
         BlockPos table = stationFor(Blocks.ENCHANTING_TABLE, "minecraft:enchanting_table", "an enchanting table");
         if (table == null) return done(Status.FAILED);
         if (!at(table)) return Status.RUNNING;
@@ -168,6 +174,8 @@ final class EnchantWork {
             giveBack(menu.getSlot(0).getItem());
             giveBack(menu.getSlot(1).getItem());
             int cheapest = Arrays.stream(costs).filter(c -> c > 0).min().orElse(0);
+            if (wanted.isEmpty() && cheapest > 0 && me.experience().level() < cheapest)
+                levelBlocker = cheapest;
             return fail(!wanted.isEmpty()
                     ? "the table isn't showing " + wanted.replace('_', ' ') + " (it shows " + describe(clues.stream()
                             .filter(Objects::nonNull).collect(java.util.stream.Collectors.toMap(c -> c, c -> 1, (a, b) -> a))) + ")"
@@ -219,6 +227,34 @@ final class EnchantWork {
         if (placed > 0 || seen < 15)
             body.dbg("enchanting ring at " + table.toShortString() + ": " + seen + " shelves seen, "
                     + placed + " placed from carried bookshelves");
+    }
+
+    /**
+     * Dynamic prerequisites the brain obtains storage-first: anvil repair
+     * material alternatives derived from the damaged item's own repair rule,
+     * count derived from damage (one material restores a quarter).
+     */
+    java.util.List<dev.playertwo.core.brain.Body.Need> interactionNeeds(String name, String item) {
+        if (!name.equals("anvil")) return java.util.List.of();
+        int baseSlot = anvilBase(item, false);
+        if (baseSlot < 0) return java.util.List.of();
+        ItemStack base = me.inventory.getItem(baseSlot);
+        if (!base.isDamaged()) return java.util.List.of();
+        // A spare copy already carried satisfies repair without material.
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack stack = me.inventory.getItem(i);
+            if (i != baseSlot && !stack.isEmpty() && stack.is(base.getItem())) return java.util.List.of();
+        }
+        java.util.List<String> alternatives = new ArrayList<>();
+        for (var candidate : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
+            ItemStack stack = new ItemStack(candidate);
+            if (base.getItem().isValidRepairItem(base, stack))
+                alternatives.add(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(candidate).toString());
+        }
+        if (alternatives.isEmpty()) return java.util.List.of();
+        int count = Math.max(1, Math.min(4,
+                (int) Math.ceil(base.getDamageValue() / (base.getMaxDamage() / 4.0))));
+        return java.util.List.of(new dev.playertwo.core.brain.Body.Need(alternatives, count));
     }
 
     // ---- anvil --------------------------------------------------------------------------------
@@ -288,6 +324,7 @@ final class EnchantWork {
         int cost = menu.getCost();
         body.dbg("anvil " + (combine ? "combine " : "repair ") + EntityBody.idOf(in) + " with " + EntityBody.idOf(second)
                 + ": cost " + cost + " levels, level " + me.experience().level());
+        if (!result.isEmpty() && cost < 40 && me.experience().level() < cost) levelBlocker = cost;
         if (result.isEmpty() || cost >= 40 || me.experience().level() < cost) {
             giveBack(menu.getSlot(0).getItem());
             giveBack(menu.getSlot(1).getItem());
