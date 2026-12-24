@@ -305,6 +305,12 @@ final class EntityBody implements Body {
     void travelNav(BlockPos to, boolean preempt) {
         markWork();
         if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) return; // skip must stick (segments 51237288886)
+        // A skipped exact-goto work cell (to.above(2), where commitPath
+        // records the skip) must stick even when navPlanTarget was never
+        // set because the commit itself was refused: otherwise travelNav
+        // replans the identical path every tick and skipApproach repeats
+        // unchanged (run 51483212093 diamond42 x11802 skipApproach lines).
+        if (skipRegistry.blocked(to.getX(), to.getY() + 2, to.getZ(), cellFingerprint(to.above(2)))) { navSkipTarget = to.immutable(); navSkipUntil = me.tickCount + 6000; return; }
         if (approachNodes != null && commitment.active() && !to.equals(approachTarget)) {
             if (!preempt || approachPreemptive) { followApproach(approachWork); return; }
             clearApproach("survival preemption: target changed to " + to.toShortString());
@@ -2272,9 +2278,15 @@ final class EntityBody implements Body {
 
     /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
     private void skipApproach(BlockPos work, String why) {
-        dbg(why + ": skipping " + work.toShortString() + " for 5m");
-        skipRegistry.record(work.getX(), work.getY(), work.getZ(), me.tickCount, why, cellFingerprint(work));
-        event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + cellFingerprint(work) + " pos=" + me.blockPosition().toShortString());
+        // Recording is idempotent while state is unchanged: re-recording
+        // the same skip every tick is the loop fingerprint, not new
+        // evidence. Clearing the approach still happens every call.
+        boolean already = skipRegistry.blocked(work.getX(), work.getY(), work.getZ(), cellFingerprint(work));
+        if (!already) {
+            dbg(why + ": skipping " + work.toShortString() + " for 5m");
+            skipRegistry.record(work.getX(), work.getY(), work.getZ(), me.tickCount, why, cellFingerprint(work));
+            event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + cellFingerprint(work) + " pos=" + me.blockPosition().toShortString());
+        }
         skipUntil.put(work, me.tickCount + 6000);
         if (navPlanTarget != null && work.equals(navPlanTarget.above(2))) {
             navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navPlanTarget = null;
@@ -2303,6 +2315,7 @@ final class EntityBody implements Body {
             followApproach(approachWork);
             return;
         }
+        if (skipBlocked(work)) return; // skipped work is not re-approached unchanged, any caller
         if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
         if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
         BlockPos here = me.blockPosition();
