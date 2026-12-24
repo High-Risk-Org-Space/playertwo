@@ -344,7 +344,7 @@ final class Survivor {
     }
 
     private double band(MobTactics.Traits traits, LivingEntity enemy) {
-        if (traits.boss()) return 16;
+        if (traits.boss()) return 20; // skull/projectile travel time is dodge time
         if (traits.aquatic()) return 10;
         return traits.flying() && traits.ranged() && !traits.fireImmune() ? Math.max(16, Math.min(28, enemy.getY() - me.getY())) : 11;
     }
@@ -397,7 +397,7 @@ final class Survivor {
         Vec3 away = me.position().subtract(from); away = new Vec3(away.x, 0, away.z);
         if (away.lengthSqr() < 0.01) away = new Vec3(1, 0, 0);
         away = away.normalize();
-        if (me.tickCount >= strafeUntil) { strafeUntil = me.tickCount + 24; strafeDir = -strafeDir; }
+        if (me.tickCount >= strafeUntil) { strafeUntil = me.tickCount + 14; strafeDir = -strafeDir; }
         Vec3 side = new Vec3(-away.z * strafeDir, 0, away.x * strafeDir);
         Vec3 to = me.position().add(side.scale(5)).add(away.scale(1.5));
         moveToward(to, 1.4);

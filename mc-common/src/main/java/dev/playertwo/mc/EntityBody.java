@@ -6543,7 +6543,7 @@ final class EntityBody implements Body {
             boolean ok = cropBlock.defaultBlockState().canSurvive(level(), q.above())
                     || cropBlock instanceof net.minecraft.world.level.block.CropBlock
                     && below.is(net.minecraft.tags.BlockTags.DIRT)
-                    && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0 && nearWater(q);
+                    && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0; // dry tilling allowed; waterside scored first
             // Prefer the waterside plot over the nearest grass: dry farmland
             // (moisture 0) grows so slowly the crop sat at age 0 for the whole
             // cap (wheat arena run 51460963386). Score by water distance first.

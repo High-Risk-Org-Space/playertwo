@@ -93,6 +93,11 @@ public final class SeenIndex implements Availability {
         // still price their search, per the sugar-cane case above.
         if (seenOnly.contains(s.id()) && s.search() == Source.Search.SURFACE && n == 0)
             return Double.POSITIVE_INFINITY;
+        // Same for a ripe crop block: unseen potatoes are not surface-searchable
+        // production; growing from carried seed is (run 51606691537 searched
+        // ring 2 radius 104 for wild potatoes instead of planting 8 carried).
+        if (grown.contains(s.id()) && s.search() == Source.Search.SURFACE && n == 0)
+            return Double.POSITIVE_INFINITY;
         // SEEN search alone does not price infinite: default-constructed
         // sources carry SEEN, dismantling-only is the seenOnly set above.
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
