@@ -90,6 +90,15 @@ final class CompanionCommand {
                                     target.getName().getString() + " is level " + target.experience().level()), false);
                             return 1;
                         })))
+                .then(Commands.literal("hunger").requires(src -> src.hasPermission(2))
+                        .then(Commands.argument("food", IntegerArgumentType.integer(0, 20)).executes(c -> {
+                            var target = nearest(c.getSource());
+                            if (target == null) { c.getSource().sendFailure(Component.literal("No companion.")); return 0; }
+                            target.setHunger(IntegerArgumentType.getInteger(c, "food"));
+                            c.getSource().sendSuccess(() -> Component.literal(
+                                    target.getName().getString() + " hunger " + target.hunger().food() + "/20"), false);
+                            return 1;
+                        })))
                 .then(Commands.literal("flatten").requires(src -> src.hasPermission(2))
                         .then(Commands.argument("level", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c -> {
                             var target = nearest(c.getSource());
@@ -360,6 +369,7 @@ final class CompanionCommand {
             int chunk = Math.min(left, new ItemStack(item).getMaxStackSize());
             ItemStack stack = new ItemStack(item, chunk);
             if (fluid != null && fluid.startsWith("damage")) stack.setDamageValue(Integer.parseInt(fluid.substring(6)));
+            else if (fluid != null && fluid.startsWith("potion:")) stack = Compat.withPotion(stack, fluid.substring(7));
             else if (fluid != null) stack = Compat.withFluid(stack, fluid, src.getServer());
             target.inventory.addItem(stack);
             left -= chunk;

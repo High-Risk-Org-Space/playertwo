@@ -281,9 +281,9 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
         int health = menu.data(CompanionMenu.DATA_HEALTH), max = Math.max(1, menu.data(CompanionMenu.DATA_MAX_HEALTH));
         text(g, "Health " + health / 2 + "/" + max / 2, 8, 16, DARK);
         for (int i = 0; i < 10; i++) heart(g, leftPos + 8 + i * 9, topPos + 28, health >= (i + 1) * 2, health == i * 2 + 1);
-        // No hunger system exists for the companion; show food it carries instead of a fake meter.
+        // Its own hunger level, like a player's food meter.
         g.renderItem(new ItemStack(Items.BREAD), leftPos + 8, topPos + 40);
-        text(g, "Food carried: " + menu.data(CompanionMenu.DATA_FOOD), 28, 44, DARK);
+        text(g, "Hunger " + menu.data(CompanionMenu.DATA_FOOD) + "/20", 28, 44, DARK);
         int level = menu.data(CompanionMenu.DATA_XP_LEVEL), pct = menu.data(CompanionMenu.DATA_XP_PCT);
         text(g, "Level " + level, 8, 62, DARK);
         g.fill(leftPos + 8, topPos + 74, leftPos + 168, topPos + 79, 0xFF404040);

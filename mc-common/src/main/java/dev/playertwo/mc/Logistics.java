@@ -272,7 +272,7 @@ final class Logistics {
         var place = WorldData.get(body.level().getServer()).orders(me.ownerId()).place(to);
         if (place.isEmpty()) { body.fail("I don't know a place called " + to); deliveryKey = null; return Status.FAILED; }
         if (!WorldData.here(body.level(), place.get())) {
-            Status st = body.travelViaPortal(place.get().dim());
+            Status st = body.navigate(place.get().dim(), WorldData.pos(place.get()));
             if (st == Status.FAILED) deliveryKey = null;
             return st == Status.SUCCESS ? Status.RUNNING : st;
         }

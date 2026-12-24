@@ -228,8 +228,7 @@ public final class CompanionMenu extends AbstractContainerMenu {
         data[DATA_ENTITY_HI] = companion.getId() >> 16;
         data[DATA_HEALTH] = (int) Math.round(companion.getHealth() * 2);
         data[DATA_MAX_HEALTH] = (int) Math.round(companion.getMaxHealth() * 2);
-        data[DATA_FOOD] = companion.body().inventory().entrySet().stream()
-                .filter(e -> Compat.nutrition(icon(e.getKey())) > 0).mapToInt(java.util.Map.Entry::getValue).sum();
+        data[DATA_FOOD] = companion.hunger().food(); // its own hunger level 0..20
         data[DATA_XP_LEVEL] = companion.experience().level();
         data[DATA_XP_PCT] = (int) (companion.experience().progress() * 100);
         data[DATA_MODE] = goal instanceof Goal.Follow ? 0 : goal instanceof Goal.Stay ? 1 : 2;

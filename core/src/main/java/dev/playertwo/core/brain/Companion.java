@@ -32,6 +32,7 @@ public final class Companion {
     private Goal resume = new Goal.Follow(); // what Unload hands back to
     private final Deque<Goal> queue = new ArrayDeque<>();
     private boolean idleDriven;
+    private boolean hungerChore;
     /** The idle want the current chore is stocking, so a mixed-species total reaching its stock ends the chore. */
     private Preferences.IdleWant idleWant;
     private Preferences.IdleWant pendingIdleWant;
@@ -174,7 +175,7 @@ public final class Companion {
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
                 "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         prereqIndex = 0; prereqDone = false;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
@@ -214,6 +215,13 @@ public final class Companion {
             // underground too, so this never abandons an owner who is down there.
             if (body.escapeIfUnderground()) return;
             body.followOwner(4.0);
+            // Own hunger is survival, not an idle chore: hungry with nothing
+            // consumable carried, the planner obtains quantified food without
+            // waiting for the owner to idle (it still yields to an explicit order).
+            if (body.hungerNeed() > 0) {
+                var food = pickHungerChore();
+                if (food.isPresent()) { hungerChore = true; start(food.get(), true); return; }
+            }
             // One idle gate for every idle entry (free tool, tidy, deposit, chore):
             // idle reuses task behaviours only when there is no active goal, order
             // or queued work. Segment 51331149527: idle chores consumed the
@@ -295,7 +303,7 @@ public final class Companion {
         else if (goal instanceof Goal.Build b) tickBuild(b);
         else if (goal instanceof Goal.Obtain o) {
             // An idle chore yields as soon as the owner starts moving again.
-            if (idleDriven && !quickCraft && body.ownerIdleTicks() < IDLE_AFTER_TICKS / 2) {
+            if (idleDriven && !quickCraft && !hungerChore && body.ownerIdleTicks() < IDLE_AFTER_TICKS / 2) {
                 if (body.unfinished() && body.tidyUp() == Status.RUNNING) return; // not with a tree half down
                 start(new Goal.Follow(), false); return;
             }
@@ -526,8 +534,41 @@ public final class Companion {
 
     private boolean resting(String item) { return givenUp.getOrDefault(item, 0L) > clock; }
 
-    /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
+    /**
+     * Hungry with nothing consumable covering the deficit: obtain quantified
+     * food through the one planner. Candidates are derived from item nutrition
+     * data (body.foodCandidates); the chosen item/count is the cheapest
+     * feasible plan per nutrition point — no food id table, no vague order.
+     */
+    private Optional<Goal> pickHungerChore() {
+        int need = body.hungerNeed();
+        if (need <= 0) return Optional.empty();
+        var inv = usable();
+        var candidates = new java.util.ArrayList<>(body.foodCandidates().entrySet());
+        candidates.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        Goal.Obtain best = null;
+        double bestCostPerNutrition = Double.MAX_VALUE;
+        int tried = 0;
+        for (var c : candidates) {
+            if (++tried > 24 || resting(c.getKey())) continue;
+            int count = inv.getOrDefault(c.getKey(), 0)
+                    + Math.max(1, (need + c.getValue() - 1) / c.getValue());
+            var plan = planner.plan(c.getKey(), count, spendable(c.getKey()),
+                    body.nearbyStations(), body.stored(), body.peerSpares());
+            if (!plan.feasible()) continue;
+            double per = plan.cost() / Math.max(1, (count - inv.getOrDefault(c.getKey(), 0)) * c.getValue());
+            if (per < bestCostPerNutrition) { bestCostPerNutrition = per; best = new Goal.Obtain(c.getKey(), count); }
+        }
+        if (best != null) body.decision("hunger-obtain", String.valueOf(best),
+                "own hunger need=" + need + " nutrition; cheapest feasible food plan per nutrition");
+        return Optional.ofNullable(best);
+    }
+
+    /** First own hunger, then the player's stock rules, then idle wants. */
     private Optional<Goal> pickIdleChore() {
+        var hunger = pickHungerChore();
+        if (hunger.isPresent()) { hungerChore = true; return hunger; }
+        hungerChore = false;
         pendingIdleWant = null;
         if (body.scanDue()) return Optional.of(new Goal.Scan());
         body.glanceStorage();

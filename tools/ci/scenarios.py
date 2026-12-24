@@ -2091,6 +2091,61 @@ def sleep_in_bed(ox):
     return cmds, (ox + 2, -60, 5), [], "sleep", lambda y, inv, log: "sleep" in log and ("asleep" in log or "woke" in log)
 SCENARIOS.append(("sleep in a standing bed at night", 60, sleep_in_bed))
 
+def hungry_eats_own_food(ox):
+    # Own hunger primitive: hunger set low, bread carried; it eats through the
+    # use-held-item primitive and its own hunger rises (not instant heal, not owner).
+    gear = ["companion give minecraft:bread 2", "companion hunger 8"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: inv.get("minecraft:bread", 0) < 2 and "useHeldItem" in log \
+            and any(int(m) > 8 for m in re.findall(r"finished.*ownHunger=(\d+)", log))
+SCENARIOS.append(("hungry companion eats its own food, hunger rises", 60, hungry_eats_own_food))
+
+def milk_cures_poison(ox):
+    # Drink derivation: poisoned + milk bucket carried -> drinks the cure, bucket remains.
+    gear = ["companion give minecraft:milk_bucket 1",
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:poison 30 0 true"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: inv.get("minecraft:milk_bucket", 0) == 0 \
+            and inv.get("minecraft:bucket", 0) >= 1 and "cure" in log
+SCENARIOS.append(("poisoned companion drinks milk cure", 60, milk_cures_poison))
+
+def drinks_healing_potion(ox):
+    # Potion loaded must be drunk: hurt + healing potion carried -> drinks it,
+    # glass bottle remains (the item's own finish, not an executor table).
+    gear = ["companion give minecraft:potion 1 potion:minecraft:healing",
+            f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 12 minecraft:generic"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: inv.get("minecraft:glass_bottle", 0) >= 1 and "drink" in log
+SCENARIOS.append(("hurt companion drinks healing potion", 60, drinks_healing_potion))
+
+def totem_held_offhand(ox):
+    # Death-save derivation: hurt with a hostile close -> totem held in offhand.
+    cmds = [f"summon minecraft:zombie {ox+4} -60 5 {{PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:totem_of_undying 1",
+            "companion give minecraft:iron_sword 1",
+            f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 14 minecraft:generic"]
+    return cmds, (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "hold-offhand" in log
+SCENARIOS.append(("lethal risk: totem held in offhand", 60, totem_held_offhand))
+
+def planner_obtains_food_when_hungry(ox):
+    # Planner obtains quantified food for own hunger: hungry, no consumable
+    # carried, wheat in pack -> obtains bread through the planner, then eats.
+    gear = ["companion give minecraft:wheat 9", "companion hunger 8"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "hunger-obtain" in log \
+            and (inv.get("minecraft:bread", 0) >= 1 or "useHeldItem" in log)
+SCENARIOS.append(("hungry with no food: planner obtains food", 120, planner_obtains_food_when_hungry))
+
+def goto_across_water(ox):
+    # Navigate swim leg: exact goto across a water strip, no bridge blocks carried.
+    cmds = [f"fill {ox+5} -61 0 {ox+9} -61 10 minecraft:water",
+            f"fill {ox+5} -60 0 {ox+9} -60 10 minecraft:water"]
+    return cmds, (ox + 2, -60, 5), [], f"go to {ox+12} -60 5", \
+        lambda y, inv, log: "Arrived at" in log
+SCENARIOS.append(("goto across water swims the leg", 90, goto_across_water))
+
+
 def reporting(ox):
     """/companion report without a token keeps the zip here and offers the links to send it with."""
     asked = []

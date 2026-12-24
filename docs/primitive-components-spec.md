@@ -232,3 +232,73 @@ pass. EntityBody shrinks stage by stage; no new behaviour added to it.
 - Segments/whole chain are integration proof after primitives, never a
   substitute: a segment pass does not make a primitive universal, a
   segment failure names the primitive contract gap.
+
+## Use held item / hunger / Navigate legs (2026-12-24 22:52 AEDT)
+
+User evidence: potion/hunger/follow-portal were not primitives —
+`useItemOn` only, potion loaded not drunk, hunger read the owner's food,
+portal was POI/AreaKeeper travel, not a Navigate move. Exact why, from code
+on dev 2d39379:
+
+- Eating was `Survivor.eat()`: instant `heal(nutrition)`, shrink stack,
+  bowl special-cased by id regex. No use duration, no drink, no potion,
+  no milk, no totem; `Sustenance` decided but nothing executed its
+  DRINK/CURE/HOLD_DEATH_SAVE actions.
+- Hunger did not exist on the companion: `Vitals.ownerFood` was the
+  owner's food level and `Instinct` fed the owner; the companion itself
+  never got hungry, never regenerated or starved from food, and the
+  planner never obtained food for it.
+- Portal travel was a caller-side special: follow/come/goTo/explore/
+  logistics each called `travelViaPortal(dim)` when dimensions differed,
+  and `voxelWorld.clearCost` returned INF for portal cells unless already
+  portal-travelling — the route planner could not price a portal move.
+  Swim was already a costed ApproachPath move; follow used it only
+  incidentally through gotoEntity in the same dimension.
+
+### Use held item
+Intent: use the held item the way a player right-clicks air: eat, drink,
+or hold. Derivation: the item's use animation + components (food
+nutrition/saturation/effects, potion effects, cure, death-save) as the
+platform reports them — never an id table, never a per-item executor.
+One executor: hold in the derived hand (death-save in offhand, consumable
+in main), use for the item's use duration, finish through the item's own
+finish-using behaviour (effects, cure, remainder container), then apply
+the player-only consequence the game does not apply to a mob: nutrition
+into the companion's own hunger. Sustenance/planner state intent only.
+Falsifiers (varied): food restores own hunger not instant health,
+drinkable potion applies its effect and leaves the bottle, milk cures,
+totem held in offhand saves from lethal damage, harmful food refused.
+
+### Hunger (companion body state)
+The companion has its own food level (0..20), saturation and exhaustion,
+persisted with it and carried across dimensions. Exhaustion accrues from
+activity like a player's (moving, sprinting, swimming, jumping, taking
+damage, regenerating); crossing the threshold spends saturation, then
+food. Food >= 18 regenerates health at exhaustion cost; food 0 starves
+toward 1 health. Sustenance and the planner read this state, never the
+owner's. Hungry with nothing consumable carried, the planner obtains
+food through the quantified-obtain planner (candidates derived from item
+nutrition data, cheapest adequate route by planner cost) — no food id
+table, no vague "get food" order: X amount of a chosen item.
+Falsifiers: hunger drops under activity, eating own food raises it,
+planner obtains food when hungry and none is carried, owner hunger
+changing does not change companion decisions.
+
+### Navigate legs: portal + swim as costed moves
+Navigate intent carries dimension: reach (dimension, cell/entity).
+One route is legs in one costed plan: same-dimension ApproachPath legs
+(walk/dig/bridge/pillar/swim/climb — swim priced per cell, already) and
+portal transit legs (approach the portal cell through ApproachPath with
+the portal cell priced as a move, stand in it, dimension changes,
+replan the next leg on the other side). A portal cell is never a free
+passage cell in a same-dimension route (dimension change is a priced
+consequence, not a shortcut the planner takes by accident); it is a
+move only when the route's target dimension differs or the goal cell is
+the portal itself. Follow/come/goTo state (owner/place dimension+cell)
+to Navigate and nothing else: no teleport, no caller-side portal
+special, AreaKeeper chunk-keeping is route infrastructure inside the
+portal leg, not a caller concern.
+Falsifiers: follow owner through a portal to the other dimension,
+follow across water (swim leg in the same plan), goto a place in
+another dimension via portal, same-dimension route does not cross a
+portal it passes.
