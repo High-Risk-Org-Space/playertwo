@@ -685,6 +685,11 @@ final class WorkRunner {
         if (!body.walkTo(target)) return Status.RUNNING;
         if (!(level().getBlockEntity(target) instanceof BrewingStandBlockEntity be)) { target = null; return Status.RUNNING; }
         if (!be.getItem(3).isEmpty()) { body.patient(); return Status.RUNNING; } // brewing
+        // Fuel is a prerequisite, fetched from storage before any ingredient is spent
+        // into a stand that cannot brew: without blaze powder the ingredient sat in
+        // the slot and the bottles came back out unbrewed.
+        if (be.getItem(4).isEmpty() && body.count("minecraft:blaze_powder") == 0)
+            return fetch("minecraft:blaze_powder", "I need blaze powder to fuel the brewing stand");
         if (be.getItem(4).isEmpty() && body.count("minecraft:blaze_powder") > 0) {
             be.setItem(4, me.inventory.removeItemType(Items.BLAZE_POWDER, 1));
         }
@@ -694,7 +699,7 @@ final class WorkRunner {
             int loaded = 0;
             for (int i; loaded < 3 && (i = me.inventory.find(s -> s.is(Items.POTION))) >= 0; )
                 be.setItem(loaded++, me.inventory.removeItemNoUpdate(i));
-            if (loaded == 0) return nothing("I need bottles of water");
+            if (loaded == 0) return fetch("minecraft:potion", "I need bottles of water");
             be.setChanged();
             return Status.RUNNING;
         }

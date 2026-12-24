@@ -8,6 +8,18 @@ a portal with no obsidian, it goes and mines obsidian first (diamond pickaxe per
 told to get coal coke with coke bricks and an engineer's hammer in its pack and no oven
 standing, it builds and forms the coke oven first, because the planner puts the build in the plan.
 
+## Arbitrary layouts
+
+What it does: "build layout stone bricks at 0 0 0, oak stairs at 1 0 0 facing north,
+glass at 0 1 0" — the companion gathers exactly those blocks and places each at its
+offset from where it stood when the order started. Example: a two-block step with a
+glass pane above it, stated in one order, no named blueprint needed.
+
+Each cell is `<item> at <x> <y> <z>`, optionally `facing <direction>`, or a state list
+in brackets joined with '+' (`oak_stairs[facing=north+half=top] at 1 0 0`). Cells are
+exact: that block, that state. An unknown item, a repeated cell, or an offset beyond
+64 refuses the whole order rather than guessing at part of it.
+
 ## The goal
 
 `Goal.Build(name, placements, finish)` is the general place-blocks-at-positions goal. A

@@ -40,6 +40,38 @@ public final class AdapterRegistry {
     private final Map<String, List<dev.playertwo.core.machine.MachineConnections.Kind>> connections = new HashMap<>();
     /** Station readiness a type declares (see {@link Readiness}); absent where standing is enough. */
     private final Map<String, Readiness> readiness = new HashMap<>();
+    /** Recipe types whose station was derived from registry data, not declared by a pack. */
+    private final Set<String> derivedTypes = new HashSet<>();
+    /** Interaction prerequisites a pack declares (see {@link Interaction}), by interaction name. */
+    private final Map<String, Interaction> interactions = new HashMap<>();
+
+    /**
+     * What an interaction (enchant, anvil, grindstone, brew) needs before it can run,
+     * declared by the pack instead of re-encoded in the brain: {@code station} alternatives
+     * (any one standing nearby or carried), and {@code consumes} items with counts that must
+     * be carried (lapis for the top enchanting offer, blaze powder for a brewing stand).
+     * The brain obtains missing prerequisites through the planner, storage first, exactly
+     * as it obtains a build's materials; what cannot be obtained fails naming the item.
+     */
+    public record Interaction(List<String> station, Map<String, Integer> consumes) {
+        public Interaction {
+            station = station == null ? List.of() : List.copyOf(station);
+            consumes = consumes == null ? Map.of() : Map.copyOf(consumes);
+        }
+    }
+
+    /** Prerequisites declared for an interaction, or null where the pack declares none. */
+    public Interaction interaction(String name) { return interactions.get(name); }
+
+    /** Every station block any declared interaction names, so the world scan reports them standing. */
+    public Set<String> interactionStations() {
+        Set<String> out = new TreeSet<>();
+        for (Interaction in : interactions.values()) out.addAll(in.station());
+        return out;
+    }
+
+    /** Whether this type's support was derived from registry data rather than declared. */
+    public boolean derived(String recipeType) { return derivedTypes.contains(recipeType); }
 
     /**
      * What must be true of a station beyond standing before a recipe type runs, declared
@@ -396,6 +428,16 @@ public final class AdapterRegistry {
             }
         if (o.has("ore_levels")) for (var e : o.getAsJsonObject("ore_levels").entrySet()) oreLevels.put(e.getKey(), e.getValue().getAsInt());
         if (o.has("natural_blocks")) for (var el : o.getAsJsonArray("natural_blocks")) naturalBlocks.add(el.getAsString());
+        if (o.has("interactions")) {
+            for (var e : o.getAsJsonObject("interactions").entrySet()) {
+                JsonObject x = e.getValue().getAsJsonObject();
+                Map<String, Integer> consumes = new LinkedHashMap<>();
+                if (x.has("consumes")) for (var c : x.getAsJsonObject("consumes").entrySet())
+                    consumes.put(c.getKey(), c.getValue().getAsInt());
+                interactions.put(e.getKey(), new Interaction(
+                        x.has("station") ? strings(x.get("station")) : List.of(), consumes));
+            }
+        }
         if (o.has("tool_hints")) {
             for (var e : o.getAsJsonObject("tool_hints").entrySet()) toolHints.put(e.getKey(), e.getValue().getAsString());
         }
@@ -653,8 +695,85 @@ public final class AdapterRegistry {
         }
     }
 
-    /** Unknown recipe types are unsupported rather than guessed at. */
+    /** Unknown recipe types are unsupported rather than guessed at, until derived below. */
     public RecipeSupport supportFor(String recipeType) { return types.getOrDefault(recipeType, RecipeSupport.UNSUPPORTED); }
+
+    /**
+     * Derive support for recipe types no pack declares, from registry data: the type's
+     * recipes already load with ingredients and result through the vanilla recipe
+     * interface, so the only missing fact is which station runs them. A station is a
+     * block-entity block in the type's own namespace whose id path names the process —
+     * the exact path, or one path's tokens (stemmed: pressing/press, cutting/cut)
+     * containing the other's. The derived support is MACHINE (standing-only): the generic
+     * machine executor inserts inputs, waits, and extracts the result, so a station that
+     * does not actually run the type fails there with a reason instead of crafting for
+     * free. An ambiguous best match (two blocks naming the process equally) and a type
+     * with no matching block stay unsupported, and planner explain names the type.
+     * Declared pack support always wins; melting/alloy/fuel types are data, not stations.
+     *
+     * @return type -> derived station block, for the types derived by this call
+     */
+    public Map<String, String> deriveRecipeTypes(Collection<String> seenTypes, Collection<String> blockEntityBlocks) {
+        Map<String, String> derived = new TreeMap<>();
+        for (String type : seenTypes) {
+            if (types.containsKey(type) || meltingTypes.contains(type)
+                    || alloyTypes.contains(type) || fuelTypes.contains(type)) continue;
+            int colon = type.indexOf(':');
+            if (colon < 0) continue;
+            String ns = type.substring(0, colon), path = type.substring(colon + 1);
+            String best = null;
+            int bestScore = 0;
+            boolean ambiguous = false;
+            for (String block : blockEntityBlocks) {
+                int bColon = block.indexOf(':');
+                if (bColon < 0 || !block.substring(0, bColon).equals(ns)) continue;
+                int score = stationScore(path, block.substring(bColon + 1));
+                if (score <= 0) continue;
+                if (score > bestScore) { best = block; bestScore = score; ambiguous = false; }
+                else if (score == bestScore && !block.equals(best)) ambiguous = true;
+            }
+            if (best == null || ambiguous) continue;
+            types.put(type, new RecipeSupport(RecipeSupport.Mode.MACHINE, best, 5.0, List.of(), List.of(), 120, List.of()));
+            derivedTypes.add(type);
+            derived.put(type, best);
+        }
+        return derived;
+    }
+
+    /** How well a block path names a recipe-type path: exact, token containment, or 0. */
+    private static int stationScore(String typePath, String blockPath) {
+        if (typePath.equals(blockPath)) return 100;
+        List<Set<String>> type = tokenVariants(typePath), block = tokenVariants(blockPath);
+        if (type.isEmpty() || block.isEmpty()) return 0;
+        if (containsAll(block, type)) return 50 + type.size();
+        if (containsAll(type, block)) return 50 + block.size();
+        return 0;
+    }
+
+    /** Every wanted token has a stem variant among the holder's tokens. */
+    private static boolean containsAll(List<Set<String>> holder, List<Set<String>> wanted) {
+        Set<String> held = new HashSet<>();
+        holder.forEach(held::addAll);
+        return wanted.stream().allMatch(variants -> variants.stream().anyMatch(held::contains));
+    }
+
+    private static List<Set<String>> tokenVariants(String path) {
+        List<Set<String>> out = new ArrayList<>();
+        for (String token : path.split("_")) if (!token.isEmpty()) out.add(stems(token));
+        return out;
+    }
+
+    /** pressing->{press,pres}, cutting->{cutt,cut}, crusher->{crush}, cooking->{cook}. */
+    private static Set<String> stems(String token) {
+        String t = token;
+        for (String suffix : List.of("ing", "ed", "er", "s"))
+            if (t.length() > suffix.length() + 2 && t.endsWith(suffix)) { t = t.substring(0, t.length() - suffix.length()); break; }
+        Set<String> out = new HashSet<>(Set.of(t));
+        // cutting -> cutt -> cut, but pressing -> press keeps both s: offer both spellings.
+        if (t.length() > 3 && t.charAt(t.length() - 1) == t.charAt(t.length() - 2))
+            out.add(t.substring(0, t.length() - 1));
+        return out;
+    }
 
     /** Y level an ore is best found at (deepslate variants share their plain ore's entry), if known. */
     public java.util.OptionalInt oreLevel(String blockId) {
