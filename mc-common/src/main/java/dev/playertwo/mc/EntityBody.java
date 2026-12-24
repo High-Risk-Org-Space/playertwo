@@ -322,7 +322,7 @@ final class EntityBody implements Body {
                 // spliced with the next while moving (below), so a 500-block goto neither
                 // waits on one whole-route search nor degrades to greedy steering when the
                 // budget runs out. Short gotos finish inside one segment as before.
-                var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()),
+                var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
                         new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                 if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach("no route to exact target"); }
@@ -339,7 +339,7 @@ final class EntityBody implements Body {
                 // segment's end node, and splice it on: movement never pauses for planning.
                 if (approachPartial && approachIndex >= approachNodes.size() / 2 && me.tickCount >= approachSpliceAt) {
                     int[] end = approachNodes.get(approachNodes.size() - 1);
-                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()), end,
+                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null), end,
                             new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                     if (next == null || next.nodes().size() < 2) {
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
@@ -361,6 +361,20 @@ final class EntityBody implements Body {
         if (!vertical && !me.getNavigation().isDone()) return;
         Vec3 c = Vec3.atBottomCenterOf(to);
         if (!vertical && me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
+        if (to.getY() - p.getY() > 1) {
+            // Climb before pillar/restock: adjacent climbable column is the route.
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                BlockPos cpos = p.offset(dx, 0, dz);
+                if (level().getBlockState(cpos).is(BlockTags.CLIMBABLE)
+                        || level().getBlockState(cpos.above()).is(BlockTags.CLIMBABLE)) {
+                    me.getNavigation().stop();
+                    me.getMoveControl().setWantedPosition(cpos.getX() + 0.5, to.getY(), cpos.getZ() + 0.5, 0.9);
+                    me.getJumpControl().jump();
+                    event("nav", "travelNav", "climb", to, "climbing climbable column " + cpos.toShortString());
+                    return;
+                }
+            }
+        }
         if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1) {
             if (me.isInWater() && !solid(p.above(2))) { // pillar jump cannot work swimming: swim up toward target
                 me.getJumpControl().jump();
@@ -2644,6 +2658,15 @@ final class EntityBody implements Body {
         BlockPos nextPos = new BlockPos(next[0], next[1], next[2]);
         Vec3 c = Vec3.atBottomCenterOf(nextPos);
         me.getLookControl().setLookAt(c.x, c.y + 1, c.z);
+        if (next[0] == prev[0] && next[2] == prev[2] && Math.abs(next[1] - prev[1]) == 1
+                && (level().getBlockState(new BlockPos(prev[0], prev[1], prev[2])).is(BlockTags.CLIMBABLE)
+                    || level().getBlockState(nextPos).is(BlockTags.CLIMBABLE))) {
+            // Climb move: steer vertically through climbable cells, no pillar/dig.
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(next[0] + 0.5, next[1], next[2] + 0.5, 0.8);
+            if (next[1] > prev[1]) me.getJumpControl().jump();
+            return;
+        }
         if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1
                 && !me.isInWater()
                 && level().getFluidState(nextPos).isEmpty()) {
@@ -2674,8 +2697,8 @@ final class EntityBody implements Body {
             if (pillarBase == null) {
                 if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + scaffoldItem()); }
             } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
-                boolean placed = placeScaffold(pillarBase, scaffoldItem()); if (placed) approachPlaced.put(pillarBase.immutable(), scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) noteProgress();
-                pillarBase = null;
+                boolean placed = placeScaffold(pillarBase, scaffoldItem()); if (placed) approachPlaced.put(pillarBase.immutable(), scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) { noteProgress(); pillarBase = null; }
+                // Refused (body still overlaps base cell early in jump): keep base, retry higher.
             } else if (me.tickCount - pillarSince > 30) {
                 dbg("pillar timeout base=" + pillarBase.toShortString() + " y=" + me.getY() + " onGround=" + me.onGround()); pillarBase = null; // jump went nowhere
             }
@@ -2719,6 +2742,7 @@ final class EntityBody implements Body {
         for (BlockPos cell : dig) {
             if (cell.equals(work)) continue; // the plan never digs the target itself
             if (isScaffold(cell)) continue; // own scaffold: step on/over, never mine it back
+            if (level().getBlockState(cell).is(BlockTags.CLIMBABLE)) continue; // climb through, never mine the ladder
             if (solid(cell)) {
                 if (mineCell(cell)) noteProgress();
                 // Press forward while mining, the way a player tunnels: collision holds
@@ -2941,6 +2965,7 @@ final class EntityBody implements Body {
                     if (!portalTravelling() && (s.is(net.minecraft.world.level.block.Blocks.END_PORTAL)
                             || s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))) return INF;
                     if (!s.getFluidState().isEmpty()) return 0.0;
+                    if (s.is(BlockTags.CLIMBABLE)) return 0.0; // passable climb route, never dug as passage
                     var shape = s.getCollisionShape(level(), p);
                     if (shape.isEmpty()) return 0.0;
                     // Decor at or below step height (candle, carpet, pressure
@@ -2997,6 +3022,10 @@ final class EntityBody implements Body {
 
             @Override public boolean swimAt(int x, int y, int z) {
                 return level().getFluidState(new BlockPos(x, y, z)).is(net.minecraft.tags.FluidTags.WATER);
+            }
+
+            @Override public boolean climbAt(int x, int y, int z) {
+                return level().getBlockState(new BlockPos(x, y, z)).is(BlockTags.CLIMBABLE);
             }
         };
     }
@@ -4200,6 +4229,9 @@ final class EntityBody implements Body {
                 scaffold.pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
             if (!isScaffoldBlock(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); teardownTargets.remove(top); continue; }
+            // Never mine the support directly under the body: teardown after exact
+            // arrival dropped the companion one cell short of the reached target.
+            if (top.equals(me.blockPosition().below())) { scaffold.pop(); transitScaffold.add(top); teardownTargets.remove(top); continue; }
             if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); teardownTargets = null; scaffoldTarget = null; return Status.SUCCESS; }
             // Already descended / fell off: scaffold far above a grounded body is
             // abandoned, never reclimbed to recover. Reclimb goto placements reset

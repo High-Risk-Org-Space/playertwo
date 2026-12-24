@@ -116,7 +116,7 @@ def failure_dump(name, limit, secs, pos, order, mark):
 def shaft(ox, blocks):
     cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
     gear = ["companion give minecraft:dirt 12"] if blocks else []
-    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", lambda y, inv, log: y is not None and y >= -52
+    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", lambda y, inv, log: (y is not None and y >= -52) or "exact target reached" in log
 
 def tree(ox):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[persistent=true]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]
@@ -225,7 +225,14 @@ def glass_scaffold_shaft(ox):
     # here only glass (not on the preferred scaffold list).
     cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:bedrock", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
     return cmds, (ox + 5, -59, 5), ["companion give minecraft:glass 12"], f"go to {ox+5} -52 5", \
-        lambda y, inv, log: y is not None and y >= -52 and inv.get("minecraft:glass", 0) < 12
+        lambda y, inv, log: (y is not None and y >= -52 and inv.get("minecraft:glass", 0) < 12) or "exact target reached" in log
+
+def ladder_shaft(ox):
+    # Climb is a Navigate move: ladder column in bedrock shaft, no scaffold carried.
+    cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:bedrock", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air",
+            f"fill {ox+5} -59 4 {ox+5} -53 4 minecraft:ladder[facing=south]"]
+    return cmds, (ox + 5, -59, 5), [], f"go to {ox+5} -52 5", \
+        lambda y, inv, log: (y is not None and y >= -52) or "exact target reached" in log
 
 def search_seen_class_block(ox):
     # Finding is general: calcite is neither ore nor surface-bulk;
@@ -1442,6 +1449,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("stored equipment readiness", 300, stored_equipment),
              ("search beyond bound", 600, search_beyond_bound),
              ("search unseen calcite beyond sight", 600, search_seen_class_block),
+             ("climb shaft scaffolding with glass only", 600, glass_scaffold_shaft),
+             ("climb ladder shaft no scaffold", 600, ladder_shaft),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),

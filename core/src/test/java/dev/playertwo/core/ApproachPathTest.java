@@ -20,6 +20,7 @@ class ApproachPathTest {
         final Set<String> bedrock = new HashSet<>();
         final Set<String> lava = new HashSet<>();
         final Set<String> water = new HashSet<>();
+        final Set<String> climb = new HashSet<>();
         int[] target;
 
         World carve(int x0, int y0, int z0, int x1, int y1, int z1) {
@@ -41,6 +42,7 @@ class ApproachPathTest {
             return open.contains(key(x, y - 1, z)) ? 4 : 0; // air below: place a block; stone below: stand
         }
 
+        @Override public boolean climbAt(int x,int y,int z){return climb.contains(key(x,y,z));}
         @Override public boolean swimAt(int x, int y, int z) { return water.contains(key(x, y, z)); }
 
         @Override public boolean needsPlacement(int x, int y, int z) {
@@ -94,6 +96,29 @@ class ApproachPathTest {
         assertReaches(plan, target);
         assertNeverStraightDownOrDigUp(plan, w);
         assertTrue(plan.placements() > 0, "getting up there takes placed blocks");
+    }
+
+    @Test
+    void exactPillarShaftReachesTopCell() {
+        // Bedrock shaft, open column: exact goto top cell, pillar every step.
+        World w = new World().carve(0, 0, 0, 0, 9, 0);
+        for (int y = -1; y <= 9; y++) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
+            if (!(x == 0 && z == 0 && y >= 0)) w.bedrock.add(World.key(x, y, z));
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 0, 0}, new int[]{0, 7, 0}, 4, true);
+        assertNotNull(plan);
+        assertArrayEquals(new int[]{0, 7, 0}, plan.nodes().get(plan.nodes().size() - 1));
+        assertEquals(7, plan.placements());
+    }
+
+    @Test
+    void ladderShaftClimbsWithoutPlacement() {
+        World w = new World().carve(0, 0, 0, 0, 9, 0);
+        for (int y = -1; y <= 9; y++) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
+            if (!(x == 0 && z == 0 && y >= 0)) w.bedrock.add(World.key(x, y, z));
+        for (int y = 0; y <= 6; y++) w.climb.add(World.key(0, y, 0));
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 0, 0}, new int[]{0, 7, 0}, 4, false);
+        assertNotNull(plan, "climbable column is a route with no scaffold");
+        assertEquals(0, plan.placements());
     }
 
     @Test
