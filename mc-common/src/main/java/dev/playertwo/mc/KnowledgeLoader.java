@@ -72,6 +72,12 @@ public final class KnowledgeLoader {
     static void reload(MinecraftServer server) {
         clear();
         loadAdapters(server);
+        // Planner fuel is derived from the burn-time registry, never a pack table:
+        // any item that burns (stick, bamboo, lava bucket, modded fuel) is plannable.
+        Map<String, Double> fuelRuns = new TreeMap<>();
+        net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.getFuel()
+                .forEach((item, ticks) -> fuelRuns.put(BuiltInRegistries.ITEM.getKey(item).toString(), ticks / 200.0));
+        ADAPTERS.deriveFuel(fuelRuns);
         BuiltInRegistries.ITEM.keySet().forEach(k -> ITEM_IDS.add(k.toString()));
         loadDisplayNames();
         loadTags();

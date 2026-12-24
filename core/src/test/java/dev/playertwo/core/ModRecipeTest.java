@@ -20,6 +20,7 @@ class ModRecipeTest {
     static AdapterRegistry packs() throws IOException {
         AdapterRegistry ad = new AdapterRegistry();
         for (String f : PACKS) try (var r = new InputStreamReader(ModRecipeTest.class.getResourceAsStream("/playertwo/adapters/" + f + ".json"))) { ad.load(r); }
+        ad.deriveFuel(java.util.Map.of("minecraft:coal",8.0,"minecraft:charcoal",8.0,"minecraft:oak_planks",1.5,"minecraft:birch_planks",1.5,"minecraft:stick",0.5));
         return ad;
     }
 

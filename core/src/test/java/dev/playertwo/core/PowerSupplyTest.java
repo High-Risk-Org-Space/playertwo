@@ -20,6 +20,7 @@ class PowerSupplyTest {
         AdapterRegistry ad = new AdapterRegistry();
         for (String f : names)
             try (var r = new InputStreamReader(PowerSupplyTest.class.getResourceAsStream("/playertwo/adapters/" + f + ".json"))) { ad.load(r); }
+        ad.deriveFuel(java.util.Map.of("minecraft:coal",8.0,"minecraft:charcoal",8.0,"minecraft:oak_planks",1.5,"minecraft:birch_planks",1.5,"minecraft:stick",0.5));
         return ad;
     }
 
@@ -44,11 +45,11 @@ class PowerSupplyTest {
         assertTrue(logs >= 10, "8 logs to smelt and 2 more for fuel planks, planned " + logs);
         assertTrue(p.steps().stream().noneMatch(s -> s instanceof Step.Gather g
                 && (g.item().equals("minecraft:coal") || g.item().equals("minecraft:charcoal"))));
-        // A plank is furnace fuel only: the blast furnace and smoker refuse wood.
+        // Fuel is derived from burn registry: blast furnace and smoker burn planks too.
         assertEquals(1.5, ad.supportFor("minecraft:smelting").fuelPer("minecraft:oak_planks"));
         assertEquals(8.0, ad.supportFor("minecraft:smelting").fuelPer("minecraft:coal"));
-        assertFalse(ad.supportFor("minecraft:blasting").fuel().contains("minecraft:oak_planks"));
-        assertFalse(ad.supportFor("minecraft:smoking").fuel().contains("minecraft:oak_planks"));
+        assertTrue(ad.supportFor("minecraft:blasting").fuel().contains("minecraft:oak_planks"));
+        assertTrue(ad.supportFor("minecraft:smoking").fuel().contains("minecraft:oak_planks"));
     }
 
     @Test
