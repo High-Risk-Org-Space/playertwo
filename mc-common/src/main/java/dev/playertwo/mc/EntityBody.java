@@ -2697,8 +2697,8 @@ final class EntityBody implements Body {
             if (pillarBase == null) {
                 if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + scaffoldItem()); }
             } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
-                boolean placed = placeScaffold(pillarBase, scaffoldItem()); if (placed) approachPlaced.put(pillarBase.immutable(), scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) noteProgress();
-                pillarBase = null;
+                boolean placed = placeScaffold(pillarBase, scaffoldItem()); if (placed) approachPlaced.put(pillarBase.immutable(), scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) { noteProgress(); pillarBase = null; }
+                // Refused (body still overlaps base cell early in jump): keep base, retry higher.
             } else if (me.tickCount - pillarSince > 30) {
                 dbg("pillar timeout base=" + pillarBase.toShortString() + " y=" + me.getY() + " onGround=" + me.onGround()); pillarBase = null; // jump went nowhere
             }
