@@ -44,6 +44,8 @@ public final class Explain {
         if (g instanceof Goal.Obtain o) return "I'm trying to get " + o.count() + " " + name(o.item());
         if (g instanceof Goal.Follow) return "I'm just following you";
         if (g instanceof Goal.Stay) return "I'm staying put";
+        if (g instanceof Goal.Come) return "I'm coming to you";
+        if (g instanceof Goal.Sleep) return "I'm going to sleep";
         if (g instanceof Goal.Farm) return "I'm trying to look after the crops";
         if (g instanceof Goal.Unload) return "I'm trying to put away what I'm carrying";
         if (g instanceof Goal.Refuel) return "I'm trying to refuel things";

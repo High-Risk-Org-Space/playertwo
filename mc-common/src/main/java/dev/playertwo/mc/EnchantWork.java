@@ -52,7 +52,14 @@ final class EnchantWork {
 
     private BlockPos stationFor(Set<Block> blocks, Block place, String itemId, String words) {
         if (target != null && blocks.contains(body.level().getBlockState(target).getBlock())) return target;
-        target = body.findBlock(blocks);
+        // Seen, or remembered from when it was seen (a table inside its bookshelf ring
+        // is occluded from most sides): findStation verifies a remembered station
+        // still stands before trusting it, and navigation walks to the doorway.
+        target = null;
+        for (Block block : blocks) {
+            target = body.findStation(block);
+            if (target != null) break;
+        }
         if (target == null && body.count(itemId) > 0) target = body.placeStation(place, itemId);
         if (target == null) body.fail("I can't see " + words + " and I'm not carrying one");
         else body.waitingAt(target);

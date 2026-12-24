@@ -166,7 +166,7 @@ public class CompanionEntity extends CompanionBase {
         if (brain != null) return;
         body = new EntityBody(this);
         brain = new Companion(body, new Planner(KnowledgeLoader.KNOWLEDGE, KnowledgeLoader.ADAPTERS, PrefsStore.PREFS,
-                KnowledgeLoader.TOOLS, body.seen), PrefsStore.PREFS);
+                KnowledgeLoader.TOOLS, body.seen), PrefsStore.PREFS, KnowledgeLoader.ADAPTERS);
         brain.settings(SettingsStore.SETTINGS);
         brain.watch((goal, result, problem, step, steps, seconds) -> TelemetrySender.ended(this, goal, result, problem, step, steps, seconds));
         if (saved != null) { brain.load(saved); saved = null; }

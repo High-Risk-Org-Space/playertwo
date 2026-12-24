@@ -40,8 +40,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** The companion looking after itself and its owner: what it feels, and what it does about it. */
 final class Survivor {
-    private static final Set<String> BAD_FOOD = Set.of("minecraft:rotten_flesh", "minecraft:spider_eye", "minecraft:pufferfish", "minecraft:poisonous_potato",
-            "minecraft:chorus_fruit", "minecraft:suspicious_stew", "minecraft:chicken");
+    /** Harmful food is derived from the food's own effect data, never an id table. */
+    private static boolean badFood(ItemStack s) { return Compat.harmfulFood(s); }
 
     private final CompanionEntity me;
     private final EntityBody body;
@@ -170,11 +170,11 @@ final class Survivor {
         int best = -1, most = 0;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || BAD_FOOD.contains(EntityBody.idOf(s)) || !PrefsStore.PREFS.allowed(EntityBody.idOf(s))) continue;
+            if (s.isEmpty() || badFood(s) || !PrefsStore.PREFS.allowed(EntityBody.idOf(s))) continue;
             int n = Compat.nutrition(s);
             if (n > most) { most = n; best = i; }
         }
-        return best >= 0 ? best : me.inventory.find(s -> Compat.nutrition(s) > 0 && !BAD_FOOD.contains(EntityBody.idOf(s)) && PrefsStore.PREFS.allowed(EntityBody.idOf(s)));
+        return best >= 0 ? best : me.inventory.find(s -> Compat.nutrition(s) > 0 && !badFood(s) && PrefsStore.PREFS.allowed(EntityBody.idOf(s)));
     }
 
     private int weapon() {

@@ -43,6 +43,7 @@ public final class Planner {
     private Set<String> unlocked = Set.of();
     private int searched, limit;
     private boolean greedy;
+    private String boundReason;
 
     /**
      * Members of a tag: registry tags from Knowledge ("#minecraft:logs"), plus tool tags
@@ -146,14 +147,17 @@ public final class Planner {
         peerSpares.forEach((k, v) -> { if (v > 0) held.add(k); });
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
         unlocked = estimates.unlockedBy(held);
-        searched = 0; limit = SEARCH_THOROUGH; greedy = false;
+        searched = 0; limit = SEARCH_THOROUGH; greedy = false; boundReason = null;
         State r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
         if (searched > limit) {
             searched = 0; limit = SEARCH_LIMIT; greedy = true;
             State quick = obtain(item, count, s, new ArrayDeque<>(), 0);
             if (quick != null) r = r == null ? quick : cheaper(r, quick);
         }
-        if (r == null) return new Plan(List.of(), List.of(item), Double.MAX_VALUE);
+        if (r == null) {
+            String why = boundReason != null ? boundReason : cycleFrom(item, new ArrayDeque<>(), new HashSet<>());
+            return new Plan(List.of(), List.of(why == null ? item : item + " (" + why + ")"), Double.MAX_VALUE);
+        }
         return new Plan(consolidate(r.steps), List.of(), r.cost);
     }
 
@@ -161,9 +165,11 @@ public final class Planner {
     private State obtain(String item, int count, State in, Deque<String> stack, int depth) {
         int have = in.have.getOrDefault(item, 0);
         if (have >= count) return in;
-        if (depth > MAX_DEPTH || stack.contains(item)) return null;
+        if (stack.contains(item)) { boundReason = "cyclic production: " + String.join(" -> ", stack) + " -> " + item; return null; }
+        if (depth > MAX_DEPTH) { boundReason = "planner depth bound " + MAX_DEPTH + " reached at " + item; return null; }
         int need = count - have;
-        if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0 || ++searched > limit) return null;
+        if (++searched > limit) { boundReason = "planner search bound " + limit + " reached at " + item; return null; }
+        if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0) return null;
 
         State best = null;
         stack.push(item);
@@ -737,6 +743,23 @@ public final class Planner {
                         + " search=" + src.search()).toList()
                 + " recipes=" + knowledge.recipesFor(item).stream().map(Recipe::id).toList()
                 + " searched=" + searched;
+    }
+
+    /** A production cycle reachable from item through recipe inputs, named, or null.
+     *  Estimates price a pure cycle infinite, so obtain() never enters it; the cycle
+     *  must still be named instead of silent infeasibility. */
+    private String cycleFrom(String item, Deque<String> path, Set<String> done) {
+        if (path.contains(item)) return "cyclic production: " + String.join(" -> ", path) + " -> " + item;
+        if (!done.add(item)) return null;
+        path.addLast(item);
+        for (Recipe r : knowledge.recipesFor(item))
+            for (Ingredient ing : r.inputs())
+                for (String alt : ing.alternatives()) {
+                    String found = cycleFrom(alt, path, done);
+                    if (found != null) return found;
+                }
+        path.removeLast();
+        return null;
     }
 
     public String explain(String item, Map<String, Integer> inventory, Set<String> standing) {
