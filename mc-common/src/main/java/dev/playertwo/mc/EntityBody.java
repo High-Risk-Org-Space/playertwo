@@ -1294,6 +1294,11 @@ final class EntityBody implements Body {
                 + (brain.goal() instanceof Goal.Obtain o
                         ? " have=" + count(o.item()) + " need=" + o.count() : "")
                 + (brain.problem().isEmpty() ? "" : " problem=" + brain.problem()));
+        if (brain.goal() instanceof Goal.Obtain obtain)
+            out.add("sources: " + KnowledgeLoader.KNOWLEDGE.sourcesFor(obtain.item()).stream()
+                    .map(src -> src.kind() + ":" + src.id() + " yield=" + src.yield() + " cost=" + src.cost()
+                            + " factor=" + seen.factor(src) + " seen=" + seen.count(src.id())
+                            + " search=" + src.search()).toList());
         var plan = brain.plan();
         out.add("plan: " + (plan.isEmpty() ? "none remaining"
                 : (brain.planSize() - plan.size() + 1) + "/" + brain.planSize() + " current=" + plan.get(0)

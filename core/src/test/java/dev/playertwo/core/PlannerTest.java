@@ -884,10 +884,10 @@ class PlannerTest {
         var seen = new SeenIndex();
         seen.prior("minecraft:oak_log", 1.0);
         seen.replace(Map.of("minecraft:oak_log", 2));
-        assertEquals(1.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1)), 1e-9);
-        // without a prior, a few seen is 1.0 and none is the unseen default (10.0: probably biome-specific)
+        assertEquals(0.9, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1)), 1e-9); // seen beats unseen search
+        // without a prior, a few seen is 0.9 and none is the unseen default (10.0: probably biome-specific)
         seen.replace(Map.of("minecraft:other", 2));
-        assertEquals(1.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:other", 1, 1)), 1e-9);
+        assertEquals(0.9, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:other", 1, 1)), 1e-9);
         assertEquals(10.0, seen.factor(new Source(Source.Kind.BLOCK, "minecraft:none", 1, 1)), 1e-9);
         // Abundance beats mere presence, so bulk gathering picks the species filling the view.
         seen.replace(Map.of("minecraft:oak_log", 40, "minecraft:birch_log", 3));
