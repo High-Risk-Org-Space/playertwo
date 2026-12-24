@@ -1118,7 +1118,7 @@ public final class KnowledgeLoader {
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
-                LOG.debug("Skipped block {}: {}", block, ex.toString());
+                LOG.info("Skipped block {}: {}", block, ex.toString());
             }
         }
     }
@@ -1350,6 +1350,9 @@ public final class KnowledgeLoader {
             if (fraction < 0.05 && rare.size() < 24) rare.add(id + "=" + String.format("%.3f", fraction));
         }
         LOG.info("Habitat rarity priors for {} sources; rarest {}", priced, rare);
+        KNOWLEDGE.sourcesByItem().forEach((item, sources) -> {
+            if (item.endsWith("_seeds")) LOG.info("Seed sources {}: {}", item, sources);
+        });
     }
 
     /** Modded pickaxes/axes/etc. count toward tool requirements by their durability tier. */

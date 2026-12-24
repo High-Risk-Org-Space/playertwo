@@ -340,3 +340,13 @@ null entity context drops nothing / throws for these tables, unlike
 mob sampling which passes a fake player. Falsifier: sample block
 loot with the fake player as entity (same context execution uses);
 snow and tall-grass arenas must pass, others unchanged.
+
+### Lane D run 51583041747: snow fixed, tall grass + leather remain
+
+Fake-player loot context fixed snow layer. Tall grass still plans
+unseen short_grass; leather passed previous run (213s) and failed
+this run at cap (cow spawn/leather chance variance, not a new route
+in dump). Tall-grass exact why is not distinguishable from dump:
+source absent vs sampled yield losing to short_grass. Only telemetry
+ships next: block-source skip reasons and per-item source list for
+seed-class items at reload, then rerun tall grass alone.
