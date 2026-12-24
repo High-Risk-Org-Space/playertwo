@@ -19,6 +19,7 @@ class PlannerTest {
         for (String f : List.of("minecraft", "farmersdelight")) {
             try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/" + f + ".json"))) { ad.load(r); }
         }
+        ad.deriveFuel(Map.of("minecraft:coal",8.0,"minecraft:charcoal",8.0,"minecraft:oak_planks",1.5,"minecraft:birch_planks",1.5,"minecraft:stick",0.5));
         k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1));
         k.addSource("minecraft:cobblestone", new Source(Source.Kind.BLOCK, "minecraft:stone", 1, 1));
         k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 3));
