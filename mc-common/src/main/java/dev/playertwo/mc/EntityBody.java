@@ -6409,6 +6409,7 @@ final class EntityBody implements Body {
         int have = count(item) - jobBaseline;
         BlockPos c = me.blockPosition();
         BlockPos ripe = null; int growing = 0; int maxAge = -1; double bestD = Double.MAX_VALUE;
+        BlockPos darkest = null; int darkestLight = 99;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -4; y <= 4; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
             m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
@@ -6418,7 +6419,9 @@ final class EntityBody implements Body {
                 double d = x * x + y * y + z * z;
                 if (d < bestD) { bestD = d; ripe = m.immutable(); }
             } else { growing++;
-                maxAge = Math.max(maxAge, KnowledgeLoader.ageValue(st)); }
+                maxAge = Math.max(maxAge, KnowledgeLoader.ageValue(st));
+                int eff = level().getRawBrightness(m, level().getSkyDarken());
+                if (eff < darkestLight) { darkestLight = eff; darkest = m.immutable(); } }
         }
         if (ripe != null) {
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(ripe)) > REACH_SQ) { gotoWithinReach(ripe); return Status.RUNNING; }
@@ -6432,23 +6435,28 @@ final class EntityBody implements Body {
             event("grow", "growStep", "harvest", ripe, src.id() + " want=" + want);
             return Status.RUNNING;
         }
-        // Crops do not grow in darkness (brightness < 9): an underground plot
-        // sat unripe for the whole cap (wheat arena run 51451851219, y=-60,
-        // no light). Light the plot with a carried torch, like a player.
-        if (level().getMaxLocalRawBrightness(c) < 9 && count("minecraft:torch") > 0) {
-            for (BlockPos q : BlockPos.betweenClosed(c.offset(-2, -1, -2), c.offset(2, 0, 2))) {
+        // Crops grow only at effective brightness >= 9, where effective means sky
+        // light after time-of-day darkening (CropBlock.randomTick uses exactly
+        // getRawBrightness(pos, skyDarken)). The old check used max raw brightness
+        // at the companion, which reads 15 under a night sky, so no torch was ever
+        // placed and the crop sat at age 0 for the whole cap at randomTickSpeed
+        // 2000 (run 51467344406) -- not a chunk-ticking gap. Light the darkest
+        // growing crop itself with a carried torch, like a player.
+        if (darkest != null && darkestLight < 9 && count("minecraft:torch") > 0) {
+            for (BlockPos q : BlockPos.betweenClosed(darkest.offset(-2, -1, -2), darkest.offset(2, 0, 2))) {
                 if (!level().getBlockState(q).isAir()) continue;
                 var below = level().getBlockState(q.below());
                 if (below.isAir() || below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) continue;
+                if (level().getRawBrightness(q, level().getSkyDarken()) >= 12) continue; // already lit here
                 level().setBlock(q, net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3);
                 removeItems("minecraft:torch", 1);
-                event("grow", "growStep", "torch", q, "light plot for " + item);
+                event("grow", "growStep", "torch", q, "light plot for " + item + " cropLight=" + darkestLight);
                 break;
             }
         }
-        // Bonemeal carried is used on the growing crop, like a player: random
-        // ticks do not advance crops in arena chunks (age 0 after 3600 ticks
-        // at randomTickSpeed 2000, run 51467344406), and waiting is not proof.
+        // Bonemeal carried is used on the growing crop, like a player; without it
+        // the crop ripens by random tick once lit (above), which is the natural
+        // growth proof.
         if (growing > 0 && count("minecraft:bone_meal") > 0) {
             for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
                 BlockPos q = c.offset(x, 0, z);
@@ -6466,7 +6474,7 @@ final class EntityBody implements Body {
         }
         if (have + growing >= want) { patient(); pendingAbort = false;
             if (me.tickCount % 400 == 0) event("grow", "growStep", "wait", c,
-                    src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + level().getMaxLocalRawBrightness(c)
+                    src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + (darkest == null ? -1 : darkestLight) + " skyDarken=" + level().getSkyDarken()
                     + " want=" + want + " have=" + have
                     + " below=" + level().getBlockState(c.below()).getBlock()
                     + " moisture=" + level().getBlockState(c.offset(1, -1, 0)).getOptionalValue(net.minecraft.world.level.block.FarmBlock.MOISTURE).orElse(-1));
@@ -6503,7 +6511,10 @@ final class EntityBody implements Body {
         if (me.blockPosition().distSqr(plot) > 9) { gotoWithinReach(plot.above()); return Status.RUNNING; }
         if (cropBlock instanceof net.minecraft.world.level.block.CropBlock
                 && !level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
-            level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState(), 3);
+            // Tilled waterside soil is wet soil: moisture derived from the water
+            // the plot was chosen for, not left dry until a random tick hydrates it.
+            level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.FarmBlock.MOISTURE, nearWater(plot) ? 7 : 0), 3);
         me.inventory.getItem(seedSlot).shrink(1);
         level().setBlock(plot.above(), cropBlock.defaultBlockState(), 3);
         registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "crops", plot, 16, src.tool());
@@ -6961,41 +6972,60 @@ final class EntityBody implements Body {
             return searchStep(src, true);
         }
         escaping = false; // a herd is here
-        // Lure: herd far from base POI is brought home, not ranched where found.
-        // Tempt food is the derived breeding food (isFood); companion holds it and
-        // walks legs toward base, herd paths to companion. Any breedable species.
+        // Lure: herd not yet home is brought to the base pen, not ranched where
+        // found. Tempt food is the derived breeding food (isFood); the companion
+        // holds it and walks legs of at most 8 blocks toward base, waiting for
+        // the herd to close up between legs, so the herd paths/swims the same
+        // ground the companion just crossed (river, bank, step) instead of being
+        // left behind by a single dig/bridge shortcut home. Any breedable species.
         BlockPos poiBase = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
         final BlockPos basePoi = poiBase != null ? poiBase : jobAnchor; // order start is home when no base POI
         int lureFood = me.inventory.find(st -> idOf(st).equals(src.tool()));
-        if (basePoi != null && lureFood >= 0) {
-            double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
-            if (herdDist > 16) {
-                me.setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(me.inventory.getItem(lureFood), 1));
-                double lag = herd.stream().mapToDouble(me::distanceTo).max().orElse(0);
-                for (var a : herd) if (me.distanceTo(a) > 3) a.getNavigation().moveTo(me, 1.15);
-                event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
-                double nearest = herd.stream().mapToDouble(me::distanceTo).min().orElse(0);
-                if (nearest > 14) {
-                    var lead = herd.stream().min(Comparator.comparingDouble(me::distanceTo)).orElseThrow();
-                    travelNav(lead.blockPosition()); // go to herd before leading it
-                } else if (lag > 14) { me.getNavigation().stop(); patient(); }
-                else travelNav(basePoi);
-                return Status.RUNNING;
+        double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
+        boolean herdHome = herd.stream().allMatch(a -> a.blockPosition().distSqr(basePoi) <= 36);
+        boolean herdInPen = herd.stream().allMatch(a -> a.blockPosition().distSqr(basePoi) <= 16);
+        if (basePoi != null && lureFood >= 0 && !herdHome) {
+            me.setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(me.inventory.getItem(lureFood), 1));
+            double lag = herd.stream().mapToDouble(me::distanceTo).max().orElse(0);
+            for (var a : herd) if (me.distanceTo(a) > 3) a.getNavigation().moveTo(me, 1.15);
+            event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
+            double nearest = herd.stream().mapToDouble(me::distanceTo).min().orElse(0);
+            if (nearest > 12) {
+                var lead = herd.stream().min(Comparator.comparingDouble(me::distanceTo)).orElseThrow();
+                travelNav(lead.blockPosition()); // go to herd before leading it
+            } else if (lag > 12) { me.getNavigation().stop(); patient(); } // wait for stragglers to swim/climb up
+            else {
+                // One leg toward home, capped so the herd is never asked to follow
+                // further than tempt range in a single path.
+                Vec3 from = me.position(), to = Vec3.atCenterOf(basePoi);
+                Vec3 leg = to.subtract(from); double len = Math.hypot(leg.x, leg.z);
+                Vec3 dest = len <= 8 ? to : from.add(leg.x / len * 8, 0, leg.z / len * 8);
+                travelNav(BlockPos.containing(dest.x, basePoi.getY(), dest.z));
             }
-            // Arrived: pen ring from any carried fence (tag-derived), gate gap south.
+            return Status.RUNNING;
+        }
+        // Home: pen ring from any carried fence (tag-derived) once the herd is
+        // inside the ring, gate gap closed last so nobody is fenced out.
+        if (basePoi != null && herdInPen) {
             int fenceSlot = me.inventory.find(st -> st.is(net.minecraft.tags.ItemTags.FENCES));
-            if (fenceSlot >= 0 && herdDist <= 8) {
+            if (fenceSlot >= 0) {
                 var fenceBlock = net.minecraft.world.level.block.Block.byItem(me.inventory.getItem(fenceSlot).getItem());
+                boolean placed = false;
                 for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
                     if (Math.abs(dx) != 4 && Math.abs(dz) != 4) continue;
-                    if (dx == 0 && dz == 4) continue; // gate gap
+                    if (dx == 0 && dz == 4) continue; // gate gap, closed below
                     BlockPos q = basePoi.offset(dx, 0, dz);
                     if (level().getBlockState(q).isAir() && count(idOf(me.inventory.getItem(fenceSlot))) > 0) {
                         level().setBlock(q, fenceBlock.defaultBlockState(), 3);
-                        me.inventory.getItem(fenceSlot).shrink(1);
+                        me.inventory.getItem(fenceSlot).shrink(1); placed = true;
                     }
                 }
-                event("ranch", "pen", src.id(), basePoi, "herd=" + herd.size());
+                BlockPos gate = basePoi.offset(0, 0, 4);
+                if (level().getBlockState(gate).isAir() && count(idOf(me.inventory.getItem(fenceSlot))) > 0) {
+                    level().setBlock(gate, fenceBlock.defaultBlockState(), 3);
+                    me.inventory.getItem(fenceSlot).shrink(1); placed = true;
+                }
+                if (placed) event("ranch", "pen", src.id(), basePoi, "herd=" + herd.size() + " inside=true");
             }
         }
         registerPoi(dev.playertwo.core.work.Pois.Kind.RANCH, src.id(), herd.get(0).blockPosition(), 32, "herd=" + herd.size());
@@ -7007,10 +7037,33 @@ final class EntityBody implements Body {
             survivor.fight(prey);
             return Status.RUNNING;
         }
-        // Breed: feed a ready adult whose mate is also ready, seeds/wheat/carrot in hand.
+        // Breed to count at the pen: feed a ready adult when a mate is ready or
+        // already in love. The old gate (ready >= 2) deadlocked breeding: feeding
+        // the first adult drops ready to 1, so the mate was never fed and love
+        // expired unbred, forever. A baby is fed the same food to grow faster
+        // (each feed cuts remaining growth time), like a player raising stock.
         int foodSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
         var ready = adults.stream().filter(e -> e.getAge() == 0 && e.canFallInLove()).toList();
-        if (foodSlot >= 0 && ready.size() >= 2) {
+        boolean mateInLove = adults.stream().anyMatch(e -> e.isInLove());
+        var baby = herd.stream().filter(e -> e.isBaby()).min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
+        if (foodSlot >= 0 && baby != null && ready.size() < 2 && !mateInLove
+                && herd.size() >= needAnimals + 2) {
+            if (me.distanceToSqr(baby) > 4.0) { gotoEntity(baby); return Status.RUNNING; }
+            me.getNavigation().stop();
+            var fake = fakePlayer();
+            fake.setPos(me.getX(), me.getY(), me.getZ());
+            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                    Compat.copyWithCount(me.inventory.getItem(foodSlot), 1));
+            var result = baby.interact(fake, net.minecraft.world.InteractionHand.MAIN_HAND);
+            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            if (result.consumesAction()) {
+                me.inventory.getItem(foodSlot).shrink(1);
+                event("ranch", "ranchStep", "grow-baby", baby.blockPosition(), src.id() + " age=" + baby.getAge());
+            }
+            patient();
+            return Status.RUNNING;
+        }
+        if (foodSlot >= 0 && (ready.size() >= 2 || mateInLove && !ready.isEmpty())) {
             var a = ready.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
             if (me.distanceToSqr(a) > 4.0) { gotoEntity(a); return Status.RUNNING; }
             me.getNavigation().stop();

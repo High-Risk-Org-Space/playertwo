@@ -50,6 +50,7 @@ final class Survivor {
     private LivingEntity threat;
     private BlockPos fire;
     private int strafeDir = 1, strafeUntil, deflectAt = -100, canopyAt, canopyReadyAt = -1000, canopyReturnSince;
+    private int shotsNoDamage; private float healthAtShots = Float.MAX_VALUE; private int armouredUntil;
 
     void clearCanopy() { canopy = null; }
     private float lastFightHealth = Float.MAX_VALUE;
@@ -68,8 +69,16 @@ final class Survivor {
         boolean projectileImmune = e instanceof net.minecraft.world.entity.monster.EnderMan;
         boolean deflectable = e instanceof net.minecraft.world.entity.monster.Ghast;
         boolean explosive = e instanceof net.minecraft.world.entity.monster.Creeper;
+        // Boss-class from the mob's own numbers, never a species list: very tough or
+        // hard-hitting hostiles (wither/warden/ravager/elder-guardian class, modded
+        // alike) get boss tactics. Aquatic from underwater breathing (guardian/drowned
+        // class): fought from shore/surface, not chased under.
+        var dmgAttr = e.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+        double dmg = dmgAttr == null ? 0.0 : dmgAttr.getValue();
+        boolean boss = e instanceof Enemy && (e.getMaxHealth() >= 80.0 || dmg >= 12.0);
+        boolean aquatic = e.canBreatheUnderwater();
         return new MobTactics.Traits(e.getBbHeight() >= 2.5, flying, ranged, e.fireImmune(),
-                projectileImmune, deflectable, explosive, projectileImmune);
+                projectileImmune, deflectable, explosive, projectileImmune, boss, aquatic);
     }
 
     Vitals feel() {
@@ -274,6 +283,16 @@ final class Survivor {
         if (enemy.getHealth() < lastFightHealth) { lastFightHealth = enemy.getHealth(); body.patient(); }
         if (!enemy.isAlive()) lastFightHealth = Float.MAX_VALUE;
         MobTactics.Traits traits = traitsOf(enemy);
+        // Armoured phase observed, not tabled: shots landed no damage on a boss-class
+        // mob (wither below half health is the vanilla shape), so projectiles are
+        // treated as immune for a while and tactics close to melee. Any boss whose
+        // health drops to shots again clears it by the same observation.
+        if (traits.boss() && !traits.projectileImmune()) {
+            if (enemy.getHealth() < healthAtShots - 0.5f) { shotsNoDamage = 0; healthAtShots = enemy.getHealth(); armouredUntil = 0; }
+            if (me.tickCount < armouredUntil)
+                traits = new MobTactics.Traits(traits.tall(), traits.flying(), traits.ranged(), traits.fireImmune(),
+                        true, traits.deflectableProjectile(), traits.explosive(), traits.gazeAngers(), true, traits.aquatic());
+        }
         int ranged = me.inventory.find(s -> s.getItem() instanceof TridentItem || modded(s)
                 || (s.getItem() instanceof BowItem || s.getItem() instanceof CrossbowItem) && body.count("minecraft:arrow") > 0);
         Entity fireball = incomingFireball();
@@ -301,7 +320,9 @@ final class Survivor {
             case RECOVER_DROP -> body.patient();
             case SHELTER_MELEE -> shelterMelee(enemy);
             case SNOWBALL -> { throwSnowball(enemy); strafeStep(enemy, 11); }
-            case SHOOT -> { if (ranged >= 0) shoot(enemy, ranged); if (traits.ranged()) strafeStep(enemy, band(traits, enemy)); }
+            case SHOOT -> { if (ranged >= 0) shoot(enemy, ranged);
+                if (traits.boss() && me.tickCount - shotAt < 2 && ++shotsNoDamage >= 6) { armouredUntil = me.tickCount + 600; shotsNoDamage = 0; body.dbg("boss shots landing no damage: closing to melee"); }
+                if (traits.ranged() || traits.boss() || traits.aquatic()) strafeStep(enemy, band(traits, enemy)); }
             case KEEP_RANGE -> keepRange(enemy, band(traits, enemy));
             case HOLD -> { me.getNavigation().stop(); lookAt(enemy, traits); body.stillPatient(); }
             case SWING -> body.swingAt(enemy);
@@ -323,6 +344,8 @@ final class Survivor {
     }
 
     private double band(MobTactics.Traits traits, LivingEntity enemy) {
+        if (traits.boss()) return 16;
+        if (traits.aquatic()) return 10;
         return traits.flying() && traits.ranged() && !traits.fireImmune() ? Math.max(16, Math.min(28, enemy.getY() - me.getY())) : 11;
     }
 
@@ -336,11 +359,14 @@ final class Survivor {
                 && (m.getTarget() == me || owner != null && m.getTarget() == owner || me.getLastHurtByMob() == m)).size();
     }
 
-    /** An enemy fireball in flight toward us, or null. Blaze and ghast shots are slow enough to sidestep. */
+    /** An enemy projectile in flight toward us, or null: fireballs, wither skulls,
+     *  arrows, tridents — anything projectile-shaped headed at us is sidestepped,
+     *  derived from its motion, not its species. Our own shots are excluded by owner. */
     private Entity incomingFireball() {
         Entity best = null; double bd = Double.MAX_VALUE;
         for (Entity e : body.level().getEntitiesOfClass(Entity.class, me.getBoundingBox().inflate(16),
-                e -> e instanceof SmallFireball || e instanceof LargeFireball)) {
+                e -> e instanceof net.minecraft.world.entity.projectile.Projectile pr
+                        && pr.getOwner() != me)) {
             Vec3 v = e.getDeltaMovement();
             if (v.lengthSqr() < 0.001) continue;
             Vec3 to = me.position().add(0, me.getBbHeight() / 2, 0).subtract(e.position());

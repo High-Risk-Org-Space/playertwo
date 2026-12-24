@@ -24,11 +24,14 @@ public final class MobTactics {
      *  Any mob, vanilla or modded, with these traits gets these tactics. */
     public record Traits(boolean tall, boolean flying, boolean ranged, boolean fireImmune,
                          boolean projectileImmune, boolean deflectableProjectile, boolean explosive,
-                         boolean gazeAngers) {
-        public static final Traits GENERIC = new Traits(false,false,false,false,false,false,false,false);
+                         boolean gazeAngers, boolean boss, boolean aquatic) {
+        public static final Traits GENERIC = new Traits(false,false,false,false,false,false,false,false,false,false);
         public boolean shelterMelee() { return tall && projectileImmune; }
         public boolean snowballVulnerable() { return fireImmune && ranged; }
-        public boolean highThreat() { return flying && ranged || explosive; }
+        /** Boss-class is derived from the mob's own health/damage, aquatic from breathing
+         *  underwater: a wither/warden/elder-guardian-class mob is high-threat without a
+         *  species table, and a water mob is fought from shore/surface, not chased under. */
+        public boolean highThreat() { return flying && ranged || explosive || boss; }
     }
 
     public enum Move {
@@ -110,7 +113,7 @@ public final class MobTactics {
     }
 
     public static double retreatHealth(Traits traits, int attackers, boolean spawner) {
-        return traits.highThreat() || attackers >= 3 || spawner && attackers >= 2 ? 0.5 : 0.35;
+        return traits.highThreat() || traits.aquatic() || attackers >= 3 || spawner && attackers >= 2 ? 0.5 : 0.35;
     }
 
     /** Healed enough to go back in. Hysteresis, so it does not yo-yo on the threshold. */
@@ -127,8 +130,10 @@ public final class MobTactics {
         if (s.dropNearby() && s.attackers() == 0) return Move.RECOVER_DROP;
 
         if (s.traits().shelterMelee()) return shelter(s);
+        if (s.traits().boss()) return boss(s);
         if (s.traits().flying() && s.traits().ranged()) return s.traits().fireImmune() ? fireRanged(s) : flyingRanged(s);
         if (s.traits().explosive()) return explosive(s);
+        if (s.traits().aquatic()) return aquatic(s);
         return generic(s);
     }
 
@@ -171,6 +176,33 @@ public final class MobTactics {
         // Never stand in blast reach: shoot it, or hit-and-retreat band.
         if (s.bow() && s.arrows() > 0 && s.lineOfSight() && s.distance() > 4) return Move.SHOOT;
         return s.distance() <= 3.5 ? Move.KEEP_RANGE : Move.MELEE;
+    }
+
+    /** Boss-class (derived health/damage, any species): never trade melee blows standing
+     *  still. Shoot from a strafing band while projectiles land; an armoured phase that
+     *  stops taking projectile damage is observed by the body, which then closes to melee
+     *  (projectileImmune in the situation). No ranged weapon: hit in reach, otherwise close. */
+    private static Move boss(Situation s) {
+        if (s.traits().projectileImmune()) return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
+        if (s.bow() && s.arrows() > 0) {
+            if (!s.lineOfSight() || s.distance() < 8 || s.distance() > 26) return Move.KEEP_RANGE;
+            return Move.SHOOT;
+        }
+        if (s.snowballs() > 0 && s.traits().snowballVulnerable() && s.lineOfSight()
+                && s.distance() >= 4 && s.distance() <= 18) return Move.SNOWBALL;
+        return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
+    }
+
+    /** Water mob: fight from shore/surface at range when a ranged weapon is carried —
+     *  chasing it under water trades air for nothing. Melee only when already in reach
+     *  or no ranged option exists (then swim-melee, surfacing is survival's reflex). */
+    private static Move aquatic(Situation s) {
+        if (s.bow() && s.arrows() > 0 && !s.traits().projectileImmune()) {
+            if (s.distance() <= 2.6 && s.meleeWeapon()) return Move.SWING;
+            if (!s.lineOfSight() || s.distance() < 5 || s.distance() > 20) return Move.KEEP_RANGE;
+            return Move.SHOOT;
+        }
+        return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
     }
 
     private static Move generic(Situation s) {
