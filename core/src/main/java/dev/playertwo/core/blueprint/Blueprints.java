@@ -2,7 +2,7 @@ package dev.playertwo.core.blueprint;
 
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.machine.MachineConnections;
-import dev.playertwo.core.machine.MachineGroupLayout;
+import dev.playertwo.core.category.placing.MachineGroupLayout;
 import java.util.*;
 
 /**

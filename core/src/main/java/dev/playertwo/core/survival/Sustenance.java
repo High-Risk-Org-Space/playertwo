@@ -1,5 +1,7 @@
 package dev.playertwo.core.survival;
 
+import dev.playertwo.core.category.state.Hunger;
+
 import java.util.List;
 
 /**

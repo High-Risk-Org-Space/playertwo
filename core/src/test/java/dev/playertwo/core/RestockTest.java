@@ -2,7 +2,7 @@ package dev.playertwo.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import dev.playertwo.core.work.Restock;
+import dev.playertwo.core.category.inventory.Restock;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 

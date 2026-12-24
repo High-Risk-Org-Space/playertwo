@@ -1,5 +1,7 @@
 package dev.playertwo.mc;
 
+import dev.playertwo.mc.category.inventory.Bag;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;

@@ -2,9 +2,9 @@ package dev.playertwo.mc;
 
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.brain.Status;
-import dev.playertwo.core.explore.Exploration;
-import dev.playertwo.core.explore.Exploration.Bearing;
-import dev.playertwo.core.explore.Exploration.Point;
+import dev.playertwo.core.category.finding.Exploration;
+import dev.playertwo.core.category.finding.Exploration.Bearing;
+import dev.playertwo.core.category.finding.Exploration.Point;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;

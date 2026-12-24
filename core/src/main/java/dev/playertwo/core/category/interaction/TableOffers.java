@@ -1,4 +1,4 @@
-package dev.playertwo.core.progress;
+package dev.playertwo.core.category.interaction;
 
 import java.util.List;
 import java.util.Map;
@@ -8,8 +8,8 @@ import java.util.Map;
  * offer (the clue); a higher offer usually means more enchantments at higher levels, so the cost leads
  * and the clue breaks the tie towards enchantments worth having and away from ones that are not.
  */
-public final class Enchanting {
-    private Enchanting() {}
+public final class TableOffers {
+    private TableOffers() {}
 
     /** Clue worth, by enchantment path. Anything unlisted (most modded enchantments) is neutral. */
     private static final Map<String, Integer> WORTH = Map.ofEntries(

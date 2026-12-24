@@ -1,4 +1,4 @@
-package dev.playertwo.core.survival;
+package dev.playertwo.core.category.state;
 
 /**
  * The companion's own hunger, modelled on a player's food data: a food level

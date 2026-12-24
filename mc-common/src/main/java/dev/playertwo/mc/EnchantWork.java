@@ -1,7 +1,7 @@
 package dev.playertwo.mc;
 
 import dev.playertwo.core.brain.Status;
-import dev.playertwo.core.progress.Enchanting;
+import dev.playertwo.core.category.interaction.TableOffers;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -182,7 +182,7 @@ final class EnchantWork {
         int[] costs = menu.costs.clone();
         List<String> clues = new ArrayList<>();
         for (int i = 0; i < 3; i++) clues.add(costs[i] > 0 ? Compat.enchantmentClue(body.level(), menu.enchantClue[i]) : null);
-        int choice = Enchanting.choose(costs, clues, me.experience().level(), lapis.getCount(), wanted);
+        int choice = TableOffers.choose(costs, clues, me.experience().level(), lapis.getCount(), wanted);
         body.dbg("enchanting " + EntityBody.idOf(gear) + ": offers " + Arrays.toString(costs) + " clues " + clues
                 + " level " + me.experience().level() + " lapis " + lapis.getCount() + " -> " + choice);
         if (choice < 0) {

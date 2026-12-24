@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.playertwo.core.brain.CommandParser;
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.brain.GoalCodec;
-import dev.playertwo.core.progress.Enchanting;
+import dev.playertwo.core.category.interaction.TableOffers;
 import dev.playertwo.core.progress.Experience;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -51,16 +51,16 @@ class ExperienceTest {
     void choosingOffers() {
         int[] costs = {9, 19, 30};
         // Rich and levelled: the top offer, unless its clue is a dud and the middle one is gold.
-        assertEquals(2, Enchanting.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:sharpness"), 30, 3, ""));
-        assertEquals(1, Enchanting.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:bane_of_arthropods"), 30, 3, ""));
+        assertEquals(2, TableOffers.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:sharpness"), 30, 3, ""));
+        assertEquals(1, TableOffers.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:bane_of_arthropods"), 30, 3, ""));
         // Only as high as level and lapis allow.
-        assertEquals(0, Enchanting.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:sharpness"), 12, 3, ""));
-        assertEquals(0, Enchanting.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:sharpness"), 30, 1, ""));
-        assertEquals(-1, Enchanting.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:sharpness"), 5, 3, ""));
-        assertEquals(-1, Enchanting.choose(new int[] {0, 0, 0}, List.of(), 30, 3, ""));
+        assertEquals(0, TableOffers.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:sharpness"), 12, 3, ""));
+        assertEquals(0, TableOffers.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:sharpness"), 30, 1, ""));
+        assertEquals(-1, TableOffers.choose(costs, List.of("minecraft:sharpness", "minecraft:sharpness", "minecraft:sharpness"), 5, 3, ""));
+        assertEquals(-1, TableOffers.choose(new int[] {0, 0, 0}, List.of(), 30, 3, ""));
         // A named enchantment is insisted on, at the highest offer showing it.
-        assertEquals(1, Enchanting.choose(costs, List.of("minecraft:fortune", "minecraft:fortune", "minecraft:efficiency"), 30, 3, "fortune"));
-        assertEquals(-1, Enchanting.choose(costs, List.of("minecraft:fortune", "minecraft:fortune", "minecraft:efficiency"), 30, 3, "silk_touch"));
+        assertEquals(1, TableOffers.choose(costs, List.of("minecraft:fortune", "minecraft:fortune", "minecraft:efficiency"), 30, 3, "fortune"));
+        assertEquals(-1, TableOffers.choose(costs, List.of("minecraft:fortune", "minecraft:fortune", "minecraft:efficiency"), 30, 3, "silk_touch"));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package dev.playertwo.core.brain;
 
 import com.google.gson.*;
+import dev.playertwo.core.category.Composition;
 import dev.playertwo.core.plan.*;
 import dev.playertwo.core.survival.Instinct;
 import dev.playertwo.core.work.Order;
@@ -174,7 +175,10 @@ public final class Companion {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
-                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
+                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal")
+                        + "; categories=" + Composition.of(g).stream()
+                                .map(stage -> stage.category().label() + ": " + stage.what())
+                                .collect(java.util.stream.Collectors.joining(" -> ")));
         goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         prereqIndex = 0; prereqDone = false; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.

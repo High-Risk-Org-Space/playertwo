@@ -1,4 +1,4 @@
-package dev.playertwo.core.work;
+package dev.playertwo.core.category.inventory;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;

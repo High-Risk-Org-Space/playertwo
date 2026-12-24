@@ -1,5 +1,7 @@
 package dev.playertwo.core.survival;
 
+import dev.playertwo.core.category.state.Hunger;
+
 /**
  * Looking after itself comes before the job; the job is left as it was and picked up again afterwards.
  * Hunger here is the companion's own ({@link Vitals#hunger}); the owner's food

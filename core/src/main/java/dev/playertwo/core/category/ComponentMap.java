@@ -1,0 +1,162 @@
+package dev.playertwo.core.category;
+
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * Every main-source component class in core and mc-common, assigned to one of
+ * the eleven {@link Category categories} plus separate state management, a separate system * (perception, planning, communication), the goal/planner layer, or
+ * infrastructure that is not behaviour (docs/category-regroup-spec.md). A core
+ * test scans both source trees and fails on an unmapped or stale entry, so a
+ * new executor cannot appear outside the taxonomy. Classes still spanning
+ * categories say so in their note; their split waits on open PRs #208/#209.
+ */
+public final class ComponentMap {
+    private ComponentMap() {}
+
+    /** Where a component sits: a category, the goal/planner layer, or infrastructure. */
+    public sealed interface Placement {
+        record Of(Category category) implements Placement {}
+        record GoalLayer() implements Placement {}
+        record Infrastructure() implements Placement {}
+        record System(String name) implements Placement {}
+    }
+
+    /** One component class and where it sits. */
+    public record Component(String path, String className, Placement placement, String note) {}
+
+    private static Component c(String path, String className, Placement placement, String note) {
+        return new Component(path, className, placement, note);
+    }
+
+    private static Placement cat(Category category) { return new Placement.Of(category); }
+
+    private static final Placement GOAL = new Placement.GoalLayer();
+    private static final Placement INFRA = new Placement.Infrastructure();
+
+    public static final List<Component> ALL = List.of(
+            c("core/src/main/java/dev/playertwo/core/adapter/AdapterRegistry.java", "AdapterRegistry", GOAL, "adapter packs declaring recipes, stations and sources to the planner"),
+            c("core/src/main/java/dev/playertwo/core/adapter/Melting.java", "Melting", cat(Category.CRAFTING), "smeltery melting/alloying model behind craft"),
+            c("core/src/main/java/dev/playertwo/core/adapter/RecipeJson.java", "RecipeJson", GOAL, "reads mod recipe data for the planner"),
+            c("core/src/main/java/dev/playertwo/core/adapter/RecipeSupport.java", "RecipeSupport", cat(Category.CRAFTING), "how a recipe type is performed: hand, station, station+tool"),
+            c("core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java", "Blueprints", cat(Category.PLACING), "named multi-block layouts"),
+            c("core/src/main/java/dev/playertwo/core/brain/Address.java", "Address", GOAL, "who an order addresses"),
+            c("core/src/main/java/dev/playertwo/core/brain/Body.java", "Body", GOAL, "physical interface; category dispatch, platform implements"),
+            c("core/src/main/java/dev/playertwo/core/brain/CommandParser.java", "CommandParser", GOAL, "chat words to goals"),
+            c("core/src/main/java/dev/playertwo/core/brain/Companion.java", "Companion", GOAL, "brain: goal state, planning, category dispatch"),
+            c("core/src/main/java/dev/playertwo/core/brain/Explain.java", "Explain", GOAL, "plain-words account of the current goal and plan"),
+            c("core/src/main/java/dev/playertwo/core/brain/Goal.java", "Goal", GOAL, "goal definitions; goals compose categories"),
+            c("core/src/main/java/dev/playertwo/core/brain/GoalCodec.java", "GoalCodec", GOAL, "goal persistence codec"),
+            c("core/src/main/java/dev/playertwo/core/brain/Manage.java", "Manage", GOAL, "management verbs in chat"),
+            c("core/src/main/java/dev/playertwo/core/brain/PerceptionCheck.java", "PerceptionCheck", INFRA, "order-name perception self-check"),
+            c("core/src/main/java/dev/playertwo/core/brain/Roster.java", "Roster", cat(Category.STATE_MANAGEMENT), "companion roster state"),
+            c("core/src/main/java/dev/playertwo/core/brain/Settings.java", "Settings", cat(Category.STATE_MANAGEMENT), "per-installation settings state"),
+            c("core/src/main/java/dev/playertwo/core/brain/Status.java", "Status", GOAL, "step outcome shared by brain and body"),
+            c("core/src/main/java/dev/playertwo/core/category/Category.java", "Category", GOAL, "the eleven categories plus separate state management"),
+            c("core/src/main/java/dev/playertwo/core/category/ComponentMap.java", "ComponentMap", GOAL, "this map"),
+            c("core/src/main/java/dev/playertwo/core/category/Composition.java", "Composition", GOAL, "goal/step/source/job decomposition into categories"),
+            c("core/src/main/java/dev/playertwo/core/category/finding/Exploration.java", "Exploration", cat(Category.FINDING), "long-range exploration maths: bearings, triangulation"),
+            c("core/src/main/java/dev/playertwo/core/category/interaction/TableOffers.java", "TableOffers", cat(Category.INTERACTION), "choosing between enchanting-table offers"),
+            c("core/src/main/java/dev/playertwo/core/category/inventory/Restock.java", "Restock", cat(Category.INVENTORY), "restock marks and target counts"),
+            c("core/src/main/java/dev/playertwo/core/category/placing/MachineGroupLayout.java", "MachineGroupLayout", cat(Category.PLACING), "grouped-machine placement layout"),
+            c("core/src/main/java/dev/playertwo/core/category/state/Hunger.java", "Hunger", cat(Category.STATE_MANAGEMENT), "own hunger state"),
+            c("core/src/main/java/dev/playertwo/core/game/FiveInRow.java", "FiveInRow", INFRA, "board game, not companion behaviour"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/Availability.java", "Availability", GOAL, "source availability pricing for the planner"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/Filled.java", "Filled", cat(Category.INVENTORY), "filled-container contents model"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/Ingredient.java", "Ingredient", cat(Category.CRAFTING), "one recipe slot"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/Knowledge.java", "Knowledge", GOAL, "recipes and sources the planner knows"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/Recipe.java", "Recipe", cat(Category.CRAFTING), "a recipe"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/SeenIndex.java", "SeenIndex", cat(Category.FINDING), "remembered seen blocks/entities for search"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/Source.java", "Source", GOAL, "a way to get an item; decomposes by kind"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/ToolCatalog.java", "ToolCatalog", cat(Category.BREAKING), "which items satisfy a tool requirement"),
+            c("core/src/main/java/dev/playertwo/core/llm/BundledModel.java", "BundledModel", INFRA, "bundled chat model"),
+            c("core/src/main/java/dev/playertwo/core/llm/HttpLlmClient.java", "HttpLlmClient", INFRA, "chat-to-goal language model client"),
+            c("core/src/main/java/dev/playertwo/core/llm/LlmClient.java", "LlmClient", INFRA, "language model client interface"),
+            c("core/src/main/java/dev/playertwo/core/machine/MachineConnections.java", "MachineConnections", cat(Category.PLACING), "six-side machine connection model for layouts"),
+            c("core/src/main/java/dev/playertwo/core/nav/ApproachPath.java", "ApproachPath", cat(Category.NAVIGATION), "voxel pathfinding to within reach"),
+            c("core/src/main/java/dev/playertwo/core/nav/Navigate.java", "Navigate", cat(Category.NAVIGATION), "route decision as costed legs"),
+            c("core/src/main/java/dev/playertwo/core/nav/PathCommitment.java", "PathCommitment", cat(Category.NAVIGATION), "one committed path at a time"),
+            c("core/src/main/java/dev/playertwo/core/nav/SkipRegistry.java", "SkipRegistry", cat(Category.NAVIGATION), "skipped-cell reasons and state change"),
+            c("core/src/main/java/dev/playertwo/core/plan/Composition.java", "Composition", GOAL, "goal decomposition into primitives"),
+            c("core/src/main/java/dev/playertwo/core/plan/Estimates.java", "Estimates", GOAL, "rough item prices for the planner"),
+            c("core/src/main/java/dev/playertwo/core/plan/ExclusionGate.java", "ExclusionGate", GOAL, "failed-source exclusion until state changes"),
+            c("core/src/main/java/dev/playertwo/core/plan/HabitatRarity.java", "HabitatRarity", cat(Category.FINDING), "habitat fraction prices unseen sources and sizes the search ring"),
+            c("core/src/main/java/dev/playertwo/core/plan/Plan.java", "Plan", GOAL, "an ordered plan of steps"),
+            c("core/src/main/java/dev/playertwo/core/plan/Planner.java", "Planner", GOAL, "the one planner composing categories"),
+            c("core/src/main/java/dev/playertwo/core/plan/Preferences.java", "Preferences", cat(Category.STATE_MANAGEMENT), "player-editable preferences"),
+            c("core/src/main/java/dev/playertwo/core/plan/Primitive.java", "Primitive", GOAL, "primitive action set from taxonomy composition"),
+            c("core/src/main/java/dev/playertwo/core/plan/SearchCoverage.java", "SearchCoverage", cat(Category.FINDING), "search coverage and exhaustion model"),
+            c("core/src/main/java/dev/playertwo/core/plan/SearchDerivation.java", "SearchDerivation", cat(Category.FINDING), "how an unseen source is searched for"),
+            c("core/src/main/java/dev/playertwo/core/plan/SearchPlan.java", "SearchPlan", cat(Category.FINDING), "systematic unseen-source search"),
+            c("core/src/main/java/dev/playertwo/core/plan/Step.java", "Step", GOAL, "planner step nodes; decompose into categories"),
+            c("core/src/main/java/dev/playertwo/core/progress/Experience.java", "Experience", cat(Category.STATE_MANAGEMENT), "own experience level state"),
+            c("core/src/main/java/dev/playertwo/core/progress/Progress.java", "Progress", cat(Category.STATE_MANAGEMENT), "growth: stats and skill state"),
+            c("core/src/main/java/dev/playertwo/core/prospect/OreDepth.java", "OreDepth", cat(Category.FINDING), "where to branch-mine, from worldgen data"),
+            c("core/src/main/java/dev/playertwo/core/report/EventRing.java", "EventRing", INFRA, "failure-dump event ring"),
+            c("core/src/main/java/dev/playertwo/core/report/MovementTrail.java", "MovementTrail", INFRA, "failure-dump movement trail"),
+            c("core/src/main/java/dev/playertwo/core/report/Report.java", "Report", INFRA, "report packing"),
+            c("core/src/main/java/dev/playertwo/core/report/SnapshotWindow.java", "SnapshotWindow", INFRA, "failure-dump state snapshots"),
+            c("core/src/main/java/dev/playertwo/core/storage/Storage.java", "Storage", cat(Category.INVENTORY), "remembered container contents"),
+            c("core/src/main/java/dev/playertwo/core/survival/DigToolChoice.java", "DigToolChoice", cat(Category.BREAKING), "which carried stack breaks a block"),
+            c("core/src/main/java/dev/playertwo/core/survival/EquipAdequacy.java", "EquipAdequacy", cat(Category.INVENTORY), "equip adequate weapon/armour/shield"),
+            c("core/src/main/java/dev/playertwo/core/survival/Instinct.java", "Instinct", cat(Category.STATE_MANAGEMENT), "survival reflex decisions over vitals"),
+            c("core/src/main/java/dev/playertwo/core/survival/MobTactics.java", "MobTactics", cat(Category.FIGHTING), "fighting by mob traits"),
+            c("core/src/main/java/dev/playertwo/core/survival/Sustenance.java", "Sustenance", cat(Category.USING), "eat/drink/heal decisions"),
+            c("core/src/main/java/dev/playertwo/core/survival/UseHeldItem.java", "UseHeldItem", cat(Category.USING), "what using a held item means, from item data"),
+            c("core/src/main/java/dev/playertwo/core/survival/Vitals.java", "Vitals", cat(Category.STATE_MANAGEMENT), "felt state: health, hunger, effects"),
+            c("core/src/main/java/dev/playertwo/core/telemetry/CrashReport.java", "CrashReport", INFRA, "crash reporting"),
+            c("core/src/main/java/dev/playertwo/core/telemetry/Telemetry.java", "Telemetry", INFRA, "task telemetry"),
+            c("core/src/main/java/dev/playertwo/core/work/AreaHarvest.java", "AreaHarvest", cat(Category.BREAKING), "one area-harvest decision for every legacy area job; renewable supply left standing"),
+            c("core/src/main/java/dev/playertwo/core/work/InventoryPolicy.java", "InventoryPolicy", cat(Category.INVENTORY), "what is kept on the person versus deposited"),
+            c("core/src/main/java/dev/playertwo/core/work/Jobs.java", "Jobs", GOAL, "job order labels; decompose into categories"),
+            c("core/src/main/java/dev/playertwo/core/work/Order.java", "Order", GOAL, "a standing work order"),
+            c("core/src/main/java/dev/playertwo/core/work/Orders.java", "Orders", GOAL, "choosing the next standing order"),
+            c("core/src/main/java/dev/playertwo/core/work/Pois.java", "Pois", cat(Category.FINDING), "shared points of interest: base, farm, ranch, mine"),
+            c("core/src/main/java/dev/playertwo/core/work/Schedule.java", "Schedule", cat(Category.STATE_MANAGEMENT), "work schedule state"),
+            c("core/src/main/java/dev/playertwo/core/work/Spot.java", "Spot", cat(Category.FINDING), "a marked place"),
+            c("mc-common/src/main/java/dev/playertwo/mc/ActionMenu.java", "ActionMenu", INFRA, "right-click action menu"),
+            c("mc-common/src/main/java/dev/playertwo/mc/AreaKeeper.java", "AreaKeeper", INFRA, "chunk loading tickets around work"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Backpack.java", "Backpack", cat(Category.INVENTORY), "companion inventory"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Budget.java", "Budget", INFRA, "tick/work budget accounting"),
+            c("mc-common/src/main/java/dev/playertwo/mc/CompanionChat.java", "CompanionChat", INFRA, "chat command routing"),
+            c("mc-common/src/main/java/dev/playertwo/mc/CompanionCommand.java", "CompanionCommand", INFRA, "server command"),
+            c("mc-common/src/main/java/dev/playertwo/mc/CompanionEntity.java", "CompanionEntity", cat(Category.STATE_MANAGEMENT), "the companion entity: body, inventory, hunger, respawn state"),
+            c("mc-common/src/main/java/dev/playertwo/mc/CompanionMenu.java", "CompanionMenu", INFRA, "companion GUI menu"),
+            c("mc-common/src/main/java/dev/playertwo/mc/CompanionSpawner.java", "CompanionSpawner", INFRA, "spawning companions"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Containers.java", "Containers", cat(Category.INVENTORY), "container recognition and contents"),
+            c("mc-common/src/main/java/dev/playertwo/mc/DebugLog.java", "DebugLog", INFRA, "debug trace log"),
+            c("mc-common/src/main/java/dev/playertwo/mc/DragonFight.java", "DragonFight", cat(Category.FIGHTING), "dragon fight composition executor; rename pending EntityBody split"),
+            c("mc-common/src/main/java/dev/playertwo/mc/EnchantWork.java", "EnchantWork", cat(Category.INTERACTION), "enchanting table, anvil and grindstone menus; rename pending EntityBody split"),
+            c("mc-common/src/main/java/dev/playertwo/mc/EntityBody.java", "EntityBody", GOAL, "platform Body implementation spanning categories; split pending PR 208/209 merge"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Explorer.java", "Explorer", cat(Category.FINDING), "long-range exploration executor"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Graves.java", "Graves", cat(Category.FINDING), "death spot, grave and revival"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Icons.java", "Icons", INFRA, "menu icons"),
+            c("mc-common/src/main/java/dev/playertwo/mc/KnowledgeLoader.java", "KnowledgeLoader", GOAL, "builds planner knowledge from loaded game data"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Logistics.java", "Logistics", cat(Category.INVENTORY), "store/retrieve/haul execution"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Manager.java", "Manager", GOAL, "order and companion management"),
+            c("mc-common/src/main/java/dev/playertwo/mc/PageMenu.java", "PageMenu", INFRA, "chest-menu pages"),
+            c("mc-common/src/main/java/dev/playertwo/mc/PlayerTwoCommon.java", "PlayerTwoCommon", INFRA, "mod common entry point"),
+            c("mc-common/src/main/java/dev/playertwo/mc/PolymorphSupport.java", "PolymorphSupport", cat(Category.CRAFTING), "station recipe-choice support"),
+            c("mc-common/src/main/java/dev/playertwo/mc/PrefsStore.java", "PrefsStore", INFRA, "preferences persistence"),
+            c("mc-common/src/main/java/dev/playertwo/mc/RecipeEntry.java", "RecipeEntry", cat(Category.CRAFTING), "recipe menu entry model"),
+            c("mc-common/src/main/java/dev/playertwo/mc/ReportCommand.java", "ReportCommand", INFRA, "report command"),
+            c("mc-common/src/main/java/dev/playertwo/mc/RosterStore.java", "RosterStore", INFRA, "roster persistence"),
+            c("mc-common/src/main/java/dev/playertwo/mc/SettingsStore.java", "SettingsStore", INFRA, "settings persistence"),
+            c("mc-common/src/main/java/dev/playertwo/mc/SmelteryWork.java", "SmelteryWork", cat(Category.INTERACTION), "smeltery controller interaction; rename pending EntityBody split"),
+            c("mc-common/src/main/java/dev/playertwo/mc/Survivor.java", "Survivor", cat(Category.STATE_MANAGEMENT), "survival reflex execution over vitals; split pending PR 208/209 merge"),
+            c("mc-common/src/main/java/dev/playertwo/mc/TelemetrySender.java", "TelemetrySender", INFRA, "telemetry sending"),
+            c("mc-common/src/main/java/dev/playertwo/mc/WorkRunner.java", "WorkRunner", GOAL, "area-job execution spanning categories; split pending PR 208/209 merge"),
+            c("mc-common/src/main/java/dev/playertwo/mc/WorldData.java", "WorldData", INFRA, "shared world data persistence"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/communication/Reporter.java", "Reporter", new Placement.System("Communication"), "communication owner: say, problem, debug, decision timeline"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/Bag.java", "Bag", cat(Category.INVENTORY), "inside of a backpack item"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/navigation/SwimMoveControl.java", "SwimMoveControl", cat(Category.NAVIGATION), "swim-aware move control"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Recognition.java", "Recognition", new Placement.System("Perception:Recognition"), "perception recognition owner: naming what a thing is"),
+            c("mc-common/src/main/java/dev/playertwo/mc/client/CompanionRenderer.java", "CompanionRenderer", INFRA, "client rendering"),
+            c("mc-common/src/main/java/dev/playertwo/mc/client/CompanionScreen.java", "CompanionScreen", INFRA, "client GUI screen")
+    );
+
+    public static final Map<String, Component> BY_PATH = ALL.stream()
+            .collect(Collectors.toUnmodifiableMap(Component::path, Function.identity()));
+}
