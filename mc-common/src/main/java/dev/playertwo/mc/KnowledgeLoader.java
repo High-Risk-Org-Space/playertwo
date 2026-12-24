@@ -763,7 +763,11 @@ public final class KnowledgeLoader {
             "minecraft:pumpkin", "minecraft:glowstone", "minecraft:bone_block", "minecraft:magma_block",
             "minecraft:prismarine", "minecraft:dark_prismarine", "minecraft:prismarine_bricks", "minecraft:packed_ice",
             "minecraft:blue_ice", "minecraft:snow_block", "minecraft:red_mushroom_block", "minecraft:brown_mushroom_block",
-            "minecraft:mushroom_stem", "minecraft:moss_block", "minecraft:moss_carpet", "minecraft:rooted_dirt", "minecraft:nether_wart_block", "minecraft:warped_wart_block", "minecraft:shroomlight");
+            "minecraft:mushroom_stem", "minecraft:moss_block", "minecraft:moss_carpet", "minecraft:rooted_dirt", "minecraft:nether_wart_block", "minecraft:warped_wart_block", "minecraft:shroomlight",
+            // Obsidian generates at lava lakes/ruined portals; a mod recipe for it
+            // must not erase the natural source (nether segment 51473055142:
+            // sources=[] recipes=[industrialforegoing stonework obsidian]).
+            "minecraft:obsidian", "minecraft:crying_obsidian");
 
     static boolean isOreBlock(BlockState s) {
         return s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES) || s.is(BlockTags.GOLD_ORES)

@@ -869,6 +869,14 @@ def farm_plant_natural(ox):
     return cmds, (ox + 2, -60, 5), gear, "get 5 wheat", \
         lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5
 
+def obsidian_gather(ox):
+    """Nether segment 51473055142: obsidian had sources=[] because a mod recipe
+    erased its natural block source. Diamond pickaxe, obsidian in sight."""
+    cmds = [f"fill {ox+5} -61 3 {ox+7} -59 7 minecraft:obsidian"]
+    gear = ["companion give minecraft:diamond_pickaxe 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 10 obsidian", \
+        lambda y, inv, log: inv.get("minecraft:obsidian", 0) >= 10
+
 def farm_chest(ox):
     """Quantified source order: chest wheat beats planting (seeds stay intact)."""
     cmds = [f"setblock {ox+6} -60 5 minecraft:chest",
@@ -1356,6 +1364,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("get 5 wheat from bare waterside soil with bonemeal", 180, farm_plant),
              ("get 5 wheat natural growth no bonemeal", 180, farm_plant_natural),
              ("get 5 wheat from chest, no planting", 120, farm_chest),
+             ("get 10 obsidian with diamond pickaxe", 300, obsidian_gather),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),
