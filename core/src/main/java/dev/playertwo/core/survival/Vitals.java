@@ -1,5 +1,7 @@
 package dev.playertwo.core.survival;
 
+import dev.playertwo.core.category.state.Hunger;
+
 /**
  * What the companion can feel this tick; all the survival decisions are made from this.
  *

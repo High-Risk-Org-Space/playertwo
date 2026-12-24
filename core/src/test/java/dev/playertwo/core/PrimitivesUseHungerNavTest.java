@@ -2,7 +2,7 @@ package dev.playertwo.core;
 
 import dev.playertwo.core.nav.ApproachPath;
 import dev.playertwo.core.nav.Navigate;
-import dev.playertwo.core.survival.Hunger;
+import dev.playertwo.core.category.state.Hunger;
 import dev.playertwo.core.survival.Instinct;
 import dev.playertwo.core.survival.Sustenance;
 import dev.playertwo.core.survival.UseHeldItem;

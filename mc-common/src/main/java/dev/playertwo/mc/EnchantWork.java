@@ -1,7 +1,7 @@
 package dev.playertwo.mc;
 
 import dev.playertwo.core.brain.Status;
-import dev.playertwo.core.progress.Enchanting;
+import dev.playertwo.core.category.interaction.TableOffers;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
 /**
- * Enchanting table, anvil and grindstone work, done through the vanilla menus with the companion's own
+ * TableOffers table, anvil and grindstone work, done through the vanilla menus with the companion's own
  * levels and lapis: the fake player carries its experience in, the menu charges what it would charge a
  * player (bookshelves and all), and what is left comes back. Nothing is faked up or granted.
  */
@@ -167,7 +167,7 @@ final class EnchantWork {
         int[] costs = menu.costs.clone();
         List<String> clues = new ArrayList<>();
         for (int i = 0; i < 3; i++) clues.add(costs[i] > 0 ? Compat.enchantmentClue(body.level(), menu.enchantClue[i]) : null);
-        int choice = Enchanting.choose(costs, clues, me.experience().level(), lapis.getCount(), wanted);
+        int choice = TableOffers.choose(costs, clues, me.experience().level(), lapis.getCount(), wanted);
         body.dbg("enchanting " + EntityBody.idOf(gear) + ": offers " + Arrays.toString(costs) + " clues " + clues
                 + " level " + me.experience().level() + " lapis " + lapis.getCount() + " -> " + choice);
         if (choice < 0) {

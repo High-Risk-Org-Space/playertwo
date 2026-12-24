@@ -1,6 +1,7 @@
 package dev.playertwo.core.brain;
 
 import com.google.gson.*;
+import dev.playertwo.core.category.Composition;
 import dev.playertwo.core.plan.*;
 import dev.playertwo.core.survival.Instinct;
 import dev.playertwo.core.work.Order;
@@ -174,7 +175,10 @@ public final class Companion {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
-                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
+                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal")
+                        + "; categories=" + Composition.of(g).stream()
+                                .map(stage -> stage.category().label() + ": " + stage.what())
+                                .collect(java.util.stream.Collectors.joining(" -> ")));
         goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         prereqIndex = 0; prereqDone = false; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
@@ -251,7 +255,7 @@ public final class Companion {
             if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
             else if (st == Status.FAILED) { trouble("I couldn't come to you", ""); ended("failed", lastProblem); next(); }
         }
-        else if (goal instanceof Goal.Sleep) once(body.sleep(), "Slept.", "I couldn't sleep", "");
+        else if (goal instanceof Goal.Sleep) once(body.interact("bed", "", ""), "Slept.", "I couldn't sleep", "");
         else if (goal instanceof Goal.Refuel) once(body.refuel(), "Refuelled.", "I couldn't refuel", "nothing here to refuel, or I've no fuel for it");
         else if (goal instanceof Goal.Sacrifice s) once(body.sacrifice(s.lp()), "", "I couldn't fill the blood altar", "");
         else if (goal instanceof Goal.ChargeOrb s) once(body.chargeOrb(s.lp()), "", "I couldn't charge the blood orb", "");
@@ -268,11 +272,11 @@ public final class Companion {
         else if (goal instanceof Goal.DragonFight) once(body.dragonFight(), "The dragon is down.", "I couldn't finish the dragon fight", "");
         else if (goal instanceof Goal.RespawnDragon) once(body.respawnDragon(), "The dragon is back.", "I couldn't respawn the dragon", "");
         else if (goal instanceof Goal.Enchant e) tickInteract("enchant", e.item(), 1,
-                () -> body.enchant(e.item(), e.enchantment()), "I couldn't enchant that");
+                () -> body.interact("enchanting_table", e.item(), e.enchantment()), "I couldn't enchant that");
         else if (goal instanceof Goal.Anvil a) tickInteract("anvil", a.item(), a.combine() ? 2 : 1,
-                () -> body.anvil(a.item(), a.combine()), a.combine() ? "I couldn't combine those" : "I couldn't repair that");
+                () -> body.interact("anvil", a.item(), a.combine() ? "combine" : "repair"), a.combine() ? "I couldn't combine those" : "I couldn't repair that");
         else if (goal instanceof Goal.Grindstone g) tickInteract("grindstone", g.item(), 1,
-                () -> body.grindstone(g.item()), "I couldn't grind that down");
+                () -> body.interact("grindstone", g.item(), ""), "I couldn't grind that down");
         else if (goal instanceof Goal.EncodePattern e) tickEncode(e);
         else if (goal instanceof Goal.Explore e) once(body.explore(e),
                 e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress."

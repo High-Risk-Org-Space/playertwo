@@ -1,5 +1,7 @@
 package dev.playertwo.mc;
 
+import dev.playertwo.mc.category.navigation.SwimMoveControl;
+
 import dev.playertwo.core.brain.Companion;
 import dev.playertwo.core.plan.Planner;
 import dev.playertwo.core.progress.Experience;
@@ -36,9 +38,9 @@ public class CompanionEntity extends CompanionBase {
     /** 45 slots; how many it fills by itself grows with experience. */
     final Backpack inventory = new Backpack(45);
     /** GUI restock marks on backpack slots (ctrl+click in the companion GUI). */
-    private final dev.playertwo.core.work.Restock restock = new dev.playertwo.core.work.Restock();
+    private final dev.playertwo.core.category.inventory.Restock restock = new dev.playertwo.core.category.inventory.Restock();
 
-    dev.playertwo.core.work.Restock restock() { return restock; }
+    dev.playertwo.core.category.inventory.Restock restock() { return restock; }
     private UUID owner;
     private EntityBody body;
     /** Body's sprint intent on land (clear planned run); swimming sprint is derived in travel(). */
@@ -196,11 +198,11 @@ public class CompanionEntity extends CompanionBase {
     /** Its own hunger (food/saturation/exhaustion), like a player's; persisted and
      *  carried across dimensions with the rest of its state. Sustenance and the
      *  planner read this, never the owner's food level. */
-    private dev.playertwo.core.survival.Hunger hunger = new dev.playertwo.core.survival.Hunger();
+    private dev.playertwo.core.category.state.Hunger hunger = new dev.playertwo.core.category.state.Hunger();
     private net.minecraft.world.phys.Vec3 hungerFrom;
 
-    dev.playertwo.core.survival.Hunger hunger() { return hunger; }
-    void setHunger(int food) { hunger = new dev.playertwo.core.survival.Hunger(food, 0, 0); }
+    dev.playertwo.core.category.state.Hunger hunger() { return hunger; }
+    void setHunger(int food) { hunger = new dev.playertwo.core.category.state.Hunger(food, 0, 0); }
 
     /** One tick of hunger: activity exhaustion, regeneration, starvation. */
     private void tickHunger() {
@@ -573,7 +575,7 @@ public class CompanionEntity extends CompanionBase {
                     Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]));
         }
         if (o.has("restock")) restock.load(o.getAsJsonArray("restock"));
-        if (o.has("hunger_food")) hunger = new dev.playertwo.core.survival.Hunger(
+        if (o.has("hunger_food")) hunger = new dev.playertwo.core.category.state.Hunger(
                 o.get("hunger_food").getAsInt(),
                 o.has("hunger_saturation") ? o.get("hunger_saturation").getAsFloat() : 0,
                 o.has("hunger_exhaustion") ? o.get("hunger_exhaustion").getAsFloat() : 0);
