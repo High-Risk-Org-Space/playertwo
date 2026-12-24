@@ -150,4 +150,7 @@ assert goal_failure_reason(
     ["decision-event decision/brain/goal-finished Obtain[torch] Got 8 minecraft:torch."]) is None
 assert goal_failure_reason(
     ["decision-event decision/brain/goal-start Escape from Obtain[diamond]; ordered/queued goal"]) is None
+assert goal_failure_reason(
+    ["decision-event decision/brain/goal-finished Obtain[sand] Got 5 minecraft:sand.",
+     "decision-event decision/brain/idle-enter Obtain[wooden_pickaxe] from Follow[]; idle gate: queue=0"]) is None
 print("goal failure fail-fast OK")

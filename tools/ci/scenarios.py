@@ -214,7 +214,10 @@ def stored_equipment(ox):
 def search_beyond_bound(ox):
     # Search relocation falsifier: sand only beyond the 96-block wander
     # bound; coverage exhaustion must relocate the anchor, not exclude.
-    cmds = [f"fill {ox+120} -60 3 {ox+124} -60 7 minecraft:sand"]
+    cmds = [f"forceload add {ox+118} 0 {ox+126} 10",
+            lambda: wait_generated((ox + 118, ox + 126), (0, 10)),
+            f"fill {ox+120} -60 3 {ox+124} -60 7 minecraft:sand",
+            f"forceload remove {ox+118} 0 {ox+126} 10"]
     return cmds, (ox + 1, -60, 5), [], "get 5 sand", lambda y, inv, log: inv.get("minecraft:sand", 0) >= 5
 
 def from_storage_far(ox):

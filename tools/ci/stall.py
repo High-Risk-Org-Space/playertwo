@@ -155,9 +155,16 @@ def goal_failure_reason(new_log_lines, allow_idle=False):
     (escape/flee goal-start) and goal-finished success are not failures.
     allow_idle exempts follow/stay/idle-behaviour orders themselves.
     """
+    resolved = False
     for line in new_log_lines:
-        if _GOAL_FINISHED.search(line) and _GOAL_FAILURE.search(line):
-            return "goal-finished failure before milestone proof: " + line.strip()[:200]
-        if not allow_idle and _IDLE_ENTER.search(line):
+        if _GOAL_FINISHED.search(line):
+            if _GOAL_FAILURE.search(line):
+                return "goal-finished failure before milestone proof: " + line.strip()[:200]
+            # Ordered goal finished successfully in this poll batch; the
+            # idle chore entered next tick is after resolution, not idle
+            # during an unresolved goal (arena 51518564033: Got 5 sand
+            # t=3282, idle-enter t=3283, stale poll inventory sand=4).
+            resolved = True
+        if not allow_idle and not resolved and _IDLE_ENTER.search(line):
             return "idle-enter before milestone proof: " + line.strip()[:200]
     return None
