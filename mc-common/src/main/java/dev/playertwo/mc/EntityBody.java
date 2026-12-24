@@ -1967,6 +1967,86 @@ final class EntityBody implements Body {
     private void endJob() { if (jobKey != null) event("gather", "endJob", "end", target, jobKey);
         jobKey = null; target = null; detour = null; resetMining("endJob", "job ended"); cellProgress.clear(); restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach("job ended"); me.getNavigation().stop(); }
 
+    /** Waterside search: head for a known water edge in loaded chunks, searched
+     *  chunks recorded; systematic surface wander when no water is known. */
+    private boolean watersideWander() {
+        if (wanderTo != null) return wander(false);
+        BlockPos c = me.blockPosition();
+        BlockPos best = null; double bestD = Double.MAX_VALUE;
+        for (int x = -48; x <= 48; x += 4) for (int z = -48; z <= 48; z += 4) {
+            int wx = c.getX() + x, wz = c.getZ() + z;
+            if (!level().hasChunk(wx >> 4, wz >> 4)) continue;
+            long chunk = ((long) (wx >> 4) << 32) | (wz >> 4 & 0xffffffffL);
+            if (surveyed.contains(chunk)) continue;
+            int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, wx, wz);
+            BlockPos cell = new BlockPos(wx, y - 1, wz);
+            if (!level().getFluidState(cell).is(net.minecraft.tags.FluidTags.WATER)) continue;
+            double d = c.distSqr(cell);
+            if (d < bestD) { bestD = d; best = cell; }
+        }
+        if (best == null) return false;
+        surveyed.add(((long) (best.getX() >> 4) << 32) | (best.getZ() >> 4 & 0xffffffffL));
+        event("gather", "mineStep", "waterside-search", best, "heading for water edge");
+        return wanderGoto(new BlockPos(best.getX(), best.getY() + 1, best.getZ()), 1200);
+    }
+
+    /**
+     * Cast source (obsidian): seen block is mined by mineStep; unseen, make it.
+     * Fill a water bucket at seen water, find lava (seen, or branch-dig to the
+     * lava level), pour water onto a lava source, mine the cast obsidian.
+     * No bucket and no lava/water route fails with that reason instead of
+     * "couldn't find or reach" with no route (nether, run 51483212093).
+     */
+    private Status castStep(Source src) {
+        BlockPos lava = findBlock(net.minecraft.world.level.block.Blocks.LAVA);
+        if (lava != null && !level().getFluidState(lava).isSource()) lava = null;
+        if (count("minecraft:water_bucket") > 0 && lava != null) {
+            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(lava)) > REACH_SQ) {
+                travelNav(lava.above(2));
+                return Status.RUNNING;
+            }
+            BlockPos pour = lava.above();
+            if (mayChange(pour) && level().getBlockState(pour).canBeReplaced()) {
+                level().setBlock(pour, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
+                removeItems("minecraft:water_bucket", 1);
+                giveItem("minecraft:bucket", 1);
+                event("gather", "castStep", "pour", lava, "water on lava source, casting " + src.id());
+                scanCooldown = 0;
+            }
+            return Status.RUNNING;
+        }
+        if (count("minecraft:water_bucket") == 0) {
+            if (count("minecraft:bucket") == 0) {
+                endJob(); fail("I need a bucket to cast " + src.id() + " from lava and water");
+                return Status.FAILED;
+            }
+            BlockPos water = findBlock(net.minecraft.world.level.block.Blocks.WATER);
+            if (water != null && level().getFluidState(water).isSource()) {
+                if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(water)) > REACH_SQ) {
+                    travelNav(water.above(1));
+                    return Status.RUNNING;
+                }
+                removeItems("minecraft:bucket", 1);
+                giveItem("minecraft:water_bucket", 1);
+                event("gather", "castStep", "fill", water, "filled water bucket for casting");
+                return Status.RUNNING;
+            }
+            if (!surfaceHere() && startEscape("cast")) return Status.RUNNING;
+            if (watersideWander()) return Status.RUNNING;
+            wander(false);
+            return Status.RUNNING;
+        }
+        // Water carried, no lava in sight: dig to the lava level and branch.
+        prospectActive = true;
+        lastProspectTick = me.tickCount;
+        int lavaY = level().getMinBuildHeight() + 10;
+        BlockPos p = me.blockPosition();
+        if (p.getY() > lavaY + 1) return stairDown(p) ? Status.RUNNING : Status.RUNNING;
+        if (p.getY() < lavaY - 1) return stairUp(p) ? Status.RUNNING : Status.RUNNING;
+        branch(p);
+        return Status.RUNNING;
+    }
+
     private Status mineStep(Source src) {
         // Prospectable ore with no pickaxe at all (all broken mid-plan,
         // segment 51401104787 hand-mining scaffold to cap): fail the step
@@ -2013,7 +2093,13 @@ final class EntityBody implements Body {
                 // branch-mines; only ore exposed in tunnel walls is then gathered.
                 if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
                 prospectActive = false;
-                if (block.defaultBlockState().is(BlockTags.LOGS) && below(6) && !escaping && !me.isInWater() && !escapeCoolingDown()) { dbg("underground and nothing here to gather: heading up"); event("escape", "mineStep", "start", null, "underground, no " + src.id() + " in sight"); escaping = true; return Status.RUNNING; }
+                // Cast sources (obsidian) are made, not just found: lava + water.
+                if (src.search() == Source.Search.CAST) return castStep(src);
+                // Surface/waterside sources are searched on the surface: underground
+                // with none in sight means escape first, one classification.
+                // Sugar cane wandered underground x7748 (enchant, run 51483212093).
+                boolean surfaceSearch = src.search() == Source.Search.SURFACE || src.search() == Source.Search.WATERSIDE;
+                if (surfaceSearch && !surfaceHere() && !escaping && !me.isInWater() && startEscape("gather")) return Status.RUNNING;
                 // Surface resource, none in sight, below ground (or shut in), and the escape
                 // that would get us to it is cooling down after wedging near here: fail now
                 // with that reason. Falling through to wander looped in place underground
@@ -2021,12 +2107,13 @@ final class EntityBody implements Body {
                 // 19 oak logs carried, stuck 86, escaping=false). Failing lets the brain
                 // exclude the source and rest the idle chore instead. The reason avoids
                 // "can't get out from underground", which the brain retries in place.
-                boolean surfaceResource = block.defaultBlockState().is(BlockTags.LOGS) || block.defaultBlockState().is(BlockTags.LEAVES);
+                boolean surfaceResource = surfaceSearch;
                 if (surfaceResource && (below(6) || enclosedHere()) && !escaping && !me.isInWater() && escapeCoolingDown()) {
                     String why = "my last way out wedged near here and there is no " + src.id() + " in reach down here";
                     event("gather", "mineStep", "blocked-cooldown", null, why + " at " + me.blockPosition().toShortString());
                     endJob(); fail(why); return Status.FAILED;
                 }
+                if (src.search() == Source.Search.WATERSIDE && watersideWander()) return Status.RUNNING;
                 dbg("no reachable " + src.id() + " in sight; wandering"); event("gather", "mineStep", "wander", null, "no reachable " + src.id() + " escaping=" + escaping + " below=" + below(6)); if (!wander(block.defaultBlockState().is(BlockTags.LOGS)) && enclosedHere() && !escaping && !me.isInWater() && !escapeCoolingDown()) {
                     // No path anywhere and a roof overhead: trapped in its own shelter, every
                     // gather failing "can't get to" in place for the whole milestone while the

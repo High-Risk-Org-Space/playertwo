@@ -877,6 +877,16 @@ def obsidian_gather(ox):
     return cmds, (ox + 2, -60, 5), gear, "get 10 obsidian", \
         lambda y, inv, log: inv.get("minecraft:obsidian", 0) >= 10
 
+def obsidian_cast(ox):
+    """Nether run 51483212093: obsidian source existed, prospectable=false,
+    no search/casting route, gather failed in fresh world. No obsidian
+    placed: lava pool + water pool + bucket + diamond pickaxe, cast 3."""
+    cmds = [f"fill {ox+6} -61 3 {ox+8} -61 7 minecraft:lava",
+            f"fill {ox-8} -61 3 {ox-6} -61 7 minecraft:water"]
+    gear = ["companion give minecraft:diamond_pickaxe 1", "companion give minecraft:bucket 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 3 obsidian", \
+        lambda y, inv, log: inv.get("minecraft:obsidian", 0) >= 3
+
 def farm_chest(ox):
     """Quantified source order: chest wheat beats planting (seeds stay intact)."""
     cmds = [f"setblock {ox+6} -60 5 minecraft:chest",
@@ -1365,6 +1375,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("get 5 wheat natural growth no bonemeal", 180, farm_plant_natural),
              ("get 5 wheat from chest, no planting", 120, farm_chest),
              ("get 10 obsidian with diamond pickaxe", 300, obsidian_gather),
+             ("cast 3 obsidian from lava and water", 300, obsidian_cast),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),
