@@ -136,3 +136,18 @@ for t in range(600, 60000, 600):
     assert d.observe(t, ((t // 600, 64, 0), "Obtain[iron]", (("dirt", 15),)), []) is None
 assert d.observe(60000, base, []) is None
 print("return to base signature: no abort")
+
+# Harness enforcement (run 51477444836): goal failure / idle-enter before
+# proof fails immediately; success and survival preemption do not.
+from stall import goal_failure_reason
+assert goal_failure_reason(
+    ["decision-event decision/brain/goal-finished Build[portal] I couldn't build: stuck on obsidian"])
+assert goal_failure_reason(
+    ["decision-event decision/brain/idle-enter Obtain[wooden_axe] from Follow[]; idle gate: queue=0"])
+assert goal_failure_reason(
+    ["decision-event decision/brain/idle-enter Obtain[wooden_axe] from Follow[]"], allow_idle=True) is None
+assert goal_failure_reason(
+    ["decision-event decision/brain/goal-finished Obtain[torch] Got 8 minecraft:torch."]) is None
+assert goal_failure_reason(
+    ["decision-event decision/brain/goal-start Escape from Obtain[diamond]; ordered/queued goal"]) is None
+print("goal failure fail-fast OK")

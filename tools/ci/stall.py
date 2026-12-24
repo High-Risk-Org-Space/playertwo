@@ -133,3 +133,31 @@ class StallDetector:
                     f"identical plans x{plan_repeats}); aware: {aware}; progressing: no; "
                     f"why: nav/action idle with unchanged state")
         return None
+
+
+_IDLE_ENTER = re.compile(r"decision-event .*idle-enter", re.I)
+_GOAL_FINISHED = re.compile(r"decision-event .*goal-finished", re.I)
+_GOAL_FAILURE = re.compile(
+    r"couldn't|stuck|don't know|failed|can't|nowhere|I need|problem|"
+    r"not enough|no reachable|unreachable", re.I)
+
+
+def goal_failure_reason(new_log_lines, allow_idle=False):
+    """Immediate fail-fast for an unresolved ordered goal/milestone.
+
+    Spec (checkpoint 2026-12-24 12:19): proof already satisfied is checked
+    by the harness first and passes. Before proof, a goal-finished with a
+    failure/stuck reason, or an idle-enter while the ordered goal is
+    unresolved, fails at that tick with a dump -- idle chores must not
+    reset progress or burn the cap waiting for a stall signature (nether
+    run 51477444836: Build[portal] goal-finished stuck, then Follow/idle,
+    stall only after 6853/8004 unchanged ticks). Survival preemption
+    (escape/flee goal-start) and goal-finished success are not failures.
+    allow_idle exempts follow/stay/idle-behaviour orders themselves.
+    """
+    for line in new_log_lines:
+        if _GOAL_FINISHED.search(line) and _GOAL_FAILURE.search(line):
+            return "goal-finished failure before milestone proof: " + line.strip()[:200]
+        if not allow_idle and _IDLE_ENTER.search(line):
+            return "idle-enter before milestone proof: " + line.strip()[:200]
+    return None

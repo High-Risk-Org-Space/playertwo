@@ -4,7 +4,7 @@ Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-m
 import pathlib as _pathlib, sys as _sys
 _sys.path.insert(0, str(_pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
-from stall import StallDetector
+from stall import StallDetector, goal_failure_reason
 import os, random, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
@@ -2291,6 +2291,11 @@ try:
                 print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
                 break
             if not ok:
+                allow_idle = (not order) or order.split()[0] in ("follow", "stay") or "idle" in name
+                reason = goal_failure_reason(lines[log_seen:], allow_idle=allow_idle)
+                if reason:
+                    print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
+                    break
                 reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), lines[log_seen:])
                 log_seen = len(lines)
                 if reason:
