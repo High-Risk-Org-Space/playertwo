@@ -24,12 +24,17 @@ class PathCommitmentTest {
         assertEquals(CONTINUE, c.request("-83,70,-107", "surface26", "water@-81,48,-103"));
     }
 
-    @Test void identicalReplanAfterInvalidationIsBanned() {
+    @Test void identicalReplanRetriesOnceThenBanned() {
         var c = new PathCommitment();
         assertEquals(COMMIT, c.request("-39,68,-20", "2steps1place", "air/cobble@-41,70,-18"));
         c.invalidate("step wedged: no distance improvement");
         assertEquals("step wedged: no distance improvement", c.lastInvalidationReason());
-        // Replanning the identical route on unchanged state is refused.
+        // Step-blocked invalidation is itself a situation change: the sole
+        // legitimate approach retries once instead of being starved
+        // (run 51483212093 diamond42 identical skipApproach x152/501t).
+        assertEquals(COMMIT, c.request("-39,68,-20", "2steps1place", "air/cobble@-41,70,-18"));
+        c.invalidate("step wedged: no distance improvement");
+        // Second identical invalidation: unchanged state, banned.
         assertEquals(IDENTICAL_REPLAN, c.request("-39,68,-20", "2steps1place", "air/cobble@-41,70,-18"));
         // A genuinely different plan on the same state is allowed.
         assertEquals(COMMIT, c.request("-39,68,-20", "diggingOnly", "air/cobble@-41,70,-18"));
@@ -39,6 +44,11 @@ class PathCommitmentTest {
         var c = new PathCommitment();
         // Floor placed (fingerprint B), mined by teardown (back to A),
         // re-placed (B): segment 51425012327 place/mine x7840.
+        assertEquals(COMMIT, c.request("-39,68,-20", "2steps1place", "floorAir@-41,70,-18"));
+        c.invalidate("world changed under path: placed floor removed");
+        assertEquals(COMMIT, c.request("-39,68,-20", "2steps1place", "floorDirt@-41,70,-18"));
+        c.invalidate("world changed under path: placed floor removed");
+        // Each fingerprint retries once; oscillation is bounded, not endless.
         assertEquals(COMMIT, c.request("-39,68,-20", "2steps1place", "floorAir@-41,70,-18"));
         c.invalidate("world changed under path: placed floor removed");
         assertEquals(COMMIT, c.request("-39,68,-20", "2steps1place", "floorDirt@-41,70,-18"));
