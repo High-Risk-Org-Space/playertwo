@@ -321,9 +321,9 @@ final class Survivor {
             case SHELTER_MELEE -> shelterMelee(enemy);
             case SNOWBALL -> { throwSnowball(enemy); strafeStep(enemy, 11); }
             case SHOOT -> { if (ranged >= 0) shoot(enemy, ranged);
-                if (traits.boss() && me.tickCount - shotAt < 2 && ++shotsNoDamage >= 6) { armouredUntil = me.tickCount + 600; shotsNoDamage = 0; body.dbg("boss shots landing no damage: closing to melee"); }
+                if (traits.boss() && enemy.getHealth() <= enemy.getMaxHealth() * 0.5f && me.tickCount - shotAt < 2 && ++shotsNoDamage >= 6) { armouredUntil = me.tickCount + 600; shotsNoDamage = 0; body.dbg("boss shots landing no damage: closing to melee"); }
                 if (traits.ranged() || traits.boss() || traits.aquatic()) strafeStep(enemy, band(traits, enemy)); }
-            case KEEP_RANGE -> keepRange(enemy, band(traits, enemy));
+            case KEEP_RANGE -> { keepRange(enemy, band(traits, enemy)); if (traits.boss()) strafeStep(enemy, band(traits, enemy)); }
             case HOLD -> { me.getNavigation().stop(); lookAt(enemy, traits); body.stillPatient(); }
             case SWING -> body.swingAt(enemy);
             default -> {

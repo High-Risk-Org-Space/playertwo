@@ -773,7 +773,12 @@ public final class KnowledgeLoader {
             return;
         }
         String pkg = o.getClass().getPackageName();
+        // Structure spawn overrides hold MobSpawnSettings.SpawnerData (biome
+        // package): without traversing it, guardian/blaze-class structure spawns
+        // derived no habitat and their hunt sources priced infinite unseen
+        // (guardian pond falsifier, run 51575505664).
         if (!pkg.startsWith("net.minecraft.world.level.levelgen") && !pkg.startsWith("net.minecraft.util")
+                && !pkg.startsWith("net.minecraft.world.level.biome")
                 && !pkg.startsWith("com.mojang")) return;
         for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass())
             for (var field : c.getDeclaredFields()) {

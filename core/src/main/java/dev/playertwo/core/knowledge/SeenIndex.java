@@ -86,6 +86,13 @@ public final class SeenIndex implements Availability {
         // derivation already routes placed-only forms to SEEN.
         if (seenOnly.contains(s.id()) && s.search() == Source.Search.SEEN && n == 0)
             return Double.POSITIVE_INFINITY;
+        // A placed form (hay bale) with only a surface ring route is dismantling,
+        // not search: unseen it must not beat known production (seeds+hoe in hand
+        // sent the companion searching 100+ blocks for village hay instead of
+        // planting, run 51575505664). Declared routes (waterside/prospect/cast)
+        // still price their search, per the sugar-cane case above.
+        if (seenOnly.contains(s.id()) && s.search() == Source.Search.SURFACE && n == 0)
+            return Double.POSITIVE_INFINITY;
         // SEEN search alone does not price infinite: default-constructed
         // sources carry SEEN, dismantling-only is the seenOnly set above.
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
