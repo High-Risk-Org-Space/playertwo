@@ -71,7 +71,7 @@ final class AreaKeeper {
     private static void randomTickAround(CompanionEntity c, ServerLevel level, ChunkPos at) {
         for (var player : level.players())
             if (player.distanceToSqr(c) < 160.0 * 160.0) return;
-        int speed = level.getGameRules().getInt(net.minecraft.world.level.GameRules.RULE_RANDOMTICKSPEED);
+        int speed = level.getGameRules().getInt(net.minecraft.world.level.GameRules.RULE_RANDOM_TICK_SPEED);
         if (speed <= 0) return;
         int picks = Math.min(speed, 25) * 20; // keep() runs every 20 ticks
         var pos = new BlockPos.MutableBlockPos();
