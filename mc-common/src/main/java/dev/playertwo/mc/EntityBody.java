@@ -6516,7 +6516,11 @@ final class EntityBody implements Body {
                 }
             }
         }
-        if (have + growing >= want) { patient(); pendingAbort = false;
+        // Plant surplus seed carried beyond the want: one crop per wanted item
+        // makes ripening a single-file lottery on dry farmland (wheat age 6/7 at
+        // cap, have=1 of 5, run 51597776622); a player plants the plot.
+        int plantTarget = want + Math.min(11, Math.max(0, count(src.tool()) - Math.max(0, want - have)));
+        if (have + growing >= plantTarget) { patient(); pendingAbort = false;
             if (me.tickCount % 400 == 0) event("grow", "growStep", "wait", c,
                     src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + (darkest == null ? -1 : darkestLight) + " skyDarken=" + level().getSkyDarken()
                     + " want=" + want + " have=" + have
@@ -7040,7 +7044,9 @@ final class EntityBody implements Body {
         int lureFood = me.inventory.find(st -> idOf(st).equals(src.tool()));
         double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
         boolean herdHome = herd.stream().allMatch(a -> a.blockPosition().distSqr(basePoi) <= 36);
-        boolean herdInPen = herd.stream().allMatch(a -> a.blockPosition().distSqr(basePoi) <= 16);
+        double herdMaxDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).max().orElse(0);
+        int penRadius = Math.max(4, Math.min(6, (int) Math.ceil(herdMaxDist) + 1));
+        boolean herdInPen = herdMaxDist <= penRadius - 0.5;
         if (basePoi != null && lureFood >= 0 && !herdHome) {
             me.setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(me.inventory.getItem(lureFood), 1));
             double lag = herd.stream().mapToDouble(me::distanceTo).max().orElse(0);
@@ -7068,16 +7074,16 @@ final class EntityBody implements Body {
             if (fenceSlot >= 0) {
                 var fenceBlock = net.minecraft.world.level.block.Block.byItem(me.inventory.getItem(fenceSlot).getItem());
                 boolean placed = false;
-                for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
-                    if (Math.abs(dx) != 4 && Math.abs(dz) != 4) continue;
-                    if (dx == 0 && dz == 4) continue; // gate gap, closed below
+                for (int dx = -penRadius; dx <= penRadius; dx++) for (int dz = -penRadius; dz <= penRadius; dz++) {
+                    if (Math.abs(dx) != penRadius && Math.abs(dz) != penRadius) continue;
+                    if (dx == 0 && dz == penRadius) continue; // gate gap, closed below
                     BlockPos q = basePoi.offset(dx, 0, dz);
                     if (level().getBlockState(q).isAir() && count(idOf(me.inventory.getItem(fenceSlot))) > 0) {
                         level().setBlock(q, fenceBlock.defaultBlockState(), 3);
                         me.inventory.getItem(fenceSlot).shrink(1); placed = true;
                     }
                 }
-                BlockPos gate = basePoi.offset(0, 0, 4);
+                BlockPos gate = basePoi.offset(0, 0, penRadius);
                 if (level().getBlockState(gate).isAir() && count(idOf(me.inventory.getItem(fenceSlot))) > 0) {
                     level().setBlock(gate, fenceBlock.defaultBlockState(), 3);
                     me.inventory.getItem(fenceSlot).shrink(1); placed = true;
@@ -7236,12 +7242,19 @@ final class EntityBody implements Body {
         // dug at an overhang for 5,651 ticks in segment run 51149410533 while the
         // north stair route stood open. Ranged and retreat tactics stay in fight().
         boolean canShoot = !traits.projectileImmune() && me.hasLineOfSight(prey)
-                && me.distanceToSqr(prey) <= 400 && count("minecraft:arrow") > 0
+                && me.distanceToSqr(prey) <= (traits.boss() || traits.ranged() || traits.aquatic() ? 1024 : 400) && count("minecraft:arrow") > 0
                 && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
                         || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) >= 0;
         if (!traits.flying() && me.distanceToSqr(prey) > 6.0 && !canShoot
                 && me.getHealth() / me.getMaxHealth() >= 0.35) {
             BlockPos preyCell = prey.blockPosition();
+            if (navSkippedNear(preyCell) && me.distanceToSqr(prey) <= 256) {
+                // Close prey behind a fence/wall (pen cull): ignoring it loops
+                // re-acquire/ignore forever (lure run 51597776622 x10). Go direct;
+                // entity pathing plus dig/bridge in fight movement closes the gap.
+                gotoEntity(prey);
+                return Status.RUNNING;
+            }
             if (navSkippedNear(preyCell)) {
                 // Goto to this prey was wedge-skipped: travelNav returns silently
                 // until expiry and the watchdog fails the step every 100t in place
