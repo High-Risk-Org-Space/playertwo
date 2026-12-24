@@ -45,6 +45,10 @@ public final class ApproachPath {
 
         /** True when this cell is swimmable fluid (water): passable by swimming, no floor needed. Lava is never swimmable. */
         default boolean swimAt(int x, int y, int z) { return false; }
+
+        /** True when this cell is climbable (ladder/vine/scaffolding, derived from block tags):
+         *  vertical movement through it needs no placement and no digging. */
+        default boolean climbAt(int x, int y, int z) { return false; }
     }
 
     /**
@@ -191,6 +195,19 @@ public final class ApproachPath {
                     double support = support(world, vert, allowPlacement);
                     if (Double.isInfinite(support)) continue;
                     relax(world, node, vert, g + 1 + SWIM_COST + support, target, reach, best, parent, placed, open, allowPlacement, false, pillared, placedFloor);
+                }
+            }
+            // Climb moves: ladder/vine/scaffolding cells are vertical routes in the
+            // one costed plan, derived from climbable tags, never a caller fallback.
+            if (world.climbAt(node.x(), node.y(), node.z()) || world.climbAt(node.x(), node.y() + 1, node.z())) {
+                for (int dy : new int[]{1, -1}) {
+                    Node vert = new Node(node.x(), node.y() + dy, node.z());
+                    if (!inside(vert, minX, maxX, minY, maxY, minZ, maxZ)) continue;
+                    if (!(world.climbAt(vert.x(), vert.y(), vert.z()) || world.climbAt(vert.x(), vert.y() + 1, vert.z())
+                            || world.clearCost(vert.x(), vert.y(), vert.z()) == 0)) continue;
+                    if (world.clearCost(vert.x(), vert.y() + 1, vert.z()) > 0
+                            && !world.climbAt(vert.x(), vert.y() + 1, vert.z())) continue;
+                    relax(world, node, vert, g + 1, target, reach, best, parent, placed, open, allowPlacement, false, pillared, placedFloor);
                 }
             }
             // No dig-straight-down move: the floor under the companion is never mined and

@@ -322,7 +322,7 @@ final class EntityBody implements Body {
                 // spliced with the next while moving (below), so a 500-block goto neither
                 // waits on one whole-route search nor degrades to greedy steering when the
                 // budget runs out. Short gotos finish inside one segment as before.
-                var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()),
+                var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
                         new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                 if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach("no route to exact target"); }
@@ -339,7 +339,7 @@ final class EntityBody implements Body {
                 // segment's end node, and splice it on: movement never pauses for planning.
                 if (approachPartial && approachIndex >= approachNodes.size() / 2 && me.tickCount >= approachSpliceAt) {
                     int[] end = approachNodes.get(approachNodes.size() - 1);
-                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()), end,
+                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null), end,
                             new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                     if (next == null || next.nodes().size() < 2) {
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
@@ -2644,6 +2644,15 @@ final class EntityBody implements Body {
         BlockPos nextPos = new BlockPos(next[0], next[1], next[2]);
         Vec3 c = Vec3.atBottomCenterOf(nextPos);
         me.getLookControl().setLookAt(c.x, c.y + 1, c.z);
+        if (next[0] == prev[0] && next[2] == prev[2] && Math.abs(next[1] - prev[1]) == 1
+                && (level().getBlockState(new BlockPos(prev[0], prev[1], prev[2])).is(BlockTags.CLIMBABLE)
+                    || level().getBlockState(nextPos).is(BlockTags.CLIMBABLE))) {
+            // Climb move: steer vertically through climbable cells, no pillar/dig.
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(next[0] + 0.5, next[1], next[2] + 0.5, 0.8);
+            if (next[1] > prev[1]) me.getJumpControl().jump();
+            return;
+        }
         if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1
                 && !me.isInWater()
                 && level().getFluidState(nextPos).isEmpty()) {
@@ -2997,6 +3006,10 @@ final class EntityBody implements Body {
 
             @Override public boolean swimAt(int x, int y, int z) {
                 return level().getFluidState(new BlockPos(x, y, z)).is(net.minecraft.tags.FluidTags.WATER);
+            }
+
+            @Override public boolean climbAt(int x, int y, int z) {
+                return level().getBlockState(new BlockPos(x, y, z)).is(BlockTags.CLIMBABLE);
             }
         };
     }

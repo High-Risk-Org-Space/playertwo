@@ -227,6 +227,13 @@ def glass_scaffold_shaft(ox):
     return cmds, (ox + 5, -59, 5), ["companion give minecraft:glass 12"], f"go to {ox+5} -52 5", \
         lambda y, inv, log: y is not None and y >= -52 and inv.get("minecraft:glass", 0) < 12
 
+def ladder_shaft(ox):
+    # Climb is a Navigate move: ladder column in bedrock shaft, no scaffold carried.
+    cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:bedrock", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air",
+            f"fill {ox+5} -59 4 {ox+5} -53 4 minecraft:ladder[facing=south]"]
+    return cmds, (ox + 5, -59, 5), [], f"go to {ox+5} -52 5", \
+        lambda y, inv, log: y is not None and y >= -52
+
 def search_seen_class_block(ox):
     # Finding is general: calcite is neither ore nor surface-bulk;
     # unseen it must still be searched for, patch beyond sight.
@@ -1440,6 +1447,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("stored equipment readiness", 300, stored_equipment),
              ("search beyond bound", 600, search_beyond_bound),
              ("search unseen calcite beyond sight", 600, search_seen_class_block),
+             ("climb shaft scaffolding with glass only", 600, glass_scaffold_shaft),
+             ("climb ladder shaft no scaffold", 600, ladder_shaft),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),
