@@ -1057,11 +1057,13 @@ public final class KnowledgeLoader {
                     }
                     for (var te : toolTotals.entrySet()) {
                         double toolYield = te.getValue() / toolSamples;
-                        double handYield = totals.getOrDefault(te.getKey(), new double[2])[0] / SAMPLES;
+                        // totals hold per-sample yield (lane D), not raw sums.
+                        double handYield = totals.getOrDefault(te.getKey(), new double[3])[2];
                         if (toolYield > handYield + 0.05 && toolYield >= MIN_YIELD) {
-                            totals.put(te.getKey(), new double[]{toolYield * SAMPLES, 0});
+                            var t = totals.computeIfAbsent(te.getKey(), x -> new double[3]);
+                            if (toolYield > t[0]) { t[0] = toolYield; t[1] = 1; }
                             toolForItem.put(te.getKey(),
-                                    tool != null && tool.startsWith(kind + ":") ? tool : kind);
+                                    tool != null && tool.startsWith(kind + ":") ? tool : kind + ":wood");
                         }
                     }
                 }

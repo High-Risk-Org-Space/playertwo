@@ -462,3 +462,12 @@ follow across water (swim leg in the same plan), goto a place in
 another dimension via portal, same-dimension route does not cross a
 portal it passes.
 
+
+Merge exact why (run 51596869513): dev dig-derivation assumed
+totals held raw sample sums; lane D totals hold per-sample yield.
+Merged code divided yield by SAMPLES again, so every tool looked
+materially better than hand, overwrote yields to toolYield*SAMPLES
+(192) and declared bare kind tools the planner cannot obtain
+("can't find the tool for minecraft:sugar_cane", 8 scenarios).
+Fix: one totals semantics (per-sample yield) in the merged loop,
+tool declared as kind:wood.
