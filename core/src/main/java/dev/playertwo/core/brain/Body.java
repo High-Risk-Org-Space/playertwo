@@ -16,6 +16,62 @@ import java.util.Set;
  * step: it is invoked every tick until it returns SUCCESS or FAILED.
  */
 public interface Body {
+    /**
+     * The one primitive dispatch (docs/taxonomy-composition-spec.md): goals
+     * compose primitives, and nothing above the body calls a goal-named
+     * executor. The default routes each primitive to the platform
+     * implementation behind it — interacting with an enchanting table,
+     * anvil or grindstone, sleeping in a bed, emptying a smeltery are all
+     * {@link dev.playertwo.core.plan.Primitive.InteractWithBlock}. The
+     * goal-named methods below are implementation detail behind this
+     * dispatch until the files implementing them (in open PRs #208/#209)
+     * split internally.
+     */
+    default Status execute(dev.playertwo.core.plan.Primitive primitive) {
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.InteractWithBlock b) {
+            String block = b.block();
+            if (block.endsWith("enchanting_table")) return enchant(b.item(), b.option());
+            if (block.endsWith("anvil")) return anvil(b.item(), b.option().equals("combine"));
+            if (block.endsWith("grindstone")) return grindstone(b.item());
+            if (block.endsWith("_bed") || block.equals("bed")) return sleep();
+            if (block.contains("smeltery")) return smeltery(b.option().equals("empty"));
+            if (block.contains("blood altar"))
+                return b.item().contains("orb") ? chargeOrb(parseLp(b.option())) : sacrifice(parseLp(b.option()));
+            if (block.contains("pattern provider")) return encodePattern(b.option());
+            return Status.FAILED;
+        }
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Navigate n) {
+            return switch (n.mode()) {
+                case "follow" -> followOwner(4.0);
+                case "come" -> comeToOwner(2.0);
+                case "stay" -> stay();
+                case "explore" -> explore(new Goal.Explore(n.target().contains(":") ? n.target().substring(0, n.target().lastIndexOf(':')) : n.target(), parseLp(n.target().contains(":") ? n.target().substring(n.target().lastIndexOf(':') + 1) : "0")));
+                default -> goTo(n.target());
+            };
+        }
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Transfer t) {
+            if (t.to().contains("burner")) return refuel();
+            if (t.to().equals("storage")) return unload();
+            if (t.from().equals("peer")) return borrow(t.item(), t.count());
+            if (!t.to().equals("inventory") && !t.to().equals("storage") && t.count() > 0)
+                return deliver(t.item(), t.count(), t.to());
+            return Status.FAILED;
+        }
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Observe o)
+            return o.target().contains("smeltery") ? smeltery(false) : scanStorage();
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Dig d && d.block().equals("above mark"))
+            return flatten();
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Attack a && a.entity().contains("dragon"))
+            return dragonFight();
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Place pl && pl.item().endsWith("end_crystal"))
+            return respawnDragon();
+        return Status.FAILED;
+    }
+
+    private static int parseLp(String option) {
+        try { return Integer.parseInt(option); } catch (NumberFormatException e) { return 0; }
+    }
+
     Map<String, Integer> inventory();
     Status gather(String item, int count, Source source);
     Status craft(Recipe recipe, int runs, RecipeSupport support);
