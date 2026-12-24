@@ -592,6 +592,7 @@ public final class KnowledgeLoader {
      *  bookshelf, prismarine, obsidian): a seen-only dismantling source,
      *  never an unseen search. Derived from template-pool palettes. */
     static final java.util.Set<String> STRUCTURE_BLOCKS = new java.util.HashSet<>();
+    static final java.util.List<String> SAMPLING_NOTES = new java.util.ArrayList<>();
 
     private static void deriveGeneratedBlocks(MinecraftServer server) {
         try {
@@ -995,7 +996,7 @@ public final class KnowledgeLoader {
                 BlockState sample = null;
                 List<BlockState> states;
                 try { states = statesToSample(block); }
-                catch (RuntimeException e) { LOG.info("State variants failed for {}: {}", blockId, e.toString()); states = List.of(block.defaultBlockState()); }
+                catch (RuntimeException e) { SAMPLING_NOTES.add(blockId + " variants: " + e); states = List.of(block.defaultBlockState()); }
                 for (BlockState state : states) {
                   try {
                     float hardness = state.getDestroySpeed(level, origin);
@@ -1028,9 +1029,10 @@ public final class KnowledgeLoader {
                         });
                     }
                   } catch (RuntimeException e) {
-                    LOG.info("Skipped state {} of {}: {}", state, blockId, e.toString());
+                    SAMPLING_NOTES.add(blockId + " state " + state + ": " + e);
                   }
                 }
+                if (totals.isEmpty()) SAMPLING_NOTES.add(blockId + " no sampled drops states=" + states);
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
                 // Bulk worldgen material (gravel/dirt/sand/base stone) is prospectable
@@ -1125,7 +1127,7 @@ public final class KnowledgeLoader {
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
-                LOG.info("Skipped block {}: {}", block, ex.toString());
+                SAMPLING_NOTES.add(block + ": " + ex);
             }
         }
     }

@@ -1299,6 +1299,7 @@ final class EntityBody implements Body {
                     .map(src -> src.kind() + ":" + src.id() + " yield=" + src.yield() + " cost=" + src.cost()
                             + " factor=" + seen.factor(src) + " seen=" + seen.count(src.id())
                             + " search=" + src.search()).toList());
+        out.add("sampling notes: " + KnowledgeLoader.SAMPLING_NOTES.stream().limit(40).toList());
         var plan = brain.plan();
         out.add("plan: " + (plan.isEmpty() ? "none remaining"
                 : (brain.planSize() - plan.size() + 1) + "/" + brain.planSize() + " current=" + plan.get(0)
