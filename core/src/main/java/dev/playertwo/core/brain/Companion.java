@@ -649,7 +649,7 @@ public final class Companion {
                 return PlanResult.FAILED;
             }
             String planKey = item + "x" + count + p.steps();
-            String fingerprint = body.stateFingerprint() + "|" + body.inventory();
+            String fingerprint = body.stateFingerprint() + "|" + body.inventory() + "|excluded=" + new java.util.TreeSet<>(failedSources);
             if (lastPlanFailed && planKey.equals(lastPlanKey) && fingerprint.equals(lastPlanFingerprint)) {
                 planProblem = "I'm stuck on " + item + ": " + (lastStepProblem.isEmpty() ? "the same plan failed on unchanged state" : lastStepProblem);
                 body.decision("replan-identical-refused", item,
