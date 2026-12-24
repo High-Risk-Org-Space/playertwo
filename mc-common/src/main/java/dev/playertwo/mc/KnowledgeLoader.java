@@ -1073,7 +1073,7 @@ public final class KnowledgeLoader {
                 try {
                     var entity = type.create(level);
                     if (!(entity instanceof LivingEntity living)) continue;
-                    if (living instanceof net.minecraft.world.entity.animal.Shearable sh && !sh.readyForShearing()) continue;
+                    if (living instanceof net.minecraft.world.entity.Shearable sh && !sh.readyForShearing()) continue;
                     living.setPos(origin.x, origin.y, origin.z);
                     var fake = Platform.fakePlayer(level, null);
                     fake.setPos(origin.x, origin.y, origin.z);
