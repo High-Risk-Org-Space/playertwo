@@ -636,11 +636,6 @@ final class EntityBody implements Body {
 
     @Override public Status scanStorage() { markWork(); return logistics.scan(); }
     @Override public Map<String, Integer> stored() { return logistics.stored(); }
-    @Override public Status ensureFromStorage(java.util.List<String> alternatives) {
-        for (String a : alternatives) if (count(a) > 0) return Status.SUCCESS;
-        for (String a : alternatives) if (stored().getOrDefault(a, 0) > 0) return logistics.withdraw(a, 1, 0);
-        return Status.FAILED;
-    }
     @Override public void glanceStorage() { logistics.glance(); }
     @Override public Map<String, Integer> peerSpares() { return logistics.peerSpares(); }
     @Override public Status borrow(String item, int count) { return gather(item, count, new Source(Source.Kind.PEER, dev.playertwo.core.plan.Planner.PEER, 1, 0.05)); }
@@ -1917,7 +1912,7 @@ final class EntityBody implements Body {
                                 ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : poiAt(poiKind);
                 jobAnchor = poi != null ? poi : me.blockPosition();
-            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); searchPlan = null; searchLegTarget = null; prospectMoveTarget = null; event("gather", "gather", "job-switch", null, key); }
+            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); searchPlan = null; searchLegTarget = null; event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;

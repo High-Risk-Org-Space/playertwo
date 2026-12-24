@@ -164,7 +164,7 @@ public final class Companion {
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
                 "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -236,7 +236,8 @@ public final class Companion {
         else if (goal instanceof Goal.GoTo g) {
             Status st = body.goTo(g.place());
             if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
-            else if (st == Status.FAILED) { trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
+            else if (st == Status.FAILED) {
+            lastPlanFailed = true; trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
         else if (goal instanceof Goal.DragonFight) once(body.dragonFight(), "The dragon is down.", "I couldn't finish the dragon fight", "");
@@ -267,7 +268,8 @@ public final class Companion {
         else if (goal instanceof Goal.Retrieve r) {
             Status st = body.retrieve(r);
             if (st == Status.SUCCESS) { clearProblem(); body.say("Got my things back."); start(r.then(), false); }
-            else if (st == Status.FAILED) { body.say("I couldn't get my things back; carrying on."); start(r.then(), false); }
+            else if (st == Status.FAILED) {
+            lastPlanFailed = true; body.say("I couldn't get my things back; carrying on."); start(r.then(), false); }
         }
         else if (goal instanceof Goal.Duty) duty();
         else if (goal instanceof Goal.Build b) tickBuild(b);
@@ -600,6 +602,10 @@ public final class Companion {
      *  (every source excluded by that failure) reports the concrete blocked reason
      *  instead of "I don't know how to get it" (seed 1 escape-cooldown log gather). */
     private String lastStepProblem = "", lastStepProblemItem = "";
+    /** Last plan produced and the state it was produced on: identical steps on
+     *  unchanged state after a failure are refused at production, not executed. */
+    private String lastPlanKey = "", lastPlanFingerprint = "";
+    private boolean lastPlanFailed;
 
     /**
      * One tick of getting {@code count} of {@code item} into the inventory, planning through the
@@ -642,6 +648,15 @@ public final class Companion {
                 body.decision("plan-failed", item, planProblem + "; have=" + body.inventory().getOrDefault(item, 0) + " need=" + count + " " + planner.debugRoutes(item));
                 return PlanResult.FAILED;
             }
+            String planKey = item + "x" + count + p.steps();
+            String fingerprint = body.stateFingerprint() + "|" + body.inventory();
+            if (lastPlanFailed && planKey.equals(lastPlanKey) && fingerprint.equals(lastPlanFingerprint)) {
+                planProblem = "I'm stuck on " + item + ": " + (lastStepProblem.isEmpty() ? "the same plan failed on unchanged state" : lastStepProblem);
+                body.decision("replan-identical-refused", item,
+                        "identical plan produced on unchanged state after failure; fingerprint=" + fingerprint + "; problem=" + lastStepProblem);
+                return PlanResult.FAILED;
+            }
+            lastPlanKey = planKey; lastPlanFingerprint = fingerprint; lastPlanFailed = false;
             steps = new ArrayDeque<>(p.steps());
             planSize = steps.size();
             planned = true;
@@ -657,8 +672,8 @@ public final class Companion {
             body.decision("step-start", item, String.valueOf(s));
         }
         Status st;
-        if (s instanceof Step.Gather g && !g.source().requires().isEmpty()
-                && body.ensureFromStorage(g.source().requires()) == Status.RUNNING) return PlanResult.RUNNING;
+        // Storage is planner-owned: glance + stored contents at plan time put the
+        // chest fetch in the plan itself. No per-step readiness patching here.
         if (s instanceof Step.Gather g) st = body.gather(g.item(), g.count(), g.source());
         else if (s instanceof Step.Build b) {
             // The structure goes up where the companion stands now that its materials are in
@@ -678,6 +693,7 @@ public final class Companion {
                 planned = false;
         }
         else if (st == Status.FAILED) {
+            lastPlanFailed = true;
             // Spare digging pickaxes are best-effort stock, not the goal: a spare craft
             // that cannot fit must not terminal-fail diamond gear while an iron/diamond
             // pickaxe is in hand (runs 50670030712, 50674713198). Skip it, keep the plan.
