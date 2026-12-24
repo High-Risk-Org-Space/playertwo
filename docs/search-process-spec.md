@@ -11,6 +11,13 @@ and habitat: where it generates (dimension, surface/underground,
 waterside, biome class when known). Unseen search only goes where the
 habitat can occur; seen sources are gathered directly. Pricing uses
 habitat rarity, never equal price for rare vs common (red sand).
+Habitat presence is derived for every source kind from the dimension's
+biome data: mob spawn settings, structure spawn overrides whose biomes
+occur here, placed-feature config block states (nested providers
+included), and terrain families. No species table. A source absent
+here is infinite-cost unseen and gathered normally when seen; CAST and
+GROW sources are manufactured, not habitat-searched. Unknown registry
+data fails open (no block) rather than inventing absence.
 
 ## Starting position
 - Surface/waterside/cast-fluid/mob search starting underground escapes

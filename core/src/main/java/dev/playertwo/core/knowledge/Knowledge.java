@@ -55,6 +55,9 @@ public final class Knowledge {
 
     public List<Source> sourcesFor(String item) { return sources.getOrDefault(item, List.of()); }
 
+    /** Every declared source, for habitat derivation over all source kinds. */
+    public List<Source> allSources() { return sources.values().stream().flatMap(List::stream).toList(); }
+
     public int recipeCount() { return byOutput.values().stream().mapToInt(List::size).sum(); }
 
     public void clear() { revision++; byOutput.clear(); sources.clear(); tags.clear(); }
