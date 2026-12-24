@@ -377,3 +377,11 @@ block's loot-table data (item entries, chance and tool conditions),
 so data-declared drops are sources even when sampling cannot see
 them. Packed ice/blue ice remain silk-gated in that data and are
 not claimed.
+
+Loot-table fallback works: tall_grass source yield 0.125 exists.
+Remaining exact why is twofold: plan was made before the first
+seen scan (seen=0 for a plant four blocks away, unseen short grass
+won), and the arena held one plant whose seed drop is 12.5%, so
+even the right route usually yields nothing. Fix: scan seen on the
+first tick, and the falsifier arena holds a patch of tall grass so
+it proves the seen route rather than a coin flip.

@@ -98,7 +98,7 @@ final class EntityBody implements Body {
         runner = new WorkRunner(me, this);
         dragon = new DragonFight(me, this);
         explorer = new Explorer(me, this);
-        seenCooldown = me.getId() % 100; // companions don't all look around on the same tick
+        seenCooldown = 0; // first plan must know what is in sight; stagger only applies to later scans via Budget
     }
 
     ServerLevel level() { return (ServerLevel) me.level(); }
