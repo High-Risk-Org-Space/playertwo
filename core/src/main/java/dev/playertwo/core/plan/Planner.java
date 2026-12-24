@@ -12,9 +12,15 @@ import java.util.*;
  * and picks the cheapest route, discounting for what is actually nearby via {@link Availability}.
  */
 public final class Planner {
-    // No depth table: a chain's real bound is the cycle check (an item cannot
-    // repeat on the stack) plus the searched-node resource limit below, which
-    // reports as a named problem instead of silent infeasibility.
+    // Iterative deepening, not a depth table: start shallow (prunes tangled
+    // graphs on the server tick), double only when the depth bound was hit
+    // and the searched-node resource limit was not exhausted. A deep
+    // legitimate chain searches few nodes; a tangled infeasible search
+    // exhausts nodes first and never deepens. Cycle detection and the named
+    // search bound remain the hard limits.
+    private static final int DEPTH_START = 16, DEPTH_MAX = 256;
+    private int depthLimit = DEPTH_START;
+    private boolean depthBoundHit;
     private static final int MAX_ALTERNATIVES = 4;
     /**
      * Plans run on the server tick. If looking at every route takes more than the first many steps, look again taking
@@ -150,7 +156,12 @@ public final class Planner {
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
         unlocked = estimates.unlockedBy(held);
         searched = 0; limit = SEARCH_THOROUGH; greedy = false; boundReason = null;
+        depthLimit = DEPTH_START; depthBoundHit = false;
         State r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
+        while (r == null && depthBoundHit && searched <= limit && depthLimit < DEPTH_MAX) {
+            depthLimit *= 2; depthBoundHit = false; boundReason = null; searched = 0;
+            r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
+        }
         if (searched > limit) {
             searched = 0; limit = SEARCH_LIMIT; greedy = true;
             State quick = obtain(item, count, s, new ArrayDeque<>(), 0);
@@ -168,6 +179,11 @@ public final class Planner {
         int have = in.have.getOrDefault(item, 0);
         if (have >= count) return in;
         if (stack.contains(item)) { boundReason = "cyclic production: " + String.join(" -> ", stack) + " -> " + item; return null; }
+        if (depth > depthLimit) {
+            depthBoundHit = true;
+            boundReason = "planner depth bound " + depthLimit + " reached at " + item;
+            return null;
+        }
         int need = count - have;
         if (++searched > limit) { boundReason = "planner search bound " + limit + " reached at " + item; return null; }
         if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0) return null;

@@ -196,3 +196,14 @@ in `primitive-components-spec.md`, never to a per-item patch.
    in PR #210 (run 51575398956); derived recipe-type execution remains
    unproven on a modded unknown type because no vanilla scenario can
    falsify it — that stays a named exception, not a remaining item.
+
+### Partial-audit falsifier failure, run 51580139426 (gate + Fast PR Gate)
+
+`BigPackTest.staysQuickOnATangledGraph` timed out: removing the depth
+table also removed the search pruning that keeps a 4000-item tangled
+graph quick on the server tick. Exact why: cycle detection bounds one
+chain, not the branching search. Fix: iterative deepening — start at
+the old depth, double only when the depth bound was hit and the
+searched-node resource limit was not exhausted (a deep legitimate chain
+searches few nodes; a tangled infeasible search exhausts nodes first
+and never deepens). Falsifier: same BigPackTest plus the 24-deep chain.
