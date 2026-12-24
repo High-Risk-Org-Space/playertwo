@@ -6420,7 +6420,7 @@ final class EntityBody implements Body {
                 var st = level().getBlockState(q);
                 if (!st.is(cropBlock)) continue;
                 if (st.getBlock() instanceof net.minecraft.world.level.block.BonemealableBlock bb
-                        && bb.isValidBonemealTarget(level(), q, st) && !KnowledgeLoader.ripe(st)) {
+                        && !KnowledgeLoader.ripe(st)) {
                     bb.performBonemeal((net.minecraft.server.level.ServerLevel) level(), level().random, q, st);
                     int age = KnowledgeLoader.ageValue(level().getBlockState(q));
                     removeItems("minecraft:bone_meal", 1);
@@ -6895,6 +6895,7 @@ final class EntityBody implements Body {
         // Tempt food is the derived breeding food (isFood); companion holds it and
         // walks legs toward base, herd paths to companion. Any breedable species.
         BlockPos basePoi = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        if (basePoi == null) basePoi = jobAnchor; // order start is home when no base POI assigned
         int lureFood = me.inventory.find(st -> idOf(st).equals(src.tool()));
         if (basePoi != null && lureFood >= 0) {
             double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
