@@ -248,6 +248,10 @@ public final class AdapterRegistry {
     /** The name under which a table or basin with a faucet on an alloyer is known. */
     public static String alloyerStation(String block) { return "alloyer|" + block; }
     private final List<dev.playertwo.core.knowledge.Source> extraSourceList = new ArrayList<>();
+    /** Block id -> declared search route facts (cast by fluid contact etc.):
+     *  data a pack declares where registries cannot express it, so search
+     *  derivation never checks item ids in code. */
+    private final java.util.Map<String, java.util.List<String>> castRequires = new java.util.HashMap<>();
     private final List<String> extraSourceItems = new ArrayList<>();
 
     public void load(Reader reader) {
@@ -381,6 +385,13 @@ public final class AdapterRegistry {
                         x.has("prospectable") && x.get("prospectable").getAsBoolean() || oreLevel(x.get("id").getAsString()).isPresent()));
             }
         }
+        if (o.has("cast_sources"))
+            for (var el : o.getAsJsonArray("cast_sources")) {
+                JsonObject x = el.getAsJsonObject();
+                java.util.List<String> req = new ArrayList<>();
+                if (x.has("requires")) x.getAsJsonArray("requires").forEach(r -> req.add(r.getAsString()));
+                castRequires.put(x.get("id").getAsString(), java.util.List.copyOf(req));
+            }
         if (o.has("ore_levels")) for (var e : o.getAsJsonObject("ore_levels").entrySet()) oreLevels.put(e.getKey(), e.getValue().getAsInt());
         if (o.has("natural_blocks")) for (var el : o.getAsJsonArray("natural_blocks")) naturalBlocks.add(el.getAsString());
         if (o.has("tool_hints")) {
@@ -635,6 +646,9 @@ public final class AdapterRegistry {
     public boolean isNaturalBlock(String blockId) { return naturalBlocks.contains(blockId); }
 
     public Optional<String> toolHint(String blockId) { return Optional.ofNullable(toolHints.get(blockId)); }
+
+    /** Held-equipment alternatives if this block is cast by fluid contact, else null. */
+    public java.util.List<String> castRequires(String blockId) { return castRequires.get(blockId); }
 
     /** Adapter-declared sources, paired with the item each yields. */
     public void forEachExtraSource(java.util.function.BiConsumer<String, dev.playertwo.core.knowledge.Source> f) {

@@ -82,6 +82,10 @@ public final class SeenIndex implements Availability {
             return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
         if (grown.contains(s.id()) && n > 0) return 0.02; // ripe in sight still cheapest
         if (seenOnly.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
+        // A SEEN-route block source is dismantling only: unseen it is not a
+        // plan, whatever caller registered it (search derivation owns this).
+        if (s.kind() == Source.Kind.BLOCK && s.search() == Source.Search.SEEN && n == 0)
+            return Double.POSITIVE_INFINITY;
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         Double poi = poiFactors.get(s.id());
         if (poi != null && n == 0) return poi;

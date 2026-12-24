@@ -2008,7 +2008,10 @@ final class EntityBody implements Body {
                 && !surfaceHere() && !escaping && !me.isInWater() && startEscape("search")) return Status.RUNNING;
         if (searchPlan == null) {
             BlockPos origin = jobAnchor != null ? jobAnchor : me.blockPosition();
-            searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ());
+            // Habitat targeting: bearings ordered by per-biome habitat
+            // derivation; coverage/exhaustion semantics stay SearchPlan's.
+            searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ(),
+                    (x, z) -> KnowledgeLoader.habitatScore(level(), src.id(), x, z));
             searchLegTarget = null;
             event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + searchPlan.describe());
         }
@@ -6502,14 +6505,33 @@ final class EntityBody implements Body {
             keepOrDrop(out.isEmpty() ? stackOf(item, 1) : out);
             return Status.RUNNING;
         }
-        // Fluid source block: the block disappears, the container fills.
-        if (target != null && !level().getBlockState(target).getFluidState().isSource()) target = null;
+        // Block interact: fluid source blocks are bucketed (block disappears,
+        // container fills); any other block is right-clicked with the tool
+        // through the real interaction (hive + bottle/shears, modded blocks).
+        boolean fluidBlock = !BuiltInRegistries.BLOCK.get(rl).defaultBlockState().getFluidState().isEmpty();
+        if (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) target = null;
         if (target == null) {
             if (--scanCooldown > 0) { if (searchLegTarget != null) return searchStep(src, false); return Status.RUNNING; }
             scanCooldown = 20;
             target = findBlock(BuiltInRegistries.BLOCK.get(rl));
-            while (target != null && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(BuiltInRegistries.BLOCK.get(rl)); }
+            while (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(BuiltInRegistries.BLOCK.get(rl)); }
             if (target == null) return searchStep(src, false);
+        }
+        if (!fluidBlock) {
+            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
+                gotoWithinReach(target);
+                return Status.RUNNING;
+            }
+            int before = count(item);
+            useOn(target, src.tool());
+            absorbFresh(new net.minecraft.world.phys.AABB(target).inflate(3.0));
+            event("gather", "interactStep", "block-use", target, src.id() + " with " + src.tool());
+            if (count(item) <= before) {
+                String why = src.id() + " gave no " + item + " with " + src.tool() + " (not ready?)";
+                target = null; endJob(); fail(why); return Status.FAILED;
+            }
+            target = null;
+            return Status.RUNNING;
         }
         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
             // Lava is bucketed from beside it, never by walking into it.
