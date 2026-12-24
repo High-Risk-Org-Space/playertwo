@@ -48,4 +48,15 @@ class SeenIndexTest {
         seen.replace(Map.of("minecraft:hoglin", 1));
         assertTrue(Double.isFinite(seen.factor(hoglin)), "a hoglin actually in sight is gatherable");
     }
+
+    @Test
+    void grownWithDeclaredSearchRouteIsSearchableUnseen() {
+        SeenIndex seen = new SeenIndex();
+        seen.grows("minecraft:sugar_cane");
+        Source cane = new Source(Source.Kind.BLOCK, "minecraft:sugar_cane", 2, 1, null, false, null,
+                Source.Search.WATERSIDE);
+        Source seenOnly = new Source(Source.Kind.BLOCK, "minecraft:sugar_cane", 2, 1);
+        assertTrue(Double.isFinite(seen.factor(cane)), "declared waterside search must price unseen cane");
+        assertTrue(Double.isInfinite(seen.factor(seenOnly)), "seen-only grown source stays seen-only");
+    }
 }

@@ -74,7 +74,13 @@ public final class SeenIndex implements Availability {
         int n = count(s.id()); // for things that grow, only ripe ones are counted
         // Ripe and in sight is the cheapest source there is; the crop cost penalty exists for the unseen case.
         if (s.kind() == Source.Kind.GROW) return n > 0 ? 0.5 : 1.0; // plant+wait+harvest; ripe in sight halves it
-        if (grown.contains(s.id())) return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
+        // Grown seen-only must not override a declared search route:
+        // sugar cane is WATERSIDE-searchable, yet grows() registration made
+        // it infinite unseen and enchanting table unplannable (segments
+        // 51538122067). Declared search prices the unseen search instead.
+        if (grown.contains(s.id()) && s.search() == Source.Search.SEEN)
+            return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
+        if (grown.contains(s.id()) && n > 0) return 0.02; // ripe in sight still cheapest
         if (seenOnly.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         Double poi = poiFactors.get(s.id());

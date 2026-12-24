@@ -1208,6 +1208,20 @@ def passive_spawn_grass_plain(ox):
     return cmds, (ox + 32, -60, 5), gear, "get 1 beef", \
         lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
 
+def waterside_cane(ox):
+    """Grown/search falsifier (segments 51538122067): sugar cane declared
+    WATERSIDE but grown registry made it infinite unseen, enchanting
+    table unplannable. Cane patch by water 60 east, none in sight."""
+    cmds = [f"forceload add {ox+58} 0 {ox+70} 10",
+            lambda: wait_generated((ox + 58, ox + 70), (0, 10)),
+            f"fill {ox+60} -61 3 {ox+64} -61 7 minecraft:dirt",
+            f"fill {ox+60} -60 3 {ox+64} -60 7 minecraft:water",
+            f"fill {ox+59} -61 3 {ox+59} -61 7 minecraft:dirt",
+            f"fill {ox+59} -60 3 {ox+59} -58 7 minecraft:sugar_cane",
+            f"forceload remove {ox+58} 0 {ox+70} 10"]
+    return cmds, (ox + 1, -60, 5), [], "get 3 sugar cane", \
+        lambda y, inv, log: inv.get("minecraft:sugar_cane", 0) >= 3
+
 def habitat_leather(ox):
     """Habitat falsifier (enchant segments 51529864968): leather order in
     the overworld planned hoglin ranch + crimson fungus, nether habitat
@@ -1435,6 +1449,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("passive animals spawn on grass plain for beef", 600, passive_spawn_grass_plain),
              ("habitat leather never plans nether hoglin in overworld", 600, habitat_leather),
+             ("waterside sugar cane search beyond sight", 600, waterside_cane),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
              ("diamond chestplate with full junk pack and four pickaxes", 300, diamond_chestplate_full_pack),
              ("nav terrain seed 1 cave gravel to target", 300, nav_terrain(1)),
