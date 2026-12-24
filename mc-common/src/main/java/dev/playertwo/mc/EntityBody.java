@@ -1081,18 +1081,26 @@ final class EntityBody implements Body {
         obsidian.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
         boolean frameSeen = false;
         int tried = 0;
-        for (BlockPos below : obsidian) {
-            if (tried >= 64) break;
-            BlockPos inside = below.above();
+        // Per-block sensing sees only part of a frame (the rest hides behind
+        // itself: scan obsidian=5 of 14, run 51585439556), so the shape check
+        // is tried at air cells around visible obsidian — bounded inference
+        // from the seen structure, not a wider x-ray.
+        java.util.Set<BlockPos> candidates = new java.util.LinkedHashSet<>();
+        for (BlockPos below : obsidian)
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
+                candidates.add(below.above().offset(dx, 0, dz));
+        for (BlockPos inside : candidates) {
+            if (tried >= 128) break;
             BlockState s = level().getBlockState(inside);
             if (!s.isAir() && !s.is(net.minecraft.world.level.block.Blocks.FIRE)) continue;
+            if (!level().getBlockState(inside.below()).is(net.minecraft.world.level.block.Blocks.OBSIDIAN)) continue;
             tried++;
             for (net.minecraft.core.Direction.Axis axis : List.of(net.minecraft.core.Direction.Axis.X, net.minecraft.core.Direction.Axis.Z)) {
                 if (net.minecraft.world.level.portal.PortalShape.findEmptyPortalShape(level(), inside, axis).isEmpty()) continue;
                 frameSeen = true;
                 BlockPos approach = approachFor(inside, axis);
                 if (approach == null) continue;
-                portalEntry = inside; portalApproach = approach; portalIgnite = below;
+                portalEntry = inside; portalApproach = approach; portalIgnite = inside.below();
                 return "";
             }
         }
