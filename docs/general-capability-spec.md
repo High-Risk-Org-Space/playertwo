@@ -20,9 +20,9 @@ cannot/not proven.
 | Lure animals | Cannot | No tempt/lead/pen mechanism at all |
 | Breed/ranch | Partial | Herd where found, >=2 ready adults within 48; never brought home |
 | Farm/grow | Partial | GROW only CropBlock with own-item seed; hardcoded soils; natural growth not proven |
-| Craft any recipe | Partial | 89 recipe types / 16 adapter packs whitelist; synthetic menu execution loses components |
+| Craft any recipe | Partial | Declared adapter types plus station derived from registry data for undeclared types (ambiguous/unmatched stay unsupported, named); menu execution preserves components (smithing enchantment proven by grindstone, run 51575398956); derived-type execution not yet proven on a modded unknown type |
 | Smelt/process | Partial | Fuel table coal/charcoal/named planks only |
-| Build structures | Partial | Named blueprints only, no arbitrary layout |
+| Build structures | Partial | Arbitrary layout order syntax proven (exact cells, oriented stair, run 51575398956); placement state/support limits of Place primitive remain |
 | Store/retrieve/deposit | Partial | Remembered containers, range limits, name-regex storage recognition, stale snapshots |
 | Equip adequate armour/weapon | Partial | Sword-only weapon adequacy; full-set iron armour fixed tier; no shield/enchant adequacy |
 | Eat/heal/survive | Partial | Instant heal, no hunger model; golden apples excluded; no potion/milk/totem |
@@ -30,7 +30,7 @@ cannot/not proven.
 | Climb ladder/vine | Not proven | No climbable handling; pillar/stair only |
 | Pillar/bridge | Partial | Scaffold list bound; teardown may abandon |
 | Sleep/bed | Cannot | No sleeping; bed only sets respawn, only if wool carried |
-| Interact stations/machines | Partial | Standing powered stations or 13 blueprint layouts; enchant/brew fail without prerequisites |
+| Interact stations/machines | Partial | Enchant/anvil/grindstone prerequisites planner-obtained storage-first (lapis from chest proven, run 51575398956), brew fuel/bottles fetched; XP levels and anvil repair material still named failures, powered stations still standing/blueprint |
 | Follow/come/stay | Not proven | Come = follow indefinitely; teleport fallback; no dedicated scenario |
 | Quantified obtain X of Y | Partial | Depth/node bounds; cyclic production unplannable; source exclusions |
 
