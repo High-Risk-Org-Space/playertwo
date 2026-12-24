@@ -207,3 +207,47 @@ the old depth, double only when the depth bound was hit and the
 searched-node resource limit was not exhausted (a deep legitimate chain
 searches few nodes; a tangled infeasible search exhausts nodes first
 and never deepens). Falsifier: same BigPackTest plus the 24-deep chain.
+
+## Build taxonomy checkpoint (2026-12-25, dev a87deb0)
+
+Taxonomy (user direction): **regular building** is repeating the Place
+primitive over a stated layout (shelter, arbitrary `build layout` order).
+That proves Place repeated, not a build capability. **Build capability**
+is constructing a modded multi-block structure following its recipe:
+required blocks at required positions with required orientation, materials
+obtained through the planner, placement through the Place primitive, and a
+formed validation read back from the mod's own data / adapter declaration
+before success is reported. Examples: a Tinkers' Construct smeltery (walls,
+controller, tank, drains facing out), an Immersive Engineering coke oven
+(27 bricks hammered into a formed block), a Botania terra plate (3x3 base
+pattern under the plate). Industrial Foregoing plants are single-block
+machines plus a declared setup arrangement, not a formed multi-block
+recipe, so they are regular building + setup, not build-capability proof.
+
+Exact why the current verdict overclaims, from code at dev a87deb0:
+
+- The matrix row "Build structures | Partial | Arbitrary layout order
+  proven (PR #210)" credits regular building as build capability. A layout
+  order has no recipe, no required pattern and no formed state.
+- Multi-block layouts are a structure-specific table in Java:
+  `Blueprints.smelteryLike/cube/terraPlate/cokeOven/...` hardcode every
+  cell. No adapter declaration carries a structure recipe, so a mod (or a
+  pack) cannot declare one and the planner cannot derive one from data.
+- Formed validation exists only for the hammer finish
+  (`EntityBody.buildFormed` checks `Goal.Finish.formed`). A smeltery or
+  terra plate reports "Built" when its cells are placed, whether or not
+  the pattern the mod requires actually stands (orientation included);
+  nothing reads a declared formed pattern back.
+
+Hypothesis: one generic structure-recipe derivation — adapter packs declare
+`structures` (cells with block/position/state, an optional forming finish,
+and formed-validation cells) and one derivation turns a declaration into
+the existing `Goal.Build`; materials come from the planner exactly as any
+build's do, placement is the existing Place primitive (`placeCell`), and
+success requires the declared formed cells to read back as declared. No
+structure-specific executor and no per-structure Java table for declared
+structures. Falsifiers (varied, different mods/shapes): Tinkers' smeltery
+build-then-melt, IE coke oven planned-and-formed from a coal-coke order,
+Botania terra plate build-then-use; unit derivation denominator stated
+where a shape cannot run in the harness. A declaration whose formed cells
+do not read back must fail naming expected vs found, never report built.
