@@ -270,3 +270,11 @@ test_stall cases varied over pre-order idle / idle during goal / idle
 after success / re-armed queued goal, then the same three pack
 scenarios. The idle-chore planner cost at spawn in the full pack is a
 separate named risk if it recurs.
+Pack-set rerun (51594175502) watchdog-killed again in the same spawn
+idle-chore planning: that planner bound is a separate defect (idle
+wants planned over the full pack knowledge on the spawn tick), not the
+structure derivation. Falsifiers therefore run in the smaller sets the
+harness supports per mod — tinkers (smeltery) and botania (terra plate)
+— two mods/shapes build-then-use with formed-pattern log required; the
+coke oven's formed verification already logged in pack run 51592661284
+before the harness abort, and its planner derivation is unit-proven.

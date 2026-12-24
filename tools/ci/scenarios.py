@@ -1851,7 +1851,8 @@ def build_smeltery_like(prefix, controller, name):
                 f"companion give tconstruct:{prefix}_basin 1", "companion give tconstruct:ingot_cast 1",
                 "companion give minecraft:raw_iron 1", "companion give minecraft:lava_bucket 1"]
         return [], (ox + 5, -60, 5), gear, f"build a {name} then get 1 iron ingot", \
-            lambda y, inv, log: f"Built the {name}." in log and inv.get("minecraft:iron_ingot", 0) >= 1
+            lambda y, inv, log: f"Built the {name}." in log and inv.get("minecraft:iron_ingot", 0) >= 1 \
+                and (name != "smeltery" or "build smeltery: formed pattern verified" in log)
     return build
 
 # Fabric (Hephaestus, the Fabric port of Tinkers' Construct; mods_test.sh hephaestus): the same
