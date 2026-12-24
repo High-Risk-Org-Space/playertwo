@@ -18,8 +18,8 @@ remaining items. A named item in a report means the contract is incomplete.
 | Navigate any terrain | Partial | Portal transit + swim costed moves in one route plan (Navigate legs; goto-across-water + portal_trip pass runs 51584078352/51586162045); lava/block-entity cells still refused; follow through portal/water leg units only (no owner in harness) |
 | Dig any block, right tool | Partial | Tool choice/requirement now derived from sampled loot per kind; varied-material falsifier denominator still small |
 | Place any block | Partial | One placeCell component (support/state/multi-cell/read-back); placement-context shapes beyond orientation variants unproven |
-| Find/search any item/block/mob/habitat | Partial | Coverage/exhaustion bounds are resource limits; owned by find/gather lane |
-| Gather/harvest | Partial | Source derivation still has table-bounded exclusions; owned by find/gather lane |
+| Find/search any item/block/mob/habitat | Partial | Biome habitat targeting + rarity prior/ring budget derived from habitat fraction (lane D); leg biome only when loaded, no unloaded-biome prediction |
+| Gather/harvest | Partial | Interact sampled incl. tool-consumed vs retained (shear); loot priced by yield/danger/rarity, generated vs structure-only derived, area harvest derived-facts (lane D); interact probe tool set still enumerated; silk-touch-only drops (packed ice) not planner-representable |
 | Hunt/kill any mob | Partial | Tactics derived from mob traits; boss-class and varied-species proof denominator small; owned by hunt lane |
 | Lure animals | Cannot | Tempt/lead/pen contract not implemented; owned by hunt/lure/farm lane |
 | Breed/ranch | Partial | Herd-home contract incomplete; owned by hunt/lure/farm lane |

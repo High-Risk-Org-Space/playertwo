@@ -7,7 +7,9 @@ package dev.playertwo.core.knowledge;
  *   <li>MOB: kill (or wait on) entity {@code id}; {@code tool} is the weapon requirement
  *       (e.g. {@code sword:stone}) and {@code armour} the armour-set requirement
  *       (e.g. {@code armour:iron}) the planner must ensure before the hunt.</li>
- *   <li>INTERACT: use item {@code tool} on entity {@code id}, consuming it (bucket on a cow gives milk).</li>
+ *   <li>INTERACT: use item {@code tool} on entity/block {@code id}. {@code toolConsumed}
+ *       is sampled from the real interaction: bucket/bottle/bowl are transformed
+ *       (consumed per action), shears are retained equipment ensured once.</li>
  *   <li>RANCH: breed entity {@code id} with food {@code tool}, grow the young, butcher the surplus
  *       (feathers from a chicken flock, beef from a herd) instead of hunting the wild population out.</li>
  *   <li>GROW: plant seed item {@code tool} as crop block {@code id}, wait for it to ripen, harvest.
@@ -17,7 +19,7 @@ package dev.playertwo.core.knowledge;
  * </ul>
  * {@code yield} is the expected item count per action; {@code cost} the relative effort of one action.
  */
-public record Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour, Search search, java.util.List<String> requires) {
+public record Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour, Search search, java.util.List<String> requires, boolean toolConsumed) {
     /** Step readiness: held-but-not-consumed equipment alternatives (any one)
      *  the planner ensures storage-first before this source executes, for
      *  every step type. Casting declares bucket/water_bucket here instead of
@@ -34,8 +36,15 @@ public record Source(Kind kind, String id, double yield, double cost, String too
      * SEEN: only counted on in sight; no search route.
      */
     public enum Search { PROSPECT, SURFACE, WATERSIDE, CAST, SEEN }
+    public Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour, Search search, java.util.List<String> requires) {
+        this(kind, id, yield, cost, tool, prospectable, armour, search, requires, true);
+    }
     public Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour, Search search) {
-        this(kind, id, yield, cost, tool, prospectable, armour, search, java.util.List.of());
+        this(kind, id, yield, cost, tool, prospectable, armour, search, java.util.List.of(), true);
+    }
+    /** Same source with the sampled tool-consumption fact set. */
+    public Source withToolConsumed(boolean consumed) {
+        return new Source(kind, id, yield, cost, tool, prospectable, armour, search, requires, consumed);
     }
     public Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour) {
         this(kind, id, yield, cost, tool, prospectable, armour, prospectable ? Search.PROSPECT : Search.SEEN);
