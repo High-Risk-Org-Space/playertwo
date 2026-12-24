@@ -467,6 +467,30 @@ class PlannerTest {
         assertTrue(bare.feasible(), "bare plot: grow is plannable: " + bare.steps());
         assertTrue(bare.steps().stream().anyMatch(st -> st instanceof Step.Gather g
                 && g.source().kind() == Source.Kind.GROW && g.count() == 5), "" + bare.steps());
+        // Unseen hay is never searched when growing is available (spec:
+        // docs/planner-source-spec.md; audit 3 run 51443388421 chose
+        // [Gather hay_block, Craft wheat] over GROW with seeds+hoe+plot).
+        k.addSource("minecraft:hay_block", new Source(Source.Kind.BLOCK, "minecraft:hay_block", 1, 1.5));
+        k.addRecipe(new Recipe("hay_to_wheat", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:hay_block")), "minecraft:wheat", 9));
+        seen.seenOnly("minecraft:hay_block");
+        Plan noHaySearch = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 8, "minecraft:stone_hoe", 1));
+        assertTrue(noHaySearch.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.GROW), "grow, never search unseen hay: " + noHaySearch.steps());
+        assertTrue(noHaySearch.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.source().id().equals("minecraft:hay_block")), "" + noHaySearch.steps());
+        // Hay actually in sight is legitimate and cheap: gather and dismantle.
+        seen.replace(Map.of("minecraft:hay_block", 4));
+        Plan seenHay = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 8, "minecraft:stone_hoe", 1));
+        assertTrue(seenHay.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().id().equals("minecraft:hay_block")), "seen hay wins: " + seenHay.steps());
+        seen.replace(Map.of());
+        // Seed is revolving: 3 seeds held for 5 wheat means plant now, not
+        // search grass for 2 more seeds first (arena run 51448994276).
+        Plan revolving = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 3, "minecraft:stone_hoe", 1));
+        assertTrue(revolving.steps().stream().anyMatch(st -> st instanceof Step.Gather g
+                && g.source().kind() == Source.Kind.GROW && g.count() == 5), "" + revolving.steps());
+        assertTrue(revolving.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.item().equals("minecraft:wheat_seeds")), "no upfront seed search: " + revolving.steps());
         Plan chest = planner.plan("minecraft:wheat", 5, Map.of("minecraft:wheat_seeds", 8),
                 Set.of(), Map.of("minecraft:wheat", 5), Map.of(), Set.of());
         assertTrue(chest.steps().stream().anyMatch(st -> st instanceof Step.Gather g

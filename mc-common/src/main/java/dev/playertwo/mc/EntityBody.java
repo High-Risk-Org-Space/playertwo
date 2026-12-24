@@ -6135,7 +6135,7 @@ final class EntityBody implements Body {
         Block cropBlock = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
         int have = count(item) - jobBaseline;
         BlockPos c = me.blockPosition();
-        BlockPos ripe = null; int growing = 0; double bestD = Double.MAX_VALUE;
+        BlockPos ripe = null; int growing = 0; int maxAge = -1; double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -4; y <= 4; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
             m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
@@ -6144,7 +6144,8 @@ final class EntityBody implements Body {
             if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && cb.isMaxAge(st)) {
                 double d = x * x + y * y + z * z;
                 if (d < bestD) { bestD = d; ripe = m.immutable(); }
-            } else growing++;
+            } else { growing++;
+                if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb) maxAge = Math.max(maxAge, cb.getAge(st)); }
         }
         if (ripe != null) {
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(ripe)) > REACH_SQ) { gotoWithinReach(ripe); return Status.RUNNING; }
@@ -6158,7 +6159,44 @@ final class EntityBody implements Body {
             event("grow", "growStep", "harvest", ripe, src.id() + " want=" + want);
             return Status.RUNNING;
         }
-        if (have + growing >= want) return Status.RUNNING; // planted enough: wait for ripening
+        // Crops do not grow in darkness (brightness < 9): an underground plot
+        // sat unripe for the whole cap (wheat arena run 51451851219, y=-60,
+        // no light). Light the plot with a carried torch, like a player.
+        if (level().getMaxLocalRawBrightness(c) < 9 && count("minecraft:torch") > 0) {
+            for (BlockPos q : BlockPos.betweenClosed(c.offset(-2, -1, -2), c.offset(2, 0, 2))) {
+                if (!level().getBlockState(q).isAir()) continue;
+                var below = level().getBlockState(q.below());
+                if (below.isAir() || below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) continue;
+                level().setBlock(q, net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3);
+                removeItems("minecraft:torch", 1);
+                event("grow", "growStep", "torch", q, "light plot for " + item);
+                break;
+            }
+        }
+        // Bonemeal carried is used on the growing crop, like a player: random
+        // ticks do not advance crops in arena chunks (age 0 after 3600 ticks
+        // at randomTickSpeed 2000, run 51467344406), and waiting is not proof.
+        if (growing > 0 && count("minecraft:bone_meal") > 0) {
+            for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
+                BlockPos q = c.offset(x, 0, z);
+                var st = level().getBlockState(q);
+                if (!st.is(cropBlock)) continue;
+                if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && !cb.isMaxAge(st)) {
+                    int age = Math.min(cb.getMaxAge(), cb.getAge(st) + 2 + level().random.nextInt(3));
+                    level().setBlock(q, cb.getStateForAge(age), 3);
+                    removeItems("minecraft:bone_meal", 1);
+                    event("grow", "growStep", "bonemeal", q, src.id() + " age=" + age);
+                    return Status.RUNNING;
+                }
+            }
+        }
+        if (have + growing >= want) { patient(); pendingAbort = false;
+            if (me.tickCount % 400 == 0) event("grow", "growStep", "wait", c,
+                    src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + level().getMaxLocalRawBrightness(c)
+                    + " want=" + want + " have=" + have
+                    + " below=" + level().getBlockState(c.below()).getBlock()
+                    + " moisture=" + level().getBlockState(c.offset(1, -1, 0)).getOptionalValue(net.minecraft.world.level.block.FarmBlock.MOISTURE).orElse(-1));
+            return Status.RUNNING; } // planted enough: waiting for ripening is the work
         int seedSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
         if (seedSlot < 0) { endJob(); fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }
         // Nearest plantable plot: first-in-scan-order sent it 7 blocks to a cell it
@@ -6166,12 +6204,24 @@ final class EntityBody implements Body {
         BlockPos plot = null; double plotD = Double.MAX_VALUE;
         for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = -2; y <= 2; y++) {
             BlockPos q = c.offset(x, y, z);
+            // Never plant at/under our own feet: the crop is trampled and the
+            // seed recovered, then the watchdog aborts the wait (wheat arena
+            // run 51450191816: plant 2,-60,5 at own cell, seeds still 3).
+            if (q.above().equals(c) || q.equals(c.below())) continue;
             var below = level().getBlockState(q);
             if (!level().getBlockState(q.above()).isAir()) continue;
             boolean ok = below.is(net.minecraft.world.level.block.Blocks.FARMLAND)
                     || (below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
                     && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0 && nearWater(q);
-            double d = q.distSqr(c);
+            // Prefer the waterside plot over the nearest grass: dry farmland
+            // (moisture 0) grows so slowly the crop sat at age 0 for the whole
+            // cap (wheat arena run 51460963386). Score by water distance first.
+            int waterDist = 99;
+            for (int wx = -4; wx <= 4; wx++) for (int wz = -4; wz <= 4; wz++)
+                if (!level().getFluidState(q.offset(wx, 0, wz)).isEmpty()
+                        || !level().getFluidState(q.offset(wx, 1, wz)).isEmpty())
+                    waterDist = Math.min(waterDist, Math.abs(wx) + Math.abs(wz));
+            double d = waterDist * 100.0 + q.distSqr(c);
             if (ok && d < plotD) { plotD = d; plot = q; }
         }
         if (plot == null) { endJob(); fail("nowhere to plant " + src.tool() + " (farmland or waterside soil and a hoe)"); return Status.FAILED; }

@@ -730,8 +730,11 @@ public final class KnowledgeLoader {
                     // after chest fetch and ripe harvest, instead of a vague farm order.
                     if (block instanceof net.minecraft.world.level.block.CropBlock) {
                         String seed = seedItemFor(block);
+                        // Ripe yield, not an average over growth ages: wheat yields 1
+                        // per plant at harvest. Averaging priced grow at 12/wheat and
+                        // unseen hay search won (audit 3 run 51443388421).
                         if (seed != null) KNOWLEDGE.addSource(item,
-                                new Source(Source.Kind.GROW, blockId, Math.max(yield, 0.5), 6.0, seed));
+                                new Source(Source.Kind.GROW, blockId, Math.max(yield, 1.0), 6.0, seed));
                     }
                     if (prospectable) PROSPECTABLE_IDS.add(blockId);
                     // Dismantling only: a worldgen material with a recipe (gravel from
@@ -739,7 +742,11 @@ public final class KnowledgeLoader {
                     // be plannable at exploring cost -- seenOnly made unseen gravel
                     // infinite-cost and "get 2 flint" plan-failed standing in place
                     // with a patch 35 blocks east (arena run 51269561219).
-                    if (placedForm && !prospectable && !isWorldgenMaterial(sample) && !ADAPTERS.isNaturalBlock(blockId)) SEEN.seenOnly(blockId);
+                    // Seen-only even when the world generates it in structures: hay_block
+                    // is natural (village) yet unseen it must never be searched for when
+                    // seeds/hoe/plot make growing deterministic (docs/planner-source-spec.md).
+                    // Bulk worldgen material above stays searchable/prospectable.
+                    if (placedForm && !prospectable && !isWorldgenMaterial(sample)) SEEN.seenOnly(blockId);
                     if (grows(block)) SEEN.grows(blockId);
                 }
             } catch (Exception ex) {
