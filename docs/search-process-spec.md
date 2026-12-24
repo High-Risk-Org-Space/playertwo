@@ -21,9 +21,11 @@ habitat rarity, never equal price for rare vs common (red sand).
 ## Direction and ring selection
 Search is systematic coverage, not random wander:
 - Ring 0: scan radius around anchor.
-- Each relocation ring chooses the next bearing (8 bearings, rotating)
-  and the leg target is ring edge on that bearing from the ORIGINAL
-  anchor, not from wherever random legs ended.
+- Rings expand around the ORIGINAL anchor (radius 40, then +32 per ring;
+  scan radius 20 so chord coverage overlaps radially). Each ring is
+  eight bearing legs in order; every leg target is ring edge on that
+  bearing from the ORIGINAL anchor, not from wherever a leg ended.
+  The anchor never relocates during a job.
 - A leg is one navigation goto; arrival, expiry, or nav failure is
   recorded with reason. Random local legs never override a ring leg.
 - Waterside legs target water edges; surface legs stay on surface
@@ -40,10 +42,12 @@ decision events: ring, bearing, leg target, arrival/expiry, covered
 count, target seen or not. Progress is coverage increase only.
 
 ## Exhaustion, relocation, give-up
-- Exhaustion: ring coverage complete (all bearings) with target unseen.
-- Relocation: new anchor at ring edge, budget bounded (rings x hard cap).
-- Give-up: relocation budget or hard cap exhausted, or habitat does
+- Exhaustion: ring coverage complete (all bearings) with target unseen
+  expands to the next ring.
+- Give-up: radius budget (264) or hard cap exhausted, or habitat does
   not occur in this dimension; source excluded with recorded reason.
+  Leg expiry/nav-skip/no-progress advances the bearing with the outcome
+  recorded; it never re-picks the same leg or resets the anchor.
 - Timer alone never exhausts while coverage is increasing; coverage
   alone never extends past hard cap.
 

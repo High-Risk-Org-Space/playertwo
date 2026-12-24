@@ -1029,6 +1029,7 @@ final class EntityBody implements Body {
         return "job=" + jobKey + " target=" + (target == null ? "none" : target.toShortString()) + " navDone=" + me.getNavigation().isDone()
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " idleTicks=" + idleTicks + " scanCd=" + scanCooldown
                 + " blockBelow=" + level().getBlockState(me.blockPosition().below()).getBlock().getDescriptionId()
+                + " search=" + (searchPlan == null ? "none" : searchPlan.describe() + " leg=" + (searchLegTarget == null ? "none" : searchLegTarget.toShortString()) + " covered=" + coverage.covered())
                 + " skipped=" + skipUntil.size() + " noProgress=" + noProgress + " absorbed=" + absorbed + " noAi=" + me.isNoAi() + " mainhand=" + me.getMainHandItem();
     }
 
@@ -1764,7 +1765,7 @@ final class EntityBody implements Body {
     // ---- gathering ----------------------------------------------------------------
 
     @Override
-    public void anchorGoal() { jobAnchor = me.blockPosition(); wanderTo = null; }
+    public void anchorGoal() { jobAnchor = me.blockPosition(); wanderTo = null; searchPlan = null; searchLegTarget = null; }
 
     @Override
     public void anchorIdle() {
@@ -1775,7 +1776,7 @@ final class EntityBody implements Body {
         BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
         jobAnchor = owner != null && owner.level() == me.level() ? owner.blockPosition()
                 : base != null ? base : me.blockPosition();
-        wanderTo = null;
+        wanderTo = null; searchPlan = null; searchLegTarget = null;
     }
 
     // ---- shared POIs: work at the base/farm/ranch/mine, not wherever we stand ----
@@ -1911,7 +1912,7 @@ final class EntityBody implements Body {
                                 ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : poiAt(poiKind);
                 jobAnchor = poi != null ? poi : me.blockPosition();
-            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); searchRelocations = 0; event("gather", "gather", "job-switch", null, key); }
+            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); searchPlan = null; searchLegTarget = null; event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
@@ -1964,36 +1965,15 @@ final class EntityBody implements Body {
         }
         if (source.kind() == Source.Kind.GROW) jobTicks = 0; // waiting for a planted crop to ripen is progress; hard cap bounds it // branch-mining is the search; its own wedge/advance caps bound it
         if (++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
-        boolean atBoundEdge = jobAnchor != null && me.blockPosition().distSqr(jobAnchor) > 88 * 88;
-        if (++jobTicks > GIVE_UP_TICKS || atBoundEdge && source.search() != Source.Search.SEEN
-                && source.kind() != Source.Kind.GROW && searchRelocations < 8 && jobTicks > 400) {
-            // Search exhaustion inside the wander bound is not source
-            // exhaustion: habitat may lie outside the bound (beach sand,
-            // river sugar cane, enderman spawns, run 51505116844). Relocate
-            // the search anchor to here and cover a new ring, all search
-            // kinds, until the relocation budget/hard cap ends the job.
-            if (source.search() != Source.Search.SEEN && source.kind() != Source.Kind.GROW
-                    && searchRelocations < 8) {
-                searchRelocations++;
-                jobAnchor = me.blockPosition();
-                coverage.clear();
-                surveyed.clear(); surveyPicks.clear();
-                jobTicks = 0;
-                // Bearing-ring coverage: each ring heads a rotating bearing
-                // to the ring edge; random wander re-searched the same area
-                // and never reached habitat beyond the bound (arena
-                // 51508071991 sand 120 east, stuck 34,-60,56).
-                double bearing = (searchRelocations - 1) * Math.PI / 4.0;
-                int bx = jobAnchor.getX() + (int) Math.round(Math.cos(bearing) * 80);
-                int bz = jobAnchor.getZ() + (int) Math.round(Math.sin(bearing) * 80);
-                int by = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                wanderGoto(new BlockPos(bx, by, bz), 20 * 120);
-                event("gather", "search", "leg", new BlockPos(bx, by, bz),
-                        source.id() + " ring " + searchRelocations + " covered=" + coverage.covered()
-                        + " anchor=" + jobAnchor.toShortString());
-                event("gather", "search", "relocate", jobAnchor,
-                        source.id() + " coverage exhausted in bound, ring " + searchRelocations + " bearing " + (searchRelocations - 1) * 45);
-            } else { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
+        // Give-up is search-plan exhaustion (all rings/bearings, recorded
+        // outcomes) or the hard cap above — never a timer expiring while
+        // coverage/legs are still progressing, and never anchor relocation
+        // to wherever a leg ended (docs/search-process-spec.md). Non-search
+        // sources keep the no-progress give-up.
+        boolean searching = source.search() != Source.Search.SEEN && source.search() != Source.Search.PROSPECT
+                && source.kind() != Source.Kind.GROW;
+        if (++jobTicks > GIVE_UP_TICKS && !searching) {
+            endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED;
         }
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
@@ -2009,29 +1989,86 @@ final class EntityBody implements Body {
     }
 
     private void endJob() { if (jobKey != null) event("gather", "endJob", "end", target, jobKey);
-        jobKey = null; target = null; detour = null; resetMining("endJob", "job ended"); cellProgress.clear(); restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach("job ended"); me.getNavigation().stop(); }
+        jobKey = null; target = null; detour = null; searchLegTarget = null; resetMining("endJob", "job ended"); cellProgress.clear(); restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach("job ended"); me.getNavigation().stop(); }
 
-    /** Waterside search: head for a known water edge in loaded chunks, searched
-     *  chunks recorded; systematic surface wander when no water is known. */
-    private boolean watersideWander() {
-        if (wanderTo != null) return wander(false);
-        BlockPos c = me.blockPosition();
+    /**
+     * One unseen-search mechanism for every search kind
+     * (docs/search-process-spec.md): SearchPlan ring/bearing legs from the
+     * ORIGINAL job anchor. This is the only leg owner while searching —
+     * random, spiral, forest-heading and waterside wander legs never
+     * override a ring leg, and the anchor never relocates to a leg end.
+     * Leg arrival/expiry/nav-skip/no-progress is recorded, then the
+     * bearing advances; ring complete expands radius; budget exhausted
+     * fails the step with that reason so the planner excludes/replans.
+     */
+    private Status searchStep(Source src, boolean dwellAtEndpoint) {
+        if ((src.search() == Source.Search.SURFACE || src.search() == Source.Search.WATERSIDE)
+                && !surfaceHere() && !escaping && !me.isInWater() && startEscape("search")) return Status.RUNNING;
+        if (searchPlan == null) {
+            BlockPos origin = jobAnchor != null ? jobAnchor : me.blockPosition();
+            searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ());
+            searchLegTarget = null;
+            event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + searchPlan.describe());
+        }
+        if (searchPlan.exhausted()) {
+            String why = "searched every ring/bearing around " + searchPlan.describe()
+                    + " without finding " + src.id();
+            event("gather", "search", "exhausted", me.blockPosition(), why);
+            endJob(); fail(why); return Status.FAILED;
+        }
+        jobTicks = 0; // leg/coverage progress; budget + hard cap bound give-up
+        if (me.tickCount < searchDwellUntil) { me.getNavigation().stop(); return Status.RUNNING; }
+        if (searchLegTarget == null) {
+            int[] xz = searchPlan.legTarget();
+            int y = level().hasChunk(xz[0] >> 4, xz[1] >> 4)
+                    ? level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, xz[0], xz[1])
+                    : me.blockPosition().getY();
+            BlockPos leg = new BlockPos(xz[0], y, xz[1]);
+            if (src.search() == Source.Search.WATERSIDE || src.search() == Source.Search.CAST) {
+                BlockPos water = waterEdgeNear(leg, 32);
+                if (water != null) leg = water;
+            }
+            searchLegTarget = leg.immutable();
+            double dist = Math.sqrt(me.blockPosition().distSqr(searchLegTarget));
+            searchLegUntil = me.tickCount + (int) (dist * 40) + 1200;
+            searchLegBestDist = dist; searchLegProgressAt = me.tickCount;
+            event("gather", "search", "leg", searchLegTarget,
+                    src.id() + " kind=" + src.search() + " " + searchPlan.describe() + " covered=" + coverage.covered());
+        }
+        double dist = Math.sqrt(me.blockPosition().distSqr(searchLegTarget));
+        String outcome = null;
+        if (dist < 3) outcome = "arrived";
+        else if (navSkippedNear(searchLegTarget)) outcome = "nav-skipped";
+        else if (me.tickCount > searchLegUntil) outcome = "expired";
+        else if (dist < searchLegBestDist - 4) { searchLegBestDist = dist; searchLegProgressAt = me.tickCount; }
+        else if (me.tickCount - searchLegProgressAt > 600) outcome = "no-progress";
+        if (outcome != null) {
+            event("gather", "search", "leg-outcome", searchLegTarget,
+                    src.id() + " " + outcome + " " + searchPlan.describe() + " covered=" + coverage.covered()
+                            + " pos=" + me.blockPosition().toShortString());
+            searchPlan.advance(outcome);
+            searchLegTarget = null;
+            wanderTo = null;
+            if (dwellAtEndpoint && outcome.equals("arrived")) searchDwellUntil = me.tickCount + 200;
+            return Status.RUNNING;
+        }
+        travelNav(searchLegTarget);
+        return Status.RUNNING;
+    }
+
+    /** Known water edge near a leg target (loaded chunks only), or null. */
+    private BlockPos waterEdgeNear(BlockPos near, int radius) {
         BlockPos best = null; double bestD = Double.MAX_VALUE;
-        for (int x = -48; x <= 48; x += 4) for (int z = -48; z <= 48; z += 4) {
-            int wx = c.getX() + x, wz = c.getZ() + z;
+        for (int x = -radius; x <= radius; x += 4) for (int z = -radius; z <= radius; z += 4) {
+            int wx = near.getX() + x, wz = near.getZ() + z;
             if (!level().hasChunk(wx >> 4, wz >> 4)) continue;
-            long chunk = ((long) (wx >> 4) << 32) | (wz >> 4 & 0xffffffffL);
-            if (surveyed.contains(chunk)) continue;
             int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, wx, wz);
             BlockPos cell = new BlockPos(wx, y - 1, wz);
             if (!level().getFluidState(cell).is(net.minecraft.tags.FluidTags.WATER)) continue;
-            double d = c.distSqr(cell);
-            if (d < bestD) { bestD = d; best = cell; }
+            double d = near.distSqr(cell);
+            if (d < bestD) { bestD = d; best = cell.above(); }
         }
-        if (best == null) return false;
-        surveyed.add(((long) (best.getX() >> 4) << 32) | (best.getZ() >> 4 & 0xffffffffL));
-        event("gather", "mineStep", "waterside-search", best, "heading for water edge");
-        return wanderGoto(new BlockPos(best.getX(), best.getY() + 1, best.getZ()), 1200);
+        return best;
     }
 
     /**
@@ -2075,10 +2112,7 @@ final class EntityBody implements Body {
                 event("gather", "castStep", "fill", water, "filled water bucket for casting");
                 return Status.RUNNING;
             }
-            if (!surfaceHere() && startEscape("cast")) return Status.RUNNING;
-            if (watersideWander()) return Status.RUNNING;
-            wander(false);
-            return Status.RUNNING;
+            return searchStep(src, false);
         }
         // Water carried, no lava in sight: dig to the lava level and branch.
         prospectActive = true;
@@ -2157,16 +2191,13 @@ final class EntityBody implements Body {
                     event("gather", "mineStep", "blocked-cooldown", null, why + " at " + me.blockPosition().toShortString());
                     endJob(); fail(why); return Status.FAILED;
                 }
-                if (src.search() == Source.Search.WATERSIDE && watersideWander()) return Status.RUNNING;
-                dbg("no reachable " + src.id() + " in sight; wandering"); event("gather", "mineStep", "wander", null, "no reachable " + src.id() + " escaping=" + escaping + " below=" + below(6)); if (!wander(block.defaultBlockState().is(BlockTags.LOGS)) && enclosedHere() && !escaping && !me.isInWater() && !escapeCoolingDown()) {
-                    // No path anywhere and a roof overhead: trapped in its own shelter, every
-                    // gather failing "can't get to" in place for the whole milestone while the
-                    // watchdog never fired because each job failed fast and replanned (iron
-                    // run 50756708358, 16185 can't-get-to lines at the checkpoint spot).
-                    dbg("enclosed and no wander path: heading out"); event("escape", "mineStep", "start", null, "enclosed, no wander path for " + src.id());
-                    escaping = true;
+                if (src.search() == Source.Search.SEEN) {
+                    String why = "no " + src.id() + " in sight and it has no search route here";
+                    event("gather", "mineStep", "seen-only-unseen", me.blockPosition(), why);
+                    endJob(); fail(why); return Status.FAILED;
                 }
-                return Status.RUNNING;
+                dbg("no reachable " + src.id() + " in sight; searching ring/bearing");
+                return searchStep(src, false);
             }
             prospectActive = false;
             treeWaitStartTick = -1;
@@ -6416,7 +6447,7 @@ final class EntityBody implements Body {
         if (BuiltInRegistries.ENTITY_TYPE.containsKey(rl) && !BuiltInRegistries.BLOCK.containsKey(rl)) {
             var type = BuiltInRegistries.ENTITY_TYPE.get(rl);
             var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS), e -> e.getType() == type && e.isAlive());
-            if (near.isEmpty()) { wander(); return Status.RUNNING; }
+            if (near.isEmpty()) return searchStep(src, true);
             var animal = near.stream().min(java.util.Comparator.comparingDouble(me::distanceToSqr)).get();
             if (me.distanceToSqr(animal) > 4.0) { gotoEntity(animal); return Status.RUNNING; }
             me.getNavigation().stop();
@@ -6440,7 +6471,7 @@ final class EntityBody implements Body {
             scanCooldown = 20;
             target = findBlock(BuiltInRegistries.BLOCK.get(rl));
             while (target != null && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(BuiltInRegistries.BLOCK.get(rl)); }
-            if (target == null) { wander(); return Status.RUNNING; }
+            if (target == null) return searchStep(src, false);
         }
         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
             // Lava is bucketed from beside it, never by walking into it.
@@ -6519,7 +6550,10 @@ final class EntityBody implements Body {
     /** Chunk cells (packed) already searched for trees on this job, and how many times each has been headed for. */
     private final Set<Long> surveyed = new HashSet<>();
     private final dev.playertwo.core.plan.SearchCoverage coverage = new dev.playertwo.core.plan.SearchCoverage();
-    private int searchRelocations;
+    private dev.playertwo.core.plan.SearchPlan searchPlan;
+    private BlockPos searchLegTarget;
+    private int searchLegUntil, searchLegProgressAt, searchDwellUntil;
+    private double searchLegBestDist;
     private final Map<Long, Integer> surveyPicks = new HashMap<>();
 
     /**
@@ -6813,7 +6847,7 @@ final class EntityBody implements Body {
             if (startEscape("ranch")) { jobTicks = 0; return Status.RUNNING; }
             BlockPos ranch = poiAt(dev.playertwo.core.work.Pois.Kind.RANCH);
             if (ranch != null && me.blockPosition().distSqr(ranch) > 32) { travelNav(ranch); return Status.RUNNING; }
-            wander(); return Status.RUNNING;
+            return searchStep(src, true);
         }
         escaping = false; // a herd is here: ranch it where it stands
         registerPoi(dev.playertwo.core.work.Pois.Kind.RANCH, src.id(), herd.get(0).blockPosition(), 32, "herd=" + herd.size());
@@ -6927,33 +6961,7 @@ final class EntityBody implements Body {
             // down here, so ascend with the order retained instead of wandering the cave.
             // Spawner/blaze/ghast waits above are not wander and keep waiting in place.
             if (startEscape("hunt")) { jobTicks = 0; return Status.RUNNING; }
-            // A chase can end far from where the farm started (an enderman teleports, the kill
-            // lands tens of blocks out): head back to the anchor first, where the next one is
-            // likeliest to be found, instead of wandering further away until the gather step
-            // gives up (forge enderman farm, exact run 50920703766: kill 1, no pearl, then
-            // 60 s wandering south while the replacement stood at the arena). Bounded by the
-            // same minute the gather step allows, so a genuinely empty anchor still searches.
-            if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 64
-                    && me.tickCount - huntWaitSince <= 20 * 60) {
-                travel(huntAnchor);
-                return Status.RUNNING;
-            }
-            if (!wander(false)) {
-                // Nowhere reachable by pathing (1-wide hole at surface edge, bow run
-                // 50957419523): dig out sideways like a player instead of standing
-                // until the watchdog aborts and the brain replans the same hunt.
-                for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                    BlockPos side = me.blockPosition().relative(d);
-                    if (solid(side) && mayChange(side) && level().getBlockState(side).getDestroySpeed(level(), side) >= 0) {
-                        noteProgress(); mineCell(side); return Status.RUNNING;
-                    }
-                    if (open(side) && open(side.above())) {
-                        me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
-                        return Status.RUNNING;
-                    }
-                }
-            }
-            return Status.RUNNING;
+            return searchStep(src, true);
         }
         escaping = false; // prey is here (spawner farm included): fight it where it stands
         huntWaitSince = me.tickCount;
