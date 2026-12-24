@@ -1168,6 +1168,9 @@ class PlannerTest {
         var seenWeb = new SeenIndex(); seenWeb.replace(Map.of("minecraft:cobweb", 4));
         Plan string = new Planner(k, ad, new Preferences(), new ToolCatalog(), seenWeb).plan("minecraft:string", 1, Map.of());
         assertTrue(string.feasible() && string.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:cobweb")));
+    }
+
+    @Test
     void weaponAdequacyIsNotSwordOnly() {
         var tools = new ToolCatalog();
         assertTrue(tools.acceptable("weapon:iron").contains("minecraft:iron_axe"));
