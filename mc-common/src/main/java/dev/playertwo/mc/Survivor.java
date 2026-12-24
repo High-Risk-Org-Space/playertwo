@@ -187,8 +187,10 @@ final class Survivor {
     }
 
     private boolean consumableCarried() {
+        boolean hurtBadly = me.getHealth() < me.getMaxHealth() * 0.35;
         return carriedOptions().stream().anyMatch(o -> !o.harmful()
-                && (o.kind() == UseHeldItem.Kind.EAT || o.kind() == UseHeldItem.Kind.DRINK));
+                && (o.kind() == UseHeldItem.Kind.EAT || o.kind() == UseHeldItem.Kind.DRINK
+                    || hurtBadly && o.kind() == UseHeldItem.Kind.HOLD));
     }
 
     boolean harmfulEffect() {
@@ -234,8 +236,9 @@ final class Survivor {
     private Status eat() {
         if (body.usingHeldItem()) return body.useHeldItemStep();
         if (me.tickCount - ateAt < 10) return Status.SUCCESS;
-        boolean lethal = threat != null && me.distanceTo(threat) <= 6
-                && me.getHealth() < me.getMaxHealth() * 0.35;
+        // A hit could kill at this health whether or not the threat is known
+        // to be targeting it: hold the death-save before the hit, not after.
+        boolean lethal = me.getHealth() < me.getMaxHealth() * 0.35;
         var decision = Sustenance.decide(me.getHealth() / me.getMaxHealth(), me.hunger().food(),
                 harmfulEffect(), lethal, carriedOptions());
         if (decision.action() == Sustenance.Action.NONE) return Status.SUCCESS;

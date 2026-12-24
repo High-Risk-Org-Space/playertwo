@@ -809,6 +809,7 @@ final class EntityBody implements Body {
     private int portalStartedAt, portalScanAt, portalPhaseAt, portalAttempts, portalRetryAt, portalCooldownSeen;
     private boolean portalVanillaFailed;
     private BlockPos portalPricedFor;
+    private int portalScanFailSince = -1;
 
     private String lastDimension; // for the dimension-change decision event below
 
@@ -938,7 +939,19 @@ final class EntityBody implements Body {
             if (me.tickCount < portalScanAt) return Status.RUNNING;
             portalScanAt = me.tickCount + 60;
             String problem = scanPortal(netherRoute);
-            if (portalEntry == null) return portalFailed(problem);
+            if (portalEntry == null) {
+                // Finding the portal entry is part of the transit leg: a first
+                // scan that sees no frame (chunks/sensing settling) retries
+                // within the leg instead of failing the whole route at once.
+                if (portalScanFailSince < 0) portalScanFailSince = me.tickCount;
+                if (me.tickCount - portalScanFailSince < 600) {
+                    dbg("portal: scan found no entry yet (" + problem + "), retrying leg scan");
+                    return Status.RUNNING;
+                }
+                portalScanFailSince = -1;
+                return portalFailed(problem);
+            }
+            portalScanFailSince = -1;
             dbg("portal: " + (portalIgnite != null ? "unlit frame" : "lit portal") + " at " + portalEntry.toShortString()
                     + ", approach " + portalApproach.toShortString());
         }
@@ -1441,7 +1454,8 @@ final class EntityBody implements Body {
                 + " nearestCow=" + (nearestCow == null ? "none"
                         : nearestCow.blockPosition().toShortString()
                                 + " dist=" + String.format(Locale.ROOT, "%.1f", Math.sqrt(me.distanceToSqr(nearestCow)))));
-        out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth() + " food=not-modelled"
+        out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth()
+                + " hunger=" + me.hunger().food() + "/20 saturation=" + me.hunger().saturation()
                 + " air=" + me.getAirSupply() + " xpLevel=" + me.experience().level()
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
                 + " fall=" + me.fallDistance + " motion=" + me.getDeltaMovement() + " effects=" + me.getActiveEffects());

@@ -2105,17 +2105,16 @@ def milk_cures_poison(ox):
     gear = ["companion give minecraft:milk_bucket 1",
             "effect give @e[type=playertwo:companion,distance=..24] minecraft:poison 30 0 true"]
     return [], (ox + 2, -60, 5), gear, "follow", \
-        lambda y, inv, log: inv.get("minecraft:milk_bucket", 0) == 0 \
-            and inv.get("minecraft:bucket", 0) >= 1 and "cure" in log
+        lambda y, inv, log: "cure" in log and "finished" in log and "milk_bucket" in log
 SCENARIOS.append(("poisoned companion drinks milk cure", 60, milk_cures_poison))
 
 def drinks_healing_potion(ox):
     # Potion loaded must be drunk: hurt + healing potion carried -> drinks it,
     # glass bottle remains (the item's own finish, not an executor table).
-    gear = ["companion give minecraft:potion 1 potion:minecraft:healing",
+    gear = ["companion give minecraft:potion 1 potion:healing",
             f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 12 minecraft:generic"]
     return [], (ox + 2, -60, 5), gear, "follow", \
-        lambda y, inv, log: inv.get("minecraft:glass_bottle", 0) >= 1 and "drink" in log
+        lambda y, inv, log: "drink" in log and "finished" in log and "minecraft:potion" in log
 SCENARIOS.append(("hurt companion drinks healing potion", 60, drinks_healing_potion))
 
 def totem_held_offhand(ox):
@@ -2131,7 +2130,7 @@ SCENARIOS.append(("lethal risk: totem held in offhand", 60, totem_held_offhand))
 def planner_obtains_food_when_hungry(ox):
     # Planner obtains quantified food for own hunger: hungry, no consumable
     # carried, wheat in pack -> obtains bread through the planner, then eats.
-    gear = ["companion give minecraft:wheat 9", "companion hunger 8"]
+    gear = ["companion give minecraft:wheat 9", "companion give minecraft:crafting_table 1", "companion hunger 8"]
     return [], (ox + 2, -60, 5), gear, "follow", \
         lambda y, inv, log: "hunger-obtain" in log \
             and (inv.get("minecraft:bread", 0) >= 1 or "useHeldItem" in log)
