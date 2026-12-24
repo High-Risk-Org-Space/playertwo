@@ -40,8 +40,8 @@ class SurvivalPrimitivesTest {
                 new EquipAdequacy.Piece("minecraft:iron_chestplate", "chestplate", 0, 6, 0, 4, false, 1),
                 new EquipAdequacy.Piece("minecraft:shield", "offhand", 0, 0, 0, 0, true, 1));
         assertTrue(EquipAdequacy.protection(shielded) > EquipAdequacy.protection(plain) + 6);
-        assertFalse(EquipAdequacy.adequate(plain, 20, 20));
-        assertTrue(EquipAdequacy.adequate(shielded, 20, 20));
+        assertFalse(EquipAdequacy.adequate(plain, 8, 20));
+        assertTrue(EquipAdequacy.adequate(shielded, 8, 20));
     }
 
     @Test void comeAndSleepAreFiniteGoals() {
