@@ -58,6 +58,9 @@ public final class Knowledge {
     /** Every declared source, for habitat derivation over all source kinds. */
     public List<Source> allSources() { return sources.values().stream().flatMap(List::stream).toList(); }
 
+    /** Item -> sources, for sampled-yield grouping (area harvest variants). */
+    public Map<String, List<Source>> sourcesByItem() { return Collections.unmodifiableMap(sources); }
+
     public int recipeCount() { return byOutput.values().stream().mapToInt(List::size).sum(); }
 
     public void clear() { revision++; byOutput.clear(); sources.clear(); tags.clear(); }

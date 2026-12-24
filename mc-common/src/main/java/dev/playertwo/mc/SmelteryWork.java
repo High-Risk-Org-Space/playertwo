@@ -10,8 +10,14 @@ import net.minecraft.world.item.ItemStack;
 import java.util.*;
 
 /**
- * Looking after a smeltery: what is in it, melting into it without spoiling what is already there, casting the surplus
- * back into solid form, and keeping its fuel tanks filled from other tanks.
+ * Interact-with-block / observe implementation for a smeltery controller
+ * and faucet (docs/taxonomy-composition-spec.md): "smelt" is not an
+ * executor — the goal composes obtaining inputs/fuel, transferring them
+ * in, waiting, and transferring results out. This class only performs the
+ * block interactions: what is in it, melting into it without spoiling what
+ * is already there, casting the surplus back into solid form, and keeping
+ * its fuel tanks filled from other tanks. Class name stays while the
+ * referencing file (EntityBody) is in open PRs #208/#209.
  */
 final class SmelteryWork {
     /** The drain a faucet draws from and the controller that melts into it. */
@@ -22,6 +28,11 @@ final class SmelteryWork {
     private final CompanionEntity me;
 
     SmelteryWork(EntityBody body, CompanionEntity me) { this.body = body; this.me = me; }
+
+    /** Primitive entry: observe the controller, or interact with the faucet to empty it. */
+    Status interactWithBlock(String block, String option) {
+        return option.equals("empty") ? empty() : report();
+    }
 
     // ---- finding ----------------------------------------------------------------------
 

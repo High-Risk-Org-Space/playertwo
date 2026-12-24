@@ -1,7 +1,12 @@
 package dev.playertwo.core.brain;
 
 import com.google.gson.*;
+import dev.playertwo.core.category.Composition;
 import dev.playertwo.core.plan.*;
+import dev.playertwo.core.event.EventQueue;
+import dev.playertwo.core.event.FactEvent;
+import dev.playertwo.core.event.StateDecider;
+import dev.playertwo.core.report.EventRing;
 import dev.playertwo.core.survival.Instinct;
 import dev.playertwo.core.work.Order;
 import dev.playertwo.core.work.Schedule;
@@ -32,6 +37,7 @@ public final class Companion {
     private Goal resume = new Goal.Follow(); // what Unload hands back to
     private final Deque<Goal> queue = new ArrayDeque<>();
     private boolean idleDriven;
+    private boolean hungerChore;
     /** The idle want the current chore is stocking, so a mixed-species total reaching its stock ends the chore. */
     private Preferences.IdleWant idleWant;
     private Preferences.IdleWant pendingIdleWant;
@@ -65,6 +71,26 @@ public final class Companion {
     /** What the owner has asked for and not yet had taken away: idle chores don't spend it. */
     private final Map<String, Integer> kept = new HashMap<>();
     private Instinct.Reflex reflex = Instinct.Reflex.NONE;
+    // Event overlay (docs/event-overlay-spec.md): owners emit facts, State
+    // (this brain) classifies each one ignore/queue/interrupt/replan once
+    // per tick, physical execution emits outcome facts back. Instinct is
+    // the survival subscriber; the EventRing is the bus log.
+    private final EventRing eventBus = new EventRing(300);
+    private final EventQueue events = new EventQueue(eventBus);
+    private final Instinct.Subscriber instinct = new Instinct.Subscriber();
+    private List<StateDecider.Decision> lastDecisions = List.of();
+    private boolean wasNight, wasFull;
+    private final Set<String> wasWornOut = new HashSet<>();
+    private String lastStepFailureFingerprint = "";
+    private boolean followPaused;
+
+    /** A topology owner emits a fact; State classifies it at the next tick drain. */
+    public void publish(FactEvent fact) { events.publish(fact); }
+    /** The bus log: fact -> decision -> intent -> outcome, repeats collapsed. */
+    public List<String> eventLog(int n) { return eventBus.meaningfulTail(n); }
+    /** State's classifications from the most recent tick drain. */
+    public List<StateDecider.Decision> lastEventDecisions() { return lastDecisions; }
+    public boolean followPaused() { return followPaused; }
     private String lastProblem = "";
     private int lastProblemAt = -10000;
     private static final int PROBLEM_TTL = 20 * 120; // 2 min before an old failure stops showing in status/why
@@ -85,6 +111,8 @@ public final class Companion {
 
     private int idleHoldUntil;
     private void ended(String result, String problem) {
+        if (result.equals("done"))
+            publish(FactEvent.of(FactEvent.Kind.GOAL_DONE, String.valueOf(goal), "goal done", ticks));
         // A failed order is not instantly buried under idle chores: the owner (and any
         // failure dump) gets a minute where the companion is visibly done, not wandering.
         if (result.equals("failed") && !idleDriven) idleHoldUntil = ticks + 1200;
@@ -104,6 +132,7 @@ public final class Companion {
                      dev.playertwo.core.adapter.AdapterRegistry adapters) {
         this.body = body; this.planner = planner; this.prefs = prefs; this.adapters = adapters;
         body.keep(Collections.unmodifiableMap(kept));
+        events.subscribe(instinct);
     }
 
     public void settings(Settings s) { this.settings = s; }
@@ -134,6 +163,7 @@ public final class Companion {
 
     /** Explicit command: replaces whatever the companion was doing, including idle chores and anything queued. */
     public void setGoal(Goal g) {
+        publish(FactEvent.of(FactEvent.Kind.ORDER_REPLACED, String.valueOf(g), "explicit order", ticks));
         if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
         if (!(g instanceof Goal.Unload)) ended("cancelled", "");
         queue.clear(); autoBuilt.clear(); manaResupplies = 0;
@@ -149,18 +179,25 @@ public final class Companion {
             start(g, false); return true;
         }
         if (queue.size() >= MAX_QUEUE) return false;
+        publish(FactEvent.of(FactEvent.Kind.ORDER_QUEUED, String.valueOf(g), "queued order", ticks));
         queue.add(g);
         return true;
     }
 
     /** Give up the current job and move on to the next. */
-    public void skip() { ended("cancelled", ""); next(); }
+    public void skip() {
+        publish(FactEvent.of(FactEvent.Kind.ORDER_CANCELLED, String.valueOf(goal), "current goal cancelled", ticks));
+        ended("cancelled", ""); next();
+    }
 
     /** Drop one queued goal by position (GUI queue Cancel). False if there is no such entry. */
     public boolean cancelQueued(int index) {
         if (index < 0 || index >= queue.size()) return false;
         var it = queue.iterator();
-        for (int i = 0; i <= index; i++) { it.next(); if (i == index) it.remove(); }
+        for (int i = 0; i <= index; i++) { Goal q = it.next(); if (i == index) {
+            publish(FactEvent.of(FactEvent.Kind.ORDER_CANCELLED, String.valueOf(q), "queued goal cancelled", ticks));
+            it.remove();
+        } }
         return true;
     }
 
@@ -173,9 +210,12 @@ public final class Companion {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
-                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
-        prereqIndex = 0; prereqDone = false;
+                "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal")
+                        + "; categories=" + Composition.of(g).stream()
+                                .map(stage -> stage.category().label() + ": " + stage.what())
+                                .collect(java.util.stream.Collectors.joining(" -> ")));
+        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
+        prereqIndex = 0; prereqDone = false; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -203,7 +243,11 @@ public final class Companion {
     public void tick() {
         ticks++;
         clock++;
+        boolean sleepQueued = drainEvents();
         if (survive()) return;
+        if (sleepQueued && goal instanceof Goal.Follow && queue.isEmpty()) {
+            start(new Goal.Sleep(), false); return;
+        }
         if (baseTrip()) return;
         // Java 17 target (1.20.1): no pattern-matching switch.
         if (goal instanceof Goal.Follow) {
@@ -213,7 +257,14 @@ public final class Companion {
             // following/idling in the cave. The body refuses when the owner is nearby
             // underground too, so this never abandons an owner who is down there.
             if (body.escapeIfUnderground()) return;
-            body.followOwner(4.0);
+            if (!followPaused) body.execute(new Primitive.Navigate("owner", "follow"));
+            // Own hunger is survival, not an idle chore: hungry with nothing
+            // consumable carried, the planner obtains quantified food without
+            // waiting for the owner to idle (it still yields to an explicit order).
+            if (body.hungerNeed() > 0) {
+                var food = pickHungerChore();
+                if (food.isPresent()) { hungerChore = true; start(food.get(), true); return; }
+            }
             // One idle gate for every idle entry (free tool, tidy, deposit, chore):
             // idle reuses task behaviours only when there is no active goal, order
             // or queued work. Segment 51331149527: idle chores consumed the
@@ -231,42 +282,43 @@ public final class Companion {
             }
         }
         else if (goal instanceof Goal.Unload) {
-            Status st = body.unload();
+            Status st = body.execute(new Primitive.Transfer("inventory", "storage", "surplus", 0));
             if (st == Status.RUNNING) return;
             if (st == Status.SUCCESS) { kept.clear(); clearProblem(); body.say("Unloaded."); ended("done", ""); }
             else { trouble("I couldn't unload", "no container nearby, or it's full"); ended("failed", lastProblem); }
             if (queue.isEmpty() || !(resume instanceof Goal.Follow)) start(resume, false); else next();
         }
-        else if (goal instanceof Goal.Stay) body.stay();
+        else if (goal instanceof Goal.Stay) body.execute(new Primitive.Navigate("here", "stay"));
         else if (goal instanceof Goal.Come) {
-            Status st = body.comeToOwner(2.0);
+            Status st = body.execute(new Primitive.Navigate("owner", "come"));
             if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
             else if (st == Status.FAILED) { trouble("I couldn't come to you", ""); ended("failed", lastProblem); next(); }
         }
-        else if (goal instanceof Goal.Sleep) once(body.sleep(), "Slept.", "I couldn't sleep", "");
-        else if (goal instanceof Goal.Refuel) once(body.refuel(), "Refuelled.", "I couldn't refuel", "nothing here to refuel, or I've no fuel for it");
-        else if (goal instanceof Goal.Sacrifice s) once(body.sacrifice(s.lp()), "", "I couldn't fill the blood altar", "");
-        else if (goal instanceof Goal.ChargeOrb s) once(body.chargeOrb(s.lp()), "", "I couldn't charge the blood orb", "");
-        else if (goal instanceof Goal.Smeltery s) once(body.smeltery(s.empty()), "Done.", s.empty() ? "I couldn't empty the smeltery" : "I couldn't check the smeltery", "");
-        else if (goal instanceof Goal.Flatten) once(body.flatten(), "Flattened.", "I couldn't flatten all of it", "");
-        else if (goal instanceof Goal.Deliver d) once(body.deliver(d.item(), d.count(), d.to()), "Delivered.", "I couldn't deliver " + d.item(), "");
+        else if (goal instanceof Goal.Sleep) once(body.execute(new Primitive.InteractWithBlock("minecraft:white_bed", "")), "Slept.", "I couldn't sleep", "");
+        else if (goal instanceof Goal.Refuel) once(body.execute(new Primitive.Transfer("inventory", "fuel burner", "fuel", 0)), "Refuelled.", "I couldn't refuel", "nothing here to refuel, or I've no fuel for it");
+        else if (goal instanceof Goal.Sacrifice s) once(body.execute(new Primitive.InteractWithBlock("blood altar", "sacrificial dagger", String.valueOf(s.lp()))), "", "I couldn't fill the blood altar", "");
+        else if (goal instanceof Goal.ChargeOrb s) once(body.execute(new Primitive.InteractWithBlock("blood altar", "blood orb", String.valueOf(s.lp()))), "", "I couldn't charge the blood orb", "");
+        else if (goal instanceof Goal.Smeltery s) once(body.execute(s.empty() ? new Primitive.InteractWithBlock("smeltery faucet", "", "empty") : new Primitive.Observe("smeltery controller")), "Done.", s.empty() ? "I couldn't empty the smeltery" : "I couldn't check the smeltery", "");
+        else if (goal instanceof Goal.Flatten) once(body.execute(new Primitive.Dig("above mark", "", 0)), "Flattened.", "I couldn't flatten all of it", "");
+        else if (goal instanceof Goal.Deliver d) once(body.execute(new Primitive.Transfer("inventory", d.to(), d.item(), d.count())), "Delivered.", "I couldn't deliver " + d.item(), "");
         else if (goal instanceof Goal.GoTo g) {
-            Status st = body.goTo(g.place());
+            Status st = body.execute(new Primitive.Navigate(g.place()));
             if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
             else if (st == Status.FAILED) {
             lastPlanFailed = true; trouble("I couldn't get to " + g.place(), ""); ended("failed", lastProblem); next(); }
         }
-        else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
-        else if (goal instanceof Goal.DragonFight) once(body.dragonFight(), "The dragon is down.", "I couldn't finish the dragon fight", "");
-        else if (goal instanceof Goal.RespawnDragon) once(body.respawnDragon(), "The dragon is back.", "I couldn't respawn the dragon", "");
-        else if (goal instanceof Goal.Enchant e) tickInteract("enchant", e.item(), 1,
-                () -> body.enchant(e.item(), e.enchantment()), "I couldn't enchant that");
+        else if (goal instanceof Goal.Scan) once(body.execute(new Primitive.Observe("containers")), "I've had a look in the containers.", "I found no containers", "");
+        else if (goal instanceof Goal.DragonFight) once(body.execute(new Primitive.Attack("ender dragon", "", 0)), "The dragon is down.", "I couldn't finish the dragon fight", "");
+        else if (goal instanceof Goal.RespawnDragon) once(body.execute(new Primitive.Place("minecraft:end_crystal", 4)), "The dragon is back.", "I couldn't respawn the dragon", "");
+        else if (goal instanceof Goal.Enchant e) tickEnchant(e);
         else if (goal instanceof Goal.Anvil a) tickInteract("anvil", a.item(), a.combine() ? 2 : 1,
-                () -> body.anvil(a.item(), a.combine()), a.combine() ? "I couldn't combine those" : "I couldn't repair that");
+                () -> body.execute(new Primitive.InteractWithBlock("minecraft:anvil", a.item(), a.combine() ? "combine" : "repair")),
+                a.combine() ? "I couldn't combine those" : "I couldn't repair that", problem -> false);
         else if (goal instanceof Goal.Grindstone g) tickInteract("grindstone", g.item(), 1,
-                () -> body.grindstone(g.item()), "I couldn't grind that down");
+                () -> body.execute(new Primitive.InteractWithBlock("minecraft:grindstone", g.item())),
+                "I couldn't grind that down", problem -> false);
         else if (goal instanceof Goal.EncodePattern e) tickEncode(e);
-        else if (goal instanceof Goal.Explore e) once(body.explore(e),
+        else if (goal instanceof Goal.Explore e) once(body.execute(new Primitive.Navigate(e.kind() + ":" + e.distance(), "explore")),
                 e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress."
                         : e.kind().equals("nether") ? "I'm in the nether." : e.kind().equals("overworld") ? "I'm back in the overworld."
                         : e.kind().equals("end") ? "I'm in the end." : "Explored " + e.kind() + ".",
@@ -295,7 +347,7 @@ public final class Companion {
         else if (goal instanceof Goal.Build b) tickBuild(b);
         else if (goal instanceof Goal.Obtain o) {
             // An idle chore yields as soon as the owner starts moving again.
-            if (idleDriven && !quickCraft && body.ownerIdleTicks() < IDLE_AFTER_TICKS / 2) {
+            if (idleDriven && !quickCraft && !hungerChore && body.ownerIdleTicks() < IDLE_AFTER_TICKS / 2) {
                 if (body.unfinished() && body.tidyUp() == Status.RUNNING) return; // not with a tree half down
                 start(new Goal.Follow(), false); return;
             }
@@ -326,7 +378,7 @@ public final class Companion {
             return true;
         }
         if (baseTripPhase == 2) {
-            Status us = body.unload();
+            Status us = body.execute(new Primitive.Transfer("inventory", "storage", "surplus", 0));
             if (us == Status.RUNNING) return true;
             baseTripPhase = 0; planned = false;
             body.decision("base-trip-done", String.valueOf(goal),
@@ -354,17 +406,85 @@ public final class Companion {
         return true;
     }
 
+    /**
+     * Publish this tick's felt/world facts, drain the queue in priority
+     * order, and classify each fact. Returns true when State queued sleep
+     * (idle/following with a bed at nightfall; an active goal ignores it).
+     */
+    private boolean drainEvents() {
+        var v = body.vitals();
+        boolean working = !(goal instanceof Goal.Follow || goal instanceof Goal.Stay) || idleDriven;
+        instinct.observe(v, working);
+        if (v.burning()) publish(FactEvent.of(FactEvent.Kind.ON_FIRE, "", "burning", ticks));
+        if (v.drowning()) publish(FactEvent.of(FactEvent.Kind.DROWNING, "", "head under water", ticks));
+        if (v.threat() >= 0 && v.threat() <= 12)
+            publish(FactEvent.of(FactEvent.Kind.THREAT_SEEN, "threat",
+                    v.threats() + " attacking" + (!v.weapon() && v.threats() >= 3 ? ", hopeless bare-handed" : ""),
+                    v.health(), ticks));
+        if (v.hunger() <= 0) publish(FactEvent.of(FactEvent.Kind.STARVING, "", "hunger 0", v.hunger(), ticks));
+        else if (v.hunger() <= dev.playertwo.core.category.state.Hunger.HUNGRY_AT)
+            publish(FactEvent.of(FactEvent.Kind.HUNGER_LOW, "", "hunger " + v.hunger(), v.hunger(), ticks));
+        if (v.health() < 0.75) publish(FactEvent.of(FactEvent.Kind.HEALTH_LOW, "", "health " + v.health(), v.health(), ticks));
+        if (v.harmfulEffect()) publish(FactEvent.of(FactEvent.Kind.HARMFUL_EFFECT, "", "harmful effect active", ticks));
+        if (v.ownerFood() <= dev.playertwo.core.category.state.Hunger.HUNGRY_AT)
+            publish(FactEvent.of(FactEvent.Kind.OWNER_HUNGRY, "", "owner food " + v.ownerFood(), ticks));
+        if (v.fireNearby()) publish(FactEvent.of(FactEvent.Kind.FIRE_NEARBY, "", "fire nearby", ticks));
+        if (v.dark() && v.torches()) publish(FactEvent.of(FactEvent.Kind.DARKNESS, "", "dark where it stands", ticks));
+        long tod = Math.floorMod(body.dayTime(), 24000);
+        boolean night = tod >= 12542 && tod < 23460;
+        if (night && !wasNight) publish(FactEvent.of(FactEvent.Kind.NIGHTFALL, "", "night fell", ticks));
+        wasNight = night;
+        boolean full = body.freeSlots() <= 0;
+        if (full && !wasFull) publish(FactEvent.of(FactEvent.Kind.INVENTORY_FULL, "", "no free slots", ticks));
+        wasFull = full;
+        Set<String> worn = body.wornOut();
+        for (String tool : worn)
+            if (wasWornOut.add(tool))
+                publish(FactEvent.of(FactEvent.Kind.TOOL_LOW, tool, "every copy nearly worn out", ticks));
+        wasWornOut.retainAll(worn);
+
+        List<FactEvent> drained = events.drain();
+        boolean bed = body.inventory().keySet().stream().anyMatch(i -> i.endsWith("_bed"));
+        var ctx = new StateDecider.Context(
+                goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty || goal instanceof Goal.GoTo,
+                idleDriven, goal instanceof Goal.Follow, steps.isEmpty(),
+                v.food(), v.food(), body.inventory().keySet().stream().anyMatch(i -> i.endsWith("totem_of_undying")),
+                v.health() < Instinct.FLEE_HEALTH, bed, false, false,
+                // Fingerprint is the expensive read; only a step failure needs it.
+                drained.stream().anyMatch(f -> f.kind() == FactEvent.Kind.STEP_FAILED)
+                        && !body.stateFingerprint().equals(lastStepFailureFingerprint), false,
+                idleGateOpen(), !followPaused);
+        List<StateDecider.Decision> decisions = new ArrayList<>();
+        boolean sleepQueued = false;
+        for (FactEvent fact : drained) {
+            StateDecider.Decision d = StateDecider.decide(fact, ctx);
+            decisions.add(d);
+            events.decided(fact, d);
+            if (d.handling() != StateDecider.Handling.IGNORE || fact.kind() == FactEvent.Kind.NIGHTFALL)
+                body.decision("event:" + fact.kind(), fact.subject(),
+                        d.handling() + " " + d.intent() + " -- " + d.reason()
+                                + (fact.repeats() > 1 ? " (x" + fact.repeats() + ")" : ""));
+            if (d.intent() == StateDecider.Intent.SLEEP) sleepQueued = true;
+            if (d.intent() == StateDecider.Intent.PAUSE_FOLLOW) followPaused = true;
+            if (d.intent() == StateDecider.Intent.RESUME_FOLLOW) followPaused = false;
+        }
+        lastDecisions = List.copyOf(decisions);
+        return sleepQueued;
+    }
+
     /** @return true if instinct used this tick */
     private boolean survive() {
-        boolean working = !(goal instanceof Goal.Follow || goal instanceof Goal.Stay) || idleDriven;
-        Instinct.Reflex r = Instinct.decide(body.vitals(), working);
+        Instinct.Reflex r = instinct.reflex();
         if (r != reflex) {
             reflex = r;
             if (r != Instinct.Reflex.NONE) { body.debug("instinct " + r); body.decision("survival-reflex", String.valueOf(goal), String.valueOf(r)); }
         }
         // Feeding the owner only fits around following them.
         if (r == Instinct.Reflex.NONE || r == Instinct.Reflex.FEED_OWNER && !(goal instanceof Goal.Follow)) return false;
-        return body.react(r) == Status.RUNNING;
+        Status st = body.react(r);
+        publish(FactEvent.of(FactEvent.Kind.INTENT_OUTCOME, "instinct:" + r,
+                "reflex " + r + " -> " + st + "; goal and plan unchanged", ticks));
+        return st == Status.RUNNING;
     }
 
     private void once(Status st, String done, String failed, String why) {
@@ -386,7 +506,7 @@ public final class Companion {
                 case FAILED -> {
                     planned = false;
                     // No blank to be had here: the body may still find the pattern already fitted.
-                    once(body.encodePattern(e.item()), "", "I couldn't encode a pattern for " + e.item(),
+                    once(body.execute(new Primitive.InteractWithBlock("pattern provider", "ae2:blank_pattern", e.item())), "", "I couldn't encode a pattern for " + e.item(),
                             "no blank pattern carried and none I can make here");
                 }
                 case RUNNING -> {}
@@ -394,11 +514,14 @@ public final class Companion {
             return;
         }
         planned = false;
-        once(body.encodePattern(e.item()), "", "I couldn't encode a pattern for " + e.item(), "");
+        once(body.execute(new Primitive.InteractWithBlock("pattern provider", "ae2:blank_pattern", e.item())), "", "I couldn't encode a pattern for " + e.item(), "");
     }
 
     private int prereqIndex;
     private boolean prereqDone;
+    private int levelBlockerTried;
+    private boolean gainingLevels;
+    private int obtainingLevels; // experience items still to obtain, 0 = not obtaining
 
     /**
      * An interaction's prerequisites come first, obtained through the planner storage-first
@@ -406,11 +529,14 @@ public final class Companion {
      * standing nearby or carried counts; otherwise the first alternative is obtained), and
      * the declared consumables (lapis, blaze powder). Prerequisites are adapter data
      * (AdapterRegistry.Interaction), not per-goal tables in the brain. What cannot be
-     * obtained here still goes to the body, which fails naming the missing prerequisite —
-     * experience levels and anvil repair material are the body's to name, not item plans.
+     * obtained here still goes to the body, which fails naming the missing prerequisite.
+     * Prerequisites only the body can derive (anvil repair material) arrive through
+     * {@link Body#interactionNeeds}; a level blocker is obtained the same way, as
+     * experience items the body then uses, with one retry of the interaction.
      */
     private void tickInteract(String name, String item, int itemCount,
-                              java.util.function.Supplier<Status> act, String failed) {
+                              java.util.function.Supplier<Status> act, String failed,
+                              java.util.function.Predicate<String> onFailure) {
         var declared = adapters.interaction(name);
         if (!prereqDone) {
             // Each need: alternatives (any one satisfies), count of the chosen one.
@@ -420,6 +546,8 @@ public final class Companion {
                 needs.add(Map.entry(declared.station(), 1));
             if (declared != null)
                 declared.consumes().forEach((id, n) -> needs.add(Map.entry(List.of(id), n)));
+            for (Body.Need dyn : body.interactionNeeds(name, item))
+                if (!dyn.alternatives().isEmpty()) needs.add(Map.entry(dyn.alternatives(), dyn.count()));
             while (prereqIndex < needs.size()) {
                 var need = needs.get(prereqIndex);
                 boolean stationNeed = declared != null && need.getKey().equals(declared.station());
@@ -429,7 +557,10 @@ public final class Companion {
                 if (satisfied) { prereqIndex++; continue; }
                 body.decision("interact-prerequisite", name,
                         "obtaining " + need.getValue() + "x " + need.getKey() + " before " + name);
-                switch (executePlan(need.getKey().get(0), need.getValue())) {
+                String chosen = need.getKey().stream().max(java.util.Comparator.comparingInt(id ->
+                        body.inventory().getOrDefault(id, 0) + body.stored().getOrDefault(id, 0)))
+                        .orElse(need.getKey().get(0));
+                switch (executePlan(chosen, need.getValue())) {
                     case DONE -> { planned = false; prereqIndex++; }
                     case FAILED -> { planned = false; prereqDone = true; }
                     case RUNNING -> { return; }
@@ -438,7 +569,104 @@ public final class Companion {
             }
             if (prereqIndex >= needs.size()) prereqDone = true;
         }
-        once(act.get(), "", failed, "");
+        if (obtainingLevels > 0) {
+            switch (executePlan(body.experienceItem(), obtainingLevels)) {
+                case DONE -> { planned = false; obtainingLevels = 0; gainingLevels = true; }
+                case FAILED -> { planned = false; obtainingLevels = 0; once(Status.FAILED, "", failed, ""); }
+                case RUNNING -> {}
+            }
+            return;
+        }
+        if (gainingLevels) {
+            switch (body.gainLevels(body.levelBlocker())) {
+                case RUNNING -> { return; }
+                case SUCCESS -> gainingLevels = false;
+                case FAILED -> { gainingLevels = false; once(Status.FAILED, "", failed, ""); return; }
+            }
+        }
+        Status st = act.get();
+        if (st == Status.FAILED && body.levelBlocker() > Math.max(body.experienceLevel(), levelBlockerTried)
+                && body.experienceItem() != null) {
+            levelBlockerTried = body.levelBlocker();
+            long points = dev.playertwo.core.progress.Experience.pointsForLevel(body.levelBlocker())
+                    - dev.playertwo.core.progress.Experience.pointsForLevel(body.experienceLevel());
+            int bottles = (int) Math.max(1, points / 7 + 2);
+            body.decision("interact-prerequisite", name,
+                    "obtaining " + bottles + "x " + body.experienceItem() + " for level "
+                            + body.levelBlocker() + " before retrying " + name);
+            obtainingLevels = body.inventory().getOrDefault(body.experienceItem(), 0) + bottles;
+            return;
+        }
+        // A chance outcome the composition can reroll is not a terminal
+        // failure: the handler records the reason and the state change.
+        if (st == Status.FAILED && onFailure.test(body.problem())) return;
+        once(st, "", failed, "");
+    }
+
+    // Enchanted-item composition state (docs/taxonomy-composition-spec.md):
+    // enchanting is interact-with-block; a desired enchantment the table is
+    // not showing rerolls the offers by enchanting a book, and an item
+    // already enchanted the wrong way is ground clean and retried. Bounded
+    // attempts, each with its reason recorded; prerequisites (item, lapis,
+    // table, book) are obtained through the planner storage-first.
+    private int enchantAttempts;
+    private int rerollPhase; // 0 main, 1 obtain book, 2 interact table with book, 3 grind clean
+    private static final int MAX_ENCHANT_ATTEMPTS = 3;
+
+    private void tickEnchant(Goal.Enchant e) {
+        if (rerollPhase == 1) {
+            switch (executePlan("minecraft:book", 1)) {
+                case DONE -> { planned = false; rerollPhase = 2; }
+                case FAILED -> { planned = false; rerollPhase = 0;
+                        once(Status.FAILED, "", "I couldn't enchant that", "no book to reroll the table's offers with"); }
+                case RUNNING -> {}
+            }
+            return;
+        }
+        if (rerollPhase == 2) {
+            Status st = body.execute(new Primitive.InteractWithBlock("minecraft:enchanting_table", "minecraft:book"));
+            if (st == Status.RUNNING) return;
+            rerollPhase = 0;
+            if (st == Status.FAILED) { once(st, "", "I couldn't enchant that", ""); return; }
+            body.decision("enchant-reroll", e.item(),
+                    "offers rerolled with a book; retrying for " + e.enchantment()
+                            + " (attempt " + enchantAttempts + "/" + MAX_ENCHANT_ATTEMPTS + ")");
+            prereqIndex = 0; prereqDone = false; planned = false;
+            return;
+        }
+        if (rerollPhase == 3) {
+            Status st = body.execute(new Primitive.InteractWithBlock("minecraft:grindstone", e.item()));
+            if (st == Status.RUNNING) return;
+            rerollPhase = 0;
+            if (st == Status.FAILED) { once(st, "", "I couldn't enchant that", ""); return; }
+            body.decision("enchant-reroll", e.item(),
+                    "ground clean; retrying for " + e.enchantment()
+                            + " (attempt " + enchantAttempts + "/" + MAX_ENCHANT_ATTEMPTS + ")");
+            prereqIndex = 0; prereqDone = false; planned = false;
+            return;
+        }
+        tickInteract("enchant", e.item(), 1,
+                () -> body.execute(new Primitive.InteractWithBlock("minecraft:enchanting_table", e.item(), e.enchantment())),
+                "I couldn't enchant that",
+                problem -> {
+                    if (e.enchantment() == null || e.enchantment().isEmpty()
+                            || enchantAttempts >= MAX_ENCHANT_ATTEMPTS) return false;
+                    if (problem.contains("isn't showing")) {
+                        enchantAttempts++; rerollPhase = 1;
+                        body.decision("enchant-reroll", e.item(),
+                                problem + "; rerolling offers with a book (attempt "
+                                        + enchantAttempts + "/" + MAX_ENCHANT_ATTEMPTS + ")");
+                        return true;
+                    }
+                    if (problem.contains("already enchanted")) {
+                        enchantAttempts++; rerollPhase = 3;
+                        body.decision("enchant-reroll", e.item(),
+                                problem + "; grinding clean and retrying (attempt "
+                                        + enchantAttempts + "/" + MAX_ENCHANT_ATTEMPTS + ")");
+                        return true;
+                    }
+                    return false;
+                });
     }
 
     /** Say what went wrong and why, preferring what the body actually saw. */
@@ -526,8 +754,41 @@ public final class Companion {
 
     private boolean resting(String item) { return givenUp.getOrDefault(item, 0L) > clock; }
 
-    /** First the player's stock rules, then the first idle want whose stock isn't met (most-preferred item of the group). */
+    /**
+     * Hungry with nothing consumable covering the deficit: obtain quantified
+     * food through the one planner. Candidates are derived from item nutrition
+     * data (body.foodCandidates); the chosen item/count is the cheapest
+     * feasible plan per nutrition point — no food id table, no vague order.
+     */
+    private Optional<Goal> pickHungerChore() {
+        int need = body.hungerNeed();
+        if (need <= 0) return Optional.empty();
+        var inv = usable();
+        var candidates = new java.util.ArrayList<>(body.foodCandidates().entrySet());
+        candidates.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        Goal.Obtain best = null;
+        double bestCostPerNutrition = Double.MAX_VALUE;
+        int tried = 0;
+        for (var c : candidates) {
+            if (++tried > 24 || resting(c.getKey())) continue;
+            int count = inv.getOrDefault(c.getKey(), 0)
+                    + Math.max(1, (need + c.getValue() - 1) / c.getValue());
+            var plan = planner.plan(c.getKey(), count, spendable(c.getKey()),
+                    body.nearbyStations(), body.stored(), body.peerSpares());
+            if (!plan.feasible()) continue;
+            double per = plan.cost() / Math.max(1, (count - inv.getOrDefault(c.getKey(), 0)) * c.getValue());
+            if (per < bestCostPerNutrition) { bestCostPerNutrition = per; best = new Goal.Obtain(c.getKey(), count); }
+        }
+        if (best != null) body.decision("hunger-obtain", String.valueOf(best),
+                "own hunger need=" + need + " nutrition; cheapest feasible food plan per nutrition");
+        return Optional.ofNullable(best);
+    }
+
+    /** First own hunger, then the player's stock rules, then idle wants. */
     private Optional<Goal> pickIdleChore() {
+        var hunger = pickHungerChore();
+        if (hunger.isPresent()) { hungerChore = true; return hunger; }
+        hungerChore = false;
         pendingIdleWant = null;
         if (body.scanDue()) return Optional.of(new Goal.Scan());
         body.glanceStorage();
@@ -734,7 +995,9 @@ public final class Companion {
         if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
         if (s != lastStep) {
             lastStep = s; body.debug("step " + s);
-            body.decision("step-start", item, String.valueOf(s));
+            // Steps are composition nodes; the trace names the primitives
+            // actually executed (docs/taxonomy-composition-spec.md).
+            body.decision("step-start", item, s + " primitives=" + s.primitives());
         }
         Status st;
         // Storage is planner-owned: glance + stored contents at plan time put the
@@ -750,6 +1013,11 @@ public final class Companion {
             body.debug("step " + st + ": " + s);
             body.decision(st == Status.SUCCESS ? "step-done" : "step-failed", item,
                     s + (st == Status.FAILED && !body.problem().isEmpty() ? "; " + body.problem() : ""));
+            if (st == Status.FAILED) {
+                publish(FactEvent.of(FactEvent.Kind.STEP_FAILED, item,
+                        body.problem().isEmpty() ? String.valueOf(s) : body.problem(), ticks));
+                lastStepFailureFingerprint = body.stateFingerprint();
+            }
         }
         if (st == Status.SUCCESS) {
             steps.poll(); failures = 0; lastStepProblem = ""; lastStepProblemItem = "";
@@ -948,7 +1216,7 @@ public final class Companion {
                         buildSkipBed = true;
                         body.debug("build shelter: no bed gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
-                                .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish());
+                                .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish(), b.formed());
                     } else if (group == null && !buildDeferred.contains(e.getKey()) && othersMissing) {
                         // Defer once: gather the rest first, then retry this material
                         // with whatever that brought in, before giving up on it.
@@ -959,7 +1227,7 @@ public final class Companion {
                         buildSkipChest = true;
                         body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
-                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList(), b.finish());
+                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList(), b.finish(), b.formed());
                     } else if (group == null) { // an exact material (obsidian): no substitute to fall through to
                         recordProblem(planProblem);
                         ended("failed", lastProblem);
@@ -1058,7 +1326,7 @@ public final class Companion {
                     || p.item().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
             placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.state()));
         }
-        buildResolved = new Goal.Build(b.name(), placed, b.finish());
+        buildResolved = new Goal.Build(b.name(), placed, b.finish(), b.formed());
         return true;
     }
 

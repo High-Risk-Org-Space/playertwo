@@ -2,9 +2,9 @@ package dev.playertwo.mc;
 
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.brain.Status;
-import dev.playertwo.core.explore.Exploration;
-import dev.playertwo.core.explore.Exploration.Bearing;
-import dev.playertwo.core.explore.Exploration.Point;
+import dev.playertwo.core.category.finding.Exploration;
+import dev.playertwo.core.category.finding.Exploration.Bearing;
+import dev.playertwo.core.category.finding.Exploration.Point;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -387,7 +387,7 @@ final class Explorer {
 
     private Status portalStep(String targetDim) {
         if (phase.equals("leg")) return walkLeg();
-        Status st = body.travelViaPortal(targetDim);
+        Status st = body.navigate(targetDim, null);
         if (st == Status.SUCCESS) { rememberPortal(targetDim); return Status.SUCCESS; }
         if (st == Status.FAILED && !portalLegTried) {
             portalLegTried = true;
@@ -480,7 +480,7 @@ final class Explorer {
         }
         if (portal != null) {
             if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travel(portal); return Status.RUNNING; }
-            return body.travelViaPortal("minecraft:the_end");
+            return body.navigate("minecraft:the_end", null);
         }
         if (nearestFrame != null) {
             double d = me.blockPosition().distSqr(nearestFrame);

@@ -1,5 +1,7 @@
 package dev.playertwo.mc;
 
+import dev.playertwo.mc.category.navigation.SwimMoveControl;
+
 import dev.playertwo.core.brain.Companion;
 import dev.playertwo.core.plan.Planner;
 import dev.playertwo.core.progress.Experience;
@@ -36,9 +38,9 @@ public class CompanionEntity extends CompanionBase {
     /** 45 slots; how many it fills by itself grows with experience. */
     final Backpack inventory = new Backpack(45);
     /** GUI restock marks on backpack slots (ctrl+click in the companion GUI). */
-    private final dev.playertwo.core.work.Restock restock = new dev.playertwo.core.work.Restock();
+    private final dev.playertwo.core.category.inventory.Restock restock = new dev.playertwo.core.category.inventory.Restock();
 
-    dev.playertwo.core.work.Restock restock() { return restock; }
+    dev.playertwo.core.category.inventory.Restock restock() { return restock; }
     private UUID owner;
     private EntityBody body;
     /** Body's sprint intent on land (clear planned run); swimming sprint is derived in travel(). */
@@ -193,6 +195,31 @@ public class CompanionEntity extends CompanionBase {
     }
 
     private final Progress progress = new Progress();
+    /** Its own hunger (food/saturation/exhaustion), like a player's; persisted and
+     *  carried across dimensions with the rest of its state. Sustenance and the
+     *  planner read this, never the owner's food level. */
+    private dev.playertwo.core.category.state.Hunger hunger = new dev.playertwo.core.category.state.Hunger();
+    private net.minecraft.world.phys.Vec3 hungerFrom;
+
+    dev.playertwo.core.category.state.Hunger hunger() { return hunger; }
+    void setHunger(int food) { hunger = new dev.playertwo.core.category.state.Hunger(food, 0, 0); }
+
+    /** One tick of hunger: activity exhaustion, regeneration, starvation. */
+    private void tickHunger() {
+        if (hungerFrom != null) {
+            double moved = position().distanceTo(hungerFrom);
+            if (moved > 0 && moved < 10) // ignore teleports/dimension jumps
+                hunger.exhaust((float) (moved * (isSprinting() && !isInWater() ? 0.1
+                        : isInWater() ? 0.01 : 0.0)));
+        }
+        hungerFrom = position();
+        var level = (ServerLevel) level();
+        boolean naturalRegen = level.getGameRules().getBoolean(
+                net.minecraft.world.level.GameRules.RULE_NATURAL_REGENERATION);
+        var tick = hunger.tick(getHealth(), getMaxHealth(), naturalRegen);
+        if (tick.heal() > 0) heal(tick.heal());
+        if (tick.starveDamage() > 0) hurt(level.damageSources().starve(), tick.starveDamage());
+    }
     /** Vanilla experience levels of its own, earned and spent like a player's. */
     private final Experience experience = new Experience();
     private Role role = Role.ANY;
@@ -271,7 +298,10 @@ public class CompanionEntity extends CompanionBase {
         // Its owner's stray swings don't hurt it.
         if (source.getEntity() instanceof net.minecraft.world.entity.player.Player p && p.getUUID().equals(owner) && !p.isShiftKeyDown()) return false;
         boolean hit = super.hurt(source, amount);
-        if (hit && !level().isClientSide) { progress.train(Progress.Stat.DEFENCE, amount); progress.train(Progress.Stat.HEALTH, amount); }
+        if (hit && !level().isClientSide) {
+            progress.train(Progress.Stat.DEFENCE, amount); progress.train(Progress.Stat.HEALTH, amount);
+            hunger.exhaust(0.1f); // taking damage exhausts, like a player
+        }
         return hit;
     }
 
@@ -346,6 +376,7 @@ public class CompanionEntity extends CompanionBase {
         // "(nothing there)" (seed 777 run 50753140740; scenario run 50769468965).
         if (dead || getHealth() <= 0) return;
         ensureBrain();
+        tickHunger();
         body.tickServer();
         if (rosterDirty) {
             rosterDirty = false;
@@ -526,6 +557,9 @@ public class CompanionEntity extends CompanionBase {
             o.addProperty("respawn_pos", respawnPos.getX() + "," + respawnPos.getY() + "," + respawnPos.getZ());
         }
         o.add("restock", restock.toJson());
+        o.addProperty("hunger_food", hunger.food());
+        o.addProperty("hunger_saturation", hunger.saturation());
+        o.addProperty("hunger_exhaustion", hunger.exhaustion());
         return o;
     }
 
@@ -541,6 +575,10 @@ public class CompanionEntity extends CompanionBase {
                     Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]), Integer.parseInt(xyz[2]));
         }
         if (o.has("restock")) restock.load(o.getAsJsonArray("restock"));
+        if (o.has("hunger_food")) hunger = new dev.playertwo.core.category.state.Hunger(
+                o.get("hunger_food").getAsInt(),
+                o.has("hunger_saturation") ? o.get("hunger_saturation").getAsFloat() : 0,
+                o.has("hunger_exhaustion") ? o.get("hunger_exhaustion").getAsFloat() : 0);
         applyProgress();
         if (brain != null) brain.load(o); else saved = o;
     }

@@ -31,6 +31,17 @@ public final class GoalCodec {
                 placed.add(cell);
             }
             o.add("placements", placed);
+            if (!x.formed().isEmpty()) {
+                JsonArray formed = new JsonArray();
+                for (Goal.Placement pl : x.formed()) {
+                    JsonObject cell = new JsonObject();
+                    cell.addProperty("x", pl.x()); cell.addProperty("y", pl.y()); cell.addProperty("z", pl.z());
+                    cell.addProperty("item", pl.item()); cell.addProperty("exact", true);
+                    if (!pl.state().isEmpty()) cell.addProperty("state", pl.state());
+                    formed.add(cell);
+                }
+                o.add("formed", formed);
+            }
             if (x.finish() != null) {
                 JsonObject f = new JsonObject();
                 f.addProperty("tool", x.finish().tool()); f.addProperty("x", x.finish().x());
@@ -90,7 +101,14 @@ public final class GoalCodec {
                         finish = new Goal.Finish(f.get("tool").getAsString(), f.get("x").getAsInt(), f.get("y").getAsInt(),
                                 f.get("z").getAsInt(), f.get("face").getAsString(), f.get("formed").getAsString());
                     }
-                    yield new Goal.Build(o.get("name").getAsString(), placed, finish);
+                    List<Goal.Placement> formed = new ArrayList<>();
+                    if (o.has("formed")) for (var e : o.getAsJsonArray("formed")) {
+                        JsonObject cell = e.getAsJsonObject();
+                        formed.add(new Goal.Placement(cell.get("x").getAsInt(), cell.get("y").getAsInt(), cell.get("z").getAsInt(),
+                                cell.get("item").getAsString(), true,
+                                cell.has("state") ? cell.get("state").getAsString() : ""));
+                    }
+                    yield new Goal.Build(o.get("name").getAsString(), placed, finish, formed);
                 }
                 case "Enchant" -> new Goal.Enchant(o.get("item").getAsString(), o.has("enchantment") ? o.get("enchantment").getAsString() : "");
                 case "Anvil" -> new Goal.Anvil(o.get("item").getAsString(), o.has("combine") && o.get("combine").getAsBoolean());

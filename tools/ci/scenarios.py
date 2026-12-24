@@ -4,7 +4,7 @@ Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-m
 import pathlib as _pathlib, sys as _sys
 _sys.path.insert(0, str(_pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
-from stall import StallDetector, goal_failure_reason
+from stall import StallDetector, GoalFailureDetector
 import os, random, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
@@ -431,7 +431,8 @@ def snow(ox):
     return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "get 3 snowball", lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 3
 
 def weeding(ox):
-    cmds = [f"setblock {ox+6} -60 5 minecraft:tall_grass[half=lower]", f"setblock {ox+6} -59 5 minecraft:tall_grass[half=upper]"]
+    cmds = [f"setblock {ox+5+i%6} -60 {3+i//6} minecraft:tall_grass[half=lower]" for i in range(24)] + \
+           [f"setblock {ox+5+i%6} -59 {3+i//6} minecraft:tall_grass[half=upper]" for i in range(24)]
     return cmds, (ox + 2, -60, 5), [], "get 1 wheat seeds", lambda y, inv, log: inv.get("minecraft:wheat_seeds", 0) >= 1
 
 def amethyst(ox):
@@ -744,6 +745,60 @@ def enchant_lapis_from_storage(ox):
     passed = lambda y, inv, log: ("Enchanted diamond sword:" in log
                                   and inv.get("minecraft:lapis_lazuli", 0) < 5)
     return cmds, (ox + 1, -60, 5), gear, "enchant diamond sword", passed
+
+def leaves_with_shears(ox):
+    """Dig falsifier: leaf blocks of two species standing, shears and an axe
+    carried. Only shears yield the leaf block; tool choice must derive that."""
+    cmds = [f"fill {ox+7} -59 4 {ox+8} -58 5 minecraft:oak_leaves[distance=1]",
+            f"fill {ox+7} -59 8 {ox+8} -58 9 minecraft:birch_leaves[distance=1]"]
+    gear = ["companion give minecraft:shears 1", "companion give minecraft:wooden_axe 1"]
+    order = "get 2 oak leaves then get 2 birch leaves"
+    passed = lambda y, inv, log: inv.get("minecraft:oak_leaves", 0) >= 2 and inv.get("minecraft:birch_leaves", 0) >= 2
+    return cmds, (ox + 2, -60, 5), gear, order, passed
+
+def layout_support(ox):
+    """Place falsifier: floating torch and sign need support placed first, a
+    door is two cells, a stair keeps its facing -- one layout order."""
+    gear = ["companion give minecraft:torch 1", "companion give minecraft:oak_door 1",
+            "companion give minecraft:oak_sign 1", "companion give minecraft:oak_stairs 1",
+            "companion give minecraft:cobblestone 4"]
+    order = ("build layout torch at 0 1 0, oak door at 2 0 0, "
+             "oak sign at 4 1 0, oak stairs at 6 0 0 facing north")
+    passed = lambda y, inv, log: ("Built the layout." in log
+                                  and inv.get("minecraft:torch", 0) == 0
+                                  and inv.get("minecraft:oak_door", 0) == 0
+                                  and inv.get("minecraft:oak_sign", 0) == 0
+                                  and inv.get("minecraft:cobblestone", 0) < 4)
+    return [], (ox + 5, -60, 5), gear, order, passed
+
+def equip_shield_and_armour(ox):
+    """Equip falsifier: shield goes to the offhand, better chestplate is worn,
+    both by the derived loadout, decision logged."""
+    gear = ["companion give minecraft:shield 1", "companion give minecraft:leather_chestplate 1",
+            "companion give minecraft:iron_chestplate 1"]
+    passed = lambda y, inv, log: ("wearing minecraft:shield in offhand" in log
+                                  and "wearing minecraft:iron_chestplate in chestplate" in log)
+    return [], (ox + 5, -60, 5), gear, "stay", passed
+
+def anvil_material_from_storage(ox):
+    """Interact falsifier: repair material only in a chest; the anvil order
+    must fetch it storage-first through the planner, not fail."""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:anvil",
+            f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:iron_ingot 4"]
+    gear = ["companion xp 10", "companion give minecraft:iron_sword 1 damage200"]
+    passed = lambda y, inv, log: "Repaired iron sword" in log
+    return cmds, (ox + 2, -60, 5), gear, "repair iron sword", passed
+
+def enchant_bottles_from_storage(ox):
+    """Interact falsifier: level 0, experience bottles only in a chest.
+    Enchanting must obtain levels and retry, not fail naming levels."""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table",
+            f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:experience_bottle 16"]
+    gear = ["companion give minecraft:lapis_lazuli 3", "companion give minecraft:diamond_sword 1"]
+    passed = lambda y, inv, log: "Enchanted diamond sword:" in log
+    return cmds, (ox + 2, -60, 5), gear, "enchant diamond sword", passed
 
 def experience(ox):
     """Experience of its own from the three ordinary sources: mining ore, emptying a furnace, a kill."""
@@ -1393,6 +1448,55 @@ def waterside_cane(ox):
     return cmds, (ox + 1, -60, 5), [], "get 3 sugar cane", \
         lambda y, inv, log: inv.get("minecraft:sugar_cane", 0) >= 3
 
+def shear_many_one_shears(ox):
+    """Shear/collect planner falsifier: 4 wool from 4 sheep with ONE
+    shears. Tool-consumed planning demanded a shears per action and
+    failed/crafted more; retained-tool planning ensures it once and
+    the step collects the wool drops."""
+    cmds = [f"summon minecraft:sheep {ox+5+i} -60 5 {{NoAI:1b,Color:0b}}" for i in range(4)]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:shears 1"], "get 4 white wool", \
+        lambda y, inv, log: inv.get("minecraft:white_wool", 0) >= 4 and inv.get("minecraft:shears", 0) >= 1
+
+def stick_craft_not_leaves(ox):
+    """Loot-exclusion falsifier: stick sources from leaves/dead bush
+    exist again, but yield+rarity pricing must still craft sticks from
+    the logs in sight, never strip leaves or hunt for them."""
+    cmds = [f"fill {ox+6} -60 5 {ox+6} -56 5 minecraft:oak_log",
+            f"fill {ox+5} -55 4 {ox+7} -53 6 minecraft:oak_leaves[distance=1]"]
+    return cmds, (ox + 2, -60, 5), [], "get 8 stick", \
+        lambda y, inv, log: inv.get("minecraft:stick", 0) >= 8 and "minecraft:witch" not in log
+
+def arrow_craft_not_skeleton(ox):
+    """Loot-exclusion falsifier: skeleton arrow loot exists again, but
+    crafting arrows from carried flint/stick/feather must win; the
+    skeleton in sight is not hunted for arrows."""
+    cmds = [f"summon minecraft:skeleton {ox+10} -60 5 {{NoAI:1b,PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:flint 1", "companion give minecraft:stick 1",
+            "companion give minecraft:feather 1", "companion give minecraft:iron_sword 1",
+            "companion give minecraft:crafting_table 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 4 arrow", \
+        lambda y, inv, log: inv.get("minecraft:arrow", 0) >= 4
+
+def sand_route_not_red_sand(ox):
+    """Rarity falsifier: glass needs #minecraft:sand; unseen red sand
+    (badlands surface-rule share) must price far above common sand, so
+    the plan searches common sand and never plans red_sand unseen."""
+    cmds = [f"forceload add {ox+58} 0 {ox+66} 10",
+            lambda: wait_generated((ox + 58, ox + 66), (0, 10)),
+            f"fill {ox+60} -60 3 {ox+64} -60 7 minecraft:sand",
+            f"forceload remove {ox+58} 0 {ox+66} 10"]
+    return cmds, (ox + 1, -60, 5), [], "get 5 sand", \
+        lambda y, inv, log: inv.get("minecraft:sand", 0) >= 5 and "red_sand" not in log
+
+def snow_block_seen_gathered(ox):
+    """Generated/tool-gated derivation falsifier: snow block in sight is
+    a natural shovel-gated source (sampled with tool variants), giving
+    snowballs without any table row. Silk-only packed ice is a named
+    planner gap, not claimed here."""
+    cmds = [f"fill {ox+6} -60 4 {ox+8} -59 6 minecraft:snow_block"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "get 4 snowball", \
+        lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 4
+
 def habitat_leather(ox):
     """Habitat falsifier (enchant segments 51529864968): leather order in
     the overworld planned hoglin ranch + crimson fungus, nether habitat
@@ -1583,6 +1687,11 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("smithing preserves enchantment, grindstone proves it", 180, smithing_preserves_enchantment),
              ("build an arbitrary layout from the order", 120, layout_build),
              ("enchant fetches lapis from storage first", 180, enchant_lapis_from_storage),
+             ("dig leaves of two species with shears, axe carried", 180, leaves_with_shears),
+             ("place layout with derived support, door and sign", 120, layout_support),
+             ("equip shield to offhand and better chestplate", 60, equip_shield_and_armour),
+             ("anvil repair fetches material from storage first", 180, anvil_material_from_storage),
+             ("enchant obtains levels from stored bottles and retries", 240, enchant_bottles_from_storage),
              ("earn experience from mining, a furnace and a kill", 240, experience),
              ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave),
              ("branch mine for hidden iron ore below a shoreline, no x-ray", 300, shoreline_hidden_ore),
@@ -1628,6 +1737,11 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("passive animals spawn on grass plain for beef", 600, passive_spawn_grass_plain),
              ("habitat leather never plans nether hoglin in overworld", 600, habitat_leather),
+             ("shear many sheep one shears collect wool", 180, shear_many_one_shears),
+             ("stick craft not leaves loot", 180, stick_craft_not_leaves),
+             ("arrow craft not skeleton loot", 180, arrow_craft_not_skeleton),
+             ("sand route not red sand rarity", 600, sand_route_not_red_sand),
+             ("snow block seen gathered generated", 180, snow_block_seen_gathered),
              ("lure herd home to base pen then cull", 600, lure_herd_home),
              ("boss wither hunt for nether star", 900, boss_wither),
              ("water guardian hunt for prismarine shard", 600, water_guardian),
@@ -1871,7 +1985,8 @@ def build_smeltery_like(prefix, controller, name):
                 f"companion give tconstruct:{prefix}_basin 1", "companion give tconstruct:ingot_cast 1",
                 "companion give minecraft:raw_iron 1", "companion give minecraft:lava_bucket 1"]
         return [], (ox + 5, -60, 5), gear, f"build a {name} then get 1 iron ingot", \
-            lambda y, inv, log: f"Built the {name}." in log and inv.get("minecraft:iron_ingot", 0) >= 1
+            lambda y, inv, log: f"Built the {name}." in log and inv.get("minecraft:iron_ingot", 0) >= 1 \
+                and (name != "smeltery" or "build smeltery: formed pattern verified" in log)
     return build
 
 # Fabric (Hephaestus, the Fabric port of Tinkers' Construct; mods_test.sh hephaestus): the same
@@ -2170,6 +2285,60 @@ def sleep_in_bed(ox):
     return cmds, (ox + 2, -60, 5), [], "sleep", lambda y, inv, log: "sleep" in log and ("asleep" in log or "woke" in log)
 SCENARIOS.append(("sleep in a standing bed at night", 60, sleep_in_bed))
 
+def hungry_eats_own_food(ox):
+    # Own hunger primitive: hunger set low, bread carried; it eats through the
+    # use-held-item primitive and its own hunger rises (not instant heal, not owner).
+    gear = ["companion give minecraft:bread 2", "companion hunger 8"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: inv.get("minecraft:bread", 0) < 2 and "useHeldItem" in log \
+            and any(int(m) > 8 for m in re.findall(r"finished.*ownHunger=(\d+)", log))
+SCENARIOS.append(("hungry companion eats its own food, hunger rises", 60, hungry_eats_own_food))
+
+def milk_cures_poison(ox):
+    # Drink derivation: poisoned + milk bucket carried -> drinks the cure, bucket remains.
+    gear = ["companion give minecraft:milk_bucket 1",
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:poison 30 0 true"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "cure" in log and "finished" in log and "milk_bucket" in log
+SCENARIOS.append(("poisoned companion drinks milk cure", 60, milk_cures_poison))
+
+def drinks_healing_potion(ox):
+    # Potion loaded must be drunk: hurt + healing potion carried -> drinks it,
+    # glass bottle remains (the item's own finish, not an executor table).
+    gear = ["companion give minecraft:potion 1 potion-healing",
+            f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 12 minecraft:generic"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "drink" in log and "finished" in log and "minecraft:potion" in log
+SCENARIOS.append(("hurt companion drinks healing potion", 60, drinks_healing_potion))
+
+def totem_held_offhand(ox):
+    # Death-save derivation: hurt with a hostile close -> totem held in offhand.
+    cmds = [f"summon minecraft:zombie {ox+4} -60 5 {{PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:totem_of_undying 1",
+            "companion give minecraft:iron_sword 1",
+            f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 14 minecraft:generic"]
+    return cmds, (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "hold-offhand" in log
+SCENARIOS.append(("lethal risk: totem held in offhand", 60, totem_held_offhand))
+
+def planner_obtains_food_when_hungry(ox):
+    # Planner obtains quantified food for own hunger: hungry, no consumable
+    # carried, wheat in pack -> obtains bread through the planner, then eats.
+    gear = ["companion give minecraft:wheat 9", "companion give minecraft:crafting_table 1", "companion hunger 8"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "hunger-obtain" in log \
+            and (inv.get("minecraft:bread", 0) >= 1 or "useHeldItem" in log)
+SCENARIOS.append(("hungry with no food: planner obtains food", 120, planner_obtains_food_when_hungry))
+
+def goto_across_water(ox):
+    # Navigate swim leg: exact goto across a water strip, no bridge blocks carried.
+    cmds = [f"fill {ox+5} -61 0 {ox+9} -61 10 minecraft:water",
+            f"fill {ox+5} -60 0 {ox+9} -60 10 minecraft:water"]
+    return cmds, (ox + 2, -60, 5), [], f"go to {ox+12} -60 5", \
+        lambda y, inv, log: "Arrived at" in log
+SCENARIOS.append(("goto across water swims the leg", 90, goto_across_water))
+
+
 def reporting(ox):
     """/companion report without a token keeps the zip here and offers the links to send it with."""
     asked = []
@@ -2454,7 +2623,7 @@ SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX in ("base", "segments", "playthrough"): SUFFIX = ""  # base set; "segments" is the playthrough workflow marker, not a scenario set
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 # "[scenario:<regex>]" in the commit message runs just the matching ones (the run then doesn't count as a pass)
-picked = re.search(r"\[scenario:([^\]]*)\]", os.environ.get("HEAD_MESSAGE", ""))
+picked = re.search(r"\[scenario:((?:\\\]|[^\]])*)\]", os.environ.get("HEAD_MESSAGE", ""))
 if picked: SCENARIOS = [s for s in SCENARIOS if re.search(picked[1], s[0])]
 if picked and not SCENARIOS: sys.exit(f"[scenario:{picked[1]}] matches no scenario")  # a typo must not pass silently
 
@@ -2524,6 +2693,8 @@ try:
         # repeated action loop, or stillness with unchanged pos/goal/inv
         # aborts early with dump instead of burning the cap.
         stall = StallDetector(); log_seen = len(lines)
+        allow_idle = (not order) or order.split()[0] in ("follow", "stay") or "idle" in name
+        goal_failure = GoalFailureDetector(allow_idle=allow_idle)
         while time.time() - t0 < wall_safety and proc.poll() is None and not ok:
             time.sleep(3)
             y, inv = status(pos, dimension)
@@ -2550,8 +2721,7 @@ try:
                 print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
                 break
             if not ok:
-                allow_idle = (not order) or order.split()[0] in ("follow", "stay") or "idle" in name
-                reason = goal_failure_reason(lines[log_seen:], allow_idle=allow_idle)
+                reason = goal_failure.observe(lines[log_seen:])
                 if reason:
                     print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
                     break

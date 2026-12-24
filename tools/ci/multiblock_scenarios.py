@@ -20,7 +20,7 @@ def _smeltery(ox):
         "tconstruct:seared_basin 1", "tconstruct:ingot_cast 1",
         "minecraft:raw_iron 1", "minecraft:lava_bucket 1")
     return [], (ox + 5, -60, 5), gear, "build a smeltery then get 1 iron ingot", \
-        lambda y, inv, log: "Built the smeltery." in log and inv.get("minecraft:iron_ingot", 0) >= 1
+        lambda y, inv, log: "Built the smeltery." in log and "build smeltery: formed pattern verified" in log and inv.get("minecraft:iron_ingot", 0) >= 1
 
 
 def _foundry(ox):
@@ -40,7 +40,7 @@ def _coke_oven_planned(ox):
     gear = _gear("immersiveengineering:cokebrick 27", "immersiveengineering:hammer 1",
                  "minecraft:coal 1")
     return [], (ox + 5, -60, 5), gear, "get 1 immersiveengineering:coal_coke", \
-        lambda y, inv, log: "build coke oven anchored at" in log \
+        lambda y, inv, log: "build coke oven anchored at" in log and "build coke oven: formed pattern verified" in log \
             and inv.get("immersiveengineering:coal_coke", 0) >= 1 \
             and not inv.get("immersiveengineering:cokebrick")
 

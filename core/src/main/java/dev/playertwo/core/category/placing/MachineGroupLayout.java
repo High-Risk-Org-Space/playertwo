@@ -1,6 +1,7 @@
-package dev.playertwo.core.machine;
+package dev.playertwo.core.category.placing;
 
 import dev.playertwo.core.brain.Goal;
+import dev.playertwo.core.machine.MachineConnections;
 import dev.playertwo.core.machine.MachineConnections.*;
 import java.util.*;
 

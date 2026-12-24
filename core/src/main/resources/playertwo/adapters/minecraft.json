@@ -1,6 +1,5 @@
 {
   "ore_levels": { "minecraft:coal_ore": 48, "minecraft:iron_ore": 16, "minecraft:copper_ore": 48, "minecraft:gold_ore": -16, "minecraft:redstone_ore": -58, "minecraft:lapis_ore": 0, "minecraft:diamond_ore": -58 },
-  "natural_blocks": ["minecraft:pumpkin", "minecraft:melon", "minecraft:hay_block", "minecraft:moss_block", "minecraft:mud", "minecraft:clay", "minecraft:glowstone", "minecraft:sea_lantern"],
   "mod": "minecraft",
   "recipe_types": {
     "minecraft:crafting": {

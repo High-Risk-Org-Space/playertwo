@@ -2,7 +2,7 @@ package dev.playertwo.core.blueprint;
 
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.machine.MachineConnections;
-import dev.playertwo.core.machine.MachineGroupLayout;
+import dev.playertwo.core.category.placing.MachineGroupLayout;
 import java.util.*;
 
 /**
@@ -228,6 +228,39 @@ public final class Blueprints {
         return new Goal.Placement(x, y, z, item, true, state);
     }
 
+    /**
+     * A declared multi-block structure recipe from its mod's bundled adapter pack
+     * ({@code structures} in {@code playertwo/adapters/<mod>.json}), derived through the
+     * one generic declaration parser. Declared structures have no cell table here: the
+     * pack states required blocks, positions, orientation, forming finish and the formed
+     * validation pattern, and {@code Structure.toBuild()} is the whole derivation.
+     * Layouts not yet declared in a pack remain lists below — a named exception in the
+     * capability matrix, not a second derivation path.
+     */
+    private static final Map<String, dev.playertwo.core.adapter.AdapterRegistry.Structure> DECLARED = new HashMap<>();
+    public static Optional<dev.playertwo.core.adapter.AdapterRegistry.Structure> declaredStructure(String station) {
+        if (station == null || !station.contains(":")) return Optional.empty();
+        var cached = DECLARED.get(station);
+        if (cached != null) return Optional.of(cached);
+        String pack = "/playertwo/adapters/" + station.substring(0, station.indexOf(':')) + ".json";
+        try (var in = Blueprints.class.getResourceAsStream(pack)) {
+            if (in == null) return Optional.empty();
+            var registry = new dev.playertwo.core.adapter.AdapterRegistry();
+            registry.load(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+            var structure = registry.structure(station);
+            if (structure != null) DECLARED.put(station, structure);
+            return Optional.ofNullable(structure);
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("bundled adapter pack unreadable: " + pack, e);
+        }
+    }
+
+    /** The build a declared structure recipe derives to; fails loud if the pack lost it. */
+    private static Goal.Build declaredBuild(String station) {
+        return declaredStructure(station).orElseThrow(() ->
+                new IllegalStateException("no structure recipe declared for " + station)).toBuild();
+    }
+
     /** Rotation source at the north end of a shaft line: motor facing south, or a wheel on the same axis. */
     private static Goal.Placement rotationSource(int x, int y, int z) {
         return exact(x, y, z, ROTATION_SOURCE, "facing=south,axis=z");
@@ -239,16 +272,7 @@ public final class Blueprints {
      * on top last. The bare layout has no spark and no mana pool; the planner-built variant
      * adds both (see {@link #poweredTerraPlate}).
      */
-    public static Goal.Build terraPlate() {
-        List<Goal.Placement> out = new ArrayList<>();
-        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
-            if (x == 0 && z == 0) continue; // centre of the base last, under our feet
-            out.add(exact(x, -1, z, x != 0 && z != 0 ? "botania:livingrock" : "minecraft:lapis_block"));
-        }
-        out.add(exact(0, -1, 0, "botania:livingrock"));
-        out.add(exact(0, 0, 0, "botania:terra_plate"));
-        return new Goal.Build("terra plate", out);
-    }
+    public static Goal.Build terraPlate() { return declaredBuild("botania:terra_plate"); }
 
     /**
      * Botania's Portal to Alfheim, east-west plane through the companion: livingwood frame with
@@ -438,7 +462,7 @@ public final class Blueprints {
         out.add(exact(4, 0, 0, "botania:mana_pool"));
         out.addAll(manaGeneration(4));
         out.addAll(terraPlate().placements());
-        return new Goal.Build("terra plate", out);
+        return new Goal.Build("terra plate", out, null, terraPlate().formed());
     }
 
     /**
@@ -1475,7 +1499,7 @@ public final class Blueprints {
      * It still needs lava in the tank and a cast on the table before it makes anything; the
      * melt/cast work already knows how to fetch both. 9 blocks.
      */
-    public static Goal.Build smeltery() { return smelteryLike("smeltery", "seared", "smeltery_controller", false); }
+    public static Goal.Build smeltery() { return declaredBuild("tconstruct:smeltery_controller"); }
 
     /**
      * The same smallest layout in scorched blocks with a foundry controller, except a foundry
@@ -1559,10 +1583,7 @@ public final class Blueprints {
      * An Immersive Engineering coke oven: 27 coke bricks in a cube, hammered on the centre of
      * the front (south) face to form it. Turns coal into coal coke and creosote.
      */
-    public static Goal.Build cokeOven() {
-        return new Goal.Build("coke oven", cube("immersiveengineering:cokebrick"),
-                new Goal.Finish("immersiveengineering:hammer", 0, 1, -2, "south", "immersiveengineering:coke_oven"));
-    }
+    public static Goal.Build cokeOven() { return declaredBuild("immersiveengineering:coke_oven"); }
 
     /**
      * An Immersive Engineering crude blast furnace: 27 blast bricks in a cube, hammered on the

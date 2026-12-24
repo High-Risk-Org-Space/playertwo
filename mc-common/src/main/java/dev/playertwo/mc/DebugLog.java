@@ -32,11 +32,11 @@ public final class DebugLog {
     static boolean on() { return SettingsStore.SETTINGS.debug; }
 
     /** Mark the start of a new task for {@code who} so failure telemetry can scope to this task's lines. */
-    static synchronized void markTask(String who) {
+    public static synchronized void markTask(String who) {
         if (who != null && !who.isEmpty()) TASK_START.put(who, nextSeq);
     }
 
-    static synchronized void log(String who, String line) {
+    public static synchronized void log(String who, String line) {
         // Snapshot lines repeat verbatim for thousands of ticks while standing by
         // (170 of 614 log lines, run 50764279066). Keep the first, count the rest,
         // and emit the count when the snapshot changes. Failure dumps are separate

@@ -1,5 +1,7 @@
 package dev.playertwo.mc;
 
+import dev.playertwo.mc.category.inventory.Bag;
+
 import com.mojang.authlib.GameProfile;
 import java.nio.file.Path;
 import net.minecraft.core.BlockPos;

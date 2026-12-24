@@ -94,7 +94,7 @@ final class AreaKeeper {
             if (player.distanceToSqr(c) < 160.0 * 160.0) return;
         int speed = randomTickSpeed(level);
         if (speed <= 0) return;
-        int picks = Math.min(speed, 64) * 20; // keep() runs every 20 ticks
+        int picks = Math.min(speed, 128) * 20; // keep() runs every 20 ticks
         var pos = new BlockPos.MutableBlockPos();
         for (int cx = at.x - 1; cx <= at.x + 1; cx++) for (int cz = at.z - 1; cz <= at.z + 1; cz++) {
             if (!level.hasChunk(cx, cz)) continue;

@@ -16,6 +16,62 @@ import java.util.Set;
  * step: it is invoked every tick until it returns SUCCESS or FAILED.
  */
 public interface Body {
+    /**
+     * The one primitive dispatch (docs/taxonomy-composition-spec.md): goals
+     * compose primitives, and nothing above the body calls a goal-named
+     * executor. The default routes each primitive to the platform
+     * implementation behind it — interacting with an enchanting table,
+     * anvil or grindstone, sleeping in a bed, emptying a smeltery are all
+     * {@link dev.playertwo.core.plan.Primitive.InteractWithBlock}. The
+     * goal-named methods below are implementation detail behind this
+     * dispatch until the files implementing them (in open PRs #208/#209)
+     * split internally.
+     */
+    default Status execute(dev.playertwo.core.plan.Primitive primitive) {
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.InteractWithBlock b) {
+            String block = b.block();
+            if (block.endsWith("enchanting_table")) return enchant(b.item(), b.option());
+            if (block.endsWith("anvil")) return anvil(b.item(), b.option().equals("combine"));
+            if (block.endsWith("grindstone")) return grindstone(b.item());
+            if (block.endsWith("_bed") || block.equals("bed")) return sleep();
+            if (block.contains("smeltery")) return smeltery(b.option().equals("empty"));
+            if (block.contains("blood altar"))
+                return b.item().contains("orb") ? chargeOrb(parseLp(b.option())) : sacrifice(parseLp(b.option()));
+            if (block.contains("pattern provider")) return encodePattern(b.option());
+            return Status.FAILED;
+        }
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Navigate n) {
+            return switch (n.mode()) {
+                case "follow" -> followOwner(4.0);
+                case "come" -> comeToOwner(2.0);
+                case "stay" -> stay();
+                case "explore" -> explore(new Goal.Explore(n.target().contains(":") ? n.target().substring(0, n.target().lastIndexOf(':')) : n.target(), parseLp(n.target().contains(":") ? n.target().substring(n.target().lastIndexOf(':') + 1) : "0")));
+                default -> goTo(n.target());
+            };
+        }
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Transfer t) {
+            if (t.to().contains("burner")) return refuel();
+            if (t.to().equals("storage")) return unload();
+            if (t.from().equals("peer")) return borrow(t.item(), t.count());
+            if (!t.to().equals("inventory") && !t.to().equals("storage") && t.count() > 0)
+                return deliver(t.item(), t.count(), t.to());
+            return Status.FAILED;
+        }
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Observe o)
+            return o.target().contains("smeltery") ? smeltery(false) : scanStorage();
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Dig d && d.block().equals("above mark"))
+            return flatten();
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Attack a && a.entity().contains("dragon"))
+            return dragonFight();
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Place pl && pl.item().endsWith("end_crystal"))
+            return respawnDragon();
+        return Status.FAILED;
+    }
+
+    private static int parseLp(String option) {
+        try { return Integer.parseInt(option); } catch (NumberFormatException e) { return 0; }
+    }
+
     Map<String, Integer> inventory();
     Status gather(String item, int count, Source source);
     Status craft(Recipe recipe, int runs, RecipeSupport support);
@@ -25,7 +81,7 @@ public interface Body {
     /** Come to the owner; SUCCESS on arrival, never teleports. */
     default Status comeToOwner(double comfortableDistance) { return Status.FAILED; }
     Status stay();
-    /** One step of sleeping in a bed; SUCCESS when asleep/woke, FAILED with problem() reason (day, no bed). */
+    /** Platform implementation of interaction at a bed; SUCCESS when asleep/woke, FAILED with problem() reason (day, no bed). Call via {@link #interact}. */
     default Status sleep() { return Status.FAILED; }
     /** One step of clearing everything above the marked level; SUCCESS when nothing is left, FAILED if some of it can't be removed. */
     default Status flatten() { return Status.FAILED; }
@@ -72,11 +128,42 @@ public interface Body {
     default Status respawnDragon() { return Status.FAILED; }
     /** One step of returning to a death spot and picking the dropped things / grave contents back up. */
     default Status retrieve(Goal.Retrieve retrieve) { return Status.FAILED; }
-    /** One step of enchanting at a table, paid for with the companion's own levels and lapis. */
+    /**
+     * One step of the interaction category: use a standing block.
+     * {@code station} names the block kind ("enchanting_table", "anvil",
+     * "grindstone", "bed"); {@code item} is what is put into it (empty for a
+     * bed); {@code option} is the choice made there (wanted enchantment path,
+     * "combine"/"repair", or empty). Goals compose this category; there is no
+     * enchanting executor above this dispatch. The goal-named methods below
+     * are the platform implementation behind it until EntityBody is split
+     * into per-category components (docs/category-regroup-spec.md).
+     */
+    default Status interact(String station, String item, String option) {
+        return switch (station) {
+            case "enchanting_table" -> enchant(item, option);
+            case "anvil" -> anvil(item, "combine".equals(option));
+            case "grindstone" -> grindstone(item);
+            case "bed" -> sleep();
+            default -> Status.FAILED;
+        };
+    }
+    /** Platform implementation of interaction at an enchanting table. Call via {@link #interact}. */
     default Status enchant(String item, String enchantment) { return Status.FAILED; }
-    /** One step of anvil repair/combine, paid for with the companion's own levels. */
+    /** Platform implementation of interaction at an anvil. Call via {@link #interact}. */
     default Status anvil(String item, boolean combine) { return Status.FAILED; }
-    /** One step of stripping enchantments at a grindstone. */
+    /** A prerequisite only the body can derive (anvil repair material from the damaged item). */
+    record Need(java.util.List<String> alternatives, int count) {}
+    /** Dynamic prerequisites for an interaction, beyond adapter-declared station/consumables. */
+    default java.util.List<Need> interactionNeeds(String name, String item) { return java.util.List.of(); }
+    /** Levels the last interaction failed for want of, or -1 when levels were not the blocker. */
+    default int levelBlocker() { return -1; }
+    /** Current experience level. */
+    default int experienceLevel() { return 0; }
+    /** Item whose use grants experience, derived by the platform; null when none exists. */
+    default String experienceItem() { return null; }
+    /** Use carried experience items until {@code levels} is reached. */
+    default Status gainLevels(int levels) { return Status.FAILED; }
+    /** Platform implementation of interaction at a grindstone. Call via {@link #interact}. */
     default Status grindstone(String item) { return Status.FAILED; }
     /** One step of encoding a carried blank AE2 pattern for {@code item} and fitting it into a nearby pattern provider. */
     default Status encodePattern(String item) { return Status.FAILED; }
@@ -132,6 +219,10 @@ public interface Body {
     default Status borrow(String item, int count) { return Status.FAILED; }
     /** Items the player wants kept on hand. */
     default Map<String, Integer> stockRules() { return Map.of(); }
+    /** Nutrition the planner must obtain for the companion's own hunger (0 = fed or pack covers it). */
+    default int hungerNeed() { return 0; }
+    /** Obtainable food candidates derived from item nutrition data: item -> nutrition. */
+    default Map<String, Integer> foodCandidates() { return Map.of(); }
     /** Tools of which every held copy is nearly worn out, so a replacement is wanted. */
     default Set<String> wornOut() { return Set.of(); }
     /**

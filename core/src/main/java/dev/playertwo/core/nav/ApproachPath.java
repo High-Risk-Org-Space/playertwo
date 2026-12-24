@@ -49,6 +49,12 @@ public final class ApproachPath {
         /** True when this cell is climbable (ladder/vine/scaffolding, derived from block tags):
          *  vertical movement through it needs no placement and no digging. */
         default boolean climbAt(int x, int y, int z) { return false; }
+
+        /** True when this cell is a portal (derived from block class): standing in it
+         *  changes dimension. A portal cell is a priced move, never free passage:
+         *  routes may end standing in one only when the route intent allows portal
+         *  transit (target dimension differs), and never pass through one. */
+        default boolean portalAt(int x, int y, int z) { return false; }
     }
 
     /**
@@ -59,9 +65,18 @@ public final class ApproachPath {
      * whole-route calculation and never falls back to greedy steering just because the
      * goal is far or the terrain between is not yet known.
      */
-    public record Plan(List<int[]> nodes, int placements, double cost, boolean reachedGoal) {
+    public record Plan(List<int[]> nodes, int placements, double cost, boolean reachedGoal,
+                       boolean portalTransit) {
+        public Plan(List<int[]> nodes, int placements, double cost, boolean reachedGoal) {
+            this(nodes, placements, cost, reachedGoal, false);
+        }
         public Plan(List<int[]> nodes, int placements, double cost) { this(nodes, placements, cost, true); }
     }
+
+    /** Priced consequence of a portal move: dimension change + cooldown wait, in effort ticks.
+     *  High enough that a same-dimension route never prefers it; a cross-dimension
+     *  route pays it once per transit leg. */
+    public static final double PORTAL_COST = 400.0;
 
     private record Node(int x, int y, int z) {}
 
@@ -90,15 +105,24 @@ public final class ApproachPath {
      */
     public static Plan planSegment(VoxelWorld world, int[] start, int[] target, int margin,
                                    boolean allowPlacement, int maxExpansions) {
-        return plan(world, start, target, 0, margin, allowPlacement, true, maxExpansions, true);
+        return plan(world, start, target, 0, margin, allowPlacement, true, maxExpansions, true, false);
+    }
+
+    /** Exact-goal segment whose route may end standing in a portal cell (the transit
+     *  leg of a cross-dimension Navigate route): entering the portal cell is priced
+     *  {@link #PORTAL_COST} and the plan is flagged {@code portalTransit}. */
+    public static Plan planSegmentViaPortal(VoxelWorld world, int[] start, int[] target, int margin,
+                                           boolean allowPlacement, int maxExpansions) {
+        return plan(world, start, target, 0, margin, allowPlacement, true, maxExpansions, true, true);
     }
 
     private static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin, boolean allowPlacement, boolean exact) {
-        return plan(world, start, target, reach, margin, allowPlacement, exact, 60_000, false);
+        return plan(world, start, target, reach, margin, allowPlacement, exact, 60_000, false, false);
     }
 
     private static Plan plan(VoxelWorld world, int[] start, int[] target, double reach, int margin,
-                             boolean allowPlacement, boolean exact, int maxExpansions, boolean allowPartial) {
+                             boolean allowPlacement, boolean exact, int maxExpansions, boolean allowPartial,
+                             boolean allowPortal) {
         int minX = Math.min(start[0], target[0]) - margin, maxX = Math.max(start[0], target[0]) + margin;
         int minY = Math.min(start[1], target[1]) - margin, maxY = Math.max(start[1], target[1]) + margin;
         int minZ = Math.min(start[2], target[2]) - margin, maxZ = Math.max(start[2], target[2]) + margin;
@@ -125,8 +149,12 @@ public final class ApproachPath {
                     : withinReach(node, target, reach)) {
                 List<int[]> nodes = new ArrayList<>();
                 for (Node n = node; n != null; n = parent.get(n)) nodes.add(0, new int[]{n.x(), n.y(), n.z()});
-                return new Plan(nodes, placed.getOrDefault(node, 0), g);
+                return new Plan(nodes, placed.getOrDefault(node, 0), g, true,
+                        allowPortal && world.portalAt(node.x(), node.y(), node.z()));
             }
+            // A portal cell is terminal: standing in it transits, so a route never
+            // passes through one to somewhere else in this dimension.
+            if (world.portalAt(node.x(), node.y(), node.z()) && !node.equals(from)) continue;
             // Incremental cost backoff bookkeeping: remember the expanded node closest to
             // the goal, so a budget-exhausted segment still ends somewhere worth walking to.
             double h = heuristic(node, target, reach);
@@ -159,7 +187,7 @@ public final class ApproachPath {
                             && !world.swimAt(node.x(), node.y() + 1, node.z())
                             && world.supportCost(node.x(), node.y(), node.z()) > 0
                             && !placedFloor.contains(node) && !pillared.contains(node)) continue;
-                    double step = stepCost(world, node, next, dy, allowPlacement);
+                    double step = stepCost(world, node, next, dy, allowPlacement, allowPortal);
                     if (Double.isInfinite(step)) continue;
                     relax(world, node, next, g + step, target, reach, best, parent, placed, open, allowPlacement, false, pillared, placedFloor);
                 }
@@ -239,7 +267,7 @@ public final class ApproachPath {
         if (pillar) pillared.add(next);
         best.put(next, g);
         parent.put(next, from);
-        int extra = pillar || (!world.swimAt(next.x(), next.y(), next.z()) && !world.swimAt(next.x(), next.y() + 1, next.z())
+        int extra = pillar || (!world.portalAt(next.x(), next.y(), next.z()) && !world.swimAt(next.x(), next.y(), next.z()) && !world.swimAt(next.x(), next.y() + 1, next.z())
                 && !world.climbAt(next.x(), next.y(), next.z()) && !world.climbAt(next.x(), next.y() + 1, next.z())
                 && !world.climbAt(from.x(), from.y(), from.z()) && !world.climbAt(from.x(), from.y() + 1, from.z())
                 && world.needsPlacement(next.x(), next.y(), next.z())) ? 1 : 0;
@@ -249,11 +277,18 @@ public final class ApproachPath {
     }
 
     /** Effort of one horizontal move, or INF when the move cannot be made. */
-    private static double stepCost(VoxelWorld world, Node from, Node next, int dy, boolean allowPlacement) {
-        double feet = world.clearCost(next.x(), next.y(), next.z());
-        double head = world.clearCost(next.x(), next.y() + 1, next.z());
+    private static double stepCost(VoxelWorld world, Node from, Node next, int dy, boolean allowPlacement,
+                                   boolean allowPortal) {
+        boolean portal = world.portalAt(next.x(), next.y(), next.z())
+                || world.portalAt(next.x(), next.y() + 1, next.z());
+        // Portal move: priced by consequence, only when the route intent is a
+        // transit leg; otherwise the cell is not passage at all.
+        if (portal && !allowPortal) return VoxelWorld.INF;
+        double feet = portal ? 0 : world.clearCost(next.x(), next.y(), next.z());
+        double head = portal ? 0 : world.clearCost(next.x(), next.y() + 1, next.z());
         if (Double.isInfinite(feet) || Double.isInfinite(head)) return VoxelWorld.INF;
-        double cost = Math.hypot(next.x() - from.x(), next.z() - from.z()) + feet + head;
+        double cost = Math.hypot(next.x() - from.x(), next.z() - from.z()) + feet + head
+                + (portal ? PORTAL_COST : 0);
         if (world.swimAt(next.x(), next.y(), next.z())) cost += SWIM_COST;
         if (world.swimAt(next.x(), next.y() + 1, next.z())) cost += SWIM_COST;
         if (dy == 1) {
@@ -286,6 +321,8 @@ public final class ApproachPath {
     }
 
     private static double support(VoxelWorld world, Node node, boolean allowPlacement) {
+        // A portal node stands in the frame; transit, not support, is the point.
+        if (world.portalAt(node.x(), node.y(), node.z())) return 0;
         // A swimming node needs no floor and no placed block: buoyancy is the support.
         if (world.swimAt(node.x(), node.y(), node.z()) || world.swimAt(node.x(), node.y() + 1, node.z())) return 0;
         double support = world.supportCost(node.x(), node.y(), node.z());

@@ -20,6 +20,29 @@ in brackets joined with '+' (`oak_stairs[facing=north+half=top] at 1 0 0`). Cell
 exact: that block, that state. An unknown item, a repeated cell, or an offset beyond
 64 refuses the whole order rather than guessing at part of it.
 
+## Regular building vs build capability
+
+What it does: two kinds of order share the build goal. Regular building — a shelter, a
+stated `build layout` — repeats the place-block primitive over stated cells; proving it
+proves placing, not building. Build capability is constructing a modded multi-block
+structure following its recipe: required blocks at required positions with required
+orientation, materials gathered through the planner, cells placed through the same
+place primitive, and a formed pattern read back from the world before "Built" is
+reported. Example: "build a smeltery" follows the Tinkers' declaration (controller and
+drains facing out) and only reports built when that pattern stands; "get coal coke"
+with no oven standing plans the IE coke oven from its declaration, hammers the cube
+into form, and verifies the formed block.
+
+Structure recipes are adapter data, not code tables: a pack declares `structures`
+(required `cells`, an optional forming `finish`, and the `formed` validation pattern)
+and one generic derivation turns a declaration into a build. Declared so far: the
+Tinkers' smeltery, the Botania terra plate, and the IE coke oven. A declaration with
+no formed pattern is refused at load — that is regular building. Layouts not yet
+declared (foundry, alfheim portal, blood altar tiers, machine setups, Industrial
+Foregoing plants — single-block machines plus a setup arrangement, not a formed
+multi-block recipe) remain named layouts below; they are not build-capability proof
+until declared and formed-verified the same way.
+
 ## The goal
 
 `Goal.Build(name, placements, finish)` is the general place-blocks-at-positions goal. A

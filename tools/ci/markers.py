@@ -10,7 +10,7 @@ import re, sys
 
 MODULES = ("fabric-1.21.1", "neoforge-1.21.1", "fabric-1.20.1", "forge-1.20.1")
 text = sys.stdin.read()
-regexes = [r.strip() for r in re.findall(r"\[scenario:([^\]]+)\]", text) if r.strip()]
+regexes = [r.strip() for r in re.findall(r"\[scenario:((?:\\\]|[^\]])+)\]", text) if r.strip()]
 modules = [m for m in re.findall(r"\[module:([^\]]+)\]", text) if m in MODULES]
 sets = re.findall(r"\[set:([a-z]+)\]", text)
 for r in regexes:

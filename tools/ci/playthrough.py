@@ -34,7 +34,7 @@ world with nothing seeded is the unseeded start-to-finish run, kept as final pro
 import json, os, re, shutil, subprocess, sys, threading, time, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
-from stall import StallDetector, goal_failure_reason
+from stall import StallDetector, GoalFailureDetector
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
@@ -373,7 +373,7 @@ try:
             send("tick rate 10000", 0)  # effectively unlimited from here: as fast as the CPU allows
         t0, ok, failed, g1 = time.time(), False, "", g0
         missing_since = None; last_known = (dim, goal, inv, pos)
-        stall = StallDetector(stall_ticks=6000); log_seen = len(lines)  # segments: longer legit waits, loop/plan fail-fast still applies
+        stall = StallDetector(stall_ticks=6000); log_seen = len(lines); goal_failure = GoalFailureDetector()  # segments: longer legit waits, loop/plan fail-fast still applies
         while time.time() - run_start < TOTAL and proc.poll() is None and not ok and not failed:
             time.sleep(2)
             g1, dim, goal, inv, pos = status()
@@ -398,7 +398,7 @@ try:
             if not ok:
                 # Goal failure / idle-enter before proof fails at that tick,
                 # not after idle chores burn the stall signature (12:19 spec).
-                reason = goal_failure_reason(lines[log_seen:])
+                reason = goal_failure.observe(lines[log_seen:])
                 if reason: failed = reason; break
             if not ok and dim is not None:
                 # Established repeat/loop/stall fails fast with dump, not at cap

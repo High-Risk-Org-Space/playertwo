@@ -1,5 +1,7 @@
 package dev.playertwo.mc;
 
+import dev.playertwo.mc.category.inventory.Bag;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
@@ -16,7 +18,7 @@ import net.minecraft.world.item.ItemStack;
 final class Backpack extends SimpleContainer {
     private int open;
     /** GUI restock marks: a marked slot is reserved for its item (see Restock). Set by the entity. */
-    dev.playertwo.core.work.Restock restock;
+    dev.playertwo.core.category.inventory.Restock restock;
 
     Backpack(int size) { super(size); open = 27; }
 

@@ -2,7 +2,12 @@ package dev.playertwo.core.brain;
 
 import java.util.List;
 
-/** What the companion has been asked to do. */
+/** What the companion has been asked to do. A goal is an outcome label, never an
+ * executor: every goal composes primitives
+ * ({@code dev.playertwo.core.plan.Composition#ofGoal},
+ * docs/taxonomy-composition-spec.md). Enchanting, for example, is obtaining
+ * the item/materials plus interacting with an enchanting table, with
+ * reroll/anvil composition for a desired outcome. */
 public sealed interface Goal {
     record Obtain(String item, int count) implements Goal {}
     record Follow() implements Goal {}
@@ -102,14 +107,25 @@ public sealed interface Goal {
      * Layouts live in {@code dev.playertwo.core.blueprint.Blueprints}; the item of a placement may be
      * a placeholder group (see {@code Blueprints.GROUPS}) the brain resolves to a real item first.
      * {@code finish} is null unless the placed blocks still need forming into a machine.
+     *
+     * <p>Regular building (a shelter, a stated layout) is this goal with no {@code formed}
+     * cells: repeating the Place primitive. Build capability is a modded multi-block
+     * structure following its recipe declaration: {@code formed} is the validation pattern
+     * the declaration states (blocks, positions, orientation that must read back standing
+     * after placement and any forming finish) and the build only succeeds when every formed
+     * cell reads back as declared. Placing the cells alone never reports a structure built.
      */
-    record Build(String name, List<Placement> placements, Finish finish) implements Goal {
+    record Build(String name, List<Placement> placements, Finish finish, List<Placement> formed) implements Goal {
         public Build {
             if (name == null || name.isBlank() || placements == null || placements.isEmpty() || placements.size() > 1024)
                 throw new IllegalArgumentException("a build needs a name and 1..1024 placements");
             placements = List.copyOf(placements);
+            formed = formed == null ? List.of() : List.copyOf(formed);
         }
-        public Build(String name, List<Placement> placements) { this(name, placements, null); }
+        public Build(String name, List<Placement> placements, Finish finish) { this(name, placements, finish, List.of()); }
+        public Build(String name, List<Placement> placements) { this(name, placements, null, List.of()); }
+        /** Whether this build is a declared multi-block structure (formed validation), not regular building. */
+        public boolean structure() { return !formed.isEmpty() || finish != null; }
         @Override public String toString() { return "Build[" + name + ", " + placements.size() + " blocks]"; }
     }
     /**

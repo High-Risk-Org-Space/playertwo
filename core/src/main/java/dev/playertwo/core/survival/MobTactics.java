@@ -185,7 +185,7 @@ public final class MobTactics {
     private static Move boss(Situation s) {
         if (s.traits().projectileImmune()) return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
         if (s.bow() && s.arrows() > 0) {
-            if (!s.lineOfSight() || s.distance() < 8 || s.distance() > 26) return Move.KEEP_RANGE;
+            if (!s.lineOfSight() || s.distance() < 8 || s.distance() > 32) return Move.KEEP_RANGE;
             return Move.SHOOT;
         }
         if (s.snowballs() > 0 && s.traits().snowballVulnerable() && s.lineOfSight()
