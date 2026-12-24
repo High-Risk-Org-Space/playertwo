@@ -1964,7 +1964,9 @@ final class EntityBody implements Body {
         }
         if (source.kind() == Source.Kind.GROW) jobTicks = 0; // waiting for a planted crop to ripen is progress; hard cap bounds it // branch-mining is the search; its own wedge/advance caps bound it
         if (++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
-        if (++jobTicks > GIVE_UP_TICKS) {
+        boolean atBoundEdge = jobAnchor != null && me.blockPosition().distSqr(jobAnchor) > 88 * 88;
+        if (++jobTicks > GIVE_UP_TICKS || atBoundEdge && source.search() != Source.Search.SEEN
+                && source.kind() != Source.Kind.GROW && searchRelocations < 8 && jobTicks > 400) {
             // Search exhaustion inside the wander bound is not source
             // exhaustion: habitat may lie outside the bound (beach sand,
             // river sugar cane, enderman spawns, run 51505116844). Relocate
