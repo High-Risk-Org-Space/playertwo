@@ -684,9 +684,13 @@ public final class KnowledgeLoader {
                 // too: the body branch-digs for it when none is in sight, so the source
                 // must say so or planner equipment-adequacy never ensures the pickaxe
                 // that search method needs (segment run 51159226906, gravel by hand).
-                boolean bulk = sample.is(BlockTags.DIRT) || sample.is(BlockTags.SAND)
-                        || sample.is(BlockTags.BASE_STONE_OVERWORLD) || sample.is(BlockTags.BASE_STONE_NETHER)
+                // Sand/dirt are surface bulk: classifying them prospectable
+                // branch-mined underground where they do not generate
+                // (finale glass, run 51483212093). Gravel/base stone do
+                // generate underground and stay prospectable.
+                boolean bulk = sample.is(BlockTags.BASE_STONE_OVERWORLD) || sample.is(BlockTags.BASE_STONE_NETHER)
                         || sample.is(net.minecraft.world.level.block.Blocks.GRAVEL);
+                boolean surfaceBulk = sample.is(BlockTags.DIRT) || sample.is(BlockTags.SAND);
                 boolean prospectable = !blockId.equals("minecraft:coal_ore") && !blockId.equals("minecraft:deepslate_coal_ore") && !blockId.equals("minecraft:deepslate_iron_ore")
                         && (generatedOres.contains(blockId) || isWorldgenMaterial(sample) && isOreBlock(sample)
                         || ADAPTERS.oreLevel(blockId).isPresent() || bulk);
@@ -724,7 +728,14 @@ public final class KnowledgeLoader {
                     // String comes from spiders, not cobwebs (needs shears/sword, mineshaft-only):
                     // bow plan died on cobweb tool (run 50771743158).
                     if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
-                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable));
+                    Source.Search search = blockId.equals("minecraft:obsidian") ? Source.Search.CAST
+                            : blockId.equals("minecraft:sugar_cane") ? Source.Search.WATERSIDE
+                            : prospectable ? Source.Search.PROSPECT
+                            : surfaceBulk || sample.is(BlockTags.LOGS) || sample.is(BlockTags.LEAVES)
+                                    || block instanceof net.minecraft.world.level.block.CropBlock
+                                    || grows(block) ? Source.Search.SURFACE
+                            : Source.Search.SEEN;
+                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable, null, search));
                     // Quantified production: the same crop as a GROW source (plant seed,
                     // wait, harvest) so "get 5 wheat" on a bare plot is plannable, priced
                     // after chest fetch and ripe harvest, instead of a vague farm order.
@@ -891,6 +902,7 @@ public final class KnowledgeLoader {
             BlockState s = b.defaultBlockState();
             String id = BuiltInRegistries.BLOCK.getKey(b).toString();
             if (s.is(BlockTags.LOGS)) SEEN.prior(id, 1.3); // species vary by biome: favour the kind in view
+            else if (id.equals("minecraft:red_sand")) SEEN.prior(id, 10.0); // badlands-only: unseen red sand must not price equal to common sand (finale, run 51483212093)
             else if (s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.DIRT) || s.is(BlockTags.SAND)) SEEN.prior(id, 1.0);
             else if (s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
                     || s.is(BlockTags.GOLD_ORES)) SEEN.prior(id, 1.5);

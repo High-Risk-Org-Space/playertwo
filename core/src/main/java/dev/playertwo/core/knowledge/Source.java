@@ -17,8 +17,22 @@ package dev.playertwo.core.knowledge;
  * </ul>
  * {@code yield} is the expected item count per action; {@code cost} the relative effort of one action.
  */
-public record Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour) {
+public record Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour, Search search) {
     public enum Kind { BLOCK, MOB, INTERACT, RANCH, GROW, FISHING, CHEST, PEER }
+    /**
+     * How an unseen source is searched for; part of the source declaration,
+     * priced honestly (docs/plan-path-source-stability-spec.md).
+     * PROSPECT: dig to worldgen level and branch-mine (ore).
+     * SURFACE: walk exposed terrain and dig exposed blocks (sand, dirt, logs).
+     * WATERSIDE: surface search along water edges (sugar cane).
+     * CAST: make the block by fluid contact, then mine it (obsidian from
+     * lava + water), searching for the fluids when none is in sight.
+     * SEEN: only counted on in sight; no search route.
+     */
+    public enum Search { PROSPECT, SURFACE, WATERSIDE, CAST, SEEN }
+    public Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour) {
+        this(kind, id, yield, cost, tool, prospectable, armour, prospectable ? Search.PROSPECT : Search.SEEN);
+    }
     public Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable) { this(kind, id, yield, cost, tool, prospectable, null); }
     public Source(Kind kind, String id, double yield, double cost, String tool) { this(kind, id, yield, cost, tool, false, null); }
     public Source(Kind kind, String id, double yield, double cost) { this(kind, id, yield, cost, null, false, null); }
