@@ -1981,7 +1981,9 @@ final class EntityBody implements Body {
             endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED;
         }
         switch (source.kind()) {
-            case BLOCK: return mineStep(source);
+            case BLOCK:
+                if (source.prospectable() && prospectMoveStep()) { markWork(); return Status.RUNNING; }
+                return mineStep(source);
             case MOB: return huntStep(source, item, count);
             case RANCH: return ranchStep(source, item, count);
             case GROW: return growStep(source, item, count);
@@ -3130,6 +3132,24 @@ final class EntityBody implements Body {
         event("prospect", "prospect", "relocate", null, reason);
     }
 
+    /** Relocation move owner: gather step executes it even when prospect()
+     *  refuses (flat world branch band empty, run 51529862309 relocateTotal=9
+     *  at -1,-60,5 nav idle). Arrival/expiry recorded, then cleared. */
+    private boolean prospectMoveStep() {
+        if (prospectMoveTarget == null) return false;
+        BlockPos p = me.blockPosition();
+        if (p.distSqr(prospectMoveTarget) <= 9 || me.tickCount - prospectMoveTick > 2400) {
+            event("prospect", "prospect", "relocate-arrived", prospectMoveTarget,
+                    p.distSqr(prospectMoveTarget) <= 9 ? "arrived" : "expired");
+            prospectMoveTarget = null;
+            prospectAdvanceTick = me.tickCount;
+            return false;
+        }
+        noteProgress();
+        travelNav(prospectMoveTarget);
+        return true;
+    }
+
     private boolean prospect(Block block, String blockId, boolean prospectable) {
         // The source declaration governs the search method: prospectable sources
         // (generated ore, bulk worldgen material) are dug to their worldgen level
@@ -3195,18 +3215,7 @@ final class EntityBody implements Body {
             if (prospectBlocked >= 8) relocateProspect("wedged");
         }
         BlockPos p = me.blockPosition();
-        if (prospectMoveTarget != null) {
-            if (p.distSqr(prospectMoveTarget) <= 9 || me.tickCount - prospectMoveTick > 2400) {
-                event("prospect", "prospect", "relocate-arrived", prospectMoveTarget,
-                        p.distSqr(prospectMoveTarget) <= 9 ? "arrived" : "expired");
-                prospectMoveTarget = null;
-                prospectAdvanceTick = me.tickCount;
-            } else {
-                noteProgress();
-                travelNav(prospectMoveTarget);
-                return true;
-            }
-        }
+        if (prospectMoveStep()) return true;
         // Digging a staircase while swimming goes nowhere: mining is slow afloat, the current
         // drifts the dig off its cells, and every direction wedges in turn until the watchdog
         // aborts the gather (iron segment run 50609471757, flooded cave at 10,62,-152, both
