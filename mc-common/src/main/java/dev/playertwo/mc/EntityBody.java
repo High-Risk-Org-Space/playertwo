@@ -2149,7 +2149,12 @@ final class EntityBody implements Body {
         if (detour != null && level().getBlockState(detour).isAir()) { detour = null; resetMining("mineStep", "detour already air"); }
         if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock()) && !target.equals(chopping)) { target = null; detour = null; resetMining("mineStep", "target no longer wanted block"); }
         if (target == null) {
-            if (--scanCooldown > 0) { if (prospectActive && prospecting(src.id())) prospect(block, src.id(), src.prospectable()); return Status.RUNNING; } // keep digging between looks around
+            if (--scanCooldown > 0) { if (prospectActive && prospecting(src.id())) prospect(block, src.id(), src.prospectable());
+                // Active search leg is ticked every tick between scans:
+                // steering only on scan ticks took 2340t for 38 blocks
+                // (arena 51514579994 ring0 bearing225 at cap).
+                else if (searchLegTarget != null) return searchStep(src, false);
+                return Status.RUNNING; } // keep digging/searching between looks around
             scanCooldown = 20;
             skipUntil.values().removeIf(t -> t < me.tickCount);
             if (approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
@@ -6467,7 +6472,7 @@ final class EntityBody implements Body {
         // Fluid source block: the block disappears, the container fills.
         if (target != null && !level().getBlockState(target).getFluidState().isSource()) target = null;
         if (target == null) {
-            if (--scanCooldown > 0) return Status.RUNNING;
+            if (--scanCooldown > 0) { if (searchLegTarget != null) return searchStep(src, false); return Status.RUNNING; }
             scanCooldown = 20;
             target = findBlock(BuiltInRegistries.BLOCK.get(rl));
             while (target != null && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(BuiltInRegistries.BLOCK.get(rl)); }
