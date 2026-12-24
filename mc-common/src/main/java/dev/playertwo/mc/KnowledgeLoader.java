@@ -668,7 +668,18 @@ public final class KnowledgeLoader {
         var cached = BIOME_HABITAT.get(dim);
         if (cached != null) return cached;
         try {
-            var biomes = level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes();
+            // Dimension habitat, not generator habitat: a flat world's
+            // generator offers only plains, but the dimension is still the
+            // overworld and sugar cane habitat exists in it (waterside
+            // scenario 51564598021 plan-failed factor=Infinity). Vanilla
+            // dimensions derive from biome tags; others from the generator.
+            var biomeRegistry = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
+            var dimTag = dim.equals("minecraft:overworld") ? net.minecraft.tags.BiomeTags.IS_OVERWORLD
+                    : dim.equals("minecraft:the_nether") ? net.minecraft.tags.BiomeTags.IS_NETHER
+                    : dim.equals("minecraft:the_end") ? net.minecraft.tags.BiomeTags.IS_END : null;
+            var biomes = dimTag != null
+                    ? biomeRegistry.getTag(dimTag).map(t -> t.stream().toList()).orElse(java.util.List.of())
+                    : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes();
             if (biomes.isEmpty()) return null;
             var byBiome = new HashMap<String, java.util.Set<String>>();
             var biomeValues = new java.util.HashMap<Object, String>();

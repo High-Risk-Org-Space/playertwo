@@ -6486,8 +6486,18 @@ final class EntityBody implements Body {
         int slot = me.inventory.find(s -> s.is(toolItem));
         if (slot < 0) { endJob(); fail("I need a " + src.tool()); return Status.FAILED; }
         if (BuiltInRegistries.ENTITY_TYPE.containsKey(rl) && !BuiltInRegistries.BLOCK.containsKey(rl)) {
-            var type = BuiltInRegistries.ENTITY_TYPE.get(rl);
-            var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS), e -> e.getType() == type && e.isAlive());
+            // Variant acceptance: any species/block variant registered as an
+            // interact source for this item+tool satisfies the step (bee nest
+            // planned, beehive in sight must not search away, run 51564598021;
+            // cow planned, goat in sight likewise).
+            var variantTypes = new java.util.HashSet<net.minecraft.world.entity.EntityType<?>>();
+            for (Source o : KnowledgeLoader.KNOWLEDGE.sourcesFor(item))
+                if (o.kind() == Source.Kind.INTERACT && java.util.Objects.equals(o.tool(), src.tool())
+                        && BuiltInRegistries.ENTITY_TYPE.containsKey(Compat.id(o.id()))
+                        && !BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
+                    variantTypes.add(BuiltInRegistries.ENTITY_TYPE.get(Compat.id(o.id())));
+            var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS),
+                    e -> variantTypes.contains(e.getType()) && e.isAlive());
             if (near.isEmpty()) return searchStep(src, true);
             var animal = near.stream().min(java.util.Comparator.comparingDouble(me::distanceToSqr)).get();
             if (me.distanceToSqr(animal) > 4.0) { gotoEntity(animal); return Status.RUNNING; }
@@ -6513,8 +6523,14 @@ final class EntityBody implements Body {
         if (target == null) {
             if (--scanCooldown > 0) { if (searchLegTarget != null) return searchStep(src, false); return Status.RUNNING; }
             scanCooldown = 20;
-            target = findBlock(BuiltInRegistries.BLOCK.get(rl));
-            while (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(BuiltInRegistries.BLOCK.get(rl)); }
+            var variantBlocks = new java.util.HashSet<Block>();
+            for (Source o : KnowledgeLoader.KNOWLEDGE.sourcesFor(item))
+                if (o.kind() == Source.Kind.INTERACT && java.util.Objects.equals(o.tool(), src.tool())
+                        && BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
+                    variantBlocks.add(BuiltInRegistries.BLOCK.get(Compat.id(o.id())));
+            if (variantBlocks.isEmpty()) variantBlocks.add(BuiltInRegistries.BLOCK.get(rl));
+            target = findBlock(variantBlocks);
+            while (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(variantBlocks); }
             if (target == null) return searchStep(src, false);
         }
         if (!fluidBlock) {
