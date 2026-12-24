@@ -3,6 +3,10 @@ package dev.playertwo.core.brain;
 import com.google.gson.*;
 import dev.playertwo.core.category.Composition;
 import dev.playertwo.core.plan.*;
+import dev.playertwo.core.event.EventQueue;
+import dev.playertwo.core.event.FactEvent;
+import dev.playertwo.core.event.StateDecider;
+import dev.playertwo.core.report.EventRing;
 import dev.playertwo.core.survival.Instinct;
 import dev.playertwo.core.work.Order;
 import dev.playertwo.core.work.Schedule;
@@ -67,6 +71,26 @@ public final class Companion {
     /** What the owner has asked for and not yet had taken away: idle chores don't spend it. */
     private final Map<String, Integer> kept = new HashMap<>();
     private Instinct.Reflex reflex = Instinct.Reflex.NONE;
+    // Event overlay (docs/event-overlay-spec.md): owners emit facts, State
+    // (this brain) classifies each one ignore/queue/interrupt/replan once
+    // per tick, physical execution emits outcome facts back. Instinct is
+    // the survival subscriber; the EventRing is the bus log.
+    private final EventRing eventBus = new EventRing(300);
+    private final EventQueue events = new EventQueue(eventBus);
+    private final Instinct.Subscriber instinct = new Instinct.Subscriber();
+    private List<StateDecider.Decision> lastDecisions = List.of();
+    private boolean wasNight, wasFull;
+    private final Set<String> wasWornOut = new HashSet<>();
+    private String lastStepFailureFingerprint = "";
+    private boolean followPaused;
+
+    /** A topology owner emits a fact; State classifies it at the next tick drain. */
+    public void publish(FactEvent fact) { events.publish(fact); }
+    /** The bus log: fact -> decision -> intent -> outcome, repeats collapsed. */
+    public List<String> eventLog(int n) { return eventBus.meaningfulTail(n); }
+    /** State's classifications from the most recent tick drain. */
+    public List<StateDecider.Decision> lastEventDecisions() { return lastDecisions; }
+    public boolean followPaused() { return followPaused; }
     private String lastProblem = "";
     private int lastProblemAt = -10000;
     private static final int PROBLEM_TTL = 20 * 120; // 2 min before an old failure stops showing in status/why
@@ -87,6 +111,8 @@ public final class Companion {
 
     private int idleHoldUntil;
     private void ended(String result, String problem) {
+        if (result.equals("done"))
+            publish(FactEvent.of(FactEvent.Kind.GOAL_DONE, String.valueOf(goal), "goal done", ticks));
         // A failed order is not instantly buried under idle chores: the owner (and any
         // failure dump) gets a minute where the companion is visibly done, not wandering.
         if (result.equals("failed") && !idleDriven) idleHoldUntil = ticks + 1200;
@@ -106,6 +132,7 @@ public final class Companion {
                      dev.playertwo.core.adapter.AdapterRegistry adapters) {
         this.body = body; this.planner = planner; this.prefs = prefs; this.adapters = adapters;
         body.keep(Collections.unmodifiableMap(kept));
+        events.subscribe(instinct);
     }
 
     public void settings(Settings s) { this.settings = s; }
@@ -136,6 +163,7 @@ public final class Companion {
 
     /** Explicit command: replaces whatever the companion was doing, including idle chores and anything queued. */
     public void setGoal(Goal g) {
+        publish(FactEvent.of(FactEvent.Kind.ORDER_REPLACED, String.valueOf(g), "explicit order", ticks));
         if (!(g instanceof Goal.Follow || g instanceof Goal.Stay)) clearProblem();
         if (!(g instanceof Goal.Unload)) ended("cancelled", "");
         queue.clear(); autoBuilt.clear(); manaResupplies = 0;
@@ -151,18 +179,25 @@ public final class Companion {
             start(g, false); return true;
         }
         if (queue.size() >= MAX_QUEUE) return false;
+        publish(FactEvent.of(FactEvent.Kind.ORDER_QUEUED, String.valueOf(g), "queued order", ticks));
         queue.add(g);
         return true;
     }
 
     /** Give up the current job and move on to the next. */
-    public void skip() { ended("cancelled", ""); next(); }
+    public void skip() {
+        publish(FactEvent.of(FactEvent.Kind.ORDER_CANCELLED, String.valueOf(goal), "current goal cancelled", ticks));
+        ended("cancelled", ""); next();
+    }
 
     /** Drop one queued goal by position (GUI queue Cancel). False if there is no such entry. */
     public boolean cancelQueued(int index) {
         if (index < 0 || index >= queue.size()) return false;
         var it = queue.iterator();
-        for (int i = 0; i <= index; i++) { it.next(); if (i == index) it.remove(); }
+        for (int i = 0; i <= index; i++) { Goal q = it.next(); if (i == index) {
+            publish(FactEvent.of(FactEvent.Kind.ORDER_CANCELLED, String.valueOf(q), "queued goal cancelled", ticks));
+            it.remove();
+        } }
         return true;
     }
 
@@ -208,7 +243,11 @@ public final class Companion {
     public void tick() {
         ticks++;
         clock++;
+        boolean sleepQueued = drainEvents();
         if (survive()) return;
+        if (sleepQueued && goal instanceof Goal.Follow && queue.isEmpty()) {
+            start(new Goal.Sleep(), false); return;
+        }
         if (baseTrip()) return;
         // Java 17 target (1.20.1): no pattern-matching switch.
         if (goal instanceof Goal.Follow) {
@@ -218,7 +257,7 @@ public final class Companion {
             // following/idling in the cave. The body refuses when the owner is nearby
             // underground too, so this never abandons an owner who is down there.
             if (body.escapeIfUnderground()) return;
-            body.execute(new Primitive.Navigate("owner", "follow"));
+            if (!followPaused) body.execute(new Primitive.Navigate("owner", "follow"));
             // Own hunger is survival, not an idle chore: hungry with nothing
             // consumable carried, the planner obtains quantified food without
             // waiting for the owner to idle (it still yields to an explicit order).
@@ -367,17 +406,85 @@ public final class Companion {
         return true;
     }
 
+    /**
+     * Publish this tick's felt/world facts, drain the queue in priority
+     * order, and classify each fact. Returns true when State queued sleep
+     * (idle/following with a bed at nightfall; an active goal ignores it).
+     */
+    private boolean drainEvents() {
+        var v = body.vitals();
+        boolean working = !(goal instanceof Goal.Follow || goal instanceof Goal.Stay) || idleDriven;
+        instinct.observe(v, working);
+        if (v.burning()) publish(FactEvent.of(FactEvent.Kind.ON_FIRE, "", "burning", ticks));
+        if (v.drowning()) publish(FactEvent.of(FactEvent.Kind.DROWNING, "", "head under water", ticks));
+        if (v.threat() >= 0 && v.threat() <= 12)
+            publish(FactEvent.of(FactEvent.Kind.THREAT_SEEN, "threat",
+                    v.threats() + " attacking" + (!v.weapon() && v.threats() >= 3 ? ", hopeless bare-handed" : ""),
+                    v.health(), ticks));
+        if (v.hunger() <= 0) publish(FactEvent.of(FactEvent.Kind.STARVING, "", "hunger 0", v.hunger(), ticks));
+        else if (v.hunger() <= dev.playertwo.core.category.state.Hunger.HUNGRY_AT)
+            publish(FactEvent.of(FactEvent.Kind.HUNGER_LOW, "", "hunger " + v.hunger(), v.hunger(), ticks));
+        if (v.health() < 0.75) publish(FactEvent.of(FactEvent.Kind.HEALTH_LOW, "", "health " + v.health(), v.health(), ticks));
+        if (v.harmfulEffect()) publish(FactEvent.of(FactEvent.Kind.HARMFUL_EFFECT, "", "harmful effect active", ticks));
+        if (v.ownerFood() <= dev.playertwo.core.category.state.Hunger.HUNGRY_AT)
+            publish(FactEvent.of(FactEvent.Kind.OWNER_HUNGRY, "", "owner food " + v.ownerFood(), ticks));
+        if (v.fireNearby()) publish(FactEvent.of(FactEvent.Kind.FIRE_NEARBY, "", "fire nearby", ticks));
+        if (v.dark() && v.torches()) publish(FactEvent.of(FactEvent.Kind.DARKNESS, "", "dark where it stands", ticks));
+        long tod = Math.floorMod(body.dayTime(), 24000);
+        boolean night = tod >= 12542 && tod < 23460;
+        if (night && !wasNight) publish(FactEvent.of(FactEvent.Kind.NIGHTFALL, "", "night fell", ticks));
+        wasNight = night;
+        boolean full = body.freeSlots() <= 0;
+        if (full && !wasFull) publish(FactEvent.of(FactEvent.Kind.INVENTORY_FULL, "", "no free slots", ticks));
+        wasFull = full;
+        Set<String> worn = body.wornOut();
+        for (String tool : worn)
+            if (wasWornOut.add(tool))
+                publish(FactEvent.of(FactEvent.Kind.TOOL_LOW, tool, "every copy nearly worn out", ticks));
+        wasWornOut.retainAll(worn);
+
+        List<FactEvent> drained = events.drain();
+        boolean bed = body.inventory().keySet().stream().anyMatch(i -> i.endsWith("_bed"));
+        var ctx = new StateDecider.Context(
+                goal.finite() || goal instanceof Goal.Farm || goal instanceof Goal.Duty || goal instanceof Goal.GoTo,
+                idleDriven, goal instanceof Goal.Follow, steps.isEmpty(),
+                v.food(), v.food(), body.inventory().keySet().stream().anyMatch(i -> i.endsWith("totem_of_undying")),
+                v.health() < Instinct.FLEE_HEALTH, bed, false, false,
+                // Fingerprint is the expensive read; only a step failure needs it.
+                drained.stream().anyMatch(f -> f.kind() == FactEvent.Kind.STEP_FAILED)
+                        && !body.stateFingerprint().equals(lastStepFailureFingerprint), false,
+                idleGateOpen(), !followPaused);
+        List<StateDecider.Decision> decisions = new ArrayList<>();
+        boolean sleepQueued = false;
+        for (FactEvent fact : drained) {
+            StateDecider.Decision d = StateDecider.decide(fact, ctx);
+            decisions.add(d);
+            events.decided(fact, d);
+            if (d.handling() != StateDecider.Handling.IGNORE || fact.kind() == FactEvent.Kind.NIGHTFALL)
+                body.decision("event:" + fact.kind(), fact.subject(),
+                        d.handling() + " " + d.intent() + " -- " + d.reason()
+                                + (fact.repeats() > 1 ? " (x" + fact.repeats() + ")" : ""));
+            if (d.intent() == StateDecider.Intent.SLEEP) sleepQueued = true;
+            if (d.intent() == StateDecider.Intent.PAUSE_FOLLOW) followPaused = true;
+            if (d.intent() == StateDecider.Intent.RESUME_FOLLOW) followPaused = false;
+        }
+        lastDecisions = List.copyOf(decisions);
+        return sleepQueued;
+    }
+
     /** @return true if instinct used this tick */
     private boolean survive() {
-        boolean working = !(goal instanceof Goal.Follow || goal instanceof Goal.Stay) || idleDriven;
-        Instinct.Reflex r = Instinct.decide(body.vitals(), working);
+        Instinct.Reflex r = instinct.reflex();
         if (r != reflex) {
             reflex = r;
             if (r != Instinct.Reflex.NONE) { body.debug("instinct " + r); body.decision("survival-reflex", String.valueOf(goal), String.valueOf(r)); }
         }
         // Feeding the owner only fits around following them.
         if (r == Instinct.Reflex.NONE || r == Instinct.Reflex.FEED_OWNER && !(goal instanceof Goal.Follow)) return false;
-        return body.react(r) == Status.RUNNING;
+        Status st = body.react(r);
+        publish(FactEvent.of(FactEvent.Kind.INTENT_OUTCOME, "instinct:" + r,
+                "reflex " + r + " -> " + st + "; goal and plan unchanged", ticks));
+        return st == Status.RUNNING;
     }
 
     private void once(Status st, String done, String failed, String why) {
@@ -906,6 +1013,11 @@ public final class Companion {
             body.debug("step " + st + ": " + s);
             body.decision(st == Status.SUCCESS ? "step-done" : "step-failed", item,
                     s + (st == Status.FAILED && !body.problem().isEmpty() ? "; " + body.problem() : ""));
+            if (st == Status.FAILED) {
+                publish(FactEvent.of(FactEvent.Kind.STEP_FAILED, item,
+                        body.problem().isEmpty() ? String.valueOf(s) : body.problem(), ticks));
+                lastStepFailureFingerprint = body.stateFingerprint();
+            }
         }
         if (st == Status.SUCCESS) {
             steps.poll(); failures = 0; lastStepProblem = ""; lastStepProblemItem = "";

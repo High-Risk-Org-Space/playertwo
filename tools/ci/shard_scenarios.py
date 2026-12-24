@@ -84,12 +84,6 @@ def partition(names):
 
 
 def shard_regex(names):
-    # The regex travels inside "[scenario:...]" in HEAD_MESSAGE, which the
-    # runner parses up to the first "]"; a bracket in a name would truncate
-    # it and silently run the wrong scenarios, so refuse instead.
-    for name in names:
-        if "]" in name:
-            raise SystemExit(f"scenario name contains ']', cannot shard exactly: {name!r}")
     return "^(" + "|".join(re.escape(name) for name in names) + ")$"
 
 

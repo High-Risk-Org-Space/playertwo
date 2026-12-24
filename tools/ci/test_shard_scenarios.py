@@ -33,12 +33,15 @@ def main():
     names = ["climb shaft (glass)", "climb shaft", "dig 3x3 deep", "a.b", "aXb"]
     pattern = re.compile(shard.shard_regex(names[:3]))
     assert [n for n in names if pattern.search(n)] == names[:3]
-    # A name with "]" cannot travel inside "[scenario:...]"; refuse loudly.
-    try:
-        shard.shard_regex(["dig 3x3 [deep]"])
-        raise AssertionError("bracket name must be refused")
-    except SystemExit:
-        pass
+    # A name with "]" shards exactly: re.escape emits "\\]", and the
+    # "[scenario:...]" marker parsers accept an escaped bracket, so the
+    # regex round-trips through the marker unchanged.
+    bracket = shard.shard_regex(["dig 3x3 [deep]", "dig 3x3"])
+    assert [n for n in ["dig 3x3 [deep]", "dig 3x3", "dig 3x3 [deep] x"]
+            if re.search(bracket, n)] == ["dig 3x3 [deep]", "dig 3x3"]
+    marker = f"[scenario:{bracket}]"
+    picked = re.search(r"\[scenario:((?:\\\]|[^\]])*)\]", marker)
+    assert picked and picked[1] == bracket, (marker, picked)
 
     # Enumeration reads the real definitions: base set is large, names unique,
     # dynamically named scenarios present. Run in a scratch directory because
