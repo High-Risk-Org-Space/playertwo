@@ -11,7 +11,7 @@ cannot/not proven.
 
 | Primitive | Verdict | Binding exception |
 |---|---|---|
-| Navigate any terrain | Partial | A* refuses lava/portal/block-entity/fluid cells; greedy fallback second path; nav suite no audited pass |
+| Navigate any terrain | Partial | Portal transit + swim are costed moves in one route plan (Navigate legs, ApproachPath PORTAL_COST; goto across water + portal_trip pass, runs 51584078352/51586162045); lava/block-entity cells still refused; follow through portal/water has no owner in scenario harness, leg units only |
 | Dig any block, right tool | Partial | Passage digging drops without right tool; no shears kind; guards in callers not mineCell |
 | Place any block | Cannot as stated | Scaffold material list; default-state placement, no support/orientation; no place order |
 | Find/search any item/block/mob/habitat | Partial | Biome habitat targeting + derived search routes (find-gather lane); ring bound 264, exhaustion budget |
@@ -25,13 +25,13 @@ cannot/not proven.
 | Build structures | Partial | Arbitrary layout order syntax proven (exact cells, oriented stair, run 51575398956); placement state/support limits of Place primitive remain |
 | Store/retrieve/deposit | Partial | Remembered containers, range limits, name-regex storage recognition, stale snapshots |
 | Equip adequate armour/weapon | Partial | Sword-only weapon adequacy; full-set iron armour fixed tier; no shield/enchant adequacy |
-| Eat/heal/survive | Partial | Instant heal, no hunger model; golden apples excluded; no potion/milk/totem |
-| Swim | Partial | One proven arena; teleport fallback; drowning failures recorded |
+| Eat/heal/survive | Partial | Own hunger state + use-held-item primitive derived from animation/components: hungry eats, milk cure, healing potion drink, totem offhand, planner obtains food (scenarios pass runs 51584078352/51586162045); death-save derivation mirrors vanilla totem rule in Compat (no component this version) |
+| Swim | Partial | Swim priced per cell in ApproachPath, goto-across-water scenario pass run 51584078352; stuck-in-water teleport last resort remains in swim() housekeeping, not in Navigate/follow |
 | Climb ladder/vine | Not proven | No climbable handling; pillar/stair only |
 | Pillar/bridge | Partial | Scaffold list bound; teardown may abandon |
 | Sleep/bed | Cannot | No sleeping; bed only sets respawn, only if wool carried |
 | Interact stations/machines | Partial | Enchant/anvil/grindstone prerequisites planner-obtained storage-first (lapis from chest proven, run 51575398956), brew fuel/bottles fetched; XP levels and anvil repair material still named failures, powered stations still standing/blueprint |
-| Follow/come/stay | Not proven | Come = follow indefinitely; teleport fallback; no dedicated scenario |
+| Follow/come/stay | Partial | Come terminates, follow/come state (dimension, cell) to Navigate, no teleport/portal special caller; no owner in scenario harness so follow-through-portal/water unproven in game, Navigate leg units + goto/portal scenarios only |
 | Quantified obtain X of Y | Partial | Depth/node bounds; cyclic production unplannable; source exclusions |
 
 ## Rules
