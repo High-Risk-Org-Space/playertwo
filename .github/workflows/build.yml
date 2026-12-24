@@ -51,6 +51,7 @@ jobs:
           failed=0
           python3 -I tools/ci/check_exec.py || failed=1
           python3 -I tools/ci/check_scenarios.py || failed=1
+          python3 -I tools/ci/check_entitybody_map.py || failed=1
           sh ./gradlew --no-daemon --console=plain :core:test || failed=1
           node --test tools/telemetry/test/worker.test.mjs
           python3 tools/ci/test_dump_format.py && python3 tools/ci/test_stall.py && python3 tools/ci/test_shard_scenarios.py || failed=1

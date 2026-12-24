@@ -7,7 +7,7 @@ import java.util.stream.Collectors;
 
 /**
  * Every main-source component class in core and mc-common, assigned to one of
- * the eleven {@link Category categories} plus separate state management, or to the goal/planner layer, or to
+ * the eleven {@link Category categories} plus separate state management, a separate system * (perception, planning, communication), the goal/planner layer, or
  * infrastructure that is not behaviour (docs/category-regroup-spec.md). A core
  * test scans both source trees and fails on an unmapped or stale entry, so a
  * new executor cannot appear outside the taxonomy. Classes still spanning
@@ -21,6 +21,7 @@ public final class ComponentMap {
         record Of(Category category) implements Placement {}
         record GoalLayer() implements Placement {}
         record Infrastructure() implements Placement {}
+        record System(String name) implements Placement {}
     }
 
     /** One component class and where it sits. */
@@ -78,11 +79,13 @@ public final class ComponentMap {
             c("core/src/main/java/dev/playertwo/core/nav/Navigate.java", "Navigate", cat(Category.NAVIGATION), "route decision as costed legs"),
             c("core/src/main/java/dev/playertwo/core/nav/PathCommitment.java", "PathCommitment", cat(Category.NAVIGATION), "one committed path at a time"),
             c("core/src/main/java/dev/playertwo/core/nav/SkipRegistry.java", "SkipRegistry", cat(Category.NAVIGATION), "skipped-cell reasons and state change"),
+            c("core/src/main/java/dev/playertwo/core/plan/Composition.java", "Composition", GOAL, "goal decomposition into primitives"),
             c("core/src/main/java/dev/playertwo/core/plan/Estimates.java", "Estimates", GOAL, "rough item prices for the planner"),
             c("core/src/main/java/dev/playertwo/core/plan/ExclusionGate.java", "ExclusionGate", GOAL, "failed-source exclusion until state changes"),
             c("core/src/main/java/dev/playertwo/core/plan/Plan.java", "Plan", GOAL, "an ordered plan of steps"),
             c("core/src/main/java/dev/playertwo/core/plan/Planner.java", "Planner", GOAL, "the one planner composing categories"),
             c("core/src/main/java/dev/playertwo/core/plan/Preferences.java", "Preferences", cat(Category.STATE_MANAGEMENT), "player-editable preferences"),
+            c("core/src/main/java/dev/playertwo/core/plan/Primitive.java", "Primitive", GOAL, "primitive action set from taxonomy composition"),
             c("core/src/main/java/dev/playertwo/core/plan/SearchCoverage.java", "SearchCoverage", cat(Category.FINDING), "search coverage and exhaustion model"),
             c("core/src/main/java/dev/playertwo/core/plan/SearchDerivation.java", "SearchDerivation", cat(Category.FINDING), "how an unseen source is searched for"),
             c("core/src/main/java/dev/playertwo/core/plan/SearchPlan.java", "SearchPlan", cat(Category.FINDING), "systematic unseen-source search"),
@@ -144,8 +147,10 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/TelemetrySender.java", "TelemetrySender", INFRA, "telemetry sending"),
             c("mc-common/src/main/java/dev/playertwo/mc/WorkRunner.java", "WorkRunner", GOAL, "area-job execution spanning categories; split pending PR 208/209 merge"),
             c("mc-common/src/main/java/dev/playertwo/mc/WorldData.java", "WorldData", INFRA, "shared world data persistence"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/communication/Reporter.java", "Reporter", new Placement.System("Communication"), "communication owner: say, problem, debug, decision timeline"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/Bag.java", "Bag", cat(Category.INVENTORY), "inside of a backpack item"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/navigation/SwimMoveControl.java", "SwimMoveControl", cat(Category.NAVIGATION), "swim-aware move control"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Recognition.java", "Recognition", new Placement.System("Perception:Recognition"), "perception recognition owner: naming what a thing is"),
             c("mc-common/src/main/java/dev/playertwo/mc/client/CompanionRenderer.java", "CompanionRenderer", INFRA, "client rendering"),
             c("mc-common/src/main/java/dev/playertwo/mc/client/CompanionScreen.java", "CompanionScreen", INFRA, "client GUI screen")
     );

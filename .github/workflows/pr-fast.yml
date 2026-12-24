@@ -20,7 +20,8 @@ jobs:
       timeout_minutes: 25
       check_cmd: |
         python3 -I tools/ci/check_exec.py || exit 1
-        python3 -I tools/ci/check_scenarios.py || exit 1
+        python3 -I tools/ci/check_scenarios.py
+        python3 -I tools/ci/check_entitybody_map.py || exit 1
         sh ./gradlew --no-daemon --console=plain :core:test
         node --test tools/telemetry/test/worker.test.mjs
         python3 tools/ci/test_dump_format.py && python3 tools/ci/test_stall.py && python3 tools/ci/test_shard_scenarios.py

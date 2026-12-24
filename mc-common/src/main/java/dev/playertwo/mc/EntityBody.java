@@ -63,8 +63,6 @@ final class EntityBody implements Body {
     private BlockPos jobAnchor;
     private BlockPos target;
     private float mining;
-    /** Meaningful actions/decisions for failure dumps; raw per-tick detail stays in the debug log. */
-    private final EventRing events = new EventRing(300);
     /** Waypoints/stops/activity changes for failure dumps, collapsed instead of one line per second. */
     private final MovementTrail movement = new MovementTrail(40);
     /** Last few distinct state snapshots: final state plus immediate transition, repeats as xN. */
@@ -90,6 +88,8 @@ final class EntityBody implements Body {
     private final DragonFight dragon;
     private EnchantWork enchantWork;
     private final Explorer explorer;
+    /** Communication owner: say/problem/debug/decision timeline. */
+    final dev.playertwo.mc.category.communication.Reporter reporter;
 
     EntityBody(CompanionEntity me) {
         this.me = me;
@@ -98,6 +98,7 @@ final class EntityBody implements Body {
         runner = new WorkRunner(me, this);
         dragon = new DragonFight(me, this);
         explorer = new Explorer(me, this);
+        reporter = new dev.playertwo.mc.category.communication.Reporter(me);
         seenCooldown = me.getId() % 100; // companions don't all look around on the same tick
     }
 
@@ -105,13 +106,10 @@ final class EntityBody implements Body {
 
     // ---- shared with the other parts of the body ----------------------------------------------
 
-    private String problem = "";
-    private int problemAt;
-
-    void fail(String why) { problem = why; problemAt = me.tickCount; dbg("problem: " + why); }
+    void fail(String why) { reporter.fail(why); }
 
     @Override
-    public String problem() { return me.tickCount - problemAt < 1200 ? problem : ""; }
+    public String problem() { return reporter.problem(); }
 
     /** A stand-in player at the companion's position, acting for its owner, so claims and protections apply as they would to them. */
     ServerPlayer fakePlayer() {
@@ -1227,54 +1225,23 @@ final class EntityBody implements Body {
     private LivingEntity lastFought;
 
     @Override
-    public void debug(String line) {
-        if (line.startsWith("goal ") && !line.endsWith("(idle chore)")) DebugLog.markTask(me.getName().getString());
-        dbg(line);
-    }
+    public void debug(String line) { reporter.debug(line); }
 
-    private String lastDbg = ""; private int lastDbgTick = -1000, suppressed;
+    void dbg(String line) { reporter.dbg(line); }
 
-    /** Same line again within 5 s is counted, not repeated, so a stuck loop doesn't bury the log. */
-    void dbg(String line) {
-        if (line.equals(lastDbg) && me.tickCount - lastDbgTick < 100) { suppressed++; return; }
-        if (suppressed > 0) DebugLog.log(me.getName().getString(), "(previous line repeated " + suppressed + " more times)");
-        suppressed = 0; lastDbg = line; lastDbgTick = me.tickCount;
-        DebugLog.log(me.getName().getString(), line);
-    }
-
-    /** Record one detailed action for the failure dump: subsystem, caller, target, mining
-     *  before/after, navigation state, position, reason. Repeats collapse in the ring. */
     void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason) {
-        // Also to the debug log (dbg suppresses consecutive identical lines for
-        // 100t): the stall detector reads log lines live, the ring only reaches
-        // the post-stall dump — registerPoi x19435 (segment 51304101027) was
-        // counted in the dump but invisible to any detector while it repeated.
-        dbg("decision-event " + subsystem + "/" + caller + "/" + action
-                + (at == null ? "" : " @ " + at.toShortString())
-                + (reason == null || reason.isEmpty() ? "" : " " + reason));
-        events.add(new EventRing.Event(me.tickCount, subsystem, caller, action,
-                at == null ? "" : at.toShortString(), miningBefore, miningAfter,
-                me.getNavigation().isDone() ? "idle" : "moving",
-                me.blockPosition().toShortString(), reason == null ? "" : reason));
+        reporter.event(subsystem, caller, action, at, miningBefore, miningAfter, reason);
     }
 
     void event(String subsystem, String caller, String action, BlockPos at, String reason) {
-        event(subsystem, caller, action, at, mining, mining, reason);
+        reporter.event(subsystem, caller, action, at, mining, mining, reason);
     }
 
-    /** Brain decision (goal/plan/step/idle/stop) recorded with tick, position and reason. */
     @Override public void decision(String action, String target, String reason) {
-        dbg("decision-event decision/brain/" + action
-                + (target == null || target.isEmpty() ? "" : " " + target)
-                + (reason == null || reason.isEmpty() ? "" : " " + reason));
-        events.add(new EventRing.Event(me.tickCount, "decision", "brain", action,
-                target == null ? "" : target, -1, -1,
-                me.getNavigation().isDone() ? "idle" : "moving",
-                me.blockPosition().toShortString(), reason == null ? "" : reason));
+        reporter.decision(action, target, reason);
     }
 
-    /** The last meaningful actions/decisions, oldest first, for /companion debug events and dumps. */
-    List<String> recentEvents(int n) { return events.meaningfulTail(n); }
+    List<String> recentEvents(int n) { return reporter.recentEvents(n); }
 
     /** Zero the live mining progress, recording who did it and how much was lost. Per-cell
      *  progress is kept, so returning to the cell resumes instead of starting over. */
@@ -1851,18 +1818,13 @@ final class EntityBody implements Body {
 
     int count(String item) { return inventory().getOrDefault(item, 0); }
 
-    static String idOf(ItemStack s) { return BuiltInRegistries.ITEM.getKey(s.getItem()).toString(); }
+    static String idOf(ItemStack s) { return dev.playertwo.mc.category.perception.Recognition.idOf(s); }
 
     @Override
     public int ownerIdleTicks() { return idleTicks; }
 
     @Override
-    public void say(String message) {
-        ServerPlayer owner = me.ownerPlayer();
-        Component c = Component.literal("<" + me.getName().getString() + "> " + message);
-        if (owner != null) owner.sendSystemMessage(c);
-        else level().getServer().getPlayerList().broadcastSystemMessage(c, false);
-    }
+    public void say(String message) { reporter.say(message); }
 
     private BlockPos followFrom;
     private int followStillSince;
@@ -5370,7 +5332,7 @@ final class EntityBody implements Body {
                 || (build.name().equals("shelter") && badShelterAnchors.contains(buildAnchor))) beginBuild(build);
     }
 
-    @Override public void clearProblem() { problem = ""; }
+    @Override public void clearProblem() { reporter.clearProblem(); }
 
     @Override
     public boolean escapeIfUnderground() {
@@ -5466,16 +5428,11 @@ final class EntityBody implements Body {
 
     /** AE2 cables are parts clicked onto a neighbouring face, not blocks a layout can set down. */
     private static boolean isAe2Cable(String item) {
-        return item.startsWith("ae2:") && item.endsWith("_cable") && !item.contains("pattern");
+        return dev.playertwo.mc.category.perception.Recognition.isAe2Cable(item);
     }
 
-    /** AE2 parts that live on a cable bus: the cable itself, and the terminals fitted onto its faces. */
     private static boolean isAe2Part(String item) {
-        return isAe2Cable(item) || switch (item) {
-            case "ae2:terminal", "ae2:crafting_terminal", "ae2:pattern_encoding_terminal",
-                    "ae2:pattern_access_terminal", "ae2:cable_interface", "ae2:cable_pattern_provider" -> true;
-            default -> false;
-        };
+        return dev.playertwo.mc.category.perception.Recognition.isAe2Part(item);
     }
 
     /** Clicks spent on one AE2 part cell, so a part AE2 refuses fails by name instead of looping. */
@@ -5723,9 +5680,7 @@ final class EntityBody implements Body {
 
     /** An enum constant by name, or null where this version of the mod has no such constant. */
     private static Object enumValue(Class<?> enumClass, String name) {
-        for (Object constant : enumClass.getEnumConstants())
-            if (((Enum<?>) constant).name().equals(name)) return constant;
-        return null;
+        return dev.playertwo.mc.category.perception.Recognition.enumValue(enumClass, name);
     }
 
     /** The relative side name for an absolute side of a machine facing {@code facing}. */
@@ -9977,7 +9932,7 @@ final class EntityBody implements Body {
     }
 
     private static boolean isWornOut(ItemStack s) {
-        return s.isDamageableItem() && s.getDamageValue() >= s.getMaxDamage() * 0.9;
+        return dev.playertwo.mc.category.perception.Recognition.isWornOut(s);
     }
 
     private static String toolCategory(ItemStack s) {

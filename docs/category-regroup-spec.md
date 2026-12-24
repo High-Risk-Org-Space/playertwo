@@ -231,11 +231,16 @@ specs. Those files are not edited here. Consequences, not hidden:
 - `EntityBody` (11,034 lines) still implements most category executors
   in one class, including goal-named `enchant/anvil/grindstone/
   smeltery/dragonFight/job/gather` methods and the per-source-kind
-  gather switch. Splitting it into per-category components
-  (`mc/category/<category>/…`) and deleting the goal-named methods
-  behind `Body.interact` waits for #208/#209/#215 to merge, then
-  this branch rebases and the split lands as the follow-up. Until then
-  the capability matrix must not claim the internals are regrouped.
+  gather switch. The split has started ahead of #208/#209/#215 merging
+  (user priority): `docs/entitybody-topology-map.md` assigns every one
+  of its 418 methods to exactly one topology owner (eleven categories,
+  Perception Sight/Memory/Recognition, Planning, Communication, state
+  management; four unassigned shared-platform methods named), enforced
+  by `tools/ci/check_entitybody_map.py` in the gate. Communication
+  (Reporter) and Perception Recognition pure helpers are extracted;
+  the rest extract owner by owner in the map's order, rebasing over
+  #208/#209/#215 as they merge. Until an owner lands, the capability
+  matrix must not claim its internals are regrouped.
 - `EnchantWork`, `SmelteryWork`, `DragonFight` keep their names: their
   only referencer is `EntityBody`. They are interaction /
   fighting compositions in ComponentMap, renamed when EntityBody splits.
