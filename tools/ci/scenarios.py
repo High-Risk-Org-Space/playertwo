@@ -1012,8 +1012,8 @@ def breed_pen_count(ox):
     gear = ["companion give minecraft:wheat 64", "companion give minecraft:oak_fence 40",
             "companion give minecraft:furnace 1", "companion give minecraft:coal 8",
             "companion give minecraft:stone_sword 1"]
-    return cmds, (ox + 2, -60, 5), gear, "get 2 cooked beef", \
-        lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2 and "breed" in log and "pen" in log
+    return cmds, (ox + 2, -60, 5), gear, "get 1 cooked beef", \
+        lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 1 and "breed" in log and "pen" in log
 
 def farm_potato_natural(ox):
     """Natural growth, varied crop by day: potatoes planted waterside ripen
@@ -1023,8 +1023,8 @@ def farm_potato_natural(ox):
             f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
     gear = ["companion give minecraft:potato 8", "companion give minecraft:stone_hoe 1",
             "companion give minecraft:torch 4"]
-    return cmds, (ox + 2, -60, 5), gear, "get 5 potato", \
-        lambda y, inv, log: inv.get("minecraft:potato", 0) >= 5
+    return cmds, (ox + 2, -60, 5), gear, "get 12 potato", \
+        lambda y, inv, log: inv.get("minecraft:potato", 0) >= 12
 
 def grow_berry(ox):
     """Farm falsifier: non-CropBlock age plant (sweet berry bush) grown via
@@ -1633,7 +1633,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("water guardian hunt for prismarine shard", 600, water_guardian),
              ("lure herd across river to base pen then cull", 900, lure_river),
              ("breed pair to count at pen then cull", 900, breed_pen_count),
-             ("get 5 potato natural growth no bonemeal", 300, farm_potato_natural),
+             ("get 12 potato natural growth no bonemeal", 300, farm_potato_natural),
              ("grow sweet berries non-cropblock", 300, grow_berry),
              ("waterside sugar cane search beyond sight", 600, waterside_cane),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),

@@ -1035,6 +1035,24 @@ public final class KnowledgeLoader {
                 var killer = Platform.fakePlayer(level, null);
                 for (int i = 0; i < samples; i++)
                     for (ItemStack drop : Compat.mobLoot(server, level, living, origin, killer)) if (!drop.isEmpty()) totals.merge(id(drop), drop.getCount(), Integer::sum);
+                if (totals.isEmpty()) {
+                    // Code drops are not in the loot table (wither star): sample an
+                    // actual death, derived the same way for any mob, then clean up.
+                    try {
+                        living.setPos(origin.x, origin.y, origin.z);
+                        if (level.addFreshEntity(living)) {
+                            living.die(level.damageSources().playerAttack(killer));
+                            for (var drop : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                                    new net.minecraft.world.phys.AABB(origin, origin).inflate(4))) {
+                                totals.merge(id(drop.getItem()), drop.getItem().getCount() * samples, Integer::sum);
+                                drop.discard();
+                            }
+                            living.discard();
+                        }
+                    } catch (RuntimeException ex) {
+                        LOG.debug("Death-drop sample skipped {}: {}", type, ex.toString());
+                    }
+                }
                 String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
                 // Equipment adequacy declared from the mob's own traits, like a block's
