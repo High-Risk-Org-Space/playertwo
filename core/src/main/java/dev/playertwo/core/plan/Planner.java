@@ -12,7 +12,9 @@ import java.util.*;
  * and picks the cheapest route, discounting for what is actually nearby via {@link Availability}.
  */
 public final class Planner {
-    private static final int MAX_DEPTH = 16;
+    // No depth table: a chain's real bound is the cycle check (an item cannot
+    // repeat on the stack) plus the searched-node resource limit below, which
+    // reports as a named problem instead of silent infeasibility.
     private static final int MAX_ALTERNATIVES = 4;
     /**
      * Plans run on the server tick. If looking at every route takes more than the first many steps, look again taking
@@ -166,7 +168,6 @@ public final class Planner {
         int have = in.have.getOrDefault(item, 0);
         if (have >= count) return in;
         if (stack.contains(item)) { boundReason = "cyclic production: " + String.join(" -> ", stack) + " -> " + item; return null; }
-        if (depth > MAX_DEPTH) { boundReason = "planner depth bound " + MAX_DEPTH + " reached at " + item; return null; }
         int need = count - have;
         if (++searched > limit) { boundReason = "planner search bound " + limit + " reached at " + item; return null; }
         if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0) return null;
@@ -628,7 +629,7 @@ public final class Planner {
     /** Plan the generation layout that supplies a standing charge-fed station. */
     private State buildChargeSupply(String station, State in, Deque<String> stack, int depth) {
         var build = dev.playertwo.core.blueprint.Blueprints.supplyLayoutFor(station);
-        if (build.isEmpty() || depth > MAX_DEPTH) return null;
+        if (build.isEmpty()) return null;
         return raiseLayout(build.get(), null, 0, in, stack, depth);
     }
 
@@ -664,7 +665,7 @@ public final class Planner {
      */
     private State buildStation(String station, int level, State in, Deque<String> stack, int depth) {
         var build = dev.playertwo.core.blueprint.Blueprints.forStation(station, level);
-        if (build.isEmpty() || depth > MAX_DEPTH || in.building.contains(station)) return null;
+        if (build.isEmpty() || in.building.contains(station)) return null;
         return raiseLayout(build.get(), station, level, in, stack, depth);
     }
 

@@ -7,32 +7,34 @@ can-do only when proven across varied materials/mobs/contexts and no
 exception table bounds it; otherwise partial with the exception named, or
 cannot/not proven.
 
-## Matrix (audit 2026-12-24, dev 2dde874)
+## Matrix (partial audit 2026-12-24, dev 2d39379 + this branch)
+
+Verdict per primitive contract in `primitive-components-spec.md`; the
+exception column names the binding contract gap only, never a list of
+remaining items. A named item in a report means the contract is incomplete.
 
 | Primitive | Verdict | Binding exception |
 |---|---|---|
-| Navigate any terrain | Partial | A* refuses lava/portal/block-entity/fluid cells; greedy fallback second path; nav suite no audited pass |
-| Dig any block, right tool | Partial | Passage digging drops without right tool; no shears kind; guards in callers not mineCell |
-| Place any block | Cannot as stated | Scaffold material list; default-state placement, no support/orientation; no place order |
-| Find/search any item/block/mob/habitat | Partial | Biome habitat targeting + derived search routes (find-gather lane); ring bound 264, exhaustion budget |
-| Gather/harvest | Partial | Interact sources interaction-sampled (milk/shear/honey); mob loot exclusion + generated-crafted tables remain; hardcoded area-harvest jobs |
-| Hunt/kill any mob | Partial | Tactics table 3 species; bosses excluded; loot-item exclusion table |
-| Lure animals | Cannot | No tempt/lead/pen mechanism at all |
-| Breed/ranch | Partial | Herd where found, >=2 ready adults within 48; never brought home |
-| Farm/grow | Partial | GROW only CropBlock with own-item seed; hardcoded soils; natural growth not proven |
-| Craft any recipe | Partial | Declared adapter types plus station derived from registry data for undeclared types (ambiguous/unmatched stay unsupported, named); menu execution preserves components (smithing enchantment proven by grindstone, run 51575398956); derived-type execution not yet proven on a modded unknown type |
-| Smelt/process | Partial | Fuel table coal/charcoal/named planks only |
-| Build structures | Partial | Arbitrary layout order syntax proven (exact cells, oriented stair, run 51575398956); placement state/support limits of Place primitive remain |
-| Store/retrieve/deposit | Partial | Remembered containers, range limits, name-regex storage recognition, stale snapshots |
-| Equip adequate armour/weapon | Partial | Sword-only weapon adequacy; full-set iron armour fixed tier; no shield/enchant adequacy |
-| Eat/heal/survive | Partial | Instant heal, no hunger model; golden apples excluded; no potion/milk/totem |
-| Swim | Partial | One proven arena; teleport fallback; drowning failures recorded |
-| Climb ladder/vine | Not proven | No climbable handling; pillar/stair only |
-| Pillar/bridge | Partial | Scaffold list bound; teardown may abandon |
-| Sleep/bed | Cannot | No sleeping; bed only sets respawn, only if wool carried |
-| Interact stations/machines | Partial | Enchant/anvil/grindstone prerequisites planner-obtained storage-first (lapis from chest proven, run 51575398956), brew fuel/bottles fetched; XP levels and anvil repair material still named failures, powered stations still standing/blueprint |
-| Follow/come/stay | Not proven | Come = follow indefinitely; teleport fallback; no dedicated scenario |
-| Quantified obtain X of Y | Partial | Depth/node bounds; cyclic production unplannable; source exclusions |
+| Navigate any terrain | Partial | Costed-move contract incomplete: some cell classes refused by table, second fallback path; owned by navigate lane |
+| Dig any block, right tool | Partial | Tool choice/requirement now derived from sampled loot per kind; varied-material falsifier denominator still small |
+| Place any block | Partial | One placeCell component (support/state/multi-cell/read-back); placement-context shapes beyond orientation variants unproven |
+| Find/search any item/block/mob/habitat | Partial | Coverage/exhaustion bounds are resource limits; owned by find/gather lane |
+| Gather/harvest | Partial | Source derivation still has table-bounded exclusions; owned by find/gather lane |
+| Hunt/kill any mob | Partial | Tactics derived from mob traits; boss-class and varied-species proof denominator small; owned by hunt lane |
+| Lure animals | Cannot | Tempt/lead/pen contract not implemented; owned by hunt/lure/farm lane |
+| Breed/ranch | Partial | Herd-home contract incomplete; owned by hunt/lure/farm lane |
+| Farm/grow | Partial | Growth derivation bounded to declared crop classes; owned by hunt/lure/farm lane |
+| Craft any recipe | Partial | Derived recipe-type execution unproven on a modded unknown type (no vanilla falsifier exists) |
+| Smelt/process | Partial | Fuel derived from burn-time data; sided machine IO proof denominator small |
+| Build structures | Partial | Arbitrary layout order proven (PR #210); inherits Place contract exception |
+| Store/retrieve/deposit | Partial | Container recognition/staleness contract incomplete |
+| Equip adequate armour/weapon | Partial | Loadout derived incl. shield/enchant and wired; threat-adequacy proof denominator small |
+| Eat/heal/survive | Partial | Sustenance derived with hunger model; effect-cure/death-save proof denominator small; owned by use-held/hunger lane |
+| Swim/climb/pillar/bridge | Partial | Navigate sub-contract; owned by navigate lane |
+| Sleep/bed | Partial | Sleep/come/stay merged PR #211; varied-context proof denominator small |
+| Interact stations/machines | Partial | Prerequisites planner-obtained incl. derived repair material and levels; powered-station contract still declaration-bound |
+| Follow/come/stay | Partial | Come terminates, no teleport (PR #211); varied-terrain proof denominator small |
+| Quantified obtain X of Y | Partial | No depth table; cycle detection + named search-resource bound remain |
 
 ## Rules
 
