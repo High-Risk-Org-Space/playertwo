@@ -845,7 +845,10 @@ public final class KnowledgeLoader {
                             : surfaceBulk || sample.is(BlockTags.LOGS) || sample.is(BlockTags.LEAVES)
                                     || block instanceof net.minecraft.world.level.block.CropBlock
                                     || grows(block) ? Source.Search.SURFACE
-                            : Source.Search.SEEN;
+                            // Finding is general: a naturally generated block unseen
+                            // is searched for on the surface; placed-form blocks stay
+                            // seen-only via SEEN.seenOnly pricing below.
+                            : Source.Search.SURFACE;
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable, null, search,
                             search == Source.Search.CAST ? java.util.List.of("minecraft:water_bucket", "minecraft:bucket") : java.util.List.of()));
                     // Quantified production: the same crop as a GROW source (plant seed,

@@ -220,6 +220,23 @@ def search_beyond_bound(ox):
             f"forceload remove {ox+118} 0 {ox+126} 10"]
     return cmds, (ox + 1, -60, 5), [], "get 5 sand", lambda y, inv, log: inv.get("minecraft:sand", 0) >= 5
 
+def glass_scaffold_shaft(ox):
+    # Placing is general: scaffold material is any carried full-cube block,
+    # here only glass (not on the preferred scaffold list).
+    cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:bedrock", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
+    return cmds, (ox + 5, -59, 5), ["companion give minecraft:glass 12"], f"go to {ox+5} -52 5", \
+        lambda y, inv, log: y is not None and y >= -52 and inv.get("minecraft:glass", 0) < 12
+
+def search_seen_class_block(ox):
+    # Finding is general: calcite is neither ore nor surface-bulk;
+    # unseen it must still be searched for, patch beyond sight.
+    cmds = [f"forceload add {ox+58} 0 {ox+66} 10",
+            lambda: wait_generated((ox + 58, ox + 66), (0, 10)),
+            f"fill {ox+60} -60 3 {ox+64} -60 7 minecraft:calcite",
+            f"forceload remove {ox+58} 0 {ox+66} 10"]
+    return cmds, (ox + 1, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "get 1 calcite", \
+        lambda y, inv, log: inv.get("minecraft:calcite", 0) >= 1
+
 def from_storage_far(ox):
     # Chest 80 blocks east, no scan order: planner must glance/use base storage
     # before gathering (storage range was 48, plan path never glanced).
@@ -1422,6 +1439,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("cast 3 obsidian from lava and water", 300, obsidian_cast),
              ("stored equipment readiness", 300, stored_equipment),
              ("search beyond bound", 600, search_beyond_bound),
+             ("search unseen calcite beyond sight", 600, search_seen_class_block),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),
