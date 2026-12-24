@@ -692,6 +692,59 @@ def brewing_placed(ox):
     passed = lambda y, inv, log: inv.get("minecraft:nether_wart", 0) == 0 and inv.get("minecraft:brewing_stand", 0) == 0
     return [], (ox + 5, -60, 5), gear, None, passed
 
+def smithing_preserves_enchantment(ox):
+    """Component preservation falsifier: enchant a diamond sword, smith it to
+    netherite through the real menu, then grindstone it. The grind only succeeds
+    if the enchantment survived smithing (a minted output would be plain)."""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table"]
+    for dx in range(-2, 3):
+        for dz in range(-2, 3):
+            if max(abs(dx), abs(dz)) != 2 or (dx, dz) == (-2, 0):
+                continue
+            cmds += [f"setblock {ox+5+dx} -60 {5+dz} minecraft:bookshelf",
+                     f"setblock {ox+5+dx} -59 {5+dz} minecraft:bookshelf"]
+    gear = ["companion xp 30", "companion give minecraft:lapis_lazuli 3",
+            "companion give minecraft:diamond_sword 1", "companion give minecraft:smithing_table 1",
+            "companion give minecraft:netherite_upgrade_smithing_template 1",
+            "companion give minecraft:netherite_ingot 1", "companion give minecraft:grindstone 1"]
+    order = "enchant diamond sword then get 1 netherite sword then grind netherite sword"
+    passed = lambda y, inv, log: ("Enchanted diamond sword:" in log
+                                  and "Ground the netherite sword clean." in log
+                                  and inv.get("minecraft:netherite_sword", 0) == 1
+                                  and inv.get("minecraft:diamond_sword", 0) == 0)
+    return cmds, (ox + 1, -60, 5), gear, order, passed
+
+def layout_build(ox):
+    """Arbitrary build order syntax: exact cells stated in the order, an oriented
+    stair among them, materials consumed from the pack."""
+    gear = ["companion give minecraft:stone_bricks 1", "companion give minecraft:oak_stairs 1",
+            "companion give minecraft:glass 1", "companion give minecraft:torch 1"]
+    order = ("build layout stone bricks at 0 0 0, oak stairs at 1 0 0 facing north, "
+             "glass at 0 1 0, torch at 2 0 0")
+    passed = lambda y, inv, log: ("Built the layout." in log
+                                  and inv.get("minecraft:stone_bricks", 0) == 0
+                                  and inv.get("minecraft:oak_stairs", 0) == 0
+                                  and inv.get("minecraft:glass", 0) == 0
+                                  and inv.get("minecraft:torch", 0) == 0)
+    return [], (ox + 5, -60, 5), gear, order, passed
+
+def enchant_lapis_from_storage(ox):
+    """Interact prerequisite falsifier: lapis only in a chest, none carried.
+    Enchanting must fetch it storage-first through the planner, not fail."""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table",
+            f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:lapis_lazuli 5"]
+    for dx in range(-2, 3):
+        for dz in range(-2, 3):
+            if max(abs(dx), abs(dz)) != 2 or (dx, dz) == (-2, 0):
+                continue
+            cmds += [f"setblock {ox+5+dx} -60 {5+dz} minecraft:bookshelf",
+                     f"setblock {ox+5+dx} -59 {5+dz} minecraft:bookshelf"]
+    gear = ["companion xp 30", "companion give minecraft:diamond_sword 1"]
+    passed = lambda y, inv, log: ("Enchanted diamond sword:" in log
+                                  and inv.get("minecraft:lapis_lazuli", 0) < 5)
+    return cmds, (ox + 1, -60, 5), gear, "enchant diamond sword", passed
+
 def experience(ox):
     """Experience of its own from the three ordinary sources: mining ore, emptying a furnace, a kill."""
     cmds = [f"fill {ox+7} -60 4 {ox+8} -60 5 minecraft:diamond_ore", f"summon minecraft:husk {ox+10} -60 9"]
@@ -1527,6 +1580,9 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("enchanting rings a bare standing table from carried bookshelves", 180, enchanting_auto_ring),
              ("place a carried grindstone and strip an enchanted sword", 120, grindstone_placed),
              ("place a carried brewing stand and load it", 120, brewing_placed),
+             ("smithing preserves enchantment, grindstone proves it", 180, smithing_preserves_enchantment),
+             ("build an arbitrary layout from the order", 120, layout_build),
+             ("enchant fetches lapis from storage first", 180, enchant_lapis_from_storage),
              ("earn experience from mining, a furnace and a kill", 240, experience),
              ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave),
              ("branch mine for hidden iron ore below a shoreline, no x-ray", 300, shoreline_hidden_ore),
@@ -2105,6 +2161,14 @@ def perception(ox):
     return [], (ox + 2, -60, 5), ["companion perception"], "stay", \
         lambda y, inv, log: "PERCEPTION PASS" in log
 SCENARIOS.append(("perception: every item/block name resolves exactly", 60, perception))
+
+def sleep_in_bed(ox):
+    # Sleep primitive: bed standing, night; respawn set + asleep event, wakes.
+    cmds = ["time set night",
+            f"setblock {ox+5} -60 5 minecraft:red_bed[facing=south,part=foot]",
+            f"setblock {ox+5} -60 6 minecraft:red_bed[facing=south,part=head]"]
+    return cmds, (ox + 2, -60, 5), [], "sleep", lambda y, inv, log: "sleep" in log and ("asleep" in log or "woke" in log)
+SCENARIOS.append(("sleep in a standing bed at night", 60, sleep_in_bed))
 
 def reporting(ox):
     """/companion report without a token keeps the zip here and offers the links to send it with."""

@@ -1115,4 +1115,21 @@ class PlannerTest {
         assertTrue(p.feasible(), p.steps().toString());
         assertEquals(1, p.steps().size(), "only the hunt: " + p.steps());
     }
+
+    @Test
+    void weaponAdequacyIsNotSwordOnly() {
+        var tools = new ToolCatalog();
+        assertTrue(tools.acceptable("weapon:iron").contains("minecraft:iron_axe"));
+        assertTrue(tools.acceptable("weapon:iron").contains("minecraft:trident"));
+        assertFalse(tools.acceptable("weapon:iron").contains("minecraft:stone_sword"));
+    }
+
+    @Test
+    void cyclicProductionIsNamedNotSilent() {
+        k.addRecipe(new Recipe("a_from_b", "minecraft:crafting", List.of(Ingredient.of(1, "test:b")), "test:a", 1));
+        k.addRecipe(new Recipe("b_from_a", "minecraft:crafting", List.of(Ingredient.of(1, "test:a")), "test:b", 1));
+        Plan p = new Planner(k, ad).plan("test:a", 1, Map.of());
+        assertFalse(p.feasible());
+        assertTrue(p.missing().toString().contains("cyclic production"), p.missing().toString());
+    }
 }

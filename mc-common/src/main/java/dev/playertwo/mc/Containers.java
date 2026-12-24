@@ -2,7 +2,6 @@ package dev.playertwo.mc;
 
 import java.util.*;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
@@ -23,9 +22,10 @@ final class Containers {
         if (be == null || be instanceof AbstractFurnaceBlockEntity || be instanceof HopperBlockEntity || be instanceof DispenserBlockEntity
                 || be instanceof BrewingStandBlockEntity) return false;
         if (be instanceof net.minecraft.world.Container) return true;
-        String id = BuiltInRegistries.BLOCK.getKey(be.getBlockState().getBlock()).getPath();
-        // Modded storage is recognised by name; machines also expose item slots and must not be filled with clutter.
-        return id.matches(".*(chest|barrel|drawer|crate|shulker|cabinet|cupboard|shelf|warehouse|silo|bin|vault|backpack).*") && Platform.contents(level, p) != null;
+        // Derived from container capability data, never the block name: any block entity
+        // exposing item storage through the loader is somewhere to keep things. Machines
+        // above are excluded by type because their slots are process inputs, not storage.
+        return Platform.contents(level, p) != null;
     }
 
     /** Containers around a point, nearest first. Only looks through loaded chunks' block entities, so it is cheap. */

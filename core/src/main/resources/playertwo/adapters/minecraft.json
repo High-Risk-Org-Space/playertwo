@@ -46,6 +46,12 @@
       "cost": 2
     }
   },
+  "interactions": {
+    "enchant": { "station": ["minecraft:enchanting_table"], "consumes": { "minecraft:lapis_lazuli": 3 } },
+    "anvil": { "station": ["minecraft:anvil", "minecraft:chipped_anvil", "minecraft:damaged_anvil"] },
+    "grindstone": { "station": ["minecraft:grindstone"] },
+    "brew": { "station": ["minecraft:brewing_stand"], "consumes": { "minecraft:blaze_powder": 1 } }
+  },
   "cast_sources": [
     { "id": "minecraft:obsidian", "requires": ["minecraft:water_bucket", "minecraft:bucket"] }
   ],

@@ -1701,10 +1701,9 @@ final class EntityBody implements Body {
         double d = me.distanceToSqr(owner);
         // Left behind, or not getting any closer for a while (a cliff, a river, a hole): come the way a pet would.
         if (followFrom == null || d <= (comfortable + 3) * (comfortable + 3) || me.blockPosition().distSqr(followFrom) > 4) { followFrom = me.blockPosition(); followStillSince = me.tickCount; }
-        if (SettingsStore.SETTINGS.teleport && owner.onGround() && (d > 24 * 24 || me.tickCount - followStillSince > 100)) {
-            me.teleportTo(owner.getX(), owner.getY(), owner.getZ()); me.getNavigation().stop(); scaffold.clear(); followFrom = null;
-        }
-        else if (d > comfortable * comfortable) gotoEntity(owner);
+        // No teleport fallback in Follow/Come (primitive contract): navigate,
+        // or fail with the blocked reason navigation recorded.
+        if (d > comfortable * comfortable) gotoEntity(owner);
         else me.getNavigation().stop();
         me.getLookControl().setLookAt(owner);
         return Status.RUNNING;
@@ -1721,6 +1720,51 @@ final class EntityBody implements Body {
 
     @Override
     public Status stay() { me.getNavigation().stop(); return Status.RUNNING; }
+
+    @Override public Status comeToOwner(double comfortable) {
+        ServerPlayer owner = me.ownerPlayer();
+        if (owner == null) { fail("no owner to come to"); return Status.FAILED; }
+        if (owner.level() != me.level()) { travelViaPortal(owner.level().dimension().location().toString()); return Status.RUNNING; }
+        if (me.distanceToSqr(owner) <= comfortable * comfortable) {
+            me.getNavigation().stop();
+            event("follow", "come", "arrived", owner.blockPosition(), "come terminates on arrival, no teleport");
+            return Status.SUCCESS;
+        }
+        gotoEntity(owner);
+        return Status.RUNNING;
+    }
+
+    private int sleepSince = -1;
+
+    /** Sleep primitive: nearest standing bed (derived BedBlock), respawn set, sleep when night allows. */
+    @Override public Status sleep() {
+        long tod = level().getDayTime() % 24000;
+        boolean night = tod >= 12542 && tod < 23460;
+        if (me.isSleeping()) {
+            if (sleepSince < 0) sleepSince = me.tickCount;
+            if (!night || me.tickCount - sleepSince > 200) {
+                me.stopSleeping(); sleepSince = -1;
+                event("sleep", "sleep", "woke", me.blockPosition(), "slept, respawn set");
+                return Status.SUCCESS;
+            }
+            return Status.RUNNING;
+        }
+        BlockPos bed = null; double bd = Double.MAX_VALUE;
+        for (BlockPos q : BlockPos.betweenClosed(me.blockPosition().offset(-24, -8, -24), me.blockPosition().offset(24, 8, 24))) {
+            if (!(level().getBlockState(q).getBlock() instanceof net.minecraft.world.level.block.BedBlock)) continue;
+            double d = q.distSqr(me.blockPosition());
+            if (d < bd) { bd = d; bed = q.immutable(); }
+        }
+        if (bed == null) { fail("no bed standing nearby to sleep in"); return Status.FAILED; }
+        me.setRespawnBed((net.minecraft.server.level.ServerLevel) level(), bed);
+        if (!night) { fail("it is day: bed respawn set at " + bed.toShortString() + ", cannot sleep until night"); return Status.FAILED; }
+        if (bd > 9) { travelNav(bed); return Status.RUNNING; }
+        me.getNavigation().stop();
+        me.startSleeping(bed);
+        sleepSince = me.tickCount;
+        event("sleep", "sleep", "asleep", bed, "night sleep in derived bed, respawn set");
+        return Status.RUNNING;
+    }
 
     // ---- water ------------------------------------------------------------------------
 
@@ -7345,21 +7389,156 @@ final class EntityBody implements Body {
         return use;
     }
 
+    /**
+     * Craft by hand or at a menu-only station (crafting table, stonecutter, smithing
+     * table) through the game's own recipe, so components survive: an enchanted diamond
+     * sword smiths into an enchanted netherite one, a banner keeps its pattern. Minting
+     * the output id (the old path) silently dropped every component the inputs carried.
+     * Declared recipes with no game object are the only mint left, and say so in the log.
+     */
     private boolean handCraft(Recipe r, int runs) {
         Map<String, Integer> use = chooseInputs(r, runs);
         if (use == null) return false;
         int before = count(r.output());
-        for (var e : use.entrySet()) removeItems(e.getKey(), e.getValue());
-        giveItem(r.output(), r.outputCount() * runs);
+        var game = gameRecipe(r.id());
+        boolean done;
+        if (game instanceof net.minecraft.world.item.crafting.CraftingRecipe
+                || game instanceof net.minecraft.world.item.crafting.SmithingRecipe) {
+            done = menuCraft(r, game, runs);
+            if (!done) return false; // the real menu refused: never mint around it
+        } else if (game != null) {
+            // Stonecutting and other single-result types: the recipe's own result stack,
+            // components and all, not a plain mint of its id.
+            for (var e : use.entrySet()) removeItems(e.getKey(), e.getValue());
+            ItemStack result = Compat.result(game, level().getServer());
+            if (result.isEmpty()) return false;
+            for (int i = 0; i < runs; i++) keepOrDrop(Compat.copyWithCount(result, r.outputCount()));
+            done = true;
+        } else {
+            dbg("handCraft " + r.id() + ": no game recipe object, minting declared output " + r.output());
+            for (var e : use.entrySet()) removeItems(e.getKey(), e.getValue());
+            giveItem(r.output(), r.outputCount() * runs);
+            done = true;
+        }
         // The output must land in the inventory, not on the ground behind a full pack:
         // reporting success either way sent the planner gathering the ingredients again
         // while the product sat at the companion's feet (run 50650680575).
-        if (count(r.output()) - before < r.outputCount() * runs) {
+        if (done && count(r.output()) - before < r.outputCount() * runs) {
             dbg("crafted " + r.output() + " did not fit in inventory");
             event("craft", "handCraft", "output-dropped", null, r.output());
             return false;
         }
+        return done;
+    }
+
+    private Map<String, net.minecraft.world.item.crafting.Recipe<?>> gameRecipes;
+
+    /** The game's recipe object for a core recipe id, or null for a pack-declared process. */
+    private net.minecraft.world.item.crafting.Recipe<?> gameRecipe(String id) {
+        if (gameRecipes == null) {
+            gameRecipes = new HashMap<>();
+            for (RecipeEntry e : Compat.recipes(level().getServer())) gameRecipes.put(e.id(), e.recipe());
+        }
+        return gameRecipes.get(id);
+    }
+
+    /**
+     * One menu craft per run: the actual carried stacks go into the real crafting or
+     * smithing menu, the menu assembles the result (components from the inputs ride
+     * through its own logic), and only then are the inputs consumed. A menu that
+     * assembles nothing hands every taken stack back and fails with the recipe named.
+     */
+    private boolean menuCraft(Recipe r, net.minecraft.world.item.crafting.Recipe<?> game, int runs) {
+        // Ingredient slots as alternatives per slot. Smithing (and special crafting)
+        // recipes expose no ingredients through the vanilla interface — template/base/
+        // addition live in the data file, which is where the core recipe read them
+        // from — so those slots come from the core recipe, in menu order.
+        List<List<String>> slots = new ArrayList<>();
+        for (var ing : game.getIngredients())
+            slots.add(ing.isEmpty() ? List.of()
+                    : Arrays.stream(ing.getItems()).map(EntityBody::qualifiedId).distinct().toList());
+        if (slots.stream().allMatch(List::isEmpty)) {
+            slots.clear();
+            for (Ingredient in : r.inputs())
+                for (int i = 0; i < in.count(); i++) slots.add(in.alternatives());
+        }
+        if (slots.isEmpty()) {
+            dbg("menuCraft " + r.id() + ": no ingredient slots from game or core recipe");
+            return false;
+        }
+        for (int run = 0; run < runs; run++) {
+            // One actual stack per ingredient slot, chosen against a virtual inventory so
+            // two slots never promise the same last item.
+            Map<String, Integer> virtual = inventory();
+            List<ItemStack> taken = new ArrayList<>();
+            for (var alternatives : slots) {
+                if (alternatives.isEmpty()) { taken.add(ItemStack.EMPTY); continue; }
+                String pick = alternatives.stream()
+                        .filter(id -> virtual.getOrDefault(id, 0) > 0)
+                        .max(Comparator.comparingInt(id -> virtual.getOrDefault(id, 0))).orElse(null);
+                if (pick == null) { taken.forEach(this::keepOrDrop); return false; }
+                virtual.merge(pick, -1, Integer::sum);
+                var chunks = takeStacks(pick, 1);
+                if (chunks.isEmpty()) { taken.forEach(this::keepOrDrop); return false; }
+                taken.add(chunks.remove(0));
+                chunks.forEach(this::keepOrDrop);
+            }
+            ItemStack result = assembleInMenu(r, game, taken);
+            if (result.isEmpty() || !idOf(result).equals(r.output())) {
+                dbg("menuCraft " + r.id() + ": menu assembled " + result + ", inputs handed back");
+                taken.forEach(this::keepOrDrop);
+                return false;
+            }
+            // Inputs consumed exactly as the recipe states; crafting remainders come back.
+            for (ItemStack in : taken) {
+                if (!in.isEmpty() && in.getItem().hasCraftingRemainingItem())
+                    keepOrDrop(new ItemStack(in.getItem().getCraftingRemainingItem()));
+            }
+            // Adapter extra inputs the game recipe does not list are still owed.
+            int gameSlots = (int) slots.stream().filter(a -> !a.isEmpty()).count();
+            int coreSlots = r.inputs().stream().mapToInt(Ingredient::count).sum();
+            if (coreSlots > gameSlots) {
+                Map<String, Integer> extra = chooseInputs(r, 1);
+                if (extra != null) {
+                    for (ItemStack in : taken) if (!in.isEmpty()) extra.merge(qualifiedId(in), -1, Integer::sum);
+                    extra.forEach((id, n) -> { if (n > 0) removeItems(id, n); });
+                }
+            }
+            keepOrDrop(result);
+        }
         return true;
+    }
+
+    /** Put taken stacks into the real menu and read back what it assembles. */
+    private ItemStack assembleInMenu(Recipe r, net.minecraft.world.item.crafting.Recipe<?> game, List<ItemStack> taken) {
+        ServerPlayer fake = fakePlayer();
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        var access = net.minecraft.world.inventory.ContainerLevelAccess.create(level(), me.blockPosition());
+        if (game instanceof net.minecraft.world.item.crafting.SmithingRecipe) {
+            var menu = new net.minecraft.world.inventory.SmithingMenu(0, fake.getInventory(), access);
+            for (int i = 0; i < taken.size() && i < 3; i++)
+                if (!taken.get(i).isEmpty()) menu.getSlot(i).set(Compat.copyWithCount(taken.get(i), 1));
+            ItemStack result = menu.getSlot(3).getItem();
+            return result.isEmpty() ? ItemStack.EMPTY : result.copy();
+        }
+        // Crafting grid: shaped recipes state their width; shapeless and custom grids
+        // are tried at the width their slot count implies, then full width.
+        List<Integer> widths = new ArrayList<>();
+        if (game instanceof net.minecraft.world.item.crafting.ShapedRecipe shaped) widths.add(shaped.getWidth());
+        else if (taken.size() == 4) widths.add(2);
+        if (!widths.contains(3)) widths.add(3);
+        for (int width : widths) {
+            var menu = new net.minecraft.world.inventory.CraftingMenu(0, fake.getInventory(), access);
+            for (int i = 0; i < taken.size(); i++) {
+                if (taken.get(i).isEmpty()) continue;
+                int cell = (i / width) * 3 + (i % width);
+                if (cell >= 9) break;
+                menu.getSlot(1 + cell).set(Compat.copyWithCount(taken.get(i), 1));
+            }
+            ItemStack result = menu.getSlot(0).getItem();
+            if (!result.isEmpty() && idOf(result).equals(r.output())) return result.copy();
+        }
+        return ItemStack.EMPTY;
     }
 
     void removeItems(String id, int n) {
@@ -7400,9 +7579,15 @@ final class EntityBody implements Body {
      */
     List<ItemStack> takeStacks(String id, int n) {
         List<ItemStack> out = new ArrayList<>();
-        for (int i = 0; i < me.inventory.getContainerSize() && n > 0; i++) {
+        List<Integer> slots = new ArrayList<>();
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || !qualifiedId(s).equals(id)) continue;
+            if (!s.isEmpty() && qualifiedId(s).equals(id)) slots.add(i);
+        }
+        slots.sort(Comparator.comparingInt(i -> Compat.enchantments(me.inventory.getItem(i)).isEmpty() ? 1 : 0));
+        for (int i : slots) {
+            if (n <= 0) break;
+            ItemStack s = me.inventory.getItem(i);
             int t = Math.min(n, s.getCount());
             out.add(Compat.copyWithCount(s, t));
             s.shrink(t);
@@ -7495,7 +7680,7 @@ final class EntityBody implements Body {
             int take = out.getCount();
             int before = count(r.output());
             furnace.setItem(2, ItemStack.EMPTY);
-            giveItem(r.output(), take);
+            keepOrDrop(out); // the stack as it came out, components and all
             produced += Math.max(0, count(r.output()) - before); // only what actually landed
             if (produced < take) {
                 dbg("smelted " + r.output() + " did not fit in inventory");
@@ -7608,11 +7793,11 @@ final class EntityBody implements Body {
         var pour = KnowledgeLoader.ADAPTERS.pour(r.id());
         ItemStack out = Platform.extract(level(), casting, itemOf(r.output()), r.outputCount());
         if (!out.isEmpty()) {
-            giveItem(r.output(), out.getCount());
+            keepOrDrop(out);
             // a reusable cast stays on the table
             for (Ingredient in : pour == null ? r.inputs() : r.inputs().subList(0, r.inputs().size() - pour.melts().size())) for (String a : in.alternatives()) {
                 ItemStack back = Platform.extract(level(), casting, itemOf(a), 1);
-                if (!back.isEmpty()) { giveItem(a, 1); break; }
+                if (!back.isEmpty()) { keepOrDrop(back); break; }
             }
             casting = null; releaseStation();
             return Status.SUCCESS; // one pour at a time; the brain asks again for the rest
@@ -7791,7 +7976,7 @@ final class EntityBody implements Body {
         int before = count(r.output());
         ItemStack out = Platform.extract(level(), at, itemOf(r.output()), r.outputCount());
         if (!key.equals(pedestalKey)) {
-            if (!out.isEmpty()) giveItem(r.output(), out.getCount()); // left over from earlier
+            if (!out.isEmpty()) keepOrDrop(out); // left over from earlier
             Block stand = BuiltInRegistries.BLOCK.get(Compat.id(KnowledgeLoader.ADAPTERS.pedestal(r.type())));
             List<BlockPos> stands = new ArrayList<>();
             for (BlockPos p : BlockPos.betweenClosed(at.offset(-6, -2, -6), at.offset(6, 3, 6))) {
@@ -7819,7 +8004,7 @@ final class EntityBody implements Body {
             pedestalKey = key; pedestalWait = 0;
             return Status.RUNNING;
         }
-        if (!out.isEmpty()) giveItem(r.output(), out.getCount());
+        if (!out.isEmpty()) keepOrDrop(out);
         if (count(r.output()) > before) {
             pedestalKey = null; releaseStation();
             return Status.SUCCESS; // one at a time; the brain asks again for the rest
@@ -8473,7 +8658,7 @@ final class EntityBody implements Body {
                 ItemStack filled = Platform.fill(level(), part, new ItemStack(itemOf("minecraft:bucket")), false);
                 if (filled == null || filled.isEmpty() || !idOf(filled).equals(r.output())) continue;
                 removeItems("minecraft:bucket", 1);
-                giveItem(r.output(), filled.getCount());
+                keepOrDrop(filled);
                 produced += filled.getCount();
                 stationWait = 0;
                 dbg("filled " + r.output() + " at " + part.toShortString()
@@ -8509,7 +8694,7 @@ final class EntityBody implements Body {
                     e -> e.isAlive() && e.getItem().is(itemOf(r.output())) && !stationDropsBefore.contains(e.getId()))) {
                 int take = Math.min(ie.getItem().getCount(), perRun * runs - produced);
                 if (take <= 0) break;
-                giveItem(r.output(), take);
+                keepOrDrop(Compat.copyWithCount(ie.getItem(), take));
                 produced += take;
                 stationWait = 0;
                 dbg("campfire ejected " + take + " " + r.output() + " at " + ie.blockPosition().toShortString() + ", taken");
@@ -8823,7 +9008,7 @@ final class EntityBody implements Body {
         var box = new net.minecraft.world.phys.AABB(dropAt).inflate(3.0);
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive() && e.getItem().is(itemOf(r.output())) && !thrown.contains(e))) {
             produced += ie.getItem().getCount();
-            giveItem(r.output(), ie.getItem().getCount());
+            keepOrDrop(ie.getItem());
             ie.discard();
         }
         if (produced >= r.outputCount()) {
@@ -9349,18 +9534,25 @@ final class EntityBody implements Body {
         fake.setPos(me.getX(), me.getY(), me.getZ());
         fake.getInventory().clearContent();
         ItemStack paper = new ItemStack(itemOf(tool));
-        fake.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(itemOf(input)));
+        var inputChunks = takeStacks(input, 1);
+        if (inputChunks.isEmpty()) return Status.FAILED;
+        ItemStack inputStack = inputChunks.remove(0);
+        inputChunks.forEach(this::keepOrDrop);
+        fake.setItemInHand(InteractionHand.OFF_HAND, inputStack);
         fake.setItemInHand(InteractionHand.MAIN_HAND, paper);
         paper.use(level(), fake, InteractionHand.MAIN_HAND);
         ItemStack held = fake.getItemInHand(InteractionHand.MAIN_HAND);
         held.finishUsingItem(level(), fake);
         me.swing(InteractionHand.MAIN_HAND);
+        List<ItemStack> madeStacks = new ArrayList<>();
         int made = 0;
-        for (int i = 0; i < fake.getInventory().getContainerSize(); i++) if (idOf(fake.getInventory().getItem(i)).equals(r.output())) made += fake.getInventory().getItem(i).getCount();
+        for (int i = 0; i < fake.getInventory().getContainerSize(); i++) {
+            ItemStack st = fake.getInventory().getItem(i);
+            if (!st.isEmpty() && idOf(st).equals(r.output())) { madeStacks.add(st.copy()); made += st.getCount(); }
+        }
         fake.getInventory().clearContent();
-        if (made == 0) return Status.FAILED;
-        removeItems(input, 1);
-        giveItem(r.output(), made);
+        if (made == 0) { keepOrDrop(inputStack); return Status.FAILED; }
+        madeStacks.forEach(this::keepOrDrop);
         return count(r.output()) >= r.outputCount() * runs ? Status.SUCCESS : Status.RUNNING;
     }
 
@@ -9388,11 +9580,13 @@ final class EntityBody implements Body {
         fake.setPos(me.getX(), me.getY(), me.getZ());
         var hit = new net.minecraft.world.phys.BlockHitResult(c.add(0, 0.5, 0), net.minecraft.core.Direction.UP, station, false);
         for (var e : use.entrySet()) {
-            removeItems(e.getKey(), e.getValue());
-            ItemStack in = stackOf(e.getKey(), e.getValue());
+            var chunks = takeStacks(e.getKey(), e.getValue());
+            if (chunks.isEmpty()) { releaseStation(); return Status.FAILED; }
+            ItemStack in = chunks.remove(0);
+            chunks.forEach(this::keepOrDrop);
             fake.setItemInHand(InteractionHand.MAIN_HAND, in);
             fake.gameMode.useItemOn(fake, level(), in, InteractionHand.MAIN_HAND, hit);
-            if (!fake.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) giveItem(e.getKey(), fake.getItemInHand(InteractionHand.MAIN_HAND).getCount()); // board refused it
+            if (!fake.getItemInHand(InteractionHand.MAIN_HAND).isEmpty()) keepOrDrop(fake.getItemInHand(InteractionHand.MAIN_HAND)); // board refused it
         }
         fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
         me.swing(InteractionHand.MAIN_HAND);
@@ -10352,14 +10546,41 @@ final class EntityBody implements Body {
     private Set<String> nearby = Set.of();
     private int nearbyUntil;
 
+    private boolean derivedRecipeTypes;
+
+    /**
+     * Recipe types no adapter pack declares get their station derived from registry
+     * data once (AdapterRegistry.deriveRecipeTypes): a block-entity block in the
+     * type's namespace naming the process. Derived types then plan and execute as
+     * standing machines; types with no unambiguous station stay unsupported and are
+     * named by planner explain. Runs before the first station scan so the derived
+     * stations are scanned for like declared ones.
+     */
+    private void deriveRecipeTypesOnce() {
+        if (derivedRecipeTypes || KnowledgeLoader.SEEN_TYPES.isEmpty()) return;
+        derivedRecipeTypes = true;
+        List<String> blockEntityBlocks = new ArrayList<>();
+        for (Block block : BuiltInRegistries.BLOCK)
+            if (block.defaultBlockState().hasBlockEntity())
+                blockEntityBlocks.add(BuiltInRegistries.BLOCK.getKey(block).toString());
+        var derived = KnowledgeLoader.ADAPTERS.deriveRecipeTypes(KnowledgeLoader.SEEN_TYPES, blockEntityBlocks);
+        if (!derived.isEmpty()) dbg("derived recipe-type stations from registry data: " + derived);
+        var uncovered = KnowledgeLoader.ADAPTERS.uncovered(KnowledgeLoader.SEEN_TYPES);
+        if (!uncovered.isEmpty()) dbg("recipe types with no derived or declared station: " + uncovered);
+    }
+
     @Override
     public Set<String> nearbyStations() {
+        deriveRecipeTypesOnce();
         if (me.tickCount < nearbyUntil || nearbyUntil > 0 && !Budget.heavy(level())) return nearby;
         nearbyUntil = me.tickCount + 100;
         // one pass over the surroundings for every station any adapter knows about
         Map<Block, String> stations = new HashMap<>();
         stations.put(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE, "minecraft:crafting_table");
         for (String id : KnowledgeLoader.ADAPTERS.stations()) if (!id.contains("|") && BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
+        // Interaction stations (enchanting table, anvil, grindstone, brewing stand) are
+        // declared prerequisites, scanned standing so the brain need not obtain one.
+        for (String id : KnowledgeLoader.ADAPTERS.interactionStations()) if (BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
         for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet())
             if (BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey())))
                 stations.put(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())), alias.getValue());
@@ -10370,7 +10591,13 @@ final class EntityBody implements Body {
             String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
             // One sensing rule: visible only. A station hidden behind its own
             // machine is remembered via its STATION POI below, not x-rayed.
-            if (id != null && !found.contains(id) && visible(m)) found.add(id);
+            if (id != null && !found.contains(id) && visible(m)) {
+                found.add(id);
+                // A seen interaction station is remembered, so enchanting still finds
+                // its table after walking around the bookshelf ring that occludes it.
+                if (KnowledgeLoader.ADAPTERS.interactionStations().contains(id))
+                    registerPoi(dev.playertwo.core.work.Pois.Kind.STATION, id, m.immutable(), 8, "");
+            }
         }
         for (var poi : WorldData.get(level().getServer()).pois(me.ownerId())
                 .ofKind(dev.playertwo.core.work.Pois.Kind.STATION)) {
