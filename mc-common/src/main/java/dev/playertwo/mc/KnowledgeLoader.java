@@ -946,6 +946,14 @@ public final class KnowledgeLoader {
                 boolean dangerous = hostile && (dmg >= 6.0 || living.getMaxHealth() >= 40.0);
                 String weapon = dangerous ? "sword:iron" : hostile ? "sword:stone" : "sword:wood";
                 String armour = dangerous ? "armour:iron" : null;
+                // Ranch food is derived once, isolated: a failure here must
+                // never abort the mob's remaining loot sources (cow leather
+                // vanished while beef survived, arena 51533895516).
+                String ranchFood = null;
+                if (entity instanceof net.minecraft.world.entity.animal.Animal animal) {
+                    try { ranchFood = breedingFood(animal); }
+                    catch (RuntimeException ex) { LOG.debug("No ranch food for {}: {}", typeId, ex.toString()); }
+                }
                 for (var e : totals.entrySet()) {
                     double yield = e.getValue() / (double) samples;
                     // Nor from hunting witches for their sticks, or wither skeletons for
@@ -961,11 +969,9 @@ public final class KnowledgeLoader {
                         // A breedable animal is a ranch, not just prey: feathers/beef/wool come
                         // from breeding with its food and butchering the surplus, cheaper than
                         // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
-                        if (entity instanceof net.minecraft.world.entity.animal.Animal animal) {
-                            String food = breedingFood(animal);
-                            if (food != null && !e.getKey().equals("minecraft:string")) KNOWLEDGE.addSource(e.getKey(),
-                                    new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, food));
-                        }
+                        if (ranchFood != null && yield >= MIN_YIELD && !e.getKey().equals("minecraft:string"))
+                            KNOWLEDGE.addSource(e.getKey(),
+                                    new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, ranchFood));
                 }
                 mobs++;
             } catch (Exception ex) {
