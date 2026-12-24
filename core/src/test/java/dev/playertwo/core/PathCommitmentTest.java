@@ -57,6 +57,16 @@ class PathCommitmentTest {
         assertEquals(IDENTICAL_REPLAN, c.request("-39,68,-20", "2steps1place", "floorDirt@-41,70,-18"));
     }
 
+    @Test void survivalPreemptionDoesNotBanOriginalApproach() {
+        var c = new PathCommitment();
+        assertEquals(COMMIT, c.request("13,64,-13", "route", "stone@0,64,0"));
+        c.invalidate("survival preemption: target changed", dev.playertwo.core.nav.PathCommitment.Cause.OUTSIDE);
+        // State changed by preemption: sole legitimate approach may replan.
+        assertEquals(COMMIT, c.request("13,64,-13", "route", "stone@0,64,0"));
+        c.invalidate("job ended", dev.playertwo.core.nav.PathCommitment.Cause.OUTSIDE);
+        assertEquals(COMMIT, c.request("13,64,-13", "route", "stone@0,64,0"));
+    }
+
     @Test void completedPathMayBeCommittedAgain() {
         var c = new PathCommitment();
         assertEquals(COMMIT, c.request("10,64,5", "route", "grass@0,64,5"));

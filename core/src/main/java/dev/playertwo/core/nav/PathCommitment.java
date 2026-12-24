@@ -40,7 +40,14 @@ public final class PathCommitment {
     private String activeTarget;
     private String activePlan;
     private String activeFingerprint;
+    /** Why a committed path ended. Only SELF bans the identical plan on
+     *  unchanged state; OUTSIDE (survival preemption, job/goal ended, target
+     *  changed) and CHANCE outcomes are state changes, so the original
+     *  target may legitimately replan the same route afterwards. */
+    public enum Cause { SELF, OUTSIDE, CHANCE }
+
     private String lastInvalidationReason;
+    private Cause lastInvalidationCause;
     private final Map<String, Integer> invalidated = new LinkedHashMap<>();
 
     public Decision request(String target, String plan, String fingerprint) {
@@ -62,11 +69,16 @@ public final class PathCommitment {
 
     /** Situation changed: end the committed path and remember why, so the
      *  identical plan on the same state is not executed again. */
-    public void invalidate(String reason) {
+    public void invalidate(String reason) { invalidate(reason, Cause.SELF); }
+
+    public void invalidate(String reason, Cause cause) {
         if (activeTarget == null) return;
-        invalidated.merge(key(activeTarget, activePlan, activeFingerprint), 1, Integer::sum);
-        if (invalidated.size() > 256) invalidated.remove(invalidated.keySet().iterator().next());
+        if (cause == Cause.SELF) {
+            invalidated.merge(key(activeTarget, activePlan, activeFingerprint), 1, Integer::sum);
+            if (invalidated.size() > 256) invalidated.remove(invalidated.keySet().iterator().next());
+        }
         lastInvalidationReason = reason;
+        lastInvalidationCause = cause;
         activeTarget = null;
         activePlan = null;
         activeFingerprint = null;
@@ -82,6 +94,7 @@ public final class PathCommitment {
     public boolean active() { return activeTarget != null; }
     public String activeTarget() { return activeTarget; }
     public String lastInvalidationReason() { return lastInvalidationReason; }
+    public Cause lastInvalidationCause() { return lastInvalidationCause; }
 
     private static String key(String target, String plan, String fingerprint) {
         return target + "|" + plan + "|" + fingerprint;

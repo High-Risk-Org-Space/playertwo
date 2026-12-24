@@ -46,6 +46,8 @@ public final class Companion {
     private final Set<String> failedSources = new HashSet<>();
     /** Times the excluded-source list has been cleared and the plan retried for this goal. */
     private int planRetries;
+    /** Exclusions clear only on recorded state change, never on rest alone. */
+    private final dev.playertwo.core.plan.ExclusionGate exclusionGate = new dev.playertwo.core.plan.ExclusionGate();
     private int undergroundRetries;
     /** Machine setups already built for the current explicit order chain, so a station that still
      *  does not register as standing is not rebuilt forever. Cleared by the next explicit order. */
@@ -162,7 +164,7 @@ public final class Companion {
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
                 "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
-        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -581,7 +583,7 @@ public final class Companion {
                     body.say("I'm stuck on " + o.item() + " for now; I'll keep trying.");
                     // Exclusions persist across rest/replan: clearing them here
                     // re-chose the unreachable spider every cycle (run 50957419523).
-                    planRetries = 0; planned = false; failures = 0; // body must move/explore between clears (wander-bound fix, 50971743432)
+                    planned = false; failures = 0; // exclusions/retries persist: rest alone is not a state change (enchant x127 identical plan, run 51483212093)
                     retryAt = clock + 20 * 60;
                 }
             }
@@ -615,14 +617,17 @@ public final class Companion {
             // that are sitting in a chest beside the companion.
             body.glanceStorage();
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
-            if (!p.feasible() && !failedSources.isEmpty() && ++planRetries <= (idleDriven ? 2 : 3)) {
+            if (!p.feasible() && !failedSources.isEmpty() && planRetries < (idleDriven ? 2 : 3)
+                    && exclusionGate.tryClear(body.stateFingerprint())) {
+                planRetries++;
                 // Every route was ruled out by a local wedge (a flooded cave, a cliff), not by
                 // the item being ungettable: clear the exclusions and try again from wherever
                 // the companion has got to, rather than declaring it unknowable (iron segment
                 // run 50609471757: both iron ores excluded, "I don't know how to get
                 // minecraft:iron_pickaxe here" 19 s into the milestone).
                 body.debug("plan for " + item + " infeasible only through excluded sources; clearing and retrying");
-                body.decision("replan", item, "only excluded sources remained; clearing exclusions and retrying");
+                body.decision("replan", item, "only excluded sources remained; state changed ("
+                        + body.stateFingerprint() + "), clearing exclusions and retrying");
                 failedSources.clear();
                 return PlanResult.RUNNING;
             }
