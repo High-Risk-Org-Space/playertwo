@@ -1448,7 +1448,7 @@ final class EntityBody implements Body {
                         + " remaining=" + plan.subList(0, Math.min(12, plan.size()))
                         + (plan.size() > 12 ? " +" + (plan.size() - 12) + " more" : "")));
         out.add("pois: " + poiSummary());
-        out.add("activity: " + activity() + " problem=" + problem + " stuckLevel=" + stuckLevel + " escaping=" + escaping);
+        out.add("activity: " + activity() + " problem=" + reporter.problem() + " stuckLevel=" + stuckLevel + " escaping=" + escaping);
         out.add("job: key=" + jobKey + " ticks=" + jobTicks + "/" + jobTotalTicks + " anchor=" + jobAnchor
                 + " target=" + target + " detour=" + detour + " station=" + station + " restocking=" + restocking
                 + " scaffold=" + scaffold + " skipUntil=" + skipUntil);

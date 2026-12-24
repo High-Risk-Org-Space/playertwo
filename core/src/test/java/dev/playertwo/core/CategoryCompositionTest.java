@@ -173,8 +173,8 @@ class CategoryCompositionTest {
 
     @Test
     void componentMapCoversExactlyBothSourceTrees() throws IOException {
-        Path root = Path.of("").toAbsolutePath();
-        if (!Files.isDirectory(root.resolve("src/main/java"))) root = root.getParent();
+        Path cwd = Path.of("").toAbsolutePath();
+        Path root = Files.isDirectory(cwd.resolve("src/main/java")) ? cwd : cwd.getParent();
         Set<String> onDisk = new java.util.TreeSet<>();
         for (String tree : List.of("core/src/main/java", "mc-common/src/main/java")) {
             Path dir = root.resolve(tree);
