@@ -1096,8 +1096,10 @@ final class EntityBody implements Body {
                 return "";
             }
         }
-        return frameSeen ? "there's a portal frame near me but nowhere to stand beside it"
-                : "there's no lit portal or portal frame near me";
+        return (frameSeen ? "there's a portal frame near me but nowhere to stand beside it"
+                : "there's no lit portal or portal frame near me")
+                + " [scan lit=" + lit.size() + " obsidian=" + obsidian.size()
+                + " frameSeen=" + frameSeen + " tried=" + tried + " at=" + c.toShortString() + "]";
     }
 
     private net.minecraft.core.Direction.Axis portalAxis(BlockPos entry) {

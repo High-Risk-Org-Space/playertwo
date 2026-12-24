@@ -2111,7 +2111,7 @@ SCENARIOS.append(("poisoned companion drinks milk cure", 60, milk_cures_poison))
 def drinks_healing_potion(ox):
     # Potion loaded must be drunk: hurt + healing potion carried -> drinks it,
     # glass bottle remains (the item's own finish, not an executor table).
-    gear = ["companion give minecraft:potion 1 potion:healing",
+    gear = ["companion give minecraft:potion 1 potion-healing",
             f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 12 minecraft:generic"]
     return [], (ox + 2, -60, 5), gear, "follow", \
         lambda y, inv, log: "drink" in log and "finished" in log and "minecraft:potion" in log
