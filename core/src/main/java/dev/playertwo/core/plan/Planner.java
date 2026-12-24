@@ -716,6 +716,15 @@ public final class Planner {
     }
 
     /** In a few words, what stands in the way of an infeasible plan, or empty if unclear. */
+    /** Debug: known sources/recipes for an infeasible item, with availability factors. */
+    public String debugRoutes(String item) {
+        return "sources=" + knowledge.sourcesFor(item).stream()
+                .map(src -> src.kind() + ":" + src.id() + " tool=" + src.tool()
+                        + " factor=" + availability.factor(src) + " prospectable=" + src.prospectable()).toList()
+                + " recipes=" + knowledge.recipesFor(item).stream().map(Recipe::id).toList()
+                + " searched=" + searched;
+    }
+
     public String explain(String item, Map<String, Integer> inventory, Set<String> standing) {
         explainBudget = 12;
         return blocked(item, inventory, standing, new HashSet<>(), 0);
