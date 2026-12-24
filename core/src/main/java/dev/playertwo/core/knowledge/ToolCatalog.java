@@ -23,6 +23,7 @@ public final class ToolCatalog {
         for (String kind : KINDS) {
             for (int t = 0; t < TIERS.size(); t++) register(kind, t, "minecraft:" + VANILLA_PREFIX.get(t) + "_" + kind);
         }
+        register("shears", 0, "minecraft:shears"); // sampled shears-gated drops declare shears:wood
         for (String slot : ARMOUR_SLOTS) {
             for (int t = 0; t < TIERS.size(); t++) register(slot, t, "minecraft:" + ARMOUR_PREFIX.get(t) + "_" + slot);
             register(slot, 1, "minecraft:golden_" + slot);

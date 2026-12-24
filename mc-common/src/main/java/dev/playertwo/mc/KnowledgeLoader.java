@@ -987,16 +987,41 @@ public final class KnowledgeLoader {
         for (Block block : BuiltInRegistries.BLOCK) {
             try {
                 String blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
+                // Per item: {best yield, tool variant that gave it, hand yield}.
+                // Tool-gated drops (snow layer/shovel, cobweb/shears) and
+                // state-gated drops (tall grass upper half) are derived by
+                // sampling variants, not by naming blocks.
                 Map<String, double[]> totals = new HashMap<>();
                 BlockState sample = null;
                 for (BlockState state : statesToSample(block)) {
                     float hardness = state.getDestroySpeed(level, origin);
                     if (hardness < 0 || state.isAir()) continue;
                     sample = state;
-                    for (int i = 0; i < SAMPLES; i++) {
-                        for (ItemStack drop : Block.getDrops(state, level, origin, null)) {
-                            if (!drop.isEmpty()) totals.computeIfAbsent(id(drop), x -> new double[2])[0] += drop.getCount();
+                    var variants = new ArrayList<ItemStack>();
+                    variants.add(ItemStack.EMPTY);
+                    // Tool variants only where hand sampling cannot tell the
+                    // story: nothing drops by hand, or a correct tool is required.
+                    boolean handDrops = false;
+                    for (int v = 0; v < variants.size(); v++) {
+                        if (v > 0 && handDrops && !state.requiresCorrectToolForDrops()) break;
+                        Map<String, Integer> sums = new HashMap<>();
+                        for (int i = 0; i < SAMPLES; i++)
+                            for (ItemStack drop : Block.getDrops(state, level, origin, null, null, variants.get(v)))
+                                if (!drop.isEmpty()) sums.merge(id(drop), drop.getCount(), Integer::sum);
+                        if (v == 0) {
+                            handDrops = !sums.isEmpty();
+                            String kind = toolFor(state).split(":")[0];
+                            String toolItem = kind.equals("any") ? "minecraft:diamond_pickaxe" : "minecraft:diamond_" + kind;
+                            variants.add(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(toolItem))));
+                            variants.add(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id("minecraft:shears"))));
                         }
+                        int variant = v;
+                        sums.forEach((item, sum) -> {
+                            double y = sum / (double) SAMPLES;
+                            var t = totals.computeIfAbsent(item, x -> new double[3]);
+                            if (variant == 0) t[2] = Math.max(t[2], y);
+                            if (y > t[0]) { t[0] = y; t[1] = variant; }
+                        });
                     }
                 }
                 if (sample == null) continue;
@@ -1020,7 +1045,7 @@ public final class KnowledgeLoader {
                 Set<String> grown = new HashSet<>();
                 for (var e : totals.entrySet()) {
                     String item = e.getKey();
-                    double yield = e.getValue()[0] / SAMPLES;
+                    double yield = e.getValue()[0];
                     if (yield < MIN_YIELD && !prospectable) continue; // a rare generated ore is still a route: dig to its level
                     if (prospectable) yield = Math.max(yield, MIN_YIELD);
                     // A placed form dropping its own item (piston, furnace, redstone wire) isn't a way to obtain it.
@@ -1059,7 +1084,12 @@ public final class KnowledgeLoader {
                                     block instanceof net.minecraft.world.level.block.SugarCaneBlock,
                                     castReq != null, placedForm, natural, structureOnly));
                     Source.Search search = route.search();
-                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable, null, search,
+                    // Drop exists only with a tool variant: declare that tool
+                    // (correct kind, or shears) so the planner ensures it.
+                    String itemTool = tool;
+                    if (itemTool == null && e.getValue()[2] < MIN_YIELD && e.getValue()[1] > 0)
+                        itemTool = e.getValue()[1] == 2 ? "shears:wood" : toolFor(sample);
+                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, itemTool, prospectable, null, search,
                             castReq != null ? castReq : java.util.List.of()));
                     // Quantified production: the same crop as a GROW source (plant seed,
                     // wait, harvest) so "get 5 wheat" on a bare plot is plannable, priced
@@ -1132,17 +1162,30 @@ public final class KnowledgeLoader {
         return null;
     }
 
-    /** Default state, plus the fully grown state for anything with an integer "age" property (vanilla and modded crops). */
+    /** Default state plus loot-relevant variants: fully grown age, upper
+     *  half (tall grass seeds), max layers/honey. Property-driven, so
+     *  modded crops/layers derive the same way. */
     private static List<BlockState> statesToSample(Block block) {
         BlockState def = block.defaultBlockState();
         List<BlockState> out = new ArrayList<>(List.of(def));
         for (var p : def.getProperties()) {
-            if (p instanceof net.minecraft.world.level.block.state.properties.IntegerProperty ip && ip.getName().equals("age")) {
+            if (p instanceof net.minecraft.world.level.block.state.properties.IntegerProperty ip
+                    && (ip.getName().equals("age") || ip.getName().equals("layers") || ip.getName().equals("honey_level"))) {
                 int max = Collections.max(ip.getPossibleValues());
                 if (max != def.getValue(ip)) out.add(def.setValue(ip, max));
+            } else if (p.getName().equals("half")) {
+                for (var v : p.getPossibleValues())
+                    if (v.toString().equals("upper") && !def.getValue(p).equals(v))
+                        out.add(setValueUnchecked(def, p, v));
             }
         }
         return out;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static BlockState setValueUnchecked(BlockState state,
+            net.minecraft.world.level.block.state.properties.Property property, Comparable value) {
+        return state.setValue(property, value);
     }
 
     /** Expected loot per kill, sampled from each mob's own loot table so modded mobs work. */
@@ -1202,7 +1245,7 @@ public final class KnowledgeLoader {
                         // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
                         if (ranchFood != null && yield >= MIN_YIELD)
                             KNOWLEDGE.addSource(e.getKey(),
-                                    new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, ranchFood));
+                                    new Source(Source.Kind.RANCH, typeId, yield, cost * 2.0, ranchFood)); // breed+grow+butcher costs more than a hunt; known-herd POI factor is what makes ranch win
                 }
                 mobs++;
             } catch (Exception ex) {

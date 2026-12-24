@@ -1290,7 +1290,8 @@ def arrow_craft_not_skeleton(ox):
     skeleton in sight is not hunted for arrows."""
     cmds = [f"summon minecraft:skeleton {ox+10} -60 5 {{NoAI:1b,PersistenceRequired:1b}}"]
     gear = ["companion give minecraft:flint 1", "companion give minecraft:stick 1",
-            "companion give minecraft:feather 1", "companion give minecraft:iron_sword 1"]
+            "companion give minecraft:feather 1", "companion give minecraft:iron_sword 1",
+            "companion give minecraft:crafting_table 1"]
     return cmds, (ox + 2, -60, 5), gear, "get 4 arrow", \
         lambda y, inv, log: inv.get("minecraft:arrow", 0) >= 4
 
@@ -1305,13 +1306,14 @@ def sand_route_not_red_sand(ox):
     return cmds, (ox + 1, -60, 5), [], "get 5 sand", \
         lambda y, inv, log: inv.get("minecraft:sand", 0) >= 5 and "red_sand" not in log
 
-def packed_ice_seen_gathered(ox):
-    """Generated-crafted derivation falsifier: packed ice in sight is a
-    natural source (iceberg feature states), not dismantling-only;
-    no ice/silk route is needed to obtain it."""
-    cmds = [f"fill {ox+6} -60 4 {ox+8} -59 6 minecraft:packed_ice"]
-    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "get 2 packed ice", \
-        lambda y, inv, log: inv.get("minecraft:packed_ice", 0) >= 2
+def snow_block_seen_gathered(ox):
+    """Generated/tool-gated derivation falsifier: snow block in sight is
+    a natural shovel-gated source (sampled with tool variants), giving
+    snowballs without any table row. Silk-only packed ice is a named
+    planner gap, not claimed here."""
+    cmds = [f"fill {ox+6} -60 4 {ox+8} -59 6 minecraft:snow_block"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "get 4 snowball", \
+        lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 4
 
 def habitat_leather(ox):
     """Habitat falsifier (enchant segments 51529864968): leather order in
@@ -1549,7 +1551,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("stick craft not leaves loot", 180, stick_craft_not_leaves),
              ("arrow craft not skeleton loot", 180, arrow_craft_not_skeleton),
              ("sand route not red sand rarity", 600, sand_route_not_red_sand),
-             ("packed ice seen gathered generated", 180, packed_ice_seen_gathered),
+             ("snow block seen gathered generated", 180, snow_block_seen_gathered),
              ("lure herd home to base pen then cull", 600, lure_herd_home),
              ("grow sweet berries non-cropblock", 300, grow_berry),
              ("waterside sugar cane search beyond sight", 600, waterside_cane),

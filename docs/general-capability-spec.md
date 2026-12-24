@@ -15,7 +15,7 @@ cannot/not proven.
 | Dig any block, right tool | Partial | Passage digging drops without right tool; no shears kind; guards in callers not mineCell |
 | Place any block | Cannot as stated | Scaffold material list; default-state placement, no support/orientation; no place order |
 | Find/search any item/block/mob/habitat | Partial | Biome habitat targeting + rarity prior/ring budget derived from habitat fraction (lane D); leg biome only when loaded, no unloaded-biome prediction |
-| Gather/harvest | Partial | Interact sampled incl. tool-consumed vs retained (shear); loot priced by yield/danger/rarity, generated vs structure-only derived, area harvest derived-facts (lane D); interact probe tool set still enumerated |
+| Gather/harvest | Partial | Interact sampled incl. tool-consumed vs retained (shear); loot priced by yield/danger/rarity, generated vs structure-only derived, area harvest derived-facts (lane D); interact probe tool set still enumerated; silk-touch-only drops (packed ice) not planner-representable |
 | Hunt/kill any mob | Partial | Tactics table 3 species; bosses excluded; loot-item exclusion table |
 | Lure animals | Cannot | No tempt/lead/pen mechanism at all |
 | Breed/ranch | Partial | Herd where found, >=2 ready adults within 48; never brought home |
