@@ -223,9 +223,9 @@ def search_beyond_bound(ox):
 def glass_scaffold_shaft(ox):
     # Placing is general: scaffold material is any carried full-cube block,
     # here only glass (not on the preferred scaffold list).
-    cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
-    return cmds, (ox + 5, -59, 5), ["companion give minecraft:glass 12"], "get 1 oak log", \
-        lambda y, inv, log: y is not None and y >= -52
+    cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:obsidian", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
+    return cmds, (ox + 5, -59, 5), ["companion give minecraft:glass 12"], f"go to {ox+5} -52 5", \
+        lambda y, inv, log: y is not None and y >= -52 and inv.get("minecraft:glass", 0) < 12
 
 def search_seen_class_block(ox):
     # Finding is general: calcite is neither ore nor surface-bulk;
