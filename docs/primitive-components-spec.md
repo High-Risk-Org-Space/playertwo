@@ -303,3 +303,29 @@ claimed. Exact why per remaining table, hypothesis, falsifier:
    once and collects drops in the step. Falsifier: planner unit
    8 wool / 1 shears vs 2 milk / 2 buckets; arena shear 4 wool with
    one shears and multiple sheep, milk arena unchanged.
+
+### Lane D falsifier run 51573553239 exact why (gate green, 11/16 scenarios)
+
+- shovel snow / packed ice: block loot sampled with no tool in default
+  state only, so tool-gated drops never become sources (snow layer
+  needs a shovel, packed ice needs silk touch: sources=[] / snow_block
+  only, blocked unseen). Tall grass likewise: seeds drop from the
+  upper half, default-state sampling missed it, so wheat-seeds plan
+  searched unseen short_grass (yield 0.083, radius 72/104) past the
+  tall grass in sight. Fix derivation, not ids: sample state variants
+  (age/half/layers/honey max) x tool variants (hand, correct-kind tool,
+  shears), per-item max yield. Silk-touch-only self-drops remain a
+  named gap: planner cannot represent a silk requirement yet, so the
+  packed-ice arena is replaced by a shovel-gated generated block.
+- habitat leather: cow hunt step failed (beef, no leather), replan
+  chose RANCH cow at half mob cost plus a wheat-grow chain whose seed
+  search (short_grass unseen) consumed the cap. Ranch cost 0.5x hunt
+  underprices breed+grow+butcher; derivation: ranch action costs more
+  than a hunt, POI herd factor is what makes ranching win at base.
+- arrow craft: plan was correct (craft, skeleton not hunted) but the
+  arena carried no crafting table, so it searched unseen oak_log in a
+  flat arena to cap. Falsifier setup fix: carry the table; the loot
+  pricing assertion is unchanged.
+- Passed as designed: shear many/one shears, stick craft, sand route
+  not red sand, habitat/waterside/search-beyond-bound, shear/milk/
+  cane/pumpkin/cocoa/amethyst.
