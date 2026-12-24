@@ -23,8 +23,13 @@ public final class PerceptionCheck {
 
     private PerceptionCheck() {}
 
-    /** @param displayNames every registered id -> localized display name, null if none */
     public static Report check(CommandParser parser, Map<String, String> displayNames) {
+        return check(parser, displayNames, displayNames.keySet());
+    }
+
+    /** @param displayNames every registered id -> localized display name, null if none
+     *  @param itemFormIds ids obtainable as an item (wall variants sharing its name are handled, not ambiguous) */
+    public static Report check(CommandParser parser, Map<String, String> displayNames, Set<String> itemFormIds) {
         Map<String, List<String>> byDisplay = new TreeMap<>();
         List<String> noName = new ArrayList<>();
         displayNames.forEach((id, name) -> {
@@ -32,7 +37,11 @@ public final class PerceptionCheck {
             else byDisplay.computeIfAbsent(CommandParser.normalize(name), k -> new ArrayList<>()).add(id);
         });
         Map<String, List<String>> ambiguous = new TreeMap<>();
-        byDisplay.forEach((name, ids) -> { if (ids.size() > 1) ambiguous.put(name, List.copyOf(ids)); });
+        byDisplay.forEach((name, ids) -> {
+            // Shared by one item form + block-only variants: display perceives the item form.
+            if (ids.size() > 1 && ids.stream().filter(itemFormIds::contains).count() != 1)
+                ambiguous.put(name, List.copyOf(ids));
+        });
 
         List<String> unresolved = new ArrayList<>(), wrong = new ArrayList<>();
         for (var e : new TreeMap<>(displayNames).entrySet()) {
@@ -46,6 +55,13 @@ public final class PerceptionCheck {
             if (ambiguous.containsKey(CommandParser.normalize(e.getValue()))) {
                 // Shared visible name: display form must decline, not pick one.
                 if (byName.isPresent()) wrong.add(id + " (ambiguous '" + e.getValue() + "' -> " + byName.get() + ")");
+            } else if (!itemFormIds.contains(id)
+                    && byDisplay.getOrDefault(CommandParser.normalize(e.getValue()), List.of()).size() > 1) {
+                // Block-only variant sharing the item form's name: display perceives the item, id form is exact.
+                String itemForm = byDisplay.get(CommandParser.normalize(e.getValue())).stream()
+                        .filter(itemFormIds::contains).findFirst().orElse("");
+                if (byName.isEmpty() || !byName.get().equals(itemForm))
+                    wrong.add(id + " (shared '" + e.getValue() + "' -> " + byName.orElse("unresolved") + ", want item form " + itemForm + ")");
             } else if (byName.isEmpty()) unresolved.add(id + " ('" + e.getValue() + "')");
             else if (!byName.get().equals(id)) wrong.add(id + " ('" + e.getValue() + "' -> " + byName.get() + ")");
         }

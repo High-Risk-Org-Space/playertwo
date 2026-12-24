@@ -10,6 +10,7 @@ public final class CommandParser {
 
     private final Set<String> knownItems;
     private final Map<String, Set<String>> idsByDisplay = new HashMap<>();
+    private final Set<String> itemFormIds;
 
     /** @param knownItems full ids (namespace:path) of every registered item, for fuzzy name matching */
     public CommandParser(Collection<String> knownItems) { this(knownItems, Map.of()); }
@@ -20,7 +21,14 @@ public final class CommandParser {
      *        docs/order-name-perception-spec.md.
      */
     public CommandParser(Collection<String> knownItems, Map<String, String> displayNames) {
+        this(knownItems, displayNames, knownItems);
+    }
+
+    /** @param itemFormIds ids obtainable as an item; a display name shared by one item form
+     *        and block-only wall variants ("Torch" / wall torch) perceives the item form. */
+    public CommandParser(Collection<String> knownItems, Map<String, String> displayNames, Collection<String> itemFormIds) {
         this.knownItems = new HashSet<>(knownItems);
+        this.itemFormIds = new HashSet<>(itemFormIds);
         displayNames.forEach((id, name) -> {
             if (name != null && !name.isBlank())
                 idsByDisplay.computeIfAbsent(normalize(name), k -> new TreeSet<>()).add(id);
@@ -282,7 +290,11 @@ public final class CommandParser {
         // Exact display name: unique resolves, shared declines rather than silently
         // picking one of several ids with the same visible name (music discs, potions).
         Set<String> byDisplay = idsByDisplay.get(normalize(name));
-        if (byDisplay != null) return byDisplay.size() == 1 ? Optional.of(byDisplay.iterator().next()) : Optional.empty();
+        if (byDisplay != null) {
+            if (byDisplay.size() == 1) return Optional.of(byDisplay.iterator().next());
+            List<String> obtainable = byDisplay.stream().filter(itemFormIds::contains).toList();
+            return obtainable.size() == 1 ? Optional.of(obtainable.get(0)) : Optional.empty();
+        }
         // A filled cell is named by its fluid: "diesel cell", "cell of sulfuric acid", or
         // the qualified id itself. The fluid's namespace is the cell's own unless it is a
         // vanilla fluid (a water cell), so the order targets that fluid and no other.

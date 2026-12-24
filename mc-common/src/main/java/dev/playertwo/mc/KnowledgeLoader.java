@@ -40,7 +40,7 @@ public final class KnowledgeLoader {
 
     /** The parser chat uses: perceives display names and ids of everything registered. */
     static dev.playertwo.core.brain.CommandParser parser() {
-        return new dev.playertwo.core.brain.CommandParser(DISPLAY_NAMES.keySet(), DISPLAY_NAMES);
+        return new dev.playertwo.core.brain.CommandParser(DISPLAY_NAMES.keySet(), DISPLAY_NAMES, ITEM_IDS);
     }
 
     static void loadDisplayNames() {

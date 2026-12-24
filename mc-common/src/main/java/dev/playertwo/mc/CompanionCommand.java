@@ -174,7 +174,7 @@ final class CompanionCommand {
                 .then(Commands.literal("perception").requires(src -> src.hasPermission(2)).executes(c -> {
                     // Exhaustive order-name check over the live registries (docs/order-name-perception-spec.md).
                     KnowledgeLoader.loadDisplayNames();
-                    var report = dev.playertwo.core.brain.PerceptionCheck.check(KnowledgeLoader.parser(), KnowledgeLoader.DISPLAY_NAMES);
+                    var report = dev.playertwo.core.brain.PerceptionCheck.check(KnowledgeLoader.parser(), KnowledgeLoader.DISPLAY_NAMES, KnowledgeLoader.ITEM_IDS);
                     KnowledgeLoader.LOG.info("{}", report.summary());
                     report.unresolved().forEach(u -> KnowledgeLoader.LOG.info("PERCEPTION unresolved {}", u));
                     report.wrongId().forEach(u -> KnowledgeLoader.LOG.info("PERCEPTION wrongId {}", u));

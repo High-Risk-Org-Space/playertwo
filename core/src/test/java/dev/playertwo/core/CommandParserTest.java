@@ -27,16 +27,18 @@ class CommandParserTest {
                 "minecraft:jack_o_lantern", "Jack o'Lantern",
                 "minecraft:music_disc_13", "Music Disc",
                 "minecraft:music_disc_cat", "Music Disc",
-                "minecraft:wall_torch", "Wall Torch"));
+                "minecraft:torch", "Torch",
+                "minecraft:wall_torch", "Torch"));
         names.put("minecraft:fire", null);
-        var parser = new CommandParser(names.keySet(), names);
+        var parser = new CommandParser(names.keySet(), names, Set.of("minecraft:ender_eye", "minecraft:jack_o_lantern", "minecraft:music_disc_13", "minecraft:music_disc_cat", "minecraft:torch"));
         assertEquals("minecraft:jack_o_lantern", parser.resolve("jack o'lantern").orElseThrow());
         assertEquals("minecraft:jack_o_lantern", parser.resolve("Jack OLantern").orElseThrow());
         assertTrue(parser.resolve("music disc").isEmpty(), "ambiguous display name must decline, not pick");
         assertEquals("minecraft:music_disc_13", parser.resolve("minecraft:music_disc_13").orElseThrow());
-        var report = PerceptionCheck.check(parser, names);
+        var report = PerceptionCheck.check(parser, names, Set.of("minecraft:ender_eye", "minecraft:jack_o_lantern", "minecraft:music_disc_13", "minecraft:music_disc_cat", "minecraft:torch"));
         assertTrue(report.pass(), report.summary() + report.unresolved() + report.wrongId());
-        assertEquals(6, report.total());
+        assertEquals(7, report.total());
+        assertEquals("minecraft:torch", parser.resolve("torch").orElseThrow());
         assertEquals(List.of("minecraft:fire"), report.noDisplayName());
         assertEquals(2, report.ambiguous().get("music_disc").size());
     }
