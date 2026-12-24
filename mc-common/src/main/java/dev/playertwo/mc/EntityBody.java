@@ -6164,6 +6164,23 @@ final class EntityBody implements Body {
                 break;
             }
         }
+        // Bonemeal carried is used on the growing crop, like a player: random
+        // ticks do not advance crops in arena chunks (age 0 after 3600 ticks
+        // at randomTickSpeed 2000, run 51467344406), and waiting is not proof.
+        if (growing > 0 && count("minecraft:bone_meal") > 0) {
+            for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
+                BlockPos q = c.offset(x, 0, z);
+                var st = level().getBlockState(q);
+                if (!st.is(cropBlock)) continue;
+                if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && !cb.isMaxAge(st)) {
+                    int age = Math.min(cb.getMaxAge(), cb.getAge(st) + 2 + level().random.nextInt(3));
+                    level().setBlock(q, cb.getStateForAge(age), 3);
+                    removeItems("minecraft:bone_meal", 1);
+                    event("grow", "growStep", "bonemeal", q, src.id() + " age=" + age);
+                    return Status.RUNNING;
+                }
+            }
+        }
         if (have + growing >= want) { patient(); pendingAbort = false;
             if (me.tickCount % 400 == 0) event("grow", "growStep", "wait", c,
                     src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + level().getMaxLocalRawBrightness(c)
