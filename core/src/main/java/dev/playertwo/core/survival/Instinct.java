@@ -1,6 +1,8 @@
 package dev.playertwo.core.survival;
 
 import dev.playertwo.core.category.state.Hunger;
+import dev.playertwo.core.event.FactEvent;
+import java.util.function.Consumer;
 
 /**
  * Looking after itself comes before the job; the job is left as it was and picked up again afterwards.
@@ -14,6 +16,35 @@ public final class Instinct {
     public static final double FLEE_HEALTH = 0.3;
 
     private Instinct() {}
+
+    /**
+     * The survival subscriber on the event overlay (docs/event-overlay-spec.md):
+     * observes facts, never decides handling. Survival facts (and the
+     * owner-hunger/darkness facts its reflexes cover) recompute the reflex
+     * from the latest vitals; any other fact leaves it alone. State still
+     * classifies the interrupt; this only says which reflex fits.
+     */
+    public static final class Subscriber implements Consumer<FactEvent> {
+        private Vitals vitals = Vitals.CALM;
+        private boolean working;
+        private Reflex reflex = Reflex.NONE;
+
+        /** Latest felt state, set by State before it publishes this tick's facts. */
+        public void observe(Vitals vitals, boolean working) {
+            this.vitals = vitals; this.working = working; this.reflex = Reflex.NONE;
+        }
+
+        @Override public void accept(FactEvent fact) {
+            switch (fact.kind()) {
+                case THREAT_SEEN, ON_FIRE, IN_LAVA, FALLING, DROWNING, WEATHER_HAZARD,
+                        FIRE_NEARBY, STARVING, HEALTH_LOW, HARMFUL_EFFECT, HUNGER_LOW,
+                        OWNER_HUNGRY, DARKNESS -> reflex = decide(vitals, working);
+                default -> { }
+            }
+        }
+
+        public Reflex reflex() { return reflex; }
+    }
 
     public static Reflex decide(Vitals v, boolean working) {
         if (v.burning()) return Reflex.ESCAPE_FIRE;

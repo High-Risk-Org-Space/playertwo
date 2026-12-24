@@ -44,6 +44,7 @@ Rules for the separation:
 | Planning | 28 | 446 | core planner/brain; EntityBody dispatch stays thin | in EntityBody, extraction pending |
 | Communication | 26 | 326 | mc/category/communication/Reporter | Reporter extracted: fail/problem/clearProblem/say/debug(line)/dbg/event/decision/recentEvents |
 | State management | 20 | 201 | mc/category/state/ | in EntityBody, extraction pending |
+| Events | 3 | - | core/event/ (FactEvent, EventQueue, StateDecider) | overlay above all owners: facts in, State decides ignore/queue/interrupt/replan, intent outcomes back; Instinct is the survival subscriber; EventRing is the bus log |
 | UNASSIGNED | 4 | 17 | shared platform, named below | named below; shared platform, no category owner |
 
 ## Unassigned, named
