@@ -22,7 +22,7 @@ class SearchPlanTest {
     @Test void habitatBearingsFirstButRingCoverageComplete() {
         // Habitat only to the west (x<0): west bearing searched first,
         // unknown next, loaded non-habitat last; all 8 before ring expands.
-        SearchPlan p = new SearchPlan(0, 0, (x, z) -> x < -35 ? 1 : x > 20 ? -1 : 0);
+        SearchPlan p = new SearchPlan(0, 0, (x, z) -> x < 0 && z == 0 ? 1 : x > 20 ? -1 : 0);
         assertEquals(180, p.bearingDegrees());
         java.util.Set<Integer> seen = new java.util.HashSet<>();
         for (int i = 0; i < 8; i++) { seen.add(p.bearingDegrees()); p.advance("arrived"); }
