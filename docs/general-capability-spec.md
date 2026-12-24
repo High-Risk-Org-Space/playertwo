@@ -105,3 +105,31 @@ Exact why, from code at dev 66ba826 (not from segment outcomes):
    item-plannable here and stay named failures. Falsifiers: enchant with
    lapis only in storage; grindstone crafted from carried materials as a
    prerequisite; parser/registry units for the declaration.
+
+### Lane B falsifier failures, run 51572946969 (gate + Fast PR Gate green; 3/8 scenarios pass)
+
+Pass: stonecutter, carried grindstone, arbitrary layout. Fail, exact why from dump:
+
+1. Smithing (existing + new scenario): step FAILED at once, inputs handed back,
+   "I'm missing ingredients". Cause: smithing recipes expose no ingredients
+   through the vanilla recipe interface (the same fact KnowledgeLoader reads
+   template/base/addition from the data file for), so menuCraft saw zero
+   ingredient slots and refused. Fix: menu slots fall back to the core
+   recipe's inputs (template/base/addition order) when the game recipe
+   exposes none. Falsifier: same two smithing scenarios.
+2. Enchant (existing + lapis-from-storage): lapis fetch from chest worked
+   (plan Gather CHEST, lapis=3 carried), then "I can't see an enchanting
+   table" — after moving (idle chore / chest trip) the ring occludes the
+   table and stationFor only looked at visible blocks, with no memory of
+   the station the scan had seen. Fix: scan sightings of interaction
+   stations register a station POI (visible-only sensing, remembered), and
+   EnchantWork finds its station through findStation (seen, else POI
+   verified still standing), so navigation walks to the doorway.
+   Falsifier: same two enchant scenarios.
+3. Brewing placed: "I need blaze powder" with wart still carried. Cause:
+   the stand converts blaze powder to its fuel gauge immediately, emptying
+   the fuel slot, so the new prerequisite check demanded another powder
+   before loading the ingredient, forever. Fix: prerequisite is the fuel
+   gauge (read from the block entity), not the slot; fetch only when the
+   gauge is empty and no powder is carried or in the slot.
+   Falsifier: same brewing scenario.
