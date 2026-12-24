@@ -60,6 +60,8 @@ public final class GoalCodec {
                 case "GoTo" -> new Goal.GoTo(o.get("to").getAsString());
                 case "Job" -> new Goal.Job(o.get("job").getAsString(), o.get("radius").getAsInt());
                 case "Follow" -> new Goal.Follow();
+                case "Come" -> new Goal.Come();
+                case "Sleep" -> new Goal.Sleep();
                 case "Stay" -> new Goal.Stay();
                 case "Farm" -> new Goal.Farm();
                 case "Flatten" -> new Goal.Flatten();

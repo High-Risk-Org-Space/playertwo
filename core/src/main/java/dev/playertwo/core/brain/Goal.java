@@ -6,7 +6,11 @@ import java.util.List;
 public sealed interface Goal {
     record Obtain(String item, int count) implements Goal {}
     record Follow() implements Goal {}
+    /** Come to the owner and stop on arrival (finite, unlike Follow). */
+    record Come() implements Goal {}
     record Stay() implements Goal {}
+    /** Sleep in a bed: obtain/place via planner if none standing, set respawn, sleep when game allows. */
+    record Sleep() implements Goal {}
     /** Remove everything standing higher than a marked block, in a square around it. */
     record Flatten() implements Goal {}
     /** Feed whatever fuel-burning blocks are nearby from what's carried. No reading of power or mana levels: just top them up. */
@@ -127,6 +131,6 @@ public sealed interface Goal {
                 || this instanceof Deliver || this instanceof Job || this instanceof Scan || this instanceof Build
                 || this instanceof DragonFight || this instanceof RespawnDragon
                 || this instanceof Enchant || this instanceof Anvil || this instanceof Grindstone || this instanceof EncodePattern
-                || this instanceof Explore || this instanceof Retrieve;
+                || this instanceof Explore || this instanceof Retrieve || this instanceof Come || this instanceof Sleep;
     }
 }

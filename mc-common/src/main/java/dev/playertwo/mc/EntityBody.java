@@ -1701,10 +1701,9 @@ final class EntityBody implements Body {
         double d = me.distanceToSqr(owner);
         // Left behind, or not getting any closer for a while (a cliff, a river, a hole): come the way a pet would.
         if (followFrom == null || d <= (comfortable + 3) * (comfortable + 3) || me.blockPosition().distSqr(followFrom) > 4) { followFrom = me.blockPosition(); followStillSince = me.tickCount; }
-        if (SettingsStore.SETTINGS.teleport && owner.onGround() && (d > 24 * 24 || me.tickCount - followStillSince > 100)) {
-            me.teleportTo(owner.getX(), owner.getY(), owner.getZ()); me.getNavigation().stop(); scaffold.clear(); followFrom = null;
-        }
-        else if (d > comfortable * comfortable) gotoEntity(owner);
+        // No teleport fallback in Follow/Come (primitive contract): navigate,
+        // or fail with the blocked reason navigation recorded.
+        if (d > comfortable * comfortable) gotoEntity(owner);
         else me.getNavigation().stop();
         me.getLookControl().setLookAt(owner);
         return Status.RUNNING;
@@ -1721,6 +1720,51 @@ final class EntityBody implements Body {
 
     @Override
     public Status stay() { me.getNavigation().stop(); return Status.RUNNING; }
+
+    @Override public Status comeToOwner(double comfortable) {
+        ServerPlayer owner = me.ownerPlayer();
+        if (owner == null) { fail("no owner to come to"); return Status.FAILED; }
+        if (owner.level() != me.level()) { travelViaPortal(owner.level().dimension().location().toString()); return Status.RUNNING; }
+        if (me.distanceToSqr(owner) <= comfortable * comfortable) {
+            me.getNavigation().stop();
+            event("follow", "come", "arrived", owner.blockPosition(), "come terminates on arrival, no teleport");
+            return Status.SUCCESS;
+        }
+        gotoEntity(owner);
+        return Status.RUNNING;
+    }
+
+    private int sleepSince = -1;
+
+    /** Sleep primitive: nearest standing bed (derived BedBlock), respawn set, sleep when night allows. */
+    @Override public Status sleep() {
+        long tod = level().getDayTime() % 24000;
+        boolean night = tod >= 12542 && tod < 23460;
+        if (me.isSleeping()) {
+            if (sleepSince < 0) sleepSince = me.tickCount;
+            if (!night || me.tickCount - sleepSince > 200) {
+                me.stopSleeping(); sleepSince = -1;
+                event("sleep", "sleep", "woke", me.blockPosition(), "slept, respawn set");
+                return Status.SUCCESS;
+            }
+            return Status.RUNNING;
+        }
+        BlockPos bed = null; double bd = Double.MAX_VALUE;
+        for (BlockPos q : BlockPos.betweenClosed(me.blockPosition().offset(-24, -8, -24), me.blockPosition().offset(24, 8, 24))) {
+            if (!(level().getBlockState(q).getBlock() instanceof net.minecraft.world.level.block.BedBlock)) continue;
+            double d = q.distSqr(me.blockPosition());
+            if (d < bd) { bd = d; bed = q.immutable(); }
+        }
+        if (bed == null) { fail("no bed standing nearby to sleep in"); return Status.FAILED; }
+        me.setRespawnBed((net.minecraft.server.level.ServerLevel) level(), bed);
+        if (!night) { fail("it is day: bed respawn set at " + bed.toShortString() + ", cannot sleep until night"); return Status.FAILED; }
+        if (bd > 9) { travelNav(bed); return Status.RUNNING; }
+        me.getNavigation().stop();
+        me.startSleeping(bed);
+        sleepSince = me.tickCount;
+        event("sleep", "sleep", "asleep", bed, "night sleep in derived bed, respawn set");
+        return Status.RUNNING;
+    }
 
     // ---- water ------------------------------------------------------------------------
 

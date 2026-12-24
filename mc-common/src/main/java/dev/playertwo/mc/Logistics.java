@@ -16,7 +16,8 @@ final class Logistics {
     /** How far from itself a companion will go to a container it remembers. */
     static final int RANGE = 48;
     /** Base storage is worth walking back to: planner must consider chests well beyond peer range. */
-    static final int STORAGE_RANGE = 192;
+    /** Remembered storage is priced by Navigate distance, not refused by range: far storage costs travel, never invisibility. */
+    static final int STORAGE_RANGE = 8192;
     private static final int SCAN = 24, SCAN_HEIGHT = 8;
 
     private final CompanionEntity me;
