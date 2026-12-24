@@ -322,7 +322,7 @@ final class EntityBody implements Body {
                 // spliced with the next while moving (below), so a 500-block goto neither
                 // waits on one whole-route search nor degrades to greedy steering when the
                 // budget runs out. Short gotos finish inside one segment as before.
-                var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()),
+                var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
                         new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                 if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach("no route to exact target"); }
@@ -339,7 +339,7 @@ final class EntityBody implements Body {
                 // segment's end node, and splice it on: movement never pauses for planning.
                 if (approachPartial && approachIndex >= approachNodes.size() / 2 && me.tickCount >= approachSpliceAt) {
                     int[] end = approachNodes.get(approachNodes.size() - 1);
-                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(to.below()), end,
+                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null), end,
                             new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
                     if (next == null || next.nodes().size() < 2) {
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
@@ -361,6 +361,20 @@ final class EntityBody implements Body {
         if (!vertical && !me.getNavigation().isDone()) return;
         Vec3 c = Vec3.atBottomCenterOf(to);
         if (!vertical && me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
+        if (to.getY() - p.getY() > 1) {
+            // Climb before pillar/restock: adjacent climbable column is the route.
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                BlockPos cpos = p.offset(dx, 0, dz);
+                if (level().getBlockState(cpos).is(BlockTags.CLIMBABLE)
+                        || level().getBlockState(cpos.above()).is(BlockTags.CLIMBABLE)) {
+                    me.getNavigation().stop();
+                    me.getMoveControl().setWantedPosition(cpos.getX() + 0.5, to.getY(), cpos.getZ() + 0.5, 0.9);
+                    me.getJumpControl().jump();
+                    event("nav", "travelNav", "climb", to, "climbing climbable column " + cpos.toShortString());
+                    return;
+                }
+            }
+        }
         if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1) {
             if (me.isInWater() && !solid(p.above(2))) { // pillar jump cannot work swimming: swim up toward target
                 me.getJumpControl().jump();
@@ -1701,7 +1715,7 @@ final class EntityBody implements Body {
         return level().getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(32), m -> m.isAlive() && m instanceof Enemy
                 && !(m instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)
                 && (m.getTarget() == owner || m.getTarget() == me || owner.getLastHurtByMob() == m)
-                && (me.distanceToSqr(m) <= 100 || MobTactics.Species.of(CompanionEntity.typeId(m)) != MobTactics.Species.OTHER))
+                && (me.distanceToSqr(m) <= 100 || Survivor.traitsOf(m).highThreat() || Survivor.traitsOf(m).shelterMelee()))
                 .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
     }
 
@@ -2008,7 +2022,10 @@ final class EntityBody implements Body {
                 && !surfaceHere() && !escaping && !me.isInWater() && startEscape("search")) return Status.RUNNING;
         if (searchPlan == null) {
             BlockPos origin = jobAnchor != null ? jobAnchor : me.blockPosition();
-            searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ());
+            // Habitat targeting: bearings ordered by per-biome habitat
+            // derivation; coverage/exhaustion semantics stay SearchPlan's.
+            searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ(),
+                    (x, z) -> KnowledgeLoader.habitatScore(level(), src.id(), x, z));
             searchLegTarget = null;
             event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + searchPlan.describe());
         }
@@ -2644,6 +2661,15 @@ final class EntityBody implements Body {
         BlockPos nextPos = new BlockPos(next[0], next[1], next[2]);
         Vec3 c = Vec3.atBottomCenterOf(nextPos);
         me.getLookControl().setLookAt(c.x, c.y + 1, c.z);
+        if (next[0] == prev[0] && next[2] == prev[2] && Math.abs(next[1] - prev[1]) == 1
+                && (level().getBlockState(new BlockPos(prev[0], prev[1], prev[2])).is(BlockTags.CLIMBABLE)
+                    || level().getBlockState(nextPos).is(BlockTags.CLIMBABLE))) {
+            // Climb move: steer vertically through climbable cells, no pillar/dig.
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(next[0] + 0.5, next[1], next[2] + 0.5, 0.8);
+            if (next[1] > prev[1]) me.getJumpControl().jump();
+            return;
+        }
         if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1
                 && !me.isInWater()
                 && level().getFluidState(nextPos).isEmpty()) {
@@ -2674,8 +2700,8 @@ final class EntityBody implements Body {
             if (pillarBase == null) {
                 if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + scaffoldItem()); }
             } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
-                boolean placed = placeScaffold(pillarBase, scaffoldItem()); if (placed) approachPlaced.put(pillarBase.immutable(), scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) noteProgress();
-                pillarBase = null;
+                boolean placed = placeScaffold(pillarBase, scaffoldItem()); if (placed) approachPlaced.put(pillarBase.immutable(), scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) { noteProgress(); pillarBase = null; }
+                // Refused (body still overlaps base cell early in jump): keep base, retry higher.
             } else if (me.tickCount - pillarSince > 30) {
                 dbg("pillar timeout base=" + pillarBase.toShortString() + " y=" + me.getY() + " onGround=" + me.onGround()); pillarBase = null; // jump went nowhere
             }
@@ -2719,6 +2745,7 @@ final class EntityBody implements Body {
         for (BlockPos cell : dig) {
             if (cell.equals(work)) continue; // the plan never digs the target itself
             if (isScaffold(cell)) continue; // own scaffold: step on/over, never mine it back
+            if (level().getBlockState(cell).is(BlockTags.CLIMBABLE)) continue; // climb through, never mine the ladder
             if (solid(cell)) {
                 if (mineCell(cell)) noteProgress();
                 // Press forward while mining, the way a player tunnels: collision holds
@@ -2941,6 +2968,7 @@ final class EntityBody implements Body {
                     if (!portalTravelling() && (s.is(net.minecraft.world.level.block.Blocks.END_PORTAL)
                             || s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))) return INF;
                     if (!s.getFluidState().isEmpty()) return 0.0;
+                    if (s.is(BlockTags.CLIMBABLE)) return 0.0; // passable climb route, never dug as passage
                     var shape = s.getCollisionShape(level(), p);
                     if (shape.isEmpty()) return 0.0;
                     // Decor at or below step height (candle, carpet, pressure
@@ -2997,6 +3025,10 @@ final class EntityBody implements Body {
 
             @Override public boolean swimAt(int x, int y, int z) {
                 return level().getFluidState(new BlockPos(x, y, z)).is(net.minecraft.tags.FluidTags.WATER);
+            }
+
+            @Override public boolean climbAt(int x, int y, int z) {
+                return level().getBlockState(new BlockPos(x, y, z)).is(BlockTags.CLIMBABLE);
             }
         };
     }
@@ -4200,6 +4232,9 @@ final class EntityBody implements Body {
                 scaffold.pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
             if (!isScaffoldBlock(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); teardownTargets.remove(top); continue; }
+            // Never mine the support directly under the body: teardown after exact
+            // arrival dropped the companion one cell short of the reached target.
+            if (top.equals(me.blockPosition().below())) { scaffold.pop(); transitScaffold.add(top); teardownTargets.remove(top); continue; }
             if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); teardownTargets = null; scaffoldTarget = null; return Status.SUCCESS; }
             // Already descended / fell off: scaffold far above a grounded body is
             // abandoned, never reclimbed to recover. Reclimb goto placements reset
@@ -6379,11 +6414,11 @@ final class EntityBody implements Body {
             m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
             var st = level().getBlockState(m);
             if (!st.is(cropBlock)) continue;
-            if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && cb.isMaxAge(st)) {
+            if (KnowledgeLoader.ripe(st)) {
                 double d = x * x + y * y + z * z;
                 if (d < bestD) { bestD = d; ripe = m.immutable(); }
             } else { growing++;
-                if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb) maxAge = Math.max(maxAge, cb.getAge(st)); }
+                maxAge = Math.max(maxAge, KnowledgeLoader.ageValue(st)); }
         }
         if (ripe != null) {
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(ripe)) > REACH_SQ) { gotoWithinReach(ripe); return Status.RUNNING; }
@@ -6419,9 +6454,10 @@ final class EntityBody implements Body {
                 BlockPos q = c.offset(x, 0, z);
                 var st = level().getBlockState(q);
                 if (!st.is(cropBlock)) continue;
-                if (st.getBlock() instanceof net.minecraft.world.level.block.CropBlock cb && !cb.isMaxAge(st)) {
-                    int age = Math.min(cb.getMaxAge(), cb.getAge(st) + 2 + level().random.nextInt(3));
-                    level().setBlock(q, cb.getStateForAge(age), 3);
+                if (st.getBlock() instanceof net.minecraft.world.level.block.BonemealableBlock bb
+                        && !KnowledgeLoader.ripe(st)) {
+                    bb.performBonemeal((net.minecraft.server.level.ServerLevel) level(), level().random, q, st);
+                    int age = KnowledgeLoader.ageValue(level().getBlockState(q));
                     removeItems("minecraft:bone_meal", 1);
                     event("grow", "growStep", "bonemeal", q, src.id() + " age=" + age);
                     return Status.RUNNING;
@@ -6448,8 +6484,9 @@ final class EntityBody implements Body {
             if (q.above().equals(c) || q.equals(c.below())) continue;
             var below = level().getBlockState(q);
             if (!level().getBlockState(q.above()).isAir()) continue;
-            boolean ok = below.is(net.minecraft.world.level.block.Blocks.FARMLAND)
-                    || (below.is(net.minecraft.world.level.block.Blocks.DIRT) || below.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK))
+            boolean ok = cropBlock.defaultBlockState().canSurvive(level(), q.above())
+                    || cropBlock instanceof net.minecraft.world.level.block.CropBlock
+                    && below.is(net.minecraft.tags.BlockTags.DIRT)
                     && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0 && nearWater(q);
             // Prefer the waterside plot over the nearest grass: dry farmland
             // (moisture 0) grows so slowly the crop sat at age 0 for the whole
@@ -6464,7 +6501,8 @@ final class EntityBody implements Body {
         }
         if (plot == null) { endJob(); fail("nowhere to plant " + src.tool() + " (farmland or waterside soil and a hoe)"); return Status.FAILED; }
         if (me.blockPosition().distSqr(plot) > 9) { gotoWithinReach(plot.above()); return Status.RUNNING; }
-        if (!level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
+        if (cropBlock instanceof net.minecraft.world.level.block.CropBlock
+                && !level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
             level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState(), 3);
         me.inventory.getItem(seedSlot).shrink(1);
         level().setBlock(plot.above(), cropBlock.defaultBlockState(), 3);
@@ -6483,8 +6521,18 @@ final class EntityBody implements Body {
         int slot = me.inventory.find(s -> s.is(toolItem));
         if (slot < 0) { endJob(); fail("I need a " + src.tool()); return Status.FAILED; }
         if (BuiltInRegistries.ENTITY_TYPE.containsKey(rl) && !BuiltInRegistries.BLOCK.containsKey(rl)) {
-            var type = BuiltInRegistries.ENTITY_TYPE.get(rl);
-            var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS), e -> e.getType() == type && e.isAlive());
+            // Variant acceptance: any species/block variant registered as an
+            // interact source for this item+tool satisfies the step (bee nest
+            // planned, beehive in sight must not search away, run 51564598021;
+            // cow planned, goat in sight likewise).
+            var variantTypes = new java.util.HashSet<net.minecraft.world.entity.EntityType<?>>();
+            for (Source o : KnowledgeLoader.KNOWLEDGE.sourcesFor(item))
+                if (o.kind() == Source.Kind.INTERACT && java.util.Objects.equals(o.tool(), src.tool())
+                        && BuiltInRegistries.ENTITY_TYPE.containsKey(Compat.id(o.id()))
+                        && !BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
+                    variantTypes.add(BuiltInRegistries.ENTITY_TYPE.get(Compat.id(o.id())));
+            var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS),
+                    e -> variantTypes.contains(e.getType()) && e.isAlive());
             if (near.isEmpty()) return searchStep(src, true);
             var animal = near.stream().min(java.util.Comparator.comparingDouble(me::distanceToSqr)).get();
             if (me.distanceToSqr(animal) > 4.0) { gotoEntity(animal); return Status.RUNNING; }
@@ -6502,14 +6550,39 @@ final class EntityBody implements Body {
             keepOrDrop(out.isEmpty() ? stackOf(item, 1) : out);
             return Status.RUNNING;
         }
-        // Fluid source block: the block disappears, the container fills.
-        if (target != null && !level().getBlockState(target).getFluidState().isSource()) target = null;
+        // Block interact: fluid source blocks are bucketed (block disappears,
+        // container fills); any other block is right-clicked with the tool
+        // through the real interaction (hive + bottle/shears, modded blocks).
+        boolean fluidBlock = !BuiltInRegistries.BLOCK.get(rl).defaultBlockState().getFluidState().isEmpty();
+        if (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) target = null;
         if (target == null) {
             if (--scanCooldown > 0) { if (searchLegTarget != null) return searchStep(src, false); return Status.RUNNING; }
             scanCooldown = 20;
-            target = findBlock(BuiltInRegistries.BLOCK.get(rl));
-            while (target != null && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(BuiltInRegistries.BLOCK.get(rl)); }
+            var variantBlocks = new java.util.HashSet<Block>();
+            for (Source o : KnowledgeLoader.KNOWLEDGE.sourcesFor(item))
+                if (o.kind() == Source.Kind.INTERACT && java.util.Objects.equals(o.tool(), src.tool())
+                        && BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
+                    variantBlocks.add(BuiltInRegistries.BLOCK.get(Compat.id(o.id())));
+            if (variantBlocks.isEmpty()) variantBlocks.add(BuiltInRegistries.BLOCK.get(rl));
+            target = findBlock(variantBlocks);
+            while (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(variantBlocks); }
             if (target == null) return searchStep(src, false);
+        }
+        if (!fluidBlock) {
+            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
+                gotoWithinReach(target);
+                return Status.RUNNING;
+            }
+            int before = count(item);
+            useOn(target, src.tool());
+            absorbFresh(new net.minecraft.world.phys.AABB(target).inflate(3.0));
+            event("gather", "interactStep", "block-use", target, src.id() + " with " + src.tool());
+            if (count(item) <= before) {
+                String why = src.id() + " gave no " + item + " with " + src.tool() + " (not ready?)";
+                target = null; endJob(); fail(why); return Status.FAILED;
+            }
+            target = null;
+            return Status.RUNNING;
         }
         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
             // Lava is bucketed from beside it, never by walking into it.
@@ -6887,7 +6960,44 @@ final class EntityBody implements Body {
             if (ranch != null && me.blockPosition().distSqr(ranch) > 32) { travelNav(ranch); return Status.RUNNING; }
             return searchStep(src, true);
         }
-        escaping = false; // a herd is here: ranch it where it stands
+        escaping = false; // a herd is here
+        // Lure: herd far from base POI is brought home, not ranched where found.
+        // Tempt food is the derived breeding food (isFood); companion holds it and
+        // walks legs toward base, herd paths to companion. Any breedable species.
+        BlockPos poiBase = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        final BlockPos basePoi = poiBase != null ? poiBase : jobAnchor; // order start is home when no base POI
+        int lureFood = me.inventory.find(st -> idOf(st).equals(src.tool()));
+        if (basePoi != null && lureFood >= 0) {
+            double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
+            if (herdDist > 16) {
+                me.setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(me.inventory.getItem(lureFood), 1));
+                double lag = herd.stream().mapToDouble(me::distanceTo).max().orElse(0);
+                for (var a : herd) if (me.distanceTo(a) > 3) a.getNavigation().moveTo(me, 1.15);
+                event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
+                double nearest = herd.stream().mapToDouble(me::distanceTo).min().orElse(0);
+                if (nearest > 14) {
+                    var lead = herd.stream().min(Comparator.comparingDouble(me::distanceTo)).orElseThrow();
+                    travelNav(lead.blockPosition()); // go to herd before leading it
+                } else if (lag > 14) { me.getNavigation().stop(); patient(); }
+                else travelNav(basePoi);
+                return Status.RUNNING;
+            }
+            // Arrived: pen ring from any carried fence (tag-derived), gate gap south.
+            int fenceSlot = me.inventory.find(st -> st.is(net.minecraft.tags.ItemTags.FENCES));
+            if (fenceSlot >= 0 && herdDist <= 8) {
+                var fenceBlock = net.minecraft.world.level.block.Block.byItem(me.inventory.getItem(fenceSlot).getItem());
+                for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
+                    if (Math.abs(dx) != 4 && Math.abs(dz) != 4) continue;
+                    if (dx == 0 && dz == 4) continue; // gate gap
+                    BlockPos q = basePoi.offset(dx, 0, dz);
+                    if (level().getBlockState(q).isAir() && count(idOf(me.inventory.getItem(fenceSlot))) > 0) {
+                        level().setBlock(q, fenceBlock.defaultBlockState(), 3);
+                        me.inventory.getItem(fenceSlot).shrink(1);
+                    }
+                }
+                event("ranch", "pen", src.id(), basePoi, "herd=" + herd.size());
+            }
+        }
         registerPoi(dev.playertwo.core.work.Pois.Kind.RANCH, src.id(), herd.get(0).blockPosition(), 32, "herd=" + herd.size());
         var adults = herd.stream().filter(e -> !e.isBaby()).toList();
         int needAnimals = (int) Math.ceil((want - count(item)) / Math.max(src.yield(), 0.01));
@@ -6929,7 +7039,7 @@ final class EntityBody implements Body {
     }
 
     private Status huntStep(Source src, String item, int want) {
-        MobTactics.Species species = MobTactics.Species.of(src.id());
+        MobTactics.Traits traits = huntPrey != null && huntPrey.isAlive() ? Survivor.traitsOf(huntPrey) : MobTactics.Traits.GENERIC;
         String key = item + "|" + src.id();
         if (!key.equals(huntKey)) {
             huntKey = key; huntAnchor = me.blockPosition(); huntPrey = null;
@@ -6946,11 +7056,11 @@ final class EntityBody implements Body {
         if (spawner != null) huntAnchor = spawner;
 
         // Recover the drop before looking for the next one (a ghast tear does not wait around).
-        if (approachDrop(item, species == MobTactics.Species.GHAST ? 32 : 20)) { jobTicks = 0; return Status.RUNNING; }
+        if (approachDrop(item, traits.flying() ? 32 : 20)) { jobTicks = 0; return Status.RUNNING; }
 
         // Retreat/heal latch: break off early, resume only once healed (hysteresis in MobTactics).
         double health = me.getHealth() / me.getMaxHealth();
-        if (!huntRetreating && health < MobTactics.retreatHealth(species, 1, spawner != null) && survivor.hasFood()) {
+        if (!huntRetreating && health < MobTactics.retreatHealth(traits, 1, spawner != null) && survivor.hasFood()) {
             huntRetreating = true; huntRetreatSince = me.tickCount;
             dbg("breaking off to heal at " + (int) (health * 100) + "% health");
         }
@@ -6976,12 +7086,12 @@ final class EntityBody implements Body {
             huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 12000;
             huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;
         }
-        LivingEntity prey = acquirePrey(src, species);
+        LivingEntity prey = acquirePrey(src, traits);
         if (prey == null) {
             survivor.eatIfHurt();
             // At a spawner (or a ghast/blaze anchor) the next one comes to us: wait there, healed,
             // instead of wandering off. Bounded, so an inactive spawner is reported, not waited on forever.
-            if (spawner != null || species == MobTactics.Species.BLAZE) {
+            if (spawner != null) {
                 if (me.tickCount - huntWaitSince > 20 * 300) {
                     fail("no " + src.id() + " came to farm here");
                     huntKey = null; endJob();
@@ -6989,10 +7099,6 @@ final class EntityBody implements Body {
                 }
                 if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 64) travel(huntAnchor);
                 else { me.getNavigation().stop(); patient(); }
-                return Status.RUNNING;
-            }
-            if (species == MobTactics.Species.GHAST && me.tickCount - huntWaitSince <= 100) {
-                me.getNavigation().stop(); patient();
                 return Status.RUNNING;
             }
             // No prey in reach and underground: surface prey (cows and the like) is not
@@ -7004,10 +7110,11 @@ final class EntityBody implements Body {
         escaping = false; // prey is here (spawner farm included): fight it where it stands
         huntWaitSince = me.tickCount;
         // No way to reach it is a supply problem to report, not a chase to lose slowly.
-        if (species == MobTactics.Species.GHAST && prey.getY() - me.getY() > 6
+        traits = Survivor.traitsOf(prey);
+        if (traits.flying() && prey.getY() - me.getY() > 6
                 && (me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
                         || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) < 0 || count("minecraft:arrow") == 0)) {
-            fail(count("minecraft:arrow") == 0 ? "I need arrows to farm ghasts" : "I need a bow to farm ghasts");
+            fail(count("minecraft:arrow") == 0 ? "I need arrows to farm flying prey" : "I need a bow to farm flying prey");
             huntKey = null; endJob();
             return Status.FAILED;
         }
@@ -7018,11 +7125,11 @@ final class EntityBody implements Body {
         // fight pathfinding ever tried (navigation is done until moveTo is called) and
         // dug at an overhang for 5,651 ticks in segment run 51149410533 while the
         // north stair route stood open. Ranged and retreat tactics stay in fight().
-        boolean canShoot = species == MobTactics.Species.OTHER && me.hasLineOfSight(prey)
+        boolean canShoot = !traits.projectileImmune() && me.hasLineOfSight(prey)
                 && me.distanceToSqr(prey) <= 400 && count("minecraft:arrow") > 0
                 && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
                         || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) >= 0;
-        if (species == MobTactics.Species.OTHER && me.distanceToSqr(prey) > 6.0 && !canShoot
+        if (!traits.flying() && me.distanceToSqr(prey) > 6.0 && !canShoot
                 && me.getHealth() / me.getMaxHealth() >= 0.35) {
             BlockPos preyCell = prey.blockPosition();
             if (navSkippedNear(preyCell)) {
@@ -7045,25 +7152,25 @@ final class EntityBody implements Body {
     }
 
     /** The next one to farm: nearest, preferring the wounded and avoiding a blaze crowd. */
-    private LivingEntity acquirePrey(Source src, MobTactics.Species species) {
-        double keep = species == MobTactics.Species.GHAST ? 128 : 64; // a ghast that rose overhead is still the prey
+    private LivingEntity acquirePrey(Source src, MobTactics.Traits traits) {
+        double keep = traits.flying() ? 128 : 64; // a ghast that rose overhead is still the prey
         if (huntPrey != null && huntPrey.isAlive() && CompanionEntity.typeId(huntPrey).equals(src.id())
                 && me.distanceToSqr(huntPrey) < keep * keep) {
             if (huntPrey.getHealth() < huntPreyHealth) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
             if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
             huntPrey = null; // out of sight and not getting anywhere: re-acquire from the anchor
         }
-        double radius = species == MobTactics.Species.GHAST ? 64 : species == MobTactics.Species.OTHER ? SCAN_RADIUS : 40;
+        double radius = traits.flying() ? 64 : SCAN_RADIUS;
         // Ghasts climb: a 64-block cube centred on the companion loses one that rose above the
         // arena, and the farm then stands at the anchor with target=none until it times out.
         List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class,
-                me.getBoundingBox().inflate(radius, species == MobTactics.Species.GHAST ? 128 : radius, radius),
+                me.getBoundingBox().inflate(radius, traits.flying() ? 128 : radius, radius),
                 e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
                         && !(e.getId() == huntIgnoreId && me.tickCount < huntIgnoreUntil)
                         && (me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
         huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
             double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
-            if (species == MobTactics.Species.BLAZE && me.getHealth() < me.getMaxHealth() * 0.75)
+            if (traits.fireImmune() && traits.ranged() && me.getHealth() < me.getMaxHealth() * 0.75)
                 score += 6.0 * found.stream().filter(o -> o != e && o.distanceToSqr(e) < 64).count();
             return score;
         })).orElse(null);
@@ -7085,7 +7192,7 @@ final class EntityBody implements Body {
     }
 
     private void lookAtLegs(LivingEntity enemy) {
-        double h = enemy.getBbHeight() * MobTactics.aimHeight(MobTactics.Species.of(CompanionEntity.typeId(enemy)));
+        double h = enemy.getBbHeight() * MobTactics.aimHeight(Survivor.traitsOf(enemy));
         me.getLookControl().setLookAt(enemy.getX(), enemy.getY() + h, enemy.getZ());
     }
 

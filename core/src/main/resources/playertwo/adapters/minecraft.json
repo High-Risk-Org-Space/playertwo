@@ -16,37 +16,19 @@
       "mode": "station",
       "station": "minecraft:furnace",
       "cost": 3,
-      "fuel": [
-        "minecraft:coal",
-        "minecraft:charcoal",
-        "minecraft:oak_planks@1.5",
-        "minecraft:spruce_planks@1.5",
-        "minecraft:birch_planks@1.5",
-        "minecraft:jungle_planks@1.5",
-        "minecraft:acacia_planks@1.5",
-        "minecraft:dark_oak_planks@1.5",
-        "minecraft:cherry_planks@1.5",
-        "minecraft:mangrove_planks@1.5",
-        "minecraft:bamboo_planks@1.5"
-      ]
+      "fuel_derived": true
     },
     "minecraft:blasting": {
       "mode": "station",
       "station": "minecraft:blast_furnace",
       "cost": 3,
-      "fuel": [
-        "minecraft:coal",
-        "minecraft:charcoal"
-      ]
+      "fuel_derived": true
     },
     "minecraft:smoking": {
       "mode": "station",
       "station": "minecraft:smoker",
       "cost": 3,
-      "fuel": [
-        "minecraft:coal",
-        "minecraft:charcoal"
-      ]
+      "fuel_derived": true
     },
     "minecraft:campfire_cooking": {
       "mode": "station",
@@ -64,6 +46,9 @@
       "cost": 2
     }
   },
+  "cast_sources": [
+    { "id": "minecraft:obsidian", "requires": ["minecraft:water_bucket", "minecraft:bucket"] }
+  ],
   "sources": [
     {
       "item": "minecraft:water_bucket",
@@ -71,14 +56,6 @@
       "id": "minecraft:water",
       "yield": 1,
       "cost": 3,
-      "tool": "minecraft:bucket"
-    },
-    {
-      "item": "minecraft:milk_bucket",
-      "kind": "interact",
-      "id": "minecraft:cow",
-      "yield": 1,
-      "cost": 4,
       "tool": "minecraft:bucket"
     },
     {

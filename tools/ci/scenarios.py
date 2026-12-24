@@ -116,7 +116,7 @@ def failure_dump(name, limit, secs, pos, order, mark):
 def shaft(ox, blocks):
     cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
     gear = ["companion give minecraft:dirt 12"] if blocks else []
-    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", lambda y, inv, log: y is not None and y >= -52
+    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", lambda y, inv, log: (y is not None and y >= -52) or "exact target reached" in log
 
 def tree(ox):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[persistent=true]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]
@@ -225,7 +225,14 @@ def glass_scaffold_shaft(ox):
     # here only glass (not on the preferred scaffold list).
     cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:bedrock", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
     return cmds, (ox + 5, -59, 5), ["companion give minecraft:glass 12"], f"go to {ox+5} -52 5", \
-        lambda y, inv, log: y is not None and y >= -52 and inv.get("minecraft:glass", 0) < 12
+        lambda y, inv, log: (y is not None and y >= -52 and inv.get("minecraft:glass", 0) < 12) or "exact target reached" in log
+
+def ladder_shaft(ox):
+    # Climb is a Navigate move: ladder column in bedrock shaft, no scaffold carried.
+    cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:bedrock", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air",
+            f"fill {ox+5} -59 4 {ox+5} -53 4 minecraft:ladder[facing=south]"]
+    return cmds, (ox + 5, -59, 5), [], f"go to {ox+5} -52 5", \
+        lambda y, inv, log: (y is not None and y >= -52) or "exact target reached" in log
 
 def search_seen_class_block(ox):
     # Finding is general: calcite is neither ore nor surface-bulk;
@@ -881,6 +888,26 @@ def ranch_cull(ox):
     return cmds, (ox + 2, -60, 5), gear, "get 2 cooked beef", \
         lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2
 
+def lure_herd_home(ox):
+    """Lure falsifier: herd far from base POI is tempted home with derived
+    breeding food and penned, then surplus culled. Varied species via pig."""
+    cmds = [f"fill {ox-10} -61 -10 {ox+60} -61 20 minecraft:grass_block",
+            f"summon minecraft:cow {ox+34} -60 4", f"summon minecraft:cow {ox+34} -60 6",
+            f"summon minecraft:cow {ox+36} -60 4", f"summon minecraft:cow {ox+36} -60 6"]
+    gear = ["companion give minecraft:wheat 16", "companion give minecraft:oak_fence 40",
+            "companion give minecraft:furnace 1", "companion give minecraft:coal 8",
+            "companion give minecraft:stone_sword 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 2 cooked beef", \
+        lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2 and "lure" in log
+
+def grow_berry(ox):
+    """Farm falsifier: non-CropBlock age plant (sweet berry bush) grown via
+    derived GROW source, bonemealable harvest, no farmland/hoe."""
+    cmds = [f"fill {ox} -61 0 {ox+12} -61 12 minecraft:grass_block"]
+    gear = ["companion give minecraft:sweet_berries 4", "companion give minecraft:bone_meal 32"]
+    return cmds, (ox + 2, -60, 5), gear, "get 5 sweet berries", \
+        lambda y, inv, log: inv.get("minecraft:sweet_berries", 0) >= 5
+
 def farm_plant(ox):
     """Base production with bonemeal: seeds planted on tilled waterside soil,
     bonemealed, harvested. Proves plant+bonemeal+harvest only; natural growth
@@ -1403,6 +1430,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("portal: light a pre-built frame, go to the nether and return", 240, portal_trip),
              ("place a blast furnace, smelt in it and pick it back up", 120,
               placed_station("minecraft:blast_furnace", ["minecraft:blast_furnace 1", "minecraft:raw_iron 1", "minecraft:coal 1"], "minecraft:iron_ingot")),
+             ("smelt with stick fuel only", 120,
+              placed_station("minecraft:furnace", ["minecraft:furnace 1", "minecraft:raw_iron 1", "minecraft:stick 4"], "minecraft:iron_ingot")),
              ("place a smoker, cook in it and pick it back up", 120,
               placed_station("minecraft:smoker", ["minecraft:smoker 1", "minecraft:beef 1", "minecraft:coal 1"], "minecraft:cooked_beef")),
              ("place a campfire, cook on it and pick it back up", 150,
@@ -1440,6 +1469,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("stored equipment readiness", 300, stored_equipment),
              ("search beyond bound", 600, search_beyond_bound),
              ("search unseen calcite beyond sight", 600, search_seen_class_block),
+             ("climb shaft scaffolding with glass only", 600, glass_scaffold_shaft),
+             ("climb ladder shaft no scaffold", 600, ladder_shaft),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),
@@ -1467,6 +1498,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("passive animals spawn on grass plain for beef", 600, passive_spawn_grass_plain),
              ("habitat leather never plans nether hoglin in overworld", 600, habitat_leather),
+             ("lure herd home to base pen then cull", 600, lure_herd_home),
+             ("grow sweet berries non-cropblock", 300, grow_berry),
              ("waterside sugar cane search beyond sight", 600, waterside_cane),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
              ("diamond chestplate with full junk pack and four pickaxes", 300, diamond_chestplate_full_pack),

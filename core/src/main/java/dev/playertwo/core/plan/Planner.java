@@ -733,7 +733,8 @@ public final class Planner {
     public String debugRoutes(String item) {
         return "sources=" + knowledge.sourcesFor(item).stream()
                 .map(src -> src.kind() + ":" + src.id() + " tool=" + src.tool()
-                        + " factor=" + availability.factor(src) + " prospectable=" + src.prospectable()).toList()
+                        + " factor=" + availability.factor(src) + " prospectable=" + src.prospectable()
+                        + " search=" + src.search()).toList()
                 + " recipes=" + knowledge.recipesFor(item).stream().map(Recipe::id).toList()
                 + " searched=" + searched;
     }

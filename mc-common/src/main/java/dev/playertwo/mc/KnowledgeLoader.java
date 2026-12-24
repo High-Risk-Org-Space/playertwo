@@ -72,12 +72,19 @@ public final class KnowledgeLoader {
     static void reload(MinecraftServer server) {
         clear();
         loadAdapters(server);
+        // Planner fuel is derived from the burn-time registry, never a pack table:
+        // any item that burns (stick, bamboo, lava bucket, modded fuel) is plannable.
+        Map<String, Double> fuelRuns = new TreeMap<>();
+        net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.getFuel()
+                .forEach((item, ticks) -> fuelRuns.put(BuiltInRegistries.ITEM.getKey(item).toString(), ticks / 200.0));
+        ADAPTERS.deriveFuel(fuelRuns);
         BuiltInRegistries.ITEM.keySet().forEach(k -> ITEM_IDS.add(k.toString()));
         loadDisplayNames();
         loadTags();
         loadRecipes(server);
         loadBlockSources(server);
         loadMobSources(server);
+        loadInteractSources(server);
         ADAPTERS.forEachExtraSource(KNOWLEDGE::addSource);
         registerTools();
         registerPriors();
@@ -601,6 +608,8 @@ public final class KnowledgeLoader {
     static final java.util.Set<String> PROSPECTABLE_IDS = new java.util.HashSet<>();
 
     private static final Map<String, java.util.Set<String>> DIMENSION_HABITAT = new HashMap<>();
+    /** Dimension -> biome id -> source ids whose habitat that biome is. */
+    private static final Map<String, Map<String, java.util.Set<String>>> BIOME_HABITAT = new HashMap<>();
 
     /**
      * Sources whose habitat does not occur in this dimension, for planner
@@ -648,13 +657,42 @@ public final class KnowledgeLoader {
 
     /** Block/entity ids that can occur in this dimension, or null if biome data is unavailable. */
     private static java.util.Set<String> habitatHere(net.minecraft.server.level.ServerLevel level) {
+        var byBiome = habitatByBiome(level);
+        if (byBiome == null) return null;
+        var present = new java.util.HashSet<String>();
+        byBiome.values().forEach(present::addAll);
+        return present;
+    }
+
+    /**
+     * Per-biome habitat: biome id -> block/entity ids that can occur there,
+     * derived from spawn settings, placed features, carvers and structure
+     * biomes. Find targeting scores search legs by this, not dimension only.
+     */
+    private static Map<String, java.util.Set<String>> habitatByBiome(net.minecraft.server.level.ServerLevel level) {
+        String dim = level.dimension().location().toString();
+        var cached = BIOME_HABITAT.get(dim);
+        if (cached != null) return cached;
         try {
-            var biomes = level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes();
+            // Dimension habitat, not generator habitat: a flat world's
+            // generator offers only plains, but the dimension is still the
+            // overworld and sugar cane habitat exists in it (waterside
+            // scenario 51564598021 plan-failed factor=Infinity). Vanilla
+            // dimensions derive from biome tags; others from the generator.
+            var biomeRegistry = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
+            var dimTag = dim.equals("minecraft:overworld") ? net.minecraft.tags.BiomeTags.IS_OVERWORLD
+                    : dim.equals("minecraft:the_nether") ? net.minecraft.tags.BiomeTags.IS_NETHER
+                    : dim.equals("minecraft:the_end") ? net.minecraft.tags.BiomeTags.IS_END : null;
+            var biomes = dimTag != null
+                    ? biomeRegistry.getTag(dimTag).map(t -> t.stream().toList()).orElse(java.util.List.of())
+                    : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes();
             if (biomes.isEmpty()) return null;
-            var present = new java.util.HashSet<String>();
-            var biomeValues = new java.util.HashSet<Object>();
+            var byBiome = new HashMap<String, java.util.Set<String>>();
+            var biomeValues = new java.util.HashMap<Object, String>();
             for (var biome : biomes) {
-                biomeValues.add(biome.value());
+                String biomeId = biome.unwrapKey().map(k -> k.location().toString()).orElse("unknown");
+                biomeValues.put(biome.value(), biomeId);
+                var present = byBiome.computeIfAbsent(biomeId, k -> new java.util.HashSet<>());
                 for (var category : net.minecraft.world.entity.MobCategory.values())
                     for (var spawner : biome.value().getMobSettings().getMobs(category).unwrap())
                         present.add(BuiltInRegistries.ENTITY_TYPE.getKey(spawner.type).toString());
@@ -667,18 +705,41 @@ public final class KnowledgeLoader {
                             Collections.newSetFromMap(new IdentityHashMap<>()));
             }
             // Structure-only spawns (blaze in a fortress, shulker in an end
-            // city) are habitat too when the structure's biomes occur here.
+            // city) are habitat of the structure's biomes occurring here.
             var structures = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE);
             for (var structure : structures) {
-                boolean here = structure.biomes().stream().anyMatch(h -> biomeValues.contains(h.value()));
-                if (here) collectHabitat(structure, present, 0,
-                        Collections.newSetFromMap(new IdentityHashMap<>()));
+                var ids = new java.util.HashSet<String>();
+                collectHabitat(structure, ids, 0, Collections.newSetFromMap(new IdentityHashMap<>()));
+                structure.biomes().forEach(h -> {
+                    String biomeId = biomeValues.get(h.value());
+                    if (biomeId != null) byBiome.computeIfAbsent(biomeId, k -> new java.util.HashSet<>()).addAll(ids);
+                });
             }
-            return present;
+            BIOME_HABITAT.put(dim, byBiome);
+            return byBiome;
         } catch (RuntimeException e) {
             LOG.debug("habitat set unavailable for {}: {}", level.dimension().location(), e.toString());
             return null;
         }
+    }
+
+    /**
+     * Search-leg habitat score for a source at xz: 1 loaded biome is its
+     * habitat, 0 unknown (unloaded chunk / no biome data / terrain family),
+     * -1 loaded biome is not its habitat. Ordering only, never exclusion:
+     * seen sources and systematic coverage are unaffected.
+     */
+    static int habitatScore(net.minecraft.server.level.ServerLevel level, String sourceId, int x, int z) {
+        if (!level.hasChunk(x >> 4, z >> 4)) return 0;
+        if (terrainHere(level, sourceId)) return 0;
+        var byBiome = habitatByBiome(level);
+        if (byBiome == null) return 0;
+        int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        String biomeId = level.getBiome(new BlockPos(x, y, z)).unwrapKey()
+                .map(k -> k.location().toString()).orElse("unknown");
+        var present = byBiome.get(biomeId);
+        if (present == null) return 0;
+        return present.contains(sourceId) ? 1 : -1;
     }
 
     /**
@@ -702,6 +763,10 @@ public final class KnowledgeLoader {
             return;
         }
         if (o instanceof java.util.Optional<?> opt) { opt.ifPresent(v -> collectHabitat(v, present, depth + 1, seen)); return; }
+        // Nested placed features sit behind Holders (patch_sugar_cane ->
+        // sugar_cane): without traversing them habitat derivation missed
+        // every patch feature and blocked waterside search (run 51569232855).
+        if (o instanceof net.minecraft.core.Holder<?> h) { collectHabitat(h.value(), present, depth + 1, seen); return; }
         if (o.getClass().isArray()) {
             int n = java.lang.reflect.Array.getLength(o);
             for (int i = 0; i < n; i++) collectHabitat(java.lang.reflect.Array.get(o, i), present, depth + 1, seen);
@@ -839,23 +904,26 @@ public final class KnowledgeLoader {
                     // String comes from spiders, not cobwebs (needs shears/sword, mineshaft-only):
                     // bow plan died on cobweb tool (run 50771743158).
                     if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
-                    Source.Search search = blockId.equals("minecraft:obsidian") ? Source.Search.CAST
-                            : blockId.equals("minecraft:sugar_cane") ? Source.Search.WATERSIDE
-                            : prospectable ? Source.Search.PROSPECT
-                            : surfaceBulk || sample.is(BlockTags.LOGS) || sample.is(BlockTags.LEAVES)
-                                    || block instanceof net.minecraft.world.level.block.CropBlock
-                                    || grows(block) ? Source.Search.SURFACE
-                            // Finding is general: a naturally generated block unseen
-                            // is searched for on the surface; placed-form blocks stay
-                            // seen-only via SEEN.seenOnly pricing below.
-                            : Source.Search.SURFACE;
+                    // Find component owns the route decision; platform derives
+                    // facts only (no item-id checks): waterside from block
+                    // behaviour class, cast from adapter declaration, natural
+                    // from worldgen/adapter data.
+                    var castReq = ADAPTERS.castRequires(blockId);
+                    var route = dev.playertwo.core.plan.SearchDerivation.derive(
+                            new dev.playertwo.core.plan.SearchDerivation.Facts(prospectable,
+                                    block instanceof net.minecraft.world.level.block.SugarCaneBlock,
+                                    castReq != null, placedForm,
+                                    ADAPTERS.isNaturalBlock(blockId) || isWorldgenMaterial(sample)));
+                    Source.Search search = route.search();
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable, null, search,
-                            search == Source.Search.CAST ? java.util.List.of("minecraft:water_bucket", "minecraft:bucket") : java.util.List.of()));
+                            castReq != null ? castReq : java.util.List.of()));
                     // Quantified production: the same crop as a GROW source (plant seed,
                     // wait, harvest) so "get 5 wheat" on a bare plot is plannable, priced
                     // after chest fetch and ripe harvest, instead of a vague farm order.
-                    if (block instanceof net.minecraft.world.level.block.CropBlock) {
-                        String seed = seedItemFor(block);
+                    if (grows(block)) {
+                        String seed = block instanceof net.minecraft.world.level.block.CropBlock
+                                ? seedItemFor(block)
+                                : BuiltInRegistries.ITEM.getKey(block.asItem()).toString();
                         // Ripe yield, not an average over growth ages: wheat yields 1
                         // per plant at harvest. Averaging priced grow at 12/wheat and
                         // unseen hay search won (audit 3 run 51443388421).
@@ -912,8 +980,10 @@ public final class KnowledgeLoader {
 
     /** Crops and the like: worth something only once grown. (Cane and cactus are takeable at any age.) */
     static boolean grows(Block block) {
-        return block instanceof net.minecraft.world.level.block.CropBlock
-                || (block instanceof net.minecraft.world.level.block.BushBlock || block instanceof net.minecraft.world.level.block.CocoaBlock) && age(block.defaultBlockState()) != null;
+        return age(block.defaultBlockState()) != null
+                && (block instanceof net.minecraft.world.level.block.BonemealableBlock
+                || block instanceof net.minecraft.world.level.block.BushBlock
+                || block instanceof net.minecraft.world.level.block.CocoaBlock);
     }
 
     static boolean ripe(BlockState s) {
@@ -921,6 +991,8 @@ public final class KnowledgeLoader {
         var age = age(s);
         return age == null || s.getValue(age).equals(Collections.max(age.getPossibleValues()));
     }
+
+    static int ageValue(BlockState s) { var a = age(s); return a == null ? -1 : s.getValue(a); }
 
     private static net.minecraft.world.level.block.state.properties.IntegerProperty age(BlockState s) {
         for (var p : s.getProperties())
@@ -1008,6 +1080,58 @@ public final class KnowledgeLoader {
             }
         }
         LOG.debug("Sampled loot for {} mob types", mobs);
+    }
+
+    /**
+     * Gather-by-interaction sources derived by sampling the real interaction:
+     * a fake player uses container/shear tools on a sampled entity and the
+     * output (held item change or drops) becomes the source. Milk, shearing
+     * and stew are discovered, not declared per species; modded entities
+     * with right-click behaviour work the same. Hive blocks derive from
+     * block class: bottle/shears on a full hive.
+     */
+    private static void loadInteractSources(MinecraftServer server) {
+        ServerLevel level = server.overworld();
+        Vec3 origin = Vec3.atCenterOf(level.getSharedSpawnPos());
+        String[] tools = {"minecraft:bucket", "minecraft:glass_bottle", "minecraft:shears", "minecraft:bowl"};
+        for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
+            if (type == EntityType.PLAYER || !type.canSummon()) continue;
+            for (String toolId : tools) {
+                try {
+                    var entity = type.create(level);
+                    if (!(entity instanceof LivingEntity living)) continue;
+                    if (living instanceof net.minecraft.world.entity.Shearable sh && !sh.readyForShearing()) continue;
+                    living.setPos(origin.x, origin.y, origin.z);
+                    var fake = Platform.fakePlayer(level, null);
+                    fake.setPos(origin.x, origin.y, origin.z);
+                    fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                            new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(toolId))));
+                    var result = living.interact(fake, net.minecraft.world.InteractionHand.MAIN_HAND);
+                    if (!result.consumesAction()) continue;
+                    String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
+                    ItemStack held = fake.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
+                    if (!held.isEmpty() && !id(held).equals(toolId))
+                        KNOWLEDGE.addSource(id(held), new Source(Source.Kind.INTERACT, typeId,
+                                held.getCount(), 4.0, toolId, false, null, Source.Search.SURFACE));
+                    for (var drop : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                            new net.minecraft.world.phys.AABB(origin, origin).inflate(4))) {
+                        KNOWLEDGE.addSource(id(drop.getItem()), new Source(Source.Kind.INTERACT, typeId,
+                                drop.getItem().getCount(), 4.0, toolId, false, null, Source.Search.SURFACE));
+                        drop.discard();
+                    }
+                } catch (Exception ex) {
+                    LOG.debug("Interact sample skipped {} {}: {}", type, toolId, ex.toString());
+                }
+            }
+        }
+        for (Block block : BuiltInRegistries.BLOCK) {
+            if (!(block instanceof net.minecraft.world.level.block.BeehiveBlock)) continue;
+            String blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
+            KNOWLEDGE.addSource("minecraft:honey_bottle", new Source(Source.Kind.INTERACT, blockId,
+                    1.0, 4.0, "minecraft:glass_bottle", false, null, Source.Search.SURFACE));
+            KNOWLEDGE.addSource("minecraft:honeycomb", new Source(Source.Kind.INTERACT, blockId,
+                    3.0, 4.0, "minecraft:shears", false, null, Source.Search.SURFACE));
+        }
     }
 
     /** Cheapest breeding food the animal accepts, seeds/wheat/carrots before anything fancy. */

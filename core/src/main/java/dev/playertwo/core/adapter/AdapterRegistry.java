@@ -26,6 +26,7 @@ public final class AdapterRegistry {
     private final Map<String, String> chosen = new HashMap<>();
     private final Map<String, Integer> fuelSlots = new HashMap<>();
     private final Set<String> switched = new HashSet<>();
+    private final Set<String> fuelDerived = new HashSet<>();
     private final Set<String> loadedMods = new TreeSet<>();
     private final Map<String, List<Ingredient>> extraInputs = new HashMap<>();
     /** A block that is the same station under another id (an improved blast furnace is a blast furnace). */
@@ -248,6 +249,10 @@ public final class AdapterRegistry {
     /** The name under which a table or basin with a faucet on an alloyer is known. */
     public static String alloyerStation(String block) { return "alloyer|" + block; }
     private final List<dev.playertwo.core.knowledge.Source> extraSourceList = new ArrayList<>();
+    /** Block id -> declared search route facts (cast by fluid contact etc.):
+     *  data a pack declares where registries cannot express it, so search
+     *  derivation never checks item ids in code. */
+    private final java.util.Map<String, java.util.List<String>> castRequires = new java.util.HashMap<>();
     private final List<String> extraSourceItems = new ArrayList<>();
 
     public void load(Reader reader) {
@@ -286,6 +291,7 @@ public final class AdapterRegistry {
                 List<String> byproducts = new ArrayList<>();
                 if (t.has("byproducts")) t.getAsJsonArray("byproducts").forEach(f -> byproducts.add(f.getAsString()));
                 types.put(e.getKey(), new RecipeSupport(mode, station, cost, List.copyOf(fuel), List.copyOf(requires), wait, List.copyOf(byproducts), List.copyOf(fuelPer)));
+                if (t.has("fuel_derived") && t.get("fuel_derived").getAsBoolean()) fuelDerived.add(e.getKey()); else fuelDerived.remove(e.getKey());
                 if (t.has("fuel_slot")) fuelSlots.put(e.getKey(), t.get("fuel_slot").getAsInt()); else fuelSlots.remove(e.getKey());
                 if (t.has("switch")) switched.add(e.getKey()); else switched.remove(e.getKey());
                 if (t.has("chosen")) chosen.put(e.getKey(), t.get("chosen").getAsString()); else chosen.remove(e.getKey());
@@ -381,6 +387,13 @@ public final class AdapterRegistry {
                         x.has("prospectable") && x.get("prospectable").getAsBoolean() || oreLevel(x.get("id").getAsString()).isPresent()));
             }
         }
+        if (o.has("cast_sources"))
+            for (var el : o.getAsJsonArray("cast_sources")) {
+                JsonObject x = el.getAsJsonObject();
+                java.util.List<String> req = new ArrayList<>();
+                if (x.has("requires")) x.getAsJsonArray("requires").forEach(r -> req.add(r.getAsString()));
+                castRequires.put(x.get("id").getAsString(), java.util.List.copyOf(req));
+            }
         if (o.has("ore_levels")) for (var e : o.getAsJsonObject("ore_levels").entrySet()) oreLevels.put(e.getKey(), e.getValue().getAsInt());
         if (o.has("natural_blocks")) for (var el : o.getAsJsonArray("natural_blocks")) naturalBlocks.add(el.getAsString());
         if (o.has("tool_hints")) {
@@ -621,6 +634,25 @@ public final class AdapterRegistry {
         return out;
     }
 
+    /** Fuel alternatives derived from the game's burn-time registry, not a pack table:
+     *  every item that burns is plannable fuel for a fuel_derived type, runs per item
+     *  supplied by the platform (burn ticks / ticks per run). Sorted most efficient
+     *  first so held-fuel choice and planner ranking see coal before sticks. */
+    public void deriveFuel(Map<String, Double> runsPerItem) {
+        List<Map.Entry<String, Double>> sorted = runsPerItem.entrySet().stream()
+                .filter(e -> e.getValue() > 0)
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed().thenComparing(Map.Entry::getKey))
+                .toList();
+        for (String type : fuelDerived) {
+            RecipeSupport base = types.get(type);
+            if (base == null) continue;
+            types.put(type, new RecipeSupport(base.mode(), base.station(), base.cost(),
+                    sorted.stream().map(Map.Entry::getKey).toList(), base.requires(),
+                    base.waitSeconds(), base.byproducts(),
+                    sorted.stream().map(Map.Entry::getValue).toList()));
+        }
+    }
+
     /** Unknown recipe types are unsupported rather than guessed at. */
     public RecipeSupport supportFor(String recipeType) { return types.getOrDefault(recipeType, RecipeSupport.UNSUPPORTED); }
 
@@ -635,6 +667,9 @@ public final class AdapterRegistry {
     public boolean isNaturalBlock(String blockId) { return naturalBlocks.contains(blockId); }
 
     public Optional<String> toolHint(String blockId) { return Optional.ofNullable(toolHints.get(blockId)); }
+
+    /** Held-equipment alternatives if this block is cast by fluid contact, else null. */
+    public java.util.List<String> castRequires(String blockId) { return castRequires.get(blockId); }
 
     /** Adapter-declared sources, paired with the item each yields. */
     public void forEachExtraSource(java.util.function.BiConsumer<String, dev.playertwo.core.knowledge.Source> f) {
