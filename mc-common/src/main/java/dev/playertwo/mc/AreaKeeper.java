@@ -68,10 +68,31 @@ final class AreaKeeper {
      * for cost; skipped entirely when a player is within simulation range,
      * where vanilla already does this.
      */
+    private static net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.IntegerValue> randomTickKey;
+
+    /** The randomTickSpeed rule key, found by its registered id (constant name varies by mapping/version). */
+    @SuppressWarnings("unchecked")
+    private static int randomTickSpeed(ServerLevel level) {
+        try {
+            if (randomTickKey == null)
+                for (var f : net.minecraft.world.level.GameRules.class.getDeclaredFields()) {
+                    if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    Object v = f.get(null);
+                    if (v instanceof net.minecraft.world.level.GameRules.Key<?> key
+                            && key.toString().contains("randomTickSpeed"))
+                        randomTickKey = (net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.IntegerValue>) key;
+                }
+            return randomTickKey == null ? 3 : level.getGameRules().getInt(randomTickKey);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return 3; // vanilla default
+        }
+    }
+
     private static void randomTickAround(CompanionEntity c, ServerLevel level, ChunkPos at) {
         for (var player : level.players())
             if (player.distanceToSqr(c) < 160.0 * 160.0) return;
-        int speed = level.getGameRules().getInt(net.minecraft.world.level.GameRules.RULE_RANDOM_TICK_SPEED);
+        int speed = randomTickSpeed(level);
         if (speed <= 0) return;
         int picks = Math.min(speed, 25) * 20; // keep() runs every 20 ticks
         var pos = new BlockPos.MutableBlockPos();
