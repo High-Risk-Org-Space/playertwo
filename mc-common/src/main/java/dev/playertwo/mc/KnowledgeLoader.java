@@ -35,10 +35,30 @@ public final class KnowledgeLoader {
     static final SeenIndex SEEN = new SeenIndex();
     static SeenIndex newSeen() { return SEEN.copy(); }
     static final Set<String> ITEM_IDS = new TreeSet<>();
+    /** Every registered item and block id -> localized display name (null: no localized name). */
+    static final Map<String, String> DISPLAY_NAMES = new HashMap<>();
+
+    /** The parser chat uses: perceives display names and ids of everything registered. */
+    static dev.playertwo.core.brain.CommandParser parser() {
+        return new dev.playertwo.core.brain.CommandParser(DISPLAY_NAMES.keySet(), DISPLAY_NAMES, ITEM_IDS);
+    }
+
+    static void loadDisplayNames() {
+        DISPLAY_NAMES.clear();
+        var lang = net.minecraft.locale.Language.getInstance();
+        BuiltInRegistries.BLOCK.forEach(b -> {
+            String key = b.getDescriptionId(), name = lang.getOrDefault(key);
+            DISPLAY_NAMES.put(BuiltInRegistries.BLOCK.getKey(b).toString(), name.equals(key) ? null : name);
+        });
+        BuiltInRegistries.ITEM.forEach(i -> {
+            String key = i.getDescriptionId(), name = lang.getOrDefault(key);
+            DISPLAY_NAMES.put(BuiltInRegistries.ITEM.getKey(i).toString(), name.equals(key) ? null : name);
+        });
+    }
 
     private KnowledgeLoader() {}
 
-    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); FORMS.clear(); }
+    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); DISPLAY_NAMES.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); FORMS.clear(); }
 
     static final dev.playertwo.core.adapter.Melting MELTING = new dev.playertwo.core.adapter.Melting();
     /** What can be cast from each fluid, for turning a smeltery's contents back into solid things. */
@@ -53,6 +73,7 @@ public final class KnowledgeLoader {
         clear();
         loadAdapters(server);
         BuiltInRegistries.ITEM.keySet().forEach(k -> ITEM_IDS.add(k.toString()));
+        loadDisplayNames();
         loadTags();
         loadRecipes(server);
         loadBlockSources(server);

@@ -123,7 +123,7 @@ final class Manager {
         }
     }
 
-    private static CommandParser parser() { return new CommandParser(KnowledgeLoader.ITEM_IDS); }
+    private static CommandParser parser() { return KnowledgeLoader.parser(); }
 
     private static Order change(Order o, String what, String value, Orders orders) {
         try {

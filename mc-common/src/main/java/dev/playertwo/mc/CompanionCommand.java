@@ -171,6 +171,18 @@ final class CompanionCommand {
                         return 1;
                     } catch (Exception e) { c.getSource().sendFailure(Component.literal(e.toString())); return 0; }
                 }))
+                .then(Commands.literal("perception").requires(src -> src.hasPermission(2)).executes(c -> {
+                    // Exhaustive order-name check over the live registries (docs/order-name-perception-spec.md).
+                    KnowledgeLoader.loadDisplayNames();
+                    var report = dev.playertwo.core.brain.PerceptionCheck.check(KnowledgeLoader.parser(), KnowledgeLoader.DISPLAY_NAMES, KnowledgeLoader.ITEM_IDS);
+                    KnowledgeLoader.LOG.info("{}", report.summary());
+                    report.unresolved().forEach(u -> KnowledgeLoader.LOG.info("PERCEPTION unresolved {}", u));
+                    report.wrongId().forEach(u -> KnowledgeLoader.LOG.info("PERCEPTION wrongId {}", u));
+                    report.ambiguous().forEach((n, ids) -> KnowledgeLoader.LOG.info("PERCEPTION ambiguous '{}' {}", n, ids));
+                    report.noDisplayName().forEach(u -> KnowledgeLoader.LOG.info("PERCEPTION noDisplayName {}", u));
+                    c.getSource().sendSuccess(() -> Component.literal(report.summary()), false);
+                    return report.pass() ? 1 : 0;
+                }))
                 .then(Commands.literal("felling").requires(src -> src.hasPermission(2))
                         .then(Commands.literal("instant").executes(c -> setFelling(c.getSource(), true)))
                         .then(Commands.literal("logs").executes(c -> setFelling(c.getSource(), false))))

@@ -1970,6 +1970,12 @@ def explaining(ox):
 
 SCENARIOS.append(("explain itself when asked why", 30, explaining))
 
+def perception(ox):
+    # Exhaustive: every registered item/block, display name + id form (docs/order-name-perception-spec.md).
+    return [], (ox + 2, -60, 5), ["companion perception"], "stay", \
+        lambda y, inv, log: "PERCEPTION PASS" in log
+SCENARIOS.append(("perception: every item/block name resolves exactly", 60, perception))
+
 def reporting(ox):
     """/companion report without a token keeps the zip here and offers the links to send it with."""
     asked = []
