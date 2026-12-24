@@ -6591,7 +6591,7 @@ final class EntityBody implements Body {
             if (near.isEmpty()) return searchStep(src, true);
             near.sort(java.util.Comparator.comparingDouble(me::distanceToSqr));
             var animal = near.get(0);
-            if (me.distanceToSqr(animal) > 4.0) { gotoEntity(animal); return Status.RUNNING; }
+            if (me.distanceToSqr(animal) > 9.0) { gotoEntity(animal); return Status.RUNNING; } // same 3-block reach candidates below use
             me.getNavigation().stop();
             ServerPlayer fake = fakePlayer();
             fake.setPos(me.getX(), me.getY(), me.getZ());

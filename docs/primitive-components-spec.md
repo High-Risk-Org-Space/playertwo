@@ -385,3 +385,10 @@ won), and the arena held one plant whose seed drop is 12.5%, so
 even the right route usually yields nothing. Fix: scan seen on the
 first tick, and the falsifier arena holds a patch of tall grass so
 it proves the seen route rather than a coin flip.
+
+Shear/milk exact why: plan and seen source correct (cow seen=1
+factor 0.9), companion stops two blocks from the animal, but
+interact approach demanded distance <=2 while candidate interaction
+allows <=3; navigation to the animal's own cell stalls in that band
+and the watchdog fails the step. Fix: approach threshold matches
+interaction reach (3 blocks), one reach definition.
