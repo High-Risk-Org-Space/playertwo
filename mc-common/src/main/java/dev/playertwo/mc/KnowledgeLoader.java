@@ -578,35 +578,125 @@ public final class KnowledgeLoader {
 
     private static final Map<String, Boolean> GENERATED_HERE = new HashMap<>();
     static final java.util.Set<String> PROSPECTABLE_IDS = new java.util.HashSet<>();
-    private static final Map<String, java.util.Set<String>> DIMENSION_ORES = new HashMap<>();
 
-    /** Prospectable blocks that do not generate in this dimension, for planner blocking. */
+    private static final Map<String, java.util.Set<String>> DIMENSION_HABITAT = new HashMap<>();
+
+    /**
+     * Sources whose habitat does not occur in this dimension, for planner
+     * blocking (docs/search-process-spec.md). Habitat is derived for every
+     * source kind from biome data, not a species table: mob spawn settings,
+     * structure spawn overrides in biomes occurring here, placed-feature
+     * config block states (nested providers), terrain families. Blocking
+     * only prospected ores priced nether hoglin ranch + crimson fungus as
+     * an overworld leather route (enchant segments 51529864968). Seen
+     * sources still gather (SeenIndex blocks only unseen); CAST/GROW are
+     * manufactured, not habitat-searched. Unknown data fails open.
+     */
     static java.util.Set<String> blockedHere(net.minecraft.server.level.ServerLevel level) {
         String dim = level.dimension().location().toString();
-        var generated = DIMENSION_ORES.get(dim);
-        if (generated == null) {
-            generated = new java.util.HashSet<>();
-            try {
-                for (var biome : level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes())
-                    for (var step : biome.value().getGenerationSettings().features())
-                        for (var placed : step)
-                            if (placed.value().feature().value().config()
-                                    instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)
-                                for (var target : ore.targetStates)
-                                    generated.add(BuiltInRegistries.BLOCK.getKey(target.state.getBlock()).toString());
-            } catch (RuntimeException e) {
-                LOG.debug("dimension ore set unavailable for {}: {}", dim, e.toString());
-                return java.util.Set.of();
-            }
-            DIMENSION_ORES.put(dim, generated);
+        var present = DIMENSION_HABITAT.get(dim);
+        if (present == null) {
+            present = habitatHere(level);
+            if (present == null) return java.util.Set.of(); // unknown: fail open, retry next plan
+            DIMENSION_HABITAT.put(dim, present);
         }
-        var out = new java.util.HashSet<>(PROSPECTABLE_IDS);
-        out.removeAll(generated);
-        // Bulk terrain (gravel/stone/dirt/sand) is prospectable but generates as
-        // terrain, not an ore feature: blocking it when unseen made flint-from-
-        // gravel infeasible and arrows unknowable (segments run 51187920511).
-        out.removeIf(id -> generatesInDimension(level, id));
+        var out = new java.util.HashSet<String>();
+        for (var src : KNOWLEDGE.allSources()) {
+            if (src.search() == Source.Search.CAST || src.kind() == Source.Kind.GROW
+                    || src.kind() == Source.Kind.CHEST || src.kind() == Source.Kind.PEER
+                    || src.kind() == Source.Kind.FISHING) continue;
+            String id = src.id();
+            boolean known = BuiltInRegistries.BLOCK.containsKey(Compat.id(id))
+                    || BuiltInRegistries.ENTITY_TYPE.containsKey(Compat.id(id));
+            if (known && !present.contains(id) && !terrainHere(level, id)) out.add(id);
+        }
         return out;
+    }
+
+    /** Bulk terrain generates as surface rules, not placed features. */
+    private static boolean terrainHere(net.minecraft.server.level.ServerLevel level, String blockId) {
+        if (!BuiltInRegistries.BLOCK.containsKey(Compat.id(blockId))) return false;
+        var state = BuiltInRegistries.BLOCK.get(Compat.id(blockId)).defaultBlockState();
+        String dim = level.dimension().location().toString();
+        if (state.is(BlockTags.BASE_STONE_OVERWORLD)) return dim.equals("minecraft:overworld");
+        if (state.is(BlockTags.BASE_STONE_NETHER)) return dim.equals("minecraft:the_nether");
+        if (state.is(BlockTags.DIRT) || state.is(BlockTags.SAND)
+                || state.is(net.minecraft.world.level.block.Blocks.GRAVEL)) return !dim.equals("minecraft:the_end");
+        return false;
+    }
+
+    /** Block/entity ids that can occur in this dimension, or null if biome data is unavailable. */
+    private static java.util.Set<String> habitatHere(net.minecraft.server.level.ServerLevel level) {
+        try {
+            var biomes = level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes();
+            if (biomes.isEmpty()) return null;
+            var present = new java.util.HashSet<String>();
+            var biomeValues = new java.util.HashSet<Object>();
+            for (var biome : biomes) {
+                biomeValues.add(biome.value());
+                for (var category : net.minecraft.world.entity.MobCategory.values())
+                    for (var spawner : biome.value().getMobSettings().getMobs(category).unwrap())
+                        present.add(BuiltInRegistries.ENTITY_TYPE.getKey(spawner.type).toString());
+                for (var step : biome.value().getGenerationSettings().features())
+                    for (var placed : step) collectHabitat(placed.value().feature().value().config(), present, 0,
+                            Collections.newSetFromMap(new IdentityHashMap<>()));
+                for (var carver : biome.value().getGenerationSettings().getCarvers(
+                        net.minecraft.world.level.levelgen.GenerationStep.Carving.AIR))
+                    collectHabitat(carver.value().config(), present, 0,
+                            Collections.newSetFromMap(new IdentityHashMap<>()));
+            }
+            // Structure-only spawns (blaze in a fortress, shulker in an end
+            // city) are habitat too when the structure's biomes occur here.
+            var structures = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE);
+            for (var structure : structures) {
+                boolean here = structure.biomes().stream().anyMatch(h -> biomeValues.contains(h.value()));
+                if (here) collectHabitat(structure, present, 0,
+                        Collections.newSetFromMap(new IdentityHashMap<>()));
+            }
+            return present;
+        } catch (RuntimeException e) {
+            LOG.debug("habitat set unavailable for {}: {}", level.dimension().location(), e.toString());
+            return null;
+        }
+    }
+
+    /**
+     * Collect block/entity ids named anywhere in a worldgen config object
+     * graph (ore targets, tree/patch state providers, structure spawn
+     * overrides). Reflection by field type, never by name, so production
+     * mappings and modded config types work the same.
+     */
+    private static void collectHabitat(Object o, java.util.Set<String> present, int depth, java.util.Set<Object> seen) {
+        if (o == null || depth > 12 || !seen.add(o)) return;
+        if (o instanceof BlockState state) {
+            present.add(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()); return;
+        }
+        if (o instanceof Block block) { present.add(BuiltInRegistries.BLOCK.getKey(block).toString()); return; }
+        if (o instanceof EntityType<?> type) {
+            present.add(BuiltInRegistries.ENTITY_TYPE.getKey(type).toString()); return;
+        }
+        if (o instanceof java.util.Collection<?> c) { for (var e : c) collectHabitat(e, present, depth + 1, seen); return; }
+        if (o instanceof java.util.Map<?, ?> m) {
+            for (var e : m.entrySet()) { collectHabitat(e.getKey(), present, depth + 1, seen); collectHabitat(e.getValue(), present, depth + 1, seen); }
+            return;
+        }
+        if (o instanceof java.util.Optional<?> opt) { opt.ifPresent(v -> collectHabitat(v, present, depth + 1, seen)); return; }
+        if (o.getClass().isArray()) {
+            int n = java.lang.reflect.Array.getLength(o);
+            for (int i = 0; i < n; i++) collectHabitat(java.lang.reflect.Array.get(o, i), present, depth + 1, seen);
+            return;
+        }
+        String pkg = o.getClass().getPackageName();
+        if (!pkg.startsWith("net.minecraft.world.level.levelgen") && !pkg.startsWith("net.minecraft.util")
+                && !pkg.startsWith("com.mojang")) return;
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass())
+            for (var field : c.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                try {
+                    field.setAccessible(true);
+                    collectHabitat(field.get(o), present, depth + 1, seen);
+                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+            }
     }
 
     /** Whether any biome in this dimension generates {@code blockId} as an ore feature.
@@ -852,10 +942,23 @@ public final class KnowledgeLoader {
                 // enderman/blaze tier) wants an iron sword and a full iron armour set
                 // ensured by the planner before the hunt starts.
                 boolean hostile = living instanceof net.minecraft.world.entity.monster.Enemy;
-                double dmg = living.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+                // Passive mobs have no attack_damage attribute at all:
+                // getAttributeValue throws and the whole mob's loot sources
+                // were skipped (cow leather/beef, chicken, pig, sheep —
+                // arena 51535438621). Absent attribute means damage 0.
+                var dmgAttr = living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+                double dmg = dmgAttr == null ? 0.0 : dmgAttr.getValue();
                 boolean dangerous = hostile && (dmg >= 6.0 || living.getMaxHealth() >= 40.0);
                 String weapon = dangerous ? "sword:iron" : hostile ? "sword:stone" : "sword:wood";
                 String armour = dangerous ? "armour:iron" : null;
+                // Ranch food is derived once, isolated: a failure here must
+                // never abort the mob's remaining loot sources (cow leather
+                // vanished while beef survived, arena 51533895516).
+                String ranchFood = null;
+                if (entity instanceof net.minecraft.world.entity.animal.Animal animal) {
+                    try { ranchFood = breedingFood(animal); }
+                    catch (RuntimeException ex) { LOG.debug("No ranch food for {}: {}", typeId, ex.toString()); }
+                }
                 for (var e : totals.entrySet()) {
                     double yield = e.getValue() / (double) samples;
                     // Nor from hunting witches for their sticks, or wither skeletons for
@@ -871,15 +974,13 @@ public final class KnowledgeLoader {
                         // A breedable animal is a ranch, not just prey: feathers/beef/wool come
                         // from breeding with its food and butchering the surplus, cheaper than
                         // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
-                        if (entity instanceof net.minecraft.world.entity.animal.Animal animal) {
-                            String food = breedingFood(animal);
-                            if (food != null && !e.getKey().equals("minecraft:string")) KNOWLEDGE.addSource(e.getKey(),
-                                    new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, food));
-                        }
+                        if (ranchFood != null && yield >= MIN_YIELD && !e.getKey().equals("minecraft:string"))
+                            KNOWLEDGE.addSource(e.getKey(),
+                                    new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, ranchFood));
                 }
                 mobs++;
             } catch (Exception ex) {
-                LOG.debug("Skipped mob {}: {}", type, ex.toString());
+                LOG.info("Skipped mob {}: {}", type, ex.toString());
             }
         }
         LOG.debug("Sampled loot for {} mob types", mobs);

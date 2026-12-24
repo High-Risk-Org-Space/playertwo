@@ -36,4 +36,16 @@ class SeenIndexTest {
         dismantle.replace(Map.of("minecraft:hay_block", 2));
         assertTrue(Double.isFinite(dismantle.factor(hay)), "a hay bale in sight is a real source");
     }
+
+    @Test
+    void habitatBlockedSourceIsInfiniteUnseenAndGatherableSeen() {
+        SeenIndex seen = new SeenIndex();
+        seen.setBlocked(java.util.Set.of("minecraft:hoglin", "minecraft:crimson_fungus"));
+        Source hoglin = new Source(Source.Kind.MOB, "minecraft:hoglin", 0.42, 18);
+        Source cow = new Source(Source.Kind.MOB, "minecraft:cow", 1.5, 9);
+        assertTrue(Double.isInfinite(seen.factor(hoglin)), "nether habitat must not price as overworld search");
+        assertTrue(Double.isFinite(seen.factor(cow)));
+        seen.replace(Map.of("minecraft:hoglin", 1));
+        assertTrue(Double.isFinite(seen.factor(hoglin)), "a hoglin actually in sight is gatherable");
+    }
 }
