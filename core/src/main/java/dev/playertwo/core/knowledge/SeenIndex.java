@@ -79,7 +79,6 @@ public final class SeenIndex implements Availability {
         // preserves the pair and yields again, hunting depletes it. At hunt
         // factor the planner hunted the pen herd outright and lure/breed/pen
         // never ran (run 51620808206 idle-enter after cooked beef by hunt).
-        if (s.kind() == Source.Kind.RANCH) return n > 0 ? 0.35 : 0.5; // unseen herd still production search, not hunt
         // Grown seen-only must not override a declared search route:
         // sugar cane is WATERSIDE-searchable, yet grows() registration made
         // it infinite unseen and enchanting table unplannable (segments
@@ -109,6 +108,7 @@ public final class SeenIndex implements Availability {
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         Double poi = poiFactors.get(s.id());
         if (poi != null && n == 0) return poi;
+        if (s.kind() == Source.Kind.RANCH) return n > 0 ? 0.35 : 0.5; // unseen herd still production search, not hunt
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
         // Abundance matters, not just presence: a shelter at spawn chose oak over the birch
