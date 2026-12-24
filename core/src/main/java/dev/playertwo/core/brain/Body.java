@@ -22,7 +22,11 @@ public interface Body {
     /** Station blocks already standing nearby, so there's no need to craft another. */
     default Set<String> nearbyStations() { return Set.of(); }
     Status followOwner(double comfortableDistance);
+    /** Come to the owner; SUCCESS on arrival, never teleports. */
+    default Status comeToOwner(double comfortableDistance) { return Status.FAILED; }
     Status stay();
+    /** One step of sleeping in a bed; SUCCESS when asleep/woke, FAILED with problem() reason (day, no bed). */
+    default Status sleep() { return Status.FAILED; }
     /** One step of clearing everything above the marked level; SUCCESS when nothing is left, FAILED if some of it can't be removed. */
     default Status flatten() { return Status.FAILED; }
     /** One step of feeding nearby fuel burners; SUCCESS if at least one was fed. */

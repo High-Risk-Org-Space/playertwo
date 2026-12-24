@@ -227,6 +227,12 @@ public final class Companion {
             if (queue.isEmpty() || !(resume instanceof Goal.Follow)) start(resume, false); else next();
         }
         else if (goal instanceof Goal.Stay) body.stay();
+        else if (goal instanceof Goal.Come) {
+            Status st = body.comeToOwner(2.0);
+            if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
+            else if (st == Status.FAILED) { trouble("I couldn't come to you", ""); ended("failed", lastProblem); next(); }
+        }
+        else if (goal instanceof Goal.Sleep) once(body.sleep(), "Slept.", "I couldn't sleep", "");
         else if (goal instanceof Goal.Refuel) once(body.refuel(), "Refuelled.", "I couldn't refuel", "nothing here to refuel, or I've no fuel for it");
         else if (goal instanceof Goal.Sacrifice s) once(body.sacrifice(s.lp()), "", "I couldn't fill the blood altar", "");
         else if (goal instanceof Goal.ChargeOrb s) once(body.chargeOrb(s.lp()), "", "I couldn't charge the blood orb", "");

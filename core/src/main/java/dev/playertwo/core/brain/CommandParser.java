@@ -102,7 +102,9 @@ public final class CommandParser {
 
     public Optional<Goal> parse(String text) {
         String t = clean(text);
-        if (t.matches("(follow( me)?|come( here)?|come with me|guard( me)?|protect( me)?)")) return Optional.of(new Goal.Follow());
+        if (t.matches("(come( here)?|come to me)")) return Optional.of(new Goal.Come());
+        if (t.matches("(sleep|go to sleep|go to bed)")) return Optional.of(new Goal.Sleep());
+        if (t.matches("(follow( me)?|come with me|guard( me)?|protect( me)?)")) return Optional.of(new Goal.Follow());
         if (t.matches("(stay|wait|stop|stay here|hold)")) return Optional.of(new Goal.Stay());
         if (t.matches("(flatten|level)( (the |this )?(area|ground|land))?")) return Optional.of(new Goal.Flatten());
         if (t.matches("(unload|unload (your )?(inventory|stuff|items)|drop (it )?off|drop off (your )?(stuff|items|inventory)|empty (out )?(your )?(inventory|backpack)|store (your )?(stuff|items)|put (your )?(stuff|things|items) away|stash (your )?(stuff|items))")) return Optional.of(new Goal.Unload());

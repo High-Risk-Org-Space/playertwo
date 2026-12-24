@@ -2027,6 +2027,14 @@ def perception(ox):
         lambda y, inv, log: "PERCEPTION PASS" in log
 SCENARIOS.append(("perception: every item/block name resolves exactly", 60, perception))
 
+def sleep_in_bed(ox):
+    # Sleep primitive: bed standing, night; respawn set + asleep event, wakes.
+    cmds = ["time set night",
+            f"setblock {ox+5} -60 5 minecraft:red_bed[facing=south,part=foot]",
+            f"setblock {ox+5} -60 6 minecraft:red_bed[facing=south,part=head]"]
+    return cmds, (ox + 2, -60, 5), [], "sleep", lambda y, inv, log: "sleep" in log and ("asleep" in log or "woke" in log)
+SCENARIOS.append(("sleep in a standing bed at night", 60, sleep_in_bed))
+
 def reporting(ox):
     """/companion report without a token keeps the zip here and offers the links to send it with."""
     asked = []
