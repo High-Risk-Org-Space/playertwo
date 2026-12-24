@@ -355,3 +355,10 @@ Tall-grass cause found in code: half-variant sampling compared the
 enum value's toString to "upper"; the serialized name is the stable
 form, so the upper-half state was never sampled and its seed drop
 never became a source. Fix compares serialized name.
+
+Tall grass seed chance is 12.5% either half, same as short grass.
+Remaining causes are sampled-yield noise at 48 samples (route choice
+between equal-yield sources flips on noise) and seen pricing: two
+seen blocks factor 1.15 vs unseen common ~1.25, so in-sight barely
+beats searching. Fix: 192 loot samples and seen factor capped 0.9
+for any seen source (abundance tiers unchanged above that).

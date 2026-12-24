@@ -103,9 +103,9 @@ public final class SeenIndex implements Availability {
         if (n >= 32) return Math.min(0.7, unseen);
         if (n >= 16) return Math.min(0.85, unseen);
         if (n >= 8) return Math.min(1.0, unseen);
-        if (prior != null && n >= 2) return Math.min(prior, 1.15); // a prior is only the not-seen estimate; seeing some beats it
+        if (prior != null && n >= 2) return Math.min(prior, 0.9); // a prior is only the not-seen estimate; seeing some beats searching
         // Seeing a few is never worse than seeing none: the unseen estimate is a ceiling.
-        if (n > 0) return Math.min(1.0, unseen);
+        if (n > 0) return Math.min(0.9, unseen); // in sight beats unseen search, however common the habitat
         return unseen;
     }
 }

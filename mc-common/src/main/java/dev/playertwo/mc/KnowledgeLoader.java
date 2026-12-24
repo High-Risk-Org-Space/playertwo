@@ -575,7 +575,7 @@ public final class KnowledgeLoader {
         return null;
     }
 
-    private static final int SAMPLES = 48;
+    private static final int SAMPLES = 192; // yield noise at 48 flipped equal-yield route choices (tall vs short grass seeds)
     private static final double MIN_YIELD = 0.05;
 
     /**
