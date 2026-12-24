@@ -43,3 +43,65 @@ cannot/not proven.
   example proves that example only.
 - Exact why per failure, hypothesis and falsifier in checkpoint before
   behaviour push. No task patches.
+
+## Lane B checkpoint (2026-12-24, dev 66ba826): craft/build/interact gaps
+
+Exact why, from code at dev 66ba826 (not from segment outcomes):
+
+1. Craft adapter whitelist. `AdapterRegistry.supportFor` returns UNSUPPORTED
+   for any recipe type no adapter pack declares, and the planner skips those
+   recipes (`Planner` recipe loop: `if (!sup.supported()) continue`). The
+   recipes themselves are loaded with ingredients and result through the
+   vanilla recipe interface (`KnowledgeLoader.loadRecipes`), so the missing
+   fact is only which station runs the type. Hypothesis: a station can be
+   derived from registry data — a block-entity block in the recipe type's own
+   namespace whose id path names the process (exact path, or one path
+   containing the other as whole tokens) — and the generic machine executor
+   (insert inputs, wait, extract result) runs it standing-only, so a wrong
+   derivation fails at the station with a reason instead of crafting for
+   free. Ambiguous or unmatched types stay unsupported and are named by
+   planner explain (`I can't use <type> recipes`), never silently dropped
+   from the reason. Falsifiers: unit cases varied over exact/contained/
+   ambiguous/cross-namespace/declared-pack-wins; no vanilla scenario can
+   falsify this (every vanilla type is declared), so the matrix stays
+   Partial until a modded unknown type passes in CI.
+2. Synthetic menu component loss. `EntityBody.handCraft` removes ingredient
+   ids and mints a plain output stack (`giveItem(r.output(), ...)`); the
+   menu-only station path (crafting table, stonecutter, smithing table)
+   calls the same code. Exact why an enchanted diamond sword upgraded at a
+   smithing table comes out unenchanted, and a banner/map/shulker crafted
+   from component-bearing inputs loses those components: the game recipe is
+   never assembled, only its output id is minted. Same mint-by-id pattern
+   where an actual stack was already obtained (furnace result, cast result,
+   pedestal result, machine extraction, drop/transform/apply/polish
+   results). Hypothesis: executing the real recipe through its real menu
+   (crafting/smithing/stonecutter) with the actual carried stacks, and
+   keeping obtained stacks as they are, preserves components with inputs
+   consumed exactly as the recipe states. Falsifier: enchant a diamond
+   sword, smith it to netherite, then grindstone it — the grind only
+   succeeds if the enchantment survived smithing.
+3. Arbitrary build order syntax. `Goal.Build` already is the arbitrary
+   cell-list primitive and named blueprints are data over it, but no order
+   syntax can state a layout: `CommandParser` only matches named builds.
+   Hypothesis: a layout order (`build layout <item> at <x> <y> <z>
+   [facing <dir> | [state]], ...`) parsed into exact placements reuses the
+   whole build primitive (materials planner-aggregated, placement with
+   state) with no new execution path. Duplicate cells and unknown items
+   refuse the order instead of guessing. Falsifiers: parser units varied
+   (facing/state/negative offsets/duplicate/unknown) plus a scenario
+   building a mixed layout with an oriented stair.
+4. Interact prerequisites. Enchant/anvil/grindstone goals dispatch straight
+   to the body (`Companion.tick`), which fails when the station, lapis, or
+   repair material is not already carried/standing — prerequisites are
+   never planner-obtained, unlike a build's materials or an encode order's
+   blank pattern. Exact why `enchant diamond sword` beside a chest of lapis
+   fails with "I need lapis lazuli": nothing fetches it storage-first.
+   Hypothesis: prerequisites declared as adapter data (station alternatives
+   + consumables per interaction) and obtained through the same
+   `executePlan` path before the body call make enchant/anvil/grindstone
+   behave like every other quantified need; what cannot be obtained still
+   fails naming the missing prerequisite from the body. Experience levels
+   and anvil repair material (derived from the damaged item) are not
+   item-plannable here and stay named failures. Falsifiers: enchant with
+   lapis only in storage; grindstone crafted from carried materials as a
+   prerequisite; parser/registry units for the declaration.
