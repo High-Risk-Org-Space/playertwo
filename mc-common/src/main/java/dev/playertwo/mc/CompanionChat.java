@@ -55,7 +55,7 @@ public final class CompanionChat {
             return;
         }
         // "everyone ..." is ordinary talk unless it is something a companion understands
-        var parser = new CommandParser(KnowledgeLoader.ITEM_IDS);
+        var parser = KnowledgeLoader.parser();
         if (a.kind() == Address.Kind.EVERYONE && !a.asksWhere() && parser.parseOrder(a.command()).isEmpty() && Manage.parse(a.command()).isEmpty()) return;
         // Reviving addresses someone who isn't in the world to be found.
         var manage = Manage.parse(a.command());
@@ -107,7 +107,7 @@ public final class CompanionChat {
             if (sender != null && m.map(x -> x.verb() == Manage.Verb.GRAVE).orElse(false)) return Graves.list(sender);
             return "You don't have a companion here. Use /companion spawn.";
         }
-        var parser = new CommandParser(KnowledgeLoader.ITEM_IDS);
+        var parser = KnowledgeLoader.parser();
         // Orders to do something come first ("farm", "cancel" aside, the two never overlap).
         var manage = Manage.parse(command);
         if (manage.isPresent()) return Manager.apply(sender, c, manage.get());

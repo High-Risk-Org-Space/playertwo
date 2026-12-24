@@ -9,9 +9,29 @@ public final class CommandParser {
     private static final Pattern GET = Pattern.compile("^(?:get|gather|craft|make|collect|fetch|mine)\\s+(?:(\\d+)\\s+)?(.+)$");
 
     private final Set<String> knownItems;
+    private final Map<String, Set<String>> idsByDisplay = new HashMap<>();
 
     /** @param knownItems full ids (namespace:path) of every registered item, for fuzzy name matching */
-    public CommandParser(Collection<String> knownItems) { this.knownItems = new HashSet<>(knownItems); }
+    public CommandParser(Collection<String> knownItems) { this(knownItems, Map.of()); }
+
+    /**
+     * @param displayNames id -> localized display name a player sees (null/absent: no localized name).
+     *        Perception is by display name first; ids are the exact fallback. See
+     *        docs/order-name-perception-spec.md.
+     */
+    public CommandParser(Collection<String> knownItems, Map<String, String> displayNames) {
+        this.knownItems = new HashSet<>(knownItems);
+        displayNames.forEach((id, name) -> {
+            if (name != null && !name.isBlank())
+                idsByDisplay.computeIfAbsent(normalize(name), k -> new TreeSet<>()).add(id);
+        });
+    }
+
+    /** Player-typed form: case, apostrophes and punctuation do not change the name. */
+    public static String normalize(String name) {
+        return name.toLowerCase(Locale.ROOT).replace('’', '\'').replace("'", "")
+                .replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
+    }
 
     /** Several orders in one line, in order; {@code append} means after what's already being done. */
     public record Order(List<Goal> goals, boolean append) {}
@@ -259,6 +279,10 @@ public final class CommandParser {
     public Optional<String> resolve(String name) {
         String n = name.trim().replace(' ', '_');
         if (knownItems.contains(n)) return Optional.of(n);
+        // Exact display name: unique resolves, shared declines rather than silently
+        // picking one of several ids with the same visible name (music discs, potions).
+        Set<String> byDisplay = idsByDisplay.get(normalize(name));
+        if (byDisplay != null) return byDisplay.size() == 1 ? Optional.of(byDisplay.iterator().next()) : Optional.empty();
         // A filled cell is named by its fluid: "diesel cell", "cell of sulfuric acid", or
         // the qualified id itself. The fluid's namespace is the cell's own unless it is a
         // vanilla fluid (a water cell), so the order targets that fluid and no other.
@@ -288,11 +312,18 @@ public final class CommandParser {
         // by the same mechanism, not a per-item alias.
         List<String> want = tokens(n);
         if (want.size() > 1) {
-            List<String> hits = knownItems.stream()
-                    .filter(id -> tokens(id.substring(id.indexOf(':') + 1)).equals(want))
-                    .sorted(Comparator.comparing((String id) -> !id.startsWith("minecraft:")).thenComparing(id -> id))
-                    .toList();
-            if (!hits.isEmpty()) return Optional.of(hits.get(0));
+            Set<String> hits = new TreeSet<>(knownItems.stream()
+                    .filter(id -> tokens(id.substring(id.indexOf(':') + 1)).equals(want)).toList());
+            idsByDisplay.forEach((display, ids) -> { if (tokens(display).equals(want)) hits.addAll(ids); });
+            // A token match naming several ids is ambiguous, not a guess.
+            if (hits.size() == 1) return Optional.of(hits.iterator().next());
+            if (hits.size() > 1) {
+                List<String> vanilla = hits.stream().filter(id -> id.startsWith("minecraft:")).toList();
+                // Same path in several namespaces: vanilla preference is the declared tie-break.
+                boolean samePath = hits.stream().map(id -> id.substring(id.indexOf(':') + 1)).distinct().count() == 1;
+                if (samePath && vanilla.size() == 1) return Optional.of(vanilla.get(0));
+                return Optional.empty();
+            }
         }
         return Optional.empty();
     }
