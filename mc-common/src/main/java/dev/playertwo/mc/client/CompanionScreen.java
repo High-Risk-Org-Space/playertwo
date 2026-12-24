@@ -247,8 +247,8 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
         }
         smallText(g, "or click an item in your inventory", 8, 38, GREY);
         text(g, "Jobs (shift = work order)", 8, 48, DARK);
-        for (int i = 0; i < CompanionMenu.JOB_CATEGORIES.size(); i++) {
-            String job = CompanionMenu.JOB_CATEGORIES.get(i);
+        for (int i = 0; i < CompanionMenu.JOB_SHORTCUTS.size(); i++) {
+            String job = CompanionMenu.JOB_SHORTCUTS.get(i);
             int x = 8 + (i % 6) * 27, y = 60 + (i / 6) * 34;
             panel(g, leftPos + x, topPos + y, 25, 32);
             g.renderItem(jobIcon(job), leftPos + x + 4, topPos + y + 2);
@@ -453,7 +453,7 @@ public final class CompanionScreen extends AbstractContainerScreen<CompanionMenu
                     return true;
                 }
             }
-            for (int i = 0; i < CompanionMenu.JOB_CATEGORIES.size(); i++) {
+            for (int i = 0; i < CompanionMenu.JOB_SHORTCUTS.size(); i++) {
                 int x = leftPos + 8 + (i % 6) * 27, y = topPos + 60 + (i / 6) * 34;
                 if (mouseX >= x && mouseX < x + 25 && mouseY >= y && mouseY < y + 32) {
                     send(CompanionMenu.BTN_JOB + (hasShiftDown() ? 100 : 0) + i);

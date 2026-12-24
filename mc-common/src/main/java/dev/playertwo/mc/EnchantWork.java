@@ -16,9 +16,16 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 
 /**
- * Enchanting table, anvil and grindstone work, done through the vanilla menus with the companion's own
- * levels and lapis: the fake player carries its experience in, the menu charges what it would charge a
- * player (bookshelves and all), and what is left comes back. Nothing is faked up or granted.
+ * Interact-with-block implementation for the enchanting table, anvil and
+ * grindstone menus (docs/taxonomy-composition-spec.md): enchanting is not
+ * an action category — the goal composes obtaining the item/materials,
+ * interacting with the table, and reroll/anvil composition, all owned by
+ * the brain/planner. This class only performs the menu interaction itself,
+ * through the vanilla menus with the companion's own levels and lapis: the
+ * fake player carries its experience in, the menu charges what it would
+ * charge a player (bookshelves and all), and what is left comes back.
+ * Nothing is faked up or granted. Class name stays while the referencing
+ * file (EntityBody) is in open PRs #208/#209.
  */
 final class EnchantWork {
     private final EntityBody body;
@@ -30,6 +37,14 @@ final class EnchantWork {
     private int ticks;
 
     EnchantWork(EntityBody body, CompanionEntity me) { this.body = body; this.me = me; }
+
+    /** Primitive entry: interact with a table/anvil/grindstone block. */
+    Status interactWithBlock(String block, String item, String option) {
+        if (block.endsWith("enchanting_table")) return enchant(item, option);
+        if (block.endsWith("anvil")) return anvil(item, option.equals("combine"));
+        if (block.endsWith("grindstone")) return grindstone(item);
+        return Status.FAILED;
+    }
 
     // ---- getting to the station -------------------------------------------------------------
 
