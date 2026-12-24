@@ -228,14 +228,14 @@ def glass_scaffold_shaft(ox):
         lambda y, inv, log: y is not None and y >= -52
 
 def search_seen_class_block(ox):
-    # Finding is general: dripstone block is neither ore nor surface-bulk;
+    # Finding is general: calcite is neither ore nor surface-bulk;
     # unseen it must still be searched for, patch beyond sight.
     cmds = [f"forceload add {ox+58} 0 {ox+66} 10",
             lambda: wait_generated((ox + 58, ox + 66), (0, 10)),
-            f"fill {ox+60} -60 3 {ox+64} -60 7 minecraft:dripstone_block",
+            f"fill {ox+60} -60 3 {ox+64} -60 7 minecraft:calcite",
             f"forceload remove {ox+58} 0 {ox+66} 10"]
-    return cmds, (ox + 1, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "get 1 dripstone block", \
-        lambda y, inv, log: inv.get("minecraft:dripstone_block", 0) >= 1
+    return cmds, (ox + 1, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "get 1 calcite", \
+        lambda y, inv, log: inv.get("minecraft:calcite", 0) >= 1
 
 def from_storage_far(ox):
     # Chest 80 blocks east, no scan order: planner must glance/use base storage
@@ -1440,7 +1440,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("stored equipment readiness", 300, stored_equipment),
              ("search beyond bound", 600, search_beyond_bound),
              ("climb shaft scaffolding with glass only", 150, glass_scaffold_shaft),
-             ("search unseen dripstone block beyond sight", 600, search_seen_class_block),
+             ("search unseen calcite beyond sight", 600, search_seen_class_block),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),

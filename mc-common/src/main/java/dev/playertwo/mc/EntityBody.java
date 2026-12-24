@@ -3973,7 +3973,7 @@ final class EntityBody implements Body {
         int n = 0;
         Map<String, Integer> reserved = reservedItems();
         for (var e : inventory().entrySet())
-            if (SCAFFOLD_BLOCKS.contains(e.getKey()) && PrefsStore.PREFS.allowed(e.getKey()))
+            if (isScaffoldBlock(e.getKey()) && PrefsStore.PREFS.allowed(e.getKey()))
                 n += Math.max(0, e.getValue() - reserved.getOrDefault(e.getKey(), 0));
         return n;
     }
@@ -4199,7 +4199,7 @@ final class EntityBody implements Body {
                 dbg("scaffold: abandoning skip-blocked " + top.toShortString() + ", teardown moves on");
                 scaffold.pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
-            if (!SCAFFOLD_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); teardownTargets.remove(top); continue; }
+            if (!isScaffoldBlock(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); teardownTargets.remove(top); continue; }
             if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); teardownTargets = null; scaffoldTarget = null; return Status.SUCCESS; }
             // Already descended / fell off: scaffold far above a grounded body is
             // abandoned, never reclimbed to recover. Reclimb goto placements reset
@@ -9280,6 +9280,14 @@ final class EntityBody implements Body {
     @Override
     public void keep(Map<String, Integer> kept) { this.kept = kept; }
 
+    boolean isScaffoldBlock(String id) {
+        var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(Compat.id(id));
+        if (!(item instanceof net.minecraft.world.item.BlockItem bi)) return false;
+        var state = bi.getBlock().defaultBlockState();
+        return !state.getCollisionShape(level(), me.blockPosition()).isEmpty()
+                && !(state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock);
+    }
+
     String scaffoldItem() {
         // Never build with what's reserved: the item being obtained/delivered, plan inputs, or
         // what's held for the owner. Spending the one cobblestone it was told to bring upstream
@@ -9300,11 +9308,7 @@ final class EntityBody implements Body {
             if (!PrefsStore.PREFS.allowed(e.getKey())) continue;
             int spare = e.getValue() - reserved.getOrDefault(e.getKey(), 0);
             if (spare <= most) continue;
-            var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(Compat.id(e.getKey()));
-            if (!(item instanceof net.minecraft.world.item.BlockItem bi)) continue;
-            var state = bi.getBlock().defaultBlockState();
-            if (state.getCollisionShape(level(), me.blockPosition()).isEmpty()
-                    || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) continue;
+            if (!isScaffoldBlock(e.getKey())) continue;
             most = spare; best = e.getKey();
         }
         if (best != null) return best;
