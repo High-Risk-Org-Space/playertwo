@@ -139,7 +139,7 @@ class MobTacticsTest {
 
     @Test void waterMobIsFoughtFromShoreNotChasedUnder() {
         assertEquals(Move.SHOOT, MobTactics.decide(at(AQUATIC_RANGED, 10).bow(32).build()));
-        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(AQUATIC_RANGED, 3).bow(32)).build());
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(AQUATIC_RANGED, 3).bow(32).build()));
         assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(AQUATIC_MELEE, 24).bow(32).build()));
         // No ranged option: swim-melee.
         assertEquals(Move.MELEE, MobTactics.decide(at(AQUATIC_MELEE, 8).build()));
