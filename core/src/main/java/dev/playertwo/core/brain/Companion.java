@@ -26,6 +26,8 @@ public final class Companion {
     private final Body body;
     private final Planner planner;
     private final Preferences prefs;
+    /** Adapter declarations (interaction prerequisites); empty where none was handed in. */
+    private final dev.playertwo.core.adapter.AdapterRegistry adapters;
     private Goal goal = new Goal.Follow();
     private Goal resume = new Goal.Follow(); // what Unload hands back to
     private final Deque<Goal> queue = new ArrayDeque<>();
@@ -94,7 +96,15 @@ public final class Companion {
 
     public Companion(Body body, Planner planner) { this(body, planner, new Preferences()); }
 
-    public Companion(Body body, Planner planner, Preferences prefs) { this.body = body; this.planner = planner; this.prefs = prefs; body.keep(Collections.unmodifiableMap(kept)); }
+    public Companion(Body body, Planner planner, Preferences prefs) {
+        this(body, planner, prefs, new dev.playertwo.core.adapter.AdapterRegistry());
+    }
+
+    public Companion(Body body, Planner planner, Preferences prefs,
+                     dev.playertwo.core.adapter.AdapterRegistry adapters) {
+        this.body = body; this.planner = planner; this.prefs = prefs; this.adapters = adapters;
+        body.keep(Collections.unmodifiableMap(kept));
+    }
 
     public void settings(Settings s) { this.settings = s; }
 
@@ -165,6 +175,7 @@ public final class Companion {
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
                 "from " + goal + (idleDriven ? " (idle chore)" : "") + (idle ? "; " + idleGateReason() : "; ordered/queued goal"));
         goal = g; idleDriven = idle; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
+        prereqIndex = 0; prereqDone = false;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -242,9 +253,12 @@ public final class Companion {
         else if (goal instanceof Goal.Scan) once(body.scanStorage(), "I've had a look in the containers.", "I found no containers", "");
         else if (goal instanceof Goal.DragonFight) once(body.dragonFight(), "The dragon is down.", "I couldn't finish the dragon fight", "");
         else if (goal instanceof Goal.RespawnDragon) once(body.respawnDragon(), "The dragon is back.", "I couldn't respawn the dragon", "");
-        else if (goal instanceof Goal.Enchant e) once(body.enchant(e.item(), e.enchantment()), "", "I couldn't enchant that", "");
-        else if (goal instanceof Goal.Anvil a) once(body.anvil(a.item(), a.combine()), "", a.combine() ? "I couldn't combine those" : "I couldn't repair that", "");
-        else if (goal instanceof Goal.Grindstone g) once(body.grindstone(g.item()), "", "I couldn't grind that down", "");
+        else if (goal instanceof Goal.Enchant e) tickInteract("enchant", e.item(), 1,
+                () -> body.enchant(e.item(), e.enchantment()), "I couldn't enchant that");
+        else if (goal instanceof Goal.Anvil a) tickInteract("anvil", a.item(), a.combine() ? 2 : 1,
+                () -> body.anvil(a.item(), a.combine()), a.combine() ? "I couldn't combine those" : "I couldn't repair that");
+        else if (goal instanceof Goal.Grindstone g) tickInteract("grindstone", g.item(), 1,
+                () -> body.grindstone(g.item()), "I couldn't grind that down");
         else if (goal instanceof Goal.EncodePattern e) tickEncode(e);
         else if (goal instanceof Goal.Explore e) once(body.explore(e),
                 e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress."
@@ -375,6 +389,50 @@ public final class Companion {
         }
         planned = false;
         once(body.encodePattern(e.item()), "", "I couldn't encode a pattern for " + e.item(), "");
+    }
+
+    private int prereqIndex;
+    private boolean prereqDone;
+
+    /**
+     * An interaction's prerequisites come first, obtained through the planner storage-first
+     * like a build's materials: the named item itself, the station (any declared alternative
+     * standing nearby or carried counts; otherwise the first alternative is obtained), and
+     * the declared consumables (lapis, blaze powder). Prerequisites are adapter data
+     * (AdapterRegistry.Interaction), not per-goal tables in the brain. What cannot be
+     * obtained here still goes to the body, which fails naming the missing prerequisite —
+     * experience levels and anvil repair material are the body's to name, not item plans.
+     */
+    private void tickInteract(String name, String item, int itemCount,
+                              java.util.function.Supplier<Status> act, String failed) {
+        var declared = adapters.interaction(name);
+        if (!prereqDone) {
+            // Each need: alternatives (any one satisfies), count of the chosen one.
+            List<Map.Entry<List<String>, Integer>> needs = new ArrayList<>();
+            if (item != null && !item.isEmpty()) needs.add(Map.entry(List.of(item), itemCount));
+            if (declared != null && !declared.station().isEmpty())
+                needs.add(Map.entry(declared.station(), 1));
+            if (declared != null)
+                declared.consumes().forEach((id, n) -> needs.add(Map.entry(List.of(id), n)));
+            while (prereqIndex < needs.size()) {
+                var need = needs.get(prereqIndex);
+                boolean stationNeed = declared != null && need.getKey().equals(declared.station());
+                boolean satisfied = need.getKey().stream().anyMatch(id ->
+                        body.inventory().getOrDefault(id, 0) >= need.getValue()
+                                || stationNeed && body.nearbyStations().contains(id));
+                if (satisfied) { prereqIndex++; continue; }
+                body.decision("interact-prerequisite", name,
+                        "obtaining " + need.getValue() + "x " + need.getKey() + " before " + name);
+                switch (executePlan(need.getKey().get(0), need.getValue())) {
+                    case DONE -> { planned = false; prereqIndex++; }
+                    case FAILED -> { planned = false; prereqDone = true; }
+                    case RUNNING -> { return; }
+                }
+                if (prereqDone) break;
+            }
+            if (prereqIndex >= needs.size()) prereqDone = true;
+        }
+        once(act.get(), "", failed, "");
     }
 
     /** Say what went wrong and why, preferring what the body actually saw. */

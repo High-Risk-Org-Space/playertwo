@@ -52,4 +52,31 @@ class CommandParserTest {
         assertEquals(2, report.total());
         assertEquals(2, report.unresolved().size(), report.unresolved().toString());
     }
+
+    @Test
+    void arbitraryLayoutOrderStatesExactCells() {
+        var parser = new CommandParser(List.of(
+                "minecraft:stone_bricks", "minecraft:oak_stairs", "minecraft:glass", "minecraft:torch"));
+        var goal = parser.parseOrder(
+                "build layout stone bricks at 0 0 0, oak stairs at 1 0 0 facing north, "
+                        + "minecraft:glass at 0 1 -2, oak_stairs[facing=east+half=top] at 2 0 0").orElseThrow()
+                .goals().get(0);
+        var build = assertInstanceOf(Goal.Build.class, goal);
+        assertEquals(4, build.placements().size());
+        assertEquals(new Goal.Placement(0, 0, 0, "minecraft:stone_bricks", true, ""), build.placements().get(0));
+        assertEquals("facing=north", build.placements().get(1).state());
+        assertEquals(-2, build.placements().get(2).z());
+        assertEquals("facing=east,half=top", build.placements().get(3).state());
+        assertTrue(build.placements().stream().allMatch(Goal.Placement::exact));
+    }
+
+    @Test
+    void arbitraryLayoutRefusesDuplicateUnknownAndFarCells() {
+        var parser = new CommandParser(List.of("minecraft:stone_bricks", "minecraft:glass"));
+        assertTrue(parser.parseOrder("build layout stone bricks at 0 0 0, glass at 0 0 0").isEmpty(),
+                "two blocks in one cell is not a layout");
+        assertTrue(parser.parseOrder("build layout unobtainium at 0 0 0").isEmpty());
+        assertTrue(parser.parseOrder("build layout glass at 100 0 0").isEmpty());
+        assertTrue(parser.parseOrder("build layout glass").isEmpty());
+    }
 }

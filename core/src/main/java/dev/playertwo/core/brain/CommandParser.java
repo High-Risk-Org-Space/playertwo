@@ -124,6 +124,8 @@ public final class CommandParser {
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.shelter());
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (nether )?portal( frame)?( here)?"))
             return Optional.of(dev.playertwo.core.blueprint.Blueprints.portal());
+        var layout = layoutBuild(t);
+        if (layout.isPresent()) return layout;
         var machine = machineBuild(t);
         if (machine.isPresent()) return machine;
         if (t.matches("(build|make|put up)( me)?( a| an| the)? (tinkers'? )?smeltery( here)?"))
@@ -238,6 +240,39 @@ public final class CommandParser {
                     : Math.max(1, Math.min(dev.playertwo.core.work.Order.MAX_RADIUS, Integer.parseInt(j.group(2))))));
         }
         return Optional.empty();
+    }
+
+    /**
+     * An arbitrary layout, the build primitive stated directly: "build layout stone bricks at 0 0 0,
+     * oak stairs at 1 0 0 facing north, glass at 0 1 0". Offsets are from where the companion
+     * stands when the order starts; each cell is exact (that block, that state). A state list
+     * rides in brackets joined with '+' ("oak_stairs[facing=north+half=top] at 1 0 0"), since
+     * commas separate cells. An unknown item, a repeated cell, or an offset beyond 64 refuses
+     * the whole order rather than guessing at part of it. Named blueprints are data over the
+     * same Goal.Build; this is the layout itself.
+     */
+    private Optional<Goal> layoutBuild(String t) {
+        Matcher m = Pattern.compile("^build layout (.+)$").matcher(t);
+        if (!m.matches()) return Optional.empty();
+        List<Goal.Placement> placements = new ArrayList<>();
+        Set<String> cells = new HashSet<>();
+        for (String cell : m.group(1).split(",")) {
+            Matcher c = Pattern.compile("^\\s*(.+?) at (-?\\d+) (-?\\d+) (-?\\d+)(?: facing (north|south|east|west|up|down))?\\s*$")
+                    .matcher(cell.trim());
+            if (!c.matches()) return Optional.empty();
+            String name = c.group(1).trim(), state = "";
+            Matcher bracket = Pattern.compile("^(.+?)\\[([a-z0-9_]+=[a-z0-9_]+(?:\\+[a-z0-9_]+=[a-z0-9_]+)*)\\]$").matcher(name);
+            if (bracket.matches()) { name = bracket.group(1).trim(); state = bracket.group(2).replace('+', ','); }
+            if (c.group(5) != null) state = state.isEmpty() ? "facing=" + c.group(5) : state + ",facing=" + c.group(5);
+            var id = resolve(name);
+            if (id.isEmpty()) return Optional.empty();
+            int x = Integer.parseInt(c.group(2)), y = Integer.parseInt(c.group(3)), z = Integer.parseInt(c.group(4));
+            if (Math.abs(x) > 64 || Math.abs(y) > 64 || Math.abs(z) > 64) return Optional.empty();
+            if (!cells.add(x + "," + y + "," + z)) return Optional.empty();
+            placements.add(new Goal.Placement(x, y, z, id.get(), true, state));
+        }
+        if (placements.isEmpty() || placements.size() > 1024) return Optional.empty();
+        return Optional.of(new Goal.Build("layout", placements));
     }
 
     /** "build a create press" / "build an me network" / "build a mekanism crusher": the machine setups in Blueprints. */
