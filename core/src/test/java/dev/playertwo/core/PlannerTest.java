@@ -1115,4 +1115,58 @@ class PlannerTest {
         assertTrue(p.feasible(), p.steps().toString());
         assertEquals(1, p.steps().size(), "only the hunt: " + p.steps());
     }
+
+    @Test
+    void shearToolRetainedMilkToolConsumed() {
+        // Sampled interaction fact: shears stay in hand (ensure once for
+        // 8 wool), buckets transform (one per milk). Before the fact,
+        // 8 wool at yield 2 demanded 4 shears.
+        k.addSource("minecraft:white_wool", new Source(Source.Kind.INTERACT, "minecraft:sheep", 2, 4, "minecraft:shears",
+                false, null, Source.Search.SURFACE).withToolConsumed(false));
+        k.addSource("minecraft:shears", new Source(Source.Kind.BLOCK, "minecraft:shears_block", 1, 1));
+        Plan wool = new Planner(k, ad).plan("minecraft:white_wool", 8, Map.of("minecraft:shears", 1));
+        assertTrue(wool.feasible(), wool.steps().toString());
+        assertTrue(wool.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.item().equals("minecraft:shears")),
+                "one carried shears is enough: " + wool.steps());
+        k.addSource("minecraft:milk_bucket", new Source(Source.Kind.INTERACT, "minecraft:cow", 1, 4, "minecraft:bucket",
+                false, null, Source.Search.SURFACE));
+        k.addSource("minecraft:bucket", new Source(Source.Kind.BLOCK, "minecraft:bucket_block", 1, 1));
+        Plan milk = new Planner(k, ad).plan("minecraft:milk_bucket", 2, Map.of("minecraft:bucket", 1));
+        assertTrue(milk.feasible(), milk.steps().toString());
+        assertTrue(milk.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.item().equals("minecraft:bucket")),
+                "second milk needs a second bucket: " + milk.steps());
+    }
+
+    @Test
+    void incidentalLootPricedByYieldDangerRarityNotExcluded() {
+        // Loot exclusion table removed: incidental sources exist but lose
+        // to primary routes on sampled yield + danger cost + rarity prior.
+        var seen = new SeenIndex();
+        seen.prior("minecraft:witch", HabitatRarity.prior(0.1));
+        seen.prior("minecraft:wither_skeleton", HabitatRarity.prior(0.4));
+        seen.prior("minecraft:skeleton", HabitatRarity.prior(0.6));
+        seen.prior("minecraft:mooshroom", HabitatRarity.prior(1.0 / 60));
+        seen.prior("minecraft:cow", HabitatRarity.prior(0.5));
+        seen.prior("minecraft:oak_log", HabitatRarity.prior(0.3));
+        k.addSource("minecraft:stick", new Source(Source.Kind.MOB, "minecraft:witch", 0.5, 12, "sword:stone"));
+        Plan stick = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan("minecraft:stick", 4, Map.of());
+        assertTrue(stick.feasible());
+        assertTrue(stick.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:witch")),
+                "sticks crafted, witch not hunted: " + stick.steps());
+        k.addSource("minecraft:coal", new Source(Source.Kind.MOB, "minecraft:wither_skeleton", 0.33, 12, "sword:stone"));
+        k.addSource("minecraft:coal", new Source(Source.Kind.BLOCK, "minecraft:coal_ore", 1, 2, "pickaxe:wood", true));
+        Plan coal = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan("minecraft:coal", 4, Map.of());
+        assertTrue(coal.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:wither_skeleton")),
+                "coal mined, wither skeleton not hunted: " + coal.steps());
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:mooshroom", 2, 7.5, "sword:wood"));
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 2, 9, "sword:wood"));
+        Plan beef = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan("minecraft:beef", 2, Map.of());
+        assertTrue(beef.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:cow")),
+                "beef from cow habitat, not mooshroom: " + beef.steps());
+        // Seen incidental source stays gatherable (no exclusion): cobweb in sight.
+        k.addSource("minecraft:string", new Source(Source.Kind.BLOCK, "minecraft:cobweb", 1, 5));
+        var seenWeb = new SeenIndex(); seenWeb.replace(Map.of("minecraft:cobweb", 4));
+        Plan string = new Planner(k, ad, new Preferences(), new ToolCatalog(), seenWeb).plan("minecraft:string", 1, Map.of());
+        assertTrue(string.feasible() && string.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:cobweb")));
+    }
 }

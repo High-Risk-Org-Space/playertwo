@@ -89,14 +89,11 @@ final class WorkRunner {
     private Status step(Order o) {
         switch (o.job()) {
             case "farm": return nothing("tell me how many of what to get, like 'get 5 wheat'");
-            case "sugarcane": return blocks(o, (p, s) -> (s.is(Blocks.SUGAR_CANE) || s.is(Blocks.BAMBOO) || s.is(Blocks.CACTUS))
-                    && level().getBlockState(p.below()).is(s.getBlock()) && !level().getBlockState(p.below(2)).is(s.getBlock()), (p, s) -> breakAt(p));
-            case "melon": return blocks(o, (p, s) -> (s.is(Blocks.MELON) || s.is(Blocks.PUMPKIN)) && besideStem(p), (p, s) -> breakAt(p));
-            case "cocoa": return blocks(o, (p, s) -> s.getBlock() instanceof CocoaBlock && s.getValue(CocoaBlock.AGE) == 2, this::harvestCocoa);
+            // One derived-facts area harvest for every harvest family
+            // (column crop, stem fruit, ripe age, replaceable plant,
+            // layer, cluster); no per-block predicate table.
+            case "sugarcane", "melon", "cocoa", "grass", "snow", "amethyst": return harvestArea(o);
             case "honey": return honey(o);
-            case "grass": return blocks(o, (p, s) -> s.getBlock() instanceof TallGrassBlock || s.getBlock() instanceof DoublePlantBlock && s.is(BlockTags.REPLACEABLE), (p, s) -> breakAt(p));
-            case "snow": return blocks(o, (p, s) -> s.is(Blocks.SNOW), (p, s) -> breakAt(p));
-            case "amethyst": return blocks(o, (p, s) -> s.is(Blocks.AMETHYST_CLUSTER), (p, s) -> breakAt(p));
             case "break": return o.filter().isEmpty() ? nothing("tell me which blocks: order only <block>") :
                     blocks(o, (p, s) -> !s.isAir() && o.allows(idOf(s)) && s.getDestroySpeed(level(), p) >= 0, (p, s) -> breakAt(p));
             case "use": return use(o);
@@ -229,16 +226,74 @@ final class WorkRunner {
         return false;
     }
 
-    private Status harvestCocoa(BlockPos p, BlockState s) {
-        body.fakePlayer().gameMode.destroyBlock(p);
-        if (!level().getBlockState(p).isAir()) return Status.FAILED;
-        body.absorbFresh(new AABB(p).inflate(2.0));
-        if (!me.inventory.removeItemType(Items.COCOA_BEANS, 1).isEmpty()) level().setBlock(p, s.setValue(CocoaBlock.AGE, 0), 3);
-        me.swing(InteractionHand.MAIN_HAND);
-        me.gain("cocoa", 1);
-        scanAt = 0;
-        return Status.RUNNING;
+    /** Generic area harvest: candidate facts derived from the block, its
+     *  sampled drops and neighbours; AreaHarvest decides. Ripe-age blocks
+     *  replant at age 0 with their seed item (cocoa), everything else is
+     *  broken with the right tool through the one dig path. */
+    private Status harvestArea(Order o) {
+        String job = o.job().replace("_", "");
+        // Sampled drop facts for the family, once per call: which blocks
+        // drop anything, and the max yield per item among family variants
+        // (amethyst cluster vs buds).
+        Map<String, Map<String, Double>> yields = new HashMap<>();
+        Map<String, Double> familyMax = new HashMap<>();
+        KnowledgeLoader.KNOWLEDGE.sourcesByItem().forEach((item, sources) -> {
+            for (var src : sources) {
+                if (src.kind() != Source.Kind.BLOCK) continue;
+                yields.computeIfAbsent(src.id(), k -> new HashMap<>()).merge(item, src.yield(), Math::max);
+            }
+        });
+        for (var e : yields.entrySet()) {
+            if (!family(e.getKey(), job)) continue;
+            e.getValue().forEach((item, y) -> familyMax.merge(item, y, Math::max));
+        }
+        return blocks(o, (p, s) -> {
+            String blockId = idOf(s);
+            var mine = yields.getOrDefault(blockId, Map.of());
+            boolean maxYield = mine.entrySet().stream()
+                    .anyMatch(e -> e.getValue() >= familyMax.getOrDefault(e.getKey(), 0.0));
+            String path = blockId.substring(blockId.indexOf(':') + 1);
+            boolean stemCounterpart = BuiltInRegistries.BLOCK.containsKey(Compat.id(blockId.substring(0, blockId.indexOf(':') + 1) + path + "_stem"))
+                    || BuiltInRegistries.BLOCK.containsKey(Compat.id(blockId.substring(0, blockId.indexOf(':') + 1) + "attached_" + path + "_stem"));
+            boolean half = s.getProperties().stream().anyMatch(pr -> pr.getName().equals("half"));
+            boolean stacks = level().getBlockState(p.below()).is(s.getBlock()) || level().getBlockState(p.above()).is(s.getBlock());
+            var facts = new dev.playertwo.core.work.AreaHarvest.Facts(
+                    family(blockId, job) && o.allows(blockId),
+                    !mine.isEmpty(),
+                    KnowledgeLoader.ripe(s),
+                    stacks && !half,
+                    level().getBlockState(p.below()).is(s.getBlock()) && !level().getBlockState(p.below(2)).is(s.getBlock()),
+                    stemCounterpart || path.endsWith("_stem"),
+                    besideStem(p),
+                    s.canBeReplaced() && s.getFluidState().isEmpty(),
+                    s.getProperties().stream().anyMatch(pr -> pr.getName().equals("layers")),
+                    s.isCollisionShapeFullBlock(level(), p),
+                    maxYield);
+            return dev.playertwo.core.work.AreaHarvest.decide(facts).harvest();
+        }, (p, s) -> {
+            var age = s.getProperties().stream()
+                    .filter(pr -> pr instanceof net.minecraft.world.level.block.state.properties.IntegerProperty ip && ip.getName().equals("age"))
+                    .map(pr -> (net.minecraft.world.level.block.state.properties.IntegerProperty) pr).findFirst();
+            if (age.isEmpty()) return breakAt(p);
+            body.fakePlayer().gameMode.destroyBlock(p);
+            if (!level().getBlockState(p).isAir()) return Status.FAILED;
+            body.absorbFresh(new AABB(p).inflate(2.0));
+            String seed = KnowledgeLoader.seedItemFor(s.getBlock());
+            if (seed != null && body.count(seed) > 0) {
+                body.removeItems(seed, 1);
+                level().setBlock(p, s.setValue(age.get(), 0), 3);
+            }
+            me.swing(InteractionHand.MAIN_HAND);
+            me.gain(task.job(), 1);
+            scanAt = 0;
+            return Status.RUNNING;
+        });
     }
+
+    private static boolean family(String blockId, String job) {
+        return blockId.substring(blockId.indexOf(':') + 1).replace("_", "").contains(job);
+    }
+
 
     /** Only hives calmed by smoke from below are touched. */
     private Status honey(Order o) {

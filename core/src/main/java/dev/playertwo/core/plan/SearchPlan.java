@@ -24,7 +24,8 @@ import java.util.List;
 public final class SearchPlan {
     public static final int FIRST_RADIUS = 40;
     public static final int RING_STEP = 32; // scan radius 20: chord coverage overlaps radially
-    public static final int MAX_RADIUS = 264;
+    /** Historical budget, kept for sources whose habitat fraction is unknown. */
+    public static final int DEFAULT_MAX_RADIUS = 264;
     public static final int BEARINGS = 8;
 
     /** Scores a leg target xz; higher searched earlier within its ring. */
@@ -33,6 +34,7 @@ public final class SearchPlan {
 
     private final int anchorX, anchorZ;
     private final LegScorer scorer;
+    private final int maxRadius;
     private int ring;          // 0-based; radius = FIRST_RADIUS + ring * RING_STEP
     private int leg;           // 0..7 index into this ring's bearing order
     private int[] order;       // bearing order for current ring, scored once per ring
@@ -41,7 +43,13 @@ public final class SearchPlan {
     public SearchPlan(int anchorX, int anchorZ) { this(anchorX, anchorZ, (x, z) -> 0); }
 
     public SearchPlan(int anchorX, int anchorZ, LegScorer scorer) {
+        this(anchorX, anchorZ, scorer, DEFAULT_MAX_RADIUS);
+    }
+
+    /** Radius budget derived from habitat rarity (HabitatRarity), not one bound for every source. */
+    public SearchPlan(int anchorX, int anchorZ, LegScorer scorer, int maxRadius) {
         this.anchorX = anchorX; this.anchorZ = anchorZ; this.scorer = scorer;
+        this.maxRadius = maxRadius;
         this.order = ringOrder();
     }
 
@@ -51,7 +59,8 @@ public final class SearchPlan {
     public int bearing() { return order[leg]; }
     public int bearingDegrees() { return bearing() * 45; }
     public int radius() { return FIRST_RADIUS + ring * RING_STEP; }
-    public boolean exhausted() { return radius() > MAX_RADIUS; }
+    public int maxRadius() { return maxRadius; }
+    public boolean exhausted() { return radius() > maxRadius; }
     public List<String> outcomes() { return List.copyOf(outcomes); }
 
     private int[] targetFor(int bearing) {
@@ -85,7 +94,7 @@ public final class SearchPlan {
 
     public String describe() {
         return "anchor=" + anchorX + "," + anchorZ + " ring=" + ring + " bearing=" + bearingDegrees()
-                + " radius=" + radius() + " legsDone=" + outcomes.size()
+                + " radius=" + radius() + "/" + maxRadius + " legsDone=" + outcomes.size()
                 + (outcomes.isEmpty() ? "" : " last=" + outcomes.get(outcomes.size() - 1));
     }
 }

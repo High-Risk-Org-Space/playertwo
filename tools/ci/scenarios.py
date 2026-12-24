@@ -1266,6 +1266,53 @@ def waterside_cane(ox):
     return cmds, (ox + 1, -60, 5), [], "get 3 sugar cane", \
         lambda y, inv, log: inv.get("minecraft:sugar_cane", 0) >= 3
 
+def shear_many_one_shears(ox):
+    """Shear/collect planner falsifier: 4 wool from 4 sheep with ONE
+    shears. Tool-consumed planning demanded a shears per action and
+    failed/crafted more; retained-tool planning ensures it once and
+    the step collects the wool drops."""
+    cmds = [f"summon minecraft:sheep {ox+5+i} -60 5 {{NoAI:1b,Color:0b}}" for i in range(4)]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:shears 1"], "get 4 white wool", \
+        lambda y, inv, log: inv.get("minecraft:white_wool", 0) >= 4 and inv.get("minecraft:shears", 0) >= 1
+
+def stick_craft_not_leaves(ox):
+    """Loot-exclusion falsifier: stick sources from leaves/dead bush
+    exist again, but yield+rarity pricing must still craft sticks from
+    the logs in sight, never strip leaves or hunt for them."""
+    cmds = [f"fill {ox+6} -60 5 {ox+6} -56 5 minecraft:oak_log",
+            f"fill {ox+5} -55 4 {ox+7} -53 6 minecraft:oak_leaves[distance=1]"]
+    return cmds, (ox + 2, -60, 5), [], "get 8 stick", \
+        lambda y, inv, log: inv.get("minecraft:stick", 0) >= 8 and "minecraft:witch" not in log
+
+def arrow_craft_not_skeleton(ox):
+    """Loot-exclusion falsifier: skeleton arrow loot exists again, but
+    crafting arrows from carried flint/stick/feather must win; the
+    skeleton in sight is not hunted for arrows."""
+    cmds = [f"summon minecraft:skeleton {ox+10} -60 5 {{NoAI:1b,PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:flint 1", "companion give minecraft:stick 1",
+            "companion give minecraft:feather 1", "companion give minecraft:iron_sword 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 4 arrow", \
+        lambda y, inv, log: inv.get("minecraft:arrow", 0) >= 4
+
+def sand_route_not_red_sand(ox):
+    """Rarity falsifier: glass needs #minecraft:sand; unseen red sand
+    (badlands surface-rule share) must price far above common sand, so
+    the plan searches common sand and never plans red_sand unseen."""
+    cmds = [f"forceload add {ox+58} 0 {ox+66} 10",
+            lambda: wait_generated((ox + 58, ox + 66), (0, 10)),
+            f"fill {ox+60} -60 3 {ox+64} -60 7 minecraft:sand",
+            f"forceload remove {ox+58} 0 {ox+66} 10"]
+    return cmds, (ox + 1, -60, 5), [], "get 5 sand", \
+        lambda y, inv, log: inv.get("minecraft:sand", 0) >= 5 and "red_sand" not in log
+
+def packed_ice_seen_gathered(ox):
+    """Generated-crafted derivation falsifier: packed ice in sight is a
+    natural source (iceberg feature states), not dismantling-only;
+    no ice/silk route is needed to obtain it."""
+    cmds = [f"fill {ox+6} -60 4 {ox+8} -59 6 minecraft:packed_ice"]
+    return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_pickaxe 1"], "get 2 packed ice", \
+        lambda y, inv, log: inv.get("minecraft:packed_ice", 0) >= 2
+
 def habitat_leather(ox):
     """Habitat falsifier (enchant segments 51529864968): leather order in
     the overworld planned hoglin ranch + crimson fungus, nether habitat
@@ -1498,6 +1545,11 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("passive animals spawn on grass plain for beef", 600, passive_spawn_grass_plain),
              ("habitat leather never plans nether hoglin in overworld", 600, habitat_leather),
+             ("shear many sheep one shears collect wool", 180, shear_many_one_shears),
+             ("stick craft not leaves loot", 180, stick_craft_not_leaves),
+             ("arrow craft not skeleton loot", 180, arrow_craft_not_skeleton),
+             ("sand route not red sand rarity", 600, sand_route_not_red_sand),
+             ("packed ice seen gathered generated", 180, packed_ice_seen_gathered),
              ("lure herd home to base pen then cull", 600, lure_herd_home),
              ("grow sweet berries non-cropblock", 300, grow_berry),
              ("waterside sugar cane search beyond sight", 600, waterside_cane),

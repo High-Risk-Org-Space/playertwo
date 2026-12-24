@@ -35,6 +35,7 @@ public final class SeenIndex implements Availability {
     }
     /** Prior for sources that are common in the world even when none are in view (logs, stone). */
     public void prior(String sourceId, double factor) { priors.put(sourceId, factor); }
+    public void clearPriors() { priors.clear(); }
 
     /** A source that has to grow: only counted on while a ripe one is in sight, never waited for or gone looking for. */
     public void grows(String sourceId) { grown.add(sourceId); }

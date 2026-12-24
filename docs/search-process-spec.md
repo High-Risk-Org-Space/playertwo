@@ -10,7 +10,9 @@ Each source declares search kind (PROSPECT/SURFACE/WATERSIDE/CAST/SEEN)
 and habitat: where it generates (dimension, surface/underground,
 waterside, biome class when known). Unseen search only goes where the
 habitat can occur; seen sources are gathered directly. Pricing uses
-habitat rarity, never equal price for rare vs common (red sand).
+habitat rarity, never equal price for rare vs common (red sand): unseen
+price and ring budget derive from habitat fraction (biomes that are its
+habitat / dimension biomes, surface rules included), no id table.
 Habitat presence is derived for every source kind from the dimension's
 biome data: mob spawn settings, structure spawn overrides whose biomes
 occur here, placed-feature config block states (nested providers
@@ -51,7 +53,7 @@ count, target seen or not. Progress is coverage increase only.
 ## Exhaustion, relocation, give-up
 - Exhaustion: ring coverage complete (all bearings) with target unseen
   expands to the next ring.
-- Give-up: radius budget (264) or hard cap exhausted, or habitat does
+- Give-up: rarity-derived radius budget (unknown habitat 264) or hard cap exhausted, or habitat does
   not occur in this dimension; source excluded with recorded reason.
   Leg expiry/nav-skip/no-progress advances the bearing with the outcome
   recorded; it never re-picks the same leg or resets the anchor.

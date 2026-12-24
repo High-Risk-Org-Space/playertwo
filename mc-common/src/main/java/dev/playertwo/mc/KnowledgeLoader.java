@@ -58,7 +58,7 @@ public final class KnowledgeLoader {
 
     private KnowledgeLoader() {}
 
-    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); DISPLAY_NAMES.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); FORMS.clear(); }
+    static void clear() { KNOWLEDGE.clear(); SEEN_TYPES.clear(); ITEM_IDS.clear(); DISPLAY_NAMES.clear(); EXAMPLES.clear(); MELTING.clear(); CASTS.clear(); FORMS.clear(); GENERATED_BLOCKS.clear(); STRUCTURE_BLOCKS.clear(); SEEN.clearPriors(); }
 
     static final dev.playertwo.core.adapter.Melting MELTING = new dev.playertwo.core.adapter.Melting();
     /** What can be cast from each fluid, for turning a smeltery's contents back into solid things. */
@@ -82,12 +82,13 @@ public final class KnowledgeLoader {
         loadDisplayNames();
         loadTags();
         loadRecipes(server);
+        deriveGeneratedBlocks(server);
         loadBlockSources(server);
         loadMobSources(server);
         loadInteractSources(server);
         ADAPTERS.forEachExtraSource(KNOWLEDGE::addSource);
         registerTools();
-        registerPriors();
+        registerPriors(server);
         Set<String> uncovered = ADAPTERS.uncovered(SEEN_TYPES);
         for (var f : ADAPTERS.refuels()) {
             String ns = f.block().substring(0, f.block().indexOf(':'));
@@ -582,6 +583,131 @@ public final class KnowledgeLoader {
      * Loot is random, so each state is sampled many times and the expected yield per break is kept.
      * Crops are also evaluated fully grown, since their default state only drops seeds.
      */
+    /** Bulk-generated blocks: placed-feature, carver and surface-rule config
+     *  graphs name them, so breaking one is a natural source however crafted
+     *  it looks (gravel, melon, glowstone, packed ice). Replaces the
+     *  GENERATED_CRAFTED id set: a modded bulk block derives the same way. */
+    static final java.util.Set<String> GENERATED_BLOCKS = new java.util.HashSet<>();
+    /** Blocks that generate only inside structure templates (hay bale,
+     *  bookshelf, prismarine, obsidian): a seen-only dismantling source,
+     *  never an unseen search. Derived from template-pool palettes. */
+    static final java.util.Set<String> STRUCTURE_BLOCKS = new java.util.HashSet<>();
+
+    private static void deriveGeneratedBlocks(MinecraftServer server) {
+        try {
+            var placed = server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.PLACED_FEATURE);
+            for (var f : placed) collectHabitat(f.feature().value().config(), GENERATED_BLOCKS, 0,
+                    Collections.newSetFromMap(new IdentityHashMap<>()));
+            var carvers = server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.CONFIGURED_CARVER);
+            for (var c : carvers) collectHabitat(c.config(), GENERATED_BLOCKS, 0,
+                    Collections.newSetFromMap(new IdentityHashMap<>()));
+        } catch (RuntimeException e) {
+            LOG.debug("Placed-feature registry unavailable for generated blocks: {}", e.toString());
+        }
+        for (var level : server.getAllLevels())
+            surfaceHabitat(level).values().forEach(GENERATED_BLOCKS::addAll);
+        try {
+            var pools = server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.TEMPLATE_POOL);
+            var locations = new java.util.HashSet<ResourceLocation>();
+            for (var pool : pools) collectLocations(pool, locations, 0,
+                    Collections.newSetFromMap(new IdentityHashMap<>()));
+            for (var loc : locations)
+                server.getStructureManager().get(loc).ifPresent(template ->
+                        collectHabitat(template, STRUCTURE_BLOCKS, 0,
+                                Collections.newSetFromMap(new IdentityHashMap<>())));
+        } catch (RuntimeException e) {
+            LOG.debug("Structure templates unavailable for structure blocks: {}", e.toString());
+        }
+        STRUCTURE_BLOCKS.removeAll(GENERATED_BLOCKS);
+        LOG.info("Derived generated blocks {} structure-only blocks {}", GENERATED_BLOCKS.size(), STRUCTURE_BLOCKS.size());
+    }
+
+    /** ResourceLocations named in a worldgen object graph (template pool elements). */
+    private static void collectLocations(Object o, java.util.Set<ResourceLocation> out, int depth, java.util.Set<Object> seen) {
+        if (o == null || depth > 10 || !seen.add(o)) return;
+        if (o instanceof ResourceLocation loc) { out.add(loc); return; }
+        if (o instanceof java.util.Collection<?> c) { for (var e : c) collectLocations(e, out, depth + 1, seen); return; }
+        if (o instanceof java.util.Map<?, ?> m) {
+            for (var e : m.entrySet()) { collectLocations(e.getKey(), out, depth + 1, seen); collectLocations(e.getValue(), out, depth + 1, seen); }
+            return;
+        }
+        if (o instanceof java.util.Optional<?> opt) { opt.ifPresent(v -> collectLocations(v, out, depth + 1, seen)); return; }
+        if (o instanceof net.minecraft.core.Holder<?> h) { collectLocations(h.value(), out, depth + 1, seen); return; }
+        String pkg = o.getClass().getPackageName();
+        if (!pkg.startsWith("net.minecraft.world.level.levelgen") && !pkg.startsWith("com.mojang")) return;
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass())
+            for (var field : c.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                try {
+                    field.setAccessible(true);
+                    collectLocations(field.get(o), out, depth + 1, seen);
+                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+            }
+    }
+
+    private static final Map<String, Map<String, java.util.Set<String>>> SURFACE_HABITAT = new HashMap<>();
+
+    /** Biome id -> block ids its surface rules place (sand vs red sand,
+     *  stone, dirt, terracotta): terrain families are surface rules, not
+     *  placed features, so habitat derivation must read them or red sand
+     *  has no habitat and common sand prices like it. Empty when the
+     *  generator has no noise surface rule (flat world): fail open. */
+    private static Map<String, java.util.Set<String>> surfaceHabitat(net.minecraft.server.level.ServerLevel level) {
+        String dim = level.dimension().location().toString();
+        var cached = SURFACE_HABITAT.get(dim);
+        if (cached != null) return cached;
+        var byBiome = new HashMap<String, java.util.Set<String>>();
+        try {
+            var generator = level.getChunkSource().getGenerator();
+            if (generator instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator noise) {
+                var all = new java.util.HashSet<String>();
+                var biomeRegistry = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
+                biomeRegistry.keySet().forEach(k -> all.add(k.location().toString()));
+                collectSurface(noise.generatorSettings().value().surfaceRule(), null, all, byBiome, 0, new IdentityHashMap<>());
+            }
+        } catch (RuntimeException e) {
+            LOG.debug("surface rule unavailable for {}: {}", dim, e.toString());
+        }
+        SURFACE_HABITAT.put(dim, byBiome);
+        return byBiome;
+    }
+
+    /** Walk a surface-rule tree; a biome condition node scopes its subtree. */
+    private static void collectSurface(Object o, java.util.Set<String> biomes, java.util.Set<String> all,
+                                       Map<String, java.util.Set<String>> byBiome, int depth,
+                                       Map<Object, java.util.Set<java.util.Set<String>>> visited) {
+        if (o == null || depth > 16) return;
+        if (o instanceof BlockState state) {
+            String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+            for (String biome : biomes == null ? all : biomes)
+                byBiome.computeIfAbsent(biome, k -> new java.util.HashSet<>()).add(id);
+            return;
+        }
+        if (o instanceof java.util.Collection<?> c) { for (var e : c) collectSurface(e, biomes, all, byBiome, depth + 1, visited); return; }
+        if (o instanceof java.util.Optional<?> opt) { opt.ifPresent(v -> collectSurface(v, biomes, all, byBiome, depth + 1, visited)); return; }
+        String pkg = o.getClass().getPackageName();
+        if (!pkg.startsWith("net.minecraft.world.level.levelgen") && !pkg.startsWith("com.mojang")) return;
+        var contexts = visited.computeIfAbsent(o, k -> new java.util.HashSet<>());
+        if (!contexts.add(biomes == null ? java.util.Set.of() : biomes)) return;
+        // A biome-condition field on this node scopes the whole subtree.
+        java.util.Set<String> scoped = biomes;
+        var fields = new ArrayList<Object>();
+        for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass())
+            for (var field : c.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                try {
+                    field.setAccessible(true);
+                    Object v = field.get(o);
+                    if (v instanceof java.util.Collection<?> coll && !coll.isEmpty()
+                            && coll.stream().allMatch(e -> e instanceof net.minecraft.resources.ResourceKey<?>))
+                        scoped = coll.stream().map(e -> ((net.minecraft.resources.ResourceKey<?>) e).location().toString())
+                                .collect(java.util.stream.Collectors.toSet());
+                    else fields.add(v);
+                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+            }
+        for (Object v : fields) collectSurface(v, scoped, all, byBiome, depth + 1, visited);
+    }
+
     /** Blocks any placed ore feature generates, in any dimension: the generic prospecting set. */
     static Set<String> generatedOreBlocks(MinecraftServer server) {
         Set<String> out = new HashSet<>();
@@ -715,6 +841,11 @@ public final class KnowledgeLoader {
                     if (biomeId != null) byBiome.computeIfAbsent(biomeId, k -> new java.util.HashSet<>()).addAll(ids);
                 });
             }
+            // Surface-rule terrain (sand/red sand/stone/dirt) per biome.
+            surfaceHabitat(level).forEach((biomeId, ids) -> {
+                var present = byBiome.get(biomeId);
+                if (present != null) present.addAll(ids);
+            });
             BIOME_HABITAT.put(dim, byBiome);
             return byBiome;
         } catch (RuntimeException e) {
@@ -731,15 +862,29 @@ public final class KnowledgeLoader {
      */
     static int habitatScore(net.minecraft.server.level.ServerLevel level, String sourceId, int x, int z) {
         if (!level.hasChunk(x >> 4, z >> 4)) return 0;
-        if (terrainHere(level, sourceId)) return 0;
         var byBiome = habitatByBiome(level);
         if (byBiome == null) return 0;
+        // No habitat data for this source (terrain family in a flat world,
+        // structure-only): neutral, never ordered away from.
+        if (byBiome.values().stream().noneMatch(ids -> ids.contains(sourceId))) return 0;
         int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         String biomeId = level.getBiome(new BlockPos(x, y, z)).unwrapKey()
                 .map(k -> k.location().toString()).orElse("unknown");
         var present = byBiome.get(biomeId);
         if (present == null) return 0;
         return present.contains(sourceId) ? 1 : -1;
+    }
+
+    /** Fraction of this dimension's biomes that are the source's habitat,
+     *  or -1 when habitat data cannot say (no biome data, or a terrain
+     *  family with no surface-rule habitat here). Rarity pricing and the
+     *  ring budget derive from this one fact. */
+    static double habitatFraction(net.minecraft.server.level.ServerLevel level, String sourceId) {
+        var byBiome = habitatByBiome(level);
+        if (byBiome == null || byBiome.isEmpty()) return -1;
+        long in = byBiome.values().stream().filter(ids -> ids.contains(sourceId)).count();
+        if (in == 0 && terrainHere(level, sourceId)) return -1;
+        return (double) in / byBiome.size();
     }
 
     /**
@@ -827,7 +972,7 @@ public final class KnowledgeLoader {
     private static final Map<Block, String> SEED_ITEMS = new HashMap<>();
 
     /** The item that plants {@code crop} (wheat_seeds, carrot, potato...), or null. */
-    private static String seedItemFor(Block crop) {
+    static String seedItemFor(Block crop) {
         return SEED_ITEMS.computeIfAbsent(crop, c -> {
             for (var item : BuiltInRegistries.ITEM)
                 if (Block.byItem(item) == c) return BuiltInRegistries.ITEM.getKey(item).toString();
@@ -882,8 +1027,10 @@ public final class KnowledgeLoader {
                     // The block's own placed-item form (piston, furnace, redstone wire) isn't a way to obtain that item.
                     // Compared by placed item, not block id: the wheat crop block and wheat item share an id but aren't the same thing.
                     boolean selfDrop = BuiltInRegistries.ITEM.getKey(block.asItem()).toString().equals(item);
-                    // Worldgen materials are exempt however many recipes (mod conversions included) also produce them.
-                    if (selfDrop && !prospectable && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
+                    // Worldgen/structure materials are exempt however many recipes (mod conversions included) also produce them.
+                    boolean natural = ADAPTERS.isNaturalBlock(blockId) || isWorldgenMaterial(sample);
+                    boolean structureOnly = !natural && STRUCTURE_BLOCKS.contains(blockId);
+                    if (selfDrop && !prospectable && !natural && !structureOnly && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
                     // Breaking a crafted block back down (hay bale -> wheat, bookshelf -> book) is dismantling
                     // somebody's placed block, not a way to obtain the item: it made the planner wander off
                     // looking for hay bales instead of harvesting the ripe field in front of it.
@@ -896,14 +1043,12 @@ public final class KnowledgeLoader {
                             // recipe, so potted_bamboo slipped through and outbid crafting sticks
                             // from logs once log sources were excluded (run 50650680575).
                             || blockId.contains(":potted_");
-                    if (!prospectable && !ADAPTERS.isNaturalBlock(blockId) && !isWorldgenMaterial(sample) && placedForm) continue;
-                    // Sticks come from planks, not from stripping leaves or dead bushes:
-                    // those sources outbid log gathering once log species were excluded
-                    // and sent the companion wandering after foliage (run 50658150394).
-                    if (item.equals("minecraft:stick")) continue;
-                    // String comes from spiders, not cobwebs (needs shears/sword, mineshaft-only):
-                    // bow plan died on cobweb tool (run 50771743158).
-                    if (item.equals("minecraft:string") && (blockId.equals("minecraft:cobweb") || blockId.equals("minecraft:tripwire"))) continue;
+                    if (!prospectable && !natural && !structureOnly && placedForm) continue;
+                    // Incidental loot (stick from leaves/dead bush, string from
+                    // cobweb) is not excluded: sampled yield + rarity prior
+                    // price it against crafting/hunting, and a seen source
+                    // stays gatherable. The id table that deleted these
+                    // sources is gone (lane D checkpoint).
                     // Find component owns the route decision; platform derives
                     // facts only (no item-id checks): waterside from block
                     // behaviour class, cast from adapter declaration, natural
@@ -912,8 +1057,7 @@ public final class KnowledgeLoader {
                     var route = dev.playertwo.core.plan.SearchDerivation.derive(
                             new dev.playertwo.core.plan.SearchDerivation.Facts(prospectable,
                                     block instanceof net.minecraft.world.level.block.SugarCaneBlock,
-                                    castReq != null, placedForm,
-                                    ADAPTERS.isNaturalBlock(blockId) || isWorldgenMaterial(sample)));
+                                    castReq != null, placedForm, natural, structureOnly));
                     Source.Search search = route.search();
                     KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable, null, search,
                             castReq != null ? castReq : java.util.List.of()));
@@ -951,18 +1095,6 @@ public final class KnowledgeLoader {
 
     private static final net.minecraft.tags.TagKey<Block> ORES = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, Compat.id("c:ores"));
 
-    /** Things the world generates in bulk: breaking one is a real way to get the item even if a recipe also makes it. */
-    /** Crafted-looking blocks the world also generates in bulk, so breaking one is a real source. */
-    private static final Set<String> GENERATED_CRAFTED = Set.of("minecraft:gravel", "minecraft:clay", "minecraft:melon",
-            "minecraft:pumpkin", "minecraft:glowstone", "minecraft:bone_block", "minecraft:magma_block",
-            "minecraft:prismarine", "minecraft:dark_prismarine", "minecraft:prismarine_bricks", "minecraft:packed_ice",
-            "minecraft:blue_ice", "minecraft:snow_block", "minecraft:red_mushroom_block", "minecraft:brown_mushroom_block",
-            "minecraft:mushroom_stem", "minecraft:moss_block", "minecraft:moss_carpet", "minecraft:rooted_dirt", "minecraft:nether_wart_block", "minecraft:warped_wart_block", "minecraft:shroomlight",
-            // Obsidian generates at lava lakes/ruined portals; a mod recipe for it
-            // must not erase the natural source (nether segment 51473055142:
-            // sources=[] recipes=[industrialforegoing stonework obsidian]).
-            "minecraft:obsidian", "minecraft:crying_obsidian");
-
     static boolean isOreBlock(BlockState s) {
         return s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES) || s.is(BlockTags.GOLD_ORES)
                 || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES) || s.is(BlockTags.EMERALD_ORES)
@@ -975,7 +1107,7 @@ public final class KnowledgeLoader {
                 || s.is(BlockTags.FLOWERS) || s.is(BlockTags.CROPS) || s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
                 || s.is(BlockTags.GOLD_ORES) || s.is(BlockTags.DIAMOND_ORES) || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES)
                 || s.is(BlockTags.EMERALD_ORES) || s.is(ORES)
-                || GENERATED_CRAFTED.contains(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString());
+                || GENERATED_BLOCKS.contains(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString());
     }
 
     /** Crops and the like: worth something only once grown. (Cane and cactus are takeable at any age.) */
@@ -1057,20 +1189,18 @@ public final class KnowledgeLoader {
                 }
                 for (var e : totals.entrySet()) {
                     double yield = e.getValue() / (double) samples;
-                    // Nor from hunting witches for their sticks, or wither skeletons for
-                    // coal: mining materials come from mining/crafting, not mob loot.
-                    if (yield >= MIN_YIELD && !e.getKey().equals("minecraft:stick")
-                            && !java.util.Set.of("minecraft:coal", "minecraft:iron_ingot", "minecraft:gold_ingot",
-                                    "minecraft:diamond", "minecraft:emerald", "minecraft:redstone",
-                                    "minecraft:lapis_lazuli", "minecraft:raw_iron", "minecraft:raw_gold",
-                                    "minecraft:raw_copper", "minecraft:arrow").contains(e.getKey())
-                            && !(typeId.equals("minecraft:mooshroom") && e.getKey().equals("minecraft:beef"))
-                            && !(e.getKey().equals("minecraft:string") && !typeId.equals("minecraft:spider")))
+                    // Incidental mob loot (witch stick, wither-skeleton coal,
+                    // skeleton arrow, golem ingot, mooshroom beef) is not
+                    // excluded: sampled yield, danger cost and the habitat
+                    // rarity prior price it against mining/crafting/common
+                    // habitat, and a seen mob stays huntable. The id table
+                    // that deleted these sources is gone (lane D checkpoint).
+                    if (yield >= MIN_YIELD)
                         KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost, weapon, false, armour));
                         // A breedable animal is a ranch, not just prey: feathers/beef/wool come
                         // from breeding with its food and butchering the surplus, cheaper than
                         // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
-                        if (ranchFood != null && yield >= MIN_YIELD && !e.getKey().equals("minecraft:string"))
+                        if (ranchFood != null && yield >= MIN_YIELD)
                             KNOWLEDGE.addSource(e.getKey(),
                                     new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, ranchFood));
                 }
@@ -1110,13 +1240,17 @@ public final class KnowledgeLoader {
                     if (!result.consumesAction()) continue;
                     String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
                     ItemStack held = fake.getItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND);
+                    // Tool-consumed sampled from the real interaction: hand
+                    // still holds the tool (shears) = retained equipment;
+                    // hand holds something else (milk bucket) = transformed.
+                    boolean toolConsumed = held.isEmpty() || !id(held).equals(toolId);
                     if (!held.isEmpty() && !id(held).equals(toolId))
                         KNOWLEDGE.addSource(id(held), new Source(Source.Kind.INTERACT, typeId,
-                                held.getCount(), 4.0, toolId, false, null, Source.Search.SURFACE));
+                                held.getCount(), 4.0, toolId, false, null, Source.Search.SURFACE).withToolConsumed(toolConsumed));
                     for (var drop : level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
                             new net.minecraft.world.phys.AABB(origin, origin).inflate(4))) {
                         KNOWLEDGE.addSource(id(drop.getItem()), new Source(Source.Kind.INTERACT, typeId,
-                                drop.getItem().getCount(), 4.0, toolId, false, null, Source.Search.SURFACE));
+                                drop.getItem().getCount(), 4.0, toolId, false, null, Source.Search.SURFACE).withToolConsumed(toolConsumed));
                         drop.discard();
                     }
                 } catch (Exception ex) {
@@ -1127,10 +1261,12 @@ public final class KnowledgeLoader {
         for (Block block : BuiltInRegistries.BLOCK) {
             if (!(block instanceof net.minecraft.world.level.block.BeehiveBlock)) continue;
             String blockId = BuiltInRegistries.BLOCK.getKey(block).toString();
+            // Bottle transforms (consumed); shears are damageable retained
+            // equipment, the same fact entity sampling observes in hand.
             KNOWLEDGE.addSource("minecraft:honey_bottle", new Source(Source.Kind.INTERACT, blockId,
                     1.0, 4.0, "minecraft:glass_bottle", false, null, Source.Search.SURFACE));
             KNOWLEDGE.addSource("minecraft:honeycomb", new Source(Source.Kind.INTERACT, blockId,
-                    3.0, 4.0, "minecraft:shears", false, null, Source.Search.SURFACE));
+                    3.0, 4.0, "minecraft:shears", false, null, Source.Search.SURFACE).withToolConsumed(false));
         }
     }
 
@@ -1146,17 +1282,31 @@ public final class KnowledgeLoader {
         return best;
     }
 
-    /** Common-everywhere materials shouldn't look as hard to find as desert-only plants just because none are in view yet. */
-    private static void registerPriors() {
-        for (Block b : BuiltInRegistries.BLOCK) {
-            BlockState s = b.defaultBlockState();
-            String id = BuiltInRegistries.BLOCK.getKey(b).toString();
-            if (s.is(BlockTags.LOGS)) SEEN.prior(id, 1.3); // species vary by biome: favour the kind in view
-            else if (id.equals("minecraft:red_sand")) SEEN.prior(id, 10.0); // badlands-only: unseen red sand must not price equal to common sand (finale, run 51483212093)
-            else if (s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.DIRT) || s.is(BlockTags.SAND)) SEEN.prior(id, 1.0);
-            else if (s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
-                    || s.is(BlockTags.GOLD_ORES)) SEEN.prior(id, 1.5);
+    /** Unseen price from habitat rarity for every source kind: fraction of
+     *  biomes (best dimension) that are its habitat, derived from spawn
+     *  settings, placed features, carvers, structure overrides and surface
+     *  rules. Replaces the tag/red-sand prior table: red sand prices by
+     *  badlands surface-rule share, mooshroom by mushroom-field share,
+     *  jungle log by jungle share. Unknown habitat keeps flat defaults. */
+    private static void registerPriors(MinecraftServer server) {
+        Map<String, Double> fractions = new HashMap<>();
+        for (var level : server.getAllLevels()) {
+            var byBiome = habitatByBiome(level);
+            if (byBiome == null || byBiome.isEmpty()) continue;
+            Map<String, Integer> counts = new HashMap<>();
+            byBiome.values().forEach(ids -> ids.forEach(id -> counts.merge(id, 1, Integer::sum)));
+            counts.forEach((id, n) -> fractions.merge(id, (double) n / byBiome.size(), Math::max));
         }
+        int priced = 0;
+        var rare = new ArrayList<String>();
+        for (String id : KNOWLEDGE.allSources().stream().map(Source::id).distinct().toList()) {
+            Double fraction = fractions.get(id);
+            if (fraction == null) continue; // unknown habitat: flat unseen default
+            SEEN.prior(id, dev.playertwo.core.plan.HabitatRarity.prior(fraction));
+            priced++;
+            if (fraction < 0.05 && rare.size() < 24) rare.add(id + "=" + String.format("%.3f", fraction));
+        }
+        LOG.info("Habitat rarity priors for {} sources; rarest {}", priced, rare);
     }
 
     /** Modded pickaxes/axes/etc. count toward tool requirements by their durability tier. */
