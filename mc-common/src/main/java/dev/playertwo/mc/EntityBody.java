@@ -9294,6 +9294,20 @@ final class EntityBody implements Body {
             if (spare > most) { most = spare; best = id; }
         }
         if (best != null) return best;
+        // Placing is general: any carried full-cube block item scaffolds, not
+        // only the preferred list above (glass/log/modded blocks included).
+        for (var e : inv.entrySet()) {
+            if (!PrefsStore.PREFS.allowed(e.getKey())) continue;
+            int spare = e.getValue() - reserved.getOrDefault(e.getKey(), 0);
+            if (spare <= most) continue;
+            var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(Compat.id(e.getKey()));
+            if (!(item instanceof net.minecraft.world.item.BlockItem bi)) continue;
+            var state = bi.getBlock().defaultBlockState();
+            if (state.getCollisionShape(level(), me.blockPosition()).isEmpty()
+                    || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) continue;
+            most = spare; best = e.getKey();
+        }
+        if (best != null) return best;
         // Trapped with everything reserved: one block to stand on beats starving in a
         // cave (stair blocked all directions, scaffold=null, run 50837383632).
         for (String id : SCAFFOLD_BLOCKS) if (inv.getOrDefault(id, 0) > 0) return id;

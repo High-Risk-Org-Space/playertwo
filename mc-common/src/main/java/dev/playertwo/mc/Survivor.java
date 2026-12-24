@@ -41,7 +41,7 @@ import net.minecraft.world.phys.Vec3;
 /** The companion looking after itself and its owner: what it feels, and what it does about it. */
 final class Survivor {
     private static final Set<String> BAD_FOOD = Set.of("minecraft:rotten_flesh", "minecraft:spider_eye", "minecraft:pufferfish", "minecraft:poisonous_potato",
-            "minecraft:chorus_fruit", "minecraft:suspicious_stew", "minecraft:golden_apple", "minecraft:enchanted_golden_apple", "minecraft:chicken");
+            "minecraft:chorus_fruit", "minecraft:suspicious_stew", "minecraft:chicken");
 
     private final CompanionEntity me;
     private final EntityBody body;
