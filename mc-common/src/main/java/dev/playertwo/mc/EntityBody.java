@@ -1879,7 +1879,12 @@ final class EntityBody implements Body {
         // to a heading rotation while the seen-ore surface search wandered in water
         // looped diamond gear at one shoreline cell for the whole cap (run 50902929627,
         // stuck level 52150, target none, nav idle). Otherwise let stuckAbort fail it.
-        if (source.prospectable() && pendingAbort && (prospectActive || me.tickCount - lastProspectTick < 400)) {
+        if (source.prospectable() && pendingAbort) {
+            // Consume the abort as a recorded relocation to new ground even
+            // when prospecting was not active: otherwise stuckAbort fails
+            // instantly, the brain re-picks the identical plan on unchanged
+            // state, and the loop repeats (diamond42 arrow flint x283,
+            // segments 51526953025).
             pendingAbort = false; relocateProspect("watchdog abort");
         }
         if (source.kind() == Source.Kind.BLOCK && replantAt != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) pendingAbort = false; // waiting on our tree is progress
