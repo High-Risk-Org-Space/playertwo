@@ -268,6 +268,13 @@ public final class Planner {
                         if (s == null) continue;
                     }
                 }
+                // Step readiness, every source kind: held equipment alternatives
+                // ensured storage-first (chest fetch is an ordinary obtain step)
+                // before execution; the executor never special-cases equipment.
+                if (!src.requires().isEmpty()) {
+                    s = ensureHeld(src.requires(), s, stack, depth + 1);
+                    if (s == null) continue;
+                }
                 s.steps.add(new Step.Gather(item, need, src));
                 s.cost += actions * src.cost() * availability.factor(src);
                 s.have.merge(item, need, Integer::sum);

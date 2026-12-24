@@ -202,6 +202,15 @@ def from_storage(ox):
     cmds = [f"setblock {ox+8} -60 5 minecraft:chest", f"item replace block {ox+8} -60 5 container.0 with minecraft:oak_planks 10"]
     return cmds, (ox + 3, -60, 5), [], "scan then get 4 stick", lambda y, inv, log: inv.get("minecraft:stick", 0) >= 4
 
+def stored_equipment(ox):
+    # Step readiness general falsifier (non-cast): the only pickaxe is in a
+    # chest; planner/step readiness resolves equipment from storage first
+    # for every step type, executor has no per-task equipment patch.
+    cmds = [f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:iron_pickaxe",
+            f"fill {ox+3} -60 3 {ox+5} -60 5 minecraft:iron_ore"]
+    return cmds, (ox + 1, -60, 5), [], "get 3 raw iron", lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3
+
 def from_storage_far(ox):
     # Chest 80 blocks east, no scan order: planner must glance/use base storage
     # before gathering (storage range was 48, plan path never glanced).
@@ -1376,6 +1385,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("get 5 wheat from chest, no planting", 120, farm_chest),
              ("get 10 obsidian with diamond pickaxe", 300, obsidian_gather),
              ("cast 3 obsidian from lava and water", 300, obsidian_cast),
+             ("stored equipment readiness", 300, stored_equipment),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),

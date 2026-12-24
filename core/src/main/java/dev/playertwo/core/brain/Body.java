@@ -18,6 +18,12 @@ import java.util.Set;
 public interface Body {
     Map<String, Integer> inventory();
     Status gather(String item, int count, Source source);
+    /** Step readiness: ensure one of the held-equipment alternatives is carried,
+     *  withdrawing from storage first. Applies to every step type. */
+    default Status ensureFromStorage(java.util.List<String> alternatives) {
+        for (String a : alternatives) if (inventory().getOrDefault(a, 0) > 0) return Status.SUCCESS;
+        return Status.FAILED;
+    }
     Status craft(Recipe recipe, int runs, RecipeSupport support);
     /** Station blocks already standing nearby, so there's no need to craft another. */
     default Set<String> nearbyStations() { return Set.of(); }
