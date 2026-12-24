@@ -935,7 +935,6 @@ public final class KnowledgeLoader {
                 for (int i = 0; i < samples; i++)
                     for (ItemStack drop : Compat.mobLoot(server, level, living, origin, killer)) if (!drop.isEmpty()) totals.merge(id(drop), drop.getCount(), Integer::sum);
                 String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
-                if (!totals.isEmpty()) LOG.info("Mob loot sampled {} {}", typeId, new TreeMap<>(totals));
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
                 // Equipment adequacy declared from the mob's own traits, like a block's
                 // tool requirement: any kill wants a sword rather than fists, a hostile
@@ -943,7 +942,12 @@ public final class KnowledgeLoader {
                 // enderman/blaze tier) wants an iron sword and a full iron armour set
                 // ensured by the planner before the hunt starts.
                 boolean hostile = living instanceof net.minecraft.world.entity.monster.Enemy;
-                double dmg = living.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+                // Passive mobs have no attack_damage attribute at all:
+                // getAttributeValue throws and the whole mob's loot sources
+                // were skipped (cow leather/beef, chicken, pig, sheep —
+                // arena 51535438621). Absent attribute means damage 0.
+                var dmgAttr = living.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE);
+                double dmg = dmgAttr == null ? 0.0 : dmgAttr.getValue();
                 boolean dangerous = hostile && (dmg >= 6.0 || living.getMaxHealth() >= 40.0);
                 String weapon = dangerous ? "sword:iron" : hostile ? "sword:stone" : "sword:wood";
                 String armour = dangerous ? "armour:iron" : null;
