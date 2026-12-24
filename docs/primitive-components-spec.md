@@ -362,3 +362,9 @@ between equal-yield sources flips on noise) and seen pricing: two
 seen blocks factor 1.15 vs unseen common ~1.25, so in-sight barely
 beats searching. Fix: 192 loot samples and seen factor capped 0.9
 for any seen source (abundance tiers unchanged above that).
+
+Dump sources list proves tall_grass/large_fern sources absent while
+short_grass/fern exist: double-plant blocks are skipped whole, most
+likely a variant-sampling exception discarding the block. Fix:
+per-state sampling isolation so one bad variant never discards a
+block's other states.

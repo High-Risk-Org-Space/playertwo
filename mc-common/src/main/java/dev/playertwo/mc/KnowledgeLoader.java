@@ -993,7 +993,11 @@ public final class KnowledgeLoader {
                 // sampling variants, not by naming blocks.
                 Map<String, double[]> totals = new HashMap<>();
                 BlockState sample = null;
-                for (BlockState state : statesToSample(block)) {
+                List<BlockState> states;
+                try { states = statesToSample(block); }
+                catch (RuntimeException e) { LOG.info("State variants failed for {}: {}", blockId, e.toString()); states = List.of(block.defaultBlockState()); }
+                for (BlockState state : states) {
+                  try {
                     float hardness = state.getDestroySpeed(level, origin);
                     if (hardness < 0 || state.isAir()) continue;
                     sample = state;
@@ -1023,6 +1027,9 @@ public final class KnowledgeLoader {
                             if (y > t[0]) { t[0] = y; t[1] = variant; }
                         });
                     }
+                  } catch (RuntimeException e) {
+                    LOG.info("Skipped state {} of {}: {}", state, blockId, e.toString());
+                  }
                 }
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
