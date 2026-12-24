@@ -34,7 +34,7 @@ world with nothing seeded is the unseeded start-to-finish run, kept as final pro
 import json, os, re, shutil, subprocess, sys, threading, time, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
-from stall import StallDetector
+from stall import StallDetector, goal_failure_reason
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
@@ -395,6 +395,11 @@ try:
             if not ok and g0 is not None and g1 is not None and g1 - g0 >= cap:
                 failed = f"game-tick cap reached: {g1-g0} ticks ({(g1-g0)/24000:.2f} days) of {cap} cap"
                 break
+            if not ok:
+                # Goal failure / idle-enter before proof fails at that tick,
+                # not after idle chores burn the stall signature (12:19 spec).
+                reason = goal_failure_reason(lines[log_seen:])
+                if reason: failed = reason; break
             if not ok and dim is not None:
                 # Established repeat/loop/stall fails fast with dump, not at cap
                 # (bow escape/hunt x13487 burned 1562s, run 50947131134).
