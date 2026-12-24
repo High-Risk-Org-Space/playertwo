@@ -350,3 +350,8 @@ in dump). Tall-grass exact why is not distinguishable from dump:
 source absent vs sampled yield losing to short_grass. Only telemetry
 ships next: block-source skip reasons and per-item source list for
 seed-class items at reload, then rerun tall grass alone.
+
+Tall-grass cause found in code: half-variant sampling compared the
+enum value's toString to "upper"; the serialized name is the stable
+form, so the upper-half state was never sampled and its seed drop
+never became a source. Fix compares serialized name.

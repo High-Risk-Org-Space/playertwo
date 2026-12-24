@@ -1175,7 +1175,7 @@ public final class KnowledgeLoader {
                 if (max != def.getValue(ip)) out.add(def.setValue(ip, max));
             } else if (p.getName().equals("half")) {
                 for (var v : p.getPossibleValues())
-                    if (v.toString().equals("upper") && !def.getValue(p).equals(v))
+                    if (v instanceof net.minecraft.util.StringRepresentable sr && sr.getSerializedName().equals("upper") && !def.getValue(p).equals(v))
                         out.add(setValueUnchecked(def, p, v));
             }
         }
