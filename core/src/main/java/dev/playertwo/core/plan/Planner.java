@@ -12,7 +12,15 @@ import java.util.*;
  * and picks the cheapest route, discounting for what is actually nearby via {@link Availability}.
  */
 public final class Planner {
-    private static final int MAX_DEPTH = 16;
+    // Iterative deepening, not a depth table: start shallow (prunes tangled
+    // graphs on the server tick), double only when the depth bound was hit
+    // and the searched-node resource limit was not exhausted. A deep
+    // legitimate chain searches few nodes; a tangled infeasible search
+    // exhausts nodes first and never deepens. Cycle detection and the named
+    // search bound remain the hard limits.
+    private static final int DEPTH_START = 16, DEPTH_MAX = 256;
+    private int depthLimit = DEPTH_START;
+    private boolean depthBoundHit;
     private static final int MAX_ALTERNATIVES = 4;
     /**
      * Plans run on the server tick. If looking at every route takes more than the first many steps, look again taking
@@ -148,7 +156,12 @@ public final class Planner {
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
         unlocked = estimates.unlockedBy(held);
         searched = 0; limit = SEARCH_THOROUGH; greedy = false; boundReason = null;
+        depthLimit = DEPTH_START; depthBoundHit = false;
         State r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
+        while (r == null && depthBoundHit && searched <= limit && depthLimit < DEPTH_MAX) {
+            depthLimit *= 2; depthBoundHit = false; boundReason = null; searched = 0;
+            r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
+        }
         if (searched > limit) {
             searched = 0; limit = SEARCH_LIMIT; greedy = true;
             State quick = obtain(item, count, s, new ArrayDeque<>(), 0);
@@ -166,7 +179,11 @@ public final class Planner {
         int have = in.have.getOrDefault(item, 0);
         if (have >= count) return in;
         if (stack.contains(item)) { boundReason = "cyclic production: " + String.join(" -> ", stack) + " -> " + item; return null; }
-        if (depth > MAX_DEPTH) { boundReason = "planner depth bound " + MAX_DEPTH + " reached at " + item; return null; }
+        if (depth > depthLimit) {
+            depthBoundHit = true;
+            boundReason = "planner depth bound " + depthLimit + " reached at " + item;
+            return null;
+        }
         int need = count - have;
         if (++searched > limit) { boundReason = "planner search bound " + limit + " reached at " + item; return null; }
         if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0) return null;
@@ -628,7 +645,7 @@ public final class Planner {
     /** Plan the generation layout that supplies a standing charge-fed station. */
     private State buildChargeSupply(String station, State in, Deque<String> stack, int depth) {
         var build = dev.playertwo.core.blueprint.Blueprints.supplyLayoutFor(station);
-        if (build.isEmpty() || depth > MAX_DEPTH) return null;
+        if (build.isEmpty()) return null;
         return raiseLayout(build.get(), null, 0, in, stack, depth);
     }
 
@@ -664,7 +681,7 @@ public final class Planner {
      */
     private State buildStation(String station, int level, State in, Deque<String> stack, int depth) {
         var build = dev.playertwo.core.blueprint.Blueprints.forStation(station, level);
-        if (build.isEmpty() || depth > MAX_DEPTH || in.building.contains(station)) return null;
+        if (build.isEmpty() || in.building.contains(station)) return null;
         return raiseLayout(build.get(), station, level, in, stack, depth);
     }
 

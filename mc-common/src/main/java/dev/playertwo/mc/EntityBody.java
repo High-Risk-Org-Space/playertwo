@@ -4428,14 +4428,121 @@ final class EntityBody implements Body {
 
     int scaffoldSize() { return scaffold.size(); }
 
+
+    /**
+     * Place primitive: place one carried block item at a cell with a survivable
+     * state. Callers state intent (cell, item, optional state spec); support,
+     * orientation and multi-cell shape are derived here, never per caller.
+     * A state that cannot survive tries orientation variants, then support
+     * placed first from carried scaffold; failure names the reason. The placed
+     * state is read back before the item is consumed.
+     */
+    boolean placeCell(BlockPos pos, String item, String stateSpec) {
+        return placeCell(pos, item, stateSpec, true);
+    }
+
+    boolean placeCell(BlockPos pos, String item, String stateSpec, boolean allowSupport) {
+        if (item == null || !mayChange(pos)) { fail("I'm not allowed to place at " + pos.toShortString()); return false; }
+        var itemObj = BuiltInRegistries.ITEM.get(Compat.id(item));
+        Block block = itemObj instanceof net.minecraft.world.item.BlockItem bi ? bi.getBlock()
+                : BuiltInRegistries.BLOCK.get(Compat.id(item));
+        if (block == net.minecraft.world.level.block.Blocks.AIR) {
+            fail(item + " isn't a block I can place"); return false;
+        }
+        BlockState wanted = stateSpec == null || stateSpec.isEmpty()
+                ? block.defaultBlockState() : withState(block.defaultBlockState(), stateSpec);
+        BlockState state = survivableState(pos, wanted);
+        if (state == null && allowSupport) {
+            String support = scaffoldItem();
+            BlockPos below = pos.below();
+            if (support != null && !support.equals(item)
+                    && level().getBlockState(below).canBeReplaced()
+                    && !me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(below))
+                    && placeCell(below, support, null, false)) {
+                scaffold.push(below.immutable());
+                scaffoldJob = jobKey;
+                event("place", "placeCell", "support", below, support + " under " + item);
+                state = survivableState(pos, wanted);
+            }
+        }
+        if (state == null) {
+            fail(item + " needs support I can't give it at " + pos.toShortString());
+            return false;
+        }
+        // Multi-cell shapes derived from block class: bed head, door/plant upper half.
+        BlockPos second = null;
+        BlockState secondState = null;
+        if (block instanceof net.minecraft.world.level.block.BedBlock) {
+            // Head direction: the spec's facing if stated, else the first
+            // direction whose head cell is free (shelter interior first).
+            var facing = state.getValue(net.minecraft.world.level.block.BedBlock.FACING);
+            if (stateSpec == null || !stateSpec.contains("facing=")) {
+                for (var dir : new net.minecraft.core.Direction[] {
+                        net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.NORTH,
+                        net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST}) {
+                    if (level().getBlockState(pos.relative(dir)).canBeReplaced()) { facing = dir; break; }
+                }
+                state = state.setValue(net.minecraft.world.level.block.BedBlock.FACING, facing);
+            }
+            second = pos.relative(facing);
+            state = state.setValue(net.minecraft.world.level.block.BedBlock.PART,
+                    net.minecraft.world.level.block.state.properties.BedPart.FOOT);
+            secondState = state.setValue(net.minecraft.world.level.block.BedBlock.PART,
+                    net.minecraft.world.level.block.state.properties.BedPart.HEAD);
+        } else if (block instanceof net.minecraft.world.level.block.DoorBlock) {
+            second = pos.above();
+            state = state.setValue(net.minecraft.world.level.block.DoorBlock.HALF,
+                    net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER);
+            secondState = state.setValue(net.minecraft.world.level.block.DoorBlock.HALF,
+                    net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+        } else if (block instanceof net.minecraft.world.level.block.DoublePlantBlock) {
+            second = pos.above();
+            state = state.setValue(net.minecraft.world.level.block.DoublePlantBlock.HALF,
+                    net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER);
+            secondState = state.setValue(net.minecraft.world.level.block.DoublePlantBlock.HALF,
+                    net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER);
+        }
+        if (second != null && !level().getBlockState(second).canBeReplaced()) {
+            fail(item + " needs the cell at " + second.toShortString() + " too");
+            return false;
+        }
+        level().setBlock(pos, state, 3);
+        if (second != null) level().setBlock(second, secondState, 3);
+        if (level().getBlockState(pos).getBlock() != block) {
+            fail(item + " wouldn't stay placed at " + pos.toShortString());
+            return false;
+        }
+        removeItems(item, 1);
+        event("place", "placeCell", "placed", pos, item + " " + level().getBlockState(pos));
+        return true;
+    }
+
+    /** The wanted state if it survives here, else an orientation variant that does, else null. */
+    private BlockState survivableState(BlockPos pos, BlockState wanted) {
+        if (wanted.canSurvive(level(), pos)) return wanted;
+        for (var prop : wanted.getProperties()) {
+            if (!prop.getName().equals("facing") && !prop.getName().equals("horizontal_facing")
+                    && !prop.getName().equals("axis")) continue;
+            for (var value : prop.getPossibleValues()) {
+                BlockState variant = setPropValue(wanted, prop, value);
+                if (variant.canSurvive(level(), pos)) return variant;
+            }
+        }
+        return null;
+    }
+
+    private static <T extends Comparable<T>> BlockState setPropValue(
+            BlockState st, net.minecraft.world.level.block.state.properties.Property<T> prop, Object value) {
+        return st.setValue(prop, prop.getValueClass().cast(value));
+    }
+
     boolean placeScaffold(BlockPos pos, String id) {
         if (id == null || !mayChange(pos)) return false;
         // Never place into our own body: a pillar step placed at the head cell suffocated
         // the companion (inWall deaths, diamond run 50709466018).
         if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos))) return false;
-        level().setBlock(pos, BuiltInRegistries.BLOCK.get(Compat.id(id)).defaultBlockState(), 3);
+        if (!placeCell(pos, id, null, false)) return false;
         dbg("scaffold: placed " + id + " at " + pos.toShortString());
-        removeItems(id, 1);
         scaffold.push(pos.immutable());
         scaffoldJob = jobKey;
         return true;
@@ -6482,28 +6589,18 @@ final class EntityBody implements Body {
             if (block == net.minecraft.world.level.block.Blocks.AIR) { fail(pl.item() + " isn't a block I can place"); return Status.FAILED; }
             me.getNavigation().stop();
             me.swing(InteractionHand.MAIN_HAND);
-            if (block instanceof net.minecraft.world.level.block.BedBlock) {
-                // A bed is two cells: foot here, head south into the shelter interior.
-                // Placing and using it sets the respawn point, like a player sleeping in it.
-                BlockPos head = cell.south();
-                if (!level().getBlockState(head).canBeReplaced()) {
-                    buildSkipUntil.put(cell.immutable(), me.tickCount + 200);
-                    return Status.RUNNING;
-                }
-                var facing = net.minecraft.core.Direction.SOUTH;
-                level().setBlock(cell, block.defaultBlockState()
-                        .setValue(net.minecraft.world.level.block.BedBlock.FACING, facing)
-                        .setValue(net.minecraft.world.level.block.BedBlock.PART, net.minecraft.world.level.block.state.properties.BedPart.FOOT), 3);
-                level().setBlock(head, block.defaultBlockState()
-                        .setValue(net.minecraft.world.level.block.BedBlock.FACING, facing)
-                        .setValue(net.minecraft.world.level.block.BedBlock.PART, net.minecraft.world.level.block.state.properties.BedPart.HEAD), 3);
+            if (pourWater) {
+                level().setBlock(cell, block.defaultBlockState(), 3);
                 removeItems(pl.item(), 1);
+            } else if (!placeCell(cell, pl.item(), pl.state())) {
+                // Support/shape refusal: another cell may place meanwhile; the
+                // named reason stands if no cell can.
+                buildSkipUntil.put(cell.immutable(), me.tickCount + 200);
+                return Status.RUNNING;
+            } else if (block instanceof net.minecraft.world.level.block.BedBlock) {
                 me.setRespawnBed((net.minecraft.server.level.ServerLevel) level(), cell);
                 dbg("shelter bed placed at " + cell.toShortString() + ": respawn point set");
                 say("Bed placed; I'll respawn here if I die.");
-            } else {
-                level().setBlock(cell, withState(block.defaultBlockState(), pl.state()), 3);
-                removeItems(pl.item(), 1);
             }
             if (pl.item().equals("minecraft:chest")) {
                 Containers.observe(level(), cell, me.ownerId());
@@ -7080,27 +7177,57 @@ final class EntityBody implements Body {
      * staircase to diamond level with the iron pickaxe wore it out on plain stone before any
      * diamond ore was reached, and the goal died trying to replace it underground (diamond
      * segment run 50609975200). A player digs the way down with stone and saves iron for the
-     * ore that needs it; correct-for-drops is the only requirement, tier breaks ties upward
-     * only when nothing cheaper is correct.
+     * ore that needs it; expected yield (sampled loot) is the requirement, tier breaks
+     * ties upward only when nothing cheaper yields the same.
      */
+    /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
+    private final Map<String, Double> digYieldCache = new HashMap<>();
+
+    private double digYield(BlockState state, ItemStack tool) {
+        String key = BuiltInRegistries.BLOCK.getKey(state.getBlock()) + "|"
+                + (tool.isEmpty() ? "hand" : idOf(tool)) + "|" + Compat.enchantments(tool);
+        return digYieldCache.computeIfAbsent(key, k -> {
+            int samples = 12, total = 0;
+            try {
+                for (int i = 0; i < samples; i++)
+                    for (ItemStack drop : Block.getDrops(state, (net.minecraft.server.level.ServerLevel) level(),
+                            me.blockPosition(), null, me, tool))
+                        if (!drop.isEmpty()) total += drop.getCount();
+            } catch (RuntimeException ex) {
+                return tool.isCorrectToolForDrops(state) ? 1.0 : 0.0;
+            }
+            return (double) total / samples;
+        });
+    }
+
     ItemStack equipBestTool(BlockState state) {
-        int best = -1;
-        long bestScore = Long.MAX_VALUE;
+        // Dig component: choice by derived yield (sampled loot with each stack),
+        // then cheapest adequate tool -- shears on leaves, iron not diamond on
+        // diamond ore, stone not iron on plain stone (run 50609975200).
+        List<dev.playertwo.core.survival.DigToolChoice.Candidate> candidates = new ArrayList<>();
+        List<ItemStack> stacks = new ArrayList<>();
+        candidates.add(new dev.playertwo.core.survival.DigToolChoice.Candidate(
+                "", digYield(state, ItemStack.EMPTY), 1.0, -1, 1.0));
+        stacks.add(ItemStack.EMPTY);
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || s.getDestroySpeed(state) <= 1f) continue;
-            if (state.requiresCorrectToolForDrops() && !s.isCorrectToolForDrops(state)) continue;
-            int tier = KnowledgeLoader.TOOLS.tierOf(idOf(s));
-            long score = (tier < 0 ? 99L : tier) * 1_000_000L
-                    + (s.isDamageableItem() ? s.getMaxDamage() - s.getDamageValue() : 999_999L);
-            if (score < bestScore) { bestScore = score; best = i; }
+            ItemStack stack = me.inventory.getItem(i);
+            if (stack.isEmpty()) continue;
+            float speed = stack.getDestroySpeed(state);
+            if (speed <= 1f && !stack.isCorrectToolForDrops(state)) continue;
+            candidates.add(new dev.playertwo.core.survival.DigToolChoice.Candidate(
+                    idOf(stack), digYield(state, stack), speed,
+                    KnowledgeLoader.TOOLS.tierOf(idOf(stack)),
+                    stack.isDamageableItem()
+                            ? 1.0 - (double) stack.getDamageValue() / Math.max(1, stack.getMaxDamage()) : 1.0));
+            stacks.add(stack);
         }
-        if (best < 0 && state.requiresCorrectToolForDrops()) {
+        var chosen = dev.playertwo.core.survival.DigToolChoice.choose(candidates);
+        ItemStack tool = stacks.get(candidates.indexOf(chosen));
+        if (tool.isEmpty() && state.requiresCorrectToolForDrops()) {
             // The one that's needed may be in a backpack.
-            int packed = me.inventory.find(s -> s.isCorrectToolForDrops(state));
-            if (packed >= 0) best = packed;
+            int packed = me.inventory.find(stack -> stack.isCorrectToolForDrops(state));
+            if (packed >= 0) tool = me.inventory.getItem(packed);
         }
-        ItemStack tool = best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY;
         me.setItemSlot(EquipmentSlot.MAINHAND, tool);
         return tool;
     }
@@ -7883,6 +8010,49 @@ final class EntityBody implements Body {
     @Override public Status enchant(String item, String enchantment) { markWork(); return enchanting().enchant(item, enchantment); }
     @Override public Status anvil(String item, boolean combine) { markWork(); return enchanting().anvil(item, combine); }
     @Override public Status grindstone(String item) { markWork(); return enchanting().grindstone(item); }
+    @Override public List<Need> interactionNeeds(String name, String item) {
+        return enchanting().interactionNeeds(name, item);
+    }
+    @Override public int levelBlocker() { return enchanting().levelBlocker; }
+    @Override public int experienceLevel() { return me.experience().level(); }
+    @Override public String experienceItem() {
+        // Derived from the item registry: whatever item class grants experience on use.
+        for (var item : BuiltInRegistries.ITEM)
+            if (item instanceof net.minecraft.world.item.ExperienceBottleItem)
+                return BuiltInRegistries.ITEM.getKey(item).toString();
+        return null;
+    }
+    private int gainLevelWait;
+    @Override public Status gainLevels(int levels) {
+        if (me.experience().level() >= levels) return Status.SUCCESS;
+        String bottle = experienceItem();
+        // Orbs from earlier throws, any age, within reach are ours.
+        int points = 0;
+        for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class,
+                me.getBoundingBox().inflate(3.0), e -> e.isAlive())) {
+            points += orb.getValue(); orb.discard();
+        }
+        if (points > 0) me.gainXp(points, "bottle");
+        if (me.experience().level() >= levels) return Status.SUCCESS;
+        if (bottle == null || count(bottle) == 0) {
+            // A thrown bottle may still be in flight; wait briefly before failing.
+            if (++gainLevelWait <= 40) return Status.RUNNING;
+            gainLevelWait = 0;
+            return Status.FAILED;
+        }
+        gainLevelWait = 0;
+        // Throw one bottle at our feet through the real item use, absorb its orbs.
+        ServerPlayer fake = fakePlayer();
+        fake.setPos(me.getX(), me.getY(), me.getZ());
+        fake.setXRot(90f);
+        ItemStack hand = new ItemStack(item(bottle), 1);
+        fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
+        fake.gameMode.useItem(fake, level(), hand, InteractionHand.MAIN_HAND);
+        removeItems(bottle, 1);
+        me.swing(InteractionHand.MAIN_HAND);
+        absorbXp(me.getBoundingBox().inflate(3.0), "bottle");
+        return Status.RUNNING;
+    }
 
     /** Waiting beside a station isn't being stuck. */
     void waitingAt(BlockPos p) { station = p; lastStationTick = me.tickCount; }
@@ -10830,10 +11000,8 @@ final class EntityBody implements Body {
 
     /** Set a carried block down at an exact cell (bookshelf ring cells); false if blocked/unchangeable. */
     boolean placeBlockAt(BlockPos p, String itemId) {
-        if (!level().getBlockState(p).isAir() || !mayChange(p) || count(itemId) == 0) return false;
-        if (!BuiltInRegistries.BLOCK.containsKey(Compat.id(itemId))) return false;
-        level().setBlock(p, BuiltInRegistries.BLOCK.get(Compat.id(itemId)).defaultBlockState(), 3);
-        removeItems(itemId, 1);
+        if (!level().getBlockState(p).isAir() || count(itemId) == 0) return false;
+        if (!placeCell(p, itemId, null)) return false;
         placedStations.put(p.immutable(), itemId);
         return true;
     }

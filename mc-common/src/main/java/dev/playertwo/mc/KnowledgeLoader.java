@@ -856,6 +856,35 @@ public final class KnowledgeLoader {
                 }
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
+                // Dig derivation: an item only a tool yields (leaves via shears,
+                // cobweb via shears/sword) is invisible to empty-hand sampling.
+                // Sample each registered tool kind's best representative; an item
+                // a kind yields materially better than the hand becomes a source
+                // requiring that kind, so the planner obtains the tool first.
+                Map<String, String> toolForItem = new HashMap<>();
+                for (String kind : List.of("pickaxe", "axe", "shovel", "hoe", "sword", "shears")) {
+                    var reps = TOOLS.acceptable(kind);
+                    if (reps.isEmpty()) continue;
+                    ItemStack rep = new ItemStack(BuiltInRegistries.ITEM.get(Compat.id(reps.get(reps.size() - 1))));
+                    Map<String, Double> toolTotals = new HashMap<>();
+                    int toolSamples = 16;
+                    try {
+                        for (int i = 0; i < toolSamples; i++)
+                            for (ItemStack drop : Block.getDrops(sample, level, origin, null, null, rep))
+                                if (!drop.isEmpty()) toolTotals.merge(id(drop), (double) drop.getCount(), Double::sum);
+                    } catch (RuntimeException ex) {
+                        continue; // a modded loot table that assumes a breaker: hand sampling already ran
+                    }
+                    for (var te : toolTotals.entrySet()) {
+                        double toolYield = te.getValue() / toolSamples;
+                        double handYield = totals.getOrDefault(te.getKey(), new double[2])[0] / SAMPLES;
+                        if (toolYield > handYield + 0.05 && toolYield >= MIN_YIELD) {
+                            totals.put(te.getKey(), new double[]{toolYield * SAMPLES, 0});
+                            toolForItem.put(te.getKey(),
+                                    tool != null && tool.startsWith(kind + ":") ? tool : kind);
+                        }
+                    }
+                }
                 // Bulk worldgen material (gravel/dirt/sand/base stone) is prospectable
                 // too: the body branch-digs for it when none is in sight, so the source
                 // must say so or planner equipment-adequacy never ensures the pickaxe
@@ -915,7 +944,8 @@ public final class KnowledgeLoader {
                                     castReq != null, placedForm,
                                     ADAPTERS.isNaturalBlock(blockId) || isWorldgenMaterial(sample)));
                     Source.Search search = route.search();
-                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable, null, search,
+                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost,
+                            toolForItem.getOrDefault(item, tool), prospectable, null, search,
                             castReq != null ? castReq : java.util.List.of()));
                     // Quantified production: the same crop as a GROW source (plant seed,
                     // wait, harvest) so "get 5 wheat" on a bare plot is plannable, priced
@@ -1174,6 +1204,10 @@ public final class KnowledgeLoader {
                         : id.contains("leather") ? 0
                         : armourItem.getDefense() >= 6 ? 3 : armourItem.getDefense() >= 4 ? 2 : armourItem.getDefense() >= 2 ? 1 : 0;
                 TOOLS.register(slot, tier, id);
+                continue;
+            }
+            if (item instanceof ShearsItem) {
+                TOOLS.register("shears", 0, BuiltInRegistries.ITEM.getKey(item).toString());
                 continue;
             }
             String kind = item instanceof PickaxeItem ? "pickaxe" : item instanceof AxeItem ? "axe" : item instanceof ShovelItem ? "shovel"
