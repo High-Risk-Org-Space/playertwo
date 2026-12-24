@@ -1032,7 +1032,7 @@ public final class KnowledgeLoader {
                     SAMPLING_NOTES.add(blockId + " state " + state + ": " + e);
                   }
                 }
-                if (totals.isEmpty()) SAMPLING_NOTES.add(blockId + " no sampled drops states=" + states);
+                if (totals.isEmpty() && GENERATED_BLOCKS.contains(blockId)) SAMPLING_NOTES.add(blockId + " generated but no sampled drops states=" + states);
                 if (sample == null) continue;
                 String tool = sample.requiresCorrectToolForDrops() ? toolFor(sample) : null;
                 // Bulk worldgen material (gravel/dirt/sand/base stone) is prospectable
