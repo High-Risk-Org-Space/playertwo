@@ -2,7 +2,10 @@ package dev.playertwo.core.work;
 
 import java.util.*;
 
-/** Every kind of area work, and the words a player may use for it. */
+/** Every kind of area work, and the words a player may use for it. A job name is an
+ * order label, never an executor: each decomposes into primitives in
+ * {@code dev.playertwo.core.plan.Composition#ofJob}
+ * (docs/taxonomy-composition-spec.md). */
 public final class Jobs {
     private Jobs() {}
 
@@ -58,7 +61,7 @@ public final class Jobs {
 
     public static Optional<String> named(String words) { return Optional.ofNullable(WORDS.get(words.trim().toLowerCase(Locale.ROOT))); }
 
-    /** The skill a job exercises. */
+    /** The progression skill a job exercises — a label for experience, not an executor category. */
     public static String skillOf(String job) {
         return switch (job) {
             case "farm", "sugarcane", "melon", "cocoa", "honey", "grass", "snow" -> "farming";
