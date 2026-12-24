@@ -137,12 +137,13 @@ class StallDetector:
 
 _IDLE_ENTER = re.compile(r"decision-event .*idle-enter", re.I)
 _GOAL_FINISHED = re.compile(r"decision-event .*goal-finished", re.I)
+_GOAL_START_ORDERED = re.compile(r"decision-event .*goal-start .*ordered/queued goal", re.I)
 _GOAL_FAILURE = re.compile(
     r"couldn't|stuck|don't know|failed|can't|nowhere|I need|problem|"
     r"not enough|no reachable|unreachable", re.I)
 
 
-def goal_failure_reason(new_log_lines, allow_idle=False):
+class GoalFailureDetector:
     """Immediate fail-fast for an unresolved ordered goal/milestone.
 
     Spec (checkpoint 2026-12-24 12:19): proof already satisfied is checked
@@ -154,17 +155,38 @@ def goal_failure_reason(new_log_lines, allow_idle=False):
     stall only after 6853/8004 unchanged ticks). Survival preemption
     (escape/flee goal-start) and goal-finished success are not failures.
     allow_idle exempts follow/stay/idle-behaviour orders themselves.
+
+    Idle-enter before any ordered goal starts is not idle during a goal:
+    a companion ticks once at spawn (idle chore picked) before the
+    harness's stay/order commands land, and that line can reach the log
+    reader after the order was sent (pack run 51592661284: all three
+    scenarios early-aborted on the spawn tick's idle-enter, t=1, before
+    the ordered goal started). The detector therefore arms on the first
+    ordered goal-start and disarms on a successful goal-finished; a
+    queued next goal re-arms on its own goal-start.
     """
-    resolved = False
-    for line in new_log_lines:
-        if _GOAL_FINISHED.search(line):
-            if _GOAL_FAILURE.search(line):
-                return "goal-finished failure before milestone proof: " + line.strip()[:200]
-            # Ordered goal finished successfully in this poll batch; the
-            # idle chore entered next tick is after resolution, not idle
-            # during an unresolved goal (arena 51518564033: Got 5 sand
-            # t=3282, idle-enter t=3283, stale poll inventory sand=4).
-            resolved = True
-        if not allow_idle and not resolved and _IDLE_ENTER.search(line):
-            return "idle-enter before milestone proof: " + line.strip()[:200]
-    return None
+
+    def __init__(self, allow_idle=False):
+        self.allow_idle = allow_idle
+        self.active = False
+
+    def observe(self, new_log_lines):
+        for line in new_log_lines:
+            if _GOAL_START_ORDERED.search(line):
+                self.active = True
+            elif _GOAL_FINISHED.search(line):
+                if self.active and _GOAL_FAILURE.search(line):
+                    return "goal-finished failure before milestone proof: " + line.strip()[:200]
+                # Ordered goal finished successfully; the idle chore entered
+                # next tick is after resolution, not idle during an
+                # unresolved goal (arena 51518564033: Got 5 sand t=3282,
+                # idle-enter t=3283, stale poll inventory sand=4).
+                self.active = False
+            elif self.active and not self.allow_idle and _IDLE_ENTER.search(line):
+                return "idle-enter before milestone proof: " + line.strip()[:200]
+        return None
+
+
+def goal_failure_reason(new_log_lines, allow_idle=False):
+    """One-batch form of GoalFailureDetector (state does not carry over)."""
+    return GoalFailureDetector(allow_idle=allow_idle).observe(new_log_lines)

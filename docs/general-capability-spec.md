@@ -251,3 +251,22 @@ build-then-melt, IE coke oven planned-and-formed from a coal-coke order,
 Botania terra plate build-then-use; unit derivation denominator stated
 where a shape cannot run in the harness. A declaration whose formed cells
 do not read back must fail naming expected vs found, never report built.
+
+### Build falsifier failures, runs 51591779741 / 51592661284
+
+Gate (core tests incl. StructureRecipeTest) green both runs. Pack
+scenarios: first run server watchdog-killed at 60 s in idle-chore
+planning at spawn (`pickIdleChore -> planAny -> buildStation ->
+raiseLayout`, before any order); second run all three structures placed
+and formed-verified (smeltery 5 cells, coke oven 1 cell logged) but
+early-aborted at ~46 s wall on the spawn tick's idle-enter (t=1, before
+the harness stay/order landed). Exact why: `goal_failure_reason` treated
+any idle-enter in a poll batch as idle during an unresolved ordered
+goal, including the pre-order spawn tick whose log line reaches the
+reader after the order was sent. Fix: stateful detector arms on the
+first ordered goal-start, disarms on successful goal-finished, re-arms
+on a queued goal; idle-enter only fails while armed. Falsifier:
+test_stall cases varied over pre-order idle / idle during goal / idle
+after success / re-armed queued goal, then the same three pack
+scenarios. The idle-chore planner cost at spawn in the full pack is a
+separate named risk if it recurs.
