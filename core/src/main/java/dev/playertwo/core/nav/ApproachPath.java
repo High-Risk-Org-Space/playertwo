@@ -241,6 +241,7 @@ public final class ApproachPath {
         parent.put(next, from);
         int extra = pillar || (!world.swimAt(next.x(), next.y(), next.z()) && !world.swimAt(next.x(), next.y() + 1, next.z())
                 && !world.climbAt(next.x(), next.y(), next.z()) && !world.climbAt(next.x(), next.y() + 1, next.z())
+                && !world.climbAt(from.x(), from.y(), from.z()) && !world.climbAt(from.x(), from.y() + 1, from.z())
                 && world.needsPlacement(next.x(), next.y(), next.z())) ? 1 : 0;
         placed.put(next, placed.getOrDefault(from, 0) + extra);
         if (extra > 0 && (pillar || from.x() != next.x() || from.z() != next.z())) placedFloor.add(next);
