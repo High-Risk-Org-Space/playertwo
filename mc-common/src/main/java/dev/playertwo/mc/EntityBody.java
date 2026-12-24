@@ -1911,7 +1911,7 @@ final class EntityBody implements Body {
                                 ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : poiAt(poiKind);
                 jobAnchor = poi != null ? poi : me.blockPosition();
-            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); event("gather", "gather", "job-switch", null, key); }
+            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); searchRelocations = 0; event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
@@ -1963,7 +1963,24 @@ final class EntityBody implements Body {
             if (coverage.record(chunk)) jobTicks = 0;
         }
         if (source.kind() == Source.Kind.GROW) jobTicks = 0; // waiting for a planted crop to ripen is progress; hard cap bounds it // branch-mining is the search; its own wedge/advance caps bound it
-        if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
+        if (++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
+        if (++jobTicks > GIVE_UP_TICKS) {
+            // Search exhaustion inside the wander bound is not source
+            // exhaustion: habitat may lie outside the bound (beach sand,
+            // river sugar cane, enderman spawns, run 51505116844). Relocate
+            // the search anchor to here and cover a new ring, all search
+            // kinds, until the relocation budget/hard cap ends the job.
+            if (source.search() != Source.Search.SEEN && source.kind() != Source.Kind.GROW
+                    && searchRelocations < 8) {
+                searchRelocations++;
+                jobAnchor = me.blockPosition();
+                coverage.clear();
+                surveyed.clear(); surveyPicks.clear();
+                jobTicks = 0;
+                event("gather", "search", "relocate", jobAnchor,
+                        source.id() + " coverage exhausted in bound, ring " + searchRelocations);
+            } else { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
+        }
         switch (source.kind()) {
             case BLOCK: return mineStep(source);
             case MOB: return huntStep(source, item, count);
@@ -6488,6 +6505,7 @@ final class EntityBody implements Body {
     /** Chunk cells (packed) already searched for trees on this job, and how many times each has been headed for. */
     private final Set<Long> surveyed = new HashSet<>();
     private final dev.playertwo.core.plan.SearchCoverage coverage = new dev.playertwo.core.plan.SearchCoverage();
+    private int searchRelocations;
     private final Map<Long, Integer> surveyPicks = new HashMap<>();
 
     /**

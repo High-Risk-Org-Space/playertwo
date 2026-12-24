@@ -211,6 +211,12 @@ def stored_equipment(ox):
             f"fill {ox+3} -60 3 {ox+5} -60 5 minecraft:iron_ore"]
     return cmds, (ox + 1, -60, 5), [], "get 3 raw iron", lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 3
 
+def search_beyond_bound(ox):
+    # Search relocation falsifier: sand only beyond the 96-block wander
+    # bound; coverage exhaustion must relocate the anchor, not exclude.
+    cmds = [f"fill {ox+120} -60 3 {ox+124} -60 7 minecraft:sand"]
+    return cmds, (ox + 1, -60, 5), [], "get 5 sand", lambda y, inv, log: inv.get("minecraft:sand", 0) >= 5
+
 def from_storage_far(ox):
     # Chest 80 blocks east, no scan order: planner must glance/use base storage
     # before gathering (storage range was 48, plan path never glanced).
@@ -1386,6 +1392,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("get 10 obsidian with diamond pickaxe", 300, obsidian_gather),
              ("cast 3 obsidian from lava and water", 300, obsidian_cast),
              ("stored equipment readiness", 300, stored_equipment),
+             ("search beyond bound", 600, search_beyond_bound),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
              ("craft chest standing on the crafting table", 180, on_table_craft),
