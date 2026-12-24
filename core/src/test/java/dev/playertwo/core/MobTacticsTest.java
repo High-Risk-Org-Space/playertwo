@@ -105,9 +105,9 @@ class MobTacticsTest {
     }
 
     @Test void genericMobsKeepTheOldBehaviour() {
-        assertEquals(Move.SHOOT, MobTactics.decide(at(Species.OTHER, 10).bow(32).build()));
-        assertEquals(Move.SWING, MobTactics.decide(at(Species.OTHER, 2).bow(32).build()));
-        assertEquals(Move.MELEE, MobTactics.decide(at(Species.OTHER, 10).build()));
+        assertEquals(Move.SHOOT, MobTactics.decide(at(Traits.GENERIC, 10).bow(32).build()));
+        assertEquals(Move.SWING, MobTactics.decide(at(Traits.GENERIC, 2).bow(32).build()));
+        assertEquals(Move.MELEE, MobTactics.decide(at(Traits.GENERIC, 10).build()));
     }
 
     @Test void explosiveNeverStoodNextTo() {
