@@ -232,3 +232,74 @@ pass. EntityBody shrinks stage by stage; no new behaviour added to it.
 - Segments/whole chain are integration proof after primitives, never a
   substitute: a segment pass does not make a primitive universal, a
   segment failure names the primitive contract gap.
+
+## Checkpoint 2026-12-24 lane D: find/gather remaining tables
+
+Evidence is code at dev 66ba826 (PR #206 merged); no new failure run is
+claimed. Exact why per remaining table, hypothesis, falsifier:
+
+1. Biome rarity targeting / red-sand prior. `habitatScore` orders ring
+   bearings by loaded biome only; unseen pricing is `registerPriors`:
+   logs 1.3, red_sand 10.0 by id, base-stone/dirt/sand 1.0, four ore
+   tags 1.5, everything else flat unseen 10 (block) / 2 (mob). So a
+   mooshroom prices like a cow and jungle log like oak: rarity is not
+   in the price, which is why id tables accreted. Hypothesis: prior
+   derived from habitat fraction (biomes of its best dimension whose
+   spawn settings / placed features / carvers / structure overrides /
+   surface rules contain the source, over that dimension's biome
+   count) prices rare above common for every source kind, red sand
+   included, with no id check. Falsifier: unit fractions varied
+   (1, 1/2, 1/4, 1/20, 0) strictly monotone; arena glass/sand route
+   never plans red_sand unseen while common sand route exists; beef
+   route never plans mooshroom unseen over cow.
+2. Loot exclusion table. Block stick/string (cobweb/tripwire) and mob
+   stick/coal/iron/gold/diamond/emerald/redstone/lapis/raw ores/arrow,
+   mooshroom-beef and non-spider-string are deleted at sampling, so a
+   seen incidental source is unplannable and a modded equivalent needs
+   a new table row. They existed because flat unseen-mob factor 2 made
+   incidental loot outbid primary routes. Hypothesis: sampled yield +
+   danger cost + rarity prior prices incidental loot honestly (witch
+   stick, wither-skeleton coal, skeleton arrow, iron-golem ingot all
+   lose to craft/mine; seen cobweb/dead-bush remain gatherable).
+   Falsifier: planner unit cases for those four routings; arena stick
+   order with logs and leaves in sight crafts, never strips leaves or
+   hunts; string order with spider in sight hunts spider.
+3. Generated-crafted set. `GENERATED_CRAFTED` (24 ids) decides which
+   crafted-looking blocks count as worldgen material; a modded bulk
+   block or a missing vanilla id silently loses its natural source.
+   Hypothesis: placed-feature/carver/surface-rule config graphs derive
+   bulk-generated blocks; structure-template palettes derive
+   structure-placed blocks, which keep a seen-only dismantling source
+   (hay, bookshelf, prismarine, obsidian) and never an unseen search.
+   Falsifier: unit route derivation (bulk vs structure-only vs placed);
+   arena packed-ice/hay seen gathered, unseen hay never searched while
+   growing is available (existing falsifier stays green).
+4. Search ring bound. `SearchPlan.MAX_RADIUS = 264` for every source:
+   a common source is searched as far as a badlands-only one before
+   exclusion, and a rare one is excluded at the same radius however
+   sparse its habitat. Hypothesis: ring budget derived from habitat
+   fraction (common exhausts early and falls to the next route, rare
+   searches further, unknown keeps 264) bounds give-up by expected
+   habitat density, coverage semantics unchanged. Falsifier: unit
+   exhaustion legs varied by fraction, monotone, anchor/bearing order
+   unchanged; existing beyond-bound sand/cane arenas still pass.
+5. Area-harvest hardcoded jobs. WorkRunner predicates name sugar
+   cane/bamboo/cactus, melon/pumpkin+stem, cocoa age, tall grass,
+   snow layer, amethyst cluster; a modded column crop or cluster is
+   unharvestable by area order. Hypothesis: one area-harvest decision
+   from derived facts (family match, sampled drop, ripe age, column
+   renewable base, stem fruit, replaceable plant, layer, max-yield
+   variant) covers all six and modded equivalents; cocoa replant is
+   the generic ripe-age replant. Falsifier: unit fact matrix varied
+   (column base left, unripe left, bud left, placed fruit left);
+   arena quantified cane/cocoa/snow/amethyst/grass routes stay green.
+6. Shear/collect planner. INTERACT tool is always planned consumed
+   per action, so 8 wool demands ~4 shears; entity interact removes
+   the tool and hands back whatever the hand holds, and never absorbs
+   the drops (wool on the ground is not collected by the step).
+   Hypothesis: sampling derives tool-consumed vs tool-retained (hand
+   still holds the tool after the real interaction: shears retained,
+   bucket/bottle/bowl transformed); planner ensures a retained tool
+   once and collects drops in the step. Falsifier: planner unit
+   8 wool / 1 shears vs 2 milk / 2 buckets; arena shear 4 wool with
+   one shears and multiple sheep, milk arena unchanged.
