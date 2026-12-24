@@ -1158,8 +1158,8 @@ class PlannerTest {
         Plan coal = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan("minecraft:coal", 4, Map.of());
         assertTrue(coal.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:wither_skeleton")),
                 "coal mined, wither skeleton not hunted: " + coal.steps());
-        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:mooshroom", 2, 7.5, "sword:wood"));
-        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 2, 9, "sword:wood"));
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:mooshroom", 2, 7.5, null));
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 2, 9, null));
         Plan beef = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan("minecraft:beef", 2, Map.of());
         assertTrue(beef.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:cow")),
                 "beef from cow habitat, not mooshroom: " + beef.steps());

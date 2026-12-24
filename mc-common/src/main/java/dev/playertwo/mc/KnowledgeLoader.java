@@ -662,7 +662,7 @@ public final class KnowledgeLoader {
             if (generator instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator noise) {
                 var all = new java.util.HashSet<String>();
                 var biomeRegistry = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
-                biomeRegistry.keySet().forEach(k -> all.add(k.location().toString()));
+                biomeRegistry.keySet().forEach(k -> all.add(k.toString()));
                 collectSurface(noise.generatorSettings().value().surfaceRule(), null, all, byBiome, 0, new IdentityHashMap<>());
             }
         } catch (RuntimeException e) {
