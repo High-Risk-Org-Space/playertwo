@@ -30,9 +30,15 @@ def main():
 
     # A shard regex matches exactly its scenarios, even with regex characters
     # and names that are prefixes of other names.
-    names = ["climb shaft (glass)", "climb shaft", "dig 3x3 [deep]", "a.b", "aXb"]
+    names = ["climb shaft (glass)", "climb shaft", "dig 3x3 deep", "a.b", "aXb"]
     pattern = re.compile(shard.shard_regex(names[:3]))
     assert [n for n in names if pattern.search(n)] == names[:3]
+    # A name with "]" cannot travel inside "[scenario:...]"; refuse loudly.
+    try:
+        shard.shard_regex(["dig 3x3 [deep]"])
+        raise AssertionError("bracket name must be refused")
+    except SystemExit:
+        pass
 
     # Enumeration reads the real definitions: base set is large, names unique,
     # dynamically named scenarios present. Run in a scratch directory because
