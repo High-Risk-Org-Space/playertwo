@@ -17,7 +17,11 @@ package dev.playertwo.core.knowledge;
  * </ul>
  * {@code yield} is the expected item count per action; {@code cost} the relative effort of one action.
  */
-public record Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour, Search search) {
+public record Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour, Search search, java.util.List<String> requires) {
+    /** Step readiness: held-but-not-consumed equipment alternatives (any one)
+     *  the planner ensures storage-first before this source executes, for
+     *  every step type. Casting declares bucket/water_bucket here instead of
+     *  the executor special-casing it. */
     public enum Kind { BLOCK, MOB, INTERACT, RANCH, GROW, FISHING, CHEST, PEER }
     /**
      * How an unseen source is searched for; part of the source declaration,
@@ -30,6 +34,9 @@ public record Source(Kind kind, String id, double yield, double cost, String too
      * SEEN: only counted on in sight; no search route.
      */
     public enum Search { PROSPECT, SURFACE, WATERSIDE, CAST, SEEN }
+    public Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour, Search search) {
+        this(kind, id, yield, cost, tool, prospectable, armour, search, java.util.List.of());
+    }
     public Source(Kind kind, String id, double yield, double cost, String tool, boolean prospectable, String armour) {
         this(kind, id, yield, cost, tool, prospectable, armour, prospectable ? Search.PROSPECT : Search.SEEN);
     }

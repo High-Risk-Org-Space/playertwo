@@ -735,7 +735,8 @@ public final class KnowledgeLoader {
                                     || block instanceof net.minecraft.world.level.block.CropBlock
                                     || grows(block) ? Source.Search.SURFACE
                             : Source.Search.SEEN;
-                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable, null, search));
+                    KNOWLEDGE.addSource(item, new Source(Source.Kind.BLOCK, blockId, yield, cost, tool, prospectable, null, search,
+                            search == Source.Search.CAST ? java.util.List.of("minecraft:water_bucket", "minecraft:bucket") : java.util.List.of()));
                     // Quantified production: the same crop as a GROW source (plant seed,
                     // wait, harvest) so "get 5 wheat" on a bare plot is plannable, priced
                     // after chest fetch and ripe harvest, instead of a vague farm order.

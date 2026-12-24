@@ -268,6 +268,13 @@ public final class Planner {
                         if (s == null) continue;
                     }
                 }
+                // Step readiness, every source kind: held equipment alternatives
+                // ensured storage-first (chest fetch is an ordinary obtain step)
+                // before execution; the executor never special-cases equipment.
+                if (!src.requires().isEmpty()) {
+                    s = ensureHeld(src.requires(), s, stack, depth + 1);
+                    if (s == null) continue;
+                }
                 s.steps.add(new Step.Gather(item, need, src));
                 s.cost += actions * src.cost() * availability.factor(src);
                 s.have.merge(item, need, Integer::sum);
@@ -775,7 +782,12 @@ public final class Planner {
         State ready = null;
         for (String t : ok) if (in.have.getOrDefault(t, 0) > 0) { ready = in; break; }
         if (ready == null) {
-            for (String t : ok.stream().filter(this::reachable).limit(MAX_ALTERNATIVES).toList()) {
+            // Storage-first readiness: a stored acceptable tool is tried before
+            // crafting a lesser one (stored iron pickaxe lost to oak-log craft
+            // chain, stored-equipment arena 51503195410).
+            for (String t : ok.stream().filter(this::reachable)
+                    .sorted(Comparator.comparingInt(t -> in.stored.getOrDefault(t, 0) > 0 ? 0 : 1))
+                    .limit(MAX_ALTERNATIVES).toList()) {
                 if (goodEnough(ready)) break;
                 if (!prefs.allowed(t)) continue;
                 State s = obtain(t, 1, in, stack, depth);
@@ -873,7 +885,9 @@ public final class Planner {
     private State ensureHeld(List<String> alts, State in, Deque<String> stack, int depth) {
         for (String t : alts) if (in.have.getOrDefault(t, 0) > 0) return in;
         State best = null;
-        for (String t : alts.stream().filter(this::reachable).limit(MAX_ALTERNATIVES).toList()) {
+        for (String t : alts.stream().filter(this::reachable)
+                .sorted(Comparator.comparingInt(t -> in.stored.getOrDefault(t, 0) > 0 ? 0 : 1))
+                .limit(MAX_ALTERNATIVES).toList()) {
             if (goodEnough(best)) break;
             if (!prefs.allowed(t)) continue;
             State s = obtain(t, 1, in, stack, depth);

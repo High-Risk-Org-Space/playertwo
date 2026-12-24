@@ -657,6 +657,8 @@ public final class Companion {
             body.decision("step-start", item, String.valueOf(s));
         }
         Status st;
+        if (s instanceof Step.Gather g && !g.source().requires().isEmpty()
+                && body.ensureFromStorage(g.source().requires()) == Status.RUNNING) return PlanResult.RUNNING;
         if (s instanceof Step.Gather g) st = body.gather(g.item(), g.count(), g.source());
         else if (s instanceof Step.Build b) {
             // The structure goes up where the companion stands now that its materials are in
