@@ -1024,7 +1024,7 @@ public final class KnowledgeLoader {
         Vec3 origin = Vec3.atCenterOf(level.getSharedSpawnPos());
         int mobs = 0;
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
-            if (type == EntityType.PLAYER || type == EntityType.WITHER || type == EntityType.ENDER_DRAGON || !type.canSummon()) continue;
+            if (type == EntityType.PLAYER || !type.canSummon()) continue; // bosses sampled like any mob: wither/dragon exclusion hid nether-star source
             try {
                 var entity = type.create(level);
                 if (!(entity instanceof LivingEntity living)) continue;
@@ -1064,18 +1064,19 @@ public final class KnowledgeLoader {
                     double yield = e.getValue() / (double) samples;
                     // Nor from hunting witches for their sticks, or wither skeletons for
                     // coal: mining materials come from mining/crafting, not mob loot.
-                    if (yield >= MIN_YIELD && !e.getKey().equals("minecraft:stick")
+                    boolean huntable = yield >= MIN_YIELD && !e.getKey().equals("minecraft:stick")
                             && !java.util.Set.of("minecraft:coal", "minecraft:iron_ingot", "minecraft:gold_ingot",
                                     "minecraft:diamond", "minecraft:emerald", "minecraft:redstone",
                                     "minecraft:lapis_lazuli", "minecraft:raw_iron", "minecraft:raw_gold",
                                     "minecraft:raw_copper", "minecraft:arrow").contains(e.getKey())
                             && !(typeId.equals("minecraft:mooshroom") && e.getKey().equals("minecraft:beef"))
-                            && !(e.getKey().equals("minecraft:string") && !typeId.equals("minecraft:spider")))
+                            && !(e.getKey().equals("minecraft:string") && !typeId.equals("minecraft:spider"));
+                    if (huntable)
                         KNOWLEDGE.addSource(e.getKey(), new Source(Source.Kind.MOB, typeId, yield, cost, weapon, false, armour));
                         // A breedable animal is a ranch, not just prey: feathers/beef/wool come
                         // from breeding with its food and butchering the surplus, cheaper than
                         // hunting the wild ones out (arrow/beef segment stalls, runs 50753140740+).
-                        if (ranchFood != null && yield >= MIN_YIELD && !e.getKey().equals("minecraft:string"))
+                        if (huntable && ranchFood != null) // ranch follows the same derivation: mooshroom beef ranch bypassed its exclusion and outbid seen cows
                             KNOWLEDGE.addSource(e.getKey(),
                                     new Source(Source.Kind.RANCH, typeId, yield, cost * 0.5, ranchFood));
                 }

@@ -6486,7 +6486,7 @@ final class EntityBody implements Body {
         // placed and the crop sat at age 0 for the whole cap at randomTickSpeed
         // 2000 (run 51467344406) -- not a chunk-ticking gap. Light the darkest
         // growing crop itself with a carried torch, like a player.
-        if (darkest != null && darkestLight < 9 && count("minecraft:torch") > 0) {
+        if (darkest != null && darkestLight < 12 && count("minecraft:torch") > 0) { // 9 exactly still sat age 0 (run 51579648990): light the plot properly
             for (BlockPos q : BlockPos.betweenClosed(darkest.offset(-2, -1, -2), darkest.offset(2, 0, 2))) {
                 if (!level().getBlockState(q).isAir()) continue;
                 var below = level().getBlockState(q.below());
@@ -7016,6 +7016,19 @@ final class EntityBody implements Body {
             return searchStep(src, true);
         }
         escaping = false; // a herd is here
+        // The herd is one cluster, not every animal of the species within 48:
+        // strays from elsewhere made breed-at-pen wait forever for lag=30 animals
+        // that were never part of the pen pair (herd=5, run 51579648990). Cluster
+        // around the animal nearest home, radius 20.
+        {
+            BlockPos home0 = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+            final BlockPos home = home0 != null ? home0 : jobAnchor;
+            if (home != null && herd.size() > 1) {
+                var seed = herd.stream().min(Comparator.comparingDouble(a -> a.blockPosition().distSqr(home))).orElseThrow();
+                var cluster = herd.stream().filter(a -> a.distanceToSqr(seed) <= 400).toList();
+                if (!cluster.isEmpty()) herd = new java.util.ArrayList<>(cluster);
+            }
+        }
         // Lure: herd not yet home is brought to the base pen, not ranched where
         // found. Tempt food is the derived breeding food (isFood); the companion
         // holds it and walks legs of at most 8 blocks toward base, waiting for
@@ -7032,7 +7045,7 @@ final class EntityBody implements Body {
             me.setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(me.inventory.getItem(lureFood), 1));
             double lag = herd.stream().mapToDouble(me::distanceTo).max().orElse(0);
             for (var a : herd) if (me.distanceTo(a) > 3) a.getNavigation().moveTo(me, 1.15);
-            event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
+            if (me.tickCount % 100 == 0) event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
             double nearest = herd.stream().mapToDouble(me::distanceTo).min().orElse(0);
             if (nearest > 12) {
                 var lead = herd.stream().min(Comparator.comparingDouble(me::distanceTo)).orElseThrow();
