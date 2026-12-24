@@ -282,6 +282,25 @@ public final class CommandParser {
                     Comparator.comparing((String id) -> !id.startsWith("minecraft:")).thenComparing(id -> id)).toList();
             if (!hits.isEmpty()) return Optional.of(hits.get(0));
         }
+        // Display-name word order: "eye of ender" is minecraft:ender_eye,
+        // "heart of the sea" is minecraft:heart_of_the_sea. Match the token
+        // multiset ignoring of/the, so any reordered display name resolves
+        // by the same mechanism, not a per-item alias.
+        List<String> want = tokens(n);
+        if (want.size() > 1) {
+            List<String> hits = knownItems.stream()
+                    .filter(id -> tokens(id.substring(id.indexOf(':') + 1)).equals(want))
+                    .sorted(Comparator.comparing((String id) -> !id.startsWith("minecraft:")).thenComparing(id -> id))
+                    .toList();
+            if (!hits.isEmpty()) return Optional.of(hits.get(0));
+        }
         return Optional.empty();
+    }
+
+    private static List<String> tokens(String s) {
+        return Arrays.stream(s.split("_"))
+                .filter(t -> !t.equals("of") && !t.equals("the"))
+                .map(t -> t.endsWith("s") && t.length() > 1 ? t.substring(0, t.length() - 1) : t)
+                .sorted().toList();
     }
 }
