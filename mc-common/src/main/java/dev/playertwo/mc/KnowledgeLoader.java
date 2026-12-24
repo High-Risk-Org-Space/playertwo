@@ -1006,7 +1006,7 @@ public final class KnowledgeLoader {
                         if (v > 0 && handDrops && !state.requiresCorrectToolForDrops()) break;
                         Map<String, Integer> sums = new HashMap<>();
                         for (int i = 0; i < SAMPLES; i++)
-                            for (ItemStack drop : Block.getDrops(state, level, origin, null, null, variants.get(v)))
+                            for (ItemStack drop : Block.getDrops(state, level, origin, null, Platform.fakePlayer(level, null), variants.get(v)))
                                 if (!drop.isEmpty()) sums.merge(id(drop), drop.getCount(), Integer::sum);
                         if (v == 0) {
                             handDrops = !sums.isEmpty();

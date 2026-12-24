@@ -329,3 +329,14 @@ claimed. Exact why per remaining table, hypothesis, falsifier:
 - Passed as designed: shear many/one shears, stick craft, sand route
   not red sand, habitat/waterside/search-beyond-bound, shear/milk/
   cane/pumpkin/cocoa/amethyst.
+
+### Lane D run 51579978993: 14/16, snow layer + tall grass remain
+
+Leather, arrow, snow-block, shear-many now pass. Snowball sources
+still list only snow_block (blocked unseen) and tall-grass seeds
+still plan unseen short_grass: tool/state variant sampling produced
+no snow-layer or tall-grass source. Hypothesis: loot sampled with a
+null entity context drops nothing / throws for these tables, unlike
+mob sampling which passes a fake player. Falsifier: sample block
+loot with the fake player as entity (same context execution uses);
+snow and tall-grass arenas must pass, others unchanged.
