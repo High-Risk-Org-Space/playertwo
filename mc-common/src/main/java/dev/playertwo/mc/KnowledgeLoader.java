@@ -757,6 +757,10 @@ public final class KnowledgeLoader {
             return;
         }
         if (o instanceof java.util.Optional<?> opt) { opt.ifPresent(v -> collectHabitat(v, present, depth + 1, seen)); return; }
+        // Nested placed features sit behind Holders (patch_sugar_cane ->
+        // sugar_cane): without traversing them habitat derivation missed
+        // every patch feature and blocked waterside search (run 51569232855).
+        if (o instanceof net.minecraft.core.Holder<?> h) { collectHabitat(h.value(), present, depth + 1, seen); return; }
         if (o.getClass().isArray()) {
             int n = java.lang.reflect.Array.getLength(o);
             for (int i = 0; i < n; i++) collectHabitat(java.lang.reflect.Array.get(o, i), present, depth + 1, seen);
