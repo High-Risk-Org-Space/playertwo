@@ -133,3 +133,64 @@ Pass: stonecutter, carried grindstone, arbitrary layout. Fail, exact why from du
    gauge (read from the block entity), not the slot; fetch only when the
    gauge is empty and no powder is carried or in the slot.
    Falsifier: same brewing scenario.
+
+## Partial-audit checkpoint (2026-12-24, dev 2d39379): unowned gaps
+
+Exact why, from code at dev 2d39379. A named remaining item means the
+primitive contract below is incomplete; each maps to the general contract
+in `primitive-components-spec.md`, never to a per-item patch.
+
+1. Dig tool choice. `ToolCatalog.KINDS` has no shears kind and
+   `KnowledgeLoader.registerTools` registers only tiered pick/axe/shovel/
+   hoe/sword classes, so no source can require shears and
+   `loadBlockSources` samples drops with an empty hand only: an item only
+   a tool yields (leaves via shears) has no block source at all.
+   `EntityBody.equipBestTool` scores by catalog tier (unknown kind = 99)
+   among speed>1 stacks, so a carried axe outranks shears on leaves and
+   the drop is lost. Hypothesis: tool requirement and tool choice derive
+   from sampled loot per tool kind (hand vs each registered kind's
+   representative), and choice prefers expected yield, then cheapest
+   adequate tool. Falsifiers: core units varied over yield/speed/tier;
+   scenario obtaining two leaf species carrying shears plus an axe.
+2. Place state/support. Build placement is `setBlock(defaultState
+   withState(spec))` in the build caller, bed two-cell handling lives in
+   that caller, scaffold placement is a second default-state path, and
+   torch placement carries its own canSurvive guard in Survivor: four
+   semantics for one primitive, none checking support or reading the
+   placed state back. Hypothesis: one `placeCell` component derives a
+   survivable state (spec, else orientation variants that can survive),
+   places support first when no state survives, handles multi-cell
+   block classes, consumes the item and reads the state back; callers
+   state intent only. Falsifiers: layout scenario varied over floating
+   torch (support derived), door (two-cell), oriented stair, sign.
+3. Equip shield/enchant. `EquipAdequacy` (core) already counts shield
+   block and enchant protection, but nothing in mc-common calls it:
+   `Survivor.wearArmour` compares raw `ArmorItem.getDefense()` only and
+   never touches the offhand, so an enchanted piece loses to a plain
+   higher-defense piece and a carried shield is never worn. Hypothesis:
+   loadout choice is the core component over derived pieces (defense,
+   toughness, enchant protection, blocks), wired into Survivor.
+   Falsifiers: core units varied over enchant/shield/durability;
+   scenario carrying shield plus two chestplates, decision logged.
+4. Interact prerequisites beyond declared data. Anvil repair material
+   is derived from the damaged item (`isValidRepairItem`) but only
+   searched in the pack, and experience-level cost is only named at
+   failure: neither is planner-obtained, unlike lapis. Hypothesis:
+   the body declares dynamic prerequisites (repair-material alternatives
+   with derived count; a structured level blocker) and the brain obtains
+   them storage-first — levels via obtained experience bottles thrown
+   and absorbed — then retries once. Falsifiers: core prerequisite units;
+   scenario repairing with material only in storage; scenario enchanting
+   from level 0 with bottles only in storage.
+5. Obtain bounds. `Planner.MAX_DEPTH=16` bounds a chain whose real
+   bound is the cycle check (an item cannot repeat on the stack) plus
+   the searched-node resource limit, which already reports as a named
+   problem. A legitimate chain deeper than 16 is refused by table, not
+   by evidence. Hypothesis: removing the depth table, keeping cycle
+   detection and the named search bound, plans deep chains and still
+   names cyclic/resource failures. Falsifier: synthetic recipe chain
+   deeper than the old bound, varied with a cyclic chain.
+6. Craft derived-type proof and build order: build layout order proven
+   in PR #210 (run 51575398956); derived recipe-type execution remains
+   unproven on a modded unknown type because no vanilla scenario can
+   falsify it — that stays a named exception, not a remaining item.
