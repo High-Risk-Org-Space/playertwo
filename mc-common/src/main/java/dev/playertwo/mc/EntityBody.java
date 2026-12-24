@@ -1988,6 +1988,9 @@ final class EntityBody implements Body {
                 int bz = jobAnchor.getZ() + (int) Math.round(Math.sin(bearing) * 80);
                 int by = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
                 wanderGoto(new BlockPos(bx, by, bz), 20 * 120);
+                event("gather", "search", "leg", new BlockPos(bx, by, bz),
+                        source.id() + " ring " + searchRelocations + " covered=" + coverage.covered()
+                        + " anchor=" + jobAnchor.toShortString());
                 event("gather", "search", "relocate", jobAnchor,
                         source.id() + " coverage exhausted in bound, ring " + searchRelocations + " bearing " + (searchRelocations - 1) * 45);
             } else { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
