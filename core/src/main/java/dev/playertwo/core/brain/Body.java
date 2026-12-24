@@ -130,6 +130,15 @@ public interface Body {
     default Map<String, Integer> stockRules() { return Map.of(); }
     /** Tools of which every held copy is nearly worn out, so a replacement is wanted. */
     default Set<String> wornOut() { return Set.of(); }
+    /**
+     * Fingerprint of the state a failed plan depended on: searched area,
+     * dimension, surface/underground class, inventory/tools, stored items.
+     * Failed-source exclusions clear only when this changes; a rest/timer
+     * alone must not re-choose the identical failing plan.
+     */
+    default String stateFingerprint() {
+        return new java.util.TreeMap<>(inventory()) + "|" + new java.util.TreeMap<>(stored());
+    }
     /** Why the last step failed, in words for the owner, or empty if unknown. */
     default String problem() { return ""; }
     /** Housekeeping after a goal's item count is met (finish the tree, take scaffolding down); RUNNING until finished. */

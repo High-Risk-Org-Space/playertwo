@@ -1,7 +1,7 @@
 package dev.playertwo.core.nav;
 
-import java.util.LinkedHashSet;
-import java.util.Set;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * One committed navigation path at a time.
@@ -10,13 +10,17 @@ import java.util.Set;
  * plan is only accepted when the situation changed: the committed path
  * completed, was invalidated with a recorded reason (step blocked, world
  * changed under the path, target changed, survival preemption), or the
- * request is for a genuinely different plan. Replanning the identical
- * plan (same target, same nodes, same step-cell fingerprint) after it
- * was invalidated is refused: executing it again on unchanged state is
- * the place/mine and skip-repick loop class (segments 51351818595
- * identical 24-node route x1336, 51425012327 approach re-placed x7840).
- * Fingerprint oscillation (floor placed, mined, placed) does not evade
- * the ban: every invalidated fingerprint for a plan is remembered.
+ * request is for a genuinely different plan. An identical plan may
+ * retry once after an invalidation: step-blocked, world-changed and
+ * survival invalidations are themselves a situation change (own
+ * execution), and banning the sole legitimate approach on the first
+ * one starved it (run 51483212093 diamond42 identical skipApproach
+ * x152/501t). A second identical invalidation bans it: executing it
+ * again on unchanged state is the place/mine and skip-repick loop
+ * class (segments 51351818595 identical 24-node route x1336,
+ * 51425012327 approach re-placed x7840). Fingerprint oscillation
+ * (floor placed, mined, placed) does not evade the ban: every
+ * fingerprint is counted, so oscillation is bounded to two cycles.
  */
 public final class PathCommitment {
 
@@ -36,15 +40,22 @@ public final class PathCommitment {
     private String activeTarget;
     private String activePlan;
     private String activeFingerprint;
+    /** Why a committed path ended. Only SELF bans the identical plan on
+     *  unchanged state; OUTSIDE (survival preemption, job/goal ended, target
+     *  changed) and CHANCE outcomes are state changes, so the original
+     *  target may legitimately replan the same route afterwards. */
+    public enum Cause { SELF, OUTSIDE, CHANCE }
+
     private String lastInvalidationReason;
-    private final Set<String> invalidated = new LinkedHashSet<>();
+    private Cause lastInvalidationCause;
+    private final Map<String, Integer> invalidated = new LinkedHashMap<>();
 
     public Decision request(String target, String plan, String fingerprint) {
         if (activeTarget != null) {
             if (target.equals(activeTarget) && plan.equals(activePlan)) return Decision.CONTINUE;
             return Decision.TARGET_CHANGE;
         }
-        if (invalidated.contains(key(target, plan, fingerprint))) return Decision.IDENTICAL_REPLAN;
+        if (invalidated.getOrDefault(key(target, plan, fingerprint), 0) >= 2) return Decision.IDENTICAL_REPLAN;
         activeTarget = target;
         activePlan = plan;
         activeFingerprint = fingerprint;
@@ -58,11 +69,16 @@ public final class PathCommitment {
 
     /** Situation changed: end the committed path and remember why, so the
      *  identical plan on the same state is not executed again. */
-    public void invalidate(String reason) {
+    public void invalidate(String reason) { invalidate(reason, Cause.SELF); }
+
+    public void invalidate(String reason, Cause cause) {
         if (activeTarget == null) return;
-        invalidated.add(key(activeTarget, activePlan, activeFingerprint));
-        if (invalidated.size() > 256) invalidated.remove(invalidated.iterator().next());
+        if (cause == Cause.SELF) {
+            invalidated.merge(key(activeTarget, activePlan, activeFingerprint), 1, Integer::sum);
+            if (invalidated.size() > 256) invalidated.remove(invalidated.keySet().iterator().next());
+        }
         lastInvalidationReason = reason;
+        lastInvalidationCause = cause;
         activeTarget = null;
         activePlan = null;
         activeFingerprint = null;
@@ -78,6 +94,7 @@ public final class PathCommitment {
     public boolean active() { return activeTarget != null; }
     public String activeTarget() { return activeTarget; }
     public String lastInvalidationReason() { return lastInvalidationReason; }
+    public Cause lastInvalidationCause() { return lastInvalidationCause; }
 
     private static String key(String target, String plan, String fingerprint) {
         return target + "|" + plan + "|" + fingerprint;

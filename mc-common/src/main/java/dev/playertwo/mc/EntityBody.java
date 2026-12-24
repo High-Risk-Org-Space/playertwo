@@ -305,6 +305,12 @@ final class EntityBody implements Body {
     void travelNav(BlockPos to, boolean preempt) {
         markWork();
         if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) return; // skip must stick (segments 51237288886)
+        // A skipped exact-goto work cell (to.above(2), where commitPath
+        // records the skip) must stick even when navPlanTarget was never
+        // set because the commit itself was refused: otherwise travelNav
+        // replans the identical path every tick and skipApproach repeats
+        // unchanged (run 51483212093 diamond42 x11802 skipApproach lines).
+        if (skipRegistry.blocked(to.getX(), to.getY() + 2, to.getZ(), cellFingerprint(to.above(2)))) { navSkipTarget = to.immutable(); navSkipUntil = me.tickCount + 6000; return; }
         if (approachNodes != null && commitment.active() && !to.equals(approachTarget)) {
             if (!preempt || approachPreemptive) { followApproach(approachWork); return; }
             clearApproach("survival preemption: target changed to " + to.toShortString());
@@ -1595,6 +1601,14 @@ final class EntityBody implements Body {
     // ---- Body -------------------------------------------------------------------
 
     @Override
+    @Override public String stateFingerprint() {
+        BlockPos p = me.blockPosition();
+        return level().dimension().location() + "|chunk " + (p.getX() >> 4) + "," + (p.getZ() >> 4)
+                + "|" + (surfaceHere() ? "surface" : "underground")
+                + "|" + new java.util.TreeMap<>(inventory())
+                + "|" + new java.util.TreeMap<>(stored());
+    }
+
     public Map<String, Integer> inventory() {
         Map<String, Integer> inv = new HashMap<>();
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
@@ -2250,7 +2264,11 @@ final class EntityBody implements Body {
     private void clearApproach(String reason) {
         if (commitment.active())
             event("nav", "path", "invalidate", approachTarget, "reason=" + reason);
-        commitment.invalidate(reason);
+        commitment.invalidate(reason,
+                reason.startsWith("survival preemption") || reason.equals("job ended")
+                        || reason.startsWith("build target no longer needed") || reason.equals("build reset")
+                        ? dev.playertwo.core.nav.PathCommitment.Cause.OUTSIDE
+                        : dev.playertwo.core.nav.PathCommitment.Cause.SELF);
         approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
         approachReplans = 0; approachRestockTried = false;
         approachPartial = false; approachBackingUp = false;
@@ -2272,9 +2290,15 @@ final class EntityBody implements Body {
 
     /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
     private void skipApproach(BlockPos work, String why) {
-        dbg(why + ": skipping " + work.toShortString() + " for 5m");
-        skipRegistry.record(work.getX(), work.getY(), work.getZ(), me.tickCount, why, cellFingerprint(work));
-        event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + cellFingerprint(work) + " pos=" + me.blockPosition().toShortString());
+        // Recording is idempotent while state is unchanged: re-recording
+        // the same skip every tick is the loop fingerprint, not new
+        // evidence. Clearing the approach still happens every call.
+        boolean already = skipRegistry.blocked(work.getX(), work.getY(), work.getZ(), cellFingerprint(work));
+        if (!already) {
+            dbg(why + ": skipping " + work.toShortString() + " for 5m");
+            skipRegistry.record(work.getX(), work.getY(), work.getZ(), me.tickCount, why, cellFingerprint(work));
+            event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + cellFingerprint(work) + " pos=" + me.blockPosition().toShortString());
+        }
         skipUntil.put(work, me.tickCount + 6000);
         if (navPlanTarget != null && work.equals(navPlanTarget.above(2))) {
             navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navPlanTarget = null;
@@ -2303,6 +2327,7 @@ final class EntityBody implements Body {
             followApproach(approachWork);
             return;
         }
+        if (skipBlocked(work)) return; // skipped work is not re-approached unchanged, any caller
         if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
         if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
         BlockPos here = me.blockPosition();
@@ -3526,6 +3551,28 @@ final class EntityBody implements Body {
     /** At least this many blocks below the surrounding ground (an open shaft counts: the pathfinder can't climb out of it). */
     private boolean below(int depth) { return me.getBlockY() <= surfaceAround() - depth; }
 
+    /**
+     * The one surface/underground classification every caller uses (hunt,
+     * gather, idle, watchdog, ascend). Surface = open sky overhead, an open
+     * ground neighbour at about this height, not walled in a shaft well
+     * below surrounding ground. Heightmap median alone is not surface and
+     * enclosed alone is not underground: ascend declared "surface open sky"
+     * while hunt re-entered "underground" escape from the same state
+     * x18010/x29258 (pearls, run 51483212093).
+     */
+    private boolean surfaceHere() {
+        BlockPos p = me.blockPosition();
+        if (me.isInWater() || enclosedHere() || !level().canSeeSky(p.above())) return false;
+        if (p.getY() >= surfaceAround() - 2) return true;
+        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos side = p.relative(d);
+            int sideGround = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    side.getX(), side.getZ());
+            if (open(side) && open(side.above()) && sideGround <= p.getY() + 2) return true;
+        }
+        return false;
+    }
+
     /** After a wedged escape gave up here, don't immediately re-escape into the same wedge (iron run 50616179526 looped shield->escape->give-up for the whole cap). */
     private boolean escapeCoolingDown() {
         return me.tickCount < escapeCooldownUntil && escapeCooldownAt != null
@@ -3557,16 +3604,7 @@ final class EntityBody implements Body {
         // and is not enclosed overhead: walled in on every side well below the
         // surrounding ground is still underground (shaft arena run 51277802095,
         // ascend/mineStep looped x24, dirt never placed).
-        boolean openGroundNeighbour = false;
-        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            BlockPos side = p.relative(d);
-            int sideGround = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    side.getX(), side.getZ());
-            if (open(side) && open(side.above()) && sideGround <= p.getY() + 2) { openGroundNeighbour = true; break; }
-        }
-        if (!enclosedHere() && level().canSeeSky(p.above()) && !me.isInWater()
-                && (p.getY() >= surface - 2 || openGroundNeighbour)) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
-        if (p.getY() >= surface && !enclosedHere()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "reached surface y=" + surface); return false; }
+        if (surfaceHere()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
         if (p.getY() >= surface && enclosedHere()) {
             // At surface height but roofed in (canopy/riverbank overhang, bow run
             // 50947131134): ascend declared surface, hunt re-entered escape, loop
@@ -4789,7 +4827,7 @@ final class EntityBody implements Body {
         // spiders inside a dark-oak canopy at y=70 (surfaceAround=70, so below(4) was
         // false), wander oscillated between three leaf cells, and every watchdog abort
         // replanned the same spider hunt for the 1560s cap with zero string.
-        if (escapeCoolingDown() || !(undergroundHere() || enclosedHere())) return false;
+        if (escapeCoolingDown() || surfaceHere() || !(undergroundHere() || enclosedHere() && below(4))) return false;
         escaping = true;
         event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
         ascend();
