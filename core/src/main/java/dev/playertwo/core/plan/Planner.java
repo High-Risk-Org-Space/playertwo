@@ -43,6 +43,7 @@ public final class Planner {
     private Set<String> unlocked = Set.of();
     private int searched, limit;
     private boolean greedy;
+    private String boundReason;
 
     /**
      * Members of a tag: registry tags from Knowledge ("#minecraft:logs"), plus tool tags
@@ -146,14 +147,14 @@ public final class Planner {
         peerSpares.forEach((k, v) -> { if (v > 0) held.add(k); });
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
         unlocked = estimates.unlockedBy(held);
-        searched = 0; limit = SEARCH_THOROUGH; greedy = false;
+        searched = 0; limit = SEARCH_THOROUGH; greedy = false; boundReason = null;
         State r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
         if (searched > limit) {
             searched = 0; limit = SEARCH_LIMIT; greedy = true;
             State quick = obtain(item, count, s, new ArrayDeque<>(), 0);
             if (quick != null) r = r == null ? quick : cheaper(r, quick);
         }
-        if (r == null) return new Plan(List.of(), List.of(item), Double.MAX_VALUE);
+        if (r == null) return new Plan(List.of(), List.of(boundReason == null ? item : item + " (" + boundReason + ")"), Double.MAX_VALUE);
         return new Plan(consolidate(r.steps), List.of(), r.cost);
     }
 
@@ -161,9 +162,11 @@ public final class Planner {
     private State obtain(String item, int count, State in, Deque<String> stack, int depth) {
         int have = in.have.getOrDefault(item, 0);
         if (have >= count) return in;
-        if (depth > MAX_DEPTH || stack.contains(item)) return null;
+        if (stack.contains(item)) { boundReason = "cyclic production: " + String.join(" -> ", stack) + " -> " + item; return null; }
+        if (depth > MAX_DEPTH) { boundReason = "planner depth bound " + MAX_DEPTH + " reached at " + item; return null; }
         int need = count - have;
-        if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0 || ++searched > limit) return null;
+        if (++searched > limit) { boundReason = "planner search bound " + limit + " reached at " + item; return null; }
+        if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0) return null;
 
         State best = null;
         stack.push(item);
