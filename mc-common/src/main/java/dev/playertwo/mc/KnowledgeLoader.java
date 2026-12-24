@@ -935,6 +935,7 @@ public final class KnowledgeLoader {
                 for (int i = 0; i < samples; i++)
                     for (ItemStack drop : Compat.mobLoot(server, level, living, origin, killer)) if (!drop.isEmpty()) totals.merge(id(drop), drop.getCount(), Integer::sum);
                 String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
+                if (!totals.isEmpty()) LOG.info("Mob loot sampled {} {}", typeId, new TreeMap<>(totals));
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
                 // Equipment adequacy declared from the mob's own traits, like a block's
                 // tool requirement: any kill wants a sword rather than fists, a hostile
@@ -975,7 +976,7 @@ public final class KnowledgeLoader {
                 }
                 mobs++;
             } catch (Exception ex) {
-                LOG.debug("Skipped mob {}: {}", type, ex.toString());
+                LOG.info("Skipped mob {}: {}", type, ex.toString());
             }
         }
         LOG.debug("Sampled loot for {} mob types", mobs);
