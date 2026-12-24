@@ -44,6 +44,8 @@ public final class AdapterRegistry {
     private final Set<String> derivedTypes = new HashSet<>();
     /** Interaction prerequisites a pack declares (see {@link Interaction}), by interaction name. */
     private final Map<String, Interaction> interactions = new HashMap<>();
+    /** Multi-block structure recipes a pack declares (see {@link Structure}), by station id. */
+    private final Map<String, Structure> structures = new LinkedHashMap<>();
 
     /**
      * What an interaction (enchant, anvil, grindstone, brew) needs before it can run,
@@ -62,6 +64,64 @@ public final class AdapterRegistry {
 
     /** Prerequisites declared for an interaction, or null where the pack declares none. */
     public Interaction interaction(String name) { return interactions.get(name); }
+
+    /**
+     * A modded multi-block structure recipe, declared by the pack instead of encoded as a
+     * per-structure table in code: the required {@code cells} (block, position offset from
+     * the anchor, orientation state), an optional forming {@code finish} (a tool used on a
+     * cell until it becomes the formed block, as an engineer's hammer forms a coke oven),
+     * and the {@code formed} validation pattern that must read back standing — block,
+     * position and orientation — before the structure counts as built. A structure with no
+     * formed pattern is regular building (repeating Place over a layout), not a structure
+     * recipe, and is refused at load. One derivation ({@link #toBuild()}) turns any
+     * declaration into the ordinary build goal: the planner obtains the materials, the
+     * Place primitive places the cells, and success requires the formed pattern.
+     */
+    public record Structure(String station, String name,
+                            List<dev.playertwo.core.brain.Goal.Placement> cells,
+                            dev.playertwo.core.brain.Goal.Finish finish,
+                            List<dev.playertwo.core.brain.Goal.Placement> formed) {
+        public Structure {
+            if (station == null || !station.contains(":") || name == null || name.isBlank())
+                throw new IllegalArgumentException("a structure needs a station id and a name");
+            if (cells == null || cells.isEmpty())
+                throw new IllegalArgumentException(name + ": a structure recipe needs required cells");
+            if (formed == null || formed.isEmpty())
+                throw new IllegalArgumentException(name + ": a structure recipe needs a formed validation pattern; without one it is regular building, not a structure");
+            cells = List.copyOf(cells);
+            formed = List.copyOf(formed);
+            Set<String> seen = new HashSet<>();
+            for (var c : cells) {
+                if (!c.item().contains(":"))
+                    throw new IllegalArgumentException(name + ": cell block is not an id: " + c.item());
+                if (!seen.add(c.x() + "," + c.y() + "," + c.z()))
+                    throw new IllegalArgumentException(name + ": two required cells at " + c.x() + "," + c.y() + "," + c.z());
+            }
+            for (var c : formed)
+                if (!c.item().contains(":"))
+                    throw new IllegalArgumentException(name + ": formed block is not an id: " + c.item());
+            if (finish != null && formed.stream().noneMatch(c -> c.x() == finish.x() && c.y() == finish.y()
+                    && c.z() == finish.z() && c.item().equals(finish.formed())))
+                throw new IllegalArgumentException(name + ": formed pattern must include the finish block "
+                        + finish.formed() + " at its cell");
+        }
+        /** The one derivation: declaration -> build goal (planner materials, Place cells, formed check). */
+        public dev.playertwo.core.brain.Goal.Build toBuild() {
+            return new dev.playertwo.core.brain.Goal.Build(name, cells, finish, formed);
+        }
+        /** Required blocks per item, derived from the declared cells; the forming tool is held, not consumed. */
+        public Map<String, Integer> materials() {
+            Map<String, Integer> out = new TreeMap<>();
+            for (var c : cells) out.merge(c.item(), 1, Integer::sum);
+            return out;
+        }
+    }
+
+    /** The structure recipe declared for a station, or null where the pack declares none. */
+    public Structure structure(String station) { return station == null ? null : structures.get(station); }
+
+    /** Every declared structure recipe, by station id, in declaration order. */
+    public Map<String, Structure> structures() { return Collections.unmodifiableMap(structures); }
 
     /** Every station block any declared interaction names, so the world scan reports them standing. */
     public Set<String> interactionStations() {
@@ -438,9 +498,52 @@ public final class AdapterRegistry {
                         x.has("station") ? strings(x.get("station")) : List.of(), consumes));
             }
         }
+        if (o.has("structures")) {
+            for (var e : o.getAsJsonObject("structures").entrySet())
+                structures.put(e.getKey(), structure(e.getKey(), e.getValue().getAsJsonObject()));
+        }
         if (o.has("tool_hints")) {
             for (var e : o.getAsJsonObject("tool_hints").entrySet()) toolHints.put(e.getKey(), e.getValue().getAsString());
         }
+    }
+
+    private static Structure structure(String station, JsonObject o) {
+        String name = o.has("name") ? o.get("name").getAsString() : station;
+        List<dev.playertwo.core.brain.Goal.Placement> cells = structureCells(name, o, "cells");
+        List<dev.playertwo.core.brain.Goal.Placement> formed = structureCells(name, o, "formed");
+        dev.playertwo.core.brain.Goal.Finish finish = null;
+        if (o.has("finish")) {
+            JsonObject f = o.getAsJsonObject("finish");
+            var at = f.getAsJsonArray("at");
+            finish = new dev.playertwo.core.brain.Goal.Finish(f.get("tool").getAsString(),
+                    at.get(0).getAsInt(), at.get(1).getAsInt(), at.get(2).getAsInt(),
+                    f.has("face") ? f.get("face").getAsString() : "south", f.get("formed").getAsString());
+        }
+        return new Structure(station, name, cells, finish, formed);
+    }
+
+    /** Cells of one declaration list: each entry is a block in one cell ({@code "at":[x,y,z]})
+     *  or the same block in several ({@code "at":[[x,y,z],...]}), optionally with blockstate. */
+    private static List<dev.playertwo.core.brain.Goal.Placement> structureCells(String name, JsonObject o, String key) {
+        List<dev.playertwo.core.brain.Goal.Placement> out = new ArrayList<>();
+        if (!o.has(key)) return out;
+        for (JsonElement el : o.getAsJsonArray(key)) {
+            JsonObject x = el.getAsJsonObject();
+            String block = x.get("block").getAsString();
+            String state = x.has("state") ? x.get("state").getAsString() : "";
+            var at = x.getAsJsonArray("at");
+            if (!at.isEmpty() && at.get(0).isJsonArray()) {
+                for (JsonElement c : at) {
+                    var a = c.getAsJsonArray();
+                    out.add(new dev.playertwo.core.brain.Goal.Placement(
+                            a.get(0).getAsInt(), a.get(1).getAsInt(), a.get(2).getAsInt(), block, true, state));
+                }
+            } else {
+                out.add(new dev.playertwo.core.brain.Goal.Placement(
+                        at.get(0).getAsInt(), at.get(1).getAsInt(), at.get(2).getAsInt(), block, true, state));
+            }
+        }
+        return out;
     }
 
     private static Readiness readiness(JsonObject o) {

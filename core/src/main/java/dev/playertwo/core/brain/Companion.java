@@ -1027,7 +1027,7 @@ public final class Companion {
                         buildSkipBed = true;
                         body.debug("build shelter: no bed gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
-                                .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish());
+                                .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish(), b.formed());
                     } else if (group == null && !buildDeferred.contains(e.getKey()) && othersMissing) {
                         // Defer once: gather the rest first, then retry this material
                         // with whatever that brought in, before giving up on it.
@@ -1038,7 +1038,7 @@ public final class Companion {
                         buildSkipChest = true;
                         body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
-                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList(), b.finish());
+                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList(), b.finish(), b.formed());
                     } else if (group == null) { // an exact material (obsidian): no substitute to fall through to
                         recordProblem(planProblem);
                         ended("failed", lastProblem);
@@ -1137,7 +1137,7 @@ public final class Companion {
                     || p.item().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
             placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.state()));
         }
-        buildResolved = new Goal.Build(b.name(), placed, b.finish());
+        buildResolved = new Goal.Build(b.name(), placed, b.finish(), b.formed());
         return true;
     }
 

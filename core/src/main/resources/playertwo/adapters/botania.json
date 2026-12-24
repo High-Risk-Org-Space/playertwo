@@ -139,5 +139,94 @@
         "minecraft:charcoal"
       ]
     }
-  ]
+  ],
+  "structures": {
+    "botania:terra_plate": {
+      "name": "terra plate",
+      "cells": [
+        {
+          "block": "botania:livingrock",
+          "at": [-1, -1, -1]
+        },
+        {
+          "block": "minecraft:lapis_block",
+          "at": [-1, -1, 0]
+        },
+        {
+          "block": "botania:livingrock",
+          "at": [-1, -1, 1]
+        },
+        {
+          "block": "minecraft:lapis_block",
+          "at": [0, -1, -1]
+        },
+        {
+          "block": "minecraft:lapis_block",
+          "at": [0, -1, 1]
+        },
+        {
+          "block": "botania:livingrock",
+          "at": [1, -1, -1]
+        },
+        {
+          "block": "minecraft:lapis_block",
+          "at": [1, -1, 0]
+        },
+        {
+          "block": "botania:livingrock",
+          "at": [1, -1, 1]
+        },
+        {
+          "block": "botania:livingrock",
+          "at": [0, -1, 0]
+        },
+        {
+          "block": "botania:terra_plate",
+          "at": [0, 0, 0]
+        }
+      ],
+      "formed": [
+        {
+          "block": "botania:livingrock",
+          "at": [-1, -1, -1]
+        },
+        {
+          "block": "minecraft:lapis_block",
+          "at": [-1, -1, 0]
+        },
+        {
+          "block": "botania:livingrock",
+          "at": [-1, -1, 1]
+        },
+        {
+          "block": "minecraft:lapis_block",
+          "at": [0, -1, -1]
+        },
+        {
+          "block": "minecraft:lapis_block",
+          "at": [0, -1, 1]
+        },
+        {
+          "block": "botania:livingrock",
+          "at": [1, -1, -1]
+        },
+        {
+          "block": "minecraft:lapis_block",
+          "at": [1, -1, 0]
+        },
+        {
+          "block": "botania:livingrock",
+          "at": [1, -1, 1]
+        },
+        {
+          "block": "botania:livingrock",
+          "at": [0, -1, 0]
+        },
+        {
+          "block": "botania:terra_plate",
+          "at": [0, 0, 0]
+        }
+      ]
+    }
+  }
 }

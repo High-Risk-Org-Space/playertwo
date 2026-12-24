@@ -26,7 +26,7 @@ remaining items. A named item in a report means the contract is incomplete.
 | Farm/grow | Partial | Growth derivation bounded to declared crop classes; owned by hunt/lure/farm lane |
 | Craft any recipe | Partial | Derived recipe-type execution unproven on a modded unknown type (no vanilla falsifier exists) |
 | Smelt/process | Partial | Fuel derived from burn-time data; sided machine IO proof denominator small |
-| Build structures | Partial | Arbitrary layout order proven (PR #210); inherits Place contract exception |
+| Build structures | Partial | Declared structure recipes derive cells/orientation/formed pattern (Tinkers' smeltery, Botania terra plate, IE coke oven); arbitrary layout order is regular building (repeated Place), not build capability; remaining named layouts are still Java tables and pack-override declarations for named orders are unproven |
 | Store/retrieve/deposit | Partial | Container recognition/staleness contract incomplete |
 | Equip adequate armour/weapon | Partial | Loadout derived incl. shield/enchant and wired; threat-adequacy proof denominator small |
 | Eat/heal/survive | Partial | Own hunger + use-held-item derived from animation/components: hungry eats, milk cure, potion drink, totem offhand, planner obtains food (runs 51584078352/51586162045); death-save mirrors vanilla totem rule in Compat |

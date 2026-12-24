@@ -5072,6 +5072,8 @@ final class EntityBody implements Body {
     private int buildIdleTicks, buildExitTicks, buildNoPlaceTicks, buildTargetTicks, buildPrepIdleTicks, buildDepositTicks;
     private double buildPrepBestDist = Double.MAX_VALUE;
     private int buildFormAttempts;
+    /** Build site whose formed pattern already logged verified, so the line prints once. */
+    private String formVerifiedFor;
     private int buildSidesteps;
     private double buildBestDist = Double.MAX_VALUE;
     /** Cells whose approach wedged recently; another cell is tried first, this one again later. */
@@ -5462,6 +5464,29 @@ final class EntityBody implements Body {
         BlockPos cell = buildAnchor.offset(build.finish().x(), build.finish().y(), build.finish().z());
         return level().hasChunkAt(cell)
                 && BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(build.finish().formed());
+    }
+
+    /**
+     * The declared formed pattern of a multi-block structure, read back from the world:
+     * every formed cell (block, position, orientation) as the structure recipe declares it.
+     * Null where it stands; otherwise the exact mismatch. Regular building declares no
+     * formed pattern and always passes — placing its cells is the whole job. A structure
+     * whose cells were placed but whose formed pattern does not read back (wrong block,
+     * wrong facing, a finish that formed something else) is not built, however many
+     * blocks were placed.
+     */
+    private String formedMismatch(Goal.Build build) {
+        for (Goal.Placement pl : build.formed()) {
+            BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
+            if (!level().hasChunkAt(cell))
+                return "formed cell " + pl.item() + " at " + cell.toShortString() + " is not loaded";
+            BlockState st = level().getBlockState(cell);
+            String found = BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString();
+            if (!found.equals(pl.item()) || !stateMatches(st, pl.state()))
+                return "formed pattern wants " + pl.item() + (pl.state().isEmpty() ? "" : "[" + pl.state() + "]")
+                        + " at " + cell.toShortString() + " but found " + found + " " + st;
+        }
+        return null;
     }
 
     /** AE2 cables are parts clicked onto a neighbouring face, not blocks a layout can set down. */
@@ -6421,6 +6446,18 @@ final class EntityBody implements Body {
             return Status.RUNNING;
         }
         if (left.isEmpty()) {
+            // A declared structure is built only when its formed pattern reads back as
+            // declared; placed cells alone are regular building, not a formed structure.
+            String mismatch = formedMismatch(build);
+            if (mismatch != null) {
+                event("build", "build", "not-formed", buildAnchor, build.name() + ": " + mismatch);
+                fail("the " + build.name() + " did not form: " + mismatch);
+                return Status.FAILED;
+            }
+            if (!build.formed().isEmpty() && !(build.name() + "@" + buildAnchor).equals(formVerifiedFor)) {
+                formVerifiedFor = build.name() + "@" + buildAnchor;
+                dbg("build " + build.name() + ": formed pattern verified (" + build.formed().size() + " cells)");
+            }
             // The shelter chest is storage from the moment it stands: remember it, and put
             // surplus away in it before reporting done, so later work fetches from it instead
             // of gathering again. A full or unreachable chest never blocks the shelter itself.
