@@ -52,5 +52,78 @@
         "fluid": "fluid"
       }
     }
+  },
+  "structures": {
+    "tconstruct:smeltery_controller": {
+      "name": "smeltery",
+      "cells": [
+        {
+          "block": "tconstruct:seared_bricks",
+          "at": [0, 0, -4]
+        },
+        {
+          "block": "tconstruct:seared_table",
+          "at": [2, 0, -4]
+        },
+        {
+          "block": "tconstruct:seared_basin",
+          "at": [0, 0, -2]
+        },
+        {
+          "block": "tconstruct:smeltery_controller",
+          "at": [0, 1, -5],
+          "state": "facing=north"
+        },
+        {
+          "block": "tconstruct:seared_fuel_tank",
+          "at": [-1, 1, -4]
+        },
+        {
+          "block": "tconstruct:seared_drain",
+          "at": [1, 1, -4],
+          "state": "facing=east"
+        },
+        {
+          "block": "tconstruct:seared_drain",
+          "at": [0, 1, -3],
+          "state": "facing=south"
+        },
+        {
+          "block": "tconstruct:seared_faucet",
+          "at": [2, 1, -4],
+          "state": "facing=east"
+        },
+        {
+          "block": "tconstruct:seared_faucet",
+          "at": [0, 1, -2],
+          "state": "facing=south"
+        }
+      ],
+      "formed": [
+        {
+          "block": "tconstruct:seared_bricks",
+          "at": [0, 0, -4]
+        },
+        {
+          "block": "tconstruct:smeltery_controller",
+          "at": [0, 1, -5],
+          "state": "facing=north"
+        },
+        {
+          "block": "tconstruct:seared_fuel_tank",
+          "at": [-1, 1, -4]
+        },
+        {
+          "block": "tconstruct:seared_drain",
+          "at": [1, 1, -4],
+          "state": "facing=east"
+        },
+        {
+          "block": "tconstruct:seared_drain",
+          "at": [0, 1, -3],
+          "state": "facing=south"
+        }
+      ]
+    }
   }
 }

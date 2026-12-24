@@ -135,12 +135,34 @@ hardcoded sides; conduits/grouped placement optimise existing layout.
 Falsifiers: varied fuels, blast/smoker, machine with sided IO, refuel.
 
 ### Build
-Intent: realise a layout (blueprint or player-specified cells) at anchor.
-Arbitrary cell list is the primitive; named blueprints are data over it.
-Materials planner-aggregated, missing gathered, placement via Place with
-state, scaffold via Navigate, progress per cell recorded.
-Falsifiers: arbitrary layout, oriented blocks, build over water/height,
-partial materials.
+Two different things share the goal type; only one is a build capability.
+
+Regular building: realise a stated layout (shelter, arbitrary
+`build layout` cells) at anchor. That is repeating the Place primitive;
+it proves Place repeated, never build capability. Arbitrary cell list is
+the primitive; materials planner-aggregated, missing gathered, placement
+via Place with state, scaffold via Navigate, progress per cell recorded.
+
+Build capability: construct a modded multi-block structure following its
+recipe. The recipe is data — an adapter pack declares `structures`:
+required cells (block, position, orientation state), an optional forming
+finish (tool used on a cell until it becomes the formed block), and the
+formed validation pattern that must read back standing. One derivation
+turns a declaration into the build goal; the planner obtains the
+materials, Place places the cells, and success requires the formed
+pattern verified against the world, naming expected vs found on mismatch.
+No structure-specific executor, no per-structure cell table in code for a
+declared structure. A declaration with no formed pattern is refused: it
+is regular building. Single-block machines plus a declared setup
+arrangement (Industrial Foregoing plants) are regular building + setup,
+not formed multi-block recipes.
+Falsifiers: varied multi-block structures, different mods/shapes
+(Tinkers' smeltery oriented drains/controller, IE coke oven hammer-formed
+cube planned from a product order, Botania terra plate flat pattern),
+each build-then-use with the formed-pattern log required; an invented
+declaration deriving with no code knowing it; refused declarations
+(no formed pattern, duplicate cell, finish outside the pattern).
+Denominator stated where a shape cannot run in the harness.
 
 ### Store / retrieve
 Intent: deposit/withdraw N of item, know stored contents.

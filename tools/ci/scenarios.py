@@ -4,7 +4,7 @@ Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-m
 import pathlib as _pathlib, sys as _sys
 _sys.path.insert(0, str(_pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
-from stall import StallDetector, goal_failure_reason
+from stall import StallDetector, GoalFailureDetector
 import os, random, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
@@ -1851,7 +1851,8 @@ def build_smeltery_like(prefix, controller, name):
                 f"companion give tconstruct:{prefix}_basin 1", "companion give tconstruct:ingot_cast 1",
                 "companion give minecraft:raw_iron 1", "companion give minecraft:lava_bucket 1"]
         return [], (ox + 5, -60, 5), gear, f"build a {name} then get 1 iron ingot", \
-            lambda y, inv, log: f"Built the {name}." in log and inv.get("minecraft:iron_ingot", 0) >= 1
+            lambda y, inv, log: f"Built the {name}." in log and inv.get("minecraft:iron_ingot", 0) >= 1 \
+                and (name != "smeltery" or "build smeltery: formed pattern verified" in log)
     return build
 
 # Fabric (Hephaestus, the Fabric port of Tinkers' Construct; mods_test.sh hephaestus): the same
@@ -2558,6 +2559,8 @@ try:
         # repeated action loop, or stillness with unchanged pos/goal/inv
         # aborts early with dump instead of burning the cap.
         stall = StallDetector(); log_seen = len(lines)
+        allow_idle = (not order) or order.split()[0] in ("follow", "stay") or "idle" in name
+        goal_failure = GoalFailureDetector(allow_idle=allow_idle)
         while time.time() - t0 < wall_safety and proc.poll() is None and not ok:
             time.sleep(3)
             y, inv = status(pos, dimension)
@@ -2584,8 +2587,7 @@ try:
                 print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
                 break
             if not ok:
-                allow_idle = (not order) or order.split()[0] in ("follow", "stay") or "idle" in name
-                reason = goal_failure_reason(lines[log_seen:], allow_idle=allow_idle)
+                reason = goal_failure.observe(lines[log_seen:])
                 if reason:
                     print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
                     break

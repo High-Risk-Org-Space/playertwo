@@ -137,20 +137,26 @@ for t in range(600, 60000, 600):
 assert d.observe(60000, base, []) is None
 print("return to base signature: no abort")
 
-# Harness enforcement (run 51477444836): goal failure / idle-enter before
-# proof fails immediately; success and survival preemption do not.
-from stall import goal_failure_reason
-assert goal_failure_reason(
-    ["decision-event decision/brain/goal-finished Build[portal] I couldn't build: stuck on obsidian"])
-assert goal_failure_reason(
-    ["decision-event decision/brain/idle-enter Obtain[wooden_axe] from Follow[]; idle gate: queue=0"])
-assert goal_failure_reason(
-    ["decision-event decision/brain/idle-enter Obtain[wooden_axe] from Follow[]"], allow_idle=True) is None
-assert goal_failure_reason(
-    ["decision-event decision/brain/goal-finished Obtain[torch] Got 8 minecraft:torch."]) is None
-assert goal_failure_reason(
-    ["decision-event decision/brain/goal-start Escape from Obtain[diamond]; ordered/queued goal"]) is None
-assert goal_failure_reason(
-    ["decision-event decision/brain/goal-finished Obtain[sand] Got 5 minecraft:sand.",
-     "decision-event decision/brain/idle-enter Obtain[wooden_pickaxe] from Follow[]; idle gate: queue=0"]) is None
+# Harness enforcement (run 51477444836): goal failure / idle-enter during
+# an unresolved ordered goal fails immediately; success, survival
+# preemption, and idle-enter before any ordered goal starts (the spawn
+# tick before the harness order lands, pack run 51592661284) do not.
+from stall import GoalFailureDetector
+d = GoalFailureDetector()
+assert d.observe(["decision-event decision/brain/idle-enter Obtain[wooden_axe] from Follow[]; idle gate: queue=0"]) is None
+assert d.observe(["decision-event decision/brain/goal-start Build[portal] from Stay[]; ordered/queued goal"]) is None
+assert d.observe(["decision-event decision/brain/idle-enter Obtain[wooden_axe] from Follow[]; idle gate: queue=0"])
+d = GoalFailureDetector()
+d.observe(["decision-event decision/brain/goal-start Build[portal] from Stay[]; ordered/queued goal"])
+assert d.observe(["decision-event decision/brain/goal-finished Build[portal] I couldn't build: stuck on obsidian"])
+d = GoalFailureDetector(allow_idle=True)
+d.observe(["decision-event decision/brain/goal-start Follow[] from Stay[]; ordered/queued goal"])
+assert d.observe(["decision-event decision/brain/idle-enter Obtain[wooden_axe] from Follow[]"]) is None
+d = GoalFailureDetector()
+d.observe(["decision-event decision/brain/goal-start Obtain[sand] from Stay[]; ordered/queued goal"])
+assert d.observe(["decision-event decision/brain/goal-finished Obtain[sand] Got 5 minecraft:sand.",
+                  "decision-event decision/brain/idle-enter Obtain[wooden_pickaxe] from Follow[]; idle gate: queue=0"]) is None
+# A queued next goal re-arms after the previous one finished.
+assert d.observe(["decision-event decision/brain/goal-start Obtain[iron] from Follow[]; ordered/queued goal"]) is None
+assert d.observe(["decision-event decision/brain/idle-enter Obtain[wooden_pickaxe] from Follow[]"])
 print("goal failure fail-fast OK")

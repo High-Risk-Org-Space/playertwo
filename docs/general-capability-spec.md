@@ -26,7 +26,7 @@ remaining items. A named item in a report means the contract is incomplete.
 | Farm/grow | Partial | Growth derivation bounded to declared crop classes; owned by hunt/lure/farm lane |
 | Craft any recipe | Partial | Derived recipe-type execution unproven on a modded unknown type (no vanilla falsifier exists) |
 | Smelt/process | Partial | Fuel derived from burn-time data; sided machine IO proof denominator small |
-| Build structures | Partial | Arbitrary layout order proven (PR #210); inherits Place contract exception |
+| Build structures | Partial | Declared structure recipes derive cells/orientation/formed pattern (Tinkers' smeltery, Botania terra plate, IE coke oven); arbitrary layout order is regular building (repeated Place), not build capability; remaining named layouts are still Java tables and pack-override declarations for named orders are unproven |
 | Store/retrieve/deposit | Partial | Container recognition/staleness contract incomplete |
 | Equip adequate armour/weapon | Partial | Loadout derived incl. shield/enchant and wired; threat-adequacy proof denominator small |
 | Eat/heal/survive | Partial | Own hunger + use-held-item derived from animation/components: hungry eats, milk cure, potion drink, totem offhand, planner obtains food (runs 51584078352/51586162045); death-save mirrors vanilla totem rule in Compat |
@@ -207,3 +207,84 @@ the old depth, double only when the depth bound was hit and the
 searched-node resource limit was not exhausted (a deep legitimate chain
 searches few nodes; a tangled infeasible search exhausts nodes first
 and never deepens). Falsifier: same BigPackTest plus the 24-deep chain.
+
+## Build taxonomy checkpoint (2026-12-25, dev a87deb0)
+
+Taxonomy (user direction): **regular building** is repeating the Place
+primitive over a stated layout (shelter, arbitrary `build layout` order).
+That proves Place repeated, not a build capability. **Build capability**
+is constructing a modded multi-block structure following its recipe:
+required blocks at required positions with required orientation, materials
+obtained through the planner, placement through the Place primitive, and a
+formed validation read back from the mod's own data / adapter declaration
+before success is reported. Examples: a Tinkers' Construct smeltery (walls,
+controller, tank, drains facing out), an Immersive Engineering coke oven
+(27 bricks hammered into a formed block), a Botania terra plate (3x3 base
+pattern under the plate). Industrial Foregoing plants are single-block
+machines plus a declared setup arrangement, not a formed multi-block
+recipe, so they are regular building + setup, not build-capability proof.
+
+Exact why the current verdict overclaims, from code at dev a87deb0:
+
+- The matrix row "Build structures | Partial | Arbitrary layout order
+  proven (PR #210)" credits regular building as build capability. A layout
+  order has no recipe, no required pattern and no formed state.
+- Multi-block layouts are a structure-specific table in Java:
+  `Blueprints.smelteryLike/cube/terraPlate/cokeOven/...` hardcode every
+  cell. No adapter declaration carries a structure recipe, so a mod (or a
+  pack) cannot declare one and the planner cannot derive one from data.
+- Formed validation exists only for the hammer finish
+  (`EntityBody.buildFormed` checks `Goal.Finish.formed`). A smeltery or
+  terra plate reports "Built" when its cells are placed, whether or not
+  the pattern the mod requires actually stands (orientation included);
+  nothing reads a declared formed pattern back.
+
+Hypothesis: one generic structure-recipe derivation — adapter packs declare
+`structures` (cells with block/position/state, an optional forming finish,
+and formed-validation cells) and one derivation turns a declaration into
+the existing `Goal.Build`; materials come from the planner exactly as any
+build's do, placement is the existing Place primitive (`placeCell`), and
+success requires the declared formed cells to read back as declared. No
+structure-specific executor and no per-structure Java table for declared
+structures. Falsifiers (varied, different mods/shapes): Tinkers' smeltery
+build-then-melt, IE coke oven planned-and-formed from a coal-coke order,
+Botania terra plate build-then-use; unit derivation denominator stated
+where a shape cannot run in the harness. A declaration whose formed cells
+do not read back must fail naming expected vs found, never report built.
+
+### Build falsifier failures, runs 51591779741 / 51592661284
+
+Gate (core tests incl. StructureRecipeTest) green both runs. Pack
+scenarios: first run server watchdog-killed at 60 s in idle-chore
+planning at spawn (`pickIdleChore -> planAny -> buildStation ->
+raiseLayout`, before any order); second run all three structures placed
+and formed-verified (smeltery 5 cells, coke oven 1 cell logged) but
+early-aborted at ~46 s wall on the spawn tick's idle-enter (t=1, before
+the harness stay/order landed). Exact why: `goal_failure_reason` treated
+any idle-enter in a poll batch as idle during an unresolved ordered
+goal, including the pre-order spawn tick whose log line reaches the
+reader after the order was sent. Fix: stateful detector arms on the
+first ordered goal-start, disarms on successful goal-finished, re-arms
+on a queued goal; idle-enter only fails while armed. Falsifier:
+test_stall cases varied over pre-order idle / idle during goal / idle
+after success / re-armed queued goal, then the same three pack
+scenarios. The idle-chore planner cost at spawn in the full pack is a
+separate named risk if it recurs.
+Pack-set rerun (51594175502) watchdog-killed again in the same spawn
+idle-chore planning: that planner bound is a separate defect (idle
+wants planned over the full pack knowledge on the spawn tick), not the
+structure derivation. Falsifiers therefore run in the smaller sets the
+harness supports per mod — tinkers (smeltery) and botania (terra plate)
+— two mods/shapes build-then-use with formed-pattern log required; the
+coke oven's formed verification already logged in pack run 51592661284
+before the harness abort, and its planner derivation is unit-proven.
+Tinkers-set smeltery falsifier passed (run 51594954041): build from
+declared recipe, formed pattern verified, iron melted.
+Botania-set terra plate falsifier failed first run (51595613010):
+8 base cells placed, companion fell into the sunk centre hole with
+centre+plate left; same-level sidestep cannot exit a placed ring, and
+skipping the occupied cell looped to the 2400-tick no-place bound.
+Fix in the generic build approach: when the remaining cell is the one
+the body occupies and no sidestep exists, navigate out of the
+footprint at anchor height through unified navigation, then place the
+centre from outside. No structure-specific code.

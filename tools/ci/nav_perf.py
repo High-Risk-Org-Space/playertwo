@@ -4,7 +4,7 @@ spike/nav-perf-{pe,automatone,approach}. Same arenas, same kit, caps in
 game ticks. Engine from NAV_ENGINE env or branch name. Benchmark only."""
 import os, re, subprocess, sys, threading, time, pathlib, math
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
-from stall import StallDetector, goal_failure_reason
+from stall import StallDetector, GoalFailureDetector
 
 BRANCH = os.environ.get("GITHUB_REF_NAME", "")
 ENGINE = os.environ.get("NAV_ENGINE") or (
@@ -86,11 +86,12 @@ def arena(name, ox, setup, start, target, cap_ticks):
     else: send(f"execute positioned {start[0]} {start[1]} {start[2]} run companion tell go to {target[0]} {target[1]} {target[2]}", 0.5)
     first_move = None; ok = False; p = p0; g = g0
     stall = StallDetector(stall_ticks=1200); log_seen = len(lines); abort = None
+    goal_failure = GoalFailureDetector()
     while proc.poll() is None:
         time.sleep(0.5)
         p = pos(target); g = gametime()
         if g is not None and p is not None:
-            abort = goal_failure_reason(lines[log_seen:]) or stall.observe(g, (p, tuple(target)), lines[log_seen:]); log_seen = len(lines)
+            abort = goal_failure.observe(lines[log_seen:]) or stall.observe(g, (p, tuple(target)), lines[log_seen:]); log_seen = len(lines)
             if abort: break
         if p and p0 and first_move is None and p != p0:
             first_move = round(time.time() - t0, 1)
