@@ -634,7 +634,7 @@ public final class Companion {
                 }
                 String why = planner.explain(item, body.inventory(), body.nearbyStations());
                 planProblem = "I don't know how to get " + item + " here" + (why.isEmpty() ? "" : ": " + why);
-                body.decision("plan-failed", item, planProblem + "; have=" + body.inventory().getOrDefault(item, 0) + " need=" + count);
+                body.decision("plan-failed", item, planProblem + "; have=" + body.inventory().getOrDefault(item, 0) + " need=" + count + " " + planner.debugRoutes(item));
                 return PlanResult.FAILED;
             }
             steps = new ArrayDeque<>(p.steps());
