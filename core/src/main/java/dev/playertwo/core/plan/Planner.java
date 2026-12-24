@@ -154,7 +154,10 @@ public final class Planner {
             State quick = obtain(item, count, s, new ArrayDeque<>(), 0);
             if (quick != null) r = r == null ? quick : cheaper(r, quick);
         }
-        if (r == null) return new Plan(List.of(), List.of(boundReason == null ? item : item + " (" + boundReason + ")"), Double.MAX_VALUE);
+        if (r == null) {
+            String why = boundReason != null ? boundReason : cycleFrom(item, new ArrayDeque<>(), new HashSet<>());
+            return new Plan(List.of(), List.of(why == null ? item : item + " (" + why + ")"), Double.MAX_VALUE);
+        }
         return new Plan(consolidate(r.steps), List.of(), r.cost);
     }
 
@@ -733,6 +736,23 @@ public final class Planner {
                         + " factor=" + availability.factor(src) + " prospectable=" + src.prospectable()).toList()
                 + " recipes=" + knowledge.recipesFor(item).stream().map(Recipe::id).toList()
                 + " searched=" + searched;
+    }
+
+    /** A production cycle reachable from item through recipe inputs, named, or null.
+     *  Estimates price a pure cycle infinite, so obtain() never enters it; the cycle
+     *  must still be named instead of silent infeasibility. */
+    private String cycleFrom(String item, Deque<String> path, Set<String> done) {
+        if (path.contains(item)) return "cyclic production: " + String.join(" -> ", path) + " -> " + item;
+        if (!done.add(item)) return null;
+        path.addLast(item);
+        for (Recipe r : knowledge.recipesFor(item))
+            for (Ingredient ing : r.inputs())
+                for (String alt : ing.alternatives()) {
+                    String found = cycleFrom(alt, path, done);
+                    if (found != null) return found;
+                }
+        path.removeLast();
+        return null;
     }
 
     public String explain(String item, Map<String, Integer> inventory, Set<String> standing) {
