@@ -59,3 +59,17 @@ Seed is revolving: harvest returns seed and the plot is replanted, so one
 seed grows any quantified amount sequentially. The planner must not demand
 one seed per wanted item upfront; holding 3 seeds for 5 wheat means plant
 now, not search grass for 2 more seeds first.
+
+## Growth situations
+
+| Situation | Correct behaviour |
+|---|---|
+| Ripe crop in sight | Harvest it; replant while more wanted. |
+| Seeds + hoe + waterside plot + bonemeal carried | Plant, bonemeal the growing crop, harvest, replant. Bonemeal use is player-like, but proves only plant+bonemeal+harvest. |
+| Seeds + hoe + waterside plot, no bonemeal | Plant, wait for natural growth, harvest, replant. This requires chunks that actually random-tick; an arena where crop age never advances (age 0 at randomTickSpeed 2000, light 15) is a harness gap, not companion proof either way. Natural growth proof is a separate no-bonemeal scenario and must pass on its own. |
+| Dark plot (brightness < 9) | Light it with a carried torch before expecting growth. |
+| Dry plot | Prefer the waterside plot; dry farmland grows too slowly to count on. |
+| No seeds | Gather seeds from grass, then grow. Village hay search is not the seed route. |
+| Hay in sight | Gather hay, craft wheat: legitimate and cheap. |
+| Hay not in sight, growing available | Grow; never search unseen hay. |
+| Chest holds the item | Fetch from chest; beats planting. |

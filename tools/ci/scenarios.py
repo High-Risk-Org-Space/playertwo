@@ -847,12 +847,25 @@ def ranch_cull(ox):
         lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2
 
 def farm_plant(ox):
-    """Base production: carried seeds planted on tilled waterside soil."""
+    """Base production with bonemeal: seeds planted on tilled waterside soil,
+    bonemealed, harvested. Proves plant+bonemeal+harvest only; natural growth
+    is farm_plant_natural (random ticks do not advance arena crops yet)."""
     # randomTickSpeed only shortens vanilla growth wait; planting/harvest is the proof.
     cmds = ["gamerule randomTickSpeed 200", f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
             f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
     gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1",
             "companion give minecraft:torch 4", "companion give minecraft:bone_meal 32"]  # random ticks do not advance arena crops
+    return cmds, (ox + 2, -60, 5), gear, "get 5 wheat", \
+        lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5
+
+def farm_plant_natural(ox):
+    """Natural growth proof, no bonemeal: plant waterside, wait for ripening,
+    harvest. Fails while arena chunks do not random-tick (age 0 at
+    randomTickSpeed 2000, run 51467344406) -- harness gap, kept honest."""
+    cmds = ["gamerule randomTickSpeed 2000", f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+            f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
+    gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1",
+            "companion give minecraft:torch 4"]
     return cmds, (ox + 2, -60, 5), gear, "get 5 wheat", \
         lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5
 
@@ -1340,7 +1353,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("tunnel sideways when lava sits beside the escape headroom cell", 300, lava_headroom_escape),
              ("tunnel sideways when water sits above the escape headroom cell", 300, water_headroom_escape),
              ("cull surplus ranch cows for cooked beef, keep the pair", 300, ranch_cull),
-             ("get 5 wheat from bare waterside soil", 180, farm_plant),
+             ("get 5 wheat from bare waterside soil with bonemeal", 180, farm_plant),
+             ("get 5 wheat natural growth no bonemeal", 180, farm_plant_natural),
              ("get 5 wheat from chest, no planting", 120, farm_chest),
              ("craft on a scaffold platform in a cave pool", 300, pool_craft),
              ("relocate from river to bank to craft at station", 300, river_craft),
