@@ -6904,7 +6904,11 @@ final class EntityBody implements Body {
                 double lag = herd.stream().mapToDouble(me::distanceTo).max().orElse(0);
                 for (var a : herd) if (me.distanceTo(a) > 3) a.getNavigation().moveTo(me, 1.15);
                 event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
-                if (lag > 14) { me.getNavigation().stop(); patient(); }
+                double nearest = herd.stream().mapToDouble(me::distanceTo).min().orElse(0);
+                if (nearest > 14) {
+                    var lead = herd.stream().min(Comparator.comparingDouble(me::distanceTo)).orElseThrow();
+                    travelNav(lead.blockPosition()); // go to herd before leading it
+                } else if (lag > 14) { me.getNavigation().stop(); patient(); }
                 else travelNav(basePoi);
                 return Status.RUNNING;
             }
