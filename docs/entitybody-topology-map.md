@@ -1,6 +1,6 @@
 # EntityBody topology map: every method, one owner
 
-What it does: assigns every method of the 11,034-line `EntityBody` god
+What it does: assigns every method of the 11,045-line `EntityBody` god
 class to exactly one topology owner, so the class can be separated owner
 by owner without changing what callers ask for. Example: `enchant` is
 Interaction, `huntStep` is Fighting, `ranchStep` is Ranching, `scanSeen`
@@ -29,7 +29,7 @@ Rules for the separation:
 |---|---:|---:|---|---|
 | Navigation | 47 | 1394 | mc/category/navigation/ | in EntityBody, extraction pending |
 | Breaking | 18 | 499 | mc/category/breaking/ | in EntityBody, extraction pending |
-| Placing | 37 | 1507 | mc/category/placing/ | in EntityBody, extraction pending |
+| Placing | 38 | 1519 | mc/category/placing/ | in EntityBody, extraction pending |
 | Finding | 30 | 669 | mc/category/finding/ | in EntityBody, extraction pending |
 | Fighting | 9 | 185 | mc/category/fighting/ | in EntityBody, extraction pending |
 | Ranching | 2 | 184 | mc/category/ranching/ | in EntityBody, extraction pending |
@@ -310,6 +310,7 @@ Rules for the separation:
 | withState | Placing | 9 |
 | setProp | Placing | 3 |
 | buildFormed | Placing | 6 |
+| formedMismatch | Placing | 12 |
 | isAe2Cable | Perception: Recognition | 3 |
 | isAe2Part | Perception: Recognition | 7 |
 | takeCarried | Inventory | 7 |
