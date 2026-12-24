@@ -6710,8 +6710,27 @@ final class EntityBody implements Body {
                     return Status.RUNNING;
                 }
             }
-            buildSkipUntil.put(cell.immutable(), me.tickCount + 200); // boxed in here: try another cell
-            buildTarget = null;
+            // Boxed in by the structure itself (fell into a sunk ring's centre hole, the
+            // terra plate base: every side cell is a placed block, so no same-level
+            // sidestep exists): navigate out of the footprint at anchor height through
+            // unified navigation (step/pillar over the ring), then place the centre
+            // from outside. Skipping the cell here looped to the no-place bound
+            // (botania run 51595613010: 8 base cells placed, centre+plate left,
+            // companion standing in the centre cell for 2400 ticks).
+            int minX = build.placements().stream().mapToInt(Goal.Placement::x).min().orElse(0);
+            int maxX = build.placements().stream().mapToInt(Goal.Placement::x).max().orElse(0);
+            int minZ = build.placements().stream().mapToInt(Goal.Placement::z).min().orElse(0);
+            int maxZ = build.placements().stream().mapToInt(Goal.Placement::z).max().orElse(0);
+            BlockPos feet = me.blockPosition();
+            BlockPos exit = java.util.stream.Stream.of(
+                    buildAnchor.offset(minX - 2, 0, feet.getZ() - buildAnchor.getZ()),
+                    buildAnchor.offset(maxX + 2, 0, feet.getZ() - buildAnchor.getZ()),
+                    buildAnchor.offset(feet.getX() - buildAnchor.getX(), 0, minZ - 2),
+                    buildAnchor.offset(feet.getX() - buildAnchor.getX(), 0, maxZ + 2))
+                .min(Comparator.comparingDouble(feet::distSqr)).orElse(buildAnchor);
+            dbg("build " + build.name() + ": standing in remaining cell " + cell.toShortString()
+                    + ", navigating out of the footprint to " + exit.toShortString());
+            travelNav(exit);
             return Status.RUNNING;
         }
         Vec3 c = Vec3.atCenterOf(cell);

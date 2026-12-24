@@ -280,3 +280,11 @@ coke oven's formed verification already logged in pack run 51592661284
 before the harness abort, and its planner derivation is unit-proven.
 Tinkers-set smeltery falsifier passed (run 51594954041): build from
 declared recipe, formed pattern verified, iron melted.
+Botania-set terra plate falsifier failed first run (51595613010):
+8 base cells placed, companion fell into the sunk centre hole with
+centre+plate left; same-level sidestep cannot exit a placed ring, and
+skipping the occupied cell looped to the 2400-tick no-place bound.
+Fix in the generic build approach: when the remaining cell is the one
+the body occupies and no sidestep exists, navigate out of the
+footprint at anchor height through unified navigation, then place the
+centre from outside. No structure-specific code.
