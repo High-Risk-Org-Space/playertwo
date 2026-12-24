@@ -75,13 +75,18 @@ public final class SeenIndex implements Availability {
         int n = count(s.id()); // for things that grow, only ripe ones are counted
         // Ripe and in sight is the cheapest source there is; the crop cost penalty exists for the unseen case.
         if (s.kind() == Source.Kind.GROW) return n > 0 ? 0.5 : 1.0; // plant+wait+harvest; ripe in sight halves it
+        // A seen herd with breeding food is production, not prey: ranching it
+        // preserves the pair and yields again, hunting depletes it. At hunt
+        // factor the planner hunted the pen herd outright and lure/breed/pen
+        // never ran (run 51620808206 idle-enter after cooked beef by hunt).
+        if (s.kind() == Source.Kind.RANCH && n > 0) return 0.35;
         // Grown seen-only must not override a declared search route:
         // sugar cane is WATERSIDE-searchable, yet grows() registration made
         // it infinite unseen and enchanting table unplannable (segments
         // 51538122067). Declared search prices the unseen search instead.
         if (grown.contains(s.id()) && s.search() == Source.Search.SEEN)
             return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
-        if (grown.contains(s.id()) && n > 0) return 0.02; // ripe in sight still cheapest
+        if (grown.contains(s.id()) && n > 0) return 0.6; // ripe in sight cheap, but GROW (0.5) still owns the plot: BLOCK step searched wild after harvest
         // Seen-only dismantling must not override a declared search route
         // (sugar cane WATERSIDE yet seenOnly-registered, run 51566413246):
         // derivation already routes placed-only forms to SEEN.
