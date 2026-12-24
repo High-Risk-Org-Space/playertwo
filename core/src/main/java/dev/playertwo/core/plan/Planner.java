@@ -254,6 +254,12 @@ public final class Planner {
                     // holding 3, instead of planting (wheat arena 51448994276).
                     s = obtain(src.tool(), 1, s, stack, depth + 1);
                     if (s == null) continue;
+                } else if (src.kind() == Source.Kind.INTERACT && !src.toolConsumed()) {
+                    // Retained tool (shears on a sheep): sampled interaction leaves it
+                    // in hand, so it is equipment ensured once, never one per action
+                    // (8 wool demanded ~4 shears before this fact existed).
+                    s = ensureHeld(java.util.List.of(src.tool()), s, stack, depth + 1);
+                    if (s == null) continue;
                 } else if (src.kind() == Source.Kind.INTERACT || src.kind() == Source.Kind.RANCH) {
                     // The tool field names an item consumed by the interaction (bucket -> milk
                     // bucket; breeding food -> a grown surplus animal to butcher).

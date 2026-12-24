@@ -99,7 +99,7 @@ final class EntityBody implements Body {
         dragon = new DragonFight(me, this);
         explorer = new Explorer(me, this);
         reporter = new dev.playertwo.mc.category.communication.Reporter(me);
-        seenCooldown = me.getId() % 100; // companions don't all look around on the same tick
+        seenCooldown = 0; // first plan must know what is in sight; stagger only applies to later scans via Budget
     }
 
     ServerLevel level() { return (ServerLevel) me.level(); }
@@ -1442,6 +1442,12 @@ final class EntityBody implements Body {
                 + (brain.goal() instanceof Goal.Obtain o
                         ? " have=" + count(o.item()) + " need=" + o.count() : "")
                 + (brain.problem().isEmpty() ? "" : " problem=" + brain.problem()));
+        if (brain.goal() instanceof Goal.Obtain obtain)
+            out.add("sources: " + KnowledgeLoader.KNOWLEDGE.sourcesFor(obtain.item()).stream()
+                    .map(src -> src.kind() + ":" + src.id() + " yield=" + src.yield() + " cost=" + src.cost()
+                            + " factor=" + seen.factor(src) + " seen=" + seen.count(src.id())
+                            + " search=" + src.search()).toList());
+        out.add("sampling notes: " + KnowledgeLoader.SAMPLING_NOTES.stream().limit(40).toList());
         var plan = brain.plan();
         out.add("plan: " + (plan.isEmpty() ? "none remaining"
                 : (brain.planSize() - plan.size() + 1) + "/" + brain.planSize() + " current=" + plan.get(0)
@@ -2211,8 +2217,12 @@ final class EntityBody implements Body {
             BlockPos origin = jobAnchor != null ? jobAnchor : me.blockPosition();
             // Habitat targeting: bearings ordered by per-biome habitat
             // derivation; coverage/exhaustion semantics stay SearchPlan's.
+            // Ring budget from habitat rarity: common sources exhaust
+            // early and fall to the next route, rare habitat searches
+            // further before exclusion (no one 264 bound for all).
             searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ(),
-                    (x, z) -> KnowledgeLoader.habitatScore(level(), src.id(), x, z));
+                    (x, z) -> KnowledgeLoader.habitatScore(level(), src.id(), x, z),
+                    dev.playertwo.core.plan.HabitatRarity.maxRadius(KnowledgeLoader.habitatFraction(level(), src.id())));
             searchLegTarget = null;
             event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + searchPlan.describe());
         }
@@ -6871,23 +6881,40 @@ final class EntityBody implements Body {
                         && !BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
                     variantTypes.add(BuiltInRegistries.ENTITY_TYPE.get(Compat.id(o.id())));
             var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS),
-                    e -> variantTypes.contains(e.getType()) && e.isAlive());
+                    e -> variantTypes.contains(e.getType()) && e.isAlive()
+                            && !(e instanceof net.minecraft.world.entity.Shearable sh && !sh.readyForShearing()));
             if (near.isEmpty()) return searchStep(src, true);
-            var animal = near.stream().min(java.util.Comparator.comparingDouble(me::distanceToSqr)).get();
-            if (me.distanceToSqr(animal) > 4.0) { gotoEntity(animal); return Status.RUNNING; }
+            near.sort(java.util.Comparator.comparingDouble(me::distanceToSqr));
+            var animal = near.get(0);
+            if (me.distanceToSqr(animal) > 9.0) { gotoEntity(animal); return Status.RUNNING; } // same 3-block reach candidates below use
             me.getNavigation().stop();
             ServerPlayer fake = fakePlayer();
             fake.setPos(me.getX(), me.getY(), me.getZ());
-            ItemStack held = Compat.copyWithCount(me.inventory.getItem(slot), 1);
-            fake.setItemInHand(InteractionHand.MAIN_HAND, held);
-            var result = animal.interact(fake, InteractionHand.MAIN_HAND);
-            if (!result.consumesAction()) { endJob(); return Status.FAILED; }
-            me.swing(InteractionHand.MAIN_HAND);
-            me.inventory.removeItem(slot, 1);
-            ItemStack out = fake.getItemInHand(InteractionHand.MAIN_HAND);
+            // Try ready candidates in reach order: one not-ready animal
+            // (shorn sheep, dry cow variant) must not fail the whole step
+            // while another beside it would give.
+            for (var candidate : near) {
+                if (me.distanceToSqr(candidate) > 9.0) break;
+                ItemStack held = Compat.copyWithCount(me.inventory.getItem(slot), 1);
+                fake.setItemInHand(InteractionHand.MAIN_HAND, held);
+                var result = candidate.interact(fake, InteractionHand.MAIN_HAND);
+                if (!result.consumesAction()) continue;
+                me.swing(InteractionHand.MAIN_HAND);
+                me.inventory.removeItem(slot, 1);
+                ItemStack out = fake.getItemInHand(InteractionHand.MAIN_HAND);
+                fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                // Retained tool comes back in hand (shears, with wear);
+                // transformed tool is the output (milk bucket); drops on
+                // the ground (wool) are collected by this step, not left.
+                if (!out.isEmpty()) keepOrDrop(out);
+                else if (src.toolConsumed()) keepOrDrop(stackOf(item, 1));
+                absorbFresh(candidate.getBoundingBox().inflate(3.0));
+                event("gather", "interactStep", "entity-use", candidate.blockPosition(),
+                        src.id() + " with " + src.tool() + " consumed=" + src.toolConsumed());
+                return Status.RUNNING;
+            }
             fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            keepOrDrop(out.isEmpty() ? stackOf(item, 1) : out);
-            return Status.RUNNING;
+            return searchStep(src, true); // none ready here: search/dwell for more, recorded by search legs
         }
         // Block interact: fluid source blocks are bucketed (block disappears,
         // container fills); any other block is right-clicked with the tool
