@@ -2,6 +2,8 @@ package dev.playertwo.core.survival;
 
 /**
  * Looking after itself comes before the job; the job is left as it was and picked up again afterwards.
+ * Hunger here is the companion's own ({@link Vitals#hunger}); the owner's food
+ * level only decides sharing food it does not itself need.
  */
 public final class Instinct {
     public enum Reflex { NONE, ESCAPE_FIRE, SURFACE, FLEE, FIGHT, EAT, FEED_OWNER, EXTINGUISH, TORCH }
@@ -21,8 +23,13 @@ public final class Instinct {
             if (!v.weapon() && v.threats() >= 3) return Reflex.FLEE;
             return Reflex.FIGHT;
         }
-        if (v.food() && v.health() < 0.75) return Reflex.EAT;
-        if (v.ownerFood() <= 14 && v.food()) return Reflex.FEED_OWNER;
+        // Own hunger/health first: eat or drink what it carries (Sustenance
+        // picks which; a harmful effect makes the cure the choice).
+        if (v.food() && (v.health() < 0.75 || v.hunger() <= Hunger.HUNGRY_AT || v.harmfulEffect()))
+            return Reflex.EAT;
+        // Sharing comes after its own hunger: never give away food it needs.
+        if (v.ownerFood() <= Hunger.HUNGRY_AT && v.food() && v.hunger() > Hunger.HUNGRY_AT)
+            return Reflex.FEED_OWNER;
         if (v.fireNearby()) return Reflex.EXTINGUISH;
         if (working && v.dark() && v.torches()) return Reflex.TORCH;
         return Reflex.NONE;

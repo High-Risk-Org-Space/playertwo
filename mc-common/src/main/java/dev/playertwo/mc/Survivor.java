@@ -5,6 +5,8 @@ import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.progress.Progress;
 import dev.playertwo.core.survival.Instinct;
 import dev.playertwo.core.survival.MobTactics;
+import dev.playertwo.core.survival.Sustenance;
+import dev.playertwo.core.survival.UseHeldItem;
 import dev.playertwo.core.survival.Vitals;
 import java.util.*;
 import net.minecraft.core.BlockPos;
@@ -40,9 +42,6 @@ import net.minecraft.world.phys.Vec3;
 
 /** The companion looking after itself and its owner: what it feels, and what it does about it. */
 final class Survivor {
-    /** Harmful food is derived from the food's own effect data, never an id table. */
-    private static boolean badFood(ItemStack s) { return Compat.harmfulFood(s); }
-
     private final CompanionEntity me;
     private final EntityBody body;
     private Vitals felt = Vitals.CALM;
@@ -90,9 +89,12 @@ final class Survivor {
         BlockPos at = me.blockPosition();
         boolean dark = level.getBrightness(LightLayer.BLOCK, at) == 0 && level.getMaxLocalRawBrightness(at) < 8;
         int ownerFood = o != null && !o.isCreative() && !o.isSpectator() && me.distanceToSqr(o) < 100 ? o.getFoodData().getFoodLevel() : 20;
+        // Own hunger drives eating; ownerFood only decides sharing (Instinct).
         return felt = new Vitals(me.getHealth() / me.getMaxHealth(), me.isOnFire() && !me.fireImmune() || me.isInLava(),
-                threat == null ? -1 : me.distanceTo(threat), hostile.size(), food() >= 0 && me.tickCount - ateAt >= 40, weapon() >= 0,
-                ownerFood, fire != null, dark, body.count("minecraft:torch") > 0, drowning());
+                threat == null ? -1 : me.distanceTo(threat), hostile.size(),
+                consumableCarried() && me.tickCount - ateAt >= 40, weapon() >= 0,
+                ownerFood, fire != null, dark, body.count("minecraft:torch") > 0, drowning(),
+                me.hunger().food(), harmfulEffect());
     }
 
     Status react(Instinct.Reflex r) {
@@ -166,15 +168,47 @@ final class Survivor {
         return null;
     }
 
+    /** Every carried consumable/hold option, derived from item animation/components. */
+    java.util.List<Sustenance.Option> carriedOptions() {
+        var out = new java.util.ArrayList<Sustenance.Option>();
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack st = me.inventory.getItem(i);
+            if (st.isEmpty() || !PrefsStore.PREFS.allowed(EntityBody.idOf(st))) continue;
+            var facts = Compat.useFacts(st, me);
+            if (UseHeldItem.derive(facts).usable()) out.add(Sustenance.Option.of(facts));
+        }
+        // Held death-save already in offhand counts as carried.
+        ItemStack off = me.getItemBySlot(EquipmentSlot.OFFHAND);
+        if (!off.isEmpty()) {
+            var facts = Compat.useFacts(off, me);
+            if (UseHeldItem.derive(facts).kind() == UseHeldItem.Kind.HOLD) out.add(Sustenance.Option.of(facts));
+        }
+        return out;
+    }
+
+    private boolean consumableCarried() {
+        boolean hurtBadly = me.getHealth() < me.getMaxHealth() * 0.35;
+        return carriedOptions().stream().anyMatch(o -> !o.harmful()
+                && (o.kind() == UseHeldItem.Kind.EAT || o.kind() == UseHeldItem.Kind.DRINK
+                    || hurtBadly && o.kind() == UseHeldItem.Kind.HOLD));
+    }
+
+    boolean harmfulEffect() {
+        return me.getActiveEffects().stream().anyMatch(e ->
+                Compat.effectCategory(e) == net.minecraft.world.effect.MobEffectCategory.HARMFUL);
+    }
+
+    /** Best eat-animation food slot for sharing with the owner (derived, not id-tabled). */
     private int food() {
         int best = -1, most = 0;
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || badFood(s) || !PrefsStore.PREFS.allowed(EntityBody.idOf(s))) continue;
-            int n = Compat.nutrition(s);
-            if (n > most) { most = n; best = i; }
+            ItemStack st = me.inventory.getItem(i);
+            if (st.isEmpty() || !PrefsStore.PREFS.allowed(EntityBody.idOf(st))) continue;
+            var facts = Compat.useFacts(st, me);
+            if (UseHeldItem.derive(facts).kind() != UseHeldItem.Kind.EAT || facts.harmful()) continue;
+            if (facts.nutrition() > most) { most = facts.nutrition(); best = i; }
         }
-        return best >= 0 ? best : me.inventory.find(s -> Compat.nutrition(s) > 0 && !badFood(s) && PrefsStore.PREFS.allowed(EntityBody.idOf(s)));
+        return best;
     }
 
     private int weapon() {
@@ -183,27 +217,43 @@ final class Survivor {
         return w >= 0 ? w : me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:snowball"));
     }
 
-    boolean hasFood() { return food() >= 0; }
+    boolean hasFood() { return consumableCarried(); }
 
-    /** Eat if hurt and carrying food; true while a meal is still needed and available. */
+    /** Consume if hurt/hungry and carrying something usable; true while still needed. */
     boolean eatIfHurt() {
-        if (me.getHealth() >= me.getMaxHealth() * 0.75 || !hasFood()) return false;
+        if (!hasFood()) return false;
+        boolean needed = me.getHealth() < me.getMaxHealth() * 0.75 || me.hunger().hungry() || harmfulEffect();
+        if (!needed) return false;
         eat();
-        return me.getHealth() < me.getMaxHealth() * 0.75 && hasFood();
+        return hasFood() && (me.getHealth() < me.getMaxHealth() * 0.75 || me.hunger().hungry());
     }
 
+    /**
+     * Sustenance decides, the one use-held-item primitive executes: food,
+     * drinkable potion, milk cure and offhand death-save all go through
+     * body.useHeldItem — no per-item executor here.
+     */
     private Status eat() {
-        int slot = food();
-        if (slot < 0 || me.tickCount - ateAt < 40) return Status.SUCCESS;
+        if (body.usingHeldItem()) return body.useHeldItemStep();
+        if (me.tickCount - ateAt < 10) return Status.SUCCESS;
+        // A hit could kill at this health whether or not the threat is known
+        // to be targeting it: hold the death-save before the hit, not after.
+        boolean lethal = me.getHealth() < me.getMaxHealth() * 0.35;
+        var decision = Sustenance.decide(me.getHealth() / me.getMaxHealth(), me.hunger().food(),
+                harmfulEffect(), lethal, carriedOptions());
+        if (decision.action() == Sustenance.Action.NONE) return Status.SUCCESS;
+        int slot = me.inventory.find(st -> EntityBody.idOf(st).equals(decision.item()));
+        if (slot < 0) {
+            // Already held (death-save in offhand): nothing to move.
+            if (decision.action() == Sustenance.Action.HOLD_DEATH_SAVE) return Status.SUCCESS;
+            return Status.SUCCESS;
+        }
         ateAt = me.tickCount; feltAt = -100;
-        ItemStack s = me.inventory.getItem(slot);
-        me.heal(Compat.nutrition(s));
-        me.playSound(SoundEvents.GENERIC_EAT, 1f, 1f);
-        boolean bowl = EntityBody.idOf(s).matches(".*(stew|soup)");
-        s.shrink(1);
-        if (bowl) body.keepOrDrop(new ItemStack(Items.BOWL));
-        body.cleanEmpty();
-        return Status.SUCCESS;
+        body.event("survival", "sustenance", decision.action().name().toLowerCase(java.util.Locale.ROOT),
+                me.blockPosition(), decision.item() + " ownHunger=" + me.hunger().food()
+                + " health=" + Math.round(me.getHealth()) + "/" + Math.round(me.getMaxHealth())
+                + " why=" + decision.reason());
+        return body.useHeldItem(slot);
     }
 
     private Status feedOwner() {
@@ -212,7 +262,8 @@ final class Survivor {
         if (owner == null || slot < 0) return Status.SUCCESS;
         if (me.distanceToSqr(owner) > 9) { body.gotoEntity(owner); return Status.RUNNING; }
         ItemStack s = me.inventory.getItem(slot);
-        owner.getFoodData().eat(Compat.nutrition(s), Compat.saturation(s));
+        var facts = Compat.useFacts(s, me);
+        owner.getFoodData().eat(facts.nutrition(), (float) facts.saturation());
         owner.level().playSound(null, owner.blockPosition(), SoundEvents.GENERIC_EAT, SoundSource.PLAYERS, 1f, 1f);
         s.shrink(1);
         body.cleanEmpty();

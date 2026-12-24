@@ -15,7 +15,7 @@ remaining items. A named item in a report means the contract is incomplete.
 
 | Primitive | Verdict | Binding exception |
 |---|---|---|
-| Navigate any terrain | Partial | Costed-move contract incomplete: some cell classes refused by table, second fallback path; owned by navigate lane |
+| Navigate any terrain | Partial | Portal transit + swim costed moves in one route plan (Navigate legs; goto-across-water + portal_trip pass runs 51584078352/51586162045); lava/block-entity cells still refused; follow through portal/water leg units only (no owner in harness) |
 | Dig any block, right tool | Partial | Tool choice/requirement now derived from sampled loot per kind; varied-material falsifier denominator still small |
 | Place any block | Partial | One placeCell component (support/state/multi-cell/read-back); placement-context shapes beyond orientation variants unproven |
 | Find/search any item/block/mob/habitat | Partial | Coverage/exhaustion bounds are resource limits; owned by find/gather lane |
@@ -29,11 +29,11 @@ remaining items. A named item in a report means the contract is incomplete.
 | Build structures | Partial | Arbitrary layout order proven (PR #210); inherits Place contract exception |
 | Store/retrieve/deposit | Partial | Container recognition/staleness contract incomplete |
 | Equip adequate armour/weapon | Partial | Loadout derived incl. shield/enchant and wired; threat-adequacy proof denominator small |
-| Eat/heal/survive | Partial | Sustenance derived with hunger model; effect-cure/death-save proof denominator small; owned by use-held/hunger lane |
-| Swim/climb/pillar/bridge | Partial | Navigate sub-contract; owned by navigate lane |
+| Eat/heal/survive | Partial | Own hunger + use-held-item derived from animation/components: hungry eats, milk cure, potion drink, totem offhand, planner obtains food (runs 51584078352/51586162045); death-save mirrors vanilla totem rule in Compat |
+| Swim/climb/pillar/bridge | Partial | Swim priced per cell in ApproachPath (goto-across-water pass); stuck-in-water teleport last resort remains in swim() housekeeping, not Navigate/follow |
 | Sleep/bed | Partial | Sleep/come/stay merged PR #211; varied-context proof denominator small |
 | Interact stations/machines | Partial | Prerequisites planner-obtained incl. derived repair material and levels; powered-station contract still declaration-bound |
-| Follow/come/stay | Partial | Come terminates, no teleport (PR #211); varied-terrain proof denominator small |
+| Follow/come/stay | Partial | Come terminates; follow/come state (dimension, cell) to Navigate, no teleport/portal special caller; follow-through-portal/water unproven in game (no owner in harness) |
 | Quantified obtain X of Y | Partial | No depth table; cycle detection + named search-resource bound remain |
 
 ## Rules

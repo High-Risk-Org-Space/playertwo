@@ -144,6 +144,10 @@ public interface Body {
     default Status borrow(String item, int count) { return Status.FAILED; }
     /** Items the player wants kept on hand. */
     default Map<String, Integer> stockRules() { return Map.of(); }
+    /** Nutrition the planner must obtain for the companion's own hunger (0 = fed or pack covers it). */
+    default int hungerNeed() { return 0; }
+    /** Obtainable food candidates derived from item nutrition data: item -> nutrition. */
+    default Map<String, Integer> foodCandidates() { return Map.of(); }
     /** Tools of which every held copy is nearly worn out, so a replacement is wanted. */
     default Set<String> wornOut() { return Set.of(); }
     /**
