@@ -746,6 +746,60 @@ def enchant_lapis_from_storage(ox):
                                   and inv.get("minecraft:lapis_lazuli", 0) < 5)
     return cmds, (ox + 1, -60, 5), gear, "enchant diamond sword", passed
 
+def leaves_with_shears(ox):
+    """Dig falsifier: leaf blocks of two species standing, shears and an axe
+    carried. Only shears yield the leaf block; tool choice must derive that."""
+    cmds = [f"fill {ox+7} -59 4 {ox+8} -58 5 minecraft:oak_leaves[distance=1]",
+            f"fill {ox+7} -59 8 {ox+8} -58 9 minecraft:birch_leaves[distance=1]"]
+    gear = ["companion give minecraft:shears 1", "companion give minecraft:wooden_axe 1"]
+    order = "get 2 oak leaves then get 2 birch leaves"
+    passed = lambda y, inv, log: inv.get("minecraft:oak_leaves", 0) >= 2 and inv.get("minecraft:birch_leaves", 0) >= 2
+    return cmds, (ox + 2, -60, 5), gear, order, passed
+
+def layout_support(ox):
+    """Place falsifier: floating torch and sign need support placed first, a
+    door is two cells, a stair keeps its facing -- one layout order."""
+    gear = ["companion give minecraft:torch 1", "companion give minecraft:oak_door 1",
+            "companion give minecraft:oak_sign 1", "companion give minecraft:oak_stairs 1",
+            "companion give minecraft:cobblestone 4"]
+    order = ("build layout torch at 0 1 0, oak door at 2 0 0, "
+             "oak sign at 4 1 0, oak stairs at 6 0 0 facing north")
+    passed = lambda y, inv, log: ("Built the layout." in log
+                                  and inv.get("minecraft:torch", 0) == 0
+                                  and inv.get("minecraft:oak_door", 0) == 0
+                                  and inv.get("minecraft:oak_sign", 0) == 0
+                                  and inv.get("minecraft:cobblestone", 0) < 4)
+    return [], (ox + 5, -60, 5), gear, order, passed
+
+def equip_shield_and_armour(ox):
+    """Equip falsifier: shield goes to the offhand, better chestplate is worn,
+    both by the derived loadout, decision logged."""
+    gear = ["companion give minecraft:shield 1", "companion give minecraft:leather_chestplate 1",
+            "companion give minecraft:iron_chestplate 1"]
+    passed = lambda y, inv, log: ("wearing minecraft:shield in offhand" in log
+                                  and "wearing minecraft:iron_chestplate in chestplate" in log)
+    return [], (ox + 5, -60, 5), gear, "stay", passed
+
+def anvil_material_from_storage(ox):
+    """Interact falsifier: repair material only in a chest; the anvil order
+    must fetch it storage-first through the planner, not fail."""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:anvil",
+            f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:iron_ingot 4"]
+    gear = ["companion xp 10", "companion give minecraft:iron_sword 1 damage200"]
+    passed = lambda y, inv, log: "Repaired iron sword" in log
+    return cmds, (ox + 2, -60, 5), gear, "repair iron sword", passed
+
+def enchant_bottles_from_storage(ox):
+    """Interact falsifier: level 0, experience bottles only in a chest.
+    Enchanting must obtain levels and retry, not fail naming levels."""
+    cmds = [f"setblock {ox+5} -60 5 minecraft:enchanting_table",
+            f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:experience_bottle 16"]
+    gear = ["companion give minecraft:lapis_lazuli 3", "companion give minecraft:diamond_sword 1"]
+    passed = lambda y, inv, log: "Enchanted diamond sword:" in log
+    return cmds, (ox + 2, -60, 5), gear, "enchant diamond sword", passed
+
 def experience(ox):
     """Experience of its own from the three ordinary sources: mining ore, emptying a furnace, a kill."""
     cmds = [f"fill {ox+7} -60 4 {ox+8} -60 5 minecraft:diamond_ore", f"summon minecraft:husk {ox+10} -60 9"]
@@ -1559,6 +1613,11 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("smithing preserves enchantment, grindstone proves it", 180, smithing_preserves_enchantment),
              ("build an arbitrary layout from the order", 120, layout_build),
              ("enchant fetches lapis from storage first", 180, enchant_lapis_from_storage),
+             ("dig leaves of two species with shears, axe carried", 180, leaves_with_shears),
+             ("place layout with derived support, door and sign", 120, layout_support),
+             ("equip shield to offhand and better chestplate", 60, equip_shield_and_armour),
+             ("anvil repair fetches material from storage first", 180, anvil_material_from_storage),
+             ("enchant obtains levels from stored bottles and retries", 240, enchant_bottles_from_storage),
              ("earn experience from mining, a furnace and a kill", 240, experience),
              ("stair down from a pillar over a cave to diamond level", 240, stair_pillar_over_cave),
              ("branch mine for hidden iron ore below a shoreline, no x-ray", 300, shoreline_hidden_ore),
@@ -2145,6 +2204,60 @@ def sleep_in_bed(ox):
             f"setblock {ox+5} -60 6 minecraft:red_bed[facing=south,part=head]"]
     return cmds, (ox + 2, -60, 5), [], "sleep", lambda y, inv, log: "sleep" in log and ("asleep" in log or "woke" in log)
 SCENARIOS.append(("sleep in a standing bed at night", 60, sleep_in_bed))
+
+def hungry_eats_own_food(ox):
+    # Own hunger primitive: hunger set low, bread carried; it eats through the
+    # use-held-item primitive and its own hunger rises (not instant heal, not owner).
+    gear = ["companion give minecraft:bread 2", "companion hunger 8"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: inv.get("minecraft:bread", 0) < 2 and "useHeldItem" in log \
+            and any(int(m) > 8 for m in re.findall(r"finished.*ownHunger=(\d+)", log))
+SCENARIOS.append(("hungry companion eats its own food, hunger rises", 60, hungry_eats_own_food))
+
+def milk_cures_poison(ox):
+    # Drink derivation: poisoned + milk bucket carried -> drinks the cure, bucket remains.
+    gear = ["companion give minecraft:milk_bucket 1",
+            "effect give @e[type=playertwo:companion,distance=..24] minecraft:poison 30 0 true"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "cure" in log and "finished" in log and "milk_bucket" in log
+SCENARIOS.append(("poisoned companion drinks milk cure", 60, milk_cures_poison))
+
+def drinks_healing_potion(ox):
+    # Potion loaded must be drunk: hurt + healing potion carried -> drinks it,
+    # glass bottle remains (the item's own finish, not an executor table).
+    gear = ["companion give minecraft:potion 1 potion-healing",
+            f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 12 minecraft:generic"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "drink" in log and "finished" in log and "minecraft:potion" in log
+SCENARIOS.append(("hurt companion drinks healing potion", 60, drinks_healing_potion))
+
+def totem_held_offhand(ox):
+    # Death-save derivation: hurt with a hostile close -> totem held in offhand.
+    cmds = [f"summon minecraft:zombie {ox+4} -60 5 {{PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:totem_of_undying 1",
+            "companion give minecraft:iron_sword 1",
+            f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 14 minecraft:generic"]
+    return cmds, (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "hold-offhand" in log
+SCENARIOS.append(("lethal risk: totem held in offhand", 60, totem_held_offhand))
+
+def planner_obtains_food_when_hungry(ox):
+    # Planner obtains quantified food for own hunger: hungry, no consumable
+    # carried, wheat in pack -> obtains bread through the planner, then eats.
+    gear = ["companion give minecraft:wheat 9", "companion give minecraft:crafting_table 1", "companion hunger 8"]
+    return [], (ox + 2, -60, 5), gear, "follow", \
+        lambda y, inv, log: "hunger-obtain" in log \
+            and (inv.get("minecraft:bread", 0) >= 1 or "useHeldItem" in log)
+SCENARIOS.append(("hungry with no food: planner obtains food", 120, planner_obtains_food_when_hungry))
+
+def goto_across_water(ox):
+    # Navigate swim leg: exact goto across a water strip, no bridge blocks carried.
+    cmds = [f"fill {ox+5} -61 0 {ox+9} -61 10 minecraft:water",
+            f"fill {ox+5} -60 0 {ox+9} -60 10 minecraft:water"]
+    return cmds, (ox + 2, -60, 5), [], f"go to {ox+12} -60 5", \
+        lambda y, inv, log: "Arrived at" in log
+SCENARIOS.append(("goto across water swims the leg", 90, goto_across_water))
+
 
 def reporting(ox):
     """/companion report without a token keeps the zip here and offers the links to send it with."""

@@ -30,6 +30,9 @@ public final class ToolCatalog {
             register("weapon", t, "minecraft:" + VANILLA_PREFIX.get(t) + "_axe");
         }
         register("weapon", 2, "minecraft:trident");
+        // Shears are a tool kind like any other: sources whose loot only shears
+        // yield require them, and the planner obtains them the same way.
+        register("shears", 0, "minecraft:shears");
         for (String slot : ARMOUR_SLOTS) {
             for (int t = 0; t < TIERS.size(); t++) register(slot, t, "minecraft:" + ARMOUR_PREFIX.get(t) + "_" + slot);
             register(slot, 1, "minecraft:golden_" + slot);

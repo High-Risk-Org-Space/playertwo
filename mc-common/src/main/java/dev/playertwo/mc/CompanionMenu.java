@@ -69,9 +69,10 @@ public final class CompanionMenu extends AbstractContainerMenu {
     public static final int BTN_RESTOCK_TARGET = 301_000; // + slot * 128 + target
 
     public static final List<String> GET_PRESETS = List.of("minecraft:iron_ingot", "minecraft:oak_log", "minecraft:torch", "minecraft:bread");
-    /** The 18 job categories on the Tasks tab: real jobs, in menu order. */
+    /** Job shortcuts on the Tasks tab, in menu order. A job name is an order label over a
+     *  primitive composition (docs/taxonomy-composition-spec.md), not a category with an executor. */
     // Area services only: producing is a quantified Get (item + amount) through the planner.
-    public static final List<String> JOB_CATEGORIES = List.of("guard", "torch", "sort", "refuel", "haul", "collect");
+    public static final List<String> JOB_SHORTCUTS = List.of("guard", "torch", "sort", "refuel", "haul", "collect");
 
     private final CompanionEntity companion; // null on the client
     private final Container display;
@@ -228,8 +229,7 @@ public final class CompanionMenu extends AbstractContainerMenu {
         data[DATA_ENTITY_HI] = companion.getId() >> 16;
         data[DATA_HEALTH] = (int) Math.round(companion.getHealth() * 2);
         data[DATA_MAX_HEALTH] = (int) Math.round(companion.getMaxHealth() * 2);
-        data[DATA_FOOD] = companion.body().inventory().entrySet().stream()
-                .filter(e -> Compat.nutrition(icon(e.getKey())) > 0).mapToInt(java.util.Map.Entry::getValue).sum();
+        data[DATA_FOOD] = companion.hunger().food(); // its own hunger level 0..20
         data[DATA_XP_LEVEL] = companion.experience().level();
         data[DATA_XP_PCT] = (int) (companion.experience().progress() * 100);
         data[DATA_MODE] = goal instanceof Goal.Follow ? 0 : goal instanceof Goal.Stay ? 1 : 2;
@@ -329,9 +329,9 @@ public final class CompanionMenu extends AbstractContainerMenu {
         else if (id == BTN_STAY) brain.setGoal(new Goal.Stay());
         else if (id == BTN_UNLOAD) { companion.body().unloadAt(null); brain.setGoal(new Goal.Unload()); }
         else if (id == BTN_PAGE) page = page == 0 ? 1 : 0;
-        else if (id >= BTN_JOB && id < BTN_JOB + JOB_CATEGORIES.size()) startJob(JOB_CATEGORIES.get(id - BTN_JOB), false, sp);
-        else if (id >= BTN_JOB + 100 && id < BTN_JOB + 100 + JOB_CATEGORIES.size())
-            startJob(JOB_CATEGORIES.get(id - BTN_JOB - 100), true, sp);
+        else if (id >= BTN_JOB && id < BTN_JOB + JOB_SHORTCUTS.size()) startJob(JOB_SHORTCUTS.get(id - BTN_JOB), false, sp);
+        else if (id >= BTN_JOB + 100 && id < BTN_JOB + 100 + JOB_SHORTCUTS.size())
+            startJob(JOB_SHORTCUTS.get(id - BTN_JOB - 100), true, sp);
         else if (id >= BTN_CANCEL && id < BTN_CANCEL + 4) {
             int row = id - BTN_CANCEL;
             if (row == 0) { if (brain.goal().finite()) brain.skip(); }

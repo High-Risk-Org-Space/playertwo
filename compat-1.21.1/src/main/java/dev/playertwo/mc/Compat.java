@@ -55,6 +55,54 @@ public final class Compat {
         return f != null && f.effects().stream().anyMatch(e -> e.effect().getEffect().value().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL);
     }
 
+
+    /**
+     * Use-held-item facts derived from the stack's own animation and components:
+     * food nutrition/saturation/effects, potion effects, cure (milk-class item),
+     * death-save. Vanilla's death protection itself keys off the totem item in
+     * this version (no component), so that one game rule is mirrored here in the
+     * platform layer; everything else is component/class derivation, no id table
+     * in the decision or executor.
+     */
+    public static dev.playertwo.core.survival.UseHeldItem.Facts useFacts(ItemStack s,
+            net.minecraft.world.entity.LivingEntity user) {
+        double heal = 0;
+        boolean harmful = false;
+        for (var e : useEffects(s)) {
+            var category = e.getEffect().value().getCategory();
+            if (category == net.minecraft.world.effect.MobEffectCategory.HARMFUL) harmful = true;
+            if (category == net.minecraft.world.effect.MobEffectCategory.BENEFICIAL
+                    && e.getEffect().value().isInstantenous()) heal += 4 << e.getAmplifier();
+        }
+        return new dev.playertwo.core.survival.UseHeldItem.Facts(
+                net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(s.getItem()).toString(),
+                s.getUseAnimation().name(), nutrition(s), saturation(s), heal, harmful,
+                s.getItem() instanceof net.minecraft.world.item.MilkBucketItem,
+                s.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING), useDuration(s, user));
+    }
+
+    private static java.util.List<net.minecraft.world.effect.MobEffectInstance> useEffects(ItemStack s) {
+        var out = new java.util.ArrayList<net.minecraft.world.effect.MobEffectInstance>();
+        var food = s.get(net.minecraft.core.component.DataComponents.FOOD);
+        if (food != null) food.effects().forEach(e -> out.add(e.effect()));
+        var potion = s.get(net.minecraft.core.component.DataComponents.POTION_CONTENTS);
+        if (potion != null) potion.getAllEffects().forEach(out::add);
+        return out;
+    }
+
+    public static net.minecraft.world.effect.MobEffectCategory effectCategory(
+            net.minecraft.world.effect.MobEffectInstance e) { return e.getEffect().value().getCategory(); }
+
+    /** The same stack as a potion of the named potion id (for /companion give). */
+    public static ItemStack withPotion(ItemStack s, String potionId) {
+        var potion = net.minecraft.core.registries.BuiltInRegistries.POTION
+                .getHolder(id(potionId)).orElse(null);
+        if (potion == null) return s;
+        s.set(net.minecraft.core.component.DataComponents.POTION_CONTENTS,
+                new net.minecraft.world.item.alchemy.PotionContents(potion));
+        return s;
+    }
+
     public static net.minecraft.nbt.CompoundTag parseTag(String snbt) throws com.mojang.brigadier.exceptions.CommandSyntaxException { return net.minecraft.nbt.TagParser.parseTag(snbt); }
 
     /** One catch from open water. */

@@ -37,6 +37,28 @@ public final class EquipAdequacy {
         return perHit > 0 && health / perHit >= 4; // survive at least four hits: time to eat/flee
     }
 
+    /**
+     * Best piece per slot by protection contribution (armour, toughness,
+     * enchant protection, shield block), durability tiebreak. Slot names are
+     * the platform's equipment slots; one winner per slot, in slot order seen.
+     */
+    public static java.util.Map<String, Piece> chooseLoadout(List<Piece> carried) {
+        java.util.Map<String, Piece> best = new java.util.LinkedHashMap<>();
+        for (Piece p : carried) {
+            if (p.slot() == null || p.slot().isEmpty()) continue;
+            Piece cur = best.get(p.slot());
+            if (cur == null || contribution(p) > contribution(cur) + 1e-9
+                    || Math.abs(contribution(p) - contribution(cur)) <= 1e-9
+                            && p.durabilityLeft() > cur.durabilityLeft())
+                best.put(p.slot(), p);
+        }
+        return best;
+    }
+
+    private static double contribution(Piece p) {
+        return p.armour() + p.toughness() * 0.5 + p.enchantProtection() * 0.5 + (p.blocks() ? 6 : 0);
+    }
+
     /** Best weapon carried by damage, durability-weighted; null if none. */
     public static Piece bestWeapon(List<Piece> carried) {
         Piece best = null;
