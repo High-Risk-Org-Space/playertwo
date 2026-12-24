@@ -1600,16 +1600,16 @@ final class EntityBody implements Body {
 
     // ---- Body -------------------------------------------------------------------
 
-    @Override
     @Override public String stateFingerprint() {
         BlockPos p = me.blockPosition();
         return level().dimension().location() + "|chunk " + (p.getX() >> 4) + "," + (p.getZ() >> 4)
                 + "|" + (surfaceHere() ? "surface" : "underground")
                 + "|" + new java.util.TreeMap<>(inventory())
-                + "|" + new java.util.TreeMap<>(stored());
+                + "|" + new java.util.TreeMap<>(stored())
+                + "|seen" + seen.snapshot();
     }
 
-    public Map<String, Integer> inventory() {
+    @Override public Map<String, Integer> inventory() {
         Map<String, Integer> inv = new HashMap<>();
         for (int i = 0; i < me.inventory.getContainerSize(); i++) {
             ItemStack s = me.inventory.getItem(i);

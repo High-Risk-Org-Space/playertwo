@@ -101,6 +101,7 @@ class RoadmapTest {
         k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3));
         boolean[] reachable = {false};
         Fake f = new Fake() {
+            @Override public String stateFingerprint() { return "reachable=" + reachable[0] + "|" + inv; }
             @Override public Status gather(String item, int count, Source source) {
                 if (!reachable[0]) { problem = "I couldn't find or reach enough " + item; return Status.FAILED; }
                 inv.merge(item, count, Integer::sum);
