@@ -46,6 +46,9 @@ public final class SeenIndex implements Availability {
 
     public int count(String sourceId) { return seen.getOrDefault(sourceId, 0); }
 
+    /** Seen counts snapshot, for state fingerprints: a source entering sight is a state change. */
+    public java.util.Map<String, Integer> snapshot() { return new java.util.TreeMap<>(seen); }
+
     /** Distance-priced storage fetch costs, refreshed by the platform layer before planning. */
     public void setFetchCosts(Map<String, Double> costs) { fetchCosts.clear(); fetchCosts.putAll(costs); }
 
