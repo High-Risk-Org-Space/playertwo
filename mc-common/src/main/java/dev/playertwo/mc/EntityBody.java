@@ -4229,6 +4229,9 @@ final class EntityBody implements Body {
                 scaffold.pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
             if (!isScaffoldBlock(BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { scaffold.pop(); teardownTargets.remove(top); continue; }
+            // Never mine the support directly under the body: teardown after exact
+            // arrival dropped the companion one cell short of the reached target.
+            if (top.equals(me.blockPosition().below())) { scaffold.pop(); transitScaffold.add(top); teardownTargets.remove(top); continue; }
             if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffold.clear(); teardownTargets = null; scaffoldTarget = null; return Status.SUCCESS; }
             // Already descended / fell off: scaffold far above a grounded body is
             // abandoned, never reclimbed to recover. Reclimb goto placements reset
