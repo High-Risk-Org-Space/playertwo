@@ -6894,8 +6894,8 @@ final class EntityBody implements Body {
         // Lure: herd far from base POI is brought home, not ranched where found.
         // Tempt food is the derived breeding food (isFood); companion holds it and
         // walks legs toward base, herd paths to companion. Any breedable species.
-        BlockPos basePoi = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
-        if (basePoi == null) basePoi = jobAnchor; // order start is home when no base POI assigned
+        BlockPos poiBase = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+        final BlockPos basePoi = poiBase != null ? poiBase : jobAnchor; // order start is home when no base POI
         int lureFood = me.inventory.find(st -> idOf(st).equals(src.tool()));
         if (basePoi != null && lureFood >= 0) {
             double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
