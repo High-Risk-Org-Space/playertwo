@@ -1906,7 +1906,7 @@ final class EntityBody implements Body {
                                 ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : poiAt(poiKind);
                 jobAnchor = poi != null ? poi : me.blockPosition();
-            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); event("gather", "gather", "job-switch", null, key); }
+            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); searchChunks.clear(); event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
@@ -1949,6 +1949,16 @@ final class EntityBody implements Body {
             endJob(); fail(why); return Status.FAILED;
         }
         if (prospectActive || me.tickCount - lastProspectTick < 400) jobTicks = 0;
+        // Search progress is new area searched: a surface/waterside/cast/mob
+        // search relocating into an unsurveyed chunk is making progress, not
+        // stalling. The 60s give-up expired mid-relocation, excluded the
+        // source, and exhausted routes (finale sand x4, pearls enderman,
+        // run 51498367574). Hard cap still bounds the whole job.
+        if (source.search() != Source.Search.PROSPECT && source.search() != Source.Search.SEEN
+                || source.kind() == Source.Kind.MOB) {
+            long chunk = ((long) (me.blockPosition().getX() >> 4) << 32) | (me.blockPosition().getZ() >> 4 & 0xffffffffL);
+            if (searchChunks.add(chunk)) jobTicks = 0;
+        }
         if (source.kind() == Source.Kind.GROW) jobTicks = 0; // waiting for a planted crop to ripen is progress; hard cap bounds it // branch-mining is the search; its own wedge/advance caps bound it
         if (++jobTicks > GIVE_UP_TICKS || ++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         switch (source.kind()) {
@@ -2015,7 +2025,18 @@ final class EntityBody implements Body {
             }
             return Status.RUNNING;
         }
+        if (count("minecraft:water_bucket") == 0 && stored().getOrDefault("minecraft:water_bucket", 0) > 0) {
+            Status st = logistics.withdraw("minecraft:water_bucket", 1, 0);
+            if (st == Status.RUNNING) return Status.RUNNING;
+        }
         if (count("minecraft:water_bucket") == 0) {
+            if (count("minecraft:bucket") == 0 && stored().getOrDefault("minecraft:bucket", 0) > 0) {
+                // Equipment for the step comes from storage first: bucket sat
+                // in a chest while casting failed "I need a bucket" (nether
+                // run 51498367574, bucket=1 stored).
+                Status st = logistics.withdraw("minecraft:bucket", 1, 0);
+                if (st == Status.RUNNING) return Status.RUNNING;
+            }
             if (count("minecraft:bucket") == 0) {
                 endJob(); fail("I need a bucket to cast " + src.id() + " from lava and water");
                 return Status.FAILED;
@@ -6474,6 +6495,7 @@ final class EntityBody implements Body {
 
     /** Chunk cells (packed) already searched for trees on this job, and how many times each has been headed for. */
     private final Set<Long> surveyed = new HashSet<>();
+    private final Set<Long> searchChunks = new HashSet<>();
     private final Map<Long, Integer> surveyPicks = new HashMap<>();
 
     /**
