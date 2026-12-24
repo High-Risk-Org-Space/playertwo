@@ -881,6 +881,27 @@ def ranch_cull(ox):
     return cmds, (ox + 2, -60, 5), gear, "get 2 cooked beef", \
         lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2
 
+def lure_herd_home(ox):
+    """Lure falsifier: herd far from base POI is tempted home with derived
+    breeding food and penned, then surplus culled. Varied species via pig."""
+    cmds = [f"fill {ox-10} -61 -10 {ox+60} -61 20 minecraft:grass_block",
+            f"execute positioned {ox+2} -60 5 run companion poi base home",
+            f"summon minecraft:cow {ox+34} -60 4", f"summon minecraft:cow {ox+34} -60 6",
+            f"summon minecraft:cow {ox+36} -60 4", f"summon minecraft:cow {ox+36} -60 6"]
+    gear = ["companion give minecraft:wheat 16", "companion give minecraft:oak_fence 40",
+            "companion give minecraft:furnace 1", "companion give minecraft:coal 8",
+            "companion give minecraft:stone_sword 1"]
+    return cmds, (ox + 30, -60, 5), gear, "get 2 cooked beef", \
+        lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2 and "lure" in log
+
+def grow_berry(ox):
+    """Farm falsifier: non-CropBlock age plant (sweet berry bush) grown via
+    derived GROW source, bonemealable harvest, no farmland/hoe."""
+    cmds = [f"fill {ox} -61 0 {ox+12} -61 12 minecraft:grass_block"]
+    gear = ["companion give minecraft:sweet_berries 4", "companion give minecraft:bone_meal 32"]
+    return cmds, (ox + 2, -60, 5), gear, "get 5 sweet berries", \
+        lambda y, inv, log: inv.get("minecraft:sweet_berries", 0) >= 5
+
 def farm_plant(ox):
     """Base production with bonemeal: seeds planted on tilled waterside soil,
     bonemealed, harvested. Proves plant+bonemeal+harvest only; natural growth
@@ -1467,6 +1488,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("spider spawns surface night for string", 600, spider_spawn_surface_night),
              ("passive animals spawn on grass plain for beef", 600, passive_spawn_grass_plain),
              ("habitat leather never plans nether hoglin in overworld", 600, habitat_leather),
+             ("lure herd home to base pen then cull", 600, lure_herd_home),
+             ("grow sweet berries non-cropblock", 300, grow_berry),
              ("waterside sugar cane search beyond sight", 600, waterside_cane),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),
              ("diamond chestplate with full junk pack and four pickaxes", 300, diamond_chestplate_full_pack),

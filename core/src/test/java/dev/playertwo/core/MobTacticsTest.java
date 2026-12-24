@@ -3,109 +3,115 @@ package dev.playertwo.core;
 import dev.playertwo.core.survival.MobTactics;
 import dev.playertwo.core.survival.MobTactics.Move;
 import dev.playertwo.core.survival.MobTactics.Situation;
-import dev.playertwo.core.survival.MobTactics.Species;
+import dev.playertwo.core.survival.MobTactics.Traits;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Species tactics: the decisions a generic chase-and-swing gets wrong. */
+/** Trait tactics: decisions derived from mob traits, any species/mod. */
 class MobTacticsTest {
-    private static Situation.Builder at(Species s, double distance) {
+    static final Traits TALL_TELEPORT = new Traits(true,false,false,false,true,false,false,true);
+    static final Traits FLYING_FIRE_RANGED = new Traits(false,true,true,true,false,false,false,false);
+    static final Traits FLYING_RANGED_DEFLECT = new Traits(false,true,true,false,false,true,false,false);
+    static final Traits EXPLOSIVE = new Traits(false,false,false,false,false,false,true,false);
+    private static Situation.Builder at(Traits s, double distance) {
         return Situation.of(s).distance(distance).food(true);
     }
 
-    @Test void speciesAndDropsAreKnown() {
-        assertEquals(Species.ENDERMAN, Species.of("minecraft:enderman"));
-        assertEquals(Species.BLAZE, Species.of("minecraft:blaze"));
-        assertEquals(Species.GHAST, Species.of("minecraft:ghast"));
-        assertEquals(Species.OTHER, Species.of("minecraft:husk"));
-        assertEquals("minecraft:ender_pearl", Species.ENDERMAN.drop());
-        assertEquals("minecraft:blaze_rod", Species.BLAZE.drop());
-        assertEquals("minecraft:ghast_tear", Species.GHAST.drop());
+    @Test void traitsDeriveTacticsNotSpecies() {
+        assertTrue(TALL_TELEPORT.shelterMelee());
+        assertTrue(FLYING_FIRE_RANGED.snowballVulnerable());
+        assertTrue(FLYING_RANGED_DEFLECT.highThreat());
+        assertFalse(Traits.GENERIC.highThreat());
     }
 
     @Test void endermanIsNeverShot() {
         // A bow at perfect range is still wrong: it teleports away from every projectile.
-        assertEquals(Move.MELEE, MobTactics.decide(at(Species.ENDERMAN, 12).bow(32).build()));
-        assertEquals(Move.MELEE, MobTactics.decide(at(Species.ENDERMAN, 12).bow(32).snowballs(16).build()));
+        assertEquals(Move.MELEE, MobTactics.decide(at(TALL_TELEPORT, 12).bow(32).build()));
+        assertEquals(Move.MELEE, MobTactics.decide(at(TALL_TELEPORT, 12).bow(32).snowballs(16).build()));
     }
 
     @Test void endermanIsFoughtUnderALowCeiling() {
-        assertEquals(Move.SHELTER_MELEE, MobTactics.decide(at(Species.ENDERMAN, 2).blocks(true).build()));
-        assertEquals(Move.SHELTER_MELEE, MobTactics.decide(at(Species.ENDERMAN, 3).lowCeiling(true).build()));
+        assertEquals(Move.SHELTER_MELEE, MobTactics.decide(at(TALL_TELEPORT, 2).blocks(true).build()));
+        assertEquals(Move.SHELTER_MELEE, MobTactics.decide(at(TALL_TELEPORT, 3).lowCeiling(true).build()));
         // Far away (it just teleported): re-acquire it, don't swing at where it was.
-        assertEquals(Move.MELEE, MobTactics.decide(at(Species.ENDERMAN, 20).blocks(true).build()));
+        assertEquals(Move.MELEE, MobTactics.decide(at(TALL_TELEPORT, 20).blocks(true).build()));
         // No blocks and no ceiling: plain melee is all there is.
-        assertEquals(Move.SWING, MobTactics.decide(at(Species.ENDERMAN, 2).build()));
+        assertEquals(Move.SWING, MobTactics.decide(at(TALL_TELEPORT, 2).build()));
     }
 
     @Test void endermanEyesAreAvoidedUnlessHuntingIt() {
-        assertTrue(MobTactics.avertGaze(Species.ENDERMAN, false));
-        assertFalse(MobTactics.avertGaze(Species.ENDERMAN, true));
-        assertFalse(MobTactics.avertGaze(Species.BLAZE, false));
-        assertTrue(MobTactics.aimHeight(Species.ENDERMAN) < MobTactics.aimHeight(Species.BLAZE));
+        assertTrue(MobTactics.avertGaze(TALL_TELEPORT, false));
+        assertFalse(MobTactics.avertGaze(TALL_TELEPORT, true));
+        assertFalse(MobTactics.avertGaze(FLYING_FIRE_RANGED, false));
+        assertTrue(MobTactics.aimHeight(TALL_TELEPORT) < MobTactics.aimHeight(FLYING_FIRE_RANGED));
     }
 
     @Test void blazePrefersSnowballsThenBowAtRange() {
-        assertEquals(Move.SNOWBALL, MobTactics.decide(at(Species.BLAZE, 10).bow(32).snowballs(16).build()));
-        assertEquals(Move.SHOOT, MobTactics.decide(at(Species.BLAZE, 10).bow(32).build()));
+        assertEquals(Move.SNOWBALL, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).snowballs(16).build()));
+        assertEquals(Move.SHOOT, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).build()));
         // Too close is melee/fire range; too far is a wasted arrow.
-        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(Species.BLAZE, 3).bow(32).build()));
-        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(Species.BLAZE, 30).bow(32).build()));
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(FLYING_FIRE_RANGED, 3).bow(32).build()));
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(FLYING_FIRE_RANGED, 30).bow(32).build()));
     }
 
     @Test void blazeCrowdAtASpawnerBreaksLineOfSight() {
         assertEquals(Move.BREAK_LINE_OF_SIGHT,
-                MobTactics.decide(at(Species.BLAZE, 10).bow(32).attackers(3).spawner(true).build()));
+                MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).attackers(3).spawner(true).build()));
         // Already out of sight: no need to keep running from it.
         assertEquals(Move.KEEP_RANGE,
-                MobTactics.decide(at(Species.BLAZE, 10).bow(32).attackers(3).lineOfSight(false).build()));
+                MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).attackers(3).lineOfSight(false).build()));
     }
 
     @Test void incomingFireballsAreStrafedOrDeflected() {
-        assertEquals(Move.STRAFE, MobTactics.decide(at(Species.BLAZE, 10).bow(32).projectile(false).build()));
-        assertEquals(Move.STRAFE, MobTactics.decide(at(Species.GHAST, 16).bow(32).projectile(false).build()));
+        assertEquals(Move.STRAFE, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).projectile(false).build()));
+        assertEquals(Move.STRAFE, MobTactics.decide(at(FLYING_RANGED_DEFLECT, 16).bow(32).projectile(false).build()));
         // A ghast fireball in swing reach gets hit back; a blaze's small ones just get dodged.
-        assertEquals(Move.DEFLECT, MobTactics.decide(at(Species.GHAST, 16).bow(32).projectile(true).build()));
-        assertEquals(Move.STRAFE, MobTactics.decide(at(Species.BLAZE, 10).bow(32).projectile(true).build()));
+        assertEquals(Move.DEFLECT, MobTactics.decide(at(FLYING_RANGED_DEFLECT, 16).bow(32).projectile(true).build()));
+        assertEquals(Move.STRAFE, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).projectile(true).build()));
     }
 
     @Test void ghastIsShotFromTheSideNotFromUnderneath() {
-        assertEquals(Move.SHOOT, MobTactics.decide(at(Species.GHAST, 16).heightAbove(10).bow(32).build()));
-        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(Species.GHAST, 2).heightAbove(12).bow(32).build()));
-        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(Species.GHAST, 50).heightAbove(10).bow(32).build()));
+        assertEquals(Move.SHOOT, MobTactics.decide(at(FLYING_RANGED_DEFLECT, 16).heightAbove(10).bow(32).build()));
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(FLYING_RANGED_DEFLECT, 2).heightAbove(12).bow(32).build()));
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(FLYING_RANGED_DEFLECT, 50).heightAbove(10).bow(32).build()));
         // No bow and it stays high: there is no fight to have.
-        assertEquals(Move.HOLD, MobTactics.decide(at(Species.GHAST, 10).heightAbove(12).build()));
-        assertEquals(Move.SWING, MobTactics.decide(at(Species.GHAST, 2).heightAbove(1).build()));
+        assertEquals(Move.HOLD, MobTactics.decide(at(FLYING_RANGED_DEFLECT, 10).heightAbove(12).build()));
+        assertEquals(Move.SWING, MobTactics.decide(at(FLYING_RANGED_DEFLECT, 2).heightAbove(1).build()));
     }
 
     @Test void farmingBreaksOffToHealAndResumes() {
-        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.3).build()));
+        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).health(0.3).build()));
         // A spawner crowd raises the bar: half health is already time to break off.
         assertEquals(Move.RETREAT_HEAL,
-                MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.45).attackers(2).spawner(true).build()));
-        assertEquals(Move.SHOOT, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.6).build()));
+                MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).health(0.45).attackers(2).spawner(true).build()));
+        assertEquals(Move.SHOOT, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).health(0.6).build()));
         // Ranged species break off at half health even without a crowd: the next burst is the risk.
-        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.4).build()));
-        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(Species.GHAST, 16).bow(32).health(0.4).build()));
+        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).health(0.4).build()));
+        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(FLYING_RANGED_DEFLECT, 16).bow(32).health(0.4).build()));
         // No food and not yet desperate: keep fighting rather than retreat to starve.
-        assertEquals(Move.SHOOT, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.3).food(false).build()));
-        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(Species.BLAZE, 10).bow(32).health(0.2).food(false).build()));
+        assertEquals(Move.SHOOT, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).health(0.3).food(false).build()));
+        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(FLYING_FIRE_RANGED, 10).bow(32).health(0.2).food(false).build()));
         assertFalse(MobTactics.healed(0.5));
         assertTrue(MobTactics.healed(0.8));
     }
 
     @Test void dropsAreRecoveredOnceTheFightIsOver() {
         assertEquals(Move.RECOVER_DROP,
-                MobTactics.decide(at(Species.GHAST, 30).bow(32).attackers(0).dropNearby(true).build()));
+                MobTactics.decide(at(FLYING_RANGED_DEFLECT, 30).bow(32).attackers(0).dropNearby(true).build()));
         // Not while something is still attacking.
         assertNotEquals(Move.RECOVER_DROP,
-                MobTactics.decide(at(Species.GHAST, 16).bow(32).attackers(1).dropNearby(true).build()));
+                MobTactics.decide(at(FLYING_RANGED_DEFLECT, 16).bow(32).attackers(1).dropNearby(true).build()));
     }
 
     @Test void genericMobsKeepTheOldBehaviour() {
         assertEquals(Move.SHOOT, MobTactics.decide(at(Species.OTHER, 10).bow(32).build()));
         assertEquals(Move.SWING, MobTactics.decide(at(Species.OTHER, 2).bow(32).build()));
         assertEquals(Move.MELEE, MobTactics.decide(at(Species.OTHER, 10).build()));
+    }
+
+    @Test void explosiveNeverStoodNextTo() {
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(EXPLOSIVE, 2).build()));
+        assertEquals(Move.SHOOT, MobTactics.decide(at(EXPLOSIVE, 10).bow(8).build()));
     }
 }
