@@ -1977,8 +1977,17 @@ final class EntityBody implements Body {
                 coverage.clear();
                 surveyed.clear(); surveyPicks.clear();
                 jobTicks = 0;
+                // Bearing-ring coverage: each ring heads a rotating bearing
+                // to the ring edge; random wander re-searched the same area
+                // and never reached habitat beyond the bound (arena
+                // 51508071991 sand 120 east, stuck 34,-60,56).
+                double bearing = (searchRelocations - 1) * Math.PI / 4.0;
+                int bx = jobAnchor.getX() + (int) Math.round(Math.cos(bearing) * 80);
+                int bz = jobAnchor.getZ() + (int) Math.round(Math.sin(bearing) * 80);
+                int by = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                wanderGoto(new BlockPos(bx, by, bz), 20 * 120);
                 event("gather", "search", "relocate", jobAnchor,
-                        source.id() + " coverage exhausted in bound, ring " + searchRelocations);
+                        source.id() + " coverage exhausted in bound, ring " + searchRelocations + " bearing " + (searchRelocations - 1) * 45);
             } else { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         }
         switch (source.kind()) {
