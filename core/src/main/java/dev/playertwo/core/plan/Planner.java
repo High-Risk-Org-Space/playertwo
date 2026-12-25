@@ -312,7 +312,12 @@ public final class Planner {
                 // Step readiness, every source kind: held equipment alternatives
                 // ensured storage-first (chest fetch is an ordinary obtain step)
                 // before execution; the executor never special-cases equipment.
-                if (!src.requires().isEmpty()) {
+                // Cast buckets are for unseen obsidian (lava + water). Seen
+                // obsidian is mined with a diamond pickaxe; requiring a bucket
+                // first sent the plan off to gather logs and never mine the
+                // obsidian in front of it (get 10 obsidian / portal frame).
+                boolean castUnseen = src.search() == Source.Search.CAST && !availability.seen(src);
+                if (!src.requires().isEmpty() && (src.search() != Source.Search.CAST || castUnseen)) {
                     s = ensureHeld(src.requires(), s, stack, depth + 1);
                     if (s == null) continue;
                 }
