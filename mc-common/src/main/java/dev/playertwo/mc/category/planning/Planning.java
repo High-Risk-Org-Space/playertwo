@@ -375,6 +375,19 @@ public final class Planning {
         return b.toString();
     }
 
+    /** Remaining-path fingerprint from index: hash + count, so logs can prove
+     *  executing a node only consumed it (remaining-after = remaining-before
+     *  minus that node) instead of rewriting the rest of the plan. */
+    public static String remainingKey(java.util.List<int[]> nodes, int from) {
+        if (nodes == null) return "none";
+        long h = 1469598103934665603L;
+        for (int i = Math.max(0, from); i < nodes.size(); i++) {
+            int[] n = nodes.get(i);
+            for (int v : n) { h ^= (v + 0x9e3779b97f4a7c15L); h *= 1099511628211L; }
+        }
+        return Long.toHexString(h) + "/" + Math.max(0, nodes.size() - Math.max(0, from));
+    }
+
     public String pathFingerprint(BlockPos dest, java.util.List<int[]> nodes) {
         StringBuilder b = new StringBuilder(host.me().blockPosition().toShortString())
                 .append('@').append(dest.toShortString());
@@ -418,7 +431,9 @@ public final class Planning {
                 host.approachBestTick(host.me().tickCount);
                 host.approachPlaced().clear();
                 host.event("nav", "path", "commit", dest,
-                        nodes.size() + " steps, " + placements + " placements, reason=" + reason);
+                        nodes.size() + " steps, " + placements + " placements, reason=" + reason
+                        + " route=" + planKey(nodes)
+                        + " remaining=" + remainingKey(nodes, host.approachIndex()));
                 return true;
             }
         }
@@ -427,7 +442,9 @@ public final class Planning {
     /** Situation changed: end the committed path with a recorded reason. */
     public void clearApproach(String reason) {
         if (host.commitment().active())
-            host.event("nav", "path", "invalidate", host.approachTarget(), "reason=" + reason);
+            host.event("nav", "path", "invalidate", host.approachTarget(), "reason=" + reason
+                    + " index=" + host.approachIndex() + "/" + (host.approachNodes() == null ? 0 : host.approachNodes().size())
+                    + " remaining=" + remainingKey(host.approachNodes(), host.approachIndex()));
         host.commitment().invalidate(reason,
                 reason.startsWith("survival preemption") || reason.equals("job ended")
                         || reason.startsWith("build target no longer needed") || reason.equals("build reset")
@@ -443,6 +460,10 @@ public final class Planning {
 
     /** Path walked to its end: complete, not invalidated; may be planned again later. */
     public void completeApproach() {
+        if (host.commitment().active())
+            host.event("nav", "path", "complete", host.approachTarget(),
+                    "index=" + host.approachIndex() + "/" + (host.approachNodes() == null ? 0 : host.approachNodes().size())
+                            + " remaining=" + remainingKey(host.approachNodes(), host.approachIndex()));
         host.commitment().complete();
         host.approachNodes(null); host.approachTarget(null); host.approachWork(null); host.approachIndex(0);
         host.approachReplans(0); host.approachRestockTried(false);

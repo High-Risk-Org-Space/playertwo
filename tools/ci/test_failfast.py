@@ -88,11 +88,11 @@ for st in SETS:
     for scenario in load_set(st):
         rows.append((st or "base", scenario))
 
-assert len(rows) == 523, len(rows)
+assert len(rows) == 536, len(rows)
 exempt = [(st, s[0]) for st, s in rows if scenario_allow_idle(s)]
 enforced = [(st, s[0]) for st, s in rows if not scenario_allow_idle(s)]
 assert len(exempt) == 25, (len(exempt), exempt)
-assert len(enforced) == 498, len(enforced)
+assert len(enforced) == 511, len(enforced)
 
 for st, name in exempt:
     if name.startswith("stay alive:"):

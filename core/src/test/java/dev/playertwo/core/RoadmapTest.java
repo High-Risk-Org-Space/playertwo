@@ -184,6 +184,126 @@ class RoadmapTest {
         assertEquals(1, gathers[0], "should re-plan after one tree yielded 9 logs instead of gathering again");
     }
 
+    /** Wooden-pickaxe knowledge whose oak logs are split across storage (1 in a
+     *  chest) and trees, so the plan has a later gather of the same item. */
+    private static Knowledge splitLogKnowledge() throws java.io.IOException {
+        AdapterRegistry ad = new AdapterRegistry();
+        try (var r = new java.io.InputStreamReader(RoadmapTest.class.getResourceAsStream("/playertwo/adapters/minecraft.json"))) { ad.load(r); }
+        Knowledge k = new Knowledge();
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3));
+        k.addRecipe(new Recipe("planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_log")), "minecraft:oak_planks", 4));
+        k.addRecipe(new Recipe("table", "minecraft:crafting", List.of(Ingredient.of(4, "minecraft:oak_planks")), "minecraft:crafting_table", 1));
+        k.addRecipe(new Recipe("stick", "minecraft:crafting", List.of(Ingredient.of(2, "minecraft:oak_planks")), "minecraft:stick", 4));
+        k.addRecipe(new Recipe("pick", "playertwo:crafting_table",
+                List.of(Ingredient.of(3, "minecraft:oak_planks"), Ingredient.of(2, "minecraft:stick")), "minecraft:wooden_pickaxe", 1));
+        return k;
+    }
+
+    private static AdapterRegistry adapters() throws java.io.IOException {
+        AdapterRegistry ad = new AdapterRegistry();
+        try (var r = new java.io.InputStreamReader(RoadmapTest.class.getResourceAsStream("/playertwo/adapters/minecraft.json"))) { ad.load(r); }
+        return ad;
+    }
+
+    @Test
+    void exactYieldGatherKeepsRemainingPlan() throws java.io.IOException {
+        // Plan stability: doing A must not change B/C. A gather yielding
+        // exactly its planned count, with a later gather of the same item,
+        // keeps the remaining plan; only surplus covering later gathers
+        // replans (replansWhenGatherYieldsEnoughForLaterSteps).
+        // Storage holds 1 of the 3 logs, so the plan is chest gather 1, then
+        // tree gather 2: a later gather of the same item.
+        Knowledge k = splitLogKnowledge();
+        List<String> decisions = new ArrayList<>();
+        Fake f = new Fake() {
+            @Override public Map<String, Integer> stored() { return Map.of("minecraft:oak_log", 1); }
+            @Override public void decision(String action, String target, String reason) {
+                decisions.add(action + " " + target + " " + reason);
+            }
+            @Override public Status craft(Recipe r, int runs, RecipeSupport s) {
+                for (var in : r.inputs()) {
+                    String use = in.alternatives().stream().filter(a -> inv.getOrDefault(a, 0) >= in.count() * runs).findFirst().orElse(null);
+                    if (use == null) return Status.FAILED;
+                    inv.merge(use, -in.count() * runs, Integer::sum);
+                }
+                inv.merge(r.output(), r.outputCount() * runs, Integer::sum);
+                return Status.SUCCESS;
+            }
+        };
+        var c = new Companion(f, new Planner(k, adapters()));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:wooden_pickaxe", 1));
+        for (int i = 0; i < 20 && !(c.goal() instanceof Goal.Follow); i++) c.tick();
+        assertEquals(1, f.inv.getOrDefault("minecraft:wooden_pickaxe", 0));
+        assertTrue(decisions.stream().anyMatch(d -> d.startsWith("plan-after-step") && d.contains("completed=Gather")
+                && d.contains("sameItemLater=true")), "setup: the plan must have a later gather of the same item " + decisions);
+        long plans = decisions.stream().filter(d -> d.startsWith("plan-chosen")).count();
+        assertEquals(1, plans, "exact-yield steps must not discard and replan the remaining plan " + decisions);
+    }
+
+    @Test
+    void planChangesRecordTriggerAndClassification() throws java.io.IOException {
+        // Plan stability audit: executing a step must not alter the remaining plan
+        // without a recorded trigger. A surplus gather yield and an empty-branch
+        // (prospectable) failure are chance outcomes; both replans must say so,
+        // with remaining-plan fingerprint, and the next plan-chosen must carry it.
+        // Storage holds 1 of the 3 logs: chest gather 1, later tree gather 2.
+        // The chest gather here yields 9 (surplus covering the later gather),
+        // so the remaining plan is replanned for that recorded chance outcome.
+        Knowledge k = splitLogKnowledge();
+        List<String> decisions = new ArrayList<>();
+        Fake f = new Fake() {
+            @Override public Map<String, Integer> stored() { return Map.of("minecraft:oak_log", 1); }
+            @Override public void decision(String action, String target, String reason) {
+                decisions.add(action + " " + target + " " + reason);
+            }
+            @Override public Status gather(String item, int count, Source source) {
+                inv.merge(item, source.kind() == Source.Kind.CHEST ? 9 : count, Integer::sum); // surplus from storage
+                return Status.SUCCESS;
+            }
+            @Override public Status craft(Recipe r, int runs, RecipeSupport s) {
+                for (var in : r.inputs()) {
+                    String use = in.alternatives().stream().filter(a -> inv.getOrDefault(a, 0) >= in.count() * runs).findFirst().orElse(null);
+                    if (use == null) return Status.FAILED;
+                    inv.merge(use, -in.count() * runs, Integer::sum);
+                }
+                inv.merge(r.output(), r.outputCount() * runs, Integer::sum);
+                return Status.SUCCESS;
+            }
+        };
+        var c = new Companion(f, new Planner(k, adapters()));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:wooden_pickaxe", 1));
+        for (int i = 0; i < 20 && !(c.goal() instanceof Goal.Follow); i++) c.tick();
+        assertTrue(decisions.stream().anyMatch(d -> d.contains("replan")
+                && d.contains("trigger=gather-yield") && d.contains("classification=chance")
+                && d.contains("remaining-before=")), decisions.toString());
+        assertTrue(decisions.stream().anyMatch(d -> d.contains("plan-chosen")
+                && d.contains("trigger=gather-yield") && d.contains("plan=[")), decisions.toString());
+
+        // Empty branch: prospectable gather fails, replan is chance, not hand-digging.
+        Knowledge k2 = new Knowledge();
+        k2.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 10, "pickaxe:stone", true));
+        List<String> decisions2 = new ArrayList<>();
+        Fake f2 = new Fake() {
+            @Override public void decision(String action, String target, String reason) {
+                decisions2.add(action + " " + target + " " + reason);
+            }
+            @Override public Status gather(String item, int count, Source source) {
+                problem = "branch exhausted, no minecraft:iron_ore exposed";
+                return Status.FAILED;
+            }
+        };
+        f2.inv.put("minecraft:stone_pickaxe", 1);
+        var c2 = new Companion(f2, new Planner(k2, adapters()));
+        c2.settings(s);
+        c2.setGoal(new Goal.Obtain("minecraft:raw_iron", 1));
+        for (int i = 0; i < 5; i++) c2.tick();
+        assertTrue(decisions2.stream().anyMatch(d -> d.contains("replan")
+                && d.contains("trigger=step-failed") && d.contains("classification=chance")
+                && d.contains("branch exhausted")), decisions2.toString());
+    }
+
     @Test
     void fightingPausesTheJobWhichThenResumes() {
         Fake f = new Fake();

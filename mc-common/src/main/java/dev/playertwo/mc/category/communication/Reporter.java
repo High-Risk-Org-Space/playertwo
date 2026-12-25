@@ -77,7 +77,11 @@ public final class Reporter {
         // 100t): the stall detector reads log lines live, the ring only reaches
         // the post-stall dump — registerPoi x19435 (segment 51304101027) was
         // counted in the dump but invisible to any detector while it repeated.
-        dbg("decision-event " + subsystem + "/" + caller + "/" + action
+        // Not dbg(): identical-line suppression hid replanned identical
+        // commits from the log (audit 2 run 51444077622, 44 step events with
+        // no commit line), so the decision trace could not prove why the
+        // remaining path changed. Every decision event is logged.
+        DebugLog.log(me.getName().getString(), "decision-event " + subsystem + "/" + caller + "/" + action
                 + (at == null ? "" : " @ " + at.toShortString())
                 + (reason == null || reason.isEmpty() ? "" : " " + reason));
         events.add(new EventRing.Event(me.tickCount, subsystem, caller, action,
@@ -94,7 +98,7 @@ public final class Reporter {
 
     /** Brain decision (goal/plan/step/idle/stop) recorded with tick, position and reason. */
     public void decision(String action, String target, String reason) {
-        dbg("decision-event decision/brain/" + action
+        DebugLog.log(me.getName().getString(), "decision-event decision/brain/" + action
                 + (target == null || target.isEmpty() ? "" : " " + target)
                 + (reason == null || reason.isEmpty() ? "" : " " + reason));
         events.add(new EventRing.Event(me.tickCount, "decision", "brain", action,
