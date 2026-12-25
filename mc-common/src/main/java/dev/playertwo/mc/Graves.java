@@ -59,7 +59,20 @@ final class Graves {
             retrieve.addProperty("goal", "Retrieve");
             retrieve.addProperty("dim", deathDim);
             retrieve.addProperty("x", deathAt.getX()); retrieve.addProperty("y", deathAt.getY()); retrieve.addProperty("z", deathAt.getZ());
-            retrieve.add("then", state.has("goal") ? state.get("goal") : new com.google.gson.JsonObject());
+            // Dying again while going back for earlier drops must not wrap the
+            // Retrieve in another Retrieve: nested retrieves piled up on the wither
+            // hunt. Keep the pending retrieve chain and go to this death spot first.
+            var pending = state.has("goal") ? state.get("goal") : null;
+            if (pending != null && pending.isJsonObject() && pending.getAsJsonObject().has("goal")
+                    && "Retrieve".equals(pending.getAsJsonObject().get("goal").getAsString())) {
+                var inner = pending.getAsJsonObject();
+                boolean sameSpot = inner.has("x") && inner.has("y") && inner.has("z")
+                        && inner.get("x").getAsInt() == deathAt.getX() && inner.get("y").getAsInt() == deathAt.getY()
+                        && inner.get("z").getAsInt() == deathAt.getZ();
+                if (!sameSpot) retrieve.add("then", inner); // earlier drops elsewhere stay in the chain
+                else if (inner.has("then")) retrieve.add("then", inner.get("then"));
+                else retrieve.add("then", new com.google.gson.JsonObject());
+            } else retrieve.add("then", pending != null ? pending : new com.google.gson.JsonObject());
             state.add("goal", retrieve);
         }
         String where;
