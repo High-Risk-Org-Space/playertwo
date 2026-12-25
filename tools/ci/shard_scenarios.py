@@ -94,9 +94,23 @@ def main():
     parser.add_argument("--regex", default="")
     parser.add_argument("--also-set", action="append", default=[],
                         help="Additional scenario set to shard into the same matrix (shard numbers stay unique)")
+    parser.add_argument("--component", default="",
+                        help="Keep only scenarios of this component (tools/ci/scenario_components.json), or 'all'")
     args = parser.parse_args()
 
+    component = args.component.strip().lower()
+    components = {}
+    if component:
+        components = {name: comp.lower() for name, comp in json.loads(
+            (pathlib.Path(__file__).resolve().parent / "scenario_components.json").read_text()).items()}
+        known = sorted(set(components.values()))
+        if component != "all" and component not in known:
+            raise SystemExit(f"unknown component {args.component!r}; use one of: all, " + ", ".join(known))
+
     sets = [args.set] + list(args.also_set)
+    # component=all with no explicit set means the full matrix: base plus the outcomes set.
+    if component and not args.set and not args.also_set:
+        sets = ["", "outcomes"]
     include = []
     shard_no = 0
     for scenario_set in sets:
@@ -104,12 +118,19 @@ def main():
         if args.regex:
             pattern = re.compile(args.regex)
             names = [name for name in names if pattern.search(name)]
+        if component and component != "all":
+            names = [name for name in names if components.get(name) == component]
         if not names:
+            # A component can live entirely in the base set or entirely in outcomes.
+            if len(sets) > 1:
+                continue
             raise SystemExit(f"[scenario:{args.regex}] matches no scenario in set {scenario_set or 'base'}")
         label = scenario_set or "base"
         for shard in partition(names):
             shard_no += 1
             include.append({"shard": shard_no, "count": len(shard), "regex": shard_regex(shard), "set": label})
+    if not include:
+        raise SystemExit(f"component {args.component!r} regex {args.regex!r} matches no scenario")
     print(json.dumps({"include": include}))
 
 
