@@ -4,7 +4,7 @@ Pass/fail and time-to-pass double as benchmarks.   usage: scenarios.py <gradle-m
 import pathlib as _pathlib, sys as _sys
 _sys.path.insert(0, str(_pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
-from stall import StallDetector, GoalFailureDetector
+from stall import StallDetector, GoalFailureDetector, scenario_allow_idle, chain_link_count
 import os, random, re, subprocess, sys, threading, time, pathlib
 
 MOD, FLAGS = sys.argv[1], sys.argv[2:]
@@ -1537,7 +1537,7 @@ def hunt_around_wall(ox):
     return cmds, (ox + 5, -60, 6), gear, "get 1 beef", \
         lambda y, inv, log: inv.get("minecraft:beef", 0) >= 1
 
-SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
+SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool, True),
              ("use a crafting table already standing", 90, standing_table),
              ("climb out of a shaft with blocks", 150, lambda ox: shaft(ox, True)),
              ("dig out of a shaft empty-handed", 240, lambda ox: shaft(ox, False)),
@@ -1575,14 +1575,14 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("empty a chest into another", 120, linked("empty")),
              ("fill a chest from another", 120, linked("fill")),
              ("keep a chest stocked", 90, keeping),
-             ("keep to a stock rule", 90, stock_rule),
-             ("restock a marked slot from a chest", 120, restock_from_chest),
-             ("restock a marked slot by crafting", 120, restock_by_crafting),
+             ("keep to a stock rule", 90, stock_rule, True),
+             ("restock a marked slot from a chest", 120, restock_from_chest, True),
+             ("restock a marked slot by crafting", 120, restock_by_crafting, True),
              ("restock resumes after an active order", 120, restock_waits_for_order),
              ("auto-deposit full junk pack at base, keep spares and restock stock, finish goal", 180, auto_deposit_full_pack),
              ("load a brewing stand", 90, brewing),
              ("die mid-order, respawn at spawn, retrieve its things and resume the order", 300, death_and_revival),
-             ("dismiss removes the companion without respawning it", 60, dismiss_removes),
+             ("dismiss removes the companion without respawning it", 60, dismiss_removes, True),
              ("shoot a husk with a bow", 120, archery),
              ("thin a herd", 120, butchering),
              ("pick cocoa", 90, cocoa),
@@ -1622,7 +1622,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool),
              ("enchant fetches lapis from storage first", 180, enchant_lapis_from_storage),
              ("dig leaves of two species with shears, axe carried", 180, leaves_with_shears),
              ("place layout with derived support, door and sign", 120, layout_support),
-             ("equip shield to offhand and better chestplate", 60, equip_shield_and_armour),
+             ("equip shield to offhand and better chestplate", 60, equip_shield_and_armour, True),
              ("anvil repair fetches material from storage first", 180, anvil_material_from_storage),
              ("enchant obtains levels from stored bottles and retries", 240, enchant_bottles_from_storage),
              ("earn experience from mining, a furnace and a kill", 240, experience),
@@ -2174,7 +2174,7 @@ def flooded_room(ox):
         return probe(f"execute if entity @e[type=playertwo:companion,x={ox+4},y=-60,z=5,distance=..12]", f"BREATHING {ox}")(y, inv, log) and "diag air=" in log and "diag died" not in log
     return cmds, (ox + 4, -60, 5), gear, None, passed
 
-SCENARIOS.append(("get out from under a roof under water", 70, flooded_room))
+SCENARIOS.append(("get out from under a roof under water", 70, flooded_room, True))
 
 def floor_of(block, spare, tool=None):
     """Logs only reachable by pillaring, over a floor of one tagged block: some drop themselves, some something else,
@@ -2203,7 +2203,7 @@ def perception(ox):
     # Exhaustive: every registered item/block, display name + id form (docs/order-name-perception-spec.md).
     return [], (ox + 2, -60, 5), ["companion perception"], "stay", \
         lambda y, inv, log: "PERCEPTION PASS" in log
-SCENARIOS.append(("perception: every item/block name resolves exactly", 60, perception))
+SCENARIOS.append(("perception: every item/block name resolves exactly", 60, perception, True))
 
 def sleep_in_bed(ox):
     # Sleep primitive: bed standing, night; respawn set + asleep event, wakes.
@@ -2243,7 +2243,7 @@ def hungry_eats_own_food(ox):
     return [], (ox + 2, -60, 5), gear, "follow", \
         lambda y, inv, log: inv.get("minecraft:bread", 0) < 2 and "useHeldItem" in log \
             and any(int(m) > 8 for m in re.findall(r"finished.*ownHunger=(\d+)", log))
-SCENARIOS.append(("hungry companion eats its own food, hunger rises", 60, hungry_eats_own_food))
+SCENARIOS.append(("hungry companion eats its own food, hunger rises", 60, hungry_eats_own_food, True))
 
 def milk_cures_poison(ox):
     # Drink derivation: poisoned + milk bucket carried -> drinks the cure, bucket remains.
@@ -2251,7 +2251,7 @@ def milk_cures_poison(ox):
             "effect give @e[type=playertwo:companion,distance=..24] minecraft:poison 30 0 true"]
     return [], (ox + 2, -60, 5), gear, "follow", \
         lambda y, inv, log: "cure" in log and "finished" in log and "milk_bucket" in log
-SCENARIOS.append(("poisoned companion drinks milk cure", 60, milk_cures_poison))
+SCENARIOS.append(("poisoned companion drinks milk cure", 60, milk_cures_poison, True))
 
 def drinks_healing_potion(ox):
     # Potion loaded must be drunk: hurt + healing potion carried -> drinks it,
@@ -2260,7 +2260,7 @@ def drinks_healing_potion(ox):
             f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 12 minecraft:generic"]
     return [], (ox + 2, -60, 5), gear, "follow", \
         lambda y, inv, log: "drink" in log and "finished" in log and "minecraft:potion" in log
-SCENARIOS.append(("hurt companion drinks healing potion", 60, drinks_healing_potion))
+SCENARIOS.append(("hurt companion drinks healing potion", 60, drinks_healing_potion, True))
 
 def totem_held_offhand(ox):
     # Death-save derivation: hurt with a hostile close -> totem held in offhand.
@@ -2270,7 +2270,7 @@ def totem_held_offhand(ox):
             f"execute as @e[type=playertwo:companion,distance=..24] run damage @s 14 minecraft:generic"]
     return cmds, (ox + 2, -60, 5), gear, "follow", \
         lambda y, inv, log: "hold-offhand" in log
-SCENARIOS.append(("lethal risk: totem held in offhand", 60, totem_held_offhand))
+SCENARIOS.append(("lethal risk: totem held in offhand", 60, totem_held_offhand, True))
 
 def planner_obtains_food_when_hungry(ox):
     # Planner obtains quantified food for own hunger: hungry, no consumable
@@ -2279,7 +2279,7 @@ def planner_obtains_food_when_hungry(ox):
     return [], (ox + 2, -60, 5), gear, "follow", \
         lambda y, inv, log: "hunger-obtain" in log \
             and (inv.get("minecraft:bread", 0) >= 1 or "useHeldItem" in log)
-SCENARIOS.append(("hungry with no food: planner obtains food", 120, planner_obtains_food_when_hungry))
+SCENARIOS.append(("hungry with no food: planner obtains food", 120, planner_obtains_food_when_hungry, True))
 
 def goto_across_water(ox):
     # Navigate swim leg: exact goto across a water strip, no bridge blocks carried.
@@ -2298,7 +2298,7 @@ def reporting(ox):
         return "Report saved" in log and "[Upload zip]" in log and "[New issue]" in log
     return [], (ox + 5, -60, 5), [], None, passed
 
-SCENARIOS.append(("report a problem", 40, reporting))
+SCENARIOS.append(("report a problem", 40, reporting, True))
 
 def telemetry_switch(ox):
     """Telemetry is on by default, and says which installation this is."""
@@ -2308,14 +2308,14 @@ def telemetry_switch(ox):
         return "Telemetry on. Install " in log
     return [], (ox + 5, -60, 5), [], None, passed
 
-SCENARIOS.append(("telemetry is on by default", 40, telemetry_switch))
+SCENARIOS.append(("telemetry is on by default", 40, telemetry_switch, True))
 
 def cooperation_chest_tool(ox):
     """A freshly spawned companion glances at a nearby chest and takes a spare tool without being told."""
     cmds = [f"setblock {ox+7} -60 5 minecraft:chest", f"item replace block {ox+7} -60 5 container.0 with minecraft:stone_pickaxe 1"]
     return cmds, (ox + 5, -60, 5), [], "follow", lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 1
 
-SCENARIOS.append(("cooperation: fresh companion takes spare tool from nearby chest", 60, cooperation_chest_tool))
+SCENARIOS.append(("cooperation: fresh companion takes spare tool from nearby chest", 60, cooperation_chest_tool, True))
 
 KIT = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
        "companion give minecraft:stone_shovel 1", "companion give minecraft:stone_hoe 1",
@@ -2330,7 +2330,7 @@ def stocking_chest_spare(ox):
     gear = [g for g in KIT if "stone_axe" not in g] + ["companion give minecraft:stone_axe 1 damage125"]
     return cmds, (ox + 5, -60, 5), gear, "follow", \
         lambda y, inv, log: inv.get("minecraft:stone_axe", 0) >= 2 and "default-stocking" in log
-SCENARIOS.append(("default stocking: worn axe spare withdrawn from chest", 90, stocking_chest_spare))
+SCENARIOS.append(("default stocking: worn axe spare withdrawn from chest", 90, stocking_chest_spare, True))
 
 def stocking_crafted_spare(ox):
     # Low pickaxe, no chest spare, materials carried -> spare crafted.
@@ -2340,7 +2340,7 @@ def stocking_crafted_spare(ox):
         "companion give minecraft:crafting_table 1"]
     return [], (ox + 5, -60, 5), gear, "follow", \
         lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 2 and "default-stocking" in log
-SCENARIOS.append(("default stocking: worn pickaxe spare crafted from carried materials", 90, stocking_crafted_spare))
+SCENARIOS.append(("default stocking: worn pickaxe spare crafted from carried materials", 90, stocking_crafted_spare, True))
 
 def stocking_missing_kinds(ox):
     # Missing digging types stocked from chest before an order arrives.
@@ -2350,7 +2350,7 @@ def stocking_missing_kinds(ox):
     gear = [g for g in KIT if "stone_hoe" not in g and "shears" not in g]
     return cmds, (ox + 5, -60, 5), gear, "follow", \
         lambda y, inv, log: inv.get("minecraft:stone_hoe", 0) >= 1 and inv.get("minecraft:shears", 0) >= 1
-SCENARIOS.append(("default stocking: missing hoe and shears stocked from chest", 120, stocking_missing_kinds))
+SCENARIOS.append(("default stocking: missing hoe and shears stocked from chest", 120, stocking_missing_kinds, True))
 
 def explore_east(ox):
     """A leg far beyond the forceloaded arena: the chunks ahead have to be held loaded by the companion itself."""
@@ -2478,7 +2478,7 @@ def water_case(kind, seed):
     return build
 
 SEED = int(os.environ.get("SEED", "1"))
-MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, water_case(kind, SEED * 100 + i))
+MOD_SCENARIOS["water"] = [(f"stay alive: {kind} (seed {SEED * 100 + i})", 70, water_case(kind, SEED * 100 + i)) + ((True,) if kind != "mining" else ())
                           for i, kind in enumerate(["roofed", "ledges", "mining", "current", "open pool", "roofed", "ledges", "mining"])]
 
 
@@ -2652,7 +2652,8 @@ try:
     for c in ("gamerule doDaylightCycle false", "gamerule doMobSpawning false", "companion debug on"): send(c)
     if os.environ.get("TICK_RATE"): send("tick rate " + os.environ["TICK_RATE"])  # 1.21.1+; speeds the whole server
     if os.environ.get("RANDOM_TICK"): send("gamerule randomTickSpeed " + os.environ["RANDOM_TICK"])
-    for i, (name, limit, build) in enumerate(SCENARIOS):
+    for i, scenario in enumerate(SCENARIOS):
+        name, limit, build = scenario[:3]
         ox = i * 64
         cmds, pos, gear, order, passed = build(ox)
         dimension = "minecraft:the_end" if SUFFIX == "dragon" else None
@@ -2703,8 +2704,10 @@ try:
         # repeated action loop, or stillness with unchanged pos/goal/inv
         # aborts early with dump instead of burning the cap.
         stall = StallDetector(); log_seen = len(lines)
-        allow_idle = (not order) or order.split()[0] in ("follow", "stay") or "idle" in name
-        goal_failure = GoalFailureDetector(allow_idle=allow_idle)
+        # Explicit per-scenario flag only. Orders sent via gear or later from the
+        # pass check, and names containing "idle", still fail fast.
+        allow_idle = scenario_allow_idle(scenario)
+        goal_failure = GoalFailureDetector(allow_idle=allow_idle, chain_links=chain_link_count(order, gear))
         while time.time() - t0 < wall_safety and proc.poll() is None and not ok:
             time.sleep(3)
             y, inv = status(pos, dimension)
