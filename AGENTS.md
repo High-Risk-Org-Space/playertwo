@@ -6,7 +6,7 @@
 3. **Keep local checks fast — never run local Minecraft scenario servers:**
    - This is a public repo. Do **not** run `tools/ci/scenarios.py`, `playthrough.py`, `runServer`, or `runClient` locally.
    - Local verification is limited to fast checks: `:core:test`, `python3 tools/ci/check_entitybody_map.py`, `python3 tools/ci/check_exec.py`, `python3 tools/ci/check_scenarios.py`, `python3 tools/ci/test_failfast.py`, and loader compiles (`fabric-1.21.1`, `neoforge-1.21.1`, `fabric-1.20.1`, `forge-1.20.1`).
-4. **Merge completed fix branches into the test branch**, then run **one combined parallel scenario test pass on GitHub Actions VMs** using multi-companion execution (same world, multiple companions per instance doing different tasks across VM shards). A push or PR on a `test/*` branch triggers that full component scenario matrix directly (4 companions per instance). Do not push temporary `gaptest/*` branches to start CI.
+4. **Merge completed fix branches into the test branch**, then run **one combined parallel scenario test pass on GitHub Actions VMs** using multi-companion execution (same world, multiple companions per instance doing different tasks across VM shards). Ordinary PRs run only `Fast PR Gate` (`pr-fast.yml`); add an explicit `[scenario:<regex>]` or `[set:<name>]` marker to the PR title/body to trigger targeted scenario shards in `build.yml`. Do not push temporary `gaptest/*` branches to start CI.
    - The whole-chain playthrough (dragon / spawn-to-Ender-Dragon, including `playthrough-segments.yml`) is **manual-trigger only** (`workflow_dispatch`). Trigger it only after the component gaps are solved.
 5. **Merge the test branch into `dev`** via PR once the GitHub Actions run passes.
 

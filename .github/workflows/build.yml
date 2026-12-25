@@ -1,20 +1,22 @@
 name: build
-# Every push runs the basic gate: :core:test, the telemetry worker test, and a build of fabric-1.21.1, neoforge-1.21.1,
-# fabric-1.20.1 and forge-1.20.1. Pull requests get the same gate from pr-fast.yml.
+# Only pushes to `dev` run the full build gate (with jar upload, Ed25519 signing, GitHub pre-release, and Modrinth upload).
+# Feature-branch pushes do not trigger this workflow; pull requests get the quick gate from pr-fast.yml (Fast PR Gate).
 #
-# Intention-based tests: "[scenario:<regex>]" (plus optional "[module:<name>]" / "[set:<name>]") in the commit message, or in the
-# title/body of the PR the commit belongs to (so squash merges keep it), runs only the matching scenarios on one module.
+# Intention-based tests: "[scenario:<regex>]" (plus optional "[module:<name>]" / "[set:<name>]") in the commit message on `dev`,
+# or in the title/body of the PR (so squash merges keep it), runs only the matching scenarios on one module.
+# Ordinary PRs without an explicit marker skip scenario jobs entirely.
 # "[set:playthrough]" alone runs the whole-chain fresh-world playthrough (tools/ci/playthrough.py) instead.
 #
 # Only `dev` publishes. After the gate passes and all four jars exist, the publish job signs them (detached Ed25519, key only in
 # that job), writes SHA256SUMS, and creates one GitHub pre-release; the modrinth job then uploads the same jars as alpha versions.
-# Heavy tests are not run here: see nightly.yml.
+# Heavy tests are not run here: see release-nightly.yml.
 on:
   push:
-    branches: ["**"]
+    branches: [dev]
     tags-ignore: ["**"]
   pull_request:
-    types: [opened, reopened, edited] # opening a PR, or editing its title/body, can add or change a marker
+    branches: [dev, main]
+    types: [opened, reopened, edited] # opening a PR, or editing its title/body, can add or change a [scenario:...] / [set:...] marker
   workflow_dispatch:
     inputs:
       modrinth_tag:
@@ -31,7 +33,7 @@ env:
   LOADER_MODULES: fabric-1.21.1 neoforge-1.21.1 fabric-1.20.1 forge-1.20.1
 jobs:
   gate:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     # a newer push to the same branch supersedes this run
@@ -82,7 +84,15 @@ jobs:
   # once (tools/ci/shard_scenarios.py). The whole-chain playthrough without a
   # scenario regex is one run and stays a single shard.
   scenario-prepare:
-    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.playthrough == true)
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+      || (github.event_name == 'pull_request' && (
+        contains(github.event.pull_request.title, '[scenario:')
+        || contains(github.event.pull_request.title, '[set:')
+        || contains(github.event.pull_request.body, '[scenario:')
+        || contains(github.event.pull_request.body, '[set:')
+      ))
+      || (github.event_name == 'workflow_dispatch' && inputs.playthrough == true)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { contents: read, pull-requests: read }
