@@ -158,7 +158,9 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/category/communication/CommunicationHost.java", "CommunicationHost", new Placement.System("Communication"), "read access from the body to the communication owner"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/Bag.java", "Bag", cat(Category.INVENTORY), "inside of a backpack item"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/navigation/SwimMoveControl.java", "SwimMoveControl", cat(Category.NAVIGATION), "swim-aware move control"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Memory.java", "Memory", new Placement.System("Perception:Memory"), "perception memory owner: shared POI registration, lookup and pricing"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Recognition.java", "Recognition", new Placement.System("Perception:Recognition"), "perception recognition owner: naming what a thing is"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Sight.java", "Sight", new Placement.System("Perception:Sight"), "perception sight owner: line-of-sight scan, biome, surface and nearby block sensing"),
             c("mc-common/src/main/java/dev/playertwo/mc/client/CompanionRenderer.java", "CompanionRenderer", INFRA, "client rendering"),
             c("mc-common/src/main/java/dev/playertwo/mc/client/CompanionScreen.java", "CompanionScreen", INFRA, "client GUI screen")
     );

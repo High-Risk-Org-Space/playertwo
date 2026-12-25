@@ -90,6 +90,10 @@ final class EntityBody implements Body {
     private final Explorer explorer;
     /** Communication owner: say/problem/debug/decision timeline. */
     final dev.playertwo.mc.category.communication.Reporter reporter;
+    /** Perception: Sight owner. */
+    final dev.playertwo.mc.category.perception.Sight sight;
+    /** Perception: Memory owner. */
+    final dev.playertwo.mc.category.perception.Memory memory;
 
     EntityBody(CompanionEntity me) {
         this.me = me;
@@ -100,6 +104,8 @@ final class EntityBody implements Body {
         explorer = new Explorer(me, this);
         reporter = new dev.playertwo.mc.category.communication.Reporter(me);
         reporter.bind(new CommunicationAccess());
+        sight = new dev.playertwo.mc.category.perception.Sight(me, seen, SCAN_RADIUS);
+        memory = new dev.playertwo.mc.category.perception.Memory(me, seen, reporter);
         seenCooldown = 0; // first plan must know what is in sight; stagger only applies to later scans via Budget
     }
 
@@ -814,10 +820,7 @@ final class EntityBody implements Body {
     }
 
     /** Biome id where the companion stands. */
-    String biomeHere() {
-        return level().getBiome(me.blockPosition()).unwrapKey()
-                .map(k -> k.location().toString()).orElse("unknown");
-    }
+    String biomeHere() { return sight.biomeHere(); }
     @Override public Status work(dev.playertwo.core.work.Order order) { return runner.run(order); }
 
     @Override
@@ -1598,25 +1601,7 @@ final class EntityBody implements Body {
     }
 
     /** Count blocks around the companion so the planner knows what's really nearby. */
-    private void scanSeen() {
-        Map<String, Integer> counts = new HashMap<>();
-        BlockPos c = me.blockPosition();
-        int r = SCAN_RADIUS; // same reach findBlock gathers from: planner must not call nearby ore/wheat unseen
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -r; x <= r; x++) for (int y = -r / 2; y <= r; y++) for (int z = -r; z <= r; z++) {
-            BlockState s = level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z));
-            // No x-ray: only blocks with a clear line of sight count as seen. An exposed
-            // cave ore behind stone is not knowledge a player would have.
-            if (!s.isAir() && visible(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s))) counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
-        }
-        // One sensing rule: mobs count only with line of sight, same as blocks.
-        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(24))) {
-            if (e != me && me.hasLineOfSight(e)) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
-        }
-        seen.replace(counts);
-        refreshPoiFactors();
-        seen.setBlocked(KnowledgeLoader.blockedHere(level()));
-    }
+    private void scanSeen() { sight.scanSeen(memory::refreshPoiFactors); }
 
     // ---- Body -------------------------------------------------------------------
 
@@ -1874,86 +1859,27 @@ final class EntityBody implements Body {
     }
 
     // ---- shared POIs: work at the base/farm/ranch/mine, not wherever we stand ----
-    void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) {
-        var data = WorldData.get(level().getServer());
-        if (!data.pois(me.ownerId()).register(kind, name, WorldData.spot(level(), at), radius, detail)) return;
-        data.changed();
-        event("poi", "registerPoi", kind.name().toLowerCase(java.util.Locale.ROOT), at, name + " " + detail);
-    }
+    void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) { memory.registerPoi(kind, name, at, radius, detail); }
 
     /** Observed storage is base storage: register STORAGE POI so blocked-goal
      *  base return has somewhere to go even without a shelter build. */
-    void noteStorage(BlockPos at) {
-        BlockPos known = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
-        if (known == null || !known.equals(at))
-            registerPoi(dev.playertwo.core.work.Pois.Kind.STORAGE, "storage chest", at, 8, "observed");
-    }
+    void noteStorage(BlockPos at) { memory.noteStorage(at); }
 
     /** Nearest shared POI of a kind in this dimension, or null. */
-    BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) {
-        var poi = WorldData.get(level().getServer()).pois(me.ownerId())
-                .nearest(kind, WorldData.spot(level(), me.blockPosition()));
-        return poi.map(p -> WorldData.pos(p.at())).orElse(null);
-    }
+    BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) { return memory.poiAt(kind); }
 
     /** Price sources worked at a shared POI by distance to that POI, so the
      *  planner prefers the known ranch/mine/farm over unseen searching, and
      *  prices a far site honestly. Quantified goals only: this changes source
      *  cost, never invents a goal. */
-    void refreshPoiFactors() {
-        var pois = WorldData.get(level().getServer()).pois(me.ownerId());
-        Map<String, Double> factors = new HashMap<>();
-        var here = WorldData.spot(level(), me.blockPosition());
-        for (var poi : pois.all()) {
-            if (!poi.at().dim().equals(here.dim())) continue;
-            double d = Math.sqrt(poi.at().x() - here.x() == 0 && poi.at().z() - here.z() == 0 ? 0
-                    : Math.pow(poi.at().x() - here.x(), 2) + Math.pow(poi.at().z() - here.z(), 2));
-            double factor = 0.5 + d / 64.0;
-            switch (poi.kind()) {
-                case RANCH -> factors.merge(poi.name(), factor, Math::min);
-                case FARM -> { if (!poi.detail().isEmpty()) factors.merge(poi.detail(), factor, Math::min); }
-                case MINE -> factors.merge("poi:mine", factor, Math::min);
-                default -> { }
-            }
-        }
-        // Prospectable sources share the mine POI price under their own ids.
-        Double mine = factors.remove("poi:mine");
-        if (mine != null) for (String id : KnowledgeLoader.PROSPECTABLE_IDS) factors.merge(id, mine, Math::min);
-        seen.setPoiFactors(factors);
-    }
+    void refreshPoiFactors() { memory.refreshPoiFactors(); }
 
     /** Player assignment entry point (/companion poi). */
-    String assignPoi(String kindName, String name, BlockPos at) {
-        dev.playertwo.core.work.Pois.Kind kind;
-        try { kind = dev.playertwo.core.work.Pois.Kind.valueOf(kindName.toUpperCase(java.util.Locale.ROOT)); }
-        catch (IllegalArgumentException e) { return "unknown POI kind " + kindName + " (base farm ranch mine construction station storage portal)"; }
-        var data = WorldData.get(level().getServer());
-        data.pois(me.ownerId()).assign(kind, name, WorldData.spot(level(), at), 32);
-        data.changed();
-        event("poi", "assignPoi", kind.name().toLowerCase(java.util.Locale.ROOT), at, name);
-        return kind.name().toLowerCase(java.util.Locale.ROOT) + " '" + name + "' set at " + at.toShortString()
-                + " - work of that kind happens there until cleared";
-    }
+    String assignPoi(String kindName, String name, BlockPos at) { return memory.assignPoi(kindName, name, at); }
 
-    String clearPoi(String kindName, String name) {
-        dev.playertwo.core.work.Pois.Kind kind;
-        try { kind = dev.playertwo.core.work.Pois.Kind.valueOf(kindName.toUpperCase(java.util.Locale.ROOT)); }
-        catch (IllegalArgumentException e) { return "unknown POI kind " + kindName; }
-        var data = WorldData.get(level().getServer());
-        boolean removed = data.pois(me.ownerId()).remove(kind, name);
-        if (removed) data.changed();
-        return removed ? "cleared " + kindName + (name == null ? "" : " '" + name + "'") : "no such POI";
-    }
+    String clearPoi(String kindName, String name) { return memory.clearPoi(kindName, name); }
 
-    String poiSummary() {
-        var all = WorldData.get(level().getServer()).pois(me.ownerId()).all();
-        if (all.isEmpty()) return "none";
-        StringBuilder b = new StringBuilder();
-        for (var p : all) b.append(p.kind()).append(' ').append(p.name()).append(" @ ").append(p.at().dim())
-                .append(' ').append(p.at().show()).append(" r=").append(p.radius())
-                .append(p.detail().isEmpty() ? "" : " (" + p.detail() + ")").append("; ");
-        return b.toString();
-    }
+    String poiSummary() { return memory.poiSummary(); }
 
     @Override
     public Status gather(String item, int count, Source source) {
@@ -3190,24 +3116,10 @@ final class EntityBody implements Body {
     // ---- no x-ray: only what a player could see ---------------------------------------------
 
     /** True if any face of the block touches something see-through (air, leaves, glass, water...). */
-    private boolean exposed(BlockPos p) {
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) if (!level().getBlockState(p.relative(d)).canOcclude()) return true;
-        return false;
-    }
+    private boolean exposed(BlockPos p) { return sight.exposed(p); }
 
     /** An exposed face with a clear line (leaves count as see-through) from our eyes. */
-    boolean visible(BlockPos p) {
-        if (!exposed(p)) return false;
-        Vec3 eye = me.getEyePosition();
-        if (eye.distanceToSqr(Vec3.atCenterOf(p)) < 2.0) return true;
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
-            if (level().getBlockState(p.relative(d)).canOcclude()) continue;
-            Vec3 face = Vec3.atCenterOf(p).add(d.getStepX() * 0.45, d.getStepY() * 0.45, d.getStepZ() * 0.45);
-            var hit = level().clip(new net.minecraft.world.level.ClipContext(eye, face, net.minecraft.world.level.ClipContext.Block.VISUAL, net.minecraft.world.level.ClipContext.Fluid.NONE, me));
-            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS || hit.getBlockPos().equals(p)) return true;
-        }
-        return false;
-    }
+    boolean visible(BlockPos p) { return sight.visible(p); }
 
     // ---- prospecting: stair down to the ore's level, then branch mine ------------------------
 
@@ -3834,14 +3746,7 @@ final class EntityBody implements Body {
     private boolean escaping;
 
     /** Ground level around us: the median of the eight neighbouring columns, so our own open shaft or one adjacent trunk doesn't fool it. */
-    private int surfaceAround() {
-        int[] h = new int[8];
-        int i = 0;
-        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (dx != 0 || dz != 0)
-            h[i++] = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX() + dx, me.getBlockZ() + dz);
-        Arrays.sort(h);
-        return h[4];
-    }
+    private int surfaceAround() { return sight.surfaceAround(); }
 
     /** At least this many blocks below the surrounding ground (an open shaft counts: the pathfinder can't climb out of it). */
     private boolean below(int depth) { return me.getBlockY() <= surfaceAround() - depth; }
@@ -3855,18 +3760,7 @@ final class EntityBody implements Body {
      * while hunt re-entered "underground" escape from the same state
      * x18010/x29258 (pearls, run 51483212093).
      */
-    private boolean surfaceHere() {
-        BlockPos p = me.blockPosition();
-        if (me.isInWater() || enclosedHere() || !level().canSeeSky(p.above())) return false;
-        if (p.getY() >= surfaceAround() - 2) return true;
-        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            BlockPos side = p.relative(d);
-            int sideGround = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    side.getX(), side.getZ());
-            if (open(side) && open(side.above()) && sideGround <= p.getY() + 2) return true;
-        }
-        return false;
-    }
+    private boolean surfaceHere() { return sight.surfaceHere(); }
 
     /** After a wedged escape gave up here, don't immediately re-escape into the same wedge (iron run 50616179526 looped shield->escape->give-up for the whole cap). */
     private boolean escapeCoolingDown() {
@@ -5146,18 +5040,7 @@ final class EntityBody implements Body {
     }
 
     /** Nearest block of this id within scan range, or null. */
-    private BlockPos nearestBlock(String id) {
-        BlockPos c = me.blockPosition(), best = null;
-        double bestDist = Double.MAX_VALUE;
-        for (BlockPos q : BlockPos.betweenClosed(c.offset(-SCAN_RADIUS, -SCAN_RADIUS / 2, -SCAN_RADIUS),
-                c.offset(SCAN_RADIUS, SCAN_RADIUS / 2, SCAN_RADIUS))) {
-            if (!level().hasChunkAt(q)) continue;
-            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString().equals(id)) continue;
-            double d = q.distSqr(c);
-            if (d < bestDist) { bestDist = d; best = q.immutable(); }
-        }
-        return best;
-    }
+    private BlockPos nearestBlock(String id) { return sight.nearestBlock(id); }
 
     private void ensureBuildAnchor(Goal.Build build) {
         // A shelter anchor that already failed as unreachable is re-sited on retry, not
@@ -6801,10 +6684,7 @@ final class EntityBody implements Body {
     private void wander() { wander(false); }
 
     /** Roof overhead within two blocks: inside a shelter/cave, not open sky. */
-    private boolean enclosedHere() {
-        BlockPos above = me.blockPosition().above(2);
-        return !level().getBlockState(above).getCollisionShape(level(), above).isEmpty();
-    }
+    private boolean enclosedHere() { return sight.enclosedHere(); }
 
     /** Chunk cells (packed) already searched for trees on this job, and how many times each has been headed for. */
     private final Set<Long> surveyed = new HashSet<>();
@@ -8426,17 +8306,7 @@ final class EntityBody implements Body {
 
 
     /** Nearest standing block of this id within r of the station, or null. */
-    private BlockPos nearbyBlock(String id, int r) {
-        BlockPos best = null;
-        double bestDist = Double.MAX_VALUE;
-        for (BlockPos q : BlockPos.betweenClosed(station.offset(-r, -2, -r), station.offset(r, 2, r))) {
-            if (!level().hasChunkAt(q)) continue;
-            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString().equals(id)) continue;
-            double d = q.distSqr(station);
-            if (d < bestDist) { bestDist = d; best = q.immutable(); }
-        }
-        return best;
-    }
+    private BlockPos nearbyBlock(String id, int r) { return sight.nearbyBlock(station, id, r); }
 
     /**
      * Feed a gas-chain input to the chemical oxidizer beside the station instead of into
