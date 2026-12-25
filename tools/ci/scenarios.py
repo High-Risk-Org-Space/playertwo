@@ -119,6 +119,7 @@ def wait_for(pattern, secs, start=0):
 class _PerScenario(threading.local):
     gametime = None
     last = None
+    time_fresh = False  # did the latest status() see its own "time query gametime" reply?
 _STATE = _PerScenario()
 class _Slot:
     """Per-scenario-thread view of a shared slot (concurrent scenarios must not overwrite each other)."""
@@ -127,6 +128,13 @@ class _Slot:
     def __setitem__(self, i, v): setattr(_STATE, self.attr, v)
 GAMETIME = _Slot("gametime")
 LAST = _Slot("last")  # (xyz, goal) of nearest companion, for stall signature
+TIME_FRESH = _Slot("time_fresh")
+PROBE_SEQ = [0]  # sequence for probe end markers
+PROBE_REPLY_WAIT = 15.0  # bounded wait for a probe reply when the server thread lags
+FINAL_PROOF_POLLS = 12  # probe proofs need one poll per probed cell
+CAP_GRACE_POLLS = 2  # extra proof polls after the game-tick cap is crossed
+STATUS_REPLY_WAIT = 1.5  # normal wait for the time + status replies
+LATE_REPLY_WAIT = 15.0  # extra bounded wait when the server thread lags behind the console
 def status(pos, dimension=None):
     """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
     mark = len(lines)  # before the time query, so a fast reply is never missed (stale g0 = bogus game-tick counts)
@@ -134,7 +142,7 @@ def status(pos, dimension=None):
     send((f"execute in {dimension} run " if dimension else "") + "companion status", 0 if TARGET_RATE else 1.5)
     if TARGET_RATE:
         # wait for the reply itself (up to 1.5 s) instead of a fixed 1.5 s pause
-        end = time.time() + 1.5
+        end = time.time() + STATUS_REPLY_WAIT
         while time.time() < end and proc.poll() is None:
             seen_now = lines[mark:]
             # debug lines also contain " goal=": wait for the status reply itself and the time reply
@@ -142,10 +150,20 @@ def status(pos, dimension=None):
                     and any("The time is " in l for l in seen_now)): break
             time.sleep(0.02)
         time.sleep(0.05)
+    # Console commands can lag seconds behind at unlimited TPS ("Can't keep up": 2-8 s seen on
+    # CI). A reply that lands after the wait above must not be lost: keep waiting (bounded) for
+    # this query's own time reply, otherwise GAMETIME keeps the previous scenario's value and the
+    # next scenario starts with a stale g0 (bogus game-tick cap on its first poll).
+    end = time.time() + LATE_REPLY_WAIT
+    while (TARGET_RATE and time.time() < end and proc.poll() is None
+           and not any("The time is " in l for l in lines[mark:])):
+        time.sleep(0.02)
+    TIME_FRESH[0] = False
     found = []
     for l in lines[mark:]:
         gm = re.search(r"The time is (\d+)", l)
-        if gm: GAMETIME[0] = int(gm[1])
+        if gm:
+            GAMETIME[0] = int(gm[1]); TIME_FRESH[0] = True
         m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}", l)
         if m:
             inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
@@ -391,8 +409,26 @@ def collecting(ox):
 
 def probe(question, marker):
     def ask(y, inv, log):
-        send(question + " run say " + marker, 0.5)
-        return marker in log
+        # The answer is judged on this probe's own reply: the log argument was captured before the
+        # send, so the old "marker in log" only saw the previous poll's reply. Multi-cell proofs
+        # (shelter) then needed one poll per cell, and at unlimited TPS those polls burned the tick cap.
+        if marker in log:
+            send(question + " run say " + marker, 0)  # keep re-probing for later polls
+            return True
+        mark = len(lines)
+        send(question + " run say " + marker, 0)
+        # the command executes only if the condition holds; a trailing say always answers, so a
+        # false condition is known as soon as that answer arrives without the marker
+        # must not contain the marker text, or a later poll's "marker in log" would credit it
+        PROBE_SEQ[0] += 1
+        end_marker = "P2PROBE DONE %d" % PROBE_SEQ[0]
+        send("say " + end_marker, 0)
+        end = time.time() + (PROBE_REPLY_WAIT if TARGET_RATE else 3)
+        while time.time() < end and proc.poll() is None:
+            if any(end_marker in l and "[Server]" in l for l in lines[mark:]):
+                break
+            time.sleep(0.02)
+        return any(marker in l and end_marker not in l for l in lines[mark:])
     return ask
 
 def guarding(ox):
@@ -2945,7 +2981,11 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
     no_progress_cap, absolute_cap = 6000, 7 * 24000
     best_progress, last_progress_tick = None, None
     wall_cap = (absolute_cap // 20 * 2 + 600) if progress_cap else wall_safety(limit, tick_limit)  # CI safety only
-    y, inv = status(pos, dimension); g0 = GAMETIME[0]
+    y, inv = status(pos, dimension)
+    for _ in range(2):  # never start the tick budget from an earlier scenario's gametime
+        if TIME_FRESH[0] or proc.poll() is not None: break
+        y, inv = status(pos, dimension)
+    g0 = GAMETIME[0] if TIME_FRESH[0] else None
     if setup_locked:
         SETUP_LOCK.release(); setup_locked = False
     note_ticks()
@@ -2953,21 +2993,44 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
     # Repo-wide fail-fast (tools/ci/stall.py): identical plan replanned,
     # repeated action loop, or stillness with unchanged pos/goal/inv
     # aborts early with dump instead of burning the cap.
-    stall = StallDetector(); log_seen = len(lines)
+    # Start at mark (before spawn): at unlimited TPS the ordered goal can start, finish and go
+    # idle before the first poll, and a detector that never saw the goal-start would treat the
+    # post-success Follow[] goal-start as the order and abort on the idle-enter after success.
+    stall = StallDetector(); log_seen = mark
     # Explicit per-scenario flag only. Orders sent via gear or later from the
     # pass check, and names containing "idle", still fail fast.
     allow_idle = scenario_allow_idle(scenario)
     goal_failure = GoalFailureDetector(allow_idle=allow_idle, chain_links=chain_link_count(order, gear))
+    cap_grace = 0
+    def scenario_log():
+        nonlocal who
+        seen = lines[mark:]
+        if parallel and who is None: who = status_name_near(seen, pos, radius=PLOT_SPACING // 2)
+        if parallel: seen = isolate_log(seen, who)
+        return "".join(seen)
+    def final_proof():
+        """Last proof polls (fresh status + log) before a cap or early abort ends the scenario.
+        Block-probe proofs (shelter cells, felled trees) confirm one probe reply per call, so poll
+        up to FINAL_PROOF_POLLS times while the ordered goal has already finished successfully;
+        otherwise a single extra poll."""
+        fy = finv = flog = fok = None
+        limit_polls = FINAL_PROOF_POLLS
+        for _ in range(limit_polls):
+            fy, finv = status(pos, dimension)
+            flog = scenario_log()
+            fok = passed(fy, finv, flog)
+            if fok:
+                break
+            time.sleep(0.25 if TARGET_RATE else 1)
+        return fy, finv, flog, fok
     while time.time() - t0 < wall_cap and proc.poll() is None and not ok:
         # Poll every 3 s wall at 20 TPS (~60 ticks); at unlimited TPS 3 s is thousands of ticks,
         # so poll ~4x a second to keep tick caps, fail-fast and pass detection tight.
         time.sleep(0.25 if TARGET_RATE else 3)
         y, inv = status(pos, dimension)
+        if g0 is None and TIME_FRESH[0]: g0 = GAMETIME[0]  # first fresh gametime starts the budget
         note_ticks()
-        seen = lines[mark:]
-        if parallel and who is None: who = status_name_near(seen, pos, radius=PLOT_SPACING // 2)
-        if parallel: seen = isolate_log(seen, who)
-        log = "".join(seen)
+        log = scenario_log()
         ok = passed(y, inv, log)
         if not ok and progress_cap and g0 is not None and GAMETIME[0] is not None:
             elapsed = GAMETIME[0] - g0
@@ -2987,18 +3050,29 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
                 print("SCENARIO", name, f"absolute cap {elapsed}/{absolute_cap} ticks (7 days) progress={best_progress}", flush=True)
                 break
         elif not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
-            print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
-            break
+            if cap_grace < CAP_GRACE_POLLS:
+                # One 0.25 s poll gap at unlimited TPS is thousands of game ticks: the proof may
+                # have been reached (or a proof command answered) inside the gap that crossed the
+                # cap. Keep polling a couple more times before declaring the cap.
+                cap_grace += 1
+                continue
+            else:
+                print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
+                break
         if not ok:
             fresh = lines[log_seen:]
             log_seen = len(lines)
             if parallel: fresh = isolate_log(fresh, who)
             reason = goal_failure.observe(fresh)
+            if not reason:
+                reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), fresh)
             if reason:
-                print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
-                break
-            reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), fresh)
-            if reason:
+                # Final proof poll before aborting: the goal may have been proved in the same
+                # moment it went idle (inventory gained, probe reply still in flight).
+                y, inv, log, ok = final_proof()
+                if ok and ok != "fail":
+                    print("SCENARIO", name, "proof met on final poll before abort:", reason[:120], flush=True)
+                    break
                 print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
                 break
         if ok == "fail":  # proved impossible (e.g. farm cap exhausted): don't burn the limit

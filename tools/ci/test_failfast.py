@@ -170,3 +170,39 @@ d = GoalFailureDetector(allow_idle=True)
 d.observe([START])
 assert d.observe([IDLE, SAY]) is None
 print("explicit allow_idle exemption OK")
+
+
+# --- v2 sweep harness false-fails -------------------------------------------------------
+# After a successful ordered goal the brain returns to Follow[] and logs it as an
+# "ordered/queued goal"; that must not re-arm idle-enter fail-fast before the next proof poll.
+FOLLOW_BACK = "decision-event decision/brain/goal-start Follow[] from Obtain[item=minecraft:oak_log, count=1]; ordered/queued goal; categories=State management"
+START_LOG = "decision-event decision/brain/goal-start Obtain[item=minecraft:oak_log, count=1] from Stay[]; ordered/queued goal"
+DONE_LOG = "decision-event decision/brain/goal-finished Obtain[item=minecraft:oak_log, count=1] Got 1 minecraft:oak_log."
+d = GoalFailureDetector()
+assert d.observe([START_LOG, DONE_LOG, FOLLOW_BACK]) is None
+assert d.observe([IDLE]) is None, "idle-enter after a successful goal must not abort"
+print("post-success Follow goal-start does not re-arm idle abort OK")
+
+# Abandonment before success still aborts, even after Follow/Stay transitions at setup.
+d = GoalFailureDetector()
+assert d.observe(["decision-event decision/brain/goal-start Stay[] from Follow[]; ordered/queued goal"]) is None
+assert d.observe([START_LOG]) is None
+assert d.observe([IDLE]), "idle-enter while the ordered goal is unresolved still aborts"
+
+# Chained order: Follow back after the first link keeps the detector armed for the next link.
+d = GoalFailureDetector(chain_links=2)
+d.observe([START, DONE, FOLLOW_BACK])
+assert d.observe([IDLE]), "mid-chain idle-enter still aborts"
+print("unresolved and mid-chain idle-enter still abort OK")
+
+# Harness source checks: fresh gametime baseline, cap grace polls, final proof poll before abort.
+src = (CI / "scenarios.py").read_text()
+assert "g0 = GAMETIME[0] if TIME_FRESH[0] else None" in src, "g0 must come from this scenario's own time reply"
+assert "if g0 is None and TIME_FRESH[0]: g0 = GAMETIME[0]" in src
+assert "LATE_REPLY_WAIT" in src and "TIME_FRESH[0] = True" in src
+assert "cap_grace < CAP_GRACE_POLLS" in src
+assert "def final_proof()" in src and "proof met on final poll before abort" in src
+print("harness fresh-g0, cap grace and final proof poll present OK")
+assert "log_seen = mark" in src, "fail-fast must observe goal-start lines emitted during setup"
+assert 'end_marker = "P2PROBE DONE %d" % PROBE_SEQ[0]' in src, "probe end marker must not contain the probe marker"
+assert "return any(marker in l and end_marker not in l for l in lines[mark:])" in src, "probe must judge its own reply"
