@@ -34,7 +34,7 @@ Rules for the separation:
 | Fighting | 9 | 185 | mc/category/fighting/ | in EntityBody, extraction pending |
 | Ranching | 2 | 2 | mc/category/ranching/ (Ranching) | extracted; EntityBody keeps delegating wrappers |
 | Farming | 9 | 9 | mc/category/farming/ (Farming) | extracted; EntityBody keeps delegating wrappers |
-| Crafting | 52 | 1664 | mc/category/crafting/ | in EntityBody, extraction pending |
+| Crafting | 52 | 52 | mc/category/crafting/ (Crafter) | extracted; EntityBody keeps delegating wrappers |
 | Inventory | 43 | 43 | mc/category/inventory/ (Inventory) | extracted; EntityBody keeps delegating wrappers |
 | Using | 12 | 155 | mc/category/using/ | in EntityBody, extraction pending |
 | Interaction | 34 | 883 | mc/category/interaction/ | in EntityBody, extraction pending |
@@ -356,20 +356,20 @@ Rules for the separation:
 | meleeHit | Fighting | 8 |
 | lookAtLegs | Fighting | 4 |
 | swingAt | Fighting | 32 |
-| craft | Crafting | 16 |
-| chooseInputs | Crafting | 36 |
-| handCraft | Crafting | 34 |
-| gameRecipe | Crafting | 7 |
-| menuCraft | Crafting | 60 |
-| assembleInMenu | Crafting | 30 |
-| removeItems | Crafting | 19 |
-| stackOf | Crafting | 5 |
+| craft | Crafting | 1 |
+| chooseInputs | Crafting | 1 |
+| handCraft | Crafting | 1 |
+| gameRecipe | Crafting | 1 |
+| menuCraft | Crafting | 1 |
+| assembleInMenu | Crafting | 1 |
+| removeItems | Crafting | 1 |
+| stackOf | Crafting | 1 |
 | giveItem | Crafting | 1 |
-| takeStacks | Crafting | 24 |
-| stationCraft | Crafting | 97 |
-| pour | Crafting | 9 |
-| faucetFor | Crafting | 16 |
-| feeding | Crafting | 6 |
+| takeStacks | Crafting | 1 |
+| stationCraft | Crafting | 1 |
+| pour | Crafting | 1 |
+| faucetFor | Crafting | 1 |
+| feeding | Crafting | 1 |
 | smeltery | Interaction | 1 |
 | enchant | Interaction | 1 |
 | anvil | Interaction | 1 |
@@ -380,46 +380,46 @@ Rules for the separation:
 | experienceItem | Using | 7 |
 | gainLevels | Using | 30 |
 | waitingAt | Crafting | 1 |
-| item | Crafting | 3 |
-| castCraft | Crafting | 50 |
-| pulse | Crafting | 11 |
-| bloodAltarTier | Crafting | 27 |
-| sourceAt | Crafting | 5 |
+| item | Crafting | 1 |
+| castCraft | Crafting | 1 |
+| pulse | Crafting | 1 |
+| bloodAltarTier | Crafting | 1 |
+| sourceAt | Crafting | 1 |
 | placeBeside | Placing | 13 |
-| arsSupply | Crafting | 71 |
-| pedestalCraft | Crafting | 49 |
-| walkToStation | Crafting | 17 |
-| walkTo | Crafting | 12 |
+| arsSupply | Crafting | 1 |
+| pedestalCraft | Crafting | 1 |
+| walkToStation | Crafting | 1 |
+| walkTo | Crafting | 1 |
 | itemOf | Perception: Recognition | 3 |
-| stationParts | Crafting | 10 |
-| stationInventory | Crafting | 44 |
-| hasSlots | Crafting | 6 |
-| slotsOf | Crafting | 6 |
-| insertManual | Crafting | 21 |
-| extractManual | Crafting | 17 |
-| insertStation | Crafting | 23 |
-| extractStation | Crafting | 39 |
-| drainCreosote | Crafting | 16 |
-| feedBlaze | Crafting | 27 |
+| stationParts | Crafting | 1 |
+| stationInventory | Crafting | 1 |
+| hasSlots | Crafting | 1 |
+| slotsOf | Crafting | 1 |
+| insertManual | Crafting | 1 |
+| extractManual | Crafting | 1 |
+| insertStation | Crafting | 1 |
+| extractStation | Crafting | 1 |
+| drainCreosote | Crafting | 1 |
+| feedBlaze | Crafting | 1 |
 | nearbyBlock | Perception: Sight | 1 |
-| feedOxidizer | Crafting | 20 |
-| topUpGasSupply | Crafting | 29 |
-| configureIndustrialForegoing | Crafting | 72 |
+| feedOxidizer | Crafting | 1 |
+| topUpGasSupply | Crafting | 1 |
+| configureIndustrialForegoing | Crafting | 1 |
 | setField | Interaction | 11 |
-| machineStep | Crafting | 342 |
+| machineStep | Crafting | 1 |
 | manaCharcoalNeeded | Crafting | 1 |
-| manaAt | Crafting | 5 |
-| poolMana | Crafting | 8 |
-| endoflamesNear | Crafting | 8 |
-| feedEndoflames | Crafting | 22 |
-| manaPreWait | Crafting | 42 |
+| manaAt | Crafting | 1 |
+| poolMana | Crafting | 1 |
+| endoflamesNear | Crafting | 1 |
+| feedEndoflames | Crafting | 1 |
+| manaPreWait | Crafting | 1 |
 | portalOpen | Perception: Recognition | 3 |
-| dropCraft | Crafting | 89 |
+| dropCraft | Crafting | 1 |
 | useOn | Using | 1 |
 | useOn | Using | 3 |
 | useOn | Using | 20 |
-| transformCraft | Crafting | 32 |
-| refuel | Crafting | 62 |
+| transformCraft | Crafting | 1 |
+| refuel | Crafting | 1 |
 | altarLp | Interaction | 5 |
 | altarCredit | Interaction | 19 |
 | altarDiag | Communication | 1 |
@@ -430,10 +430,10 @@ Rules for the separation:
 | chargeOrb | Interaction | 77 |
 | insertStationOrb | Interaction | 9 |
 | retrieveOrb | Interaction | 10 |
-| applyCraft | Crafting | 24 |
-| polishCraft | Crafting | 30 |
-| toolStationStep | Crafting | 36 |
-| loadFuel | Crafting | 21 |
+| applyCraft | Crafting | 1 |
+| polishCraft | Crafting | 1 |
+| toolStationStep | Crafting | 1 |
+| loadFuel | Crafting | 1 |
 | unloadAt | Inventory | 1 |
 | keep | Inventory | 1 |
 | isScaffoldBlock | Perception: Recognition | 3 |
@@ -451,7 +451,7 @@ Rules for the separation:
 | pickupPlaced | Placing | 14 |
 | activeSetup | Planning | 3 |
 | logCharge | Communication | 1 |
-| stationEnergy | Crafting | 6 |
+| stationEnergy | Crafting | 1 |
 | setupCell | Placing | 3 |
 | setupCellFor | Placing | 14 |
 | placeStationWithSetup | Placing | 57 |

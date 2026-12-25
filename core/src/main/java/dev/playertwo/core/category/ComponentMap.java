@@ -156,6 +156,8 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/WorldData.java", "WorldData", INFRA, "shared world data persistence"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/communication/Reporter.java", "Reporter", new Placement.System("Communication"), "communication owner: say, problem, debug, decision timeline"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/communication/CommunicationHost.java", "CommunicationHost", new Placement.System("Communication"), "read access from the body to the communication owner"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/crafting/Crafter.java", "Crafter", cat(Category.CRAFTING), "crafting owner: hand/menu craft, smelting, stations, machines, fuel and refuel"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/crafting/CraftingHost.java", "CraftingHost", cat(Category.CRAFTING), "host callbacks from the body to the crafting owner"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/finding/Finder.java", "Finder", cat(Category.FINDING), "finding owner: blocks, stations, portals, ore depths, locators and bounded wandering"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/finding/FindingHost.java", "FindingHost", cat(Category.FINDING), "narrow seam from Finder into unextracted EntityBody state"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/farming/Farming.java", "Farming", cat(Category.FARMING), "farming owner: tree felling, replanting and crop growing"),
