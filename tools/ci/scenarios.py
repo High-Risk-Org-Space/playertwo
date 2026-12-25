@@ -2332,11 +2332,13 @@ def find_compass_carried(ox):
 SCENARIOS.append(("find biome with carried compass", 180, find_compass_carried))
 
 def find_fallback_no_compass(ox):
-    """No structure locator declared/carried: biome/xyz ring search exhausts named."""
+    """No structure locator declared/carried: biome/xyz ring search legs run.
+    Full-ring exhaustion is SearchPlan unit proof; walking every ring at real
+    tick rate is ~20k blocks, beyond any scenario cap."""
     return [], (ox + 5, -60, 5), [], "find structure minecraft:village_plains", \
-        lambda y, inv, log: "fallback biome/xyz search" in log and "without finding minecraft:village_plains" in log
+        lambda y, inv, log: "route=FALLBACK_SEARCH" in log and "fallback biome/xyz search" in log and "explore: leg to" in log
 
-SCENARIOS.append(("find structure fallback search without compass", 900, find_fallback_no_compass))
+SCENARIOS.append(("find structure fallback search without compass", 180, find_fallback_no_compass))
 
 def find_excluded(ox):
     """Non-biome/xyz target: excluded named immediately, no wandering."""
