@@ -161,7 +161,7 @@ final class Explorer {
             phase = "throw";
         } else {
             // Finding is biome/xyz-scoped: unknown kinds are excluded named,
-            // never eye-thrown wandering (docs/find-compass-spec.md).
+            // never eye-thrown wandering (docs/finding-and-exploration.md).
             findTarget = Locator.target(goal.kind());
             phase = "find";
         }

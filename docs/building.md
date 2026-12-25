@@ -372,33 +372,7 @@ powered first.
 
 ## Power supplies
 
-Mana and source generation are explicit build orders of their own, semi-permanent: built once
-east of where the companion stands, left standing (never picked back up), and fed by the refuel
-order whenever fuel is carried. The planner builds a supply on its own for Ars and Botania, as
-part of the apparatus/imbuement and terra plate/alfheim/runic layouts above, and supplies a
-standing Botania station's empty pool the same way; a standing Ars jar still wants the
-explicit setup built beside it (or refuel orders) before the craft is ordered.
-
-- **Mana setup** (`build a mana setup`, `build an endoflame setup`): mana pool, mana spreader
-  two blocks east of it, and four endoflames on dirt sunk into the ground around the spreader
-  (the dirt is their soil, so it stands on a stone floor too). The flowers auto-bind to the
-  spreader on placement — no wand work — and a freshly placed spreader fires west, so its
-  bursts land in the pool across the one-block gap. One refuel round drop-feeds each flower
-  one coal or charcoal: about 1,200 mana per charcoal over 40 seconds, roughly 4,800 mana a
-  round in the pool, which then pays for infusion directly or feeds whatever the player points
-  at it. Beside a terra plate it fills a pool a spark network can draw on; half a pool per
-  terrasteel is still ~104 refuel rounds of four, whoever arranges the sparks — which is
-  why a planner-ordered terrasteel gathers its ~417 charcoal and refuels itself instead.
-- **Source setup** (`build a source setup`, `build a volcanic sourcelink setup`): source jar
-  with a volcanic sourcelink two blocks east, inside the five blocks a sourcelink pushes
-  source into a jar. The sourcelink burns fuel dropped beside it; the refuel order drop-feeds
-  it one coal or charcoal at a time, 133 source each (burn time / 12), so filling the
-  10,000-source jar takes about 75 charcoal fed over repeated refuel orders (the refuel job
-  keeps feeding while fuel is carried). A lava bucket would be worth 1,666 source but is not
-  drop-feedable fuel the companion carries, and the sourcelink's heat turning stone under it
-  to magma and then lava takes ~150 fuel items, so charcoal is the practical feed. Machines
-  draw on the jar by their own reach — imbuement chamber within two blocks, enchanting
-  apparatus within ten — so where it is built decides what it feeds.
+Mana (`build a mana setup` / `build an endoflame setup`), Ars source (`build a source setup` / `build a volcanic sourcelink setup`), Blood Altar LP, Tinkers' smeltery lava, and generator plants are documented in full in [power-supply.md](power-supply.md). Mana and source setups are built semi-permanently east of where the companion stands (never picked back up) and fed via refuel orders.
 
 ## Tests
 
@@ -441,24 +415,6 @@ explicit setup built beside it (or refuel orders) before the craft is ordered.
   `[set:pack][scenario:generator plant]`, `[set:techreborn][scenario:generator plant]`.
   Core: `PowerBlueprintTest` — layouts, extras, orders, codec.
 
-## Playthrough milestone hook (not wired)
+## Playthrough milestone hooks
 
-`tools/ci/playthrough.py` proves milestones by inventory, which a build can't satisfy (its
-blocks leave the inventory). Wiring a shelter milestone needs a log-proved milestone there, e.g.
-after "first base kit":
-
-```python
-("shelter", "build a shelter", {}, False),  # proved by "Built the shelter." in the log, not inventory
-```
-
-with the milestone loop also accepting `name == "shelter" and "Built the shelter." in log`.
-That file is owned by the playthrough lane, so the hook is documented here instead of edited in;
-the order, the completion line, and the anchor debug line (`build shelter anchored at x, y, z`)
-are already in place for it. A portal milestone belongs after diamond pickaxe and likewise
-proves by `Built the portal frame.`
-
-
-Materials come from carried inventory first, then nearby chests and storage: before
-planning an obtain or a build's materials, the companion glances into containers within
-fetch range and withdraws what they hold, and only gathers or crafts what storage cannot
-cover.
+Both `shelter` (`build a shelter`) and `nether portal frame` (`get 1 flint and steel then build a nether portal`) are wired as log-proved milestones in `tools/ci/playthrough.py` (see [SEGMENTS.md](../tools/ci/SEGMENTS.md)).

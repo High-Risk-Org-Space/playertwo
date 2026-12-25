@@ -1,6 +1,6 @@
 # Adapter stations: what the companion builds, and what must already stand
 
-Audit of the 16 bundled adapter packs (`core/src/main/resources/playertwo/adapters/`):
+Audit of the 18 bundled adapter packs (`core/src/main/resources/playertwo/adapters/` — 16 recipe-type packs plus `naturescompass.json` and `explorerscompass.json` locator declarations):
 89 recipe types in total. `AdapterStationTest` pins every type's mode and station and
 checks the planner behaviour below for all 89; this file is the human-readable half.
 

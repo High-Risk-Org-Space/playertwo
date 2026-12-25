@@ -627,7 +627,7 @@ public final class Companion {
         once(st, "", failed, "");
     }
 
-    // Enchanted-item composition state (docs/taxonomy-composition-spec.md):
+    // Enchanted-item composition state (docs/architecture-spec.md):
     // enchanting is interact-with-block; a desired enchantment the table is
     // not showing rerolls the offers by enchanting a book, and an item
     // already enchanted the wrong way is ground clean and retried. Bounded
@@ -1134,7 +1134,7 @@ public final class Companion {
         if (s != lastStep) {
             lastStep = s; body.debug("step " + s);
             // Steps are composition nodes; the trace names the primitives
-            // actually executed (docs/taxonomy-composition-spec.md).
+            // actually executed (docs/architecture-spec.md).
             body.decision("step-start", item, s + " primitives=" + s.primitives());
         }
         Status st;

@@ -5,7 +5,7 @@ import java.util.List;
 /** What the companion has been asked to do. A goal is an outcome label, never an
  * executor: every goal composes primitives
  * ({@code dev.playertwo.core.plan.Composition#ofGoal},
- * docs/taxonomy-composition-spec.md). Enchanting, for example, is obtaining
+ * docs/architecture-spec.md). Enchanting, for example, is obtaining
  * the item/materials plus interacting with an enchanting table, with
  * reroll/anvil composition for a desired outcome. */
 public sealed interface Goal {

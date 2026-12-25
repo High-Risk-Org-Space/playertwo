@@ -5,7 +5,7 @@ import java.util.*;
 /** Every kind of area work, and the words a player may use for it. A job name is an
  * order label, never an executor: each decomposes into primitives in
  * {@code dev.playertwo.core.plan.Composition#ofJob}
- * (docs/taxonomy-composition-spec.md). */
+ * (docs/architecture-spec.md). */
 public final class Jobs {
     private Jobs() {}
 

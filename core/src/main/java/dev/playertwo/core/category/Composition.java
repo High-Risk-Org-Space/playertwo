@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Goals compose categories; no goal is a category or an executor
- * (docs/category-regroup-spec.md). This is the executable mapping: every
+ * (docs/architecture-spec.md). This is the executable mapping: every
  * {@link Goal}, planner {@link Step}, {@link Source.Kind} and job name
  * decomposes into stages of the eleven {@link Category categories} plus separate state management only.
  * Prerequisites (item, station, consumables, levels, repair material) are

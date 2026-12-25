@@ -70,7 +70,7 @@ public final class CompanionMenu extends AbstractContainerMenu {
 
     public static final List<String> GET_PRESETS = List.of("minecraft:iron_ingot", "minecraft:oak_log", "minecraft:torch", "minecraft:bread");
     /** Job shortcuts on the Tasks tab, in menu order. A job name is an order label over a
-     *  primitive composition (docs/taxonomy-composition-spec.md), not a category with an executor. */
+     *  primitive composition (docs/architecture-spec.md), not a category with an executor. */
     // Area services only: producing is a quantified Get (item + amount) through the planner.
     public static final List<String> JOB_SHORTCUTS = List.of("guard", "torch", "sort", "refuel", "haul", "collect");
 

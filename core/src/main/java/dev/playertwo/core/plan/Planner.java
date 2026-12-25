@@ -1033,7 +1033,7 @@ public final class Planner {
     }
 
     /**
-     * Requirement aggregation (docs/planner-aggregation-spec.md): the goal is
+     * Requirement aggregation (docs/planner-and-stability-spec.md): the goal is
      * one thing/set/base, so the plan gathers/crafts each item's total once.
      * Depth-first recipe expansion produced same-item split steps (get 4
      * planks now, 4 more later) and surplus replans were symptoms of that.

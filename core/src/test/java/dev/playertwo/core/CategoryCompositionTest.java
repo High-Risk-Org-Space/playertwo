@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 /**
- * Falsifiers for the category regroup (docs/category-regroup-spec.md): exactly
+ * Falsifiers for the category regroup (docs/architecture-spec.md): exactly
  * eleven categories plus separate state management, goals compose them, no
  * enchanting/obtain/build category or executor above the interaction dispatch, and every component class
  * is mapped. Varied per category, not one example.

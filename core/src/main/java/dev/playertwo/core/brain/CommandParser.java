@@ -218,7 +218,7 @@ public final class CommandParser {
         if (t.matches("(enter|go to|go into|travel to|head to)( the)? end( portal)?")) return Optional.of(new Goal.Explore("end", 0));
         if (t.matches("(find|locate|search for|look for)( a| the)? (stronghold|end portal)")) return Optional.of(new Goal.Explore("stronghold", 0));
         if (t.matches("(find|locate|search for|look for)( a| the)? (nether )?fortress")) return Optional.of(new Goal.Explore("fortress", 0));
-        // Finding is biome/xyz-scoped (docs/find-compass-spec.md): biome and
+        // Finding is biome/xyz-scoped (docs/finding-and-exploration.md): biome and
         // structure targets by id or plain name; anything else find-shaped
         // is excluded named, never wandered after.
         Matcher findKind = Pattern.compile("^(?:find|locate|search for|look for)(?: a| the)? (biome|structure) ([a-z0-9_:/ ]+)$").matcher(t);

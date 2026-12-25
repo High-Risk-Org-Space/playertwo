@@ -46,7 +46,7 @@ gathering:
   when exposed in tunnel walls. Never x-ray: hidden ore is never targeted by
   position; the seen index only counts blocks with line of sight.
 
-## Current state vs this design (audited 2026-12-22)
+## Current state vs this design (updated 2026-12-25)
 
 Implemented: shelter with chest+bed and respawn proof in the whole-chain
 shelter milestone; storage POI registration for the shelter chest; farm
@@ -57,15 +57,14 @@ and shared.
 
 Gaps (explicit follow-ups, not yet proven):
 
-1. Player-assigned POIs and the ask-then-right-click flow: not implemented.
+1. Player-assigned POIs: `/companion poi` (`EntityBody.assignPoi` + `Pois.assign` with `assigned=true` protection) is implemented on `dev`. The interactive ask-then-right-click flow is not yet implemented.
    Scenario spec: order a branch-mined ore with no mine POI; companion asks;
    simulated player click sets the mine POI; companion staircases from that
    block and branch-mines; POI persists across a second order.
 2. Stair-block mine entrance: not implemented; access is block steps.
    Scenario spec: cobblestone stocked, mine POI assigned; entrance staircase
    cells are stair blocks top to bottom and walkable without jumping.
-3. Fenced ranch with luring: ranching happens where the herd stands; no pen
-   is built and animals are not lured to base. Scenario spec: cows nearby,
+3. Fenced ranch with luring: pen building + herd luring are in progress in open PR #208 (`primitives/hunt-lure-breed-grow`); not yet merged on `dev`. Scenario spec: cows nearby,
    wheat carried; pen built near base, cows lured in, bred, surplus culled,
    pair remains inside the fence.
 4. Farm/ranch/mine siting near base: POIs register wherever the work first

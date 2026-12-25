@@ -17,7 +17,7 @@ import net.minecraft.world.level.block.Blocks;
 
 /**
  * Interact-with-block implementation for the enchanting table, anvil and
- * grindstone menus (docs/taxonomy-composition-spec.md): enchanting is not
+ * grindstone menus (docs/architecture-spec.md): enchanting is not
  * an action category — the goal composes obtaining the item/materials,
  * interacting with the table, and reroll/anvil composition, all owned by
  * the brain/planner. This class only performs the menu interaction itself,

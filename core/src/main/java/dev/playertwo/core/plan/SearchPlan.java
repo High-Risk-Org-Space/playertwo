@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Systematic unseen-source search (docs/search-process-spec.md): coverage
+ * Systematic unseen-source search (docs/finding-and-exploration.md): coverage
  * rings around the ORIGINAL job anchor, eight bearings per ring. One leg
  * is one navigation goto to anchor + bearing * ringRadius; its outcome
  * (arrived / expired / nav-failed) is recorded and only then does the

@@ -740,7 +740,7 @@ public final class KnowledgeLoader {
 
     /**
      * Sources whose habitat does not occur in this dimension, for planner
-     * blocking (docs/search-process-spec.md). Habitat is derived for every
+     * blocking (docs/finding-and-exploration.md). Habitat is derived for every
      * source kind from biome data, not a species table: mob spawn settings,
      * structure spawn overrides in biomes occurring here, placed-feature
      * config block states (nested providers), terrain families. Blocking
@@ -1153,7 +1153,7 @@ public final class KnowledgeLoader {
                     // with a patch 35 blocks east (arena run 51269561219).
                     // Seen-only even when the world generates it in structures: hay_block
                     // is natural (village) yet unseen it must never be searched for when
-                    // seeds/hoe/plot make growing deterministic (docs/planner-source-spec.md).
+                    // seeds/hoe/plot make growing deterministic (docs/planner-and-stability-spec.md).
                     // Bulk worldgen material above stays searchable/prospectable.
                     if (placedForm && !prospectable && !isWorldgenMaterial(sample)) SEEN.seenOnly(blockId);
                     if (grows(block)) SEEN.grows(blockId);

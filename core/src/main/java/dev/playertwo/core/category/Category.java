@@ -2,7 +2,7 @@ package dev.playertwo.core.category;
 
 /**
  * The behaviour categories, exactly these eleven, plus state management kept
- * separate (docs/category-regroup-spec.md). A category is a kind of player
+ * separate (docs/architecture-spec.md). A category is a kind of player
  * action, never an outcome: there is no enchanting category (using an
  * enchanting table is {@link #INTERACTION}; an enchanted-item goal composes
  * inventory, interaction, and crafting for reroll/combine), no obtain
