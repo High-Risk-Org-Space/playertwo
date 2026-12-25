@@ -99,6 +99,7 @@ final class EntityBody implements Body {
         dragon = new DragonFight(me, this);
         explorer = new Explorer(me, this);
         reporter = new dev.playertwo.mc.category.communication.Reporter(me);
+        reporter.bind(new CommunicationAccess());
         seenCooldown = 0; // first plan must know what is in sight; stagger only applies to later scans via Budget
     }
 
@@ -123,20 +124,10 @@ final class EntityBody implements Body {
     boolean mayChange(BlockPos p) { return Platform.mayChange(level(), p, fakePlayer()); }
 
     /** Digging spoil worth keeping at most a stack of; the rest is tossed for room. */
-    private static final java.util.Set<String> SPOIL = java.util.Set.of(
-            "minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:dirt", "minecraft:gravel",
-            "minecraft:granite", "minecraft:diorite", "minecraft:andesite", "minecraft:stone",
-            "minecraft:deepslate", "minecraft:netherrack", "minecraft:sand", "minecraft:red_sand",
-            "minecraft:tuff", "minecraft:calcite", "minecraft:basalt", "minecraft:blackstone",
-            "minecraft:clay_ball", "minecraft:rooted_dirt", "minecraft:mud", "minecraft:soul_sand",
-            "minecraft:soul_soil", "minecraft:dripstone_block", "minecraft:pointed_dripstone",
-            "minecraft:moss_block", "minecraft:snowball", "minecraft:flint");
-
     /** Spoil plus decorative loot blocks (trial-chamber terracotta/bricks/waxed copper):
      *  a pack full of those left no slot for a crafted stone pickaxe (run 50670030712). */
     private static boolean isSpoil(String item) {
-        return SPOIL.contains(item) || item.contains("terracotta") || item.endsWith("_bricks")
-                || item.contains(":waxed_") || item.contains("polished_") || item.contains("chiseled_");
+        return dev.playertwo.mc.category.perception.Recognition.isSpoil(item);
     }
 
     /**
@@ -1077,13 +1068,11 @@ final class EntityBody implements Body {
     private static String shortDim(String dim) { return dim.substring(dim.indexOf(':') + 1).replace('_', ' '); }
 
     private boolean isPortalBlockIn(ServerLevel level, BlockPos p) {
-        Block b = level.getBlockState(p).getBlock();
-        return b == net.minecraft.world.level.block.Blocks.NETHER_PORTAL || b == net.minecraft.world.level.block.Blocks.END_PORTAL;
+        return dev.playertwo.mc.category.perception.Recognition.isPortalBlock(level.getBlockState(p).getBlock());
     }
 
     private boolean isPortalBlock(BlockPos p) {
-        Block b = level().getBlockState(p).getBlock();
-        return b == net.minecraft.world.level.block.Blocks.NETHER_PORTAL || b == net.minecraft.world.level.block.Blocks.END_PORTAL;
+        return dev.playertwo.mc.category.perception.Recognition.isPortalBlock(level().getBlockState(p).getBlock());
     }
 
     /** Where this portal comes out, near enough to keep the right destination chunks loaded. */
@@ -1172,9 +1161,7 @@ final class EntityBody implements Body {
     }
 
     private net.minecraft.core.Direction.Axis portalAxis(BlockPos entry) {
-        BlockState s = level().getBlockState(entry);
-        return s.hasProperty(net.minecraft.world.level.block.NetherPortalBlock.AXIS)
-                ? s.getValue(net.minecraft.world.level.block.NetherPortalBlock.AXIS) : null;
+        return dev.playertwo.mc.category.perception.Recognition.portalAxis(level().getBlockState(entry));
     }
 
     /** A standable cell beside the portal (perpendicular to its plane), nearest first; null if none. */
@@ -1275,13 +1262,7 @@ final class EntityBody implements Body {
         else { me.getNavigation().stop(); if (sleeping && me.tickCount % 200 == 0) me.heal(1); }
     }
 
-    String debug() {
-        return "job=" + jobKey + " target=" + (target == null ? "none" : target.toShortString()) + " navDone=" + me.getNavigation().isDone()
-                + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " idleTicks=" + idleTicks + " scanCd=" + scanCooldown
-                + " blockBelow=" + level().getBlockState(me.blockPosition().below()).getBlock().getDescriptionId()
-                + " search=" + (searchPlan == null ? "none" : searchPlan.describe() + " leg=" + (searchLegTarget == null ? "none" : searchLegTarget.toShortString()) + " covered=" + coverage.covered())
-                + " skipped=" + skipUntil.size() + " noProgress=" + noProgress + " absorbed=" + absorbed + " noAi=" + me.isNoAi() + " mainhand=" + me.getMainHandItem();
-    }
+    String debug() { return reporter.debug(); }
 
     // ---- per-tick housekeeping -------------------------------------------------
 
@@ -1397,37 +1378,12 @@ final class EntityBody implements Body {
     }
 
     /** What its hands and feet are busy with, in words. */
-    String activity() {
-        String at = dragon.busy() ? dragon.activity()
-                : me.brain().goal() instanceof Goal.Build b ? "building the " + b.name() + (buildAnchor == null ? "" : " at " + buildAnchor.toShortString())
-                : explorer.active() ? explorer.describe()
-                : restocking ? "collecting blocks to climb with (" + scaffoldCount() + "/" + restockWant + ")" + digging(restockAt)
-                : escaping ? "heading up to the surface"
-                : pillarBase != null ? "pillaring up"
-                : detour != null ? "clearing the way" + digging(detour)
-                : station != null ? "working at " + station.toShortString()
-                : target != null ? (mining > 0 ? "mining" + digging(target) : "going to " + blockName(target) + " at " + target.toShortString())
-                : prospectActive ? "prospecting " + prospectId + (mining > 0 ? digging(miningAt) : "")
-                : !me.getNavigation().isDone() ? "walking" : "standing by";
-        return at;
-    }
+    String activity() { return reporter.activity(); }
 
     /** The same for a person to read: the end of "Right now I'm ...". */
-    String doing() {
-        if (dragon.busy()) return dragon.activity();
-        if (me.brain().goal() instanceof Goal.Build b) return "building the " + b.name();
-        if (explorer.active()) return explorer.describe();
-        if (restocking) return "collecting blocks to climb with (" + scaffoldCount() + " of " + restockWant + ")";
-        if (escaping) return "making my way back up to the surface";
-        if (pillarBase != null) return "building up to reach it";
-        if (detour != null) return "clearing " + blockName(detour).replace('_', ' ') + " out of the way";
-        if (target != null) return (mining > 0 ? "breaking the " : "walking to the ") + blockName(target).replace('_', ' ');
-        if (station != null) return "busy at the " + blockName(station).replace('_', ' ');
-        if (prospectActive) return "digging to look for " + Explain.name(prospectId);
-        return me.getNavigation().isDone() ? "looking for what to do next" : "walking";
-    }
+    String doing() { return reporter.doing(); }
 
-    private String blockName(BlockPos p) { return BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath(); }
+    private String blockName(BlockPos p) { return dev.playertwo.mc.category.perception.Recognition.blockName(level(), p); }
 
     private String digging(BlockPos p) { return p == null ? "" : ", digging " + blockName(p) + " at " + p.toShortString(); }
 
@@ -1443,17 +1399,7 @@ final class EntityBody implements Body {
         return out.append('}').toString();
     }
 
-    String debugSnapshot() {
-        return "pos=" + me.blockPosition().toShortString() + " target=" + (target == null ? "none" : target.toShortString()) + " detour=" + (detour == null ? "none" : detour.toShortString())
-                + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " mining=" + mining
-                + " health=" + me.getHealth() + " fall=" + me.fallDistance + " motionY=" + String.format(Locale.ROOT, "%.2f", me.getDeltaMovement().y)
-                + " tools=" + toolDurability()
-                + " station=" + station + " scaffold=" + scaffold.size() + " skipped=" + skipUntil.size() + " hand=" + me.getMainHandItem()
-                + " navSkip=" + (navSkipTarget == null ? "none" : navSkipTarget.toShortString() + " until" + navSkipUntil)
-                + " planFailedUntil=" + navPlanFailedUntil + " approach=" + (approachNodes == null ? "none" : approachNodes.size() + " nodes")
-                + " hunt=" + huntKey + " prey=" + (huntPrey == null ? "none" : huntPrey.blockPosition().toShortString() + "/" + (int) huntPrey.getHealth() + "hp")
-                + " drop=" + (lastDropAt == null ? "none" : lastDropAt.toShortString()) + " inv=" + inventory();
-    }
+    String debugSnapshot() { return reporter.debugSnapshot(); }
 
 
     /**
@@ -1463,186 +1409,27 @@ final class EntityBody implements Body {
      * Raw per-tick state remains in the debug log artifact; this dump is bounded and readable.
      * Read-only: evaluating directions never digs or places.
      */
-    List<String> failureDumpLines() {
-        List<String> out = new ArrayList<>();
-        BlockPos feet = me.blockPosition();
-        out.add("state: dim=" + level().dimension().location() + " pos=" + feet.toShortString()
-                + " exact=" + String.format(Locale.ROOT, "%.2f,%.2f,%.2f", me.getX(), me.getY(), me.getZ())
-                + " biome=" + level().getBiome(feet).unwrapKey().map(k -> k.location().toString()).orElse("?")
-                + " gametime=" + level().getGameTime() + " daytime=" + level().getDayTime()
-                + " difficulty=" + level().getDifficulty() + " raining=" + level().isRaining() + " thundering=" + level().isThundering()
-                + " canSeeSky=" + level().canSeeSky(feet.above()) + " surfaceAround=" + surfaceAround()
-                + " timeOfDay=" + (level().getDayTime() % 24000)
-                + " monsters128=" + level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
-                        me.getBoundingBox().inflate(128),
-                        m -> m.getType().getCategory() == net.minecraft.world.entity.MobCategory.MONSTER).size()
-                + " spiders128=" + level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
-                        me.getBoundingBox().inflate(128),
-                        e -> CompanionEntity.typeId(e).equals("minecraft:spider")).size());
-        var nearestSpider = level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
-                        me.getBoundingBox().inflate(160),
-                        e -> CompanionEntity.typeId(e).equals("minecraft:spider") && e.isAlive())
-                .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
-        var nearestCow = level().getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class,
-                        me.getBoundingBox().inflate(160),
-                        e -> CompanionEntity.typeId(e).equals("minecraft:cow") && e.isAlive())
-                .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
-        out.add(Compat.spawnerStats()
-                + " nearestSpider=" + (nearestSpider == null ? "none"
-                        : nearestSpider.blockPosition().toShortString()
-                                + " dist=" + String.format(Locale.ROOT, "%.1f", Math.sqrt(me.distanceToSqr(nearestSpider))))
-                + " nearestCow=" + (nearestCow == null ? "none"
-                        : nearestCow.blockPosition().toShortString()
-                                + " dist=" + String.format(Locale.ROOT, "%.1f", Math.sqrt(me.distanceToSqr(nearestCow)))));
-        out.add("body: health=" + me.getHealth() + "/" + me.getMaxHealth()
-                + " hunger=" + me.hunger().food() + "/20 saturation=" + me.hunger().saturation()
-                + " air=" + me.getAirSupply() + " xpLevel=" + me.experience().level()
-                + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " inLava=" + me.isInLava() + " inWall=" + me.isInWall()
-                + " fall=" + me.fallDistance + " motion=" + me.getDeltaMovement() + " effects=" + me.getActiveEffects());
-        var brain = me.brain();
-        out.add("goal: " + brain.goal() + (brain.idleDriven() ? " (idle chore)" : "")
-                + " queued=" + brain.queued()
-                + (brain.goal() instanceof Goal.Obtain o
-                        ? " have=" + count(o.item()) + " need=" + o.count() : "")
-                + (brain.problem().isEmpty() ? "" : " problem=" + brain.problem()));
-        if (brain.goal() instanceof Goal.Obtain obtain)
-            out.add("sources: " + KnowledgeLoader.KNOWLEDGE.sourcesFor(obtain.item()).stream()
-                    .map(src -> src.kind() + ":" + src.id() + " yield=" + src.yield() + " cost=" + src.cost()
-                            + " factor=" + seen.factor(src) + " seen=" + seen.count(src.id())
-                            + " search=" + src.search()).toList());
-        out.add("sampling notes: " + KnowledgeLoader.SAMPLING_NOTES.stream().limit(40).toList());
-        var plan = brain.plan();
-        out.add("plan: " + (plan.isEmpty() ? "none remaining"
-                : (brain.planSize() - plan.size() + 1) + "/" + brain.planSize() + " current=" + plan.get(0)
-                        + " remaining=" + plan.subList(0, Math.min(12, plan.size()))
-                        + (plan.size() > 12 ? " +" + (plan.size() - 12) + " more" : "")));
-        out.add("pois: " + poiSummary());
-        out.add("activity: " + activity() + " problem=" + reporter.problem() + " stuckLevel=" + stuckLevel + " escaping=" + escaping);
-        out.add("job: key=" + jobKey + " ticks=" + jobTicks + "/" + jobTotalTicks + " anchor=" + jobAnchor
-                + " target=" + target + " detour=" + detour + " station=" + station + " restocking=" + restocking
-                + " scaffold=" + scaffold + " skipUntil=" + skipUntil);
-        out.add("prospect: id=" + prospectId + " active=" + prospectActive + " y=" + prospectY + " heading=" + pdir
-                + " cursor=" + prospectCursor + " cyc=" + prospectCyc + " k=" + prospectK
-                + " advances=" + prospectAdvances + " blocked=" + prospectBlocked + " lastTick=" + lastProspectTick
-                + " phaseTicks water=" + prospectWaterTicks + " stair=" + prospectStairTicks
-                + " branch=" + prospectBranchTicks + " wedgedTotal=" + prospectWedgedTotal
-                + " relocateTotal=" + prospectRelocateTotal
-                + " retrieveTotalTicks=" + retrieveTotalTicks + " inWallTicks=" + inWallTicks
-                + " toolBreakTotal=" + toolBreakTotal);
-        out.add("mining: progress=" + mining + " at=" + miningAt + " perCell=" + cellProgress);
-        out.add("inventory: " + inventory());
-        out.add("tools: " + toolDurability() + " hand=" + me.getMainHandItem() + " offhand=" + me.getOffhandItem());
-        out.add("per-direction dig evaluation (tunnel / stair-down / stair-up cells, read-only):");
-        for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            BlockPos a = feet.relative(dir);
-            out.add("  " + dir + " tunnel dest=" + a.toShortString() + " " + digReason(java.util.List.of(a, a.above()), a)
-                    + " | stair-down dest=" + a.below().toShortString() + " " + digReason(java.util.List.of(a.above(), a, a.below()), a.below())
-                    + " | stair-up dest=" + a.above().toShortString() + " " + digReason(java.util.List.of(a.above(), a.above(2)), a.above()));
-        }
-        out.add("block map 3x3 by layer (rows z-1..z+1, cols x-1..x+1, @ = companion feet/head):");
-        for (int dy = 2; dy >= -5; dy--) {
-            StringBuilder layer = new StringBuilder("  y=" + (feet.getY() + dy) + ":");
-            for (int dz = -1; dz <= 1; dz++) {
-                layer.append(" [");
-                for (int dx = -1; dx <= 1; dx++) {
-                    if (dx > -1) layer.append(", ");
-                    layer.append(dx == 0 && dz == 0 && (dy == 0 || dy == 1) ? "@" : blockName(feet.offset(dx, dy, dz)));
-                }
-                layer.append(']');
-            }
-            out.add(layer.toString());
-        }
-        StringBuilder sym = new StringBuilder("symbol map 5x5 (~ water, ! lava, # solid, + passable, . air, @ itself):");
-        for (int dy = 2; dy >= -1; dy--) {
-            sym.append("  y").append(dy >= 0 ? "+" : "").append(dy).append('=');
-            for (int dz = -2; dz <= 2; dz++) {
-                if (dz > -2) sym.append('/');
-                for (int dx = -2; dx <= 2; dx++) sym.append(dx == 0 && dz == 0 && (dy == 0 || dy == 1) ? '@' : symbol(feet.offset(dx, dy, dz)));
-            }
-        }
-        out.add(sym.toString());
-        snapshots.add(me.tickCount, debugSnapshot());
-        out.add("last snapshots (distinct, repeats collapsed):");
-        snapshots.lines().forEach(l -> out.add("  " + l));
-        out.add("movement (waypoints/stops, repeats collapsed):");
-        movement.lines().forEach(l -> out.add("  " + l));
-        out.add("decision/action timeline (meaningful events, repeats collapsed):");
-        recentEvents(60).forEach(l -> out.add("  " + l));
-        return out;
-    }
+    List<String> failureDumpLines() { return reporter.failureDumpLines(); }
 
     /** Why digCells would block on these cells/dest, evaluated without changing the world. */
-    private String digReason(java.util.List<BlockPos> cells, BlockPos dest) {
-        for (BlockPos cell : cells) {
-            BlockState st = level().getBlockState(cell);
-            if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
-            if (lavaUnsafe(cell)) return "BLOCKED lava beside " + cell.toShortString() + "=" + blockName(cell);
-            if (st.getDestroySpeed(level(), cell) < 0) return "BLOCKED unbreakable " + cell.toShortString() + "=" + blockName(cell);
-            if (cell.equals(me.blockPosition().below())) return "BLOCKED own floor (never dig straight down)";
-            return "dig " + cell.toShortString() + "=" + blockName(cell);
-        }
-        if (lavaUnsafe(dest)) return "BLOCKED lava beside dest=" + blockName(dest);
-        if (!level().getFluidState(dest.below()).isEmpty()) return "BLOCKED fluid under landing=" + blockName(dest.below());
-        if (!solid(dest.below()))
-            return scaffoldItem() != null ? "bridge landing with " + scaffoldItem() + " at " + dest.below().toShortString()
-                    : "BLOCKED cave drop under landing, no scaffold";
-        return "step to " + dest.toShortString() + "=" + blockName(dest) + " floor=" + blockName(dest.below());
-    }
+    private String digReason(java.util.List<BlockPos> cells, BlockPos dest) { return reporter.digReason(cells, dest); }
 
     // ---- the record kept while in danger ----------------------------------------------------
 
-    private float diagHealth;
-    private int diagUntil;
-    private long lastDiagWall;
 
     /** Once a second while short of air, in lava, stuck in a block, stuck on a job, or for 10 s after being hurt. */
-    private void diagnose() {
-        if (me.getHealth() < diagHealth) diagUntil = me.tickCount + 200;
-        diagHealth = me.getHealth();
-        if (me.tickCount % 20 != 0) return;
-        long now = System.currentTimeMillis();
-        if (now - lastDiagWall < 1000) return; // at unlimited tick rate, once per game second is a log flood
-        if (me.isUnderWater() || me.getAirSupply() < me.getMaxAirSupply() || me.isInLava() || me.isInWall() || stuckLevel > 0 || me.tickCount < diagUntil) { lastDiagWall = now; diag(""); }
-    }
+    private void diagnose() { reporter.diagnose(); }
 
     /**
      * One line of state, then the blocks around: layers from two above the feet to one below, each a 5x5 square with rows
      * north to south and columns west to east, the companion in the middle.
      */
-    void diag(String why) {
-        BlockPos feet = me.blockPosition(), head = BlockPos.containing(me.getX(), me.getEyeY(), me.getZ());
-        Vec3 v = me.getDeltaMovement();
-        DebugLog.log(me.getName().getString(), String.format(Locale.ROOT, "diag %sair=%d/%d health=%.1f pos=%.2f,%.2f,%.2f motion=%.2f,%.2f,%.2f %s%s%s overhead: %s | %s",
-                why.isEmpty() ? "" : why + " ", me.getAirSupply(), me.getMaxAirSupply(), me.getHealth(), me.getX(), me.getY(), me.getZ(), v.x, v.y, v.z,
-                me.isUnderWater() ? "head-under " : "", me.onGround() ? "on-ground " : "", me.getNavigation().isDone() ? "nav-idle" : "nav-moving", overhead(head), activity()));
-        StringBuilder b = new StringBuilder("diag blocks (~ water, ! lava, # solid, + passable, . air, @ itself)");
-        for (int dy = 2; dy >= -1; dy--) {
-            b.append("  y").append(dy >= 0 ? "+" : "").append(dy).append('=');
-            for (int dz = -2; dz <= 2; dz++) {
-                if (dz > -2) b.append('/');
-                for (int dx = -2; dx <= 2; dx++) b.append(dx == 0 && dz == 0 && (dy == 0 || dy == 1) ? '@' : symbol(feet.offset(dx, dy, dz)));
-            }
-        }
-        DebugLog.log(me.getName().getString(), b.toString());
-    }
+    void diag(String why) { reporter.diag(why); }
 
-    private char symbol(BlockPos p) {
-        BlockState s = level().getBlockState(p);
-        var fluid = s.getFluidState();
-        if (!s.getCollisionShape(level(), p).isEmpty()) return '#';
-        if (!fluid.isEmpty()) return fluid.is(net.minecraft.tags.FluidTags.LAVA) ? '!' : '~';
-        return s.isAir() ? '.' : '+';
-    }
+    private char symbol(BlockPos p) { return reporter.symbol(p); }
 
     /** What is above the head: how far to the water's surface, or what is in the way first. */
-    private String overhead(BlockPos head) {
-        for (int up = 0; up <= 64; up++) {
-            BlockPos p = head.above(up);
-            if (!level().getBlockState(p).getCollisionShape(level(), p).isEmpty()) return blockName(p) + " " + up + " up";
-            if (level().getFluidState(p).isEmpty()) return "surface " + up + " up";
-        }
-        return "water for 64+";
-    }
+    private String overhead(BlockPos head) { return reporter.overhead(head); }
 
     /** Out of air and not getting out by swimming: to the nearest dry spot, if there is one. */
     void teleportToAir() {
@@ -1868,9 +1655,7 @@ final class EntityBody implements Body {
      * planning as the right one.
      */
     static String qualifiedId(ItemStack s) {
-        String id = idOf(s);
-        if (!id.equals("techreborn:cell")) return id;
-        return dev.playertwo.core.knowledge.Filled.qualify(id, Platform.heldFluid(s));
+        return dev.playertwo.mc.category.perception.Recognition.qualifiedId(s, () -> Platform.heldFluid(s));
     }
 
     @Override
@@ -3791,18 +3576,10 @@ final class EntityBody implements Body {
      * clock runs out (iron segment, run 50601929787).
      */
     private boolean digBlockedOverhead;
-    private String lastBlockedKey, lastBlockedReason = "";
-    private int lastBlockedTick;
+    private String lastBlockedReason = "";
 
     /** Record a digCells blockage, at most once per 100 ticks per reason+position. */
-    private void blockedEvent(BlockPos at, String reason) {
-        lastBlockedReason = reason;
-        String key = reason + "@" + me.blockPosition().toShortString();
-        if (key.equals(lastBlockedKey) && me.tickCount - lastBlockedTick < 100) return;
-        lastBlockedKey = key; lastBlockedTick = me.tickCount;
-        event("nav", "digCells", "blocked", at,
-                reason + " escaping=" + escaping + " prospect=" + prospectActive + " activity=" + activity());
-    }
+    private void blockedEvent(BlockPos at, String reason) { reporter.blockedEvent(at, reason); }
 
     private Dig digCells(java.util.List<BlockPos> cells, BlockPos dest) {
         digBlockedOverhead = false;
@@ -3981,34 +3758,10 @@ final class EntityBody implements Body {
     private final Map<net.minecraft.core.Direction, String> stairBlockedDirs = new java.util.EnumMap<>(net.minecraft.core.Direction.class);
     private boolean stairDumped;
 
-    private void noteStairBlocked(BlockPos p, net.minecraft.core.Direction dir, java.util.List<BlockPos> cells, BlockPos dest) {
-        if (!p.equals(stairBlockedAt)) { stairBlockedAt = p.immutable(); stairBlockedDirs.clear(); stairDumped = false; }
-        StringBuilder cellText = new StringBuilder();
-        for (BlockPos c : cells) cellText.append(c.toShortString()).append('=').append(blockName(c)).append(' ');
-        stairBlockedDirs.put(dir, "cells[" + cellText.toString().trim() + "] dest=" + dest.toShortString()
-                + "=" + blockName(dest) + " below=" + blockName(dest.below()) + " reason=" + lastBlockedReason);
-        if (stairBlockedDirs.size() == 4 && !stairDumped) { stairDumped = true; dumpStairBlocked(p); }
-    }
+    private void noteStairBlocked(BlockPos p, net.minecraft.core.Direction dir, java.util.List<BlockPos> cells, BlockPos dest) { reporter.noteStairBlocked(p, dir, cells, dest); }
 
     /** 3x3 chunk dump at a stair blocked in all four directions: pos, per-direction cells/reasons, block layers. */
-    private void dumpStairBlocked(BlockPos p) {
-        dbg("STAIR BLOCKED ALL DIRECTIONS pos=" + p.toShortString() + " prospect=" + prospectId + " prospectY=" + prospectY
-                + " health=" + me.getHealth() + " scaffold=" + scaffoldItem());
-        for (var e : stairBlockedDirs.entrySet()) dbg("STAIR BLOCKED " + e.getKey() + " " + e.getValue());
-        for (int dy = 2; dy >= -5; dy--) {
-            StringBuilder layer = new StringBuilder("STAIR DUMP y=" + (p.getY() + dy) + " (rows z-1..z+1, cols x-1..x+1):");
-            for (int dz = -1; dz <= 1; dz++) {
-                layer.append(" [");
-                for (int dx = -1; dx <= 1; dx++) {
-                    if (dx > -1) layer.append(", ");
-                    layer.append(blockName(p.offset(dx, dy, dz)));
-                }
-                layer.append(']');
-            }
-            dbg(layer.toString());
-        }
-        event("prospect", "stair", "blocked-all-directions", p, stairBlockedDirs.toString());
-    }
+    private void dumpStairBlocked(BlockPos p) { reporter.dumpStairBlocked(p); }
 
     /** One step of a diagonal staircase: clear the two blocks ahead and the one below that, then step down into it. */
     private boolean stairDown(BlockPos p) {
@@ -4406,9 +4159,8 @@ final class EntityBody implements Body {
 
     /** Whether digging it yields something to build with. The tags say what a block is like, not what it drops (moss, mud...). */
     private boolean givesScaffold(BlockState s, BlockPos p) {
-        for (ItemStack drop : Block.getDrops(s, (net.minecraft.server.level.ServerLevel) level(), p, null, me, equipBestTool(s)))
-            if (SCAFFOLD_BLOCKS.contains(idOf(drop)) && PrefsStore.PREFS.allowed(idOf(drop))) return true;
-        return false;
+        return dev.playertwo.mc.category.perception.Recognition.givesScaffold(s, (net.minecraft.server.level.ServerLevel) level(), p, me, equipBestTool(s),
+                SCAFFOLD_BLOCKS, id -> PrefsStore.PREFS.allowed(id));
     }
 
     /** The target is above anything we can walk to: go to its foot, then jump-and-place blocks beneath us until it's in reach. */
@@ -4503,7 +4255,7 @@ final class EntityBody implements Body {
     boolean scaffoldStanding() { return !scaffold.isEmpty(); }
 
     /** Own placed scaffold: never a gather target (dragon run 51299150917 gather mined its own staircase). */
-    boolean isScaffold(BlockPos p) { return scaffold.contains(p) || transitScaffold.contains(p); }
+    boolean isScaffold(BlockPos p) { return dev.playertwo.mc.category.perception.Recognition.isScaffold(scaffold, transitScaffold, p); }
 
     int scaffoldSize() { return scaffold.size(); }
 
@@ -4598,16 +4350,7 @@ final class EntityBody implements Body {
 
     /** The wanted state if it survives here, else an orientation variant that does, else null. */
     private BlockState survivableState(BlockPos pos, BlockState wanted) {
-        if (wanted.canSurvive(level(), pos)) return wanted;
-        for (var prop : wanted.getProperties()) {
-            if (!prop.getName().equals("facing") && !prop.getName().equals("horizontal_facing")
-                    && !prop.getName().equals("axis")) continue;
-            for (var value : prop.getPossibleValues()) {
-                BlockState variant = setPropValue(wanted, prop, value);
-                if (variant.canSurvive(level(), pos)) return variant;
-            }
-        }
-        return null;
+        return dev.playertwo.mc.category.perception.Recognition.survivableState(level(), pos, wanted);
     }
 
     private static <T extends Comparable<T>> BlockState setPropValue(
@@ -4762,7 +4505,6 @@ final class EntityBody implements Body {
 
     // ---- trees: found whole, cut at the foot ------------------------------------------------
 
-    private static final int MAX_TREE = 256;
     /** Logs still standing of the tree being felled. It isn't done until this is empty. */
     private final Set<BlockPos> tree = new LinkedHashSet<>();
     private BlockPos chopping;
@@ -4783,26 +4525,7 @@ final class EntityBody implements Body {
      * placed) and no planks, doors or glass against it.
      */
     private Set<BlockPos> grownTree(BlockPos from) {
-        Block kind = level().getBlockState(from).getBlock();
-        Set<BlockPos> logs = new LinkedHashSet<>();
-        Deque<BlockPos> queue = new ArrayDeque<>();
-        logs.add(from.immutable()); queue.add(from.immutable());
-        boolean leaves = false;
-        while (!queue.isEmpty()) {
-            BlockPos p = queue.poll();
-            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
-                BlockState s = level().getBlockState(p.relative(d));
-                if (s.is(BlockTags.PLANKS) || s.is(BlockTags.DOORS) || BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath().contains("glass")) return Set.of();
-                if (s.is(BlockTags.WART_BLOCKS) || s.is(BlockTags.LEAVES) && (!s.hasProperty(net.minecraft.world.level.block.LeavesBlock.PERSISTENT)
-                        || !s.getValue(net.minecraft.world.level.block.LeavesBlock.PERSISTENT))) leaves = true;
-            }
-            for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
-                BlockPos q = p.offset(x, y, z);
-                if (logs.size() < MAX_TREE && Math.abs(q.getX() - from.getX()) <= 8 && Math.abs(q.getZ() - from.getZ()) <= 8
-                        && Math.abs(q.getY() - from.getY()) <= 40 && level().getBlockState(q).is(kind) && logs.add(q)) queue.add(q);
-            }
-        }
-        return leaves ? logs : Set.of();
+        return dev.playertwo.mc.category.perception.Recognition.grownTree(level(), from);
     }
 
     /** Aiming at any log of a tree means starting at its foot. */
@@ -4853,12 +4576,7 @@ final class EntityBody implements Body {
     }
 
     private BlockPos footOfTree() {
-        BlockPos best = null, here = me.blockPosition();
-        for (BlockPos p : tree) {
-            if (skipUntil.containsKey(p) || !level().getBlockState(p).is(BlockTags.LOGS) && !p.equals(chopping)) continue;
-            if (best == null || p.getY() < best.getY() || p.getY() == best.getY() && p.distSqr(here) < best.distSqr(here)) best = p;
-        }
-        return best;
+        return dev.playertwo.mc.category.perception.Recognition.footOfTree(tree, skipUntil, chopping, me.blockPosition(), level());
     }
 
     private boolean treeModActs(ItemStack tool) {
@@ -4868,9 +4586,7 @@ final class EntityBody implements Body {
     }
 
     private net.minecraft.world.phys.AABB treeBox() {
-        net.minecraft.world.phys.AABB box = null;
-        for (BlockPos p : tree) box = box == null ? new net.minecraft.world.phys.AABB(p) : box.minmax(new net.minecraft.world.phys.AABB(p));
-        return box;
+        return dev.playertwo.mc.category.perception.Recognition.treeBox(tree);
     }
 
     /** The foot has just been cut: bring down the rest, unless a tree mod already has. */
@@ -5119,9 +4835,9 @@ final class EntityBody implements Body {
 
     /** Solid or plant, and ours to break: not containers or machines, nothing protected, nothing holding back a fluid. */
     private boolean removable(BlockPos p) {
-        BlockState s = level().getBlockState(p);
-        return !s.isAir() && s.getFluidState().isEmpty() && s.getDestroySpeed(level(), p) >= 0 && level().getBlockEntity(p) == null
-                && PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString()) && !unsafe(p);
+        return dev.playertwo.mc.category.perception.Recognition.removable(level(), p,
+                () -> PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString()),
+                () -> unsafe(p));
     }
 
     /** Highest layer first, nearest within it, so nothing is left hanging and we're never buried. */
@@ -5509,17 +5225,11 @@ final class EntityBody implements Body {
 
     /** Layout state ("axis=z,facing=west") against a standing block; properties it does not have are ignored. */
     private static boolean stateMatches(BlockState st, String state) {
-        for (String part : state.split(",")) {
-            int eq = part.indexOf('=');
-            if (eq < 0) continue;
-            for (var prop : st.getProperties())
-                if (prop.getName().equals(part.substring(0, eq)) && !propName(st, prop).equals(part.substring(eq + 1))) return false;
-        }
-        return true;
+        return dev.playertwo.mc.category.perception.Recognition.stateMatches(st, state);
     }
 
     private static <T extends Comparable<T>> String propName(BlockState st, net.minecraft.world.level.block.state.properties.Property<T> prop) {
-        return prop.getName(st.getValue(prop));
+        return dev.playertwo.mc.category.perception.Recognition.propName(st, prop);
     }
 
     /** The block's default state with the layout's properties set; properties it does not have are ignored. */
@@ -6007,32 +5717,7 @@ final class EntityBody implements Body {
      * Set every side that touches a non-pipe block to pull; pipe-to-pipe sides normal.
      */
 
-    private void dumpBeFields(String label, BlockPos cell) {
-        var be = level().getBlockEntity(cell);
-        if (be == null) { dbg(label + " be fields: no block entity at " + cell.toShortString()); return; }
-        StringBuilder out = new StringBuilder();
-        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass()) {
-            for (var f : c.getDeclaredFields()) out.append(f.getName()).append(':').append(f.getType().getSimpleName()).append(' ');
-            for (var m : c.getDeclaredMethods())
-                if (m.getName().toLowerCase().contains("connection") || m.getName().toLowerCase().contains("lens")
-                        || m.getName().toLowerCase().contains("augment") || m.getName().toLowerCase().contains("inventory"))
-                    out.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
-        }
-        dbg(label + " be fields " + be.getClass().getName() + " " + out);
-        for (Class<?> c = be.getClass(); c != null; c = c.getSuperclass())
-            for (var f : c.getDeclaredFields()) if (f.getName().equals("transmitter")) {
-                try {
-                    f.setAccessible(true); Object tr = f.get(be);
-                    if (tr == null) continue;
-                    StringBuilder tm = new StringBuilder();
-                    for (Class<?> c2 = tr.getClass(); c2 != null; c2 = c2.getSuperclass()) {
-                        for (var f2 : c2.getDeclaredFields()) tm.append(f2.getName()).append(':').append(f2.getType().getSimpleName()).append(' ');
-                        for (var m : c2.getDeclaredMethods()) tm.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
-                    }
-                    dbg(label + " transmitter " + tr.getClass().getName() + " " + tm);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {}
-            }
-    }
+    private void dumpBeFields(String label, BlockPos cell) { reporter.dumpBeFields(label, cell); }
 
 
     private int lastComponentFitted;
@@ -6267,22 +5952,12 @@ final class EntityBody implements Body {
 
     /** The cell already stands as {@code block} and holds an item whose id matches. */
     private boolean cellHoldsAny(BlockPos cell, String block, java.util.function.Predicate<String> want) {
-        if (!level().hasChunkAt(cell)
-                || !BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(block))
-            return false;
-        var contents = Platform.contents(level(), cell);
-        return contents != null && contents.stream().anyMatch(st -> !st.isEmpty() && want.test(idOf(st)));
+        return dev.playertwo.mc.category.perception.Recognition.cellHoldsAny(level(), cell, block, want, () -> Platform.contents(level(), cell));
     }
 
     /** The cell already stands as {@code block} and holds one of {@code items} inside it. */
     private boolean cellHolds(BlockPos cell, String block, String... items) {
-        if (!level().hasChunkAt(cell)
-                || !BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(block))
-            return false;
-        var contents = Platform.contents(level(), cell);
-        if (contents == null) return false;
-        for (ItemStack st : contents) for (String item : items) if (!st.isEmpty() && idOf(st).equals(item)) return true;
-        return false;
+        return dev.playertwo.mc.category.perception.Recognition.cellHolds(level(), cell, block, () -> Platform.contents(level(), cell), items);
     }
 
     /** Build site whose drop-fed charcoal is already on the ground (fit runs on later ticks too). */
@@ -8496,7 +8171,7 @@ final class EntityBody implements Body {
 
     /** The registry item behind an identity; a qualified id names its base item plus a fluid. */
     private Item itemOf(String id) {
-        return BuiltInRegistries.ITEM.get(Compat.id(dev.playertwo.core.knowledge.Filled.base(id)));
+        return dev.playertwo.mc.category.perception.Recognition.itemOf(id);
     }
 
     /**
@@ -9385,11 +9060,7 @@ final class EntityBody implements Body {
 
     /** The alfheim portal already open (a trade then costs 500, not the 200,000 opening). */
     private boolean portalOpen(BlockPos at) {
-        for (var prop : level().getBlockState(at).getProperties())
-            if (prop.getName().contains("open") && propName(level().getBlockState(at), prop).equals("true"))
-                return true;
-        String tag = Compat.savedTag(level().getBlockEntity(at));
-        return tag.contains("open:1b") || tag.contains("open:true");
+        return dev.playertwo.mc.category.perception.Recognition.portalOpen(level(), at);
     }
 
     private final List<ItemEntity> thrown = new ArrayList<>();
@@ -9668,17 +9339,7 @@ final class EntityBody implements Body {
     }
 
     /** What the altar block entity offers, for the failure message when no route works. */
-    private String altarDiag(BlockPos altar) {
-        var be = level().getBlockEntity(altar);
-        if (be == null) return "no block entity";
-        var names = new java.util.TreeSet<String>();
-        for (var m : be.getClass().getMethods()) {
-            String name = m.getName().toLowerCase();
-            if (name.contains("sacrif") || name.contains("tank") || name.contains("essence") || name.contains("fill"))
-                names.add(m.getName() + "/" + m.getParameterCount());
-        }
-        return be.getClass().getName() + " " + names;
-    }
+    private String altarDiag(BlockPos altar) { return reporter.altarDiag(altar); }
 
     @Override
     public Status sacrifice(int lp) {
@@ -10084,11 +9745,7 @@ final class EntityBody implements Body {
     public void keep(Map<String, Integer> kept) { this.kept = kept; }
 
     boolean isScaffoldBlock(String id) {
-        var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(Compat.id(id));
-        if (!(item instanceof net.minecraft.world.item.BlockItem bi)) return false;
-        var state = bi.getBlock().defaultBlockState();
-        return !state.getCollisionShape(level(), me.blockPosition()).isEmpty()
-                && !(state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock);
+        return dev.playertwo.mc.category.perception.Recognition.isScaffoldBlock(level(), me.blockPosition(), id);
     }
 
     String scaffoldItem() {
@@ -10126,10 +9783,7 @@ final class EntityBody implements Body {
     }
 
     private static String toolCategory(ItemStack s) {
-        String kind = KnowledgeLoader.TOOLS.kindOf(idOf(s));
-        if (kind != null) return kind;
-        if (s.getItem() instanceof net.minecraft.world.item.ArmorItem a) return "armor:" + a.getEquipmentSlot().getName();
-        return "other:" + idOf(s);
+        return dev.playertwo.mc.category.perception.Recognition.toolCategory(s, KnowledgeLoader.TOOLS.kindOf(idOf(s)));
     }
 
     private static long toolScore(ItemStack s) {
@@ -10439,15 +10093,7 @@ final class EntityBody implements Body {
      * the rate since the last reading, and the modelled rate, so a network that is not
      * charging says so in numbers instead of timing out silently.
      */
-    private void logCharge(RecipeSupport sup, dev.playertwo.core.adapter.AdapterRegistry.Setup setup) {
-        if (setup == null || setup.powerPerTick() <= 0 || stationWait % 200 != 1) return;
-        long energy = stationEnergy();
-        long rate = energy >= 0 && chargeSeenAt > 0 && me.tickCount > chargeSeenAt
-                ? Math.max(0, (energy - chargeSeen) / (me.tickCount - chargeSeenAt)) : 0;
-        dbg(sup.station() + " charge energy=" + energy + " rate=" + rate + "/t modelled="
-                + setup.powerPerTick() + "/t waited=" + stationWait / 20 + "s");
-        if (energy >= 0) { chargeSeen = energy; chargeSeenAt = me.tickCount; }
-    }
+    private void logCharge(RecipeSupport sup, dev.playertwo.core.adapter.AdapterRegistry.Setup setup) { reporter.logCharge(sup, setup); }
 
     /** Stored energy the station admits to in its saved tag, or -1 where it admits none. */
     private long stationEnergy() {
@@ -11175,5 +10821,106 @@ final class EntityBody implements Body {
         nearbyUntil = 0; // otherwise a plan made now would craft a second one
         roomTries = 0;
         return best;
+    }
+
+    /** Communication owner reads body state through this; it does not own the state. */
+    private final class CommunicationAccess implements dev.playertwo.mc.category.communication.CommunicationHost {
+        public CompanionEntity me() { return me; }
+        public String typeId(net.minecraft.world.entity.Entity e) { return CompanionEntity.typeId(e); }
+        public int hungerFood() { return me.hunger().food(); }
+        public float hungerSaturation() { return me.hunger().saturation(); }
+        public int experienceLevel() { return me.experience().level(); }
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public String jobKey() { return jobKey; }
+        public BlockPos target() { return target; }
+        public int idleTicks() { return idleTicks; }
+        public int scanCooldown() { return scanCooldown; }
+        public dev.playertwo.core.plan.SearchPlan searchPlan() { return searchPlan; }
+        public BlockPos searchLegTarget() { return searchLegTarget; }
+        public dev.playertwo.core.plan.SearchCoverage coverage() { return coverage; }
+        public int skipUntilSize() { return skipUntil.size(); }
+        public int noProgress() { return noProgress; }
+        public int absorbed() { return absorbed; }
+        public boolean dragonBusy() { return dragon.busy(); }
+        public String dragonActivity() { return dragon.activity(); }
+        public boolean explorerActive() { return explorer.active(); }
+        public String explorerDescribe() { return explorer.describe(); }
+        public boolean restocking() { return restocking; }
+        public int scaffoldCount() { return EntityBody.this.scaffoldCount(); }
+        public int restockWant() { return restockWant; }
+        public BlockPos restockAt() { return restockAt; }
+        public boolean escaping() { return escaping; }
+        public BlockPos pillarBase() { return pillarBase; }
+        public BlockPos detour() { return detour; }
+        public BlockPos station() { return station; }
+        public float mining() { return mining; }
+        public BlockPos miningAt() { return miningAt; }
+        public boolean prospectActive() { return prospectActive; }
+        public String prospectId() { return prospectId; }
+        public BlockPos buildAnchor() { return buildAnchor; }
+        public String digging(BlockPos p) { return EntityBody.this.digging(p); }
+        public String blockName(BlockPos p) { return EntityBody.this.blockName(p); }
+        public BlockPos navSkipTarget() { return navSkipTarget; }
+        public int navSkipUntil() { return navSkipUntil; }
+        public int navPlanFailedUntil() { return navPlanFailedUntil; }
+        public List<int[]> approachNodes() { return approachNodes; }
+        public int scaffoldSize() { return scaffold.size(); }
+        public String huntKey() { return huntKey; }
+        public LivingEntity huntPrey() { return huntPrey; }
+        public BlockPos lastDropAt() { return lastDropAt; }
+        public Map<String, Integer> inventory() { return EntityBody.this.inventory(); }
+        public String toolDurability() { return EntityBody.this.toolDurability(); }
+        public int surfaceAround() { return EntityBody.this.surfaceAround(); }
+        public String spawnerStats() { return Compat.spawnerStats(); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public Object sourceLines(String item) {
+            return KnowledgeLoader.KNOWLEDGE.sourcesFor(item).stream()
+                    .map(src -> src.kind() + ":" + src.id() + " yield=" + src.yield() + " cost=" + src.cost()
+                            + " factor=" + seen.factor(src) + " seen=" + seen.count(src.id())
+                            + " search=" + src.search()).toList();
+        }
+        public Object samplingNotes() { return KnowledgeLoader.SAMPLING_NOTES.stream().limit(40).toList(); }
+        public String poiSummary() { return EntityBody.this.poiSummary(); }
+        public int stuckLevel() { return stuckLevel; }
+        public int jobTicks() { return jobTicks; }
+        public int jobTotalTicks() { return jobTotalTicks; }
+        public BlockPos jobAnchor() { return jobAnchor; }
+        public Object scaffold() { return scaffold; }
+        public Object skipUntil() { return skipUntil; }
+        public int prospectY() { return prospectY; }
+        public net.minecraft.core.Direction pdir() { return pdir; }
+        public BlockPos prospectCursor() { return prospectCursor; }
+        public int prospectCyc() { return prospectCyc; }
+        public int prospectK() { return prospectK; }
+        public int prospectAdvances() { return prospectAdvances; }
+        public int prospectBlocked() { return prospectBlocked; }
+        public int lastProspectTick() { return lastProspectTick; }
+        public long prospectWaterTicks() { return prospectWaterTicks; }
+        public long prospectStairTicks() { return prospectStairTicks; }
+        public long prospectBranchTicks() { return prospectBranchTicks; }
+        public int prospectWedgedTotal() { return prospectWedgedTotal; }
+        public int prospectRelocateTotal() { return prospectRelocateTotal; }
+        public long retrieveTotalTicks() { return retrieveTotalTicks; }
+        public long inWallTicks() { return inWallTicks; }
+        public long toolBreakTotal() { return toolBreakTotal; }
+        public Map<BlockPos, Float> cellProgress() { return cellProgress; }
+        public SnapshotWindow snapshots() { return snapshots; }
+        public MovementTrail movement() { return movement; }
+        public boolean lavaUnsafe(BlockPos p) { return EntityBody.this.lavaUnsafe(p); }
+        public boolean solid(BlockPos p) { return EntityBody.this.solid(p); }
+        public String scaffoldItem() { return EntityBody.this.scaffoldItem(); }
+        public String lastBlockedReason() { return lastBlockedReason; }
+        public void lastBlockedReason(String reason) { lastBlockedReason = reason; }
+        public BlockPos stairBlockedAt() { return stairBlockedAt; }
+        public void stairBlockedAt(BlockPos p) { stairBlockedAt = p; }
+        public Map<net.minecraft.core.Direction, String> stairBlockedDirs() { return stairBlockedDirs; }
+        public boolean stairDumped() { return stairDumped; }
+        public void stairDumped(boolean dumped) { stairDumped = dumped; }
+        public int stationWait() { return stationWait; }
+        public long stationEnergy() { return EntityBody.this.stationEnergy(); }
+        public long chargeSeen() { return chargeSeen; }
+        public void chargeSeen(long value) { chargeSeen = value; }
+        public int chargeSeenAt() { return chargeSeenAt; }
+        public void chargeSeenAt(int value) { chargeSeenAt = value; }
     }
 }

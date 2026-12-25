@@ -155,6 +155,7 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/WorkRunner.java", "WorkRunner", GOAL, "area-job execution spanning categories; split pending PR 208/209 merge"),
             c("mc-common/src/main/java/dev/playertwo/mc/WorldData.java", "WorldData", INFRA, "shared world data persistence"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/communication/Reporter.java", "Reporter", new Placement.System("Communication"), "communication owner: say, problem, debug, decision timeline"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/communication/CommunicationHost.java", "CommunicationHost", new Placement.System("Communication"), "read access from the body to the communication owner"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/Bag.java", "Bag", cat(Category.INVENTORY), "inside of a backpack item"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/navigation/SwimMoveControl.java", "SwimMoveControl", cat(Category.NAVIGATION), "swim-aware move control"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Recognition.java", "Recognition", new Placement.System("Perception:Recognition"), "perception recognition owner: naming what a thing is"),

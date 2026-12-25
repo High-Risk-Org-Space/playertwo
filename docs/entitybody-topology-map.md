@@ -40,9 +40,9 @@ Rules for the separation:
 | Interaction | 34 | 883 | mc/category/interaction/ | in EntityBody, extraction pending |
 | Perception: Sight | 8 | 82 | mc/category/perception/ (Sight) | in EntityBody, extraction pending |
 | Perception: Memory | 7 | 66 | mc/category/perception/ (Memory) | in EntityBody, extraction pending |
-| Perception: Recognition | 25 | 148 | mc/category/perception/ (Recognition) | Recognition extracted for pure helpers: idOf/isAe2Cable/isAe2Part/isWornOut/enumValue |
+| Perception: Recognition | 25 | 72 | mc/category/perception/ (Recognition) | extracted; EntityBody keeps delegating wrappers |
 | Planning | 28 | 446 | core planner/brain; EntityBody dispatch stays thin | in EntityBody, extraction pending |
-| Communication | 26 | 326 | mc/category/communication/Reporter | Reporter extracted: fail/problem/clearProblem/say/debug(line)/dbg/event/decision/recentEvents |
+| Communication | 26 | 32 | mc/category/communication/Reporter | extracted; EntityBody keeps delegating wrappers |
 | State management | 20 | 201 | mc/category/state/ | in EntityBody, extraction pending |
 | Events | 3 | - | core/event/ (FactEvent, EventQueue, StateDecider) | overlay above all owners: facts in, State decides ignore/queue/interrupt/replan, intent outcomes back; Instinct is the survival subscriber; EventRing is the bus log |
 | UNASSIGNED | 4 | 17 | shared platform, named below | named below; shared platform, no category owner |
@@ -68,7 +68,7 @@ Rules for the separation:
 | problem | Communication | 1 |
 | fakePlayer | UNASSIGNED | 6 |
 | mayChange | UNASSIGNED | 1 |
-| isSpoil | Perception: Recognition | 4 |
+| isSpoil | Perception: Recognition | 3 |
 | tossForRoom | Inventory | 5 |
 | tossedForRoom | Inventory | 4 |
 | tossSpoilFor | Inventory | 78 |
@@ -123,23 +123,23 @@ Rules for the separation:
 | navigate | Navigation | 27 |
 | portalLeg | Navigation | 136 |
 | shortDim | Finding | 1 |
-| isPortalBlockIn | Perception: Recognition | 4 |
-| isPortalBlock | Perception: Recognition | 4 |
+| isPortalBlockIn | Perception: Recognition | 3 |
+| isPortalBlock | Perception: Recognition | 3 |
 | destinationGuess | Finding | 8 |
 | scanPortal | Finding | 70 |
-| portalAxis | Perception: Recognition | 5 |
+| portalAxis | Perception: Recognition | 3 |
 | approachFor | Navigation | 18 |
 | moveToApproach | Navigation | 16 |
 | ignitePortal | Interaction | 15 |
 | enterPortal | Navigation | 21 |
 | nextOrder | Planning | 7 |
 | offShift | Planning | 8 |
-| debug | Communication | 7 |
-| debug | Communication | 4 |
-| dbg | Communication | 6 |
-| event | Communication | 13 |
+| debug | Communication | 1 |
+| debug | Communication | 1 |
+| dbg | Communication | 1 |
 | event | Communication | 3 |
-| decision | Communication | 9 |
+| event | Communication | 3 |
+| decision | Communication | 3 |
 | recentEvents | Communication | 1 |
 | resetMining | Breaking | 7 |
 | switchMiningCell | Breaking | 9 |
@@ -148,18 +148,18 @@ Rules for the separation:
 | markWork | Planning | 1 |
 | stuckAbort | Planning | 6 |
 | watchdog | Planning | 42 |
-| activity | Communication | 14 |
-| doing | Communication | 13 |
+| activity | Communication | 1 |
+| doing | Communication | 1 |
 | blockName | Perception: Recognition | 1 |
 | digging | Breaking | 1 |
 | toolDurability | Inventory | 10 |
-| debugSnapshot | Communication | 11 |
-| failureDumpLines | Communication | 101 |
-| digReason | Communication | 16 |
-| diagnose | Communication | 8 |
-| diag | Communication | 16 |
-| symbol | Communication | 7 |
-| overhead | Communication | 8 |
+| debugSnapshot | Communication | 1 |
+| failureDumpLines | Communication | 1 |
+| digReason | Communication | 1 |
+| diagnose | Communication | 1 |
+| diag | Communication | 1 |
+| symbol | Communication | 1 |
+| overhead | Communication | 1 |
 | teleportToAir | State management | 8 |
 | safetyReflex | State management | 48 |
 | tickServer | State management | 51 |
@@ -169,13 +169,13 @@ Rules for the separation:
 | scanSeen | Perception: Sight | 19 |
 | stateFingerprint | Planning | 8 |
 | inventory | Inventory | 18 |
-| qualifiedId | Perception: Recognition | 5 |
+| qualifiedId | Perception: Recognition | 3 |
 | wornOut | Inventory | 10 |
 | toolCopies | Inventory | 19 |
 | count | Inventory | 1 |
 | idOf | Perception: Recognition | 1 |
 | ownerIdleTicks | State management | 1 |
-| say | Communication | 6 |
+| say | Communication | 1 |
 | followOwner | State management | 21 |
 | threatTo | State management | 7 |
 | stay | State management | 1 |
@@ -241,15 +241,15 @@ Rules for the separation:
 | destroyProgress | Breaking | 8 |
 | mineCell | Breaking | 40 |
 | lavaUnsafe | Breaking | 6 |
-| blockedEvent | Communication | 8 |
+| blockedEvent | Communication | 1 |
 | digCells | Breaking | 99 |
 | holdPosition | State management | 5 |
 | fallingColumnAbove | Breaking | 8 |
 | clearFalling | Breaking | 20 |
 | fallingAbove | Breaking | 9 |
 | torchIfDark | Using | 7 |
-| noteStairBlocked | Communication | 8 |
-| dumpStairBlocked | Communication | 18 |
+| noteStairBlocked | Communication | 1 |
+| dumpStairBlocked | Communication | 1 |
 | stairDown | Navigation | 8 |
 | stairUp | Navigation | 21 |
 | branch | Navigation | 31 |
@@ -263,7 +263,7 @@ Rules for the separation:
 | restock | Inventory | 37 |
 | findScaffoldBlock | Inventory | 25 |
 | planksFromLogs | Inventory | 16 |
-| givesScaffold | Perception: Recognition | 5 |
+| givesScaffold | Perception: Recognition | 4 |
 | climbToward | Navigation | 53 |
 | dropAhead | Navigation | 5 |
 | headroomBlocker | Navigation | 8 |
@@ -272,19 +272,19 @@ Rules for the separation:
 | scaffoldSize | Inventory | 1 |
 | placeCell | Placing | 3 |
 | placeCell | Placing | 75 |
-| survivableState | Perception: Recognition | 12 |
+| survivableState | Perception: Recognition | 3 |
 | setPropValue | Interaction | 4 |
 | placeScaffold | Placing | 11 |
 | tearDownScaffold | Placing | 78 |
 | finishTidy | Navigation | 7 |
 | tidyUp | Navigation | 36 |
 | unfinished | Navigation | 1 |
-| grownTree | Perception: Recognition | 22 |
+| grownTree | Perception: Recognition | 3 |
 | aimAtTrunk | Farming | 19 |
 | replantTree | Farming | 21 |
-| footOfTree | Perception: Recognition | 8 |
+| footOfTree | Perception: Recognition | 3 |
 | treeModActs | Farming | 5 |
-| treeBox | Perception: Recognition | 5 |
+| treeBox | Perception: Recognition | 3 |
 | fell | Farming | 18 |
 | finishTree | Farming | 16 |
 | tryReplant | Farming | 42 |
@@ -312,33 +312,33 @@ Rules for the separation:
 | undergroundHere | State management | 1 |
 | startEscape | State management | 12 |
 | buildCellDone | Placing | 17 |
-| stateMatches | Perception: Recognition | 9 |
+| stateMatches | Perception: Recognition | 3 |
 | propName | Perception: Recognition | 3 |
 | withState | Placing | 9 |
 | setProp | Placing | 3 |
 | buildFormed | Placing | 6 |
 | formedMismatch | Placing | 12 |
 | isAe2Cable | Perception: Recognition | 3 |
-| isAe2Part | Perception: Recognition | 7 |
+| isAe2Part | Perception: Recognition | 3 |
 | takeCarried | Inventory | 7 |
 | linkSourceRelay | Interaction | 19 |
 | fitStorageCell | Interaction | 13 |
 | fitPatterns | Interaction | 12 |
 | encodePattern | Interaction | 54 |
 | fitSideConfigs | Placing | 88 |
-| enumValue | Perception: Recognition | 5 |
+| enumValue | Perception: Recognition | 3 |
 | relativeSide | Interaction | 19 |
 | fitSeparatorWater | Interaction | 56 |
 | fitAlloyerHeat | Interaction | 14 |
 | enableIfFacing | Interaction | 26 |
 | enableFacingIn | Interaction | 26 |
-| dumpBeFields | Communication | 26 |
+| dumpBeFields | Communication | 1 |
 | fittedLens | Interaction | 19 |
 | putIntoComponent | Interaction | 76 |
 | configurePipe | Interaction | 67 |
 | fitIndustrialForegoing | Interaction | 60 |
-| cellHoldsAny | Perception: Recognition | 7 |
-| cellHolds | Perception: Recognition | 9 |
+| cellHoldsAny | Perception: Recognition | 3 |
+| cellHolds | Perception: Recognition | 3 |
 | sparkOver | Interaction | 6 |
 | fitSparks | Interaction | 35 |
 | fitGeneratorExtras | Interaction | 52 |
@@ -425,7 +425,7 @@ Rules for the separation:
 | endoflamesNear | Crafting | 8 |
 | feedEndoflames | Crafting | 22 |
 | manaPreWait | Crafting | 42 |
-| portalOpen | Perception: Recognition | 7 |
+| portalOpen | Perception: Recognition | 3 |
 | dropCraft | Crafting | 89 |
 | useOn | Using | 1 |
 | useOn | Using | 3 |
@@ -434,7 +434,7 @@ Rules for the separation:
 | refuel | Crafting | 62 |
 | altarLp | Interaction | 5 |
 | altarCredit | Interaction | 19 |
-| altarDiag | Communication | 11 |
+| altarDiag | Communication | 1 |
 | sacrifice | Interaction | 132 |
 | orbTier | Interaction | 3 |
 | orbBound | Interaction | 1 |
@@ -448,10 +448,10 @@ Rules for the separation:
 | loadFuel | Crafting | 21 |
 | unloadAt | Inventory | 1 |
 | keep | Inventory | 1 |
-| isScaffoldBlock | Perception: Recognition | 7 |
+| isScaffoldBlock | Perception: Recognition | 3 |
 | scaffoldItem | Inventory | 29 |
 | isWornOut | Inventory | 3 |
-| toolCategory | Perception: Recognition | 6 |
+| toolCategory | Perception: Recognition | 3 |
 | toolScore | Inventory | 6 |
 | reservedItems | Inventory | 35 |
 | policy | Inventory | 3 |
@@ -467,7 +467,7 @@ Rules for the separation:
 | releaseStation | Placing | 28 |
 | pickupPlaced | Placing | 14 |
 | activeSetup | Planning | 3 |
-| logCharge | Communication | 9 |
+| logCharge | Communication | 1 |
 | stationEnergy | Crafting | 6 |
 | setupCell | Placing | 3 |
 | setupCellFor | Placing | 14 |
