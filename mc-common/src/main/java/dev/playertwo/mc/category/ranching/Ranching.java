@@ -194,7 +194,10 @@ public final class Ranching {
         boolean herdInPen = herdMaxDist <= penRadius - 0.5;
         // NoAI cows cannot follow a lure. Leading them walks off the pair and the
         // approach fails before any wheat is fed (feed a pair of cows to breed).
-        boolean herdCanFollow = herd.stream().anyMatch(a -> !a.isNoAi());
+        // Only the animals that can walk count: a wild cow with AI wandering in
+        // made this true for a pair of NoAI cows, the lure walked off the pair and
+        // the step failed "couldn't find or reach enough cow" (wave 2).
+        boolean herdCanFollow = herd.stream().filter(a -> !a.isNoAi()).count() >= 2;
         if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow) {
             host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
             double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
