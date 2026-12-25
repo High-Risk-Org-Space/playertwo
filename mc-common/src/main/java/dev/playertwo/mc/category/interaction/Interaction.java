@@ -2,6 +2,7 @@ package dev.playertwo.mc.category.interaction;
 
 import dev.playertwo.core.blueprint.Blueprints;
 import dev.playertwo.core.brain.Body;
+import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.machine.MachineConnections;
@@ -67,24 +68,24 @@ public final class Interaction {
     private ServerLevel level() { return host.level(); }
 
     /** Light the frame with carried flint and steel, through the same generic use-on-a-block as everything else. */
-    public Body.Status ignitePortal() {
+    public Status ignitePortal() {
         if (host.count("minecraft:flint_and_steel") == 0)
             return host.portalFailed("there's an unlit portal frame near me but I have no flint and steel");
         if (!host.mayChange(host.portalEntry()))
             return host.portalFailed("I'm not allowed to light the portal frame near me");
         if (!host.moveToApproach() && me().getEyePosition().distanceToSqr(Vec3.atCenterOf(host.portalIgnite())) > host.reachSq())
-            return Body.Status.RUNNING;
-        if (me().tickCount < portalPhaseAt) return Body.Status.RUNNING;
+            return Status.RUNNING;
+        if (me().tickCount < portalPhaseAt) return Status.RUNNING;
         if (host.portalAttempts() >= 3) return host.portalFailed("the portal frame near me won't light");
         int attempts = host.incrementPortalAttempts();
         portalPhaseAt = me().tickCount + 20;
         host.dbg("portal: lighting the frame at " + host.portalEntry().toShortString() + " (try " + attempts + ")");
         host.useOn(host.portalIgnite(), "minecraft:flint_and_steel");
-        return Body.Status.RUNNING;
+        return Status.RUNNING;
     }
 
     /** Sleep primitive: nearest standing bed (derived BedBlock), respawn set, sleep when night allows. */
-    public Body.Status sleep() {
+    public Status sleep() {
         long tod = level().getDayTime() % 24000;
         boolean night = tod >= 12542 && tod < 23460;
         if (me().isSleeping()) {
@@ -92,9 +93,9 @@ public final class Interaction {
             if (!night || me().tickCount - sleepSince > 200) {
                 me().stopSleeping(); sleepSince = -1;
                 host.event("sleep", "sleep", "woke", me().blockPosition(), "slept, respawn set");
-                return Body.Status.SUCCESS;
+                return Status.SUCCESS;
             }
-            return Body.Status.RUNNING;
+            return Status.RUNNING;
         }
         BlockPos bed = null; double bd = Double.MAX_VALUE;
         for (BlockPos q : BlockPos.betweenClosed(me().blockPosition().offset(-24, -8, -24), me().blockPosition().offset(24, 8, 24))) {
@@ -102,15 +103,15 @@ public final class Interaction {
             double d = q.distSqr(me().blockPosition());
             if (d < bd) { bd = d; bed = q.immutable(); }
         }
-        if (bed == null) { host.fail("no bed standing nearby to sleep in"); return Body.Status.FAILED; }
+        if (bed == null) { host.fail("no bed standing nearby to sleep in"); return Status.FAILED; }
         host.setRespawnBed(level(), bed);
-        if (!night) { host.fail("it is day: bed respawn set at " + bed.toShortString() + ", cannot sleep until night"); return Body.Status.FAILED; }
-        if (bd > 9) { host.travelNav(bed); return Body.Status.RUNNING; }
+        if (!night) { host.fail("it is day: bed respawn set at " + bed.toShortString() + ", cannot sleep until night"); return Status.FAILED; }
+        if (bd > 9) { host.travelNav(bed); return Status.RUNNING; }
         me().getNavigation().stop();
         me().startSleeping(bed);
         sleepSince = me().tickCount;
         host.event("sleep", "sleep", "asleep", bed, "night sleep in derived bed, respawn set");
-        return Body.Status.RUNNING;
+        return Status.RUNNING;
     }
 
     public static <T extends Comparable<T>> BlockState setPropValue(
@@ -182,11 +183,11 @@ public final class Interaction {
      * knows — inputs in, the item out, for a provider facing that machine. A provider already
      * holding a pattern for the item is reported as done and no blank is spent.
      */
-    public Body.Status encodePattern(String item) {
+    public Status encodePattern(String item) {
         host.markWork();
         BlockPos provider = host.nearestBlock("ae2:pattern_provider");
-        if (provider == null) { host.fail("there's no pattern provider nearby to fit a pattern into"); return Body.Status.FAILED; }
-        if (!host.walkTo(provider)) return Body.Status.RUNNING;
+        if (provider == null) { host.fail("there's no pattern provider nearby to fit a pattern into"); return Status.FAILED; }
+        if (!host.walkTo(provider)) return Status.RUNNING;
         for (ItemStack st : host.platformPatterns(provider)) {
             String tag = Compat.tagString(st);
             if (host.idOf(st).matches("ae2:(crafting|processing|smithing_table|stonecutting)_pattern")
@@ -194,10 +195,10 @@ public final class Interaction {
                             + "\"|out:\\{id:\"" + Pattern.quote(item) + "\")").matcher(tag).find()) {
                 host.say("The pattern provider already holds a pattern for " + item + ".");
                 host.dbg("encode pattern for " + item + ": provider at " + provider.toShortString() + " already holds " + st + " " + tag);
-                return Body.Status.SUCCESS;
+                return Status.SUCCESS;
             }
         }
-        if (host.count("ae2:blank_pattern") == 0) { host.fail("I need a blank pattern to encode " + item + " on"); return Body.Status.FAILED; }
+        if (host.count("ae2:blank_pattern") == 0) { host.fail("I need a blank pattern to encode " + item + " on"); return Status.FAILED; }
         ItemStack encoded = host.platformEncodeCraftingPattern(item);
         String kind = "crafting";
         if (encoded == null || encoded.isEmpty()) {
@@ -222,11 +223,11 @@ public final class Interaction {
         }
         if (encoded == null || encoded.isEmpty()) {
             host.fail("I don't know a recipe for " + item + " to encode a pattern from");
-            return Body.Status.FAILED;
+            return Status.FAILED;
         }
         if (!host.platformFitPattern(provider, encoded)) {
             host.fail("the pattern provider at " + provider.toShortString() + " took no pattern (full?)");
-            return Body.Status.FAILED;
+            return Status.FAILED;
         }
         host.removeItems("ae2:blank_pattern", 1);
         host.dbg("encoded " + kind + " pattern for " + item + " and fitted it into the pattern provider at "
@@ -234,7 +235,7 @@ public final class Interaction {
                 + Compat.tagString(encoded));
         host.say("Encoded a pattern for " + item + " and fitted it into the pattern provider.");
         host.resetNearbyUntil();
-        return Body.Status.SUCCESS;
+        return Status.SUCCESS;
     }
 
     /** The relative side name for an absolute side of a machine facing {@code facing}. */
@@ -648,41 +649,41 @@ public final class Interaction {
      * entity, so no layout cell can hold it. RUNNING while walking to a cell that still
      * needs its spark; FAILED (reason set) if a spark will not place.
      */
-    public Body.Status fitSparks(Goal.Build build) {
-        if (Blueprints.sparks(build) == 0) return Body.Status.SUCCESS;
+    public Status fitSparks(Goal.Build build) {
+        if (Blueprints.sparks(build) == 0) return Status.SUCCESS;
         BlockPos buildAnchor = host.buildAnchor();
         // A terra mana supply is anchored on the standing plate, which is not one of its
         // placements: the plate's spark goes on the anchor cell itself.
         if (build.name().equals("terra mana supply") && !sparkOver(buildAnchor)) {
-            if (host.count("botania:spark") == 0) { host.fail("I need a spark for the botania:terra_plate"); return Body.Status.FAILED; }
-            if (!host.walkTo(buildAnchor)) return Body.Status.RUNNING;
+            if (host.count("botania:spark") == 0) { host.fail("I need a spark for the botania:terra_plate"); return Status.FAILED; }
+            if (!host.walkTo(buildAnchor)) return Status.RUNNING;
             int before = host.count("botania:spark");
             host.useOn(buildAnchor, "botania:spark");
             host.dbg("build " + build.name() + ": spark on the botania:terra_plate at " + buildAnchor.toShortString()
                     + " (" + before + " -> " + host.count("botania:spark") + " carried, standing=" + sparkOver(buildAnchor) + ")");
             if (host.count("botania:spark") >= before && !sparkOver(buildAnchor) && host.incrementSparkAttempts() > 20) {
                 host.fail("the spark would not place on the botania:terra_plate");
-                return Body.Status.FAILED;
+                return Status.FAILED;
             }
-            return Body.Status.RUNNING;
+            return Status.RUNNING;
         }
         for (Goal.Placement pl : build.placements()) {
             if (!pl.item().equals("botania:terra_plate") && !pl.item().equals("botania:mana_pool")) continue;
             BlockPos cell = buildAnchor.offset(pl.x(), pl.y(), pl.z());
             if (sparkOver(cell)) continue;
-            if (host.count("botania:spark") == 0) { host.fail("I need a spark for the " + pl.item()); return Body.Status.FAILED; }
-            if (!host.walkTo(cell)) return Body.Status.RUNNING;
+            if (host.count("botania:spark") == 0) { host.fail("I need a spark for the " + pl.item()); return Status.FAILED; }
+            if (!host.walkTo(cell)) return Status.RUNNING;
             int before = host.count("botania:spark");
             host.useOn(cell, "botania:spark");
             host.dbg("build " + build.name() + ": spark on the " + pl.item() + " at " + cell.toShortString()
                     + " (" + before + " -> " + host.count("botania:spark") + " carried, standing=" + sparkOver(cell) + ")");
             if (host.count("botania:spark") >= before && !sparkOver(cell) && host.incrementSparkAttempts() > 20) {
                 host.fail("the spark would not place on the " + pl.item());
-                return Body.Status.FAILED;
+                return Status.FAILED;
             }
-            return Body.Status.RUNNING; // one spark a tick; the entity check above settles it
+            return Status.RUNNING; // one spark a tick; the entity check above settles it
         }
-        return Body.Status.SUCCESS;
+        return Status.SUCCESS;
     }
 
     /**
@@ -746,19 +747,19 @@ public final class Interaction {
         return true;
     }
 
-    public Body.Status smeltery(boolean empty) { return host.smeltery(empty); }
+    public Status smeltery(boolean empty) { return host.smeltery(empty); }
 
-    public Body.Status enchant(String item, String enchantment) {
+    public Status enchant(String item, String enchantment) {
         host.markWork();
         return host.enchant(item, enchantment);
     }
 
-    public Body.Status anvil(String item, boolean combine) {
+    public Status anvil(String item, boolean combine) {
         host.markWork();
         return host.anvil(item, combine);
     }
 
-    public Body.Status grindstone(String item) {
+    public Status grindstone(String item) {
         host.markWork();
         return host.grindstone(item);
     }
@@ -811,29 +812,29 @@ public final class Interaction {
         return 0;
     }
 
-    public Body.Status sacrifice(int lp) {
+    public Status sacrifice(int lp) {
         host.markWork();
         if (!sacrificing) { sacrificing = true; sacrificeGained = 0; sacrificeAltar = null; sacrificeAt = 0; sacrificeFails = 0; }
         if (sacrificeGained >= lp) {
             sacrificing = false;
             host.say("Put about " + sacrificeGained + " LP into the blood altar.");
-            return Body.Status.SUCCESS;
+            return Status.SUCCESS;
         }
         if (!BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
-            sacrificing = false; host.fail("there's no blood magic here"); return Body.Status.FAILED;
+            sacrificing = false; host.fail("there's no blood magic here"); return Status.FAILED;
         }
         BlockPos altar = host.findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
-        if (altar == null) { sacrificing = false; host.fail("I can't see a blood altar"); return Body.Status.FAILED; }
+        if (altar == null) { sacrificing = false; host.fail("I can't see a blood altar"); return Status.FAILED; }
         if (!altar.equals(sacrificeAltar)) { sacrificeAltar = altar; sacrificeGained = 0; }
         Vec3 c = Vec3.atCenterOf(altar);
         me().getLookControl().setLookAt(c.x, c.y, c.z);
         // The dagger only reaches an altar within about two blocks.
         if (me().position().distanceToSqr(c) > 1.6 * 1.6) {
             host.gotoWithinReach(altar);
-            return Body.Status.RUNNING;
+            return Status.RUNNING;
         }
         me().getNavigation().stop();
-        if (me().tickCount - sacrificeAt < 20) return Body.Status.RUNNING; // a heart a second, as a player would
+        if (me().tickCount - sacrificeAt < 20) return Status.RUNNING; // a heart a second, as a player would
         // A mob by the altar costs no health: take it first when the dagger for it is carried.
         if (host.count("bloodmagic:daggerofsacrifice") > 0) {
             LivingEntity victim = null;
@@ -871,35 +872,35 @@ public final class Interaction {
                     if (got == 0 && ++sacrificeFails >= 3) {
                         sacrificing = false;
                         host.fail("the altar won't take the sacrifice (" + host.altarDiag(altar) + ")");
-                        return Body.Status.FAILED;
+                        return Status.FAILED;
                     }
                     sacrificeGained += got;
                     host.dbg("sacrifice mob " + victim.getType() + " at altar " + altar.toShortString()
                             + ": lp " + before + " -> " + after + ", gained about " + sacrificeGained + "/" + lp);
-                    return Body.Status.RUNNING;
+                    return Status.RUNNING;
                 }
                 host.dbg("sacrifice mob " + victim.getType() + " survived the dagger at altar " + altar.toShortString()
                         + ", health now " + victim.getHealth());
                 if (++sacrificeFails >= 3) {
                     sacrificing = false;
                     host.fail("the dagger of sacrifice isn't taking the mob by the altar");
-                    return Body.Status.FAILED;
+                    return Status.FAILED;
                 }
-                return Body.Status.RUNNING; // a second later, as a player would swing again
+                return Status.RUNNING; // a second later, as a player would swing again
             }
         }
         if (host.count("bloodmagic:sacrificialdagger") == 0) {
             sacrificing = false;
             host.fail(sacrificeGained > 0 ? "I put about " + sacrificeGained + " LP in, but I've no sacrificial dagger to give more"
                     : "I need a sacrificial dagger");
-            return Body.Status.FAILED;
+            return Status.FAILED;
         }
         if (me().getHealth() <= 6) { // three hearts: eat first, and stop if there's nothing to eat
-            if (host.hasFood()) { host.eatIfHurt(); return Body.Status.RUNNING; }
+            if (host.hasFood()) { host.eatIfHurt(); return Status.RUNNING; }
             sacrificing = false;
             host.fail("I'm too hurt to give more blood and I've nothing to eat"
                     + (sacrificeGained > 0 ? " (about " + sacrificeGained + " LP went in)" : ""));
-            return Body.Status.FAILED;
+            return Status.FAILED;
         }
         sacrificeAt = me().tickCount;
         int before = altarLp(altar);
@@ -930,9 +931,9 @@ public final class Interaction {
             if (++sacrificeFails >= 3) {
                 sacrificing = false;
                 host.fail("the sacrificial dagger isn't filling the altar (lp " + before + " -> " + after + "; " + host.altarDiag(altar) + ")");
-                return Body.Status.FAILED;
+                return Status.FAILED;
             }
-            return Body.Status.RUNNING;
+            return Status.RUNNING;
         }
         sacrificeFails = 0;
         sacrificeGained += got;
@@ -941,7 +942,7 @@ public final class Interaction {
         host.dbg("sacrifice self at altar " + altar.toShortString() + ": lp " + before + " -> " + after
                 + ", health " + healthBefore + " -> " + me().getHealth() + ", gained about " + sacrificeGained + "/" + lp);
         if (me().getHealth() < me().getMaxHealth() * 0.75) host.eatIfHurt();
-        return Body.Status.RUNNING;
+        return Status.RUNNING;
     }
 
     /** Tier of an installed item (a blood orb), from the adapter pack's declared
@@ -974,11 +975,11 @@ public final class Interaction {
      * right-click and cannot be done here: Blood Magic's binding handler and orb use both
      * refuse fake players, and the companion is not a player with a network of its own.
      */
-    public Body.Status chargeOrb(int lp) {
+    public Status chargeOrb(int lp) {
         host.markWork();
         if (chargePhase == 0) {
             if (!BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
-                host.fail("there's no blood magic here"); return Body.Status.FAILED;
+                host.fail("there's no blood magic here"); return Status.FAILED;
             }
             // Highest-tier bound orb carried; an unbound one is a reason, not a silent skip.
             ItemStack orb = ItemStack.EMPTY;
@@ -992,11 +993,11 @@ public final class Interaction {
             if (orb.isEmpty()) {
                 host.fail(unbound ? "the blood orb isn't bound: right-click it yourself first, I can't bind it for you"
                         : "I need a bound blood orb to charge");
-                return Body.Status.FAILED;
+                return Status.FAILED;
             }
             BlockPos altar = host.findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
-            if (altar == null) { host.fail("I can't see a blood altar"); return Body.Status.FAILED; }
-            if (!host.walkTo(altar)) return Body.Status.RUNNING;
+            if (altar == null) { host.fail("I can't see a blood altar"); return Status.FAILED; }
+            if (!host.walkTo(altar)) return Status.RUNNING;
             chargeAltar = altar;
             chargeOrbId = host.idOf(orb);
             chargeLpBefore = Math.max(0, altarLp(altar));
@@ -1006,18 +1007,18 @@ public final class Interaction {
             for (ItemStack chunk : chunks) if (orbBound(chunk) && put.isEmpty()) put = chunk; else host.keepOrDrop(chunk);
             if (put.isEmpty() || insertStationOrb(altar, put) == 0) {
                 if (!put.isEmpty()) host.keepOrDrop(put);
-                host.fail("the blood altar took no blood orb"); return Body.Status.FAILED;
+                host.fail("the blood altar took no blood orb"); return Status.FAILED;
             }
             host.dbg("charge orb " + chargeOrbId + " into altar " + altar.toShortString() + ", altar lp " + chargeLpBefore);
             chargePhase = 1; chargeWait = 0; chargeStill = 0; chargeLpSeen = -1;
-            return Body.Status.RUNNING;
+            return Status.RUNNING;
         }
         if (chargePhase == 1) {
-            Body.Status st = sacrifice(lp);
-            if (st == Body.Status.RUNNING) return Body.Status.RUNNING;
-            if (st == Body.Status.FAILED) { retrieveOrb(); chargePhase = 0; return Body.Status.FAILED; }
+            Status st = sacrifice(lp);
+            if (st == Status.RUNNING) return Status.RUNNING;
+            if (st == Status.FAILED) { retrieveOrb(); chargePhase = 0; return Status.FAILED; }
             chargePhase = 2; chargeWait = 0; chargeStill = 0; chargeLpSeen = altarLp(chargeAltar);
-            return Body.Status.RUNNING;
+            return Status.RUNNING;
         }
         // The altar drains through the orb at the orb's fill rate (a weak orb 2 LP a tick):
         // done when it is back to what it held before, or stops dropping (network full).
@@ -1030,7 +1031,7 @@ public final class Interaction {
             host.dbg("charge orb drain stopped at altar lp " + now + " (before " + chargeLpBefore + ")");
             retrieveOrb(); chargePhase = 0;
             host.say("Charged the blood orb's soul network with about " + lp + " LP.");
-            return Body.Status.SUCCESS;
+            return Status.SUCCESS;
         }
         if (now >= 0 && now <= chargeLpBefore) {
             // Sustained, not instant: sacrifice lands in the altar's buffer first and
@@ -1041,15 +1042,15 @@ public final class Interaction {
                 host.dbg("charge orb drained: altar lp back to " + now);
                 retrieveOrb(); chargePhase = 0;
                 host.say("Charged the blood orb's soul network with about " + lp + " LP.");
-                return Body.Status.SUCCESS;
+                return Status.SUCCESS;
             }
         }
         if (++chargeWait > 20 * 600) {
             retrieveOrb(); chargePhase = 0;
             host.fail("the blood orb stopped taking LP from the altar");
-            return Body.Status.FAILED;
+            return Status.FAILED;
         }
-        return Body.Status.RUNNING;
+        return Status.RUNNING;
     }
 
     /** Orb into the altar's single slot, stack and binding intact. */

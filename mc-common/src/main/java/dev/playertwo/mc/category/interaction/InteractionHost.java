@@ -1,6 +1,7 @@
 package dev.playertwo.mc.category.interaction;
 
 import dev.playertwo.core.brain.Body;
+import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.mc.CompanionEntity;
 import java.util.LinkedHashMap;
@@ -68,10 +69,10 @@ public interface InteractionHost {
     void setRespawnBed(ServerLevel level, BlockPos bed);
 
     // ---- sibling station executors ----
-    Body.Status smeltery(boolean empty);
-    Body.Status enchant(String item, String enchantment);
-    Body.Status anvil(String item, boolean combine);
-    Body.Status grindstone(String item);
+    Status smeltery(boolean empty);
+    Status enchant(String item, String enchantment);
+    Status anvil(String item, boolean combine);
+    Status grindstone(String item);
     List<Body.Need> interactionNeeds(String name, String item);
 
     // ---- shared platform calls (Platform is package-private in dev.playertwo.mc) ----
@@ -91,7 +92,7 @@ public interface InteractionHost {
     BlockPos portalIgnite();
     int portalAttempts();
     int incrementPortalAttempts();
-    Body.Status portalFailed(String why);
+    Status portalFailed(String why);
 
     BlockPos buildAnchor();
     String buildAnchorKey();

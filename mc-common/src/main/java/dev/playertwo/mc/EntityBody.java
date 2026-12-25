@@ -6633,12 +6633,12 @@ final class EntityBody implements Body {
         @Override public void eatIfHurt() { survivor.eatIfHurt(); }
         @Override public void setRespawnBed(ServerLevel level, BlockPos bed) { me.setRespawnBed(level, bed); }
 
-        @Override public Body.Status smeltery(boolean empty) {
+        @Override public Status smeltery(boolean empty) {
             return empty ? EntityBody.this.smeltery().empty() : EntityBody.this.smeltery().report();
         }
-        @Override public Body.Status enchant(String item, String enchantment) { return enchanting().enchant(item, enchantment); }
-        @Override public Body.Status anvil(String item, boolean combine) { return enchanting().anvil(item, combine); }
-        @Override public Body.Status grindstone(String item) { return enchanting().grindstone(item); }
+        @Override public Status enchant(String item, String enchantment) { return enchanting().enchant(item, enchantment); }
+        @Override public Status anvil(String item, boolean combine) { return enchanting().anvil(item, combine); }
+        @Override public Status grindstone(String item) { return enchanting().grindstone(item); }
         @Override public List<Body.Need> interactionNeeds(String name, String item) {
             return enchanting().interactionNeeds(name, item);
         }
@@ -6668,7 +6668,7 @@ final class EntityBody implements Body {
         @Override public BlockPos portalIgnite() { return portalIgnite; }
         @Override public int portalAttempts() { return portalAttempts; }
         @Override public int incrementPortalAttempts() { return ++portalAttempts; }
-        @Override public Body.Status portalFailed(String why) { return EntityBody.this.portalFailed(why); }
+        @Override public Status portalFailed(String why) { return EntityBody.this.portalFailed(why); }
 
         @Override public BlockPos buildAnchor() { return buildAnchor; }
         @Override public String buildAnchorKey() { return buildAnchorKey; }
