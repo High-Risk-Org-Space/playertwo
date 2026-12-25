@@ -1289,7 +1289,9 @@ public final class KnowledgeLoader {
         Vec3 origin = Vec3.atCenterOf(level.getSharedSpawnPos());
         int mobs = 0;
         for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
-            if (type == EntityType.PLAYER || type == EntityType.WITHER || type == EntityType.ENDER_DRAGON || !type.canSummon()) continue;
+            // Wither drops the nether star and is sampled like any other mob.
+            // Only the player and the dragon (separate fight controller) stay unsampled.
+            if (type == EntityType.PLAYER || type == EntityType.ENDER_DRAGON || !type.canSummon()) continue;
             try {
                 var entity = type.create(level);
                 if (!(entity instanceof LivingEntity living)) continue;

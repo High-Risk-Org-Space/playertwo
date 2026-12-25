@@ -243,8 +243,17 @@ public final class Planner {
                         !excluded.contains(item + "|" + o.kind() + "|" + o.id()));
                 if (excluded.contains(item + "|" + src.kind() + "|" + src.id())
                         && (!src.prospectable() || anyUnexcluded)) continue;
-                if (Double.isInfinite(availability.factor(src))) continue; // would have to be grown first
-                double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src);
+                double factor = availability.factor(src);
+                // A mob whose natural habitat is another dimension is priced infinite while
+                // unseen, so it does not beat an overworld source (hoglin leather). When every
+                // source of this item is such a mob, the hunt is still the only route: a ghast,
+                // blaze or guardian summoned in an overworld arena is often not yet in the seen
+                // index, and refusing it left ghast tears and prismarine shards unplannable.
+                if (Double.isInfinite(factor)) {
+                    if (src.kind() == Source.Kind.MOB && !anyFiniteSource(sources)) factor = 2.0;
+                    else continue; // would have to be grown first
+                }
+                double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * factor;
                 if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse
                 if (greedy && ++tried > MAX_ALTERNATIVES) break;
                 State s = in.copy();
@@ -275,7 +284,7 @@ public final class Planner {
                     // hunt, and an armour set before a dangerous mob (enderman tier).
                     // Ensured through the same tool machinery as a block gather, so
                     // crafting/fetching the kit is ordinary planner work.
-                    if (src.armour() != null) {
+                    if (src.armour() != null && !skipArmourPrep(src, s)) {
                         s = ensureArmour(src.armour(), s, stack, depth + 1);
                         if (s == null) continue;
                     }
@@ -308,7 +317,7 @@ public final class Planner {
                     if (s == null) continue;
                 }
                 s.steps.add(new Step.Gather(item, need, src));
-                s.cost += actions * src.cost() * availability.factor(src);
+                s.cost += actions * src.cost() * factor;
                 s.have.merge(item, need, Integer::sum);
                 best = cheaper(best, s);
             }
@@ -914,6 +923,45 @@ public final class Planner {
             if (s != null) return s;
         }
         return withSpares;
+    }
+
+
+    private boolean anyFiniteSource(List<Source> sources) {
+        for (Source src : sources) if (Double.isFinite(availability.factor(src))) return true;
+        return false;
+    }
+
+    /** A dangerous hunt already holding its weapon should not abandon the prey to gather
+     *  a full armour set from logs and ore. Armour already held or stored is still used,
+     *  and a hunter with no weapon still prepares the kit (pearl armour-first). */
+    private boolean skipArmourPrep(Source src, State s) {
+        if (armourSatisfied(src.armour(), s)) return false;
+        if (src.tool() == null) return false;
+        List<String> weapons = tools.acceptable(src.tool());
+        boolean weaponHeld = weapons.stream().anyMatch(t -> s.have.getOrDefault(t, 0) > 0);
+        if (!weaponHeld) return false;
+        return !armourStored(src.armour(), s);
+    }
+
+    private boolean armourSatisfied(String requirement, State s) {
+        String[] p = requirement.split(":");
+        String tier = p.length > 1 ? p[1] : "wood";
+        for (String slot : ToolCatalog.ARMOUR_SLOTS) {
+            List<String> ok = tools.acceptable(slot + ":" + tier);
+            if (ok.isEmpty()) continue;
+            if (ok.stream().noneMatch(t -> s.have.getOrDefault(t, 0) > 0)) return false;
+        }
+        return true;
+    }
+
+    private boolean armourStored(String requirement, State s) {
+        String[] p = requirement.split(":");
+        String tier = p.length > 1 ? p[1] : "wood";
+        for (String slot : ToolCatalog.ARMOUR_SLOTS) {
+            List<String> ok = tools.acceptable(slot + ":" + tier);
+            if (ok.stream().anyMatch(t -> s.stored.getOrDefault(t, 0) > 0)) return true;
+        }
+        return false;
     }
 
     /** Make sure a full armour set meeting {@code requirement} (e.g. armour:iron) is held:
