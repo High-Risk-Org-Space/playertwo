@@ -120,7 +120,14 @@ jobs:
           MODULE: ${{ steps.marker.outputs.module }}
           SCENARIO_SET: ${{ steps.marker.outputs.set }}
         run: |
-          matrix=$(python3 tools/ci/shard_scenarios.py --module "$MODULE" --set "$SCENARIO_SET" --regex "$REGEX")
+          # test/* pushes have no marker, so they used to run only the 303 base scenarios.
+          # Include the 5 outcomes scenarios in that direct matrix. Whole-chain stays manual.
+          extra=()
+          ref="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+          if [[ "$ref" == test/* && -z "$SCENARIO_SET" && "$REGEX" == "." && "${{ github.event_name }}" == push ]]; then
+            extra=(--also-set outcomes)
+          fi
+          matrix=$(python3 tools/ci/shard_scenarios.py --module "$MODULE" --set "$SCENARIO_SET" --regex "$REGEX" "${extra[@]}")
           echo "shards: $matrix" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - id: shard-playthrough
@@ -171,9 +178,9 @@ jobs:
         env:
           REGEX: ${{ matrix.regex }}
           MODULE: ${{ needs.scenario-prepare.outputs.module }}
-          SCENARIO_SET: ${{ needs.scenario-prepare.outputs.set }}
-          TICK_RATE: ${{ (needs.scenario-prepare.outputs.set == 'outcomes' || needs.scenario-prepare.outputs.set == 'dragon') && '10000' || '' }}
-          RANDOM_TICK: ${{ needs.scenario-prepare.outputs.set == 'outcomes' && '30' || '' }}
+          SCENARIO_SET: ${{ matrix.set || needs.scenario-prepare.outputs.set }}
+          TICK_RATE: ${{ ((matrix.set || needs.scenario-prepare.outputs.set) == 'outcomes' || (matrix.set || needs.scenario-prepare.outputs.set) == 'dragon') && '10000' || '' }}
+          RANDOM_TICK: ${{ (matrix.set || needs.scenario-prepare.outputs.set) == 'outcomes' && '30' || '' }}
         run: |
           flags=; [ "$MODULE" = forge-1.20.1 ] && flags=-PwithForge
           echo "scenario shard ${{ matrix.shard }} (${{ matrix.count }} tests) regex: $REGEX on $MODULE ${SCENARIO_SET:+(set $SCENARIO_SET)}" | tee -a "$GITHUB_STEP_SUMMARY"
