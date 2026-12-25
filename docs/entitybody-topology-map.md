@@ -30,12 +30,12 @@ Rules for the separation:
 | Navigation | 47 | 1394 | mc/category/navigation/ | in EntityBody, extraction pending |
 | Breaking | 18 | 499 | mc/category/breaking/ | in EntityBody, extraction pending |
 | Placing | 38 | 1519 | mc/category/placing/ | in EntityBody, extraction pending |
-| Finding | 30 | 669 | mc/category/finding/ | in EntityBody, extraction pending |
+| Finding | 23 | 23 | mc/category/finding/ (Finder) | extracted; EntityBody keeps delegating wrappers |
 | Fighting | 9 | 185 | mc/category/fighting/ | in EntityBody, extraction pending |
 | Ranching | 2 | 184 | mc/category/ranching/ | in EntityBody, extraction pending |
 | Farming | 9 | 276 | mc/category/farming/ | in EntityBody, extraction pending |
 | Crafting | 52 | 1664 | mc/category/crafting/ | in EntityBody, extraction pending |
-| Inventory | 50 | 658 | mc/category/inventory/ | in EntityBody, extraction pending |
+| Inventory | 43 | 43 | mc/category/inventory/ (Inventory) | extracted; EntityBody keeps delegating wrappers |
 | Using | 12 | 155 | mc/category/using/ | in EntityBody, extraction pending |
 | Interaction | 34 | 883 | mc/category/interaction/ | in EntityBody, extraction pending |
 | Perception: Sight | 9 | 9 | mc/category/perception/ (Sight) | extracted; EntityBody keeps delegating wrappers |
@@ -69,12 +69,11 @@ Rules for the separation:
 | fakePlayer | UNASSIGNED | 6 |
 | mayChange | UNASSIGNED | 1 |
 | isSpoil | Perception: Recognition | 3 |
-| tossForRoom | Inventory | 5 |
-| tossedForRoom | Inventory | 4 |
-| tossSpoilFor | Inventory | 78 |
-| spoilCapped | Inventory | 3 |
-| keepOrDrop | Inventory | 8 |
-| freeSlots | Inventory | 5 |
+| tossedForRoom | Inventory | 1 |
+| tossSpoilFor | Inventory | 1 |
+| spoilCapped | Inventory | 1 |
+| keepOrDrop | Inventory | 1 |
+| freeSlots | Inventory | 1 |
 | travel | Navigation | 19 |
 | navSkippedNear | Navigation | 1 |
 | travelNav | Navigation | 1 |
@@ -95,7 +94,7 @@ Rules for the separation:
 | returnToBase | Navigation | 13 |
 | dragonFight | Fighting | 1 |
 | respawnDragon | Placing | 1 |
-| retrieve | Inventory | 72 |
+| retrieve | Inventory | 1 |
 | noteFought | Fighting | 1 |
 | placeTorch | Using | 1 |
 | deliver | Inventory | 1 |
@@ -106,12 +105,12 @@ Rules for the separation:
 | peerSpares | Inventory | 1 |
 | borrow | Inventory | 1 |
 | withdraw | Inventory | 1 |
-| stockRules | Inventory | 3 |
+| stockRules | Inventory | 1 |
 | dayTime | State management | 1 |
 | job | Planning | 1 |
 | explore | Finding | 1 |
-| carriedLocators | Finding | 12 |
-| locatorNeed | Finding | 16 |
+| carriedLocators | Finding | 1 |
+| locatorNeed | Finding | 1 |
 | useLocator | Using | 20 |
 | biomeHere | Perception: Sight | 1 |
 | work | Planning | 1 |
@@ -125,8 +124,8 @@ Rules for the separation:
 | shortDim | Finding | 1 |
 | isPortalBlockIn | Perception: Recognition | 3 |
 | isPortalBlock | Perception: Recognition | 3 |
-| destinationGuess | Finding | 8 |
-| scanPortal | Finding | 70 |
+| destinationGuess | Finding | 1 |
+| scanPortal | Finding | 1 |
 | portalAxis | Perception: Recognition | 3 |
 | approachFor | Navigation | 18 |
 | moveToApproach | Navigation | 16 |
@@ -152,7 +151,7 @@ Rules for the separation:
 | doing | Communication | 1 |
 | blockName | Perception: Recognition | 1 |
 | digging | Breaking | 1 |
-| toolDurability | Inventory | 10 |
+| toolDurability | Inventory | 1 |
 | debugSnapshot | Communication | 1 |
 | failureDumpLines | Communication | 1 |
 | digReason | Communication | 1 |
@@ -165,13 +164,13 @@ Rules for the separation:
 | tickServer | State management | 51 |
 | absorbFresh | State management | 10 |
 | absorbXp | State management | 9 |
-| pickUpItems | Inventory | 17 |
+| pickUpItems | Inventory | 1 |
 | scanSeen | Perception: Sight | 1 |
 | stateFingerprint | Planning | 8 |
-| inventory | Inventory | 18 |
+| inventory | Inventory | 1 |
 | qualifiedId | Perception: Recognition | 3 |
-| wornOut | Inventory | 10 |
-| toolCopies | Inventory | 19 |
+| wornOut | Inventory | 1 |
+| toolCopies | Inventory | 1 |
 | count | Inventory | 1 |
 | idOf | Perception: Recognition | 1 |
 | ownerIdleTicks | State management | 1 |
@@ -221,22 +220,17 @@ Rules for the separation:
 | placementNeeded | Navigation | 18 |
 | voxelWorld | Navigation | 91 |
 | obstruction | Navigation | 8 |
-| wantedBlocks | Finding | 10 |
-| isOre | Finding | 4 |
-| isBulk | Finding | 4 |
-| nearWater | Finding | 4 |
-| groundUnder | Finding | 9 |
+| wantedBlocks | Finding | 1 |
+| isOre | Finding | 1 |
+| isBulk | Finding | 1 |
+| nearWater | Finding | 1 |
+| groundUnder | Finding | 1 |
 | exposed | Perception: Sight | 1 |
 | visible | Perception: Sight | 1 |
 | prospecting | Finding | 1 |
-| relocateProspect | Finding | 20 |
-| prospectMoveStep | Finding | 14 |
-| prospect | Finding | 90 |
-| worldgenOreLevel | Finding | 23 |
-| sampleOreDensity | Finding | 54 |
-| average | Finding | 3 |
-| fieldOfType | Finding | 12 |
-| intField | Finding | 12 |
+| relocateProspect | Finding | 1 |
+| prospectMoveStep | Finding | 1 |
+| prospect | Finding | 1 |
 | unsafe | Breaking | 10 |
 | destroyProgress | Breaking | 8 |
 | mineCell | Breaking | 40 |
@@ -259,10 +253,9 @@ Rules for the separation:
 | ascend | Navigation | 81 |
 | escapeSurfaceCell | Navigation | 37 |
 | escapeStairStep | Navigation | 36 |
-| scaffoldCount | Inventory | 8 |
-| restock | Inventory | 37 |
-| findScaffoldBlock | Inventory | 25 |
-| planksFromLogs | Inventory | 16 |
+| scaffoldCount | Inventory | 1 |
+| restock | Inventory | 1 |
+| planksFromLogs | Inventory | 1 |
 | givesScaffold | Perception: Recognition | 4 |
 | climbToward | Navigation | 53 |
 | dropAhead | Navigation | 5 |
@@ -292,8 +285,8 @@ Rules for the separation:
 | nextOfVein | Farming | 9 |
 | findBlock | Finding | 1 |
 | findBlock | Finding | 1 |
-| findStation | Finding | 23 |
-| findBlock | Finding | 25 |
+| findStation | Finding | 1 |
+| findBlock | Finding | 1 |
 | flattenAt | Breaking | 1 |
 | flatten | Breaking | 33 |
 | removable | Perception: Recognition | 5 |
@@ -320,7 +313,7 @@ Rules for the separation:
 | formedMismatch | Placing | 12 |
 | isAe2Cable | Perception: Recognition | 3 |
 | isAe2Part | Perception: Recognition | 3 |
-| takeCarried | Inventory | 7 |
+| takeCarried | Inventory | 1 |
 | linkSourceRelay | Interaction | 19 |
 | fitStorageCell | Interaction | 13 |
 | fitPatterns | Interaction | 12 |
@@ -346,21 +339,16 @@ Rules for the separation:
 | build | Placing | 331 |
 | growStep | Farming | 107 |
 | interactStep | Ranching | 94 |
-| approachDrops | Inventory | 28 |
-| wander | Finding | 1 |
+| approachDrops | Inventory | 1 |
 | enclosedHere | Perception: Sight | 1 |
-| forestHeading | Finding | 29 |
-| withinWanderBound | Finding | 5 |
-| wanderGoto | Finding | 7 |
-| wanderLocal | Finding | 17 |
-| wander | Finding | 96 |
+| withinWanderBound | Finding | 1 |
+| wanderLocal | Finding | 1 |
 | digYield | Breaking | 16 |
-| equipBestTool | Inventory | 31 |
-| cleanEmpty | Inventory | 3 |
+| equipBestTool | Inventory | 1 |
+| cleanEmpty | Inventory | 1 |
 | placeBlock | Placing | 4 |
-| dropNear | Inventory | 3 |
-| nearestDrop | Inventory | 14 |
-| approachDrop | Inventory | 20 |
+| dropNear | Inventory | 1 |
+| approachDrop | Inventory | 1 |
 | ranchStep | Ranching | 90 |
 | huntStep | Fighting | 112 |
 | acquirePrey | Fighting | 25 |
@@ -449,20 +437,15 @@ Rules for the separation:
 | unloadAt | Inventory | 1 |
 | keep | Inventory | 1 |
 | isScaffoldBlock | Perception: Recognition | 3 |
-| scaffoldItem | Inventory | 29 |
-| isWornOut | Inventory | 3 |
+| scaffoldItem | Inventory | 1 |
 | toolCategory | Perception: Recognition | 3 |
-| toolScore | Inventory | 6 |
-| reservedItems | Inventory | 35 |
-| policy | Inventory | 3 |
-| protectedToolSlots | Inventory | 31 |
-| surplus | Inventory | 24 |
-| spareItems | Inventory | 19 |
-| hasBetterOrEqualTool | Inventory | 13 |
-| takeSpare | Inventory | 24 |
+| policy | Inventory | 1 |
+| surplus | Inventory | 1 |
+| spareItems | Inventory | 1 |
+| takeSpare | Inventory | 1 |
 | unload | Inventory | 1 |
-| unpackSurplus | Inventory | 8 |
-| autoDeposit | Inventory | 23 |
+| unpackSurplus | Inventory | 1 |
+| autoDeposit | Inventory | 1 |
 | unloadStep | Inventory | 1 |
 | releaseStation | Placing | 28 |
 | pickupPlaced | Placing | 14 |
@@ -482,7 +465,7 @@ Rules for the separation:
 | makeRoom | Placing | 102 |
 | relocateForRoom | Placing | 34 |
 | deriveRecipeTypesOnce | Planning | 12 |
-| nearbyStations | Finding | 123 |
+| nearbyStations | Finding | 1 |
 | placeBlockAt | Placing | 6 |
 | placeStation | Placing | 25 |
 

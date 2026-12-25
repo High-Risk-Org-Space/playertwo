@@ -58,7 +58,7 @@ public final class WorldData {
     Orders orders(UUID owner) { return orders.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Orders()); }
     /** POIs shared by all of an owner's companions (base/farm/ranch/mine/constructions). */
     public Pois pois(UUID owner) { return pois.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Pois()); }
-    Storage storage(UUID owner) { return storage.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Storage()); }
+    public Storage storage(UUID owner) { return storage.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Storage()); }
 
     public void changed() { dirty = true; }
 
