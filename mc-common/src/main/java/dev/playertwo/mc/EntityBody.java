@@ -95,6 +95,8 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** Fighting owner. */
+    final dev.playertwo.mc.category.fighting.Fighting fighting;
     /** Planning owner: dispatch, jobs/orders, search legs, watchdog, approach commitment. */
     final dev.playertwo.mc.category.planning.Planning planning;
     /** Breaking owner: mining, digging, flattening. */
@@ -125,6 +127,8 @@ final class EntityBody implements Body {
         survivor = new Survivor(me, this);
         runner = new WorkRunner(me, this);
         dragon = new DragonFight(me, this);
+        fighting = new dev.playertwo.mc.category.fighting.Fighting(me, survivor, dragon);
+        fighting.bind(new FightingAccess());
         explorer = new Explorer(me, this);
         reporter = new dev.playertwo.mc.category.communication.Reporter(me);
         reporter.bind(new CommunicationAccess());
@@ -253,11 +257,11 @@ final class EntityBody implements Body {
 
     @Override public dev.playertwo.core.survival.Vitals vitals() { return state.vitals(); }
     @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { return state.react(r); }
-    void attack(LivingEntity enemy) { survivor.fight(enemy); }
+    void attack(LivingEntity enemy) { fighting.attack(enemy); }
     Survivor survivor() { return state.survivor(); }
     @Override public boolean awayFromBase() { return navigation.awayFromBase(); }
     @Override public Status returnToBase(String reason) { return navigation.returnToBase(reason); }
-    @Override public Status dragonFight() { markWork(); return dragon.fight(); }
+    @Override public Status dragonFight() { return fighting.dragonFight(); }
     @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
 
     // Death/tool accounting (debug only): suffocation and tool breakage.
@@ -265,7 +269,7 @@ final class EntityBody implements Body {
     private int suffocationTick = -1;
 
     @Override public Status retrieve(Goal.Retrieve r) { return inv.retrieve(r); }
-    void noteFought(LivingEntity enemy) { lastFought = enemy; }
+    void noteFought(LivingEntity enemy) { fighting.noteFought(enemy); }
     boolean placeTorch(BlockPos p) { return using.placeTorch(p); }
 
     @Override public Status deliver(String item, int count, String to) { markWork(); return logistics.deliver(item, count, to); }
@@ -1383,13 +1387,6 @@ final class EntityBody implements Body {
     // (a spawner, a shelter, the platform under a ghast) for the next one, and only wander off
     // searching when there is no anchor worth waiting at. Species tactics live in Survivor.fight.
 
-    private String huntKey;
-    private BlockPos huntAnchor;
-    private LivingEntity huntPrey;
-    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt, huntIgnoreId, huntIgnoreUntil;
-    private float huntPreyHealth = Float.MAX_VALUE;
-    private boolean huntRetreating;
-    private BlockPos huntNavTarget;
 
     /** Place one carried building block (the enderman canopy), tracked as scaffolding to tidy up after. */
     boolean placeBlock(BlockPos p) { return placer.placeBlock(p); }
@@ -1400,201 +1397,25 @@ final class EntityBody implements Body {
 
     private Status ranchStep(Source src, String item, int want) { return ranching.ranchStep(src, item, want); }
 
-    private Status huntStep(Source src, String item, int want) {
-        MobTactics.Traits traits = huntPrey != null && huntPrey.isAlive() ? Survivor.traitsOf(huntPrey) : MobTactics.Traits.GENERIC;
-        String key = item + "|" + src.id();
-        if (!key.equals(huntKey)) {
-            huntKey = key; huntAnchor = me.blockPosition(); huntPrey = null;
-            huntKills = 0; huntRetreating = false; huntWaitSince = me.tickCount;
-            dbg("farming " + src.id() + " for " + item + " x" + want + " from " + huntAnchor.toShortString());
-        }
-        // A kill is progress even when the drop roll misses: the farm keeps going.
-        if (huntPrey != null && !huntPrey.isAlive()) {
-            huntPrey = null; huntKills++; jobTicks = 0; huntWaitSince = me.tickCount;
-            me.gain("guard", 3);
-            dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + count(item) + " " + item);
-        }
-        BlockPos spawner = survivor.spawnerNear();
-        if (spawner != null) huntAnchor = spawner;
-
-        // Recover the drop before looking for the next one (a ghast tear does not wait around).
-        if (approachDrop(item, traits.flying() ? 32 : 20)) { jobTicks = 0; return Status.RUNNING; }
-
-        // Retreat/heal latch: break off early, resume only once healed (hysteresis in MobTactics).
-        double health = me.getHealth() / me.getMaxHealth();
-        if (!huntRetreating && health < MobTactics.retreatHealth(traits, 1, spawner != null) && survivor.hasFood()) {
-            huntRetreating = true; huntRetreatSince = me.tickCount;
-            dbg("breaking off to heal at " + (int) (health * 100) + "% health");
-        }
-        if (huntRetreating) {
-            if (MobTactics.healed(health) || !survivor.hasFood() && me.tickCount - huntRetreatSince > 400) {
-                huntRetreating = false; huntWaitSince = me.tickCount;
-                dbg("healed, resuming the farm");
-            } else {
-                if (huntPrey != null && huntPrey.isAlive() && me.distanceToSqr(huntPrey) < 144) {
-                    Vec3 away = me.position().subtract(huntPrey.position());
-                    Vec3 to = me.position().add(new Vec3(away.x, 0, away.z).normalize().scale(12));
-                    if (me.getNavigation().isDone()) me.getNavigation().moveTo(to.x, me.getY(), to.z, 1.4);
-                } else if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 36) travel(huntAnchor);
-                else me.getNavigation().stop();
-                survivor.eatIfHurt();
-                patient();
-                return Status.RUNNING;
-            }
-        }
-
-        if (huntPrey != null && huntPrey.isAlive() && me.tickCount - huntProgressAt > 600) {
-            dbg("no progress on " + src.id() + " for 30 s; breaking off to re-acquire");
-            huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 12000;
-            huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;
-        }
-        LivingEntity prey = acquirePrey(src, traits);
-        if (prey == null) {
-            survivor.eatIfHurt();
-            // At a spawner (or a ghast/blaze anchor) the next one comes to us: wait there, healed,
-            // instead of wandering off. Bounded, so an inactive spawner is reported, not waited on forever.
-            if (spawner != null) {
-                if (me.tickCount - huntWaitSince > 20 * 300) {
-                    fail("no " + src.id() + " came to farm here");
-                    huntKey = null; endJob();
-                    return Status.FAILED;
-                }
-                if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 64) travel(huntAnchor);
-                else { me.getNavigation().stop(); patient(); }
-                return Status.RUNNING;
-            }
-            // No prey in reach and underground: surface prey (cows and the like) is not
-            // down here, so ascend with the order retained instead of wandering the cave.
-            // Spawner/blaze/ghast waits above are not wander and keep waiting in place.
-            if (startEscape("hunt")) { jobTicks = 0; return Status.RUNNING; }
-            return searchStep(src, true);
-        }
-        escaping = false; // prey is here (spawner farm included): fight it where it stands
-        huntWaitSince = me.tickCount;
-        // No way to reach it is a supply problem to report, not a chase to lose slowly.
-        traits = Survivor.traitsOf(prey);
-        if (traits.flying() && prey.getY() - me.getY() > 6
-                && (me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
-                        || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) < 0 || count("minecraft:arrow") == 0)) {
-            fail(count("minecraft:arrow") == 0 ? "I need arrows to farm flying prey" : "I need a bow to farm flying prey");
-            huntKey = null; endJob();
-            return Status.FAILED;
-        }
-        // Melee hunt movement is just goto-prey through unified navigation: the voxel
-        // planner costs walking, digging, staircasing, bridging and pillaring in one
-        // route, so a leaves wall is dug through and an open stair route around is
-        // walked, whichever is cheaper. The old dig-toward-prey heuristic ran before
-        // fight pathfinding ever tried (navigation is done until moveTo is called) and
-        // dug at an overhang for 5,651 ticks in segment run 51149410533 while the
-        // north stair route stood open. Ranged and retreat tactics stay in fight().
-        boolean canShoot = !traits.projectileImmune() && me.hasLineOfSight(prey)
-                && me.distanceToSqr(prey) <= 400 && count("minecraft:arrow") > 0
-                && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
-                        || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) >= 0;
-        if (!traits.flying() && me.distanceToSqr(prey) > 6.0 && !canShoot
-                && me.getHealth() / me.getMaxHealth() >= 0.35) {
-            BlockPos preyCell = prey.blockPosition();
-            if (navSkippedNear(preyCell)) {
-                // Goto to this prey was wedge-skipped: travelNav returns silently
-                // until expiry and the watchdog fails the step every 100t in place
-                // (dark arena run 51289170755 can't-get-to x10, nav idle). Ignore
-                // this prey and search for another instead of idling on the skip.
-                event("hunt", "goto-prey-skipped", src.id(), preyCell, "nav skip active; ignoring prey, searching");
-                huntIgnoreId = prey.getId(); huntIgnoreUntil = me.tickCount + 600;
-                huntPrey = null; huntWaitSince = me.tickCount;
-                return Status.RUNNING;
-            }
-            if (huntNavTarget == null || huntNavTarget.distSqr(preyCell) > 9) huntNavTarget = preyCell;
-            event("hunt", "goto-prey", src.id(), huntNavTarget, "unified navigation to prey");
-            travelNav(huntNavTarget);
-            return Status.RUNNING;
-        }
-        survivor.fight(prey);
-        return Status.RUNNING;
-    }
+    private Status huntStep(Source src, String item, int want) { return fighting.huntStep(src, item, want); }
 
     /** The next one to farm: nearest, preferring the wounded and avoiding a blaze crowd. */
-    private LivingEntity acquirePrey(Source src, MobTactics.Traits traits) {
-        double keep = traits.flying() ? 128 : 64; // a ghast that rose overhead is still the prey
-        if (huntPrey != null && huntPrey.isAlive() && CompanionEntity.typeId(huntPrey).equals(src.id())
-                && me.distanceToSqr(huntPrey) < keep * keep) {
-            if (huntPrey.getHealth() < huntPreyHealth) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
-            if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
-            huntPrey = null; // out of sight and not getting anywhere: re-acquire from the anchor
-        }
-        double radius = traits.flying() ? 64 : SCAN_RADIUS;
-        // Ghasts climb: a 64-block cube centred on the companion loses one that rose above the
-        // arena, and the farm then stands at the anchor with target=none until it times out.
-        List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class,
-                me.getBoundingBox().inflate(radius, traits.flying() ? 128 : radius, radius),
-                e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
-                        && !(e.getId() == huntIgnoreId && me.tickCount < huntIgnoreUntil)
-                        && (me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
-        huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
-            double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
-            if (traits.fireImmune() && traits.ranged() && me.getHealth() < me.getMaxHealth() * 0.75)
-                score += 6.0 * found.stream().filter(o -> o != e && o.distanceToSqr(e) < 64).count();
-            return score;
-        })).orElse(null);
-        if (huntPrey != null) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
-        return huntPrey;
-    }
+    private LivingEntity acquirePrey(Source src, MobTactics.Traits traits) { return fighting.acquirePrey(src, traits); }
 
     /** Fight with species tactics (Survivor); kept as the body's one combat entry point. */
-    void fight(LivingEntity enemy) { survivor.fight(enemy); }
+    void fight(LivingEntity enemy) { fighting.fight(enemy); }
 
     /** Close in and swing: the generic melee the species tactics fall back to. */
-    void meleeHit(LivingEntity enemy) {
-        me.setSprinting(true); // a teleported enderman is re-acquired at a run, not a stroll
-        lookAtLegs(enemy);
-        lastFought = enemy;
-        if (me.distanceToSqr(enemy) > 6.0) { gotoEntity(enemy); return; }
-        me.getNavigation().stop();
-        swingAt(enemy);
-    }
+    void meleeHit(LivingEntity enemy) { fighting.meleeHit(enemy); }
 
-    private void lookAtLegs(LivingEntity enemy) {
-        double h = enemy.getBbHeight() * MobTactics.aimHeight(Survivor.traitsOf(enemy));
-        me.getLookControl().setLookAt(enemy.getX(), enemy.getY() + h, enemy.getZ());
-    }
+    private void lookAtLegs(LivingEntity enemy) { fighting.lookAtLegs(enemy); }
 
     /**
      * One swing with the best melee weapon carried. The hit lands as the stand-in player's, like its
      * block breaking: a companion is another player, so player-only drops (blaze rods) drop for it,
      * and the weapon's own damage counts instead of a flat mob bite.
      */
-    void swingAt(LivingEntity enemy) {
-        int best = -1; double bestDmg = 0;
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty()) continue;
-            double dmg = s.getItem() instanceof net.minecraft.world.item.SwordItem ? 8 : s.getItem() instanceof net.minecraft.world.item.AxeItem ? 6 : 0;
-            if (dmg > bestDmg) { bestDmg = dmg; best = i; }
-        }
-        if (best < 0) best = me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.SwordItem || s.getItem() instanceof net.minecraft.world.item.AxeItem);
-        ItemStack weapon = best >= 0 ? me.inventory.getItem(best) : ItemStack.EMPTY;
-        me.setItemSlot(EquipmentSlot.MAINHAND, weapon);
-        lookAtLegs(enemy);
-        lastFought = enemy;
-        if (attackCooldown > 0) return;
-        attackCooldown = 12;
-        me.swing(InteractionHand.MAIN_HAND);
-        ServerPlayer fake = fakePlayer();
-        fake.setPos(me.getX(), me.getY(), me.getZ());
-        fake.setYRot(me.getYRot()); fake.setXRot(me.getXRot()); fake.setYHeadRot(me.getYHeadRot());
-        fake.setItemInHand(InteractionHand.MAIN_HAND, weapon);
-        double damage = Math.max(me.progress().damage(),
-                fake.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE));
-        if (enemy.hurt(level().damageSources().playerAttack(fake), (float) damage) && enemy.isAlive()) {
-            enemy.knockback(0.4, me.getX() - enemy.getX(), me.getZ() - enemy.getZ());
-            if (enemy instanceof Mob mob) mob.setTarget(me);
-        }
-        if (!weapon.isEmpty() && weapon.isDamageableItem()) {
-            weapon.setDamageValue(weapon.getDamageValue() + 1);
-            if (weapon.getDamageValue() >= weapon.getMaxDamage()) weapon.shrink(1);
-            cleanEmpty();
-        }
-    }
+    void swingAt(LivingEntity enemy) { fighting.swingAt(enemy); }
 
     // ---- crafting -------------------------------------------------------------------
 
@@ -2106,8 +1927,8 @@ final class EntityBody implements Body {
         public int navPlanFailedUntil() { return navPlanFailedUntil; }
         public List<int[]> approachNodes() { return approachNodes; }
         public int scaffoldSize() { return scaffold.size(); }
-        public String huntKey() { return huntKey; }
-        public LivingEntity huntPrey() { return huntPrey; }
+        public String huntKey() { return fighting.huntKey(); }
+        public LivingEntity huntPrey() { return fighting.huntPrey(); }
         public BlockPos lastDropAt() { return inv.lastDropAt(); }
         public Map<String, Integer> inventory() { return EntityBody.this.inventory(); }
         public String toolDurability() { return EntityBody.this.toolDurability(); }
@@ -3321,5 +3142,30 @@ final class EntityBody implements Body {
         public dev.playertwo.core.adapter.AdapterRegistry.Setup chosenSetup() { return chosenSetup; }
         public boolean derivedRecipeTypes() { return derivedRecipeTypes; }
         public void derivedRecipeTypes(boolean value) { derivedRecipeTypes = value; }
+    }
+
+    /** Fighting owner reaches body services it does not own through this. */
+    private final class FightingAccess implements dev.playertwo.mc.category.fighting.FightingHost {
+        public void dbg(String line) { EntityBody.this.dbg(line); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public boolean approachDrop(String item, double radius) { return EntityBody.this.approachDrop(item, radius); }
+        public void patient() { EntityBody.this.patient(); }
+        public void travel(BlockPos to) { EntityBody.this.travel(to); }
+        public void fail(String why) { EntityBody.this.fail(why); }
+        public void endJob() { EntityBody.this.endJob(); }
+        public boolean startEscape(String why) { return EntityBody.this.startEscape(why); }
+        public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
+        public boolean navSkippedNear(BlockPos p) { return EntityBody.this.navSkippedNear(p); }
+        public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
+        public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public void gotoEntity(net.minecraft.world.entity.Entity e) { EntityBody.this.gotoEntity(e); }
+        public ServerPlayer fakePlayer() { return EntityBody.this.fakePlayer(); }
+        public void markWork() { EntityBody.this.markWork(); }
+        public void cleanEmpty() { EntityBody.this.cleanEmpty(); }
+        public void jobTicks(int value) { jobTicks = value; }
+        public void escaping(boolean value) { escaping = value; }
+        public void lastFought(LivingEntity enemy) { lastFought = enemy; }
+        public int attackCooldown() { return attackCooldown; }
+        public void attackCooldown(int value) { attackCooldown = value; }
     }
 }

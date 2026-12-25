@@ -50,7 +50,7 @@ import net.minecraft.world.phys.Vec3;
  * places four on the bedrock rim of the exit portal, one a side, through the real item use so the game's
  * own respawn sequence runs; then it gets clear and waits for the dragon.
  */
-final class DragonFight {
+public final class DragonFight {
     private final CompanionEntity me;
     private final EntityBody body;
 
@@ -379,7 +379,7 @@ final class DragonFight {
 
     // ---- the fight ------------------------------------------------------------------------------
 
-    Status fight() {
+    public Status fight() {
         begin(Mode.FIGHT);
         lastCall = me.tickCount;
         standIn();

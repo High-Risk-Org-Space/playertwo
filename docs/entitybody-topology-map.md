@@ -31,7 +31,7 @@ Rules for the separation:
 | Breaking | 18 | 18 | mc/category/breaking/ (Breaking) | extracted; EntityBody keeps delegating wrappers |
 | Placing | 39 | 39 | mc/category/placing/ (Placer) | extracted; EntityBody keeps delegating wrappers |
 | Finding | 23 | 23 | mc/category/finding/ (Finder) | extracted; EntityBody keeps delegating wrappers |
-| Fighting | 9 | 185 | mc/category/fighting/ | in EntityBody, extraction pending |
+| Fighting | 9 | 9 | mc/category/fighting/ (Fighting) | extracted; EntityBody keeps delegating wrappers |
 | Ranching | 2 | 2 | mc/category/ranching/ (Ranching) | extracted; EntityBody keeps delegating wrappers |
 | Farming | 9 | 9 | mc/category/farming/ (Farming) | extracted; EntityBody keeps delegating wrappers |
 | Crafting | 52 | 52 | mc/category/crafting/ (Crafter) | extracted; EntityBody keeps delegating wrappers |
@@ -350,12 +350,12 @@ Rules for the separation:
 | dropNear | Inventory | 1 |
 | approachDrop | Inventory | 1 |
 | ranchStep | Ranching | 1 |
-| huntStep | Fighting | 112 |
-| acquirePrey | Fighting | 25 |
+| huntStep | Fighting | 1 |
+| acquirePrey | Fighting | 1 |
 | fight | Fighting | 1 |
-| meleeHit | Fighting | 8 |
-| lookAtLegs | Fighting | 4 |
-| swingAt | Fighting | 32 |
+| meleeHit | Fighting | 1 |
+| lookAtLegs | Fighting | 1 |
+| swingAt | Fighting | 1 |
 | craft | Crafting | 1 |
 | chooseInputs | Crafting | 1 |
 | handCraft | Crafting | 1 |
