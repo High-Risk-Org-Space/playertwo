@@ -45,6 +45,22 @@ class MiscGapFixTest {
         assertTrue(p.feasible(), "cast source should plan obsidian: " + p);
     }
 
+
+    @Test
+    void seenObsidianIsMinedWithoutCraftingCastBuckets() {
+        k.addSource("minecraft:obsidian", new Source(Source.Kind.BLOCK, "minecraft:obsidian", 1, 4,
+                "pickaxe:diamond", false, null, Source.Search.CAST, List.of("minecraft:water_bucket", "minecraft:bucket")));
+        k.addSource("minecraft:water_bucket", new Source(Source.Kind.INTERACT, "minecraft:water", 1, 3, "minecraft:bucket"));
+        SeenIndex seen = new SeenIndex();
+        seen.replace(Map.of("minecraft:obsidian", 10));
+        Plan p = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen)
+                .plan("minecraft:obsidian", 10, Map.of("minecraft:diamond_pickaxe", 1));
+        assertTrue(p.feasible(), p.toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.item().equals("minecraft:obsidian")), p.steps().toString());
+        assertFalse(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.item().endsWith("_log")),
+                "seen obsidian must not start a bucket chain from logs: " + p.steps());
+    }
+
     @Test
     void fishingSourceIsPlannableForCod() {
         k.addSource("minecraft:cod", new Source(Source.Kind.FISHING, "minecraft:water", 1, 8, "minecraft:fishing_rod"));

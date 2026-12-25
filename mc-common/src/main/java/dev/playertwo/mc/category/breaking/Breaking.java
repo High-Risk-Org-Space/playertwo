@@ -44,6 +44,7 @@ public final class Breaking {
     private int flattenSkipped;
     /** Prospecting refused (no branch band under the surrounding surface) and we dig the band under nearby raised ground instead. */
     private boolean branchBandRefused;
+    private int prospectOreTick = Integer.MIN_VALUE / 2;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
     private final Map<String, Double> digYieldCache = new HashMap<>();
 
@@ -149,6 +150,13 @@ public final class Breaking {
     }
 
     public Status mineStep(Source src) {
+        // Exposed prospectable ore, and the drops it leaves in the floor hole,
+        // are still the prospect. Clearing prospectActive on target acquire let
+        // the 60s job clock expire while the drop approach wedged, then the
+        // brain relocated off the vein (shoreline hidden iron, 1 of 3 raw iron).
+        if (src.prospectable() && host.target() != null) prospectOreTick = me.tickCount;
+        if (src.prospectable() && (host.prospectActive() || host.target() != null || me.tickCount - prospectOreTick < 1200))
+            host.lastProspectTick(me.tickCount);
         // Prospectable ore with no pickaxe at all (all broken mid-plan,
         // segment 51401104787 hand-mining scaffold to cap): fail the step
         // so the brain replans with a pickaxe crafted first. Hand-wandering
@@ -412,6 +420,11 @@ public final class Breaking {
             // floor again, and the bridge was re-placed and re-mined until the body
             // dropped into the cave (shoreline iron branch mine, sweep 51787646076).
             if (cell.getY() < feet.getY() && host.scaffold().contains(cell)) continue;
+            // A bridge landing placed as the floor of the next step can sit at
+            // feet level (stair-up landing a = dest.below()). Mining it drops
+            // the landing and the same cell is placed again (empty branch mine
+            // place/mine loop at 9265,-57,2).
+            if (dest != null && cell.equals(dest.below()) && host.scaffold().contains(cell)) continue;
             if (lavaUnsafe(cell) || st.getDestroySpeed(host.level(), cell) < 0) {
                 // Lava beside the cell over our own head blocks the escape staircase in
                 // every direction (that headroom cell is in every direction's cell list),
@@ -614,6 +627,19 @@ public final class Breaking {
      * instead of ring-searching the surface for ore that is hidden inside the rock.
      * Returns false when no nearby ground has a band either, so the caller searches as before.
      */
+
+    private BlockPos highestGroundColumn(int radius) {
+        int best = Integer.MIN_VALUE;
+        BlockPos at = null;
+        BlockPos me0 = me.blockPosition();
+        for (int dx = -radius; dx <= radius; dx += 2) for (int dz = -radius; dz <= radius; dz += 2) {
+            int x = me0.getX() + dx, z = me0.getZ() + dz;
+            if (!level().hasChunk(x >> 4, z >> 4)) continue;
+            int h = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+            if (h > best) { best = h; at = new BlockPos(x, h + 1, z); }
+        }
+        return at;
+    }
     private boolean branchBandDig(Source src) {
         if (host.inventory().keySet().stream().noneMatch(id -> id.endsWith("_pickaxe"))) return false;
         int floor = level().getMinBuildHeight() + 14;
@@ -626,6 +652,16 @@ public final class Breaking {
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
         BlockPos p = me.blockPosition();
+        // Standing on the flat beside the massif, stair-up builds a scaffold
+        // staircase in open air and then mines its own landing. Walk onto the
+        // raised ground first so the branch band is dug inside the rock.
+        BlockPos high = highestGroundColumn(24);
+        if (high != null && top - p.getY() > 3 && high.distSqr(p) > 4) {
+            host.dbg("prospecting " + src.id() + ": branch level y=" + y + " from y=" + p.getY() + " (raised ground)");
+            host.travelNav(high);
+            return true;
+        }
+        host.dbg("prospecting " + src.id() + ": branch level y=" + y + " from y=" + p.getY() + " (raised ground)");
         if (p.getY() > y + 1) host.stairDown(p);
         else if (p.getY() < y - 1) host.stairUp(p);
         else host.branch(p);
