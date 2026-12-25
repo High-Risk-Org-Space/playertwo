@@ -10,10 +10,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Trait tactics: decisions derived from mob traits, any species/mod. */
 class MobTacticsTest {
-    static final Traits TALL_TELEPORT = new Traits(true,false,false,false,true,false,false,true);
-    static final Traits FLYING_FIRE_RANGED = new Traits(false,true,true,true,false,false,false,false);
-    static final Traits FLYING_RANGED_DEFLECT = new Traits(false,true,true,false,false,true,false,false);
-    static final Traits EXPLOSIVE = new Traits(false,false,false,false,false,false,true,false);
+    static final Traits TALL_TELEPORT = new Traits(true,false,false,false,true,false,false,true,false,false);
+    static final Traits FLYING_FIRE_RANGED = new Traits(false,true,true,true,false,false,false,false,false,false);
+    static final Traits FLYING_RANGED_DEFLECT = new Traits(false,true,true,false,false,true,false,false,false,false);
+    static final Traits EXPLOSIVE = new Traits(false,false,false,false,false,false,true,false,false,false);
+    // Boss-class and aquatic are derived traits (health/damage, underwater breathing),
+    // varied across the shapes vanilla/modded bosses and water mobs take.
+    static final Traits BOSS_FLYING = new Traits(false,true,false,true,false,false,false,false,true,false);
+    static final Traits BOSS_MELEE = new Traits(true,false,false,false,false,false,false,false,true,false);
+    static final Traits BOSS_ARMOURED = new Traits(false,true,false,true,true,false,false,false,true,false);
+    static final Traits AQUATIC_RANGED = new Traits(false,false,true,false,false,false,false,false,false,true);
+    static final Traits AQUATIC_MELEE = new Traits(false,false,false,false,false,false,false,false,false,true);
+    static final Traits BOSS_AQUATIC = new Traits(false,false,true,false,false,false,false,false,true,true);
     private static Situation.Builder at(Traits s, double distance) {
         return Situation.of(s).distance(distance).food(true);
     }
@@ -108,6 +116,36 @@ class MobTacticsTest {
         assertEquals(Move.SHOOT, MobTactics.decide(at(Traits.GENERIC, 10).bow(32).build()));
         assertEquals(Move.SWING, MobTactics.decide(at(Traits.GENERIC, 2).bow(32).build()));
         assertEquals(Move.MELEE, MobTactics.decide(at(Traits.GENERIC, 10).build()));
+    }
+
+    @Test void bossIsShotFromAStrafingBandNeverTradedInMelee() {
+        assertTrue(BOSS_FLYING.highThreat());
+        assertEquals(Move.SHOOT, MobTactics.decide(at(BOSS_FLYING, 16).bow(64).build()));
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(BOSS_FLYING, 4).bow(64).build()));
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(BOSS_MELEE, 40).bow(64).build()));
+        assertEquals(Move.SHOOT, MobTactics.decide(at(BOSS_AQUATIC, 14).bow(64).build()));
+        // No ranged weapon: melee is all there is, in reach swing, else close.
+        assertEquals(Move.SWING, MobTactics.decide(at(BOSS_MELEE, 2).build()));
+        assertEquals(Move.MELEE, MobTactics.decide(at(BOSS_MELEE, 10).build()));
+        // Boss breaks off to heal at half health, like other high-threat fights.
+        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(BOSS_FLYING, 16).bow(64).health(0.45).build()));
+    }
+
+    @Test void armouredBossPhaseClosesToMelee() {
+        // Projectiles observed not landing (armoured phase): bow stays away, melee closes.
+        assertEquals(Move.MELEE, MobTactics.decide(at(BOSS_ARMOURED, 12).bow(64).build()));
+        assertEquals(Move.SWING, MobTactics.decide(at(BOSS_ARMOURED, 2).bow(64).build()));
+    }
+
+    @Test void waterMobIsFoughtFromShoreNotChasedUnder() {
+        assertEquals(Move.SHOOT, MobTactics.decide(at(AQUATIC_RANGED, 10).bow(32).build()));
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(AQUATIC_RANGED, 3).bow(32).build()));
+        assertEquals(Move.KEEP_RANGE, MobTactics.decide(at(AQUATIC_MELEE, 24).bow(32).build()));
+        // No ranged option: swim-melee.
+        assertEquals(Move.MELEE, MobTactics.decide(at(AQUATIC_MELEE, 8).build()));
+        assertEquals(Move.SWING, MobTactics.decide(at(AQUATIC_MELEE, 2).build()));
+        // Water fight breaks off earlier: air and health both run out under water.
+        assertEquals(Move.RETREAT_HEAL, MobTactics.decide(at(AQUATIC_RANGED, 10).bow(32).health(0.45).build()));
     }
 
     @Test void explosiveNeverStoodNextTo() {
