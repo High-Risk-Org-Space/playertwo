@@ -317,6 +317,10 @@ public final class ApproachPath {
         }
         double support = support(world, next, allowPlacement);
         if (Double.isInfinite(support)) return VoxelWorld.INF;
+        // Bridging below the level we stand on: a step down onto a floor that has to be
+        // placed drops the companion under the platform/target height (bridge-across-gap:
+        // route stepped 195,-54 -> 196,-55 and mined the log from y=-55, failing y > -55).
+        if (dy < 0 && support > 0) cost += 3.0;
         return cost + support;
     }
 
