@@ -38,6 +38,18 @@ class SeenIndexTest {
     }
 
     @Test
+    void seenOnlyPlacedFormWithSurfaceRouteIsNotSearchedUnseen() {
+        SeenIndex seen = new SeenIndex();
+        seen.seenOnly("minecraft:hay_block");
+        Source haySurface = new Source(Source.Kind.BLOCK, "minecraft:hay_block", 1, 1.5, null, false, null,
+                Source.Search.SURFACE);
+        assertTrue(Double.isInfinite(seen.factor(haySurface)),
+                "unseen placed form must not beat known production via surface search");
+        seen.replace(Map.of("minecraft:hay_block", 1));
+        assertTrue(Double.isFinite(seen.factor(haySurface)), "placed form in sight is dismantlable");
+    }
+
+    @Test
     void habitatBlockedSourceIsInfiniteUnseenAndGatherableSeen() {
         SeenIndex seen = new SeenIndex();
         seen.setBlocked(java.util.Set.of("minecraft:hoglin", "minecraft:crimson_fungus"));

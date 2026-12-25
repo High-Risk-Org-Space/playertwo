@@ -54,7 +54,63 @@ final class AreaKeeper {
         if (was != null && !was.equals(at)) level.getChunkSource().removeRegionTicket(TICKET, was, 3, was);
         level.getChunkSource().addRegionTicket(TICKET, at, 3, at);
         level.resetEmptyTime();
+        randomTickAround(c, level, at);
         return true;
+    }
+
+    /**
+     * A companion is another player: where no real player is near, its presence
+     * must random-tick the area it works in, or crops it plants never ripen,
+     * leaves never decay and fire never spreads around it (wheat age 0 for
+     * 3600 ticks at randomTickSpeed 2000, light 11, run 51587586437 -- loaded
+     * and entity-ticking chunks alone do not random-tick). Same derivation as
+     * vanilla tickChunk: gamerule picks per randomly-ticking section, capped
+     * for cost; skipped entirely when a player is within simulation range,
+     * where vanilla already does this.
+     */
+    private static net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.IntegerValue> randomTickKey;
+
+    /** The randomTickSpeed rule key, found by its registered id (constant name varies by mapping/version). */
+    @SuppressWarnings("unchecked")
+    private static int randomTickSpeed(ServerLevel level) {
+        try {
+            if (randomTickKey == null)
+                for (var f : net.minecraft.world.level.GameRules.class.getDeclaredFields()) {
+                    if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
+                    f.setAccessible(true);
+                    Object v = f.get(null);
+                    if (v instanceof net.minecraft.world.level.GameRules.Key<?> key
+                            && key.toString().contains("randomTickSpeed"))
+                        randomTickKey = (net.minecraft.world.level.GameRules.Key<net.minecraft.world.level.GameRules.IntegerValue>) key;
+                }
+            return randomTickKey == null ? 3 : level.getGameRules().getInt(randomTickKey);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return 3; // vanilla default
+        }
+    }
+
+    private static void randomTickAround(CompanionEntity c, ServerLevel level, ChunkPos at) {
+        for (var player : level.players())
+            if (player.distanceToSqr(c) < 160.0 * 160.0) return;
+        int speed = randomTickSpeed(level);
+        if (speed <= 0) return;
+        int picks = Math.min(speed, 128) * 20; // keep() runs every 20 ticks
+        var pos = new BlockPos.MutableBlockPos();
+        for (int cx = at.x - 1; cx <= at.x + 1; cx++) for (int cz = at.z - 1; cz <= at.z + 1; cz++) {
+            if (!level.hasChunk(cx, cz)) continue;
+            var chunk = level.getChunk(cx, cz);
+            var sections = chunk.getSections();
+            for (int i = 0; i < sections.length; i++) {
+                if (!sections[i].isRandomlyTicking()) continue;
+                int baseY = level.getMinBuildHeight() + i * 16;
+                for (int n = 0; n < picks; n++) {
+                    pos.set(cx * 16 + level.random.nextInt(16), baseY + level.random.nextInt(16),
+                            cz * 16 + level.random.nextInt(16));
+                    var state = level.getBlockState(pos);
+                    if (state.isRandomlyTicking()) state.randomTick(level, pos.immutable(), level.random);
+                }
+            }
+        }
     }
 
     /**

@@ -157,12 +157,19 @@ public final class Fighting {
         // dug at an overhang for 5,651 ticks in segment run 51149410533 while the
         // north stair route stood open. Ranged and retreat tactics stay in fight().
         boolean canShoot = !traits.projectileImmune() && me.hasLineOfSight(prey)
-                && me.distanceToSqr(prey) <= 400 && host.count("minecraft:arrow") > 0
+                && me.distanceToSqr(prey) <= (traits.boss() || traits.ranged() || traits.aquatic() ? 1024 : 400) && host.count("minecraft:arrow") > 0
                 && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
                         || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) >= 0;
         if (!traits.flying() && me.distanceToSqr(prey) > 6.0 && !canShoot
                 && me.getHealth() / me.getMaxHealth() >= 0.35) {
             BlockPos preyCell = prey.blockPosition();
+            if (host.navSkippedNear(preyCell) && me.distanceToSqr(prey) <= 256) {
+                // Close prey behind a fence/wall (pen cull): ignoring it loops
+                // re-acquire/ignore forever (lure run 51597776622 x10). Go direct;
+                // entity pathing plus dig/bridge in fight movement closes the gap.
+                host.gotoEntity(prey);
+                return Status.RUNNING;
+            }
             if (host.navSkippedNear(preyCell)) {
                 // Goto to this prey was wedge-skipped: travelNav returns silently
                 // until expiry and the watchdog fails the step every 100t in place

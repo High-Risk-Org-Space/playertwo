@@ -165,41 +165,75 @@ public final class Ranching {
             return host.searchStep(src, true);
         }
         host.clearEscaping(); // a herd is here
-        // Lure: herd far from base POI is brought home, not ranched where found.
-        // Tempt food is the derived breeding food (isFood); companion holds it and
-        // walks legs toward base, herd paths to companion. Any breedable species.
+        // The herd is one cluster, not every animal of the species within 48:
+        // strays from elsewhere made breed-at-pen wait forever for lag=30 animals
+        // that were never part of the pen pair (herd=5, run 51579648990). Cluster
+        // around the animal nearest home, radius 20.
+        {
+            BlockPos home0 = host.poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
+            final BlockPos home = home0 != null ? home0 : host.jobAnchor();
+            if (home != null && herd.size() > 1) {
+                var seed = herd.stream().min(Comparator.comparingDouble(a -> a.blockPosition().distSqr(home))).orElseThrow();
+                var cluster = herd.stream().filter(a -> a.distanceToSqr(seed) <= 400).toList();
+                if (!cluster.isEmpty()) herd = new java.util.ArrayList<>(cluster);
+            }
+        }
+        // Lure: herd not yet home is brought to the base pen, not ranched where
+        // found. Tempt food is the derived breeding food (isFood); the companion
+        // holds it and walks legs of at most 8 blocks toward base, waiting for
+        // the herd to close up between legs, so the herd paths/swims the same
+        // ground the companion just crossed (river, bank, step) instead of being
+        // left behind by a single dig/bridge shortcut home. Any breedable species.
         BlockPos poiBase = host.poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
         final BlockPos basePoi = poiBase != null ? poiBase : host.jobAnchor(); // order start is home when no base POI
         int lureFood = host.inventoryFind(st -> host.idOf(st).equals(src.tool()));
-        if (basePoi != null && lureFood >= 0) {
-            double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
-            if (herdDist > 16) {
-                host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
-                double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
-                for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
-                host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
-                double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
-                if (nearest > 14) {
-                    var lead = herd.stream().min(Comparator.comparingDouble(host.me()::distanceTo)).orElseThrow();
-                    host.travelNav(lead.blockPosition()); // go to herd before leading it
-                } else if (lag > 14) { host.me().getNavigation().stop(); host.patient(); }
-                else host.travelNav(basePoi);
-                return Status.RUNNING;
+        double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
+        boolean herdHome = herd.stream().allMatch(a -> a.blockPosition().distSqr(basePoi) <= 36);
+        double herdMaxDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).max().orElse(0);
+        int penRadius = Math.max(4, Math.min(6, (int) Math.ceil(herdMaxDist) + 1));
+        boolean herdInPen = herdMaxDist <= penRadius - 0.5;
+        if (basePoi != null && lureFood >= 0 && !herdHome) {
+            host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
+            double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
+            for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
+            if (host.me().tickCount % 100 == 0) host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
+            double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
+            if (nearest > 12) {
+                var lead = herd.stream().min(Comparator.comparingDouble(host.me()::distanceTo)).orElseThrow();
+                host.travelNav(lead.blockPosition()); // go to herd before leading it
+            } else if (lag > 12) { host.me().getNavigation().stop(); host.patient(); } // wait for stragglers to swim/climb up
+            else {
+                // One leg toward home, capped so the herd is never asked to follow
+                // further than tempt range in a single path.
+                Vec3 from = host.me().position(), to = Vec3.atCenterOf(basePoi);
+                Vec3 leg = to.subtract(from); double len = Math.hypot(leg.x, leg.z);
+                Vec3 dest = len <= 8 ? to : from.add(leg.x / len * 8, 0, leg.z / len * 8);
+                host.travelNav(BlockPos.containing(dest.x, basePoi.getY(), dest.z));
             }
-            // Arrived: pen ring from any carried fence (tag-derived), gate gap south.
+            return Status.RUNNING;
+        }
+        // Home: pen ring from any carried fence (tag-derived) once the herd is
+        // inside the ring, gate gap closed last so nobody is fenced out.
+        if (basePoi != null && herdInPen) {
             int fenceSlot = host.inventoryFind(st -> st.is(net.minecraft.tags.ItemTags.FENCES));
-            if (fenceSlot >= 0 && herdDist <= 8) {
+            if (fenceSlot >= 0) {
                 var fenceBlock = net.minecraft.world.level.block.Block.byItem(host.inventoryItem(fenceSlot).getItem());
-                for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
-                    if (Math.abs(dx) != 4 && Math.abs(dz) != 4) continue;
-                    if (dx == 0 && dz == 4) continue; // gate gap
+                boolean placed = false;
+                for (int dx = -penRadius; dx <= penRadius; dx++) for (int dz = -penRadius; dz <= penRadius; dz++) {
+                    if (Math.abs(dx) != penRadius && Math.abs(dz) != penRadius) continue;
+                    if (dx == 0 && dz == penRadius) continue; // gate gap, closed below
                     BlockPos q = basePoi.offset(dx, 0, dz);
                     if (host.level().getBlockState(q).isAir() && host.count(host.idOf(host.inventoryItem(fenceSlot))) > 0) {
                         host.level().setBlock(q, fenceBlock.defaultBlockState(), 3);
-                        host.inventoryItem(fenceSlot).shrink(1);
+                        host.inventoryItem(fenceSlot).shrink(1); placed = true;
                     }
                 }
-                host.event("ranch", "pen", src.id(), basePoi, "herd=" + herd.size());
+                BlockPos gate = basePoi.offset(0, 0, penRadius);
+                if (host.level().getBlockState(gate).isAir() && host.count(host.idOf(host.inventoryItem(fenceSlot))) > 0) {
+                    host.level().setBlock(gate, fenceBlock.defaultBlockState(), 3);
+                    host.inventoryItem(fenceSlot).shrink(1); placed = true;
+                }
+                if (placed) host.event("ranch", "pen", src.id(), basePoi, "herd=" + herd.size() + " inside=true");
             }
         }
         host.registerPoi(dev.playertwo.core.work.Pois.Kind.RANCH, src.id(), herd.get(0).blockPosition(), 32, "herd=" + herd.size());
@@ -211,10 +245,33 @@ public final class Ranching {
             host.fight(prey);
             return Status.RUNNING;
         }
-        // Breed: feed a ready adult whose mate is also ready, seeds/wheat/carrot in hand.
+        // Breed to count at the pen: feed a ready adult when a mate is ready or
+        // already in love. The old gate (ready >= 2) deadlocked breeding: feeding
+        // the first adult drops ready to 1, so the mate was never fed and love
+        // expired unbred, forever. A baby is fed the same food to grow faster
+        // (each feed cuts remaining growth time), like a player raising stock.
         int foodSlot = host.inventoryFind(st -> host.idOf(st).equals(src.tool()));
         var ready = adults.stream().filter(e -> e.getAge() == 0 && e.canFallInLove()).toList();
-        if (foodSlot >= 0 && ready.size() >= 2) {
+        boolean mateInLove = adults.stream().anyMatch(e -> e.isInLove());
+        var baby = herd.stream().filter(e -> e.isBaby()).min(Comparator.comparingDouble(host.me()::distanceToSqr)).orElse(null);
+        if (foodSlot >= 0 && baby != null && ready.size() < 2 && !mateInLove
+                && herd.size() >= needAnimals + 2) {
+            if (host.me().distanceToSqr(baby) > 4.0) { host.gotoEntity(baby); return Status.RUNNING; }
+            host.me().getNavigation().stop();
+            var fake = host.fakePlayer();
+            fake.setPos(host.me().getX(), host.me().getY(), host.me().getZ());
+            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                    Compat.copyWithCount(host.inventoryItem(foodSlot), 1));
+            var result = baby.interact(fake, net.minecraft.world.InteractionHand.MAIN_HAND);
+            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            if (result.consumesAction()) {
+                host.inventoryItem(foodSlot).shrink(1);
+                host.event("ranch", "ranchStep", "grow-baby", baby.blockPosition(), src.id() + " age=" + baby.getAge());
+            }
+            host.patient();
+            return Status.RUNNING;
+        }
+        if (foodSlot >= 0 && (ready.size() >= 2 || mateInLove && !ready.isEmpty())) {
             var a = ready.stream().min(Comparator.comparingDouble(host.me()::distanceToSqr)).orElseThrow();
             if (host.me().distanceToSqr(a) > 4.0) { host.gotoEntity(a); return Status.RUNNING; }
             host.me().getNavigation().stop();
