@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import dev.playertwo.core.plan.*;
 import java.util.*;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.ResourceLocationArgument;
@@ -45,6 +46,10 @@ final class CompanionCommand {
                     src.sendSuccess(() -> Component.literal(e == null ? "Couldn't spawn." : "Spawned at " + pos.toShortString()), false);
                     return e == null ? 0 : 1;
                 }))
+                // Test harness only: a connection-less fake owner player, so follow/come scenarios have someone to follow.
+                .then(Commands.literal("testowner").requires(src -> src.hasPermission(2) && TickSprint.testMode())
+                        .then(Commands.literal("bind").executes(c -> testOwner(c.getSource(), true)))
+                        .then(Commands.literal("move").executes(c -> testOwner(c.getSource(), false))))
                 // Operator removal without death: /kill is a player-like death now, so a killed
                 // companion respawns at spawn, retrieves its things and resumes idle chores --
                 // which harvested the next scenario arena's tree before its companion spawned
@@ -327,6 +332,21 @@ final class CompanionCommand {
         };
         src.sendSuccess(() -> Component.literal(said), false);
         return 1;
+    }
+
+    private static int testOwner(CommandSourceStack src, boolean bind) {
+        try {
+            ServerLevel level = src.getLevel();
+            BlockPos at = BlockPos.containing(src.getPosition());
+            String said = bind ? TestOwner.bind(level, at) : TestOwner.move(level, at);
+            src.sendSuccess(() -> Component.literal(said), false);
+            KnowledgeLoader.LOG.info("{}", said);
+            return 1;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            KnowledgeLoader.LOG.warn("TESTOWNER failed", e);
+            src.sendFailure(Component.literal("TESTOWNER failed " + e));
+            return 0;
+        }
     }
 
     private static CompanionEntity nearest(CommandSourceStack src) {

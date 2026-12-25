@@ -29,6 +29,9 @@ EXEMPT = {
     "get out from under a roof under water",
     "report a problem",
     "telemetry is on by default",
+    "memory: storage POI still listed after walking away",
+    "state: stay holds position while owner moves away",
+    "state: follow owner across water",
 }
 
 PREVIOUSLY_MISSED = {
@@ -88,11 +91,11 @@ for st in SETS:
     for scenario in load_set(st):
         rows.append((st or "base", scenario))
 
-assert len(rows) == 536, len(rows)
+assert len(rows) == 548, len(rows)
 exempt = [(st, s[0]) for st, s in rows if scenario_allow_idle(s)]
 enforced = [(st, s[0]) for st, s in rows if not scenario_allow_idle(s)]
-assert len(exempt) == 25, (len(exempt), exempt)
-assert len(enforced) == 511, len(enforced)
+assert len(exempt) == 28, (len(exempt), exempt)
+assert len(enforced) == 520, len(enforced)
 
 for st, name in exempt:
     if name.startswith("stay alive:"):
