@@ -1,5 +1,7 @@
 package dev.playertwo.mc;
 
+import dev.playertwo.mc.category.breaking.Breaking;
+import dev.playertwo.mc.category.breaking.Breaking.Dig;
 import dev.playertwo.core.adapter.RecipeSupport;
 import dev.playertwo.core.brain.*;
 import dev.playertwo.core.nav.ApproachPath;
@@ -93,6 +95,8 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** Breaking owner: mining, digging, flattening. */
+    final Breaking breaking;
     /** Using owner. */
     final dev.playertwo.mc.category.using.Using using;
     /** Placing category owner. */
@@ -124,6 +128,7 @@ final class EntityBody implements Body {
         reporter.bind(new CommunicationAccess());
         sight = new dev.playertwo.mc.category.perception.Sight(me, seen, SCAN_RADIUS);
         memory = new dev.playertwo.mc.category.perception.Memory(me, seen, reporter);
+        breaking = new Breaking(me, new BreakingAccess());
         using = new dev.playertwo.mc.category.using.Using(new UsingAccess());
         placer = new dev.playertwo.mc.category.placing.Placer(me, reporter, sight, memory, new PlacingAccess());
         navigation = new dev.playertwo.mc.category.navigation.Navigation(me, new NavigationAccess());
@@ -420,24 +425,10 @@ final class EntityBody implements Body {
 
     /** Zero the live mining progress, recording who did it and how much was lost. Per-cell
      *  progress is kept, so returning to the cell resumes instead of starting over. */
-    private void resetMining(String caller, String reason) {
-        if (mining > 0) {
-            event("mining", caller, "reset", miningAt, mining, 0, reason);
-            if (miningAt != null) cellProgress.put(miningAt, mining); // resume this cell later
-        }
-        mining = 0;
-    }
+    private void resetMining(String caller, String reason) { breaking.resetMining(caller, reason); }
 
     /** Switch the cell being mined: save the old cell's progress, restore the new cell's. */
-    private void switchMiningCell(String caller, BlockPos cell) {
-        if (cell.equals(miningAt)) return;
-        if (miningAt != null && mining > 0) cellProgress.put(miningAt, mining);
-        float restored = cellProgress.getOrDefault(cell, 0f);
-        event("mining", caller, "target-switch", cell, mining, restored,
-                "from " + (miningAt == null ? "none" : miningAt.toShortString()));
-        mining = restored;
-        miningAt = cell.immutable();
-    }
+    private void switchMiningCell(String caller, BlockPos cell) { breaking.switchMiningCell(caller, cell); }
 
     // ---- watchdog: notice it's going nowhere --------------------------------------------
 
@@ -516,7 +507,7 @@ final class EntityBody implements Body {
 
     private String blockName(BlockPos p) { return dev.playertwo.mc.category.perception.Recognition.blockName(level(), p); }
 
-    private String digging(BlockPos p) { return p == null ? "" : ", digging " + blockName(p) + " at " + p.toShortString(); }
+    private String digging(BlockPos p) { return breaking.digging(p); }
 
     /** Carried damageable tools with remaining durability: a pickaxe about to break is evidence, not a surprise. */
     private String toolDurability() { return inv.toolDurability(); }
@@ -909,19 +900,7 @@ final class EntityBody implements Body {
     }
 
     /** Known water edge near a leg target (loaded chunks only), or null. */
-    private BlockPos waterEdgeNear(BlockPos near, int radius) {
-        BlockPos best = null; double bestD = Double.MAX_VALUE;
-        for (int x = -radius; x <= radius; x += 4) for (int z = -radius; z <= radius; z += 4) {
-            int wx = near.getX() + x, wz = near.getZ() + z;
-            if (!level().hasChunk(wx >> 4, wz >> 4)) continue;
-            int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, wx, wz);
-            BlockPos cell = new BlockPos(wx, y - 1, wz);
-            if (!level().getFluidState(cell).is(net.minecraft.tags.FluidTags.WATER)) continue;
-            double d = near.distSqr(cell);
-            if (d < bestD) { bestD = d; best = cell.above(); }
-        }
-        return best;
-    }
+    private BlockPos waterEdgeNear(BlockPos near, int radius) { return breaking.waterEdgeNear(near, radius); }
 
     /**
      * Cast source (obsidian): seen block is mined by mineStep; unseen, make it.
@@ -930,212 +909,9 @@ final class EntityBody implements Body {
      * No bucket and no lava/water route fails with that reason instead of
      * "couldn't find or reach" with no route (nether, run 51483212093).
      */
-    private Status castStep(Source src) {
-        BlockPos lava = findBlock(net.minecraft.world.level.block.Blocks.LAVA);
-        if (lava != null && !level().getFluidState(lava).isSource()) lava = null;
-        if (count("minecraft:water_bucket") > 0 && lava != null) {
-            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(lava)) > REACH_SQ) {
-                travelNav(lava.above(2));
-                return Status.RUNNING;
-            }
-            BlockPos pour = lava.above();
-            if (mayChange(pour) && level().getBlockState(pour).canBeReplaced()) {
-                level().setBlock(pour, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
-                removeItems("minecraft:water_bucket", 1);
-                giveItem("minecraft:bucket", 1);
-                event("gather", "castStep", "pour", lava, "water on lava source, casting " + src.id());
-                scanCooldown = 0;
-            }
-            return Status.RUNNING;
-        }
-        if (count("minecraft:water_bucket") == 0) {
-            if (count("minecraft:bucket") == 0) {
-                endJob(); fail("I need a bucket to cast " + src.id() + " from lava and water");
-                return Status.FAILED;
-            }
-            BlockPos water = findBlock(net.minecraft.world.level.block.Blocks.WATER);
-            if (water != null && level().getFluidState(water).isSource()) {
-                if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(water)) > REACH_SQ) {
-                    travelNav(water.above(1));
-                    return Status.RUNNING;
-                }
-                removeItems("minecraft:bucket", 1);
-                giveItem("minecraft:water_bucket", 1);
-                event("gather", "castStep", "fill", water, "filled water bucket for casting");
-                return Status.RUNNING;
-            }
-            return searchStep(src, false);
-        }
-        // Water carried, no lava in sight: dig to the lava level and branch.
-        prospectActive = true;
-        lastProspectTick = me.tickCount;
-        int lavaY = level().getMinBuildHeight() + 10;
-        BlockPos p = me.blockPosition();
-        if (p.getY() > lavaY + 1) return stairDown(p) ? Status.RUNNING : Status.RUNNING;
-        if (p.getY() < lavaY - 1) return stairUp(p) ? Status.RUNNING : Status.RUNNING;
-        branch(p);
-        return Status.RUNNING;
-    }
+    private Status castStep(Source src) { return breaking.castStep(src); }
 
-    private Status mineStep(Source src) {
-        // Prospectable ore with no pickaxe at all (all broken mid-plan,
-        // segment 51401104787 hand-mining scaffold to cap): fail the step
-        // so the brain replans with a pickaxe crafted first. Hand-wandering
-        // after ore that needs a pickaxe to drop is never progress.
-        if (src.prospectable() && inventory().keySet().stream().noneMatch(id -> id.endsWith("_pickaxe"))) {
-            event("gather", "mineStep", "no-pickaxe", null, src.id());
-            endJob(); fail("I need a pickaxe to mine " + src.id()); return Status.FAILED;
-        }
-        Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
-        if (restocking && restock()) { noProgress = 0; return Status.RUNNING; }
-        if (tearingScaffold) {
-            if (!scaffold.isEmpty() && !escaping && tearDownScaffold() == Status.RUNNING) { noProgress = 0; return Status.RUNNING; }
-            tearingScaffold = false;
-        }
-        // Climb back down from a previous step's pillar before scanning or digging for something else.
-        // Prospecting bridge landings are infrastructure, not a pillar to reclaim: tearing
-        // one down between plan steps made stair-up place->mine->place the same step block
-        // forever at 21,6,3 (diamond run 50695057722, event ring bridge-landing/mining loop).
-        if (!scaffold.isEmpty() && !Objects.equals(jobKey, scaffoldJob) && tree.isEmpty() && !escaping
-                && !prospectActive && me.tickCount - lastProspectTick >= 400 && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
-        if (detour != null && level().getBlockState(detour).isAir()) { detour = null; resetMining("mineStep", "detour already air"); }
-        if (target != null && !level().getBlockState(target).is(block) && !wanted.contains(level().getBlockState(target).getBlock()) && !target.equals(chopping)) { target = null; detour = null; resetMining("mineStep", "target no longer wanted block"); }
-        if (target == null) {
-            if (--scanCooldown > 0) { if (prospectActive && prospecting(src.id())) prospect(block, src.id(), src.prospectable());
-                // Active search leg is ticked every tick between scans:
-                // steering only on scan ticks took 2340t for 38 blocks
-                // (arena 51514579994 ring0 bearing225 at cap).
-                else if (searchLegTarget != null) return searchStep(src, false);
-                return Status.RUNNING; } // keep digging/searching between looks around
-            scanCooldown = 20;
-            skipUntil.values().removeIf(t -> t < me.tickCount);
-            if (approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
-            Set<Block> any = new HashSet<>(wanted); any.add(block);
-            target = findBlock(any);
-            if (target != null) event("gather", "mineStep", "target-acquired", target,
-                    src.id() + " job=" + jobKey + " anchor=" + (jobAnchor == null ? "none" : jobAnchor.toShortString()));
-            if (target == null && within != null) { endJob(); return Status.FAILED; }
-            bestDist = Double.MAX_VALUE; noProgress = 0;
-            if (target == null) {
-                if (block.defaultBlockState().is(BlockTags.LOGS) && waitingForTree(block)) { jobTicks = 0; return Status.RUNNING; }
-                // Never reclaim prospecting infrastructure mid-prospect: this teardown mined
-                // the bridge landing digCells had just placed, so prospecting placed it
-                // again, forever, at -236,-25,-192 (diamond gear run 50737615481).
-                if (!scaffold.isEmpty() && !Objects.equals(jobKey, scaffoldJob) && !prospectActive && me.tickCount - lastProspectTick >= 400
-                        && tearDownScaffold() == Status.RUNNING) { scanCooldown = 0; return Status.RUNNING; } // same-job approach scaffold: tearing it down placed/mined same cell x81 (shelter run 50984218193)
-                // No x-ray surface search: hidden ore is never targeted or searched
-                // for by position. Prospecting digs to the ore's worldgen level and
-                // branch-mines; only ore exposed in tunnel walls is then gathered.
-                if (prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
-                prospectActive = false;
-                // Cast sources (obsidian) are made, not just found: lava + water.
-                if (src.search() == Source.Search.CAST) return castStep(src);
-                // Surface/waterside sources are searched on the surface: underground
-                // with none in sight means escape first, one classification.
-                // Sugar cane wandered underground x7748 (enchant, run 51483212093).
-                boolean surfaceSearch = src.search() == Source.Search.SURFACE || src.search() == Source.Search.WATERSIDE;
-                if (surfaceSearch && !surfaceHere() && !escaping && !me.isInWater() && startEscape("gather")) return Status.RUNNING;
-                // Surface resource, none in sight, below ground (or shut in), and the escape
-                // that would get us to it is cooling down after wedging near here: fail now
-                // with that reason. Falling through to wander looped in place underground
-                // for the whole foundation cap (seed 1 run 50752369662: idle log stock,
-                // 19 oak logs carried, stuck 86, escaping=false). Failing lets the brain
-                // exclude the source and rest the idle chore instead. The reason avoids
-                // "can't get out from underground", which the brain retries in place.
-                boolean surfaceResource = surfaceSearch;
-                if (surfaceResource && (below(6) || enclosedHere()) && !escaping && !me.isInWater() && escapeCoolingDown()) {
-                    String why = "my last way out wedged near here and there is no " + src.id() + " in reach down here";
-                    event("gather", "mineStep", "blocked-cooldown", null, why + " at " + me.blockPosition().toShortString());
-                    endJob(); fail(why); return Status.FAILED;
-                }
-                if (src.search() == Source.Search.SEEN) {
-                    String why = "no " + src.id() + " in sight and it has no search route here";
-                    event("gather", "mineStep", "seen-only-unseen", me.blockPosition(), why);
-                    endJob(); fail(why); return Status.FAILED;
-                }
-                dbg("no reachable " + src.id() + " in sight; searching ring/bearing");
-                return searchStep(src, false);
-            }
-            prospectActive = false;
-            treeWaitStartTick = -1;
-            aimAtTrunk();
-            dbg("target " + src.id() + " at " + target.toShortString());
-        }
-        BlockPos work = detour != null ? detour : target;
-        Vec3 center = Vec3.atCenterOf(work);
-        me.getLookControl().setLookAt(center.x, center.y, center.z);
-        double dist = me.getEyePosition().distanceToSqr(center);
-        if (dist > REACH_SQ) {
-            if (dist < bestDist - 0.25) { bestDist = dist; noProgress = 0; } else noProgress++;
-            // Nothing is unreachable in Minecraft: the goal cell goes to the one
-            // navigation component, which walks, digs a staircase or tunnel,
-            // bridges, pillars or swims as the route prices it, and escalates
-            // itself when walking stops closing. Callers do not steer, watch
-            // stall timers, or hand-escalate vanilla movement to digging.
-            gotoWithinReach(work);
-            if (noProgress > 900) giveUp("not closing on target, noProgress=" + noProgress);
-            return Status.RUNNING;
-        }
-        me.getNavigation().stop();
-        if (detour == null) {
-            BlockPos blocker = obstruction(target);
-            if (blocker != null) { dbg("clearing " + BuiltInRegistries.BLOCK.getKey(level().getBlockState(blocker).getBlock()) + " at " + blocker.toShortString() + " in front of " + target.toShortString()); detour = blocker; resetMining("mineStep", "clearing obstruction"); work = blocker; } // cut through the leaves instead of reaching through them
-        }
-        BlockState state = level().getBlockState(work);
-        ServerPlayer fake = fakePlayer();
-        ItemStack tool = equipBestTool(state);
-        fake.setPos(me.getX(), me.getY(), me.getZ());
-        fake.setOnGround(true); // otherwise the fake player mines at a fifth of normal speed
-        fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
-        if (detour != null && state.getDestroySpeed(level(), work) < 0) { giveUp("detour unbreakable"); return Status.RUNNING; }
-        // Without the right tool a block that needs one yields nothing; fail fast so the planner re-plans with a tool.
-        if (detour == null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) { endJob(); fail("I don't have the right tool for " + src.id()); return Status.FAILED; }
-        // The whole tree is known either way; it only comes down at once through a tree mod or when that's switched on.
-        boolean inTree = detour == null && tree.contains(work);
-        boolean byMod = inTree && treeModActs(tool);
-        boolean felling = byMod || inTree && SettingsStore.SETTINGS.instantFelling;
-        // Tree Harvester only fells for someone crouching; the pose is what counts as crouching, not just the key.
-        // (a vein mining mod may be set to want it too; with the default setting it makes no difference)
-        crouch(fake, byMod && Platform.modLoaded("treeharvester") && !Platform.modLoaded("fallingtree") || isOre(state) && Platform.modLoaded("veinminer"));
-        // Instant felling costs what cutting the logs one by one would have. A tree mod sets its own price.
-        switchMiningCell("mineStep", work);
-        float miningBefore = mining;
-        mining += destroyProgress(state, fake, work, tool) * me.progress().workSpeed("mining") / (felling && !byMod ? tree.size() : 1);
-        event("mining", "mineStep", "progress", work, miningBefore, mining,
-                blockName(work) + " tool=" + (tool.isEmpty() ? "hand" : idOf(tool)) + " detour=" + (detour != null));
-        me.swing(InteractionHand.MAIN_HAND);
-        level().destroyBlockProgress(me.getId(), work, Math.min(9, (int) (mining * 10)));
-        tidyTicks = 0;
-        if (mining >= 1f) {
-            level().destroyBlockProgress(me.getId(), work, -1);
-            var box = felling ? treeBox() : new net.minecraft.world.phys.AABB(work);
-            fake.gameMode.destroyBlock(work);
-            crouch(fake, false);
-            // Some tree mods take several chops, leaving a part-chopped block behind until the tree goes.
-            if (felling && Platform.modLoaded("treechop") && !level().getBlockState(work).isAir()) {
-                chopping = work; resetMining("mineStep", "tree mod part-chopped");
-                absorbFresh(box.inflate(4.0));
-                return Status.RUNNING;
-            }
-            chopping = null;
-            if (felling) fell(fake, work, byMod);
-            absorbFresh(box.inflate(4.0));
-            absorbXp(box.inflate(4.0), "mining");
-            me.gain("break", 1);
-            if (state.is(BlockTags.LOGS)) lastLog = work;
-            if (isOre(state)) {
-                lastOre = work; veinAnchor = work; veinBlock = state.getBlock(); tidyTicks = 0;
-                // A vein mining mod breaks the rest a moment later: stay for what drops.
-                if (Platform.modLoaded("veinminer")) { veinModAt = work; veinModUntil = me.tickCount + 15; }
-            }
-            if (detour == null && isBulk(state)) lastBulk = work;
-            if (tool.isEmpty()) cleanEmpty();
-            if (detour != null) detour = null; else { if (work.equals(approachTarget)) completeApproach(); target = null; scanCooldown = 0; }
-            resetMining("mineStep", "block broken");
-            cellProgress.remove(work);
-        }
-        return Status.RUNNING;
-    }
+    private Status mineStep(Source src) { return breaking.mineStep(src); }
 
     /**
      * A path that brings {@code work} within mining reach. Plain {@code createPath(work, 1)} fails or routes onto the
@@ -1389,82 +1165,20 @@ final class EntityBody implements Body {
     private boolean prospectMoveStep() { return finder.prospectMoveStep(); }
     private boolean prospect(Block block, String blockId, boolean prospectable) { return finder.prospect(block, blockId, prospectable); }
 
-    private enum Dig { DONE, WORKING, BLOCKED }
-
-    private boolean unsafe(BlockPos cell) {
-        // Lava in or beside the cell would flow into the dig; water beside it only makes it wet.
-        // Treating neighbouring water as fatal blocked the escape staircase in all four
-        // directions beside an aquifer, spinning direction every tick for a whole milestone
-        // cap (segments run 50596626235, base kit torch at 57,49,-2).
-        if (!level().getFluidState(cell).isEmpty()) return true;
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
-            if (level().getFluidState(cell.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return true;
-        return false;
-    }
+    private boolean unsafe(BlockPos cell) { return breaking.unsafe(cell); }
 
 
     /** Destroy progress, guarded: some mods' break-speed handlers assume a real client connection
      *  and NPE on a fake player (Tree Harvester via Collective). Fall back to the vanilla formula. */
-    private float destroyProgress(BlockState state, ServerPlayer fake, BlockPos pos, ItemStack tool) {
-        try {
-            return state.getDestroyProgress(fake, level(), pos);
-        } catch (RuntimeException e) {
-            float hardness = state.getDestroySpeed(level(), pos);
-            return hardness < 0 ? 0 : tool.getDestroySpeed(state) / hardness / (tool.isCorrectToolForDrops(state) ? 30f : 100f);
-        }
-    }
+    private float destroyProgress(BlockState state, ServerPlayer fake, BlockPos pos, ItemStack tool) { return breaking.destroyProgress(state, fake, pos, tool); }
 
     private BlockPos miningAt;
 
     /** Break one adjacent block with the best tool; false while it's still in progress. */
-    boolean mineCell(BlockPos cell) {
-        // Suffocating: the reflex digs the head/buried cell this tick; any other
-        // mining same tick switches the shared progress cell and neither dig
-        // completes while the column refills (inWall deaths, run 51208549097).
-        if (me.tickCount == suffocationTick && !cell.equals(me.blockPosition().above())
-                && !cell.equals(me.blockPosition())) return false;
-        BlockState st = level().getBlockState(cell);
-        if (st.isAir() || !st.getFluidState().isEmpty()) return true;
-        Vec3 c = Vec3.atCenterOf(cell);
-        me.getLookControl().setLookAt(c.x, c.y, c.z);
-        ServerPlayer fake = fakePlayer();
-        ItemStack tool = equipBestTool(st);
-        fake.setPos(me.getX(), me.getY(), me.getZ()); fake.setOnGround(true);
-        fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
-        switchMiningCell("mineCell", cell);
-        float miningBefore = mining;
-        mining += destroyProgress(st, fake, cell, tool) * me.progress().workSpeed("mining");
-        event("mining", "mineCell", "progress", cell, miningBefore, mining,
-                blockName(cell) + " tool=" + (tool.isEmpty() ? "hand" : idOf(tool)) + " escaping=" + escaping);
-        me.swing(InteractionHand.MAIN_HAND);
-        level().destroyBlockProgress(me.getId(), cell, Math.min(9, (int) (mining * 10)));
-        if (mining < 1f) return false;
-        level().destroyBlockProgress(me.getId(), cell, -1);
-        String toolId = tool.isEmpty() ? "" : idOf(tool);
-        fake.gameMode.destroyBlock(cell);
-        absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
-        absorbXp(new net.minecraft.world.phys.AABB(cell).inflate(3.0), "mining");
-        if (tool.isEmpty()) {
-            if (!toolId.isEmpty()) {
-                toolBreakTotal++; dbg("tool broke: " + toolId + " mining " + cell.toShortString());
-                event("tool", "mineCell", "broke", cell, toolId + " while mining " + blockName(cell));
-            }
-            cleanEmpty();
-        }
-        event("mining", "mineCell", "broken", cell, mining, 0, blockName(cell));
-        approachBestTick = me.tickCount; // a broken block is progress, even holding position clearing a column
-        resetMining("mineCell", "block broken");
-        cellProgress.remove(cell);
-        return true;
-    }
+    boolean mineCell(BlockPos cell) { return breaking.mineCell(cell); }
 
     /** Lava in or beside the cell: the one fluid a dig must not open into. Water only makes it wet. */
-    private boolean lavaUnsafe(BlockPos cell) {
-        if (level().getFluidState(cell).is(net.minecraft.tags.FluidTags.LAVA)) return true;
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
-            if (level().getFluidState(cell.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return true;
-        return false;
-    }
+    private boolean lavaUnsafe(BlockPos cell) { return breaking.lavaUnsafe(cell); }
 
     /**
      * Clear the cells in order (stopping at lava or bedrock), then walk into {@code dest}.
@@ -1479,105 +1193,7 @@ final class EntityBody implements Body {
     /** Record a digCells blockage, at most once per 100 ticks per reason+position. */
     private void blockedEvent(BlockPos at, String reason) { reporter.blockedEvent(at, reason); }
 
-    private Dig digCells(java.util.List<BlockPos> cells, BlockPos dest) {
-        digBlockedOverhead = false;
-        // Gravel or sand already on our head: dig it out before anything else, or it suffocates.
-        BlockPos head = me.blockPosition().above();
-        if (level().getBlockState(head).getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
-            mineCell(head);
-            return Dig.WORKING;
-        }
-        BlockPos feet = me.blockPosition();
-        // Support-before-dig: clear a falling column over the destination from
-        // beside the step BEFORE removing the cells that support it. Clearing
-        // after mining let the column fall into the head cell and refill it
-        // (segments run 51208549097 inWall deaths digging sand head cell).
-        if (clearFalling(dest)) { holdPosition(); return Dig.WORKING; }
-        for (BlockPos cell : cells) {
-            BlockState st = level().getBlockState(cell);
-            if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
-            if (lavaUnsafe(cell) || st.getDestroySpeed(level(), cell) < 0) {
-                // Lava beside the cell over our own head blocks the escape staircase in
-                // every direction (that headroom cell is in every direction's cell list),
-                // so rotating never helps: flag it like falling/fluid overhead so the
-                // staircase tunnels sideways out from under the pocket instead
-                // (bow milestone run 50930961983, lava beside -326,-39,61, 1560s cap).
-                if (lavaUnsafe(cell) && cell.getX() == feet.getX() && cell.getZ() == feet.getZ()
-                        && cell.getY() > feet.getY()) digBlockedOverhead = true;
-                blockedEvent(cell, lavaUnsafe(cell) ? "lava beside cell" : "unbreakable"); return Dig.BLOCKED;
-            }
-            // Never dig straight down through our own floor, and never mine the cell over
-            // our own head when falling blocks or fluid sit on top of it: removing it
-            // drops/pours them onto us (gravel suffocation, iron segment 50611815808).
-            // Blocked turns the staircase instead of digging through.
-            if (cell.equals(feet.below())) { blockedEvent(cell, "own floor: never dig straight down"); return Dig.BLOCKED; }
-            if (cell.getX() == feet.getX() && cell.getZ() == feet.getZ() && cell.getY() > feet.getY()) {
-                BlockState above = level().getBlockState(cell.above());
-                if (above.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                        || !above.getFluidState().isEmpty()) { digBlockedOverhead = true; blockedEvent(cell, "falling/fluid over head cell"); return Dig.BLOCKED; }
-            }
-            if (!mineCell(cell)) return Dig.WORKING;
-        }
-        if (lavaUnsafe(dest)) { blockedEvent(dest, "lava beside destination"); return Dig.BLOCKED; }
-        // Check below before stepping in: a staircase/tunnel step whose landing floor is
-        // fluid, or open air with no floor within a safe drop, is a cave/lava edge, not a
-        // step. Turn instead of walking off it. (Swimming steps are exempt: dest fluid
-        // was already refused for lava, and water steps are swum, not fallen into.)
-        if (!me.isInWater() && level().getFluidState(dest).isEmpty()) {
-            if (!level().getFluidState(dest.below()).isEmpty()) {
-                // Water under the landing: bridge it with carried scaffold instead of
-                // blocking every heading and relocating in place (iron run 50992049651,
-                // stair blocked fluid under landing x394 at 115,64,-12). Lava stays blocked.
-                String id = scaffoldItem();
-                if (!level().getFluidState(dest.below()).is(net.minecraft.tags.FluidTags.LAVA)
-                        && id != null && mayChange(dest.below())
-                        && !me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(dest.below()))) {
-                    event("nav", "digCells", "bridge-fluid", dest.below(), "fluid under landing, placing " + id);
-                    if (placeScaffold(dest.below(), id)) return Dig.WORKING;
-                }
-                blockedEvent(dest, "fluid under landing"); return Dig.BLOCKED;
-            }
-            if (!solid(dest.below())) {
-                // A cave opening under the landing: bridge it with a carried block, the way a
-                // player would, instead of blocking in every direction forever. The bridge
-                // IS the floor, so it must not first require a floor within a safe drop:
-                // on a one-block pillar over a cave every direction blocked on "no floor
-                // within safe drop" and prospecting relocated in place forever
-                // (diamond gear run 50688639553, pos -136,52,-166).
-                String id = scaffoldItem();
-                if (id != null && level().getBlockState(dest.below()).canBeReplaced() && mayChange(dest.below())) {
-                    event("nav", "digCells", "bridge-landing", dest.below(), "cave drop under landing, placing " + id);
-                    if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(dest.below()))) {
-                        // Body overlaps the landing cell (standing off-centre on a stair):
-                        // step back to our own cell centre, then place next tick. Blocking
-                        // here wedged every heading at once (iron prospecting run 50783676694).
-                        Vec3 c = Vec3.atBottomCenterOf(me.blockPosition());
-                        me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
-                        return Dig.WORKING;
-                    }
-                    if (!placeScaffold(dest.below(), id)) { blockedEvent(dest, "bridge landing placement refused"); return Dig.BLOCKED; }
-                } else {
-                    // No scaffold carried: a floor 2..4 below the landing is a safe
-                    // 1..3-block drop onto it, not a wedge. Refusing it stranded the
-                    // companion on the arena stone pile stairing up to an ore level
-                    // above the flat surface, blocked in all headings with no scaffold
-                    // to bridge (issue #68 iron/diamond outcomes). Deeper than that
-                    // still turns instead of walking off a cave edge.
-                    int drop = 0;
-                    for (int dy = 2; dy <= 4; dy++) if (solid(dest.below(dy))) { drop = dy - 1; break; }
-                    if (drop == 0) { blockedEvent(dest, "no floor within safe drop, no scaffold to bridge"); return Dig.BLOCKED; }
-                    dest = dest.below(drop);
-                }
-            }
-        }
-        if (clearFalling(dest)) return Dig.WORKING;
-        Vec3 c = Vec3.atBottomCenterOf(dest);
-        if (me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
-        if (c.y > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump(); // a staircase step is a hop, not a walk
-        if (me.isInWater()) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0); // swim the step; ground navigation won't
-        else if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
-        return Dig.WORKING;
-    }
+    private Dig digCells(java.util.List<BlockPos> cells, BlockPos dest) { return breaking.digCells(cells, dest); }
 
     /**
      * A falling-block column (gravel, sand) over the cell we are about to step into: let it
@@ -1592,35 +1208,9 @@ final class EntityBody implements Body {
     private void holdPosition() { state.holdPosition(); }
 
     /** True while a falling column still stands over {@code dest} under no solid roof. */
-    private boolean fallingColumnAbove(BlockPos dest) {
-        for (int dy = 0; dy <= 12; dy++) {
-            BlockState st = level().getBlockState(dest.above(dy));
-            if (st.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) return true;
-            if (!st.getCollisionShape(level(), dest.above(dy)).isEmpty()) return false;
-        }
-        return false;
-    }
+    private boolean fallingColumnAbove(BlockPos dest) { return breaking.fallingColumnAbove(dest); }
 
-    private boolean clearFalling(BlockPos dest) {
-        // Exhaust the whole falling column over the destination from beside the
-        // step, lowest first, before stepping in: checking only dest..dest+3 let
-        // the rest of the column fall later into feet/head, and the body rode
-        // the fallen pile up suffocating (arena run 51220445850 health 20->14,
-        // pos climbed tunnel y-49 to y-45). A solid non-falling roof supports
-        // whatever is above it, so the scan stops there.
-        for (int dy = 0; dy <= 12; dy++) {
-            BlockPos cell = dest.above(dy);
-            BlockState st = level().getBlockState(cell);
-            if (st.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
-                if (dy > 2) event("escape", "clearFalling", "dig-overhead", cell,
-                        "falling column over step, digging it from beside");
-                mineCell(cell);
-                return true;
-            }
-            if (!st.getCollisionShape(level(), cell).isEmpty()) return false; // solid roof
-        }
-        return false;
-    }
+    private boolean clearFalling(BlockPos dest) { return breaking.clearFalling(dest); }
 
     /**
      * The lowest falling block in the column over {@code from} that would drop into it once
@@ -1629,15 +1219,7 @@ final class EntityBody implements Body {
      * it falls and suffocates there (iron segment run 50604823642: escape pillar to y=44,
      * died inWall with gravel overhead, health already 2 from an earlier pocket).
      */
-    private BlockPos fallingAbove(BlockPos from) {
-        for (int dy = 0; dy <= 10; dy++) {
-            BlockPos cell = from.above(dy);
-            BlockState s = level().getBlockState(cell);
-            if (s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) return cell;
-            if (!s.getCollisionShape(level(), cell).isEmpty()) return null; // solid roof: dig it normally
-        }
-        return null;
-    }
+    private BlockPos fallingAbove(BlockPos from) { return breaking.fallingAbove(from); }
 
     private void torchIfDark(BlockPos p) { using.torchIfDark(p); }
 
@@ -1862,46 +1444,11 @@ final class EntityBody implements Body {
 
     // ---- flattening ---------------------------------------------------------------------
 
-    private BlockPos flattenAt, flattenTarget;
-    private int flattenSkipped;
-    private static final int FLATTEN_HEIGHT = 32;
 
-    void flattenAt(BlockPos mark) { flattenAt = mark; flattenTarget = null; flattenSkipped = 0; bestDist = Double.MAX_VALUE; }
+    void flattenAt(BlockPos mark) { breaking.flattenAt(mark); }
 
     @Override
-    public Status flatten() {
-        if (stuckAbort() && flattenTarget != null) { skipUntil.put(flattenTarget, me.tickCount + 1200); flattenTarget = null; flattenSkipped++; }
-        if (flattenAt == null) { // asked in chat without marking a block: the level the owner stands on
-            ServerPlayer owner = me.ownerPlayer();
-            flattenAt((owner != null ? owner.blockPosition() : me.blockPosition()).below());
-        }
-        if (restocking && restock()) return Status.RUNNING;
-        if (detour != null && level().getBlockState(detour).isAir()) detour = null;
-        if (flattenTarget != null && !removable(flattenTarget)) { flattenTarget = null; detour = null; resetMining("flatten", "target not removable"); }
-        if (flattenTarget == null) {
-            skipUntil.values().removeIf(t -> t < me.tickCount);
-            flattenTarget = nextToFlatten();
-            resetMining("flatten", "new flatten target"); bestDist = Double.MAX_VALUE; noProgress = 0;
-            if (flattenTarget == null) {
-                if (!scaffold.isEmpty()) return tearDownScaffold();
-                flattenAt = null;
-                return flattenSkipped == 0 ? Status.SUCCESS : Status.FAILED;
-            }
-        }
-        BlockPos work = detour != null ? detour : flattenTarget;
-        Vec3 c = Vec3.atCenterOf(work);
-        me.getLookControl().setLookAt(c.x, c.y, c.z);
-        double dist = me.getEyePosition().distanceToSqr(c);
-        if (dist > REACH_SQ) {
-            if (dist < bestDist - 0.25) { bestDist = dist; noProgress = 0; }
-            else if (++noProgress > 80) { skipUntil.put(flattenTarget, me.tickCount + 1200); flattenTarget = null; flattenSkipped++; return Status.RUNNING; }
-            gotoWithinReach(work); // pillar/stair/walk costed in one plan; no climbToward special case
-            return Status.RUNNING;
-        }
-        me.getNavigation().stop();
-        if (mineCell(work)) { if (detour != null) detour = null; else flattenTarget = null; }
-        return Status.RUNNING;
-    }
+    public Status flatten() { return breaking.flatten(); }
 
     /** Solid or plant, and ours to break: not containers or machines, nothing protected, nothing holding back a fluid. */
     private boolean removable(BlockPos p) {
@@ -1911,20 +1458,7 @@ final class EntityBody implements Body {
     }
 
     /** Highest layer first, nearest within it, so nothing is left hanging and we're never buried. */
-    private BlockPos nextToFlatten() {
-        int r = SettingsStore.SETTINGS.flattenRadius;
-        for (int y = flattenAt.getY() + FLATTEN_HEIGHT; y > flattenAt.getY(); y--) {
-            BlockPos best = null; double bd = Double.MAX_VALUE;
-            for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) {
-                BlockPos p = new BlockPos(flattenAt.getX() + x, y, flattenAt.getZ() + z);
-                if (skipUntil.containsKey(p) || !removable(p)) continue;
-                double d = p.distSqr(me.blockPosition());
-                if (d < bd) { bd = d; best = p; }
-            }
-            if (best != null) return best;
-        }
-        return null;
-    }
+    private BlockPos nextToFlatten() { return breaking.nextToFlatten(); }
 
 
     // ---- building -----------------------------------------------------------------------
@@ -2220,24 +1754,8 @@ final class EntityBody implements Body {
      * ties upward only when nothing cheaper yields the same.
      */
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
-    private final Map<String, Double> digYieldCache = new HashMap<>();
 
-    private double digYield(BlockState state, ItemStack tool) {
-        String key = BuiltInRegistries.BLOCK.getKey(state.getBlock()) + "|"
-                + (tool.isEmpty() ? "hand" : idOf(tool)) + "|" + Compat.enchantments(tool);
-        return digYieldCache.computeIfAbsent(key, k -> {
-            int samples = 12, total = 0;
-            try {
-                for (int i = 0; i < samples; i++)
-                    for (ItemStack drop : Block.getDrops(state, (net.minecraft.server.level.ServerLevel) level(),
-                            me.blockPosition(), null, me, tool))
-                        if (!drop.isEmpty()) total += drop.getCount();
-            } catch (RuntimeException ex) {
-                return tool.isCorrectToolForDrops(state) ? 1.0 : 0.0;
-            }
-            return (double) total / samples;
-        });
-    }
+    private double digYield(BlockState state, ItemStack tool) { return breaking.digYield(state, tool); }
 
     ItemStack equipBestTool(BlockState state) { return inv.equipBestTool(state); }
     void cleanEmpty() { inv.cleanEmpty(); }
@@ -3918,5 +3436,118 @@ final class EntityBody implements Body {
         public ItemStack stackOf(String id, int n) { return EntityBody.this.stackOf(id, n); }
         public String qualifiedId(ItemStack s) { return EntityBody.qualifiedId(s); }
         public void giveItem(String id, int n) { EntityBody.this.giveItem(id, n); }
+    }
+
+    /** Breaking host adapter: exposes shared body state and helpers to the Breaking owner. */
+    private final class BreakingAccess implements dev.playertwo.mc.category.breaking.BreakingHost {
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public void fail(String why) { EntityBody.this.fail(why); }
+        public void dbg(String line) { EntityBody.this.dbg(line); }
+        public void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason) { EntityBody.this.event(subsystem, caller, action, at, miningBefore, miningAfter, reason); }
+        public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
+        public void blockedEvent(BlockPos at, String reason) { EntityBody.this.blockedEvent(at, reason); }
+        public String blockName(BlockPos p) { return EntityBody.this.blockName(p); }
+        public String idOf(ItemStack s) { return EntityBody.this.idOf(s); }
+        public ServerPlayer fakePlayer() { return EntityBody.this.fakePlayer(); }
+        public boolean mayChange(BlockPos p) { return EntityBody.this.mayChange(p); }
+        public boolean modLoaded(String id) { return Platform.modLoaded(id); }
+        public boolean instantFelling() { return SettingsStore.SETTINGS.instantFelling; }
+        public int flattenRadius() { return SettingsStore.SETTINGS.flattenRadius; }
+        public double miningSpeed() { return me.progress().workSpeed("mining"); }
+        public void gain(String job, double xp) { me.gain(job, xp); }
+        public float mining() { return mining; }
+        public float mining(float value) { mining = value; return mining; }
+        public BlockPos miningAt() { return miningAt; }
+        public BlockPos miningAt(BlockPos value) { miningAt = value; return miningAt; }
+        public Map<BlockPos, Float> cellProgress() { return cellProgress; }
+        public BlockPos detour() { return detour; }
+        public BlockPos detour(BlockPos value) { detour = value; return detour; }
+        public BlockPos target() { return target; }
+        public BlockPos target(BlockPos value) { target = value; return target; }
+        public double bestDist() { return bestDist; }
+        public double bestDist(double value) { bestDist = value; return bestDist; }
+        public int noProgress() { return noProgress; }
+        public int noProgress(int value) { noProgress = value; return noProgress; }
+        public boolean prospectActive() { return prospectActive; }
+        public boolean prospectActive(boolean value) { prospectActive = value; return prospectActive; }
+        public int lastProspectTick() { return lastProspectTick; }
+        public int lastProspectTick(int value) { lastProspectTick = value; return lastProspectTick; }
+        public boolean restocking() { return restocking; }
+        public boolean tearingScaffold() { return tearingScaffold; }
+        public boolean tearingScaffold(boolean value) { tearingScaffold = value; return tearingScaffold; }
+        public Deque<BlockPos> scaffold() { return scaffold; }
+        public boolean escaping() { return escaping; }
+        public String jobKey() { return jobKey; }
+        public String scaffoldJob() { return scaffoldJob; }
+        public Set<BlockPos> tree() { return tree; }
+        public BlockPos chopping() { return chopping; }
+        public BlockPos chopping(BlockPos value) { chopping = value; return chopping; }
+        public int scanCooldown() { return scanCooldown; }
+        public int scanCooldown(int value) { scanCooldown = value; return scanCooldown; }
+        public Map<BlockPos, Integer> skipUntil() { return skipUntil; }
+        public Set<Block> wanted() { return wanted; }
+        public java.util.function.Predicate<BlockPos> within() { return within; }
+        public BlockPos searchLegTarget() { return searchLegTarget; }
+        public BlockPos jobAnchor() { return jobAnchor; }
+        public int jobTicks(int value) { jobTicks = value; return jobTicks; }
+        public int treeWaitStartTick(int value) { treeWaitStartTick = value; return treeWaitStartTick; }
+        public BlockPos approachTarget() { return approachTarget; }
+        public BlockPos lastLog(BlockPos value) { lastLog = value; return lastLog; }
+        public BlockPos lastOre(BlockPos value) { lastOre = value; return lastOre; }
+        public BlockPos veinAnchor(BlockPos value) { veinAnchor = value; return veinAnchor; }
+        public Block veinBlock(Block value) { veinBlock = value; return veinBlock; }
+        public BlockPos veinModAt(BlockPos value) { veinModAt = value; return veinModAt; }
+        public int veinModUntil(int value) { veinModUntil = value; return veinModUntil; }
+        public BlockPos lastBulk(BlockPos value) { lastBulk = value; return lastBulk; }
+        public int tidyTicks(int value) { tidyTicks = value; return tidyTicks; }
+        public int suffocationTick() { return suffocationTick; }
+        public long toolBreakTotal() { return toolBreakTotal; }
+        public long toolBreakTotal(long value) { toolBreakTotal = value; return toolBreakTotal; }
+        public int approachBestTick(int value) { approachBestTick = value; return approachBestTick; }
+        public boolean digBlockedOverhead(boolean value) { digBlockedOverhead = value; return digBlockedOverhead; }
+        public BlockPos findBlock(Block block) { return EntityBody.this.findBlock(block); }
+        public BlockPos findBlock(Set<Block> blocks) { return EntityBody.this.findBlock(blocks); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public Map<String, Integer> inventory() { return EntityBody.this.inventory(); }
+        public void removeItems(String id, int n) { EntityBody.this.removeItems(id, n); }
+        public void giveItem(String id, int n) { EntityBody.this.giveItem(id, n); }
+        public void endJob() { EntityBody.this.endJob(); }
+        public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
+        public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
+        public boolean stairUp(BlockPos p) { return EntityBody.this.stairUp(p); }
+        public boolean branch(BlockPos p) { return EntityBody.this.branch(p); }
+        public boolean restock() { return EntityBody.this.restock(); }
+        public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
+        public boolean approachDrops() { return EntityBody.this.approachDrops(); }
+        public boolean waitingForTree(Block wantedLog) { return EntityBody.this.waitingForTree(wantedLog); }
+        public boolean prospect(Block block, String blockId, boolean prospectable) { return EntityBody.this.prospect(block, blockId, prospectable); }
+        public boolean prospecting(String id) { return EntityBody.this.prospecting(id); }
+        public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
+        public boolean startEscape(String why) { return EntityBody.this.startEscape(why); }
+        public boolean below(int depth) { return EntityBody.this.below(depth); }
+        public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
+        public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
+        public void aimAtTrunk() { EntityBody.this.aimAtTrunk(); }
+        public boolean gotoWithinReach(BlockPos work) { return EntityBody.this.gotoWithinReach(work); }
+        public void giveUp(String reason) { EntityBody.this.giveUp(reason); }
+        public BlockPos obstruction(BlockPos t) { return EntityBody.this.obstruction(t); }
+        public ItemStack equipBestTool(BlockState state) { return EntityBody.this.equipBestTool(state); }
+        public void crouch(ServerPlayer fake, boolean down) { EntityBody.this.crouch(fake, down); }
+        public boolean treeModActs(ItemStack tool) { return EntityBody.this.treeModActs(tool); }
+        public net.minecraft.world.phys.AABB treeBox() { return EntityBody.this.treeBox(); }
+        public void fell(ServerPlayer fake, BlockPos cut, boolean byMod) { EntityBody.this.fell(fake, cut, byMod); }
+        public boolean isOre(BlockState s) { return EntityBody.this.isOre(s); }
+        public boolean isBulk(BlockState s) { return EntityBody.this.isBulk(s); }
+        public void cleanEmpty() { EntityBody.this.cleanEmpty(); }
+        public void completeApproach() { EntityBody.this.completeApproach(); }
+        public void absorbFresh(net.minecraft.world.phys.AABB box) { EntityBody.this.absorbFresh(box); }
+        public void absorbXp(net.minecraft.world.phys.AABB box, String source) { EntityBody.this.absorbXp(box, source); }
+        public void holdPosition() { EntityBody.this.holdPosition(); }
+        public String scaffoldItem() { return EntityBody.this.scaffoldItem(); }
+        public boolean placeScaffold(BlockPos pos, String id) { return EntityBody.this.placeScaffold(pos, id); }
+        public boolean solid(BlockPos p) { return EntityBody.this.solid(p); }
+        public boolean stuckAbort() { return EntityBody.this.stuckAbort(); }
+        public boolean removable(BlockPos p) { return EntityBody.this.removable(p); }
     }
 }
