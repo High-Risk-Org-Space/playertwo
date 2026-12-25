@@ -94,6 +94,10 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** Finding owner. */
+    final dev.playertwo.mc.category.finding.Finder finder;
+    /** Inventory owner. */
+    final dev.playertwo.mc.category.inventory.Inventory inv;
 
     EntityBody(CompanionEntity me) {
         this.me = me;
@@ -106,6 +110,8 @@ final class EntityBody implements Body {
         reporter.bind(new CommunicationAccess());
         sight = new dev.playertwo.mc.category.perception.Sight(me, seen, SCAN_RADIUS);
         memory = new dev.playertwo.mc.category.perception.Memory(me, seen, reporter);
+        finder = new dev.playertwo.mc.category.finding.Finder(me, sight, memory, reporter, REACH_SQ, SCAN_RADIUS, new FindingAccess());
+        inv = new dev.playertwo.mc.category.inventory.Inventory(me, sight, reporter, REACH_SQ, new InventoryAccess());
         seenCooldown = 0; // first plan must know what is in sight; stagger only applies to later scans via Budget
     }
 
@@ -147,118 +153,11 @@ final class EntityBody implements Body {
     /** Item entities tossed to make room, by UUID and tick: pickUpItems must not
      *  re-collect them, or tossing big_dripleaf for rotten_flesh and back swaps
      *  forever in a full pack (segment 51054301613 x49, arena 51145765060). */
-    private final java.util.Map<java.util.UUID, Integer> tossedForRoom = new java.util.HashMap<>();
-
-    private void tossForRoom(ItemStack stack) {
-        var dropped = me.spawnAtLocation(stack);
-        if (dropped != null) tossedForRoom.put(dropped.getUUID(), me.tickCount);
-        tossedForRoom.values().removeIf(t -> me.tickCount - t > 12000);
-    }
-
-    private boolean tossedForRoom(ItemEntity ie) {
-        Integer t = tossedForRoom.get(ie.getUUID());
-        return t != null && me.tickCount - t <= 12000;
-    }
-
-    private ItemStack tossSpoilFor(ItemStack rest) {
-        if (rest.isEmpty() || isSpoil(idOf(rest))) return rest;
-        String scaffold = scaffoldItem();
-        int keptScaffold = 0;
-        for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || !isSpoil(idOf(s))) continue;
-            int keep = 0;
-            if (idOf(s).equals(scaffold)) {
-                keep = Math.max(0, 64 - keptScaffold);
-                keptScaffold += Math.min(keep, s.getCount());
-            }
-            if (s.getCount() <= keep) continue;
-            tossForRoom(s.split(s.getCount() - keep));
-            rest = me.inventory.stow(rest);
-        }
-        // Still no slot: shed excess over one stack of anything stackable. A pack
-        // full of multi-stack junk (lapis 127, raw copper 154, amethyst 43) left
-        // no slot for a crafted pickaxe, whose output dropped and read as
-        // "missing ingredients" despite cobble/sticks/table in hand (segment
-        // 51054301613). One stack of each kind stays; fully-excess stacks go.
-        while (!rest.isEmpty()) {
-            int worst = -1;
-            for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-                ItemStack s = me.inventory.getItem(i);
-                if (s.isEmpty() || s.getMaxStackSize() <= 1 || idOf(s).equals(idOf(rest))) continue;
-                int total = count(idOf(s));
-                if (total <= 64 || s.getCount() > total - 64) continue;
-                if (worst < 0 || s.getCount() < me.inventory.getItem(worst).getCount()) worst = i;
-            }
-            if (worst < 0) break;
-            dbg("tossing excess " + idOf(me.inventory.getItem(worst)) + " x" + me.inventory.getItem(worst).getCount()
-                    + " (over one stack) to make room for " + idOf(rest));
-            tossForRoom(me.inventory.getItem(worst).split(me.inventory.getItem(worst).getCount()));
-            rest = me.inventory.stow(rest);
-        }
-        // Still no slot: toss the smallest non-essential stacks (loot blocks, seeds,
-        // saplings) rather than spill a crafted tool -- a pack of trial-chamber loot
-        // blocked the spare stone pickaxe and the iron pickaxe wore out prospecting
-        // (run 50671533318). Tools, food and progression materials stay.
-        while (!rest.isEmpty()) {
-            int worst = -1;
-            for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-                ItemStack s = me.inventory.getItem(i);
-                if (s.isEmpty() || s.getCount() > 16) continue;
-                String id = idOf(s);
-                if (id.matches(".*(pickaxe|axe|shovel|sword|hoe|shield|helmet|chestplate|leggings|boots|bow|arrow|diamond|iron|gold|redstone|lapis|coal|charcoal|stick|log|planks|crafting_table|furnace|chest|bucket|bed|torch|obsidian|flint|string|feather|bone|wool|leather|paper|book|ender|blaze|ghast|nether|quartz|emerald|copper|bread|beef|pork|chicken|mutton|rabbit|fish|apple|carrot|potato|beetroot|melon|berries|stew|soup|milk|egg).*")) continue;
-                if (worst < 0 || s.getCount() < me.inventory.getItem(worst).getCount()) worst = i;
-            }
-            if (worst < 0) break;
-            dbg("tossing " + idOf(me.inventory.getItem(worst)) + " x" + me.inventory.getItem(worst).getCount() + " to make room for " + idOf(rest));
-            tossForRoom(me.inventory.getItem(worst).split(me.inventory.getItem(worst).getCount()));
-            rest = me.inventory.stow(rest);
-        }
-        // Still no slot: the kept scaffold stack itself goes -- a crafted tool in hand
-        // beats 64 cobblestone on the ground (spare pickaxe craft, run 50674713198).
-        for (int i = 0; i < me.inventory.getContainerSize() && !rest.isEmpty(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || !isSpoil(idOf(s))) continue;
-            tossForRoom(s.split(s.getCount()));
-            rest = me.inventory.stow(rest);
-        }
-        if (!rest.isEmpty()) {
-            // The tossed spoil may have sat in a not-yet-grown slot while every grown
-            // slot is full: swap a grown stack into the freed slot to open one up.
-            int lockedEmpty = -1;
-            for (int i = me.inventory.open(); i < me.inventory.getContainerSize(); i++)
-                if (me.inventory.getItem(i).isEmpty()) { lockedEmpty = i; break; }
-            if (lockedEmpty >= 0) for (int i = 0; i < me.inventory.open(); i++) {
-                if (me.inventory.getItem(i).isEmpty()) continue;
-                me.inventory.setItem(lockedEmpty, me.inventory.getItem(i));
-                me.inventory.setItem(i, ItemStack.EMPTY);
-                rest = me.inventory.stow(rest);
-                break;
-            }
-        }
-        return rest;
-    }
-
-    /** Spoil already held in quantity stays on the ground instead of filling the pack. */
-    private boolean spoilCapped(String item) {
-        return isSpoil(item) && count(item) >= 64;
-    }
-
-    /** Into the inventory, into any carried backpack, else on the ground. */
-    void keepOrDrop(ItemStack stack) {
-        ItemStack rest = tossSpoilFor(me.inventory.stow(stack));
-        if (!rest.isEmpty()) {
-            dbg("no room for " + idOf(rest) + " x" + rest.getCount() + "; dropping it");
-            event("inventory", "keepOrDrop", "drop-no-room", null, idOf(rest) + " x" + rest.getCount());
-            me.spawnAtLocation(rest);
-        }
-    }
-
-    @Override public int freeSlots() {
-        int free = 0;
-        for (int i = 0; i < me.inventory.open(); i++) if (me.inventory.getItem(i).isEmpty()) free++;
-        return free;
-    }
+    private boolean tossedForRoom(ItemEntity ie) { return inv.tossedForRoom(ie); }
+    private ItemStack tossSpoilFor(ItemStack rest) { return inv.tossSpoilFor(rest); }
+    private boolean spoilCapped(String item) { return inv.spoilCapped(item); }
+    void keepOrDrop(ItemStack stack) { inv.keepOrDrop(stack); }
+    @Override public int freeSlots() { return inv.freeSlots(); }
 
     /** Head towards somewhere far off, in hops pathfinding can manage; teleport like a pet if allowed and not getting there. */
     void travel(BlockPos to) {
@@ -655,92 +554,11 @@ final class EntityBody implements Body {
     @Override public Status dragonFight() { markWork(); return dragon.fight(); }
     @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
 
-    private int retrieveTicks, retrieveLeft, retrieveStall;
-    // Death/retrieve/tool accounting (debug only): apportion milestone cap among
-    // suffocation, retrieve trips and tool breakage (segments run 51208549097:
-    // deaths x6, wedged x558, tool broke x222, stair phaseTicks 97910).
-    private long retrieveTotalTicks, inWallTicks, toolBreakTotal;
+    // Death/tool accounting (debug only): suffocation and tool breakage.
+    private long inWallTicks, toolBreakTotal;
     private int suffocationTick = -1;
-    private boolean retrieveTook;
-    private double retrieveBest;
-    private String retrieveKey;
-    /**
-     * Go back to the death spot and take the things back: item entities on the ground, or
-     * the contents of a grave container there. Bounded; a spot that cannot be reached (lava,
-     * another dimension with no route) fails and the interrupted order resumes anyway.
-     */
-    @Override public Status retrieve(Goal.Retrieve r) {
-        markWork();
-        String key = r.dim() + r.x() + "," + r.y() + "," + r.z();
-        if (!key.equals(retrieveKey)) { retrieveKey = key; retrieveTicks = 0; retrieveLeft = -1; retrieveStall = 0; retrieveBest = Double.MAX_VALUE; retrieveTook = false; }
-        if (!level().dimension().location().toString().equals(r.dim())) {
-            fail("my things are in " + r.dim());
-            return Status.FAILED;
-        }
-        BlockPos spot = new BlockPos(r.x(), r.y(), r.z());
-        retrieveTotalTicks++;
-        if (++retrieveTicks > 12000) { fail("couldn't reach my things at " + spot.toShortString()); return Status.FAILED; }
-        double d2 = me.blockPosition().distSqr(spot);
-        // Exact goto to the death spot was nav-skipped (route refused/wedged):
-        // travelNav silently returns while skipped, so standing by until the
-        // 12000-tick bound burned the whole milestone (dev segment
-        // 51324405446). Fail fast with the reason; the interrupted order resumes.
-        if (d2 > 36 && navSkippedNear(spot)) {
-            event("nav", "retrieve", "nav-skipped", spot, "route to death spot skipped; failing fast");
-            fail("couldn't reach my things at " + spot.toShortString());
-            return Status.FAILED;
-        }
-        if (d2 > 36 && retrieveLeft < 0) { travelNav(spot); return Status.RUNNING; } // unified nav: dig/stair route, never teleport into the death pocket
-        // Grave container first (a grave mod's block), then anything dropped on the ground.
-        if (d2 <= 36) for (BlockPos p : BlockPos.betweenClosed(spot.offset(-2, -2, -2), spot.offset(2, 2, 2))) {
-            String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).toString();
-            if (!(id.contains("tombstone") || id.contains("grave"))) continue;
-            if (level().getBlockEntity(p) instanceof net.minecraft.world.Container box) {
-                for (int i = 0; i < box.getContainerSize(); i++) {
-                    ItemStack in = box.getItem(i);
-                    if (in.isEmpty()) continue;
-                    ItemStack rest = tossSpoilFor(me.inventory.stow(in.copy()));
-                    box.setItem(i, rest);
-                    retrieveTook = true;
-                }
-            }
-        }
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class,
-                new net.minecraft.world.phys.AABB(me.blockPosition()).inflate(6),
-                e -> e.isAlive() && !e.hasPickUpDelay() && !spoilCapped(idOf(e.getItem())))) {
-            // Toss spoil for room like collect does: died inWall -46,58,285 dropped
-            // 31 stacks, pack refilled with raw_copper122/sandstone65, remaining drop
-            // could not stow and retrieve travelled to it until stall abort
-            // (segment 51040216311). Tossed spoil is spoilCapped/ignored below.
-            ItemStack rest = tossSpoilFor(me.inventory.stow(ie.getItem().copy()));
-            if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
-            retrieveTook = true;
-        }
-        // A fall death scatters its drops and water/slopes carry them well past the spot:
-        // seed 777 run 50753140740 declared "nothing there" with the whole diamond kit still
-        // on the ground nearby (only incidental diorite was picked up later). Search wide,
-        // walk to the nearest remaining drop, and only call it retrieved when none are left
-        // in that area. No progress toward the remaining drops for 600 ticks fails instead,
-        // so the interrupted order resumes rather than waiting on an unreachable drop.
-        var left = level().getEntitiesOfClass(ItemEntity.class,
-                new net.minecraft.world.phys.AABB(spot).inflate(24, 16, 24),
-                e -> e.isAlive() && !spoilCapped(idOf(e.getItem())));
-        if (!left.isEmpty()) {
-            left.sort(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(me)));
-            double nearest = left.get(0).distanceToSqr(me);
-            if (retrieveLeft < 0 || left.size() < retrieveLeft || nearest < retrieveBest - 4) {
-                retrieveLeft = left.size(); retrieveBest = nearest; retrieveStall = 0;
-            } else if (++retrieveStall > 6000) {
-                fail("couldn't reach my things at " + spot.toShortString());
-                return Status.FAILED;
-            }
-            travelNav(left.get(0).blockPosition());
-            return Status.RUNNING;
-        }
-        if (d2 > 36) { travelNav(spot); return Status.RUNNING; }
-        dbg("retrieved things from " + spot.toShortString() + (retrieveTook ? "" : " (nothing there)"));
-        return Status.SUCCESS;
-    }
+
+    @Override public Status retrieve(Goal.Retrieve r) { return inv.retrieve(r); }
     void noteFought(LivingEntity enemy) { lastFought = enemy; }
     boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
 
@@ -755,9 +573,7 @@ final class EntityBody implements Body {
     @Override public Status borrow(String item, int count) { return gather(item, count, new Source(Source.Kind.PEER, dev.playertwo.core.plan.Planner.PEER, 1, 0.05)); }
     Status withdraw(String item, int count, int baseline) { return logistics.withdraw(item, count, baseline); }
     /** Player stock rules plus GUI restock marks on backpack slots: one standing-goal mechanism for both. */
-    @Override public Map<String, Integer> stockRules() {
-        return me.restock().stockRules(WorldData.get(level().getServer()).storage(me.ownerId()).stockRules());
-    }
+    @Override public Map<String, Integer> stockRules() { return inv.stockRules(); }
     @Override public long dayTime() { return level().getDayTime(); }
     @Override public Status job(Goal.Job job) { return runner.job(job); }
     @Override public Status explore(Goal.Explore explore) { return explorer.explore(explore); }
@@ -768,36 +584,8 @@ final class EntityBody implements Body {
     // right-clicks), and its data is read generically by core Locator.
 
     /** Carried declared locator stacks with their item data. */
-    java.util.List<dev.playertwo.core.category.finding.Locator.Carried> carriedLocators() {
-        var out = new java.util.ArrayList<dev.playertwo.core.category.finding.Locator.Carried>();
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty()) continue;
-            String kind = KnowledgeLoader.ADAPTERS.locatorKind(idOf(s));
-            if (kind != null) out.add(new dev.playertwo.core.category.finding.Locator.Carried(
-                    idOf(s), kind, Compat.tagString(s)));
-        }
-        return out;
-    }
-
-    /** Declared locator for this target kind that the planner can obtain and we don't carry. */
-    @Override public String locatorNeed(String exploreKind) {
-        var target = dev.playertwo.core.category.finding.Locator.target(exploreKind);
-        if (target.kind() != dev.playertwo.core.category.finding.Locator.Kind.BIOME
-                && target.kind() != dev.playertwo.core.category.finding.Locator.Kind.STRUCTURE) return null;
-        String want = target.kind() == dev.playertwo.core.category.finding.Locator.Kind.BIOME
-                ? "biome" : "structure";
-        // Already carrying a usable locator naming the target: nothing to obtain.
-        var decision = dev.playertwo.core.category.finding.Locator.decide(target, carriedLocators(), null);
-        if (decision.route() == dev.playertwo.core.category.finding.Locator.Route.COMPASS) return null;
-        for (var e : KnowledgeLoader.ADAPTERS.locators().entrySet()) {
-            if (!e.getValue().equals(want) || count(e.getKey()) > 0) continue;
-            if (!BuiltInRegistries.ITEM.containsKey(Compat.id(e.getKey()))) continue; // mod not installed
-            var k = KnowledgeLoader.KNOWLEDGE;
-            if (k.crafted().contains(e.getKey()) || k.sourced().contains(e.getKey())) return e.getKey();
-        }
-        return null;
-    }
+    java.util.List<dev.playertwo.core.category.finding.Locator.Carried> carriedLocators() { return finder.carriedLocators(); }
+    @Override public String locatorNeed(String exploreKind) { return finder.locatorNeed(exploreKind); }
 
     /** Use a carried locator through the general Using path; data updates stay on the stack. */
     void useLocator(String item) {
@@ -855,7 +643,6 @@ final class EntityBody implements Body {
     // other side; CompanionEntity.restoreFrom carries owner, roster number and busy spot across.
 
     private static final String OVERWORLD = "minecraft:overworld", NETHER = "minecraft:the_nether", END = "minecraft:the_end";
-    private static final int PORTAL_RADIUS = 40, PORTAL_HEIGHT = 20;
 
     private String portalTargetDim;
     private BlockPos portalEntry;    // lowest portal block of the chosen column, or the frame's interior bottom
@@ -868,7 +655,7 @@ final class EntityBody implements Body {
 
     private String lastDimension; // for the dimension-change decision event below
 
-    String dimensionId() { return level().dimension().location().toString(); }
+    String dimensionId() { return finder.dimensionId(); }
 
     /** Mid-trip to another dimension: its chunks must stay loaded even though the goal is only following. */
     boolean portalTravelling() { return portalTargetDim != null && !portalTargetDim.equals(dimensionId()); }
@@ -1068,7 +855,7 @@ final class EntityBody implements Body {
         return enterPortal();
     }
 
-    private static String shortDim(String dim) { return dim.substring(dim.indexOf(':') + 1).replace('_', ' '); }
+    private static String shortDim(String dim) { return dev.playertwo.mc.category.finding.Finder.shortDim(dim); }
 
     private boolean isPortalBlockIn(ServerLevel level, BlockPos p) {
         return dev.playertwo.mc.category.perception.Recognition.isPortalBlock(level.getBlockState(p).getBlock());
@@ -1079,89 +866,8 @@ final class EntityBody implements Body {
     }
 
     /** Where this portal comes out, near enough to keep the right destination chunks loaded. */
-    private BlockPos destinationGuess(BlockPos from) {
-        if (dimensionId().equals(OVERWORLD) && NETHER.equals(portalTargetDim))
-            return new BlockPos(Math.floorDiv(from.getX(), 8), from.getY(), Math.floorDiv(from.getZ(), 8));
-        if (dimensionId().equals(NETHER) && OVERWORLD.equals(portalTargetDim))
-            return new BlockPos(from.getX() * 8, from.getY(), from.getZ() * 8);
-        if (END.equals(portalTargetDim)) return new BlockPos(100, 50, 0);
-        return from;
-    }
-
-    /**
-     * Find the nearest lit portal that leads the right way, or an unlit obsidian frame to light.
-     * Returns why not, when neither is within reach; on success portalEntry/portalApproach are set.
-     */
-    private String scanPortal(boolean netherRoute) {
-        // Remembered portal POI first: memory, verified against the world.
-        var remembered = WorldData.get(level().getServer()).pois(me.ownerId()).named(
-                dev.playertwo.core.work.Pois.Kind.PORTAL, netherRoute ? "nether" : "end");
-        if (remembered.isPresent() && remembered.get().at().dim().equals(dimensionId())) {
-            BlockPos at = WorldData.pos(remembered.get().at());
-            if (level().hasChunkAt(at) && isPortalBlock(at)) {
-                BlockPos approach = approachFor(at, portalAxis(at));
-                if (approach != null) { portalEntry = at; portalApproach = approach; portalIgnite = null; return ""; }
-            }
-        }
-        BlockPos c = me.blockPosition();
-        List<BlockPos> lit = new ArrayList<>(), obsidian = new ArrayList<>();
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -PORTAL_RADIUS; x <= PORTAL_RADIUS; x++)
-            for (int z = -PORTAL_RADIUS; z <= PORTAL_RADIUS; z++)
-                for (int y = -PORTAL_HEIGHT; y <= PORTAL_HEIGHT; y++) {
-                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-                    BlockState s = level().getBlockState(m);
-                    if (!visible(m)) continue; // one sensing rule: no portal x-ray
-                    if (netherRoute && s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL)
-                            && !level().getBlockState(m.below()).is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))
-                        lit.add(m.immutable());
-                    else if (!netherRoute && s.is(net.minecraft.world.level.block.Blocks.END_PORTAL))
-                        lit.add(m.immutable());
-                    else if (netherRoute && s.is(net.minecraft.world.level.block.Blocks.OBSIDIAN))
-                        obsidian.add(m.immutable());
-                }
-        lit.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
-        for (BlockPos entry : lit.subList(0, Math.min(lit.size(), 16))) {
-            BlockPos approach = approachFor(entry, portalAxis(entry));
-            if (approach == null) continue;
-            portalEntry = entry; portalApproach = approach; portalIgnite = null;
-            registerPoi(dev.playertwo.core.work.Pois.Kind.PORTAL,
-                    netherRoute ? "nether" : "end", entry, 8, "");
-            return "";
-        }
-        if (!netherRoute) return "there's no end portal near me";
-        // An unlit frame: vanilla's own shape check, tried on the air above the nearest obsidian.
-        obsidian.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
-        boolean frameSeen = false;
-        int tried = 0;
-        // Per-block sensing sees only part of a frame (the rest hides behind
-        // itself: scan obsidian=5 of 14, run 51585439556), so the shape check
-        // is tried at air cells around visible obsidian — bounded inference
-        // from the seen structure, not a wider x-ray.
-        java.util.Set<BlockPos> candidates = new java.util.LinkedHashSet<>();
-        for (BlockPos below : obsidian)
-            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
-                candidates.add(below.above().offset(dx, 0, dz));
-        for (BlockPos inside : candidates) {
-            if (tried >= 128) break;
-            BlockState s = level().getBlockState(inside);
-            if (!s.isAir() && !s.is(net.minecraft.world.level.block.Blocks.FIRE)) continue;
-            if (!level().getBlockState(inside.below()).is(net.minecraft.world.level.block.Blocks.OBSIDIAN)) continue;
-            tried++;
-            for (net.minecraft.core.Direction.Axis axis : List.of(net.minecraft.core.Direction.Axis.X, net.minecraft.core.Direction.Axis.Z)) {
-                if (net.minecraft.world.level.portal.PortalShape.findEmptyPortalShape(level(), inside, axis).isEmpty()) continue;
-                frameSeen = true;
-                BlockPos approach = approachFor(inside, axis);
-                if (approach == null) continue;
-                portalEntry = inside; portalApproach = approach; portalIgnite = inside.below();
-                return "";
-            }
-        }
-        return (frameSeen ? "there's a portal frame near me but nowhere to stand beside it"
-                : "there's no lit portal or portal frame near me")
-                + " [scan lit=" + lit.size() + " obsidian=" + obsidian.size()
-                + " frameSeen=" + frameSeen + " tried=" + tried + " at=" + c.toShortString() + "]";
-    }
+    private BlockPos destinationGuess(BlockPos from) { return finder.destinationGuess(from); }
+    private String scanPortal(boolean netherRoute) { return finder.scanPortal(netherRoute); }
 
     private net.minecraft.core.Direction.Axis portalAxis(BlockPos entry) {
         return dev.playertwo.mc.category.perception.Recognition.portalAxis(level().getBlockState(entry));
@@ -1391,16 +1097,7 @@ final class EntityBody implements Body {
     private String digging(BlockPos p) { return p == null ? "" : ", digging " + blockName(p) + " at " + p.toShortString(); }
 
     /** Carried damageable tools with remaining durability: a pickaxe about to break is evidence, not a surprise. */
-    private String toolDurability() {
-        StringBuilder out = new StringBuilder("{");
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack st = me.inventory.getItem(i);
-            if (st.isEmpty() || !st.isDamageableItem()) continue;
-            if (out.length() > 1) out.append(", ");
-            out.append(idOf(st)).append('=').append(st.getMaxDamage() - st.getDamageValue()).append('/').append(st.getMaxDamage());
-        }
-        return out.append('}').toString();
-    }
+    private String toolDurability() { return inv.toolDurability(); }
 
     String debugSnapshot() { return reporter.debugSnapshot(); }
 
@@ -1582,23 +1279,7 @@ final class EntityBody implements Body {
         if (points > 0) me.gainXp(points, source);
     }
 
-    private void pickUpItems() {
-        if (!me.isAlive()) return; // a corpse must not re-collect its own death drops
-        // Orbs it walks through are its, as they would be a player's (a thrown bottle feeds it too).
-        int points = 0;
-        for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class,
-                me.getBoundingBox().inflate(1.0, 0.5, 1.0), e -> e.isAlive())) {
-            points += orb.getValue();
-            orb.discard();
-        }
-        if (points > 0) me.gainXp(points, "orb");
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(2.0, 1.0, 2.0), e -> !e.hasPickUpDelay() && e.isAlive())) {
-            ItemStack stack = ie.getItem();
-            if (!PrefsStore.PREFS.allowed(idOf(stack)) || spoilCapped(idOf(stack)) || tossedForRoom(ie)) continue;
-            ItemStack rest = tossSpoilFor(me.inventory.stow(stack.copy()));
-            if (rest.isEmpty()) ie.discard(); else if (rest.getCount() != stack.getCount()) ie.setItem(rest);
-        }
-    }
+    private void pickUpItems() { inv.pickUpItems(); }
 
     /** Count blocks around the companion so the planner knows what's really nearby. */
     private void scanSeen() { sight.scanSeen(memory::refreshPoiFactors); }
@@ -1614,24 +1295,7 @@ final class EntityBody implements Body {
                 + "|seen" + seen.snapshot();
     }
 
-    @Override public Map<String, Integer> inventory() {
-        Map<String, Integer> inv = new HashMap<>();
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (!s.isEmpty()) inv.merge(qualifiedId(s), s.getCount(), Integer::sum);
-        }
-        for (ItemStack s : me.inventory.packed()) inv.merge(qualifiedId(s), s.getCount(), Integer::sum);
-        // Worn armour/offhand are held too: not counting them made the planner
-        // craft a duplicate iron set while wearing diamond (pearls segment
-        // run 51453383049: plan for 24 ender pearls included 24 raw iron and
-        // a full iron armour set despite the defined diamond kit).
-        for (EquipmentSlot slot : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST,
-                EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND)) {
-            ItemStack s = me.getItemBySlot(slot);
-            if (!s.isEmpty()) inv.merge(qualifiedId(s), s.getCount(), Integer::sum);
-        }
-        return inv;
-    }
+    @Override public Map<String, Integer> inventory() { return inv.inventory(); }
 
     /**
      * The planner identity of a carried stack: a filled Tech Reborn cell is qualified by
@@ -1643,38 +1307,9 @@ final class EntityBody implements Body {
         return dev.playertwo.mc.category.perception.Recognition.qualifiedId(s, () -> Platform.heldFluid(s));
     }
 
-    @Override
-    public Set<String> wornOut() {
-        Set<String> worn = new HashSet<>(), good = new HashSet<>();
-        List<ItemStack> all = me.inventory.packed();
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) all.add(me.inventory.getItem(i));
-        for (ItemStack s : all) {
-            if (!s.isEmpty() && s.isDamageableItem()) (s.getDamageValue() >= s.getMaxDamage() * 0.9 ? worn : good).add(idOf(s));
-        }
-        worn.removeAll(good);
-        return worn;
-    }
-
-    @Override
-    public java.util.List<dev.playertwo.core.category.inventory.DefaultStocking.Copy> toolCopies() {
-        var out = new java.util.ArrayList<dev.playertwo.core.category.inventory.DefaultStocking.Copy>();
-        List<ItemStack> all = me.inventory.packed();
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) all.add(me.inventory.getItem(i));
-        for (EquipmentSlot slot : EquipmentSlot.values()) all.add(me.getItemBySlot(slot));
-        for (ItemStack s : all) {
-            if (s.isEmpty() || !s.isDamageableItem()) continue;
-            String item = idOf(s);
-            String kind = KnowledgeLoader.TOOLS.kindOf(item);
-            if (kind == null) continue;
-            double left = s.getMaxDamage() <= 0 ? 1.0
-                    : Math.max(0, 1.0 - (double) s.getDamageValue() / s.getMaxDamage());
-            out.add(new dev.playertwo.core.category.inventory.DefaultStocking.Copy(
-                    item, kind, KnowledgeLoader.TOOLS.tierOf(item), left));
-        }
-        return out;
-    }
-
-    int count(String item) { return inventory().getOrDefault(item, 0); }
+    @Override public Set<String> wornOut() { return inv.wornOut(); }
+    @Override public java.util.List<dev.playertwo.core.category.inventory.DefaultStocking.Copy> toolCopies() { return inv.toolCopies(); }
+    int count(String item) { return inv.count(item); }
 
     static String idOf(ItemStack s) { return dev.playertwo.mc.category.perception.Recognition.idOf(s); }
 
@@ -1937,7 +1572,7 @@ final class EntityBody implements Body {
                                 ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : poiAt(poiKind);
                 jobAnchor = poi != null ? poi : me.blockPosition();
-            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; surveyed.clear(); surveyPicks.clear(); coverage.clear(); searchPlan = null; searchLegTarget = null; event("gather", "gather", "job-switch", null, key); }
+            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; finder.clearSurvey(); coverage.clear(); searchPlan = null; searchLegTarget = null; event("gather", "gather", "job-switch", null, key); }
         if (count(item) - jobBaseline >= count) {
             if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
                 jobTicks = 0; markWork(); return Status.RUNNING;
@@ -3071,47 +2706,11 @@ final class EntityBody implements Body {
     private Block veinBlock;
 
     /** Every natural block that gives the item with the same tool: grass blocks as well as dirt, deepslate ore as well as stone ore. */
-    private Set<Block> wantedBlocks(String item, Source source) {
-        Set<Block> out = new HashSet<>();
-        out.add(BuiltInRegistries.BLOCK.get(Compat.id(source.id())));
-        for (Source s : KnowledgeLoader.KNOWLEDGE.sourcesFor(item)) {
-            if (s.kind() != Source.Kind.BLOCK || s.yield() < 0.5 || !Objects.equals(s.tool(), source.tool()) || !PrefsStore.PREFS.mayBreak(s.id())) continue;
-            Block b = BuiltInRegistries.BLOCK.get(Compat.id(s.id()));
-            if (s.prospectable() || KnowledgeLoader.isWorldgenMaterial(b.defaultBlockState())) out.add(b); // never someone's cobblestone wall
-        }
-        return out;
-    }
-
-    private static final net.minecraft.tags.TagKey<Block> C_ORES = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, Compat.id("c:ores"));
-    private static final net.minecraft.tags.TagKey<Block> FORGE_ORES = net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK, Compat.id("forge:ores"));
-
-    private static boolean isOre(BlockState s) {
-        return s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES) || s.is(BlockTags.GOLD_ORES) || s.is(BlockTags.DIAMOND_ORES)
-                || s.is(BlockTags.REDSTONE_ORES) || s.is(BlockTags.LAPIS_ORES) || s.is(BlockTags.EMERALD_ORES) || s.is(C_ORES) || s.is(FORGE_ORES);
-    }
-
-    /** Material that comes in great masses, where the shape of the hole left behind matters. */
-    private static boolean isBulk(BlockState s) {
-        return s.is(BlockTags.DIRT) || s.is(BlockTags.SAND) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.BASE_STONE_NETHER)
-                || s.is(net.minecraft.world.level.block.Blocks.GRAVEL);
-    }
-
-    /** Fluid close enough that digging here would leave a waterfall or a bog. */
-    private boolean nearWater(BlockPos p) {
-        for (BlockPos q : BlockPos.betweenClosed(p.offset(-3, -1, -3), p.offset(3, 1, 3))) if (!level().getFluidState(q).isEmpty()) return true;
-        return false;
-    }
-
-    /** Y of the first standable space below {@code p} (leaves don't count as ground). */
-    int groundUnder(BlockPos p) {
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos().set(p);
-        for (int i = 0; i < 40; i++) {
-            m.move(0, -1, 0);
-            BlockState s = level().getBlockState(m);
-            if (!s.is(BlockTags.LEAVES) && !s.is(BlockTags.LOGS) && !s.getCollisionShape(level(), m).isEmpty()) return m.getY() + 1;
-        }
-        return p.getY() - 40;
-    }
+    private Set<Block> wantedBlocks(String item, Source source) { return finder.wantedBlocks(item, source); }
+    private boolean isOre(BlockState s) { return finder.isOre(s); }
+    private static boolean isBulk(BlockState s) { return dev.playertwo.mc.category.finding.Finder.isBulk(s); }
+    private boolean nearWater(BlockPos p) { return finder.nearWater(p); }
+    int groundUnder(BlockPos p) { return finder.groundUnder(p); }
 
     // ---- no x-ray: only what a player could see ---------------------------------------------
 
@@ -3130,278 +2729,14 @@ final class EntityBody implements Body {
      */
     private String prospectId = "";
     private boolean prospectActive;
-    private int prospectY, prospectCyc, prospectK, prospectAdvances, prospectBlocked, lastProspectTick = -1000, prospectDryTicks;
-    private int prospectAdvanceMark, prospectAdvanceTick;
-    // Phase tick accounting (debug only): apportion prospect time between water
-    // escape, stair travel and branch mining so a cap dump shows which layer ate
-    // the milestone instead of guessing (segments run 51194776087).
-    private long prospectWaterTicks, prospectStairTicks, prospectBranchTicks;
-    private int prospectWedgedTotal, prospectRelocateTotal;
+    private int prospectY, prospectCyc, prospectK, prospectAdvances, prospectBlocked, lastProspectTick = -1000;
     private net.minecraft.core.Direction pdir = net.minecraft.core.Direction.NORTH;
     private BlockPos prospectCursor;
-    private BlockPos prospectMoveTarget;
-    private int prospectMoveTick;
 
-    private boolean prospecting(String id) { return id.equals(prospectId) && me.tickCount - lastProspectTick < 400 && prospectBlocked < 8 && prospectAdvances < 3000; }
-
-    /** Turn the dig and start a fresh branch pattern here: an empty/wedged branch relocates, never refuses the ore. */
-    private void relocateProspect(String reason) {
-        prospectRelocateTotal++;
-        pdir = pdir.getClockWise();
-        prospectBlocked = 0; prospectAdvances = 0; prospectCursor = null; prospectCyc = 0; prospectK = 0;
-        prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
-        resetMining("prospect", "relocate: " + reason);
-        registerPoi(dev.playertwo.core.work.Pois.Kind.MINE, String.valueOf(prospectId), me.blockPosition(), 64, reason);
-        // Relocation moves to new ground, never rotates in place on the same
-        // flooded/wedged spot (iron12345 segments 51520524990: relocating
-        // 33,62,-8 -> 35,62,-6 -> 31,62,-6, branch level y=17 never reached).
-        BlockPos from = me.blockPosition();
-        int tx = from.getX() + pdir.getStepX() * 48, tz = from.getZ() + pdir.getStepZ() * 48;
-        int ty = level().hasChunk(tx >> 4, tz >> 4)
-                ? level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
-                : from.getY();
-        prospectMoveTarget = new BlockPos(tx, ty, tz);
-        prospectMoveTick = me.tickCount;
-        dbg("prospecting " + prospectId + " relocating (" + reason + ") at " + from.toShortString() + " heading " + pdir + " to " + prospectMoveTarget.toShortString());
-        event("prospect", "prospect", "relocate", null, reason);
-    }
-
-    /** Relocation move owner: gather step executes it even when prospect()
-     *  refuses (flat world branch band empty, run 51529862309 relocateTotal=9
-     *  at -1,-60,5 nav idle). Arrival/expiry recorded, then cleared. */
-    private boolean prospectMoveStep() {
-        if (prospectMoveTarget == null) return false;
-        BlockPos p = me.blockPosition();
-        if (p.distSqr(prospectMoveTarget) <= 9 || me.tickCount - prospectMoveTick > 2400) {
-            event("prospect", "prospect", "relocate-arrived", prospectMoveTarget,
-                    p.distSqr(prospectMoveTarget) <= 9 ? "arrived" : "expired");
-            prospectMoveTarget = null;
-            prospectAdvanceTick = me.tickCount;
-            return false;
-        }
-        noteProgress();
-        travelNav(prospectMoveTarget);
-        return true;
-    }
-
-    private boolean prospect(Block block, String blockId, boolean prospectable) {
-        // The source declaration governs the search method: prospectable sources
-        // (generated ore, bulk worldgen material) are dug to their worldgen level
-        // and branch-mined; non-prospectable sources are found by walking.
-        // Prospecting coal ore anyway contradicted the coal-from-charcoal source
-        // declaration and burned the base-kit cap (segments run 51179947421).
-        if (!prospectable) return false;
-        // Branch-mining host rock by hand is never the method: with no pickaxe the
-        // search belongs on the surface (wander), and the planner re-plans with a
-        // pickaxe. Hand-digging deepslate for gravel burned a whole milestone
-        // (segment run 51159226906, tools swords/bow/shield only).
-        if (inventory().keySet().stream().noneMatch(id -> id.endsWith("_pickaxe"))) { prospectActive = false; return false; }
-        // No feasible branch band here: the level must sit above the bedrock floor and
-        // below the surface, and in a flat world (surface y=-60, bedrock y=-64) that band
-        // is empty. The clamp below used to produce y=-68, under the bedrock, and the
-        // relocate loop rotated in place against unbreakable cells for the whole cap
-        // (diamond outcomes run 50904811451, stair blocked x715). Refuse to dig: the
-        // caller keeps searching the surface, where placed/exposed ore is visible.
-        if (surfaceAround() - 8 < level().getMinBuildHeight() + 14) { prospectActive = false; return false; }
-        boolean movedAway = prospectCursor != null && prospectCursor.distSqr(me.blockPosition()) > 24 * 24;
-        if (!prospecting(blockId) || movedAway) {
-            // Same ore, same ground: resume the branch pattern where it left off, however long
-            // smelting and crafting took between gather steps. Resetting on the tick gap alone
-            // restarted the pattern at the spine and re-walked its own empty branches until
-            // the watchdog pillared it to the surface (iron segment run 50606150963, bucket).
-            if (!blockId.equals(prospectId) || movedAway) {
-                int surface = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX(), me.getBlockZ());
-                // The depth comes from the world's own generation data first: every placed
-                // feature that generates this block (modded ores included, whatever the
-                // datapacks say), sampled into a height distribution. The adapter table is
-                // only the fallback for when the registry has nothing to say.
-                var worldgen = worldgenOreLevel(block, blockId);
-                var lvl = worldgen.isPresent() ? worldgen : KnowledgeLoader.ADAPTERS.oreLevel(blockId);
-                // Ground is where we stand: the heightmap would count a tree trunk beside us as surface and put the branch level in the open air.
-                prospectY = lvl.isPresent() ? lvl.getAsInt() : Math.min(surface, me.getBlockY() + 1) - 7;
-                prospectY = Math.max(prospectY, level().getMinBuildHeight() + 14);
-                // Branch in rock below the surrounding surface, never above it: in a
-                // flat arena at y=-60 the worldgen floor clamp put iron's level at
-                // y=-53, so prospecting stair-upped into open air and wedged on the
-                // stone pile instead of gathering the ore placed beside it (#68).
-                prospectY = Math.min(prospectY, surfaceAround() - 8);
-                prospectCyc = 0; prospectK = 0; prospectAdvances = 0; prospectBlocked = 0; prospectCursor = null; prospectAdvanceMark = 0; prospectAdvanceTick = me.tickCount;
-                dbg("prospecting " + blockId + ": branch level y=" + prospectY + " from y=" + me.getBlockY()
-                        + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
-            }
-            prospectId = blockId;
-            if (prospectBlocked >= 8 || prospectAdvances >= 3000) relocateProspect(prospectBlocked >= 8 ? "branch blocked" : "branch exhausted");
-        }
-        prospectActive = true;
-        lastProspectTick = me.tickCount;
-        // A dig step that never completes (a gravel column that keeps refilling the head cell,
-        // a cell that won't break, a walk back to the spine that never arrives) must not freeze
-        // prospecting for the whole milestone: no advance for a minute counts as blocked and
-        // turns the dig, and eight of those relocate prospecting altogether.
-        if (prospectAdvances != prospectAdvanceMark) { prospectAdvanceMark = prospectAdvances; prospectAdvanceTick = me.tickCount; }
-        else if (me.tickCount - prospectAdvanceTick > 1200) {
-            prospectWedgedTotal++;
-            dbg("prospecting wedged at " + me.blockPosition().toShortString() + " heading " + pdir + ": turning");
-            pdir = pdir.getClockWise();
-            prospectBlocked++;
-            prospectCursor = null; prospectCyc = 0; prospectK = 0; resetMining("prospect", "prospect restart");
-            prospectAdvanceTick = me.tickCount;
-            if (prospectBlocked >= 8) relocateProspect("wedged");
-        }
-        BlockPos p = me.blockPosition();
-        if (prospectMoveStep()) return true;
-        // Digging a staircase while swimming goes nowhere: mining is slow afloat, the current
-        // drifts the dig off its cells, and every direction wedges in turn until the watchdog
-        // aborts the gather (iron segment run 50609471757, flooded cave at 10,62,-152, both
-        // iron sources ruled out and the goal terminal). Get to dry ground first, as station
-        // placement does; bounded, so open ocean still digs eventually.
-        if (me.isInWater()) {
-            prospectWaterTicks++;
-            BlockPos dry = nearestDrySpot();
-            if (dry == null) dry = placeableStandCell(); // ocean: dry land beyond swim radius, goto it
-            if (dry != null && ++prospectDryTicks <= 2400) {
-                if (dry.distSqr(me.blockPosition()) > 100) { noteProgress(); travelNav(dry); return true; }
-                noteProgress();
-                travelNav(dry);
-                return true;
-            }
-        } else if (me.onGround()) prospectDryTicks = 0; // bobbing out of the water for a tick is not dry ground
-        if (p.getY() > prospectY + 1) { prospectStairTicks++; return stairDown(p); }
-        // Already below the branch level (e.g. descended for iron, now coal at y=48):
-        // branch-mining here searches rock where the ore does not generate and wanders
-        // hundreds of blocks. Stair back up to the level first.
-        if (p.getY() < prospectY - 1) { prospectStairTicks++; return stairUp(p); }
-        prospectBranchTicks++;
-        return branch(p);
-    }
-
-    // ---- ore depths from the worldgen registry ------------------------------------------------
-
-    /** Sampled height distributions, keyed by dimension + biome + block; the registry doesn't change mid-world. */
-    private final Map<String, Map<Integer, Double>> oreDensity = new HashMap<>();
-
-    /**
-     * Branch level for {@code block} from the actual placed/configured features in the worldgen
-     * registry: every feature whose ore configuration generates this block (or a wanted variant
-     * of it — deepslate coal counts for coal), weighted by veins per chunk and vein size, with
-     * its height provider sampled into a distribution. Modded ores and datapack-retuned vanilla
-     * ores come out right with no table anywhere. Features the current biome doesn't generate
-     * are set aside when the biome generates any of them (badlands gold, mountain emerald);
-     * empty when the registry has nothing to say, and the caller falls back to the adapter table.
-     */
-    private java.util.OptionalInt worldgenOreLevel(Block block, String blockId) {
-        try {
-            var biome = level().getBiome(me.blockPosition());
-            String biomeId = biome.unwrapKey().map(k -> k.location().toString()).orElse("?");
-            String key = level().dimension().location() + "|" + biomeId + "|" + blockId;
-            Map<Integer, Double> density = oreDensity.get(key);
-            if (density == null) {
-                density = sampleOreDensity(block, biome.value());
-                oreDensity.put(key, density);
-            }
-            if (density.isEmpty()) return java.util.OptionalInt.empty();
-            int floor = level().getMinBuildHeight() + 14; // above bedrock bumps and the lava-lake layer (diamond deaths at y=-54, run 50698482863)
-            // Branch in rock, not open air. No cap near our current level: iron wanted from
-            // diamond depth must stair all the way up to its trapezoid peak (y~16), not
-            // branch at y=-25 where iron is sparse and every gather fails (run 50737615481).
-            // bestLevelNear keeps a flat distribution (nether quartz) at our level instead.
-            int ceiling = Math.max(floor, surfaceAround() - 6);
-            return OreDepth.bestLevelNear(density, floor, ceiling, me.getBlockY());
-        } catch (RuntimeException e) {
-            dbg("worldgen ore level for " + blockId + " unavailable: " + e);
-            return java.util.OptionalInt.empty();
-        }
-    }
-
-    private Map<Integer, Double> sampleOreDensity(Block block, net.minecraft.world.level.biome.Biome biome) {
-        Set<Block> blocks = new HashSet<>(wanted);
-        blocks.add(block);
-        // The plain/deepslate counterpart generates from the same features; count it too.
-        String id = BuiltInRegistries.BLOCK.getKey(block).toString();
-        String other = id.contains(":deepslate_") ? id.replace(":deepslate_", ":") : id.replace(":", ":deepslate_");
-        if (BuiltInRegistries.BLOCK.containsKey(Compat.id(other))) blocks.add(BuiltInRegistries.BLOCK.get(Compat.id(other)));
-
-        var registry = level().registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.PLACED_FEATURE);
-        Set<Object> inBiome = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (var step : biome.getGenerationSettings().features())
-            step.stream().forEach(h -> inBiome.add(h.value()));
-
-        Map<Integer, Double> all = OreDepth.histogram(), local = OreDepth.histogram();
-        var context = new net.minecraft.world.level.levelgen.WorldGenerationContext(level().getChunkSource().getGenerator(), level());
-        for (var placed : registry) {
-            if (!(placed.feature().value().config() instanceof net.minecraft.world.level.levelgen.feature.configurations.OreConfiguration ore)) continue;
-            boolean generates = false;
-            for (var target : ore.targetStates) if (blocks.contains(target.state.getBlock())) { generates = true; break; }
-            if (!generates) continue;
-            net.minecraft.world.level.levelgen.heightproviders.HeightProvider height = null;
-            double weight = Math.max(1, ore.size); // veins per chunk, times blocks per vein
-            boolean everyLayer = false;
-            for (var modifier : placed.placement()) {
-                if (modifier instanceof net.minecraft.world.level.levelgen.placement.HeightRangePlacement range)
-                    height = fieldOfType(range, net.minecraft.world.level.levelgen.heightproviders.HeightProvider.class);
-                else if (modifier instanceof net.minecraft.world.level.levelgen.placement.CountPlacement count)
-                    weight *= average(fieldOfType(count, net.minecraft.util.valueproviders.IntProvider.class));
-                else if (modifier instanceof net.minecraft.world.level.levelgen.placement.CountOnEveryLayerPlacement layers) {
-                    weight *= average(fieldOfType(layers, net.minecraft.util.valueproviders.IntProvider.class));
-                    everyLayer = true;
-                } else if (modifier instanceof net.minecraft.world.level.levelgen.placement.RarityFilter rarity) {
-                    int chance = intField(rarity);
-                    if (chance > 0) weight /= chance;
-                }
-            }
-            if (height == null || weight <= 0) continue; // surface-scattered features are found by looking, not branch mining
-            var random = net.minecraft.util.RandomSource.create(0xC0FFEEL);
-            List<Integer> samples = new ArrayList<>();
-            int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
-            for (int i = 0; i < 8192; i++) {
-                int y = height.sample(random, context);
-                samples.add(y);
-                lo = Math.min(lo, y);
-                hi = Math.max(hi, y);
-            }
-            // A count on every layer means that many tries at each height, not spread over the
-            // range: undo the sampling spread so the density per level is the count itself.
-            double perSample = weight / samples.size() * (everyLayer ? hi - lo + 1 : 1);
-            OreDepth.addSamples(all, samples, perSample);
-            if (inBiome.contains(placed)) OreDepth.addSamples(local, samples, perSample);
-        }
-        return local.isEmpty() ? all : local;
-    }
-
-    private static double average(net.minecraft.util.valueproviders.IntProvider provider) {
-        return provider == null ? 1.0 : Math.max(0.0, (provider.getMinValue() + provider.getMaxValue()) / 2.0);
-    }
-
-    /**
-     * A placement modifier's one field of the given type. The fields are private with no
-     * accessors, and their names differ under Fabric's production mappings, so they are found
-     * by type — the same trick the furnace compat uses.
-     */
-    private static <T> T fieldOfType(Object owner, Class<T> type) {
-        for (var field : owner.getClass().getDeclaredFields()) {
-            if (!type.isAssignableFrom(field.getType())) continue;
-            try {
-                field.setAccessible(true);
-                return type.cast(field.get(owner));
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return null;
-            }
-        }
-        return null;
-    }
-
-    private static int intField(Object owner) {
-        for (var field : owner.getClass().getDeclaredFields()) {
-            if (field.getType() != int.class) continue;
-            try {
-                field.setAccessible(true);
-                return field.getInt(owner);
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                return 0;
-            }
-        }
-        return 0;
-    }
+    private boolean prospecting(String id) { return finder.prospecting(id); }
+    private void relocateProspect(String reason) { finder.relocateProspect(reason); }
+    private boolean prospectMoveStep() { return finder.prospectMoveStep(); }
+    private boolean prospect(Block block, String blockId, boolean prospectable) { return finder.prospect(block, blockId, prospectable); }
 
     private enum Dig { DONE, WORKING, BLOCKED }
 
@@ -3954,107 +3289,17 @@ final class EntityBody implements Body {
     private static final int RESTOCK = 8;
     private int restockWant = RESTOCK;
     private boolean restocking;
-    private int restockHad, restockDry;
     private BlockPos restockAt;
     private int restockBlockedUntil;
 
-    int scaffoldCount() {
-        int n = 0;
-        Map<String, Integer> reserved = reservedItems();
-        for (var e : inventory().entrySet())
-            if (isScaffoldBlock(e.getKey()) && PrefsStore.PREFS.allowed(e.getKey()))
-                n += Math.max(0, e.getValue() - reserved.getOrDefault(e.getKey(), 0));
-        return n;
-    }
-
-    /** Short of blocks with something out of reach: dig a few from nearby, the way a player would. False when done or nothing is diggable. */
-    private boolean restock() {
-        if (scaffoldCount() >= restockWant) { restocking = false; restockAt = null; return false; }
-        if (me.isInWater()) { // no ground to dig in a pool; platform/escape uses carried blocks (run 50955323856)
-            planksFromLogs(); restocking = false; restockAt = null; restockBlockedUntil = me.tickCount + 600; return false;
-        }
-        if (restockAt != null && level().getBlockState(restockAt).isAir()) restockAt = null;
-        if (restockAt == null && restockDry >= 6) { // digging, but nothing to show for it (a full inventory, a pack that changes drops)
-            restockDry = 0; restocking = false; restockBlockedUntil = me.tickCount + 600;
-            say("I can't collect any blocks to build with."); fail("I can't collect blocks to climb with");
-            return false;
-        }
-        if (restockAt == null) {
-            if (approachDrops()) return true;
-            restockAt = findScaffoldBlock(); resetMining("restock", "new scaffold target");
-            // no ground to dig here: planks out of the logs we're carrying come before cutting more, or giving up
-            if (restockAt == null || level().getBlockState(restockAt).is(BlockTags.LOGS)) {
-                planksFromLogs();
-                if (scaffoldCount() >= restockWant || restockAt == null && scaffoldCount() > 0) { restocking = false; restockAt = null; restockBlockedUntil = me.tickCount + 200; return false; }
-            }
-            if (restockAt == null) {
-                restocking = false; restockBlockedUntil = me.tickCount + 600;
-                say("I need some blocks to climb up there."); fail("I need blocks to climb with");
-                return false;
-            }
-        }
-        Vec3 c = Vec3.atCenterOf(restockAt);
-        if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) {
-            gotoWithinReach(restockAt);
-            return true;
-        }
-        me.getNavigation().stop();
-        int have = scaffoldCount();
-        restockDry = have > restockHad ? 0 : restockDry;
-        restockHad = have;
-        if (mineCell(restockAt)) { restockAt = null; restockDry = scaffoldCount() > have ? 0 : restockDry + 1; }
-        return true;
-    }
-
-    /** Nearest visible dirt, or stone too when a pickaxe will make it drop; never the block we're standing on. */
-    private BlockPos findScaffoldBlock() {
-        boolean pick = inventory().keySet().stream().anyMatch(id -> id.endsWith("_pickaxe"));
-        BlockPos c = me.blockPosition(), best = null;
-        double bestD = Double.MAX_VALUE;
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -8; x <= 8; x++) for (int y = -2; y <= 1; y++) for (int z = -8; z <= 8; z++) {
-            m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-            if (x == 0 && z == 0 && y < 0) continue;
-            BlockState s = level().getBlockState(m);
-            if (!(s.is(BlockTags.DIRT) || pick && s.is(BlockTags.BASE_STONE_OVERWORLD))) continue;
-            if (skipUntil.containsKey(m) || unsafe(m) || nearWater(m) || !PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) continue;
-            double d = x * x + y * y + z * z;
-            if (d < bestD && visible(m) && givesScaffold(s, m)) { bestD = d; best = m.immutable(); }
-        }
-        if (best != null) return best;
-        // no ground worth digging: a log from a natural tree will do, as planks
-        for (int x = -8; x <= 8; x++) for (int y = -1; y <= 2; y++) for (int z = -8; z <= 8; z++) {
-            m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-            double d = x * x + y * y + z * z;
-            if (d >= bestD || !level().getBlockState(m).is(BlockTags.LOGS) || skipUntil.containsKey(m)) continue;
-            if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(level().getBlockState(m).getBlock()).toString()) || !visible(m) || grownTree(m.immutable()).isEmpty()) continue;
-            bestD = d; best = m.immutable();
-        }
-        return best;
-    }
-
-    /** Turn spare logs (not ones being held for the owner) into planks to build with, as far as is wanted. */
-    private void planksFromLogs() {
-        for (var held : inventory().entrySet()) {
-            String log = held.getKey();
-            int spare = held.getValue() - kept.getOrDefault(log, 0);
-            if (spare <= 0 || scaffoldCount() >= restockWant || !PrefsStore.PREFS.allowed(log)
-                    || !new ItemStack(itemOf(log)).is(net.minecraft.tags.ItemTags.LOGS)) continue;
-            for (String planks : SCAFFOLD_BLOCKS) {
-                if (!planks.endsWith("_planks") || !PrefsStore.PREFS.allowed(planks)) continue;
-                var recipe = KnowledgeLoader.KNOWLEDGE.recipesFor(planks).stream()
-                        .filter(r -> r.inputs().size() == 1 && r.inputs().get(0).count() == 1 && r.inputs().get(0).alternatives().contains(log)).findFirst().orElse(null);
-                if (recipe == null) continue;
-                while (spare-- > 0 && scaffoldCount() < restockWant) { removeItems(log, 1); giveItem(planks, recipe.outputCount()); }
-                break;
-            }
-        }
-    }
+    int scaffoldCount() { return inv.scaffoldCount(); }
+    private boolean restock() { return inv.restock(); }
+    private void planksFromLogs() { inv.planksFromLogs(); }
 
     /** Whether digging it yields something to build with. The tags say what a block is like, not what it drops (moss, mud...). */
     private boolean givesScaffold(BlockState s, BlockPos p) {
         return dev.playertwo.mc.category.perception.Recognition.givesScaffold(s, (net.minecraft.server.level.ServerLevel) level(), p, me, equipBestTool(s),
-                SCAFFOLD_BLOCKS, id -> PrefsStore.PREFS.allowed(id));
+                dev.playertwo.mc.category.inventory.Inventory.SCAFFOLD_BLOCKS, id -> PrefsStore.PREFS.allowed(id));
     }
 
     /** The target is above anything we can walk to: go to its foot, then jump-and-place blocks beneath us until it's in reach. */
@@ -4622,67 +3867,10 @@ final class EntityBody implements Body {
         return best;
     }
 
-    BlockPos findBlock(Block block) { return findBlock(Set.of(block), false); }
-    BlockPos findBlock(Set<Block> blocks) { return findBlock(blocks, false); }
-
-    /**
-     * A station block to work at: close counts even occluded, as in nearbyStations — a
-     * just-built machine's own drive hides its station from where the builder stands
-     * (crushing wheels behind their gearboxes), and walkTo sorts out the approach.
-     */
-    BlockPos findStation(Block block) {
-        BlockPos seenAt = findBlock(Set.of(block), false);
-        // A station whose approach already wedged/skipped (segment
-        // 51380627413: scaffold place/mine loop x3610 to base-kit cap) is
-        // not re-picked while state is unchanged; placing a carried station
-        // beside us is the ordinary alternative.
-        if (seenAt != null && skipBlocked(seenAt)
-                && me.getEyePosition().distanceToSqr(Vec3.atCenterOf(seenAt)) > REACH_SQ) seenAt = null;
-        if (seenAt != null) {
-            registerPoi(dev.playertwo.core.work.Pois.Kind.STATION,
-                    BuiltInRegistries.BLOCK.getKey(block).toString(), seenAt, 8, "");
-            return seenAt;
-        }
-        // Not in sight: a remembered station POI is memory, not x-ray. Verify
-        // the block still stands there before trusting it.
-        var poi = WorldData.get(level().getServer()).pois(me.ownerId()).named(
-                dev.playertwo.core.work.Pois.Kind.STATION, BuiltInRegistries.BLOCK.getKey(block).toString());
-        if (poi.isPresent() && poi.get().at().dim().equals(dimensionId())) {
-            BlockPos at = WorldData.pos(poi.get().at());
-            if (level().hasChunkAt(at) && level().getBlockState(at).is(block) && !skipBlocked(at)) return at;
-        }
-        return null;
-    }
-
-    /**
-     * The best visible block of any of these. Ordinary things: nearest, low first. Trees: finish the one we're in. Ores: finish
-     * the vein. Dirt, sand and stone: grow one tidy cut, two high from our feet, away from water.
-     */
-    BlockPos findBlock(Set<Block> blocks, boolean closeCounts) {
-        BlockPos c = me.blockPosition(), best = null;
-        double bestD = Double.MAX_VALUE;
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) { // upward scan: visible target on slope/pillar 11-16 above start (nav seeds 2,3,6)
-            m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-            BlockState s = level().getBlockState(m);
-            if (!blocks.contains(s.getBlock()) || skipUntil.containsKey(m) || within != null && !within.test(m)) continue;
-            if (KnowledgeLoader.grows(s.getBlock()) && !KnowledgeLoader.ripe(s)) continue; // leave it to grow
-            boolean logs = s.is(BlockTags.LOGS), wet = !s.getFluidState().isEmpty(), bulk = isBulk(s);
-            if (!wet && !logs && !s.hasBlockEntity() && unsafe(m)) continue; // under or beside water/lava: a player digs somewhere drier (a machine is used, not dug)
-            double d;
-            if (bulk) {
-                if (x == 0 && z == 0 && y < 0) continue; // never the block we're standing on
-                d = x * x + y * y + z * z + (y == 0 || y == 1 ? 0 : y == -1 ? 8 : 60);
-                if (lastBulk != null) d += 3 * m.distSqr(lastBulk); // carry on from where we left off
-            } else {
-                d = x * x + z * z + y * y + Math.max(0, y) * 4.0; // prefer low blocks (trunk bases) and nearby ones
-                if (logs && lastLog != null && m.distSqr(lastLog) < 49) d *= 0.05;
-                if (lastOre != null && isOre(s) && m.distSqr(lastOre) < 10) d *= 0.05;
-            }
-            if (d < bestD && (visible(m) || closeCounts && m.distSqr(c) <= SCAN_RADIUS * SCAN_RADIUS) && !(bulk && nearWater(m))) { bestD = d; best = m.immutable(); }
-        }
-        return best;
-    }
+    BlockPos findBlock(Block block) { return finder.findBlock(block); }
+    BlockPos findBlock(Set<Block> blocks) { return finder.findBlock(blocks); }
+    BlockPos findStation(Block block) { return finder.findStation(block); }
+    BlockPos findBlock(Set<Block> blocks, boolean closeCounts) { return finder.findBlock(blocks, closeCounts); }
 
     // ---- flattening ---------------------------------------------------------------------
 
@@ -5178,13 +4366,7 @@ final class EntityBody implements Body {
      * a storage cell's stored items and a pattern's encoding live in the stack, so fitting a
      * fresh stack of the same id would silently throw them away. Null if none is carried.
      */
-    private ItemStack takeCarried(java.util.function.Predicate<ItemStack> want) {
-        int slot = me.inventory.find(want);
-        if (slot < 0) return null;
-        ItemStack one = me.inventory.getItem(slot).split(1);
-        me.inventory.setChanged();
-        return one;
-    }
+    private ItemStack takeCarried(java.util.function.Predicate<ItemStack> want) { return inv.takeCarried(want); }
 
     /**
      * An ME drive stores nothing until a storage cell is in it: fit one carried cell when the
@@ -5307,7 +4489,7 @@ final class EntityBody implements Body {
                 + provider.toShortString() + ": " + encoded + " "
                 + Compat.tagString(encoded));
         say("Encoded a pattern for " + item + " and fitted it into the pattern provider.");
-        nearbyUntil = 0;
+        finder.invalidateNearby();
         return Status.SUCCESS;
     }
 
@@ -6148,7 +5330,7 @@ final class EntityBody implements Body {
             if (!fitAlloyerHeat(build)) return Status.FAILED;
             if (!fitIndustrialForegoing(build)) return Status.FAILED;
             buildAnchor = null; buildAnchorKey = null;
-            nearbyUntil = 0; // what we just built is a station now: look again before planning
+            finder.invalidateNearby(); // what we just built is a station now: look again before planning
             return Status.SUCCESS;
         }
         // Place (or clear, for an exact cell) the first unfinished cell within reach, in layout
@@ -6174,7 +5356,7 @@ final class EntityBody implements Body {
                 if (!mayChange(cell)) { fail("I'm not allowed to build at " + cell.toShortString()); return Status.FAILED; }
                 me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
                 level().setBlock(cell, withState(st, pl.state()), 3);
-                nearbyUntil = 0; // a turned machine is a working station now: look again before planning
+                finder.invalidateNearby(); // a turned machine is a working station now: look again before planning
                 buildIdleTicks = 0;
                 return Status.RUNNING;
             }
@@ -6246,7 +5428,7 @@ final class EntityBody implements Body {
                 dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell)
                         + " (" + pl.item() + " clicked onto " + host.toShortString() + " " + face
                         + ", bus holds " + Compat.savedTag(level().getBlockEntity(cell)) + ")");
-                nearbyUntil = 0;
+                finder.invalidateNearby();
                 buildIdleTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
                 return Status.RUNNING;
             }
@@ -6277,7 +5459,7 @@ final class EntityBody implements Body {
             buildSkipUntil.clear();
             if (cell.equals(approachTarget)) completeApproach();
             dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell));
-            nearbyUntil = 0; // what we just built is a station the next plan must see, not a stale scan
+            finder.invalidateNearby(); // what we just built is a station the next plan must see, not a stale scan
             if (pourWater) giveItem("minecraft:bucket", 1); // the emptied bucket comes back
             return Status.RUNNING;
         }
@@ -6641,236 +5823,18 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
-    private final Map<Integer, Integer> skipDropUntil = new HashMap<>();
-    private int dropTargetId = -1, dropProgressTick;
-    private double dropBestDist;
-
-    /** Walk to loose items nearby (our own mining drops land a few blocks away); skips drops we can't reach or take. */
-    boolean approachDrops() {
-        if (!me.onGround() && !me.isInWater()) return false;
-        skipDropUntil.values().removeIf(t -> t < me.tickCount);
-        List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
-                e -> e.isAlive() && PrefsStore.PREFS.allowed(idOf(e.getItem())) && !skipDropUntil.containsKey(e.getId()));
-        if (drops.isEmpty()) { dropTargetId = -1; return false; }
-        drops.sort(Comparator.comparingDouble(me::distanceToSqr));
-        for (ItemEntity ie : drops) {
-            double d = me.distanceToSqr(ie);
-            if (ie.getId() != dropTargetId) { dropTargetId = ie.getId(); dropBestDist = d; dropProgressTick = me.tickCount; }
-            else if (d < dropBestDist - 0.25) { dropBestDist = d; dropProgressTick = me.tickCount; }
-            else if (me.tickCount - dropProgressTick > 200) {
-                // Unified navigation had its chance (digging plateaus distance,
-                // hence 200t not 60t): this drop is not coming to hand, skip it.
-                skipDropUntil.put(ie.getId(), me.tickCount + 600);
-                dropTargetId = -1;
-                continue;
-            }
-            // The drop's cell is a goto destination like any other: walk, swim,
-            // dig or bridge there through the one navigation component instead
-            // of vanilla-path-or-skip, which abandoned drops across a ledge,
-            // in a pool, or behind the wall just mined through.
-            if (d > 2.25) travelNav(ie.blockPosition());
-            else me.getNavigation().stop(); // pickup radius: let it come to hand
-            return true;
-        }
-        return false;
-    }
+    boolean approachDrops() { return inv.approachDrops(); }
 
     private BlockPos wanderTo;
-    private int wanderUntil, wanderCooldown;
-    private double exploreBearing;
-    private int searchLegs;
-
-    /** Walk somewhere new and keep going until we get there; a destination we can't path to is skipped rather than re-rolled every tick. */
-    private void wander() { wander(false); }
-
-    /** Roof overhead within two blocks: inside a shelter/cave, not open sky. */
     private boolean enclosedHere() { return sight.enclosedHere(); }
-
-    /** Chunk cells (packed) already searched for trees on this job, and how many times each has been headed for. */
-    private final Set<Long> surveyed = new HashSet<>();
     private final dev.playertwo.core.plan.SearchCoverage coverage = new dev.playertwo.core.plan.SearchCoverage();
     private dev.playertwo.core.plan.SearchPlan searchPlan;
     private BlockPos searchLegTarget;
     private int searchLegUntil, searchLegProgressAt, searchDwellUntil;
     private double searchLegBestDist;
-    private final Map<Long, Integer> surveyPicks = new HashMap<>();
 
-    /**
-     * Where a player would head for wood: the horizon. Tree canopy is visible from far away, so sample the topmost block of
-     * columns across the already-loaded chunks (never loading or generating any) and walk toward the leafiest cell not yet visited.
-     * About 700 height lookups, and only when picking a new destination.
-     */
-    private BlockPos forestHeading() {
-        final int radius = 96, step = 6;
-        BlockPos me0 = me.blockPosition();
-        Map<Long, int[]> cells = new HashMap<>(); // cell -> {tree columns, sum x, sum z}
-        for (int dx = -radius; dx <= radius; dx += step) for (int dz = -radius; dz <= radius; dz += step) {
-            int x = me0.getX() + dx, z = me0.getZ() + dz;
-            if (!level().hasChunk(x >> 4, z >> 4)) continue;
-            int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
-            BlockState top = level().getBlockState(new BlockPos(x, y, z));
-            if (!top.is(BlockTags.LEAVES) && !top.is(BlockTags.LOGS)) continue;
-            long key = net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4);
-            int[] c = cells.computeIfAbsent(key, k -> new int[3]);
-            c[0]++; c[1] += x; c[2] += z;
-        }
-        long bestKey = 0; double bestScore = 0; BlockPos best = null;
-        for (var e : cells.entrySet()) {
-            if (surveyed.contains(e.getKey()) || e.getValue()[0] < 2) continue;
-            if (!withinWanderBound(new BlockPos(e.getValue()[1] / e.getValue()[0], me0.getY(), e.getValue()[2] / e.getValue()[0]))) continue;
-            int[] c = e.getValue();
-            int x = c[1] / c[0], z = c[2] / c[0];
-            double score = c[0] / (1.0 + Math.sqrt(me0.distSqr(new BlockPos(x, me0.getY(), z))) / 24.0);
-            if (score > bestScore) { bestScore = score; bestKey = e.getKey(); best = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z); }
-        }
-        if (best == null) return null;
-        if (surveyPicks.merge(bestKey, 1, Integer::sum) > 8) surveyed.add(bestKey); // can't get there: stop trying this one
-        if (me0.distSqr(best) < 24 * 24) surveyed.add(bestKey);                        // arrived and found nothing reachable
-        dbg("forest heading " + best.toShortString() + " (" + (int) Math.sqrt(me0.distSqr(best)) + " blocks)");
-        return best;
-    }
-
-    /** Wandering for a gather job stays within this many blocks of where the job started. */
-    private static final int WANDER_BOUND = 96;
-
-    private boolean withinWanderBound(BlockPos p) {
-        if (jobAnchor == null) return true;
-        int dx = p.getX() - jobAnchor.getX(), dz = p.getZ() - jobAnchor.getZ();
-        return dx * dx + dz * dz <= WANDER_BOUND * WANDER_BOUND;
-    }
-
-    /**
-     * One navigation component A->B whatever the purpose: wander chooses the
-     * destination (bound, bearing, forest heading); getting there is always
-     * travelNav, ticked every tick until arrival or the destination's time
-     * budget runs out. No vanilla-first hop stage: vanilla pathing failing
-     * from a shaft/pocket/shoreline is exactly where the unified planner's
-     * dig/stair/swim moves are needed, and a hop that succeeds is just the
-     * cheapest route the planner would have chosen.
-     */
-    private boolean wanderGoto(BlockPos g, int ticks) {
-        wanderTo = g.immutable();
-        wanderUntil = me.tickCount + ticks;
-        me.getNavigation().stop();
-        travelNav(wanderTo);
-        return true;
-    }
-
-    /** Short hops around the current spot: searching for something already counted nearby but not visible. */
-    private boolean wanderLocal() {
-        if (wanderTo != null) {
-            if (me.blockPosition().distSqr(wanderTo) < 9 || me.tickCount > wanderUntil) wanderTo = null;
-            else { travelNav(wanderTo); return true; }
-        }
-        if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return true;
-        for (int tries = 0; tries < 6; tries++) {
-            double a = me.getRandom().nextDouble() * Math.PI * 2, r = 6 + me.getRandom().nextInt(7);
-            int x = (int) Math.floor(me.getX() + Math.cos(a) * r), z = (int) Math.floor(me.getZ() + Math.sin(a) * r);
-            if (!level().hasChunk(x >> 4, z >> 4)) continue; // destination must be known ground, not unloaded guesswork
-            BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
-            if (!withinWanderBound(g)) continue;
-            return wanderGoto(g, 400);
-        }
-        wanderCooldown = me.tickCount + 40;
-        return false;
-    }
-
-    private boolean wander(boolean forLogs) {
-        if (wanderTo != null) {
-            if (me.blockPosition().distSqr(wanderTo) < 9) {
-                // Dwell at the leg endpoint scanning: prey spawns 24-128 out on the
-                // 400t cycle and is acquired within scan radius; sweeping leg-to-leg
-                // with no dwell never lets an encounter accumulate (passive arena
-                // run 51289170755 nearestCow dist93.9 after 12000t of legs).
-                wanderTo = null; wanderCooldown = Math.max(wanderCooldown, me.tickCount + 200);
-                event("explore", "wander", "search-dwell", me.blockPosition(), "scanning at leg endpoint");
-                return true;
-            }
-            if (me.tickCount > wanderUntil) wanderTo = null;
-            else {
-                // Destination is a goto through unified navigation, ticked every
-                // tick: vanilla pathing fails from inside a shaft/roofed pocket
-                // and the gather source then cycles species forever (iron build
-                // 51157568971, dirt shaft at 15,59,92, forest headings
-                // unreachable by path). travelNav digs/staircases out when
-                // walking cannot.
-                travelNav(wanderTo);
-                return true;
-            }
-        }
-        if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return true;
-        // Bounded: repeated 12-26 block wanders (and 96-block forest headings) walked the
-        // companion hundreds of blocks from its work and into unloaded chunks, where it
-        // stopped ticking altogether (diamond segment run 50650680575, last seen z=-464).
-        // Outside the bound, head back toward where the job started instead of further out.
-        if (!withinWanderBound(me.blockPosition()) && jobAnchor != null) {
-            BlockPos back = new BlockPos(jobAnchor.getX(),
-                    level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, jobAnchor.getX(), jobAnchor.getZ()),
-                    jobAnchor.getZ());
-            // Back to the anchor is a goto like any other: unified navigation
-            // digs/staircases/swims out of the dark-forest dirt roof that made
-            // the vanilla back-path fail and left the companion standing while
-            // the brain re-chose the same gravel (run 50971743432, anchor 109
-            // blocks away). Only an anchor in unloaded chunks is not a known
-            // destination; then explore locally instead of standing.
-            if (level().hasChunk(back.getX() >> 4, back.getZ() >> 4)) return wanderGoto(back, 2400);
-            dbg("job anchor chunk unloaded " + jobAnchor.toShortString() + "; exploring locally instead");
-            event("explore", "wander", "anchor-unloaded", jobAnchor, "outside wander bound, anchor chunk unloaded");
-        }
-        if (forLogs) {
-            BlockPos h = forestHeading();
-            if (h == null) {
-                // No trees in sight in this biome: explore outward in one bearing (rotating
-                // when blocked) instead of giving up inside the wander bound.
-                double a = exploreBearing;
-                int x = (int) Math.floor(me.getX() + Math.cos(a) * 48), z = (int) Math.floor(me.getZ() + Math.sin(a) * 48);
-                BlockPos g = new BlockPos(x, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
-                // Exploring is still wandering for this job: a 48-block heading that
-                // ignores the bound, repeated per species/chore, walked companions
-                // 1000+ blocks into unloaded chunks (#68 base/iron outcomes).
-                if (!withinWanderBound(g) || !level().hasChunk(x >> 4, z >> 4)) { exploreBearing += Math.PI / 3; wanderCooldown = me.tickCount + 40; return false; }
-                dbg("no trees in sight; exploring for a forest toward " + g.toShortString());
-                event("explore", "wander", "forest", g, "no trees in sight");
-                return wanderGoto(g, 1200);
-            }
-            if (h != null && withinWanderBound(h)) return wanderGoto(h, 1200);
-        }
-        // Systematic search legs, not random hops: random 12-26 hops missed a gravel
-        // patch 40 blocks east for 2520 ticks (arena run 50977653931) and stood beyond
-        // the bound in run 50971743432. Rotate bearing by 60 degrees per leg, 32-block
-        // legs: six legs sweep every direction within scan radius of the path.
-        for (int tries = 0; tries < 6; tries++) {
-            double a = exploreBearing + tries * Math.PI / 3;
-            // Anchor-centred spiral: current-position legs walked off the search area
-            // (nav terrain seeds 2,3,4,6 target=null, pos 20-30 blocks from anchor).
-            // Radii cover the whole wander bound: prey spawns 24-128 out and is only
-            // acquired within scan radius, so legs stopping at 48 never search the
-            // annulus where most spawned prey stands (spider arena run 51278815063:
-            // nearest spider 84.7 away, cap full, sweep r<=48 for 12000 ticks).
-            // Enclosed: speculative search must not dig out of the enclosure to a
-            // far leg (dark arena run 51283571184: legs to r96 dug through walls,
-            // spider on roof at dist17 never acquired). Known-target goto may dig;
-            // a search waypoint may not. Cap enclosed legs at r48.
-            boolean enclosed = enclosedHere() || below(4);
-            int r = 16 + (searchLegs % (enclosed ? 3 : 6)) * 16;
-            double cx = jobAnchor != null ? jobAnchor.getX() : me.getX();
-            double cz = jobAnchor != null ? jobAnchor.getZ() : me.getZ();
-            int x = (int) Math.floor(cx + Math.cos(a) * r), z = (int) Math.floor(cz + Math.sin(a) * r);
-            if (!level().hasChunk(x >> 4, z >> 4)) continue; // known ground only
-            // Enclosed leg Y is the anchor floor, not the heightmap (roof top):
-            // legs dug onto the roof and goto-prey idled (dark arena 51289170755).
-            int gy = enclosed ? (jobAnchor != null ? jobAnchor.getY() : me.blockPosition().getY())
-                    : level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            BlockPos g = new BlockPos(x, gy, z);
-            if (!withinWanderBound(g)) continue;
-            exploreBearing = a + Math.PI / 3; searchLegs++;
-            event("explore", "wander", "search-leg", g, "systematic bearing sweep");
-            return wanderGoto(g, enclosed ? 1200 : 1200);
-        }
-        exploreBearing += Math.PI / 3;
-        wanderCooldown = me.tickCount + 40; // nowhere reachable right now: stand still instead of turning on the spot
-        return false;
-    }
+    private boolean withinWanderBound(BlockPos p) { return finder.withinWanderBound(p); }
+    private boolean wanderLocal() { return finder.wanderLocal(); }
 
     /**
      * The cheapest tool that does the job, worn ones first -- not the fastest. Digging a
@@ -6900,41 +5864,8 @@ final class EntityBody implements Body {
         });
     }
 
-    ItemStack equipBestTool(BlockState state) {
-        // Dig component: choice by derived yield (sampled loot with each stack),
-        // then cheapest adequate tool -- shears on leaves, iron not diamond on
-        // diamond ore, stone not iron on plain stone (run 50609975200).
-        List<dev.playertwo.core.survival.DigToolChoice.Candidate> candidates = new ArrayList<>();
-        List<ItemStack> stacks = new ArrayList<>();
-        candidates.add(new dev.playertwo.core.survival.DigToolChoice.Candidate(
-                "", digYield(state, ItemStack.EMPTY), 1.0, -1, 1.0));
-        stacks.add(ItemStack.EMPTY);
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack stack = me.inventory.getItem(i);
-            if (stack.isEmpty()) continue;
-            float speed = stack.getDestroySpeed(state);
-            if (speed <= 1f && !stack.isCorrectToolForDrops(state)) continue;
-            candidates.add(new dev.playertwo.core.survival.DigToolChoice.Candidate(
-                    idOf(stack), digYield(state, stack), speed,
-                    KnowledgeLoader.TOOLS.tierOf(idOf(stack)),
-                    stack.isDamageableItem()
-                            ? 1.0 - (double) stack.getDamageValue() / Math.max(1, stack.getMaxDamage()) : 1.0));
-            stacks.add(stack);
-        }
-        var chosen = dev.playertwo.core.survival.DigToolChoice.choose(candidates);
-        ItemStack tool = stacks.get(candidates.indexOf(chosen));
-        if (tool.isEmpty() && state.requiresCorrectToolForDrops()) {
-            // The one that's needed may be in a backpack.
-            int packed = me.inventory.find(stack -> stack.isCorrectToolForDrops(state));
-            if (packed >= 0) tool = me.inventory.getItem(packed);
-        }
-        me.setItemSlot(EquipmentSlot.MAINHAND, tool);
-        return tool;
-    }
-
-    void cleanEmpty() {
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) if (me.inventory.getItem(i).isEmpty()) me.inventory.setItem(i, ItemStack.EMPTY);
-    }
+    ItemStack equipBestTool(BlockState state) { return inv.equipBestTool(state); }
+    void cleanEmpty() { inv.cleanEmpty(); }
 
     // ---- hunting / farming ---------------------------------------------------------------
     // A farm is a loop, not one fight: kill, recover the drop, eat if hurt, wait at the anchor
@@ -6956,49 +5887,8 @@ final class EntityBody implements Body {
     }
 
     /** The farmed drop is lying somewhere we could walk to (not in lava). */
-    boolean dropNear(String item, double radius) {
-        return nearestDrop(item, radius) != null;
-    }
-
-    private int dropWaitId = -1, dropWaitSince, dropIgnoreId = -1, dropIgnoreUntil;
-    private BlockPos lastDropAt;
-
-    private ItemEntity nearestDrop(String item, double radius) {
-        ItemEntity best = null; double bd = Double.MAX_VALUE;
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(radius, radius / 2, radius),
-                e -> e.isAlive() && idOf(e.getItem()).equals(item) && PrefsStore.PREFS.allowed(item)
-                        && !(e.getId() == dropIgnoreId && me.tickCount < dropIgnoreUntil))) {
-            BlockPos at = ie.blockPosition();
-            // A tear over lava is gone; chasing it in is how the farm ends.
-            if (level().getFluidState(at).is(net.minecraft.tags.FluidTags.LAVA)
-                    || level().getFluidState(at.below()).is(net.minecraft.tags.FluidTags.LAVA)) continue;
-            double d = me.distanceToSqr(ie);
-            if (d < bd) { bd = d; best = ie; }
-        }
-        return best;
-    }
-
-    /** Walk to the farmed drop and pick it up; true while there is one to recover. */
-    boolean approachDrop(String item, double radius) {
-        ItemEntity drop = nearestDrop(item, radius);
-        if (drop == null) { lastDropAt = null; return false; }
-        lastDropAt = drop.blockPosition();
-        if (me.distanceToSqr(drop) <= 4) {
-            // Pickup does the rest — unless it can't (the drop is across a wall/ledge within
-            // arm's reach on paper). Waiting there forever reads as a frozen farm; give up on
-            // that drop after 5 s and go back to hunting.
-            if (drop.getId() != dropWaitId) { dropWaitId = drop.getId(); dropWaitSince = me.tickCount; }
-            else if (me.tickCount - dropWaitSince > 100) {
-                dbg("lost track of " + item + " drop at " + lastDropAt.toShortString() + ": close but not picked up, resuming the hunt");
-                dropIgnoreId = drop.getId(); dropIgnoreUntil = me.tickCount + 600; dropWaitId = -1;
-                return false;
-            }
-            me.getNavigation().stop(); patient(); return true;
-        }
-        dropWaitId = -1;
-        travelNav(drop.blockPosition()); // goto the drop cell: swim/dig/bridge as the route prices it
-        return true;
-    }
+    boolean dropNear(String item, double radius) { return inv.dropNear(item, radius); }
+    boolean approachDrop(String item, double radius) { return inv.approachDrop(item, radius); }
 
     /**
      * Ranching: breed the flock/herd with its food (planned and carried like any consumable),
@@ -9603,285 +8493,17 @@ final class EntityBody implements Body {
 
     void unloadAt(BlockPos p) { logistics.unloadAt(p); }
 
-    private static final java.util.List<String> SCAFFOLD_BLOCKS = java.util.List.of("minecraft:cobblestone", "minecraft:cobbled_deepslate", "minecraft:dirt",
-            "minecraft:coarse_dirt", "minecraft:rooted_dirt", "minecraft:stone", "minecraft:netherrack", "minecraft:andesite", "minecraft:diorite", "minecraft:granite", "minecraft:tuff", "minecraft:blackstone",
-            "minecraft:oak_planks", "minecraft:spruce_planks", "minecraft:birch_planks", "minecraft:jungle_planks", "minecraft:acacia_planks", "minecraft:dark_oak_planks",
-            "minecraft:cherry_planks", "minecraft:mangrove_planks", "minecraft:end_stone");
-
-    /** The block it builds with: whichever scaffolding material it carries the most of. */
-    private Map<String, Integer> kept = Map.of();
-
-    @Override
-    public void keep(Map<String, Integer> kept) { this.kept = kept; }
-
-    boolean isScaffoldBlock(String id) {
-        return dev.playertwo.mc.category.perception.Recognition.isScaffoldBlock(level(), me.blockPosition(), id);
-    }
-
-    String scaffoldItem() {
-        // Never build with what's reserved: the item being obtained/delivered, plan inputs, or
-        // what's held for the owner. Spending the one cobblestone it was told to bring upstream
-        // is how the swim scenario turned into a wandering oak-log hunt.
-        Map<String, Integer> inv = inventory(), reserved = reservedItems();
-        String best = null;
-        int most = 0;
-        for (String id : SCAFFOLD_BLOCKS) {
-            int have = inv.getOrDefault(id, 0);
-            if (have <= 0 || !PrefsStore.PREFS.allowed(id)) continue;
-            int spare = have - reserved.getOrDefault(id, 0);
-            if (spare > most) { most = spare; best = id; }
-        }
-        if (best != null) return best;
-        // Placing is general: any carried full-cube block item scaffolds, not
-        // only the preferred list above (glass/log/modded blocks included).
-        for (var e : inv.entrySet()) {
-            if (!PrefsStore.PREFS.allowed(e.getKey())) continue;
-            int spare = e.getValue() - reserved.getOrDefault(e.getKey(), 0);
-            if (spare <= most) continue;
-            if (!isScaffoldBlock(e.getKey())) continue;
-            most = spare; best = e.getKey();
-        }
-        if (best != null) return best;
-        // Trapped with everything reserved: one block to stand on beats starving in a
-        // cave (stair blocked all directions, scaffold=null, run 50837383632).
-        for (String id : SCAFFOLD_BLOCKS) if (inv.getOrDefault(id, 0) > 0) return id;
-        return null;
-    }
-
-    private static boolean isWornOut(ItemStack s) {
-        return dev.playertwo.mc.category.perception.Recognition.isWornOut(s);
-    }
-
-    private static String toolCategory(ItemStack s) {
-        return dev.playertwo.mc.category.perception.Recognition.toolCategory(s, KnowledgeLoader.TOOLS.kindOf(idOf(s)));
-    }
-
-    private static long toolScore(ItemStack s) {
-        int tier = KnowledgeLoader.TOOLS.tierOf(idOf(s));
-        long base = tier >= 0 ? (tier + 1L) * 1_000_000L
-                : (s.getItem() instanceof net.minecraft.world.item.ArmorItem a ? a.getDefense() * 1_000_000L : 0L);
-        return base + Math.max(0, s.getMaxDamage() - s.getDamageValue());
-    }
-
-    private Map<String, Integer> reservedItems() {
-        Map<String, Integer> reserved = new HashMap<>(kept);
-        Companion brain = me.brain();
-        Goal g = brain.goal();
-        if (g instanceof Goal.Obtain o) reserved.merge(o.item(), o.count(), Integer::max);
-        else if (g instanceof Goal.Deliver d) reserved.merge(d.item(), d.count(), Integer::max);
-        else if (g instanceof Goal.Build b) {
-            dev.playertwo.core.blueprint.Blueprints.materials(b).forEach((item, n) -> {
-                if (!dev.playertwo.core.blueprint.Blueprints.GROUPS.containsKey(item)) reserved.merge(item, n, Integer::max);
-            });
-            if (b.finish() != null) reserved.merge(b.finish().tool(), 1, Integer::max);
-        }
-        for (Step s : brain.plan()) {
-            if (s instanceof Step.Craft c) {
-                if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);
-                for (String req : c.support().requires()) reserved.merge(req, 1, Integer::max);
-                for (Ingredient ing : c.recipe().inputs()) {
-                    int need = ing.count() * c.runs();
-                    for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
-                }
-            } else if (s instanceof Step.Build b) {
-                dev.playertwo.core.blueprint.Blueprints.materials(b.build())
-                        .forEach((item, n) -> reserved.merge(item, n, Integer::max));
-                if (b.build().finish() != null) reserved.merge(b.build().finish().tool(), 1, Integer::max);
-            } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
-                reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
-            }
-        }
-        brain.order().ifPresent(o -> {
-            if (!o.deny()) {
-                for (String f : o.filter()) if (!f.endsWith(":*")) reserved.merge(f, Math.max(1, o.count()), Integer::max);
-            }
-        });
-        return reserved;
-    }
-
-    /**
-     * Slots holding damageable items that must stay: the best non-worn-out copy of each tool/armour category,
-     * worn-out tools, backpacks, and any copy reserved by {@code reserved}.
-     */
-    /** The one inventory policy: reserved + stock rules/restock targets + role keeps. */
-    InventoryPolicy policy() {
-        return InventoryPolicy.of(reservedItems(), stockRules(), scaffoldItem());
-    }
-
-    /**
-     * Slots holding damageable items that must stay: the policy's copy count of each
-     * tool/armour category (best first — four pickaxes is the planner's prospecting kit,
-     * not surplus), worn-out tools, backpacks, and any copy reserved by {@code reserved}.
-     */
-    private Set<Integer> protectedToolSlots(Map<String, Integer> reserved) {
-        InventoryPolicy policy = policy();
-        Map<String, List<Integer>> byCat = new HashMap<>();
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack st = me.inventory.getItem(i);
-            if (st.isEmpty() || !st.isDamageableItem() || Backpack.isBag(st) || isWornOut(st)) continue;
-            if (st.getItem() instanceof net.minecraft.world.item.ArmorItem a) {
-                ItemStack worn = me.getItemBySlot(a.getEquipmentSlot());
-                if (!worn.isEmpty() && !isWornOut(worn) && toolScore(worn) >= toolScore(st)) continue;
-            }
-            byCat.computeIfAbsent(toolCategory(st), k -> new ArrayList<>()).add(i);
-        }
-        Set<Integer> keep = new HashSet<>();
-        byCat.forEach((cat, slots) -> {
-            slots.sort((x, y) -> Long.compare(toolScore(me.inventory.getItem(y)), toolScore(me.inventory.getItem(x))));
-            for (int i = 0; i < Math.min(policy.keepCopies(cat), slots.size()); i++) keep.add(slots.get(i));
-        });
-        Map<String, Integer> resLeft = new HashMap<>(reserved);
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack st = me.inventory.getItem(i);
-            if (st.isEmpty() || !st.isDamageableItem()) continue;
-            if (Backpack.isBag(st) || isWornOut(st)) { keep.add(i); continue; }
-            String id = idOf(st);
-            int need = resLeft.getOrDefault(id, 0);
-            if (need > 0) {
-                keep.add(i);
-                resLeft.put(id, need - st.getCount());
-            }
-        }
-        return keep;
-    }
-
-    /**
-     * Excess over the one inventory policy, per slot: what deposit puts away. Reserved
-     * plan inputs, restock targets and planner spare tools are policy keeps, never surplus.
-     */
-    Map<Integer, Integer> surplus() {
-        InventoryPolicy policy = policy();
-        Set<Integer> protectedTools = protectedToolSlots(reservedItems());
-        Map<String, Integer> keepLeft = new HashMap<>();
-        int keepFood = policy.keepFood();
-        Map<Integer, Integer> out = new LinkedHashMap<>();
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack st = me.inventory.getItem(i);
-            if (st.isEmpty() || Backpack.isBag(st)) continue;
-            if (st.isDamageableItem()) {
-                if (!protectedTools.contains(i)) out.put(i, st.getCount());
-                continue;
-            }
-            String id = idOf(st);
-            int n = st.getCount();
-            int keep = keepLeft.computeIfAbsent(id, policy::keepOf);
-            if (keep > 0) { int k = Math.min(keep, n); keepLeft.put(id, keep - k); n -= k; }
-            if (n > 0 && Compat.nutrition(st) > 0 && keepFood > 0) {
-                int k = Math.min(keepFood, n); keepFood -= k; n -= k;
-            }
-            if (n > 0) out.put(i, n);
-        }
-        return out;
-    }
-
-    /** Items this companion can safely hand off to a same-owner peer: the same policy excess, packed bags included. */
-    Map<String, Integer> spareItems() {
-        Map<String, Integer> out = new LinkedHashMap<>();
-        surplus().forEach((slot, n) -> out.merge(idOf(me.inventory.getItem(slot)), n, Integer::sum));
-        InventoryPolicy policy = policy();
-        Map<String, Integer> held = inventory();
-        for (ItemStack st : me.inventory.packed()) {
-            if (st.isEmpty() || Backpack.isBag(st)) continue;
-            String id = idOf(st);
-            if (st.isDamageableItem()) {
-                if (!isWornOut(st) && hasBetterOrEqualTool(st)
-                        && held.getOrDefault(id, 0) > policy.keepOf(id)) out.merge(id, st.getCount(), Integer::sum);
-                continue;
-            }
-            int excess = policy.excess(id, held.getOrDefault(id, 0));
-            int give = Math.min(excess, st.getCount());
-            if (give > 0) { out.merge(id, give, Integer::sum); held.put(id, held.get(id) - give); }
-        }
-        return out;
-    }
-
-    private boolean hasBetterOrEqualTool(ItemStack candidate) {
-        String cat = toolCategory(candidate);
-        long score = toolScore(candidate);
-        if (candidate.getItem() instanceof net.minecraft.world.item.ArmorItem a) {
-            ItemStack worn = me.getItemBySlot(a.getEquipmentSlot());
-            if (!worn.isEmpty() && !isWornOut(worn) && toolScore(worn) >= score) return true;
-        }
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (!s.isEmpty() && s.isDamageableItem() && !isWornOut(s) && toolCategory(s).equals(cat) && toolScore(s) >= score) return true;
-        }
-        return false;
-    }
-
-    /** Remove up to {@code max} spare copies of {@code id} for a same-owner peer. */
-    ItemStack takeSpare(String id, int max) {
-        int available = spareItems().getOrDefault(id, 0);
-        int want = Math.min(max, available);
-        if (want <= 0) return ItemStack.EMPTY;
-        Set<Integer> protectedTools = protectedToolSlots(reservedItems());
-        ItemStack out = ItemStack.EMPTY;
-        for (int i = 0; i < me.inventory.getContainerSize() && want > 0; i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || Backpack.isBag(s) || !idOf(s).equals(id)) continue;
-            if (s.isDamageableItem() && protectedTools.contains(i)) continue;
-            int take = Math.min(want, s.getCount());
-            ItemStack part = s.split(take);
-            want -= part.getCount();
-            if (out.isEmpty()) out = part; else if (Compat.sameItem(out, part)) out.grow(part.getCount()); else { me.inventory.stow(part); break; }
-        }
-        while (want > 0) {
-            ItemStack got = me.inventory.takePacked(s -> idOf(s).equals(id) && !isWornOut(s), want);
-            if (got.isEmpty()) break;
-            want -= got.getCount();
-            if (out.isEmpty()) out = got; else if (Compat.sameItem(out, got)) out.grow(got.getCount()); else { me.inventory.stow(got); break; }
-        }
-        cleanEmpty();
-        return out;
-    }
-
-    @Override
-    public Status unload() { markWork(); return logistics.unload(); }
-
-    /** Once the slots are cleared, bring out what the backpacks hold that is policy excess too. */
-    boolean unpackSurplus() {
-        InventoryPolicy policy = policy();
-        Map<String, Integer> held = inventory();
-        return me.inventory.unpack(st -> !Backpack.isBag(st)
-                && (st.isDamageableItem()
-                        ? !isWornOut(st) && hasBetterOrEqualTool(st) && held.getOrDefault(idOf(st), 0) > policy.keepOf(idOf(st))
-                        : policy.excess(idOf(st), held.getOrDefault(idOf(st), 0)) > 0 && Compat.nutrition(st) == 0));
-    }
-
-    private int autoDepositCooldownUntil;
-    private boolean autoDepositing;
-
-    /**
-     * Auto-deposit excess at base storage under the one inventory policy. Due when the
-     * pack is full (freeSlots<=1) during a quantified goal, or when idle near storage
-     * carrying a real load of excess. RUNNING while depositing; SUCCESS when nothing is
-     * due or the deposit finished/failed (failure cools down so the goal proceeds and
-     * the toss cascade remains the last resort). Reserved/restock/kit keeps never go.
-     */
-    @Override
-    public Status autoDeposit(boolean idle) {
-        if (me.tickCount < autoDepositCooldownUntil) return Status.SUCCESS;
-        Map<Integer, Integer> excess = surplus();
-        if (excess.isEmpty()) { autoDepositing = false; return Status.SUCCESS; }
-        boolean packPressure = freeSlots() <= 1;
-        if (!autoDepositing) {
-            if (idle ? excess.size() < 4 : !packPressure) return Status.SUCCESS;
-            logistics.glance();
-            if (Containers.around(level(), me.blockPosition(), Logistics.RANGE, 8).isEmpty()) {
-                autoDepositCooldownUntil = me.tickCount + 600;
-                return Status.SUCCESS;
-            }
-            autoDepositing = true;
-            dbg("auto-deposit: " + excess.size() + " excess stacks, freeSlots=" + freeSlots() + (idle ? " (idle at base)" : " (pack full)"));
-            event("inventory", "auto-deposit", "start", null, excess.size() + " stacks freeSlots=" + freeSlots());
-        }
-        Status st = logistics.unload();
-        if (st == Status.RUNNING) return Status.RUNNING;
-        autoDepositing = false;
-        if (st == Status.FAILED) autoDepositCooldownUntil = me.tickCount + 1200;
-        else event("inventory", "auto-deposit", "done", null, "excess deposited");
-        return Status.SUCCESS;
-    }
+    @Override public void keep(Map<String, Integer> kept) { inv.keep(kept); }
+    boolean isScaffoldBlock(String id) { return dev.playertwo.mc.category.perception.Recognition.isScaffoldBlock(level(), me.blockPosition(), id); }
+    String scaffoldItem() { return inv.scaffoldItem(); }
+    private static String toolCategory(ItemStack s) { return dev.playertwo.mc.category.perception.Recognition.toolCategory(s, KnowledgeLoader.TOOLS.kindOf(idOf(s))); }
+    InventoryPolicy policy() { return inv.policy(); }
+    Map<Integer, Integer> surplus() { return inv.surplus(); }
+    Map<String, Integer> spareItems() { return inv.spareItems(); }
+    ItemStack takeSpare(String id, int max) { return inv.takeSpare(id, max); }
+    @Override public Status unload() { markWork(); return logistics.unload(); }
+    boolean unpackSurplus() { return inv.unpackSurplus(); }
+    @Override public Status autoDeposit(boolean idle) { return inv.autoDeposit(idle); }
 
     /** Unloading as part of another job. */
     Status unloadStep() { return logistics.unload(); }
@@ -9940,7 +8562,7 @@ final class EntityBody implements Body {
         fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         absorbFresh(new net.minecraft.world.phys.AABB(at).inflate(3.0));
         if (count(itemId) <= before) giveItem(itemId, 1);
-        nearbyUntil = 0; // it's gone: look again before planning around it
+        finder.invalidateNearby(); // it's gone: look again before planning around it
     }
 
     /** Setup blocks we set down around the current station, and items we installed into it. */
@@ -10049,7 +8671,7 @@ final class EntityBody implements Body {
             placedStations.put(at, itemId);
             station = at;
             if (!ensureSetup(r, sup, true)) { setupFailed = true; releaseStation(); return null; }
-            nearbyUntil = 0;
+            finder.invalidateNearby();
             KnowledgeLoader.LOG.debug("built {} with setup at {}", sup.station(), at);
             return at;
         }
@@ -10508,8 +9130,7 @@ final class EntityBody implements Body {
         travelNav(roomTarget);
         return true;
     }
-    private Set<String> nearby = Set.of();
-    private int nearbyUntil;
+
 
     private boolean derivedRecipeTypes;
 
@@ -10534,130 +9155,7 @@ final class EntityBody implements Body {
         if (!uncovered.isEmpty()) dbg("recipe types with no derived or declared station: " + uncovered);
     }
 
-    @Override
-    public Set<String> nearbyStations() {
-        deriveRecipeTypesOnce();
-        if (me.tickCount < nearbyUntil || nearbyUntil > 0 && !Budget.heavy(level())) return nearby;
-        nearbyUntil = me.tickCount + 100;
-        // one pass over the surroundings for every station any adapter knows about
-        Map<Block, String> stations = new HashMap<>();
-        stations.put(net.minecraft.world.level.block.Blocks.CRAFTING_TABLE, "minecraft:crafting_table");
-        for (String id : KnowledgeLoader.ADAPTERS.stations()) if (!id.contains("|") && BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
-        // Interaction stations (enchanting table, anvil, grindstone, brewing stand) are
-        // declared prerequisites, scanned standing so the brain need not obtain one.
-        for (String id : KnowledgeLoader.ADAPTERS.interactionStations()) if (BuiltInRegistries.BLOCK.containsKey(Compat.id(id))) stations.put(BuiltInRegistries.BLOCK.get(Compat.id(id)), id);
-        for (var alias : KnowledgeLoader.ADAPTERS.stationAliases().entrySet())
-            if (BuiltInRegistries.BLOCK.containsKey(Compat.id(alias.getKey())))
-                stations.put(BuiltInRegistries.BLOCK.get(Compat.id(alias.getKey())), alias.getValue());
-        Set<String> found = new HashSet<>();
-        BlockPos c = me.blockPosition();
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -SCAN_RADIUS / 2; y <= SCAN_RADIUS; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) { // upward scan: visible target on slope/pillar 11-16 above start (nav seeds 2,3,6)
-            String id = stations.get(level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z)).getBlock());
-            // One sensing rule: visible only. A station hidden behind its own
-            // machine is remembered via its STATION POI below, not x-rayed.
-            if (id != null && !found.contains(id) && visible(m)) {
-                found.add(id);
-                // A seen interaction station is remembered, so enchanting still finds
-                // its table after walking around the bookshelf ring that occludes it.
-                if (KnowledgeLoader.ADAPTERS.interactionStations().contains(id))
-                    registerPoi(dev.playertwo.core.work.Pois.Kind.STATION, id, m.immutable(), 8, "");
-            }
-        }
-        for (var poi : WorldData.get(level().getServer()).pois(me.ownerId())
-                .ofKind(dev.playertwo.core.work.Pois.Kind.STATION)) {
-            if (!poi.at().dim().equals(dimensionId()) || found.contains(poi.name())) continue;
-            BlockPos at = WorldData.pos(poi.at());
-            if (at.distSqr(c) <= (double) SCAN_RADIUS * SCAN_RADIUS && level().hasChunkAt(at)
-                    && BuiltInRegistries.BLOCK.getKey(level().getBlockState(at).getBlock()).toString().equals(poi.name()))
-                found.add(poi.name());
-        }
-        if (found.contains("bloodmagic:altar") && BuiltInRegistries.BLOCK.containsKey(Compat.id("bloodmagic:altar"))) {
-            BlockPos altar = findStation(BuiltInRegistries.BLOCK.get(Compat.id("bloodmagic:altar")));
-            if (altar != null) {
-                found.add("bloodmagic:altar@" + bloodAltarTier(altar));
-                found.add("bloodmagic:altar|level=" + bloodAltarTier(altar));
-            }
-        }
-        // A standing ore laser base's fitted lens, so the planner credits it as the
-        // recipe's catalyst instead of demanding a carried spare (run 51145586092).
-        if (found.contains("industrialforegoing:ore_laser_base")
-                && BuiltInRegistries.BLOCK.containsKey(Compat.id("industrialforegoing:ore_laser_base"))) {
-            BlockPos base = findStation(BuiltInRegistries.BLOCK.get(Compat.id("industrialforegoing:ore_laser_base")));
-            String lens = fittedLens(base);
-            if (lens != null) {
-                found.add("industrialforegoing:ore_laser_base|lens=" + lens);
-                found.add("industrialforegoing:ore_laser_base|fitted=" + lens);
-            }
-        }
-        // Standing heat-tiered casing (a blast furnace): report the heat its casing
-        // actually reaches, so a too-cold furnace plans an in-place upgrade and a hot
-        // one plans no gathering at all.
-        for (var e : KnowledgeLoader.ADAPTERS.heatSetups().entrySet()) {
-            if (!found.contains(e.getKey()) || !BuiltInRegistries.BLOCK.containsKey(Compat.id(e.getKey()))) continue;
-            BlockPos at = findStation(BuiltInRegistries.BLOCK.get(Compat.id(e.getKey())));
-            if (at == null) continue;
-            BlockPos held = station;
-            station = at;
-            int heat = standingCasingHeat(e.getValue());
-            station = held;
-            if (heat >= 0) found.add(e.getKey() + "|heat=" + heat);
-        }
-        for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -4, -10), c.offset(10, 5, 10))) {
-            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(p).getBlock()).getPath().endsWith("faucet")) continue;
-            String below = KnowledgeLoader.ADAPTERS.stationAlias(BuiltInRegistries.BLOCK.getKey(level().getBlockState(p.below()).getBlock()).toString());
-            for (String fluid : feeding(p)) found.add(dev.playertwo.core.adapter.AdapterRegistry.castingStation(below, fluid));
-            if (smeltery().behind(p) != null) found.add(dev.playertwo.core.adapter.AdapterRegistry.smelteryStation(below));
-            if (smeltery().beside(p, KnowledgeLoader.ADAPTERS.melters()) != null)
-                found.add(dev.playertwo.core.adapter.AdapterRegistry.melterStation(below));
-            if (smeltery().beside(p, KnowledgeLoader.ADAPTERS.alloyers()) != null)
-                found.add(dev.playertwo.core.adapter.AdapterRegistry.alloyerStation(below));
-        }
-        // Synthetic standing entries for the planner's mana supply decisions: pools
-        // already charged enough for a portal opening / a terrasteel, and an alfheim
-        // portal with endoflames generating into both pylon pools. A standing station
-        // with none of these gets a supply line planned instead of a dry-pool craft.
-        long poolTotal = 0;
-        BlockPos portal = null;
-        boolean flowerWest = false, flowerEast = false;
-        for (BlockPos q : BlockPos.betweenClosed(c.offset(-SCAN_RADIUS, -4, -SCAN_RADIUS),
-                c.offset(SCAN_RADIUS, 5, SCAN_RADIUS))) {
-            if (!level().hasChunkAt(q)) continue;
-            String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString();
-            if (id.equals("botania:mana_pool")) poolTotal += Math.max(0, manaAt(q));
-            else if (id.equals("botania:alfheim_portal") && portal == null) portal = q.immutable();
-        }
-        boolean poolsBoth = false;
-        if (portal != null) {
-            for (BlockPos f : endoflamesNear(portal)) {
-                if (f.getX() < portal.getX()) flowerWest = true;
-                if (f.getX() > portal.getX()) flowerEast = true;
-            }
-            // Both pylon pools standing at the layout cells: a portal core with one
-            // pool missing is not supplied however many flowers stand by it.
-            poolsBoth = true;
-            for (int dx : new int[]{-4, 4}) {
-                String pool = BuiltInRegistries.BLOCK.getKey(
-                        level().getBlockState(portal.offset(dx, 0, 0)).getBlock()).toString();
-                String pylon = BuiltInRegistries.BLOCK.getKey(
-                        level().getBlockState(portal.offset(dx, 1, 0)).getBlock()).toString();
-                if (!pool.equals("botania:mana_pool") || !pylon.equals("botania:natura_pylon"))
-                    poolsBoth = false;
-            }
-        }
-        if (poolTotal >= dev.playertwo.core.blueprint.Blueprints.ALFHEIM_OPEN_MANA) found.add("botania:mana_200k");
-        if (poolTotal >= dev.playertwo.core.blueprint.Blueprints.TERRASTEEL_MANA) found.add("botania:mana_500k");
-        // Generic charge credit (readiness "charge"): stored mana the planner can
-        // subtract from a pool-scale craft's gathered charcoal.
-        if (poolTotal > 0) {
-            found.add("botania:terra_plate|charge=" + poolTotal);
-            found.add("botania:alfheim_portal|charge=" + poolTotal);
-        }
-        if (poolsBoth) found.add("botania:alfheim_pools");
-        if (poolsBoth) found.add("alfheim mana supply complete");
-        if (poolsBoth && flowerWest && flowerEast) found.add("botania:alfheim_supplied");
-        return nearby = found;
-    }
+    @Override public Set<String> nearbyStations() { return finder.nearbyStations(); }
 
     /** Set a carried block down at an exact cell (bookshelf ring cells); false if blocked/unchangeable. */
     boolean placeBlockAt(BlockPos p, String itemId) {
@@ -10688,7 +9186,7 @@ final class EntityBody implements Body {
         level().setBlock(best, block.defaultBlockState(), 3);
         removeItems(itemId, 1);
         placedStations.put(best, itemId);
-        nearbyUntil = 0; // otherwise a plan made now would craft a second one
+        finder.invalidateNearby(); // otherwise a plan made now would craft a second one
         roomTries = 0;
         return best;
     }
@@ -10737,7 +9235,7 @@ final class EntityBody implements Body {
         public int scaffoldSize() { return scaffold.size(); }
         public String huntKey() { return huntKey; }
         public LivingEntity huntPrey() { return huntPrey; }
-        public BlockPos lastDropAt() { return lastDropAt; }
+        public BlockPos lastDropAt() { return inv.lastDropAt(); }
         public Map<String, Integer> inventory() { return EntityBody.this.inventory(); }
         public String toolDurability() { return EntityBody.this.toolDurability(); }
         public int surfaceAround() { return EntityBody.this.surfaceAround(); }
@@ -10765,12 +9263,12 @@ final class EntityBody implements Body {
         public int prospectAdvances() { return prospectAdvances; }
         public int prospectBlocked() { return prospectBlocked; }
         public int lastProspectTick() { return lastProspectTick; }
-        public long prospectWaterTicks() { return prospectWaterTicks; }
-        public long prospectStairTicks() { return prospectStairTicks; }
-        public long prospectBranchTicks() { return prospectBranchTicks; }
-        public int prospectWedgedTotal() { return prospectWedgedTotal; }
-        public int prospectRelocateTotal() { return prospectRelocateTotal; }
-        public long retrieveTotalTicks() { return retrieveTotalTicks; }
+        public long prospectWaterTicks() { return finder.prospectWaterTicks(); }
+        public long prospectStairTicks() { return finder.prospectStairTicks(); }
+        public long prospectBranchTicks() { return finder.prospectBranchTicks(); }
+        public int prospectWedgedTotal() { return finder.prospectWedgedTotal(); }
+        public int prospectRelocateTotal() { return finder.prospectRelocateTotal(); }
+        public long retrieveTotalTicks() { return inv.retrieveTotalTicks(); }
         public long inWallTicks() { return inWallTicks; }
         public long toolBreakTotal() { return toolBreakTotal; }
         public Map<BlockPos, Float> cellProgress() { return cellProgress; }
@@ -10793,4 +9291,125 @@ final class EntityBody implements Body {
         public int chargeSeenAt() { return chargeSeenAt; }
         public void chargeSeenAt(int value) { chargeSeenAt = value; }
     }
+
+    /** Adapter giving {@link dev.playertwo.mc.category.finding.Finder} its narrow seam into EntityBody. */
+    private final class FindingAccess implements dev.playertwo.mc.category.finding.FindingHost {
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public ResourceLocation id(String raw) { return Compat.id(raw); }
+        public String tagString(ItemStack stack) { return Compat.tagString(stack); }
+        public int inventorySize() { return me.inventory.getContainerSize(); }
+        public ItemStack inventoryItem(int slot) { return me.inventory.getItem(slot); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public Map<String, Integer> inventory() { return EntityBody.this.inventory(); }
+        public boolean mayBreak(String blockId) { return PrefsStore.PREFS.mayBreak(blockId); }
+        public boolean heavyBudget() { return Budget.heavy(level()); }
+        public String portalTargetDim() { return portalTargetDim; }
+        public net.minecraft.core.Direction.Axis portalAxis(BlockPos entry) { return EntityBody.this.portalAxis(entry); }
+        public BlockPos approachFor(BlockPos entry, net.minecraft.core.Direction.Axis axis) { return EntityBody.this.approachFor(entry, axis); }
+        public void setPortalFound(BlockPos entry, BlockPos approach, BlockPos ignite) { portalEntry = entry; portalApproach = approach; portalIgnite = ignite; }
+        public String prospectId() { return prospectId; }
+        public void prospectId(String id) { prospectId = id; }
+        public boolean prospectActive() { return prospectActive; }
+        public void prospectActive(boolean active) { prospectActive = active; }
+        public int prospectY() { return prospectY; }
+        public void prospectY(int y) { prospectY = y; }
+        public int prospectCyc() { return prospectCyc; }
+        public void prospectCyc(int value) { prospectCyc = value; }
+        public int prospectK() { return prospectK; }
+        public void prospectK(int value) { prospectK = value; }
+        public int prospectAdvances() { return prospectAdvances; }
+        public void prospectAdvances(int value) { prospectAdvances = value; }
+        public int prospectBlocked() { return prospectBlocked; }
+        public void prospectBlocked(int value) { prospectBlocked = value; }
+        public int lastProspectTick() { return lastProspectTick; }
+        public void lastProspectTick(int value) { lastProspectTick = value; }
+        public net.minecraft.core.Direction pdir() { return pdir; }
+        public void pdir(net.minecraft.core.Direction dir) { pdir = dir; }
+        public BlockPos prospectCursor() { return prospectCursor; }
+        public void prospectCursor(BlockPos pos) { prospectCursor = pos; }
+        public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
+        public void noteProgress() { EntityBody.this.noteProgress(); }
+        public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
+        public BlockPos placeableStandCell() { return EntityBody.this.placeableStandCell(); }
+        public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
+        public boolean stairUp(BlockPos p) { return EntityBody.this.stairUp(p); }
+        public boolean branch(BlockPos p) { return EntityBody.this.branch(p); }
+        public Set<Block> wanted() { return wanted; }
+        public boolean skipBlocked(BlockPos p) { return EntityBody.this.skipBlocked(p); }
+        public boolean isSkipped(BlockPos p) { return skipUntil.containsKey(p); }
+        public boolean withinArea(BlockPos p) { return within == null || within.test(p); }
+        public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
+        public BlockPos lastBulk() { return lastBulk; }
+        public BlockPos lastLog() { return lastLog; }
+        public BlockPos lastOre() { return lastOre; }
+        public BlockPos jobAnchor() { return jobAnchor; }
+        public BlockPos wanderTo() { return wanderTo; }
+        public void wanderTo(BlockPos pos) { wanderTo = pos; }
+        public void deriveRecipeTypesOnce() { EntityBody.this.deriveRecipeTypesOnce(); }
+        public int bloodAltarTier(BlockPos altar) { return EntityBody.this.bloodAltarTier(altar); }
+        public String fittedLens(BlockPos base) { return EntityBody.this.fittedLens(base); }
+        public int standingCasingHeatAt(BlockPos at, dev.playertwo.core.adapter.AdapterRegistry.Setup setup) {
+            BlockPos held = station;
+            station = at;
+            int heat = standingCasingHeat(setup);
+            station = held;
+            return heat;
+        }
+        public Set<String> feeding(BlockPos faucet) { return EntityBody.this.feeding(faucet); }
+        public boolean smelteryBehind(BlockPos faucet) { return smeltery().behind(faucet) != null; }
+        public boolean smelteryBesideMelter(BlockPos faucet) { return smeltery().beside(faucet, KnowledgeLoader.ADAPTERS.melters()) != null; }
+        public boolean smelteryBesideAlloyer(BlockPos faucet) { return smeltery().beside(faucet, KnowledgeLoader.ADAPTERS.alloyers()) != null; }
+        public long manaAt(BlockPos at) { return EntityBody.this.manaAt(at); }
+        public List<BlockPos> endoflamesNear(BlockPos at) { return EntityBody.this.endoflamesNear(at); }
+    }
+
+    /** Adapter giving {@link dev.playertwo.mc.category.inventory.Inventory} its narrow seam into EntityBody. */
+    private final class InventoryAccess implements dev.playertwo.mc.category.inventory.InventoryHost {
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public int inventorySize() { return me.inventory.getContainerSize(); }
+        public int openSlots() { return me.inventory.open(); }
+        public ItemStack inventoryItem(int slot) { return me.inventory.getItem(slot); }
+        public void setInventoryItem(int slot, ItemStack stack) { me.inventory.setItem(slot, stack); }
+        public void inventoryChanged() { me.inventory.setChanged(); }
+        public ItemStack stow(ItemStack stack) { return me.inventory.stow(stack); }
+        public List<ItemStack> packed() { return me.inventory.packed(); }
+        public int findInInventory(java.util.function.Predicate<ItemStack> want) { return me.inventory.find(want); }
+        public ItemStack takePacked(java.util.function.Predicate<ItemStack> want, int max) { return me.inventory.takePacked(want, max); }
+        public boolean unpack(java.util.function.Predicate<ItemStack> want) { return me.inventory.unpack(want); }
+        public boolean isBag(ItemStack stack) { return Backpack.isBag(stack); }
+        public String heldFluid(ItemStack stack) { return Platform.heldFluid(stack); }
+        public int nutrition(ItemStack stack) { return Compat.nutrition(stack); }
+        public boolean sameItem(ItemStack a, ItemStack b) { return Compat.sameItem(a, b); }
+        public boolean allowed(String itemId) { return PrefsStore.PREFS.allowed(itemId); }
+        public boolean mayBreak(String blockId) { return PrefsStore.PREFS.mayBreak(blockId); }
+        public Map<String, Integer> restockRules(Map<String, Integer> worldRules) { return me.restock().stockRules(worldRules); }
+        public void gainXp(int points, String source) { me.gainXp(points, source); }
+        public void markWork() { EntityBody.this.markWork(); }
+        public void patient() { EntityBody.this.patient(); }
+        public boolean navSkippedNear(BlockPos p) { return EntityBody.this.navSkippedNear(p); }
+        public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public void gotoWithinReach(BlockPos to) { EntityBody.this.gotoWithinReach(to); }
+        public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
+        public boolean mineCell(BlockPos p) { return EntityBody.this.mineCell(p); }
+        public boolean isSkipped(BlockPos p) { return skipUntil.containsKey(p); }
+        public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
+        public boolean nearWater(BlockPos p) { return EntityBody.this.nearWater(p); }
+        public boolean givesScaffold(BlockState state, BlockPos p) { return EntityBody.this.givesScaffold(state, p); }
+        public boolean hasGrownTree(BlockPos p) { return !EntityBody.this.grownTree(p).isEmpty(); }
+        public Item itemOf(String id) { return EntityBody.this.itemOf(id); }
+        public void removeItems(String id, int n) { EntityBody.this.removeItems(id, n); }
+        public void giveItem(String id, int n) { EntityBody.this.giveItem(id, n); }
+        public double digYield(BlockState state, ItemStack tool) { return EntityBody.this.digYield(state, tool); }
+        public boolean restocking() { return restocking; }
+        public void restocking(boolean value) { restocking = value; }
+        public int restockWant() { return restockWant; }
+        public BlockPos restockAt() { return restockAt; }
+        public void restockAt(BlockPos pos) { restockAt = pos; }
+        public void restockBlockedUntil(int tick) { restockBlockedUntil = tick; }
+        public void glanceLogistics() { logistics.glance(); }
+        public boolean hasContainersAround(BlockPos center) { return !Containers.around(level(), center, Logistics.RANGE, 8).isEmpty(); }
+        public Status unloadLogistics() { return logistics.unload(); }
+    }
 }
+
