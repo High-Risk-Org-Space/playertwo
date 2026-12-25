@@ -138,6 +138,7 @@ class StallDetector:
 _IDLE_ENTER = re.compile(r"decision-event .*idle-enter", re.I)
 _GOAL_FINISHED = re.compile(r"decision-event .*goal-finished", re.I)
 _GOAL_START_ORDERED = re.compile(r"decision-event .*goal-start .*ordered/queued goal", re.I)
+_RETURN_TO_IDLE_STATE = re.compile(r"goal-start (Follow|Stay)\[\] from (?!Follow\[\]|Stay\[\])", re.I)
 _GOAL_FAILURE = re.compile(
     r"couldn't|stuck|don't know|failed|can't|nowhere|I need|problem|"
     r"not enough|no reachable|unreachable", re.I)
@@ -196,11 +197,19 @@ class GoalFailureDetector:
         self.chain_links = max(1, chain_links)
         self.successes = 0
         self.active = False
+        self.resolved = False  # the ordered goal (every chained link) finished successfully
 
     def observe(self, new_log_lines):
         for line in new_log_lines:
             if _GOAL_START_ORDERED.search(line):
+                # After the ordered goal finished, the brain goes back to Follow[]/Stay[] and logs
+                # that as "goal-start Follow[] from Obtain[...]; ordered/queued goal". That is not a
+                # new order: re-arming here made the idle chore right after success abort the
+                # scenario before the next proof poll (branched trees, shelter bed, guardian hunt).
+                if self.resolved and _RETURN_TO_IDLE_STATE.search(line):
+                    continue
                 self.active = True
+                self.resolved = False
             elif _GOAL_FINISHED.search(line):
                 if self.active and _GOAL_FAILURE.search(line):
                     return "goal-finished failure before milestone proof: " + line.strip()[:200]
@@ -208,6 +217,7 @@ class GoalFailureDetector:
                     self.successes += 1
                     if self.successes >= self.chain_links:
                         self.active = False
+                        self.resolved = True
             elif self.active and not self.allow_idle and _SAY_FAILURE.search(line):
                 return "failure say-line before milestone proof: " + line.strip()[:200]
             elif self.active and not self.allow_idle and _IDLE_ENTER.search(line):
