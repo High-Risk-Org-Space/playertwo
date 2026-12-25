@@ -215,7 +215,7 @@ public final class Companion {
                                 .map(stage -> stage.category().label() + ": " + stage.what())
                                 .collect(java.util.stream.Collectors.joining(" -> ")));
         goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
-        prereqIndex = 0; prereqDone = false; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
+        prereqIndex = 0; prereqDone = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -294,7 +294,7 @@ public final class Companion {
             if (st == Status.SUCCESS) { clearProblem(); ended("done", ""); start(new Goal.Stay(), false); }
             else if (st == Status.FAILED) { trouble("I couldn't come to you", ""); ended("failed", lastProblem); next(); }
         }
-        else if (goal instanceof Goal.Sleep) once(body.execute(new Primitive.InteractWithBlock("minecraft:white_bed", "")), "Slept.", "I couldn't sleep", "");
+        else if (goal instanceof Goal.Sleep) tickSleep();
         else if (goal instanceof Goal.Refuel) once(body.execute(new Primitive.Transfer("inventory", "fuel burner", "fuel", 0)), "Refuelled.", "I couldn't refuel", "nothing here to refuel, or I've no fuel for it");
         else if (goal instanceof Goal.Sacrifice s) once(body.execute(new Primitive.InteractWithBlock("blood altar", "sacrificial dagger", String.valueOf(s.lp()))), "", "I couldn't fill the blood altar", "");
         else if (goal instanceof Goal.ChargeOrb s) once(body.execute(new Primitive.InteractWithBlock("blood altar", "blood orb", String.valueOf(s.lp()))), "", "I couldn't charge the blood orb", "");
@@ -631,7 +631,7 @@ public final class Companion {
             body.decision("enchant-reroll", e.item(),
                     "offers rerolled with a book; retrying for " + e.enchantment()
                             + " (attempt " + enchantAttempts + "/" + MAX_ENCHANT_ATTEMPTS + ")");
-            prereqIndex = 0; prereqDone = false; planned = false;
+            prereqIndex = 0; prereqDone = false; sleepPhase = 0; sleepBed = ""; planned = false;
             return;
         }
         if (rerollPhase == 3) {
@@ -642,7 +642,7 @@ public final class Companion {
             body.decision("enchant-reroll", e.item(),
                     "ground clean; retrying for " + e.enchantment()
                             + " (attempt " + enchantAttempts + "/" + MAX_ENCHANT_ATTEMPTS + ")");
-            prereqIndex = 0; prereqDone = false; planned = false;
+            prereqIndex = 0; prereqDone = false; sleepPhase = 0; sleepBed = ""; planned = false;
             return;
         }
         tickInteract("enchant", e.item(), 1,
@@ -667,6 +667,50 @@ public final class Companion {
                     }
                     return false;
                 });
+    }
+
+    // Sleep goal composition (no bed executor): interact with a standing bed;
+    // none standing -> obtain any bed through the planner (storage first, then
+    // craft/gather), place it through general Placing, then interact. Daytime
+    // refuses once with the reason, before obtaining anything (no churn).
+    private int sleepPhase; // 0 standing, 1 obtain, 2 place, 3 interact
+    private String sleepBed = "";
+    private void tickSleep() {
+        if (sleepPhase == 0) {
+            Status st = body.execute(new Primitive.InteractWithBlock("minecraft:white_bed", ""));
+            if (st != Status.FAILED) { once(st, "Slept.", "I couldn't sleep", ""); return; }
+            if (!body.problem().contains("no bed standing")) { once(st, "Slept.", "I couldn't sleep", ""); return; }
+            long tod = Math.floorMod(body.dayTime(), 24000);
+            if (!(tod >= 12542 && tod < 23460)) {
+                body.decision("sleep-refused", "day", "no bed standing and it is day: cannot sleep until night; obtaining nothing");
+                once(Status.FAILED, "", "I couldn't sleep", "it is day: cannot sleep until night, and no bed is standing");
+                return;
+            }
+            sleepPhase = 1;
+            body.decision("sleep-compose", "bed", "no bed standing at night: obtain through planner, place, then interact");
+        }
+        if (sleepPhase == 1) {
+            String carried = body.inventory().keySet().stream().filter(i -> i.endsWith("_bed")).findFirst().orElse("");
+            if (!carried.isEmpty()) { sleepBed = carried; sleepPhase = 2; }
+            else {
+                if (sleepBed.isEmpty())
+                    sleepBed = body.stored().entrySet().stream().filter(e -> e.getKey().endsWith("_bed") && e.getValue() > 0)
+                            .max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("minecraft:white_bed");
+                switch (executePlan(sleepBed, 1)) {
+                    case DONE -> { planned = false; sleepPhase = 2; }
+                    case FAILED -> { planned = false; once(Status.FAILED, "", "I couldn't sleep", planProblem); return; }
+                    case RUNNING -> { return; }
+                }
+            }
+        }
+        if (sleepPhase == 2) {
+            Status st = body.execute(new Primitive.Place(sleepBed, 1));
+            if (st == Status.RUNNING) return;
+            if (st == Status.FAILED) { once(st, "", "I couldn't sleep", ""); return; }
+            body.decision("sleep-compose", sleepBed, "bed placed through Placing; interacting to sleep, respawn set by interaction");
+            sleepPhase = 3;
+        }
+        once(body.execute(new Primitive.InteractWithBlock(sleepBed, "")), "Slept.", "I couldn't sleep", "");
     }
 
     /** Say what went wrong and why, preferring what the body actually saw. */
