@@ -197,7 +197,10 @@ public final class Fighting {
             if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
             huntPrey = null; // out of sight and not getting anywhere: re-acquire from the anchor
         }
-        double radius = traits.flying() ? 64 : SCAN_RADIUS;
+        // Passive prey on a grass plain spawns well outside the 20-block body scan.
+        // A 20-block acquire radius left the cow hunt ring-searching past cows ~78 blocks
+        // away, then failing "I can't get to minecraft:cow" and replanning a ranch.
+        double radius = traits.flying() ? 64 : 96;
         // Ghasts climb: a 64-block cube centred on the companion loses one that rose above the
         // arena, and the farm then stands at the anchor with target=none until it times out.
         List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class,

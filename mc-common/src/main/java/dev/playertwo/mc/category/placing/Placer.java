@@ -300,7 +300,7 @@ public final class Placer {
 
     public void beginBuild(Goal.Build build) {
         host.buildAnchor(me.blockPosition());
-        var construction = WorldData.get(level().getServer()).pois(me.ownerId())
+        var construction = WorldData.get(level().getServer()).pois(me.dataOwner())
                 .named(dev.playertwo.core.work.Pois.Kind.CONSTRUCTION, build.name());
         if (construction.isPresent() && construction.get().assigned()
                 && construction.get().at().dim().equals(host.dimensionId()))

@@ -121,8 +121,26 @@ def test_benchmark():
     assert "abcdef1234" in bc.report(bc.load_history(hist))
 
 
+def test_parallel_isolation_guards():
+    src = open(os.path.join(os.path.dirname(__file__), "scenarios.py")).read()
+    send = src.split("def send(", 1)[1].split("\ndef ", 1)[0]
+    assert "time.sleep(pause)" in send
+    assert send.index("proc.stdin.flush()") < send.index("if pause:")
+    assert "plot_radius" in src
+    assert "forceload add {ox-48} -48 {ox+140} 64" in src
+    assert "ok = passed(y, inv, scenario_log())" in src
+    assert "plot_radius=PLOT_SPACING // 2" in src
+    build = open(".github/workflows/build.yml").read()
+    assert "test/*" in build
+    assert "inputs.playthrough" in build
+    assert "steps.marker.outputs.set == 'playthrough'" not in build.split("scenario-prepare:",1)[1].split("scenario:",1)[0]
+    seg = open(".github/workflows/playthrough-segments.yml").read()
+    assert "push:" not in seg and "pull_request:" not in seg
+    assert "workflow_dispatch:" in seg
+
+
 def main():
-    for t in (test_flags, test_tick_budget, test_plots, test_global_detection, test_isolation, test_instances, test_benchmark):
+    for t in (test_flags, test_tick_budget, test_plots, test_global_detection, test_isolation, test_instances, test_benchmark, test_parallel_isolation_guards):
         t()
     print("test_harness_parallel: flags, tick budgets, plots, global detection, log isolation, instances, benchmarks ok")
 

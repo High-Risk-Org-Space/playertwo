@@ -32,8 +32,8 @@ final class Manager {
     static String apply(ServerPlayer sender, CompanionEntity c, Manage m) {
         String said = "<" + c.getName().getString() + "> ";
         var data = WorldData.get(c.level().getServer());
-        Orders orders = data.orders(c.ownerId());
-        Storage storage = data.storage(c.ownerId());
+        Orders orders = data.orders(c.dataOwner());
+        Storage storage = data.storage(c.dataOwner());
         switch (m.verb()) {
             case STATUS: return said + status(c);
             case WHY: return said + why(c);
@@ -69,7 +69,21 @@ final class Manager {
                 return said + (j.length() == 0 ? "No work orders." : j.toString());
             }
             case ORDER_REMOVE: {
-                if (m.value().equals("all")) { orders.clear(); data.changed(); return said + "All work orders removed."; }
+                if (m.value().equals("all")) {
+                    // Test servers run several ownerless companions in one world. Their orders share
+                    // the NOBODY list, so clearing "all" from one plot wiped a sibling plot's orders.
+                    // Only drop orders centred within this plot (256 blocks of this companion).
+                    if (TickSprint.testMode()) {
+                        var here = c.blockPosition();
+                        var ids = new java.util.ArrayList<Integer>();
+                        for (var o : orders.all()) {
+                            var at = WorldData.pos(o.at());
+                            if (at.distSqr(here) <= 256 * 256) ids.add(o.id());
+                        }
+                        for (int id : ids) orders.remove(id);
+                    } else orders.clear();
+                    data.changed(); return said + "All work orders removed.";
+                }
                 boolean had = orders.remove(m.number()); data.changed(); return said + (had ? "Order removed." : "There's no order #" + m.number() + "."); }
             case ORDER_SET: {
                 Optional<Order> found = m.number() == 0 ? orders.last() : orders.get(m.number());
@@ -100,7 +114,7 @@ final class Manager {
                 ServerLevel level = WorldData.level(c.level().getServer(), at);
                 if (level == null || !Containers.isStorage(level, p)) return said + "Look at a container when you say that.";
                 Storage.Mark mark = m.value().startsWith("deposit") ? Storage.Mark.DEPOSIT : m.value().startsWith("exclude") ? Storage.Mark.EXCLUDED : Storage.Mark.NONE;
-                Containers.observe(level, p, c.ownerId());
+                Containers.observe(level, p, c.dataOwner());
                 storage.mark(at, mark); data.changed();
                 return said + (mark == Storage.Mark.DEPOSIT ? "I'll put things in that one." : mark == Storage.Mark.EXCLUDED ? "I'll leave that one alone." : "That one is ordinary again.");
             }

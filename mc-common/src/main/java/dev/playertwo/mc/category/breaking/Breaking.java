@@ -42,6 +42,8 @@ public final class Breaking {
     // Flatten state: only Breaking reads or writes it.
     private BlockPos flattenAt, flattenTarget;
     private int flattenSkipped;
+    /** Prospecting refused (no branch band under the surrounding surface) and we dig the band under nearby raised ground instead. */
+    private boolean branchBandRefused;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
     private final Map<String, Double> digYieldCache = new HashMap<>();
 
@@ -170,7 +172,9 @@ public final class Breaking {
         if (host.detour() != null && host.level().getBlockState(host.detour()).isAir()) { host.detour(null); resetMining("mineStep", "detour already air"); }
         if (host.target() != null && !host.level().getBlockState(host.target()).is(block) && !host.wanted().contains(host.level().getBlockState(host.target()).getBlock()) && !host.target().equals(host.chopping())) { host.target(null); host.detour(null); resetMining("mineStep", "target no longer wanted block"); }
         if (host.target() == null) {
-            if (host.scanCooldown(host.scanCooldown() - 1) > 0) { if (host.prospectActive() && host.prospecting(src.id())) host.prospect(block, src.id(), src.prospectable());
+            if (host.scanCooldown(host.scanCooldown() - 1) > 0) {
+                if (host.prospectActive() && host.prospecting(src.id()) && host.prospect(block, src.id(), src.prospectable())) return Status.RUNNING;
+                if (branchBandRefused && src.prospectable() && host.searchLegTarget() == null && branchBandDig(src)) return Status.RUNNING;
                 // Active search leg is ticked every tick between scans:
                 // steering only on scan ticks took 2340t for 38 blocks
                 // (arena 51514579994 ring0 bearing225 at cap).
@@ -195,7 +199,14 @@ public final class Breaking {
                 // No x-ray surface search: hidden ore is never targeted or searched
                 // for by position. Prospecting digs to the ore's worldgen level and
                 // branch-mines; only ore exposed in tunnel walls is then gathered.
-                if (host.prospect(block, src.id(), src.prospectable())) return Status.RUNNING; // nothing in sight: dig where it's found, the way a player would
+                if (host.prospect(block, src.id(), src.prospectable())) { branchBandRefused = false; return Status.RUNNING; } // nothing in sight: dig where it's found, the way a player would
+                // Prospecting refuses when the surface around is close to bedrock (flat arena,
+                // surface -60). A raised stone massif on that flat still holds a branch band
+                // below its top: hidden iron at y=-48/-49 under a shoreline massif top of -41
+                // (sweep 51787646076). Surface ring search never exposes hidden ore, so dig
+                // the band under the highest ground nearby instead of wandering.
+                branchBandRefused = src.prospectable() && branchBandDig(src);
+                if (branchBandRefused) return Status.RUNNING;
                 host.prospectActive(false);
                 // Cast sources (obsidian) are made, not just found: lava + water.
                 if (src.search() == Source.Search.CAST) return castStep(src);
@@ -395,6 +406,12 @@ public final class Breaking {
         for (BlockPos cell : cells) {
             BlockState st = host.level().getBlockState(cell);
             if (st.isAir() || !st.getFluidState().isEmpty() && !st.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
+            // Our own scaffold below our feet is a bridge landing / floor we placed to
+            // stand on, not rock to clear. Stair-down lists the landing cell a.below(),
+            // so it mined the bridge digCells had just placed, the landing lost its
+            // floor again, and the bridge was re-placed and re-mined until the body
+            // dropped into the cave (shoreline iron branch mine, sweep 51787646076).
+            if (cell.getY() < feet.getY() && host.scaffold().contains(cell)) continue;
             if (lavaUnsafe(cell) || st.getDestroySpeed(host.level(), cell) < 0) {
                 // Lava beside the cell over our own head blocks the escape staircase in
                 // every direction (that headroom cell is in every direction's cell list),
@@ -576,6 +593,43 @@ public final class Breaking {
             if (best != null) return best;
         }
         return null;
+    }
+
+    /** Highest motion-blocking ground within {@code radius} blocks (loaded chunks only), as a block y. */
+    private int highestGroundNear(int radius) {
+        int best = Integer.MIN_VALUE;
+        BlockPos me0 = me.blockPosition();
+        for (int dx = -radius; dx <= radius; dx += 2) for (int dz = -radius; dz <= radius; dz += 2) {
+            int x = me0.getX() + dx, z = me0.getZ() + dz;
+            if (!level().hasChunk(x >> 4, z >> 4)) continue;
+            best = Math.max(best, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1);
+        }
+        return best;
+    }
+
+    /**
+     * Prospecting refused to dig because the surrounding surface leaves no branch band above
+     * the bedrock floor. When raised ground nearby (a stone massif above a flat arena) does
+     * have such a band, dig to the ore's branch level under that ground and branch-mine there,
+     * instead of ring-searching the surface for ore that is hidden inside the rock.
+     * Returns false when no nearby ground has a band either, so the caller searches as before.
+     */
+    private boolean branchBandDig(Source src) {
+        if (host.inventory().keySet().stream().noneMatch(id -> id.endsWith("_pickaxe"))) return false;
+        int floor = level().getMinBuildHeight() + 14;
+        int top = highestGroundNear(24);
+        if (top == Integer.MIN_VALUE || top - 8 < floor) return false;
+        var lvl = dev.playertwo.mc.KnowledgeLoader.ADAPTERS.oreLevel(src.id());
+        int y = lvl.isPresent() ? lvl.getAsInt() : top - 7;
+        y = Math.max(y, floor);
+        y = Math.min(y, top - 8);
+        host.prospectActive(true);
+        host.lastProspectTick(me.tickCount);
+        BlockPos p = me.blockPosition();
+        if (p.getY() > y + 1) host.stairDown(p);
+        else if (p.getY() < y - 1) host.stairUp(p);
+        else host.branch(p);
+        return true;
     }
 
     public double digYield(BlockState state, ItemStack tool) {

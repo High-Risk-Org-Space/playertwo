@@ -157,6 +157,40 @@ class ApproachPathTest {
     }
 
     @Test
+    void bridgesLevelAcrossAGapToALogLevelWithThePlatform() {
+        // "bridge across a gap to a log": stone platform (top y=-55, standing y=-54) at x 0..3,
+        // gap x 4..8 with nothing underneath down to the ground at y=-61, log at 9,-54,5.
+        // The cheapest route stepped down onto a bridge one below the platform (4,-55) and
+        // mined the log from y=-55, failing the proof y > -55 (v2 sweep).
+        World w = new World().carve(-20, -60, -20, 30, -40, 30);
+        for (int x = 0; x <= 3; x++) for (int z = 3; z <= 7; z++) w.open.remove(World.key(x, -55, z));
+        int[] target = {9, -54, 5};
+        w.target = target;
+        Plan plan = ApproachPath.plan(w, new int[]{2, -54, 5}, target, 3.3, 6, true);
+        assertReaches(plan, target);
+        assertTrue(plan.placements() > 0, "crossing the gap takes a bridge");
+        for (int[] n : plan.nodes())
+            assertTrue(n[1] >= -54, "bridge stays level with the platform, node " + java.util.Arrays.toString(n));
+    }
+
+    @Test
+    void openShaftClimbsToTheRimInsteadOfTunnellingOutSideways() {
+        // Dirt shaft: mound x 0..10, z 0..10, y -60..-53, open column at 5,5; bottom 5,-59,5.
+        // Empty-handed, the rim cell 6,-52,5 is reached by a staircase carved up the wall;
+        // with blocks, pillaring up our own column. Either way the route gets to y=-52.
+        World w = new World().carve(-30, -60, -30, 40, -40, 30);
+        for (int x = 0; x <= 10; x++) for (int z = 0; z <= 10; z++) for (int y = -60; y <= -53; y++) w.open.remove(World.key(x, y, z));
+        for (int y = -59; y <= -53; y++) w.open.add(World.key(5, y, 5));
+        for (boolean placement : new boolean[]{false, true}) {
+            Plan plan = ApproachPath.planExact(w, new int[]{5, -59, 5}, new int[]{6, -52, 5}, 8, placement);
+            assertNotNull(plan, "route to the rim, placement=" + placement);
+            assertArrayEquals(new int[]{6, -52, 5}, plan.nodes().get(plan.nodes().size() - 1));
+            int highest = plan.nodes().stream().mapToInt(n -> n[1]).max().orElse(Integer.MIN_VALUE);
+            assertTrue(highest >= -52, "climbs to the rim, placement=" + placement);
+        }
+    }
+
+    @Test
     void bedrockBoxIsTheOneTrulyUnreachableCase() {
         World w = new World().carve(-2, 16, -2, 2, 17, 2);
         int[] target = {6, 16, 0};

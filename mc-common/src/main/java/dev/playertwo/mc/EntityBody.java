@@ -2551,7 +2551,7 @@ final class EntityBody implements Body {
         @Override public boolean mayChange(BlockPos pos) { return EntityBody.this.mayChange(pos); }
         @Override public boolean mayBreak(String blockId) { return PrefsStore.PREFS.mayBreak(blockId); }
         @Override public boolean isStorage(BlockPos pos) { return Containers.isStorage(level(), pos); }
-        @Override public void observeStorage(BlockPos pos) { Containers.observe(level(), pos, me.ownerId()); }
+        @Override public void observeStorage(BlockPos pos) { Containers.observe(level(), pos, me.dataOwner()); }
         @Override public Map<String, Integer> storageCounts(BlockPos pos) { return Containers.counts(level(), pos); }
         @Override public void unloadAt(BlockPos chest) { logistics.unloadAt(chest); }
         @Override public Status unload() { return logistics.unload(); }
@@ -2625,7 +2625,7 @@ final class EntityBody implements Body {
         public void keepDestination(String dimension, BlockPos at) { AreaKeeper.keepDestination(level().getServer(), dimension, at); }
         public boolean mayBreak(String blockId) { return PrefsStore.PREFS.mayBreak(blockId); }
         public boolean teleportEnabled() { return SettingsStore.SETTINGS.teleport; }
-        public Optional<dev.playertwo.core.work.Spot> orderPlace(String place) { return WorldData.get(level().getServer()).orders(me.ownerId()).place(place); }
+        public Optional<dev.playertwo.core.work.Spot> orderPlace(String place) { return WorldData.get(level().getServer()).orders(me.dataOwner()).place(place); }
         public int companionNumber() { return me.number(); }
         public int companionNumberIn(String name) { return CompanionEntity.numberIn(name); }
         public void setSprintWanted(boolean wanted) { me.setSprintWanted(wanted); }
@@ -2961,7 +2961,7 @@ final class EntityBody implements Body {
         public void setSprintWanted(boolean wanted) { me.setSprintWanted(wanted); }
         public ServerLevel level() { return EntityBody.this.level(); }
         public int carriedCount() { int n = 0; for (int i = 0; i < me.inventory.getContainerSize(); i++) n += me.inventory.getItem(i).getCount(); return n; }
-        public dev.playertwo.core.work.Orders orders() { return WorldData.get(level().getServer()).orders(me.ownerId()); }
+        public dev.playertwo.core.work.Orders orders() { return WorldData.get(level().getServer()).orders(me.dataOwner()); }
         public boolean here(dev.playertwo.core.work.Spot spot) { return WorldData.here(level(), spot); }
         public int number() { return me.number(); }
         public boolean roleTakes(String job) { return me.role().takes(job); }

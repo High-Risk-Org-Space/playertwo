@@ -1,0 +1,81 @@
+package dev.playertwo.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import dev.playertwo.core.adapter.AdapterRegistry;
+import dev.playertwo.core.brain.*;
+import dev.playertwo.core.knowledge.*;
+import dev.playertwo.core.plan.*;
+import java.io.*;
+import java.util.*;
+import org.junit.jupiter.api.*;
+
+class MiscGapFixTest {
+    Knowledge k = new Knowledge();
+    AdapterRegistry ad = new AdapterRegistry();
+
+    @BeforeEach
+    void setUp() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/minecraft.json"))) { ad.load(r); }
+        ad.deriveFuel(Map.of("minecraft:coal", 8.0, "minecraft:charcoal", 8.0, "minecraft:oak_planks", 1.5, "minecraft:birch_planks", 1.5));
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1));
+        k.addSource("minecraft:coal", new Source(Source.Kind.BLOCK, "minecraft:coal_ore", 1, 3));
+        k.addSource("minecraft:cobblestone", new Source(Source.Kind.BLOCK, "minecraft:stone", 1, 1));
+        k.addRecipe(new Recipe("planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_log")), "minecraft:oak_planks", 4));
+        k.addRecipe(new Recipe("charcoal", "minecraft:smelting", List.of(Ingredient.of(1, "minecraft:oak_log")), "minecraft:charcoal", 1));
+        k.addRecipe(new Recipe("furnace", "minecraft:crafting", List.of(Ingredient.of(8, "minecraft:cobblestone")), "minecraft:furnace", 1));
+    }
+
+    @Test
+    void charcoalBootstrapBurnsPlanksWhenNoCoalIsHeld() {
+        Plan p = new Planner(k, ad).plan("minecraft:charcoal", 8,
+                Map.of("minecraft:oak_log", 8, "minecraft:furnace", 1, "minecraft:oak_planks", 3));
+        assertTrue(p.feasible(), p.toString());
+        boolean coal = p.steps().stream().anyMatch(s -> s instanceof Step.Gather g && g.item().equals("minecraft:coal"));
+        assertFalse(coal, "first charcoal should burn planks, not search coal: " + p.steps());
+    }
+
+    @Test
+    void castObsidianSourceIsPlannable() {
+        k.addSource("minecraft:obsidian", new Source(Source.Kind.BLOCK, "minecraft:obsidian", 1, 4,
+                "pickaxe:diamond", false, null, Source.Search.CAST, List.of("minecraft:water_bucket", "minecraft:bucket")));
+        k.addSource("minecraft:water_bucket", new Source(Source.Kind.INTERACT, "minecraft:water", 1, 3, "minecraft:bucket"));
+        Plan p = new Planner(k, ad).plan("minecraft:obsidian", 3,
+                Map.of("minecraft:bucket", 1, "minecraft:diamond_pickaxe", 1));
+        assertTrue(p.feasible(), "cast source should plan obsidian: " + p);
+    }
+
+    @Test
+    void fishingSourceIsPlannableForCod() {
+        k.addSource("minecraft:cod", new Source(Source.Kind.FISHING, "minecraft:water", 1, 8, "minecraft:fishing_rod"));
+        Plan p = new Planner(k, ad).plan("minecraft:cod", 1, Map.of("minecraft:fishing_rod", 1));
+        assertTrue(p.feasible(), p.toString());
+        assertTrue(p.steps().stream().anyMatch(s -> s instanceof Step.Gather g && g.source().kind() == Source.Kind.FISHING),
+                "cod with a rod should fish: " + p.steps());
+    }
+
+    @Test
+    void chestRestockOutranksGatheringStockRule() {
+        k.addSource("minecraft:torch", new Source(Source.Kind.CHEST, "playertwo:storage", 1, 0.25));
+        k.addRecipe(new Recipe("sticks", "minecraft:crafting", List.of(Ingredient.of(2, "minecraft:oak_planks")), "minecraft:stick", 4));
+        Map<String, Integer> inv = new HashMap<>(Map.of("minecraft:torch", 10));
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return inv; }
+            public Map<String, Integer> stored() { return Map.of("minecraft:torch", 64); }
+            public Map<String, Integer> stockRules() {
+                Map<String, Integer> rules = new LinkedHashMap<>();
+                rules.put("minecraft:stick", 4);
+                rules.put("minecraft:torch", 64);
+                return rules;
+            }
+            public Status gather(String item, int n, Source s) { return Status.FAILED; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.FAILED; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var c = new Companion(body, new Planner(k, ad), new Preferences());
+        for (int i = 0; i < 8 && !(c.goal() instanceof Goal.Obtain o && o.item().equals("minecraft:torch")); i++) c.tick();
+        assertEquals(new Goal.Obtain("minecraft:torch", 64), c.goal(), "chest restock should beat a stick gathering rule");
+    }
+}

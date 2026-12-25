@@ -1356,9 +1356,19 @@ public final class Navigation {
         // level; the planner prices pillaring vs staircase in one plan. The
         // wide-median cell sent it tunnelling sideways through the dirt block,
         // wedging on the tunnel step (run 51281699069).
-        if (level().canSeeSky(p.above()) && surface > p.getY() + 2) {
+        if (surface > p.getY() + 2 && shaftColumnOpenToSky(p, surface)) {
             BlockPos top = new BlockPos(p.getX(), surface, p.getZ());
-            if (open(top) && open(top.above())) return top;
+            if (open(top) && open(top.above())) {
+                // Our own column top has no floor (the shaft is open beneath it): standing
+                // there needs placed blocks, so empty-handed the exact goto had no route and
+                // escape fell through to the outside cell at the bottom, tunnelling out
+                // sideways at y=-59/-60 and never reaching the rim (shaft arenas, v2 sweep).
+                // Aim at a standable rim cell beside the shaft mouth instead: pillaring up
+                // the column with blocks, or a staircase carved up the wall without them.
+                if (solid(top.below()) || host.scaffoldItem() != null) return top;
+                BlockPos rim = shaftRimCell(p, surface);
+                return rim != null ? rim : top;
+            }
         }
         // Ground level from a wide heightmap median: inside a structure/canopy the
         // local median is the roof overhead, and goto(roof) mines through it for
@@ -1385,6 +1395,29 @@ public final class Navigation {
             if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
             double d = cell.distSqr(p);
             if (d < bestD) { bestD = d; best = cell; }
+        }
+        return best;
+    }
+
+    /** Open shaft: every cell of our own column from the head up past surrounding ground level is open. */
+    private boolean shaftColumnOpenToSky(BlockPos p, int surface) {
+        for (int y = p.getY() + 1; y <= surface + 1; y++)
+            if (!open(new BlockPos(p.getX(), y, p.getZ()))) return false;
+        return level().canSeeSky(new BlockPos(p.getX(), surface, p.getZ()));
+    }
+
+    /** Nearest standable cell on the rim of an open shaft, at surrounding ground level. */
+    private BlockPos shaftRimCell(BlockPos p, int surface) {
+        BlockPos best = null; double bestD = Double.MAX_VALUE;
+        for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
+            if (dx == 0 && dz == 0) continue;
+            for (int y = surface - 1; y <= surface + 1; y++) {
+                BlockPos cell = new BlockPos(p.getX() + dx, y, p.getZ() + dz);
+                if (!open(cell) || !open(cell.above()) || !solid(cell.below())) continue;
+                if (!level().canSeeSky(cell.above())) continue;
+                double d = cell.distSqr(p);
+                if (d < bestD) { bestD = d; best = cell; }
+            }
         }
         return best;
     }

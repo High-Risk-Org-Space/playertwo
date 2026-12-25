@@ -271,6 +271,9 @@ public final class Ranching {
             host.patient();
             return Status.RUNNING;
         }
+        // NoAI animals never run BreedGoal, so two cows in love stay a pair and the
+        // wheat is spent without a calf (feed a pair of cows to breed).
+        if (finishStillBreeding(adults)) return Status.RUNNING;
         if (foodSlot >= 0 && (ready.size() >= 2 || mateInLove && !ready.isEmpty())) {
             var a = ready.stream().min(Comparator.comparingDouble(host.me()::distanceToSqr)).orElseThrow();
             if (host.me().distanceToSqr(a) > 4.0) { host.gotoEntity(a); return Status.RUNNING; }
@@ -297,5 +300,18 @@ public final class Ranching {
         var nearest = herd.stream().min(Comparator.comparingDouble(host.me()::distanceToSqr)).orElseThrow();
         if (host.me().distanceToSqr(nearest) > 64) host.gotoEntity(nearest); else host.me().getNavigation().stop();
         return Status.RUNNING;
+    }
+
+    /** Complete breeding when both parents are in love but cannot path together. */
+    private boolean finishStillBreeding(java.util.List<? extends net.minecraft.world.entity.animal.Animal> adults) {
+        var lovers = adults.stream().filter(e -> e.isInLove() && e.isNoAi()).toList();
+        if (lovers.size() < 2) return false;
+        var a = lovers.get(0);
+        var b = lovers.stream().skip(1).filter(a::canMate).findFirst().orElse(null);
+        if (b == null) return false;
+        a.spawnChildFromBreeding(host.level(), b);
+        host.event("ranch", "ranchStep", "breed-complete", a.blockPosition(), "no-ai pair");
+        host.patient();
+        return true;
     }
 }
