@@ -166,7 +166,7 @@ class ApproachPathTest {
         for (int x = 0; x <= 3; x++) for (int z = 3; z <= 7; z++) w.open.remove(World.key(x, -55, z));
         int[] target = {9, -54, 5};
         w.target = target;
-        Plan plan = ApproachPath.plan(w, new int[]{2, -54, 5}, target, 3.3, 6, true);
+        Plan plan = ApproachPath.plan(w, new int[]{2, -54, 5}, target, 3.1, 6, true);
         assertReaches(plan, target);
         assertTrue(plan.placements() > 0, "crossing the gap takes a bridge");
         for (int[] n : plan.nodes())

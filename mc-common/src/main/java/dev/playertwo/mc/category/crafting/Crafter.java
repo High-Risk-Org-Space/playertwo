@@ -361,7 +361,9 @@ public final class Crafter {
             if (!walkTo(host.station())) return Status.RUNNING;
             me.getLookControl().setLookAt(at.x, at.y, at.z);
             me.swing(InteractionHand.MAIN_HAND);
-            if (handCraft(r, runs)) return Status.SUCCESS; fail("I'm missing ingredients for " + r.output()); return Status.FAILED; // the station is packed up shortly after the last use
+            if (handCraft(r, runs)) return Status.SUCCESS;
+            if (recoverNearbyInputs(r)) return Status.RUNNING;
+            fail("I'm missing ingredients for " + r.output()); return Status.FAILED; // the station is packed up shortly after the last use
         }
         BlockEntity be = level().getBlockEntity(host.station());
         if (stationPhase == 0) host.polymorphChoose(be, r.id());
@@ -1800,6 +1802,22 @@ public final class Crafter {
     private void logCharge(RecipeSupport sup, AdapterRegistry.Setup setup) { host.logCharge(sup, setup); }
     private int count(String item) { return host.count(item); }
     private Map<String, Integer> inventory() { return host.inventory(); }
+    /** Scaffold torn down from recipe cobblestone drops the block; pick it back up
+     *  instead of failing the craft as missing ingredients (furnace in a pond). */
+    private boolean recoverNearbyInputs(Recipe r) {
+        var box = me.getBoundingBox().inflate(12.0);
+        boolean found = false;
+        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive())) {
+            String id = BuiltInRegistries.ITEM.getKey(ie.getItem().getItem()).toString();
+            boolean input = r.inputs().stream().anyMatch(ing -> ing.alternatives().contains(id));
+            if (!input) continue;
+            keepOrDrop(ie.getItem());
+            ie.discard();
+            found = true;
+        }
+        return found;
+    }
+
     private void keepOrDrop(ItemStack stack) { host.keepOrDrop(stack); }
     private boolean visible(BlockPos p) { return host.visible(p); }
     private BlockPos nearbyBlock(String id, int r) { return host.nearbyBlock(id, r); }

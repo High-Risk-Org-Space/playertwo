@@ -15,8 +15,7 @@ public final class CompanionSpawner {
         if (owner != null) e.setOwner(owner);
         else if (TickSprint.testMode()) {
             // Plot spacing is 1024. Bucket by the spawn plot so a companion that walks away keeps its own orders/POIs.
-            long plot = Math.floorDiv(pos.getX() + 512, 1024);
-            e.setPlotScope(new java.util.UUID(2L, plot));
+            e.setPlotScope(dev.playertwo.core.PlotScopes.scopeForSpawnX(pos.getX()));
         }
         e.setCustomName(net.minecraft.network.chat.Component.literal(CompanionEntity.nameFor(nextNumber(level, e))));
         RosterStore.track(e);

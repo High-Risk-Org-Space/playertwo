@@ -18,6 +18,8 @@ final class Logistics {
     /** Base storage is worth walking back to: planner must consider chests well beyond peer range. */
     /** Remembered storage is priced by Navigate distance, not refused by range: far storage costs travel, never invisibility. */
     static final int STORAGE_RANGE = 8192;
+    /** Glance far enough to see base storage a walk away (the far-chest scenario is 80 blocks east; remembered chests may be 192). */
+    static final int GLANCE_RANGE = 192;
     private static final int SCAN = 24, SCAN_HEIGHT = 8;
 
     private final CompanionEntity me;
@@ -46,7 +48,7 @@ final class Logistics {
     void glance() {
         // Full fetch range: base storage a short walk away must be known before planning,
         // or the companion gathers what a chest already holds.
-        var near = Containers.around(body.level(), me.blockPosition(), RANGE, SCAN_HEIGHT);
+        var near = Containers.around(body.level(), me.blockPosition(), GLANCE_RANGE, SCAN_HEIGHT);
         for (BlockPos p : near) Containers.observe(body.level(), p, me.dataOwner());
         if (!near.isEmpty()) body.noteStorage(near.get(0));
     }
@@ -187,7 +189,9 @@ final class Logistics {
         }
         Containers.observe(body.level(), at, me.dataOwner());
         // An unobservable or already emptied container mustn't be tried for ever.
-        if (storage().holding(id, here(), RANGE).contains(from.get(0)) && need > 0) storage().gone(from.get(0));
+        // Forgetting used the 48-block peer range, so a chest remembered out to STORAGE_RANGE
+        // stayed listed after a failed withdrawal and was retried forever.
+        if (storage().holding(id, here(), STORAGE_RANGE).contains(from.get(0)) && need > 0) storage().gone(from.get(0));
         if (body.count(id) - baseline >= count) { withdrawKey = null; return Status.SUCCESS; }
         return Status.RUNNING;
     }

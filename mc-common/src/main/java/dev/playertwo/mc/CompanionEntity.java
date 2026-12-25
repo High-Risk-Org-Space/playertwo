@@ -111,6 +111,7 @@ public class CompanionEntity extends CompanionBase {
         oc.superseded = true;
         oc.discard();
         owner = oc.owner;
+        plotScope = oc.plotScope; // dimension travel recreates the entity; the spawn plot must survive the Nether's scaled X
         rosterDirty = true; // position is set after this; track again on the first tick in the new dimension
         RosterStore.transfer(oc, this);
         AreaKeeper.transfer(oc, getUUID());
@@ -161,6 +162,7 @@ public class CompanionEntity extends CompanionBase {
     void setOwnerId(UUID id) { owner = id; }
     public UUID ownerId() { return owner; }
     public void setPlotScope(UUID scope) { plotScope = scope; }
+    public UUID plotScope() { return plotScope; }
     /** Key for shared world data. Ownerless test companions use the plot they spawned on. */
     public UUID dataOwner() {
         if (owner == null && plotScope != null) return plotScope;
@@ -598,6 +600,7 @@ public class CompanionEntity extends CompanionBase {
         super.addAdditionalSaveData(tag);
         tag.put("Inventory", Compat.saveInventory(inventory, this));
         if (owner != null) tag.putUUID("Owner", owner);
+        if (plotScope != null) tag.putUUID("PlotScope", plotScope);
         tag.putString("PlayerTwo", state().toString());
     }
 
@@ -606,6 +609,7 @@ public class CompanionEntity extends CompanionBase {
         super.readAdditionalSaveData(tag);
         if (tag.contains("Inventory", Tag.TAG_LIST)) Compat.loadInventory(inventory, tag.getList("Inventory", Tag.TAG_COMPOUND), this);
         if (tag.hasUUID("Owner")) owner = tag.getUUID("Owner");
+        if (tag.hasUUID("PlotScope")) plotScope = tag.getUUID("PlotScope");
         if (tag.contains("PlayerTwo", Tag.TAG_STRING)) {
             try { restore(com.google.gson.JsonParser.parseString(tag.getString("PlayerTwo")).getAsJsonObject()); }
             catch (RuntimeException e) { KnowledgeLoader.LOG.warn("Couldn't read companion state: {}", e.toString()); TelemetrySender.error(this, "read companion state", e); }

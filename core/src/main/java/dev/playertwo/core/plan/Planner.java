@@ -312,7 +312,12 @@ public final class Planner {
                 // Step readiness, every source kind: held equipment alternatives
                 // ensured storage-first (chest fetch is an ordinary obtain step)
                 // before execution; the executor never special-cases equipment.
-                if (!src.requires().isEmpty()) {
+                // Cast buckets are for unseen obsidian (lava + water). Seen
+                // obsidian is mined with a diamond pickaxe; requiring a bucket
+                // first sent the plan off to gather logs and never mine the
+                // obsidian in front of it (get 10 obsidian / portal frame).
+                boolean castUnseen = src.search() == Source.Search.CAST && !availability.seen(src);
+                if (!src.requires().isEmpty() && (src.search() != Source.Search.CAST || castUnseen)) {
                     s = ensureHeld(src.requires(), s, stack, depth + 1);
                     if (s == null) continue;
                 }
@@ -1040,12 +1045,17 @@ public final class Planner {
             byRank.sort(Comparator.comparingDouble((String a) -> estimates.of(a) * altFactor(a) * ing.countFor(a) * runs)
                     .thenComparingInt(prefs::rank).thenComparing(a -> a));
             State best = null;
+            boolean plankFuelTried = false;
             for (String a : byRank) {
-                if (goodEnough(best)) break;
+                // Greedy stops at the first fuel that works. Unheld coal is ranked
+                // ahead of planks, so the charcoal bootstrap never compares plank fuel.
+                if (goodEnough(best) && (coalFuelReady(alts, in) || plankFuelTried
+                        || !alts.stream().anyMatch(x -> x.endsWith("_planks") || x.endsWith("_log")))) break;
                 int need = ing.countFor(a) * runs;
                 if (best != null && estimates.of(a) * need >= best.cost - in.cost) continue;
                 State t = obtain(a, in.have.getOrDefault(a, 0) + need, in, stack, depth);
                 if (t == null) continue;
+                if (a.endsWith("_planks") || a.endsWith("_log")) plankFuelTried = true;
                 t = t.copy();
                 t.have.merge(a, -need, Integer::sum);
                 // Burning planks is burning building material: coal/charcoal in sight
@@ -1082,11 +1092,16 @@ public final class Planner {
                 .thenComparingInt(prefs::rank).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {
-            if (goodEnough(best)) break;
+            if (goodEnough(best) && !(alts.contains("minecraft:charcoal") && alts.contains("minecraft:coal"))) break;
             State t = obtain(a, s.have.getOrDefault(a, 0) + remaining, s, stack, depth);
             if (t == null) continue;
             t = t.copy();
             t.have.merge(a, -remaining, Integer::sum);
+            // Torch coal-or-charcoal is an even slot. Unseen coal is a search;
+            // charcoal from logs in view is the birch-torch route.
+            if (a.equals("minecraft:coal") && alts.contains("minecraft:charcoal")
+                    && in.have.getOrDefault(a, 0) <= 0 && in.stored.getOrDefault(a, 0) <= 0)
+                t.cost += 40.0;
             best = cheaper(best, t);
         }
         return best;
