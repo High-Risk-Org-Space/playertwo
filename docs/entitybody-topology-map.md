@@ -43,7 +43,7 @@ Rules for the separation:
 | Perception: Recognition | 25 | 72 | mc/category/perception/ (Recognition) | extracted; EntityBody keeps delegating wrappers |
 | Planning | 28 | 446 | core planner/brain; EntityBody dispatch stays thin | in EntityBody, extraction pending |
 | Communication | 26 | 32 | mc/category/communication/Reporter | extracted; EntityBody keeps delegating wrappers |
-| State management | 20 | 201 | mc/category/state/ | in EntityBody, extraction pending |
+| State management | 20 | 20 | mc/category/state/ (State) | extracted; EntityBody keeps delegating wrappers |
 | Events | 3 | - | core/event/ (FactEvent, EventQueue, StateDecider) | overlay above all owners: facts in, State decides ignore/queue/interrupt/replan, intent outcomes back; Instinct is the survival subscriber; EventRing is the bus log |
 | UNASSIGNED | 4 | 17 | shared platform, named below | named below; shared platform, no category owner |
 
@@ -159,11 +159,11 @@ Rules for the separation:
 | diag | Communication | 1 |
 | symbol | Communication | 1 |
 | overhead | Communication | 1 |
-| teleportToAir | State management | 8 |
-| safetyReflex | State management | 48 |
-| tickServer | State management | 51 |
-| absorbFresh | State management | 10 |
-| absorbXp | State management | 9 |
+| teleportToAir | State management | 1 |
+| safetyReflex | State management | 1 |
+| tickServer | State management | 1 |
+| absorbFresh | State management | 1 |
+| absorbXp | State management | 1 |
 | pickUpItems | Inventory | 1 |
 | scanSeen | Perception: Sight | 1 |
 | stateFingerprint | Planning | 8 |
@@ -175,10 +175,10 @@ Rules for the separation:
 | idOf | Perception: Recognition | 1 |
 | ownerIdleTicks | State management | 1 |
 | say | Communication | 1 |
-| followOwner | State management | 21 |
-| threatTo | State management | 7 |
+| followOwner | State management | 1 |
+| threatTo | State management | 1 |
 | stay | State management | 1 |
-| comeToOwner | State management | 12 |
+| comeToOwner | State management | 1 |
 | sleep | Interaction | 28 |
 | place | Placing | 1 |
 | swim | Navigation | 20 |
@@ -237,7 +237,7 @@ Rules for the separation:
 | lavaUnsafe | Breaking | 6 |
 | blockedEvent | Communication | 1 |
 | digCells | Breaking | 99 |
-| holdPosition | State management | 5 |
+| holdPosition | State management | 1 |
 | fallingColumnAbove | Breaking | 8 |
 | clearFalling | Breaking | 20 |
 | fallingAbove | Breaking | 9 |
@@ -301,9 +301,9 @@ Rules for the separation:
 | nearestBlock | Perception: Sight | 1 |
 | ensureBuildAnchor | Placing | 7 |
 | clearProblem | Communication | 1 |
-| escapeIfUnderground | State management | 9 |
+| escapeIfUnderground | State management | 1 |
 | undergroundHere | State management | 1 |
-| startEscape | State management | 12 |
+| startEscape | State management | 1 |
 | buildCellDone | Placing | 17 |
 | stateMatches | Perception: Recognition | 3 |
 | propName | Perception: Recognition | 3 |

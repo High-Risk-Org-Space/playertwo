@@ -167,6 +167,8 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Memory.java", "Memory", new Placement.System("Perception:Memory"), "perception memory owner: shared POI registration, lookup and pricing"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Recognition.java", "Recognition", new Placement.System("Perception:Recognition"), "perception recognition owner: naming what a thing is"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Sight.java", "Sight", new Placement.System("Perception:Sight"), "perception sight owner: line-of-sight scan, biome, surface and nearby block sensing"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/state/StateHost.java", "StateHost", cat(Category.STATE_MANAGEMENT), "access from the state management owner to shared body state and helpers"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/state/State.java", "State", cat(Category.STATE_MANAGEMENT), "state management owner: tick lifecycle, safety reflexes, follow/stay/come, escape, absorption"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/ranching/Ranching.java", "Ranching", cat(Category.RANCHING), "ranching owner: herd breeding, luring, penning, surplus culling and item-on-entity/fluid use"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/ranching/RanchingHost.java", "RanchingHost", cat(Category.RANCHING), "access from the ranching owner to shared body state and helpers"),
             c("mc-common/src/main/java/dev/playertwo/mc/client/CompanionRenderer.java", "CompanionRenderer", INFRA, "client rendering"),

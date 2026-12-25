@@ -94,6 +94,8 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** State management owner: tick lifecycle, safety reflexes, follow/stay/come, escape, absorption. */
+    final dev.playertwo.mc.category.state.State state;
     /** Farming owner: tree felling, replanting, crop growing. */
     final dev.playertwo.mc.category.farming.Farming farming;
     /** Ranching owner: herd breeding/luring/penning/culling and item-on-entity/fluid use. */
@@ -114,6 +116,7 @@ final class EntityBody implements Body {
         reporter.bind(new CommunicationAccess());
         sight = new dev.playertwo.mc.category.perception.Sight(me, seen, SCAN_RADIUS);
         memory = new dev.playertwo.mc.category.perception.Memory(me, seen, reporter);
+        state = new dev.playertwo.mc.category.state.State(new StateAccess());
         farming = new dev.playertwo.mc.category.farming.Farming(new FarmingAccess());
         ranching = new dev.playertwo.mc.category.ranching.Ranching(new RanchingAccess());
         finder = new dev.playertwo.mc.category.finding.Finder(me, sight, memory, reporter, REACH_SQ, SCAN_RADIUS, new FindingAccess());
@@ -534,10 +537,10 @@ final class EntityBody implements Body {
 
     // ---- the rest of Body, handled by the parts ----------------------------------------------
 
-    @Override public dev.playertwo.core.survival.Vitals vitals() { return survivor.feel(); }
-    @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { markWork(); return survivor.react(r); }
+    @Override public dev.playertwo.core.survival.Vitals vitals() { return state.vitals(); }
+    @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { return state.react(r); }
     void attack(LivingEntity enemy) { survivor.fight(enemy); }
-    Survivor survivor() { return survivor; }
+    Survivor survivor() { return state.survivor(); }
     private BlockPos baseReturnTarget;
     @Override public boolean awayFromBase() {
         BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
@@ -580,7 +583,7 @@ final class EntityBody implements Body {
     Status withdraw(String item, int count, int baseline) { return logistics.withdraw(item, count, baseline); }
     /** Player stock rules plus GUI restock marks on backpack slots: one standing-goal mechanism for both. */
     @Override public Map<String, Integer> stockRules() { return inv.stockRules(); }
-    @Override public long dayTime() { return level().getDayTime(); }
+    @Override public long dayTime() { return state.dayTime(); }
     @Override public Status job(Goal.Job job) { return runner.job(job); }
     @Override public Status explore(Goal.Explore explore) { return explorer.explore(explore); }
 
@@ -1138,14 +1141,7 @@ final class EntityBody implements Body {
     private String overhead(BlockPos head) { return reporter.overhead(head); }
 
     /** Out of air and not getting out by swimming: to the nearest dry spot, if there is one. */
-    void teleportToAir() {
-        BlockPos dry = nearestDrySpot();
-        if (dry == null) return;
-        diag("teleporting to " + dry.toShortString());
-        me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
-        scaffold.clear();
-        me.getNavigation().stop();
-    }
+    void teleportToAir() { state.teleportToAir(); }
 
     /**
      * Last-resort body safety, whatever the brain is doing: dig gravel/sand out of the head
@@ -1154,106 +1150,9 @@ final class EntityBody implements Body {
      * and clutch a fall -- water bucket first, else a scaffold block under the feet -- rather
      * than taking a cave/cliff drop at full damage.
      */
-    private void safetyReflex() {
-        if (me.isInWall()) { inWallTicks++; suffocationTick = me.tickCount; }
-        BlockPos head = me.blockPosition().above();
-        BlockState hs = level().getBlockState(head);
-        BlockPos buried = me.blockPosition();
-        BlockState fs = level().getBlockState(buried);
-        if (me.isInWall() && !fs.getCollisionShape(level(), buried).isEmpty() && fs.getDestroySpeed(level(), buried) >= 0) {
-            mineCell(buried); // buried to the waist (escape staircase, run 50684716663): dig out, don't suffocate in place
-            return;
-        }
-        if (me.isInWall() && fs.getCollisionShape(level(), buried).isEmpty()
-                && hs.getCollisionShape(level(), head).isEmpty()) {
-            // Own cells are open but the bounding box overlaps a neighbouring
-            // column (drifted against an obsidian pillar while mining cage bars
-            // at 39,74,0, dragon arena run 51275610503, suffocated in place):
-            // centre on our own cell, away from the overlapping column.
-            me.getNavigation().stop();
-            me.getMoveControl().setWantedPosition(buried.getX() + 0.5, me.getY(), buried.getZ() + 0.5, 1.0);
-            return;
-        }
-        if (!hs.getCollisionShape(level(), head).isEmpty() && (me.isInWall() || hs.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) {
-            if (hs.getDestroySpeed(level(), head) >= 0) mineCell(head);
-            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                BlockPos side = me.blockPosition().relative(dir);
-                if (open(side) && open(side.above())) {
-                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
-                    break;
-                }
-            }
-            return;
-        }
-        if (me.onGround() || me.isInWater() || me.getDeltaMovement().y > -0.4 || me.fallDistance < 1) return;
-        BlockPos feet = BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ());
-        int ground = feet.getY();
-        while (ground > level().getMinBuildHeight() && open(new BlockPos(feet.getX(), ground, feet.getZ()))) ground--;
-        int drop = feet.getY() - ground;
-        if (drop < 3) return; // a hop down, not a fall worth clutching
-        if (count("minecraft:water_bucket") > 0 && drop <= 8 && level().getBlockState(feet).canBeReplaced() && mayChange(feet)) {
-            level().setBlock(feet, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
-            removeItems("minecraft:water_bucket", 1);
-            keepOrDrop(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id("minecraft:bucket"))));
-            dbg("fall clutch: water bucket at " + feet.toShortString() + " (drop " + drop + ", health " + me.getHealth() + ")");
-            return;
-        }
-        String id = scaffoldItem();
-        if (id != null && level().getBlockState(feet).canBeReplaced() && placeScaffold(feet, id))
-            dbg("fall clutch: scaffold " + id + " at " + feet.toShortString() + " (drop " + drop + ", health " + me.getHealth() + ")");
-    }
+    private void safetyReflex() { state.safetyReflex(); }
 
-    void tickServer() {
-        if (usingHeldItem()) useHeldItemStep(); // use duration advances whoever asked
-        // Dimension change on the same entity = portal crossing (death respawn is a new
-        // entity with its own die/respawn events). Record it as a decision event with
-        // reason, so a dump can distinguish portal crossing from death (dragon arena
-        // run 51291475860: respawn order started in overworld, cause indistinguishable).
-        String dim = dimensionId();
-        if (lastDimension == null) lastDimension = dim;
-        else if (!lastDimension.equals(dim)) {
-            String reason = "from " + lastDimension + " to " + dim + " health=" + (int) me.getHealth()
-                    + " portalTravelling=" + portalTravelling() + " portalTarget=" + portalTargetDim;
-            event("survival", "dimension", "change", me.blockPosition(), reason);
-            dbg("dimension change " + reason + " at " + me.blockPosition().toShortString());
-            lastDimension = dim;
-        }
-        ServerPlayer owner = me.ownerPlayer();
-        if (owner != null) {
-            Vec3 p = owner.position();
-            if (p.distanceToSqr(lastOwnerPos) > 0.04) { lastOwnerPos = p; lastOwnerMove = me.tickCount; }
-            idleTicks = me.tickCount - lastOwnerMove;
-        } else {
-            idleTicks = Integer.MAX_VALUE / 2; // no owner: free to work on its own
-        }
-        if (lastFought != null && !lastFought.isAlive()) {
-            absorbFresh(lastFought.getBoundingBox().inflate(4.0));
-            if ((lastFought.deathTime > 0 || lastFought.getHealth() <= 0) && me.distanceToSqr(lastFought) < 1024)
-                me.gainXp(Compat.experienceReward(lastFought, level(), me), "kill");
-            lastFought = null;
-        }
-        // The brain may stop calling craft() once the item count is met; tidy up a station left standing.
-        if (station != null && me.tickCount - lastStationTick > 10) releaseStation();
-        dragon.abandon(); // a dropped dragon order must not leave its stand-in player in the End
-        if (me.tickCount % 20 == 0) {
-            BlockPos feet = me.blockPosition();
-            movement.add(me.tickCount, feet.getX(), feet.getY(), feet.getZ(), activity(),
-                    target == null ? "" : target.toShortString(),
-                    me.getNavigation().isDone() ? "idle" : "moving");
-        }
-        safetyReflex();
-        watchdog();
-        diagnose();
-        if (me.tickCount % 200 == 0) {
-            String snapshot = debugSnapshot();
-            snapshots.add(me.tickCount, snapshot);
-            if (DebugLog.on()) dbg("snapshot " + snapshot);
-        }
-        pickUpItems();
-        swim();
-        if (--seenCooldown <= 0 && Budget.heavy(level())) { seenCooldown = 100; scanSeen(); }
-        if (attackCooldown > 0) attackCooldown--;
-    }
+    void tickServer() { state.tickServer(); }
 
     /**
      * Deposit what a break or kill just spawned straight into the inventory, skipping the item entity's whole
@@ -1261,29 +1160,12 @@ final class EntityBody implements Body {
      * small box query per event, so mod-specific drops (loot modifiers, vein miners, custom break hooks) are
      * included because they have already happened. Whatever doesn't fit or isn't allowed stays on the ground.
      */
-    void absorbFresh(net.minecraft.world.phys.AABB box) {
-        if (!SettingsStore.SETTINGS.autoLoot) return;
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive() && e.tickCount <= 2)) {
-            ItemStack stack = ie.getItem();
-            if (!PrefsStore.PREFS.allowed(idOf(stack)) || spoilCapped(idOf(stack)) || tossedForRoom(ie)) continue;
-            ItemStack rest = tossSpoilFor(me.inventory.stow(stack.copy()));
-            absorbed += stack.getCount() - rest.getCount();
-            if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
-        }
-    }
+    void absorbFresh(net.minecraft.world.phys.AABB box) { state.absorbFresh(box); }
 
     private int absorbed; // items deposited straight into the inventory (shown by /companion status)
 
     /** Experience orbs its own work just spawned (an ore, a furnace, a grindstone): taken before they drift to anyone else. */
-    void absorbXp(net.minecraft.world.phys.AABB box, String source) {
-        int points = 0;
-        for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class, box,
-                e -> e.isAlive() && e.tickCount <= 2)) {
-            points += orb.getValue();
-            orb.discard();
-        }
-        if (points > 0) me.gainXp(points, source);
-    }
+    void absorbXp(net.minecraft.world.phys.AABB box, String source) { state.absorbXp(box, source); }
 
     private void pickUpItems() { inv.pickUpItems(); }
 
@@ -1319,8 +1201,7 @@ final class EntityBody implements Body {
 
     static String idOf(ItemStack s) { return dev.playertwo.mc.category.perception.Recognition.idOf(s); }
 
-    @Override
-    public int ownerIdleTicks() { return idleTicks; }
+    @Override public int ownerIdleTicks() { return state.ownerIdleTicks(); }
 
     @Override
     public void say(String message) { reporter.say(message); }
@@ -1328,53 +1209,14 @@ final class EntityBody implements Body {
     private BlockPos followFrom;
     private int followStillSince;
 
-    @Override
-    public Status followOwner(double comfortable) {
-        ServerPlayer owner = me.ownerPlayer();
-        if (owner == null) return Status.RUNNING;
-        if (owner.level() != me.level()) {
-            // Follow intent is (owner dimension, owner cell) to Navigate: the
-            // portal transit leg is inside the route, never a teleport.
-            navigate(owner.level().dimension().location().toString(), owner.blockPosition());
-            return Status.RUNNING;
-        }
-        LivingEntity threat = threatTo(owner);
-        if (threat != null) { fight(threat); return Status.RUNNING; }
-        double d = me.distanceToSqr(owner);
-        // Left behind, or not getting any closer for a while (a cliff, a river, a hole): come the way a pet would.
-        if (followFrom == null || d <= (comfortable + 3) * (comfortable + 3) || me.blockPosition().distSqr(followFrom) > 4) { followFrom = me.blockPosition(); followStillSince = me.tickCount; }
-        // No teleport fallback in Follow/Come (primitive contract): navigate,
-        // or fail with the blocked reason navigation recorded.
-        if (d > comfortable * comfortable) gotoEntity(owner);
-        else me.getNavigation().stop();
-        me.getLookControl().setLookAt(owner);
-        return Status.RUNNING;
-    }
+    @Override public Status followOwner(double comfortable) { return state.followOwner(comfortable); }
 
     /** Only what is actually attacking: a mob targeting the owner or us, or whatever last hit the owner. Neutral mobs are left alone. */
-    private LivingEntity threatTo(ServerPlayer owner) {
-        return level().getEntitiesOfClass(Mob.class, owner.getBoundingBox().inflate(32), m -> m.isAlive() && m instanceof Enemy
-                && !(m instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon)
-                && (m.getTarget() == owner || m.getTarget() == me || owner.getLastHurtByMob() == m)
-                && (me.distanceToSqr(m) <= 100 || Survivor.traitsOf(m).highThreat() || Survivor.traitsOf(m).shelterMelee()))
-                .stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElse(null);
-    }
+    private LivingEntity threatTo(ServerPlayer owner) { return state.threatTo(owner); }
 
-    @Override
-    public Status stay() { me.getNavigation().stop(); return Status.RUNNING; }
+    @Override public Status stay() { return state.stay(); }
 
-    @Override public Status comeToOwner(double comfortable) {
-        ServerPlayer owner = me.ownerPlayer();
-        if (owner == null) { fail("no owner to come to"); return Status.FAILED; }
-        if (owner.level() != me.level()) { navigate(owner.level().dimension().location().toString(), owner.blockPosition()); return Status.RUNNING; }
-        if (me.distanceToSqr(owner) <= comfortable * comfortable) {
-            me.getNavigation().stop();
-            event("follow", "come", "arrived", owner.blockPosition(), "come terminates on arrival, no teleport");
-            return Status.SUCCESS;
-        }
-        gotoEntity(owner);
-        return Status.RUNNING;
-    }
+    @Override public Status comeToOwner(double comfortable) { return state.comeToOwner(comfortable); }
 
     private int sleepSince = -1;
 
@@ -2944,11 +2786,7 @@ final class EntityBody implements Body {
     /** Stand still at our own cell centre: clearing a falling column beside the
      *  step must not let move-control momentum carry the body into the column,
      *  where fallen sand pushes it up the pile suffocating (arena 51221738707). */
-    private void holdPosition() {
-        me.getNavigation().stop();
-        Vec3 c = Vec3.atBottomCenterOf(me.blockPosition());
-        me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.7);
-    }
+    private void holdPosition() { state.holdPosition(); }
 
     /** True while a falling column still stands over {@code dest} under no solid roof. */
     private boolean fallingColumnAbove(BlockPos dest) {
@@ -4085,16 +3923,7 @@ final class EntityBody implements Body {
 
     @Override public void clearProblem() { reporter.clearProblem(); }
 
-    @Override
-    public boolean escapeIfUnderground() {
-        // The owner is down here too: follow them, don't climb away from them. A different
-        // dimension is the portal-follow path's job, not an ascent.
-        ServerPlayer owner = me.ownerPlayer();
-        if (owner != null && owner.level() != me.level()) return false;
-        if (owner != null && me.distanceToSqr(owner) <= 16 * 16 && owner.getBlockY() <= surfaceAround() - 4)
-            return false;
-        return startEscape("idle");
-    }
+    @Override public boolean escapeIfUnderground() { return state.escapeIfUnderground(); }
 
     /**
      * Below the surface (or roofed in well below it) with nothing to work on here: start
@@ -4105,20 +3934,9 @@ final class EntityBody implements Body {
      * resumes at the surface. A wedged escape's cooldown is honoured so a give-up is
      * not immediately re-entered.
      */
-    private boolean undergroundHere() { return below(8) || enclosedHere() && below(4); }
+    private boolean undergroundHere() { return state.undergroundHere(); }
 
-    private boolean startEscape(String why) {
-        if (escaping) { ascend(); return true; }
-        // Enclosed at surface height counts too: bow milestone run 50924648863 hunted
-        // spiders inside a dark-oak canopy at y=70 (surfaceAround=70, so below(4) was
-        // false), wander oscillated between three leaf cells, and every watchdog abort
-        // replanned the same spider hunt for the 1560s cap with zero string.
-        if (escapeCoolingDown() || surfaceHere() || !(undergroundHere() || enclosedHere() && below(4))) return false;
-        escaping = true;
-        event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
-        ascend();
-        return true;
-    }
+    private boolean startEscape(String why) { return state.startEscape(why); }
 
     /** A cell needs nothing: exact cells hold their block, oriented as the layout wants; other cells hold anything solid. */
     private boolean buildCellDone(BlockPos cell, Goal.Placement pl) {
@@ -6134,8 +5952,8 @@ final class EntityBody implements Body {
     @Override public List<Need> interactionNeeds(String name, String item) {
         return enchanting().interactionNeeds(name, item);
     }
-    @Override public int levelBlocker() { return enchanting().levelBlocker; }
-    @Override public int experienceLevel() { return me.experience().level(); }
+    @Override public int levelBlocker() { return state.levelBlocker(); }
+    @Override public int experienceLevel() { return state.experienceLevel(); }
     @Override public String experienceItem() {
         // Derived from the item registry: whatever item class grants experience on use.
         for (var item : BuiltInRegistries.ITEM)
@@ -9059,5 +8877,94 @@ final class EntityBody implements Body {
         public boolean modLoaded(String id) { return Platform.modLoaded(id); }
         public boolean mayBreak(String blockId) { return PrefsStore.PREFS.mayBreak(blockId); }
         public int ageValue(BlockState s) { return KnowledgeLoader.ageValue(s); }
+    }
+
+    /** State management owner reaches shared body state and helpers through this. */
+    private final class StateAccess implements dev.playertwo.mc.category.state.StateHost {
+        public CompanionEntity me() { return me; }
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public Survivor survivor() { return survivor; }
+        public dev.playertwo.core.survival.Vitals survivorFeel() { return survivor.feel(); }
+        public Status survivorReact(dev.playertwo.core.survival.Instinct.Reflex reflex) { return survivor.react(reflex); }
+        public boolean highThreat(LivingEntity e) { return Survivor.traitsOf(e).highThreat(); }
+        public boolean shelterMelee(LivingEntity e) { return Survivor.traitsOf(e).shelterMelee(); }
+        public void gainXp(int points, String source) { me.gainXp(points, source); }
+        public ItemStack stow(ItemStack stack) { return me.inventory.stow(stack); }
+        public int experienceLevel() { return me.experience().level(); }
+        public void dragonAbandon() { dragon.abandon(); }
+        public int enchantLevelBlocker() { return enchanting().levelBlocker; }
+        public boolean autoLoot() { return SettingsStore.SETTINGS.autoLoot; }
+        public boolean prefsAllowed(String id) { return PrefsStore.PREFS.allowed(id); }
+        public boolean budgetHeavy(ServerLevel level) { return Budget.heavy(level); }
+        public boolean debugOn() { return DebugLog.on(); }
+        public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
+        public void diag(String why) { EntityBody.this.diag(why); }
+        public void clearScaffold() { scaffold.clear(); }
+        public boolean mineCell(BlockPos cell) { return EntityBody.this.mineCell(cell); }
+        public boolean open(BlockPos p) { return EntityBody.this.open(p); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public boolean mayChange(BlockPos p) { return EntityBody.this.mayChange(p); }
+        public void removeItems(String id, int n) { EntityBody.this.removeItems(id, n); }
+        public void keepOrDrop(ItemStack stack) { EntityBody.this.keepOrDrop(stack); }
+        public String scaffoldItem() { return EntityBody.this.scaffoldItem(); }
+        public boolean placeScaffold(BlockPos pos, String id) { return EntityBody.this.placeScaffold(pos, id); }
+        public void dbg(String line) { EntityBody.this.dbg(line); }
+        public boolean usingHeldItem() { return EntityBody.this.usingHeldItem(); }
+        public Status useHeldItemStep() { return EntityBody.this.useHeldItemStep(); }
+        public String dimensionId() { return EntityBody.this.dimensionId(); }
+        public boolean portalTravelling() { return EntityBody.this.portalTravelling(); }
+        public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
+        public void releaseStation() { EntityBody.this.releaseStation(); }
+        public String activity() { return EntityBody.this.activity(); }
+        public void recordMovement(long tick, int x, int y, int z, String activity, String target, String nav) { movement.add(tick, x, y, z, activity, target, nav); }
+        public void watchdog() { EntityBody.this.watchdog(); }
+        public void diagnose() { EntityBody.this.diagnose(); }
+        public String debugSnapshot() { return EntityBody.this.debugSnapshot(); }
+        public void recordSnapshot(long tick, String snapshot) { snapshots.add(tick, snapshot); }
+        public void pickUpItems() { EntityBody.this.pickUpItems(); }
+        public void swim() { EntityBody.this.swim(); }
+        public void scanSeen() { EntityBody.this.scanSeen(); }
+        public boolean spoilCapped(String item) { return EntityBody.this.spoilCapped(item); }
+        public boolean tossedForRoom(ItemEntity ie) { return EntityBody.this.tossedForRoom(ie); }
+        public ItemStack tossSpoilFor(ItemStack rest) { return EntityBody.this.tossSpoilFor(rest); }
+        public void markWork() { EntityBody.this.markWork(); }
+        public Status navigate(String targetDim, BlockPos cell) { return EntityBody.this.navigate(targetDim, cell); }
+        public void fight(LivingEntity enemy) { EntityBody.this.fight(enemy); }
+        public void gotoEntity(net.minecraft.world.entity.Entity e) { EntityBody.this.gotoEntity(e); }
+        public void fail(String why) { EntityBody.this.fail(why); }
+        public int surfaceAround() { return EntityBody.this.surfaceAround(); }
+        public boolean below(int depth) { return EntityBody.this.below(depth); }
+        public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
+        public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
+        public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
+        public boolean ascend() { return EntityBody.this.ascend(); }
+        public int idleTicks() { return idleTicks; }
+        public void setIdleTicks(int value) { idleTicks = value; }
+        public int lastOwnerMove() { return lastOwnerMove; }
+        public void setLastOwnerMove(int value) { lastOwnerMove = value; }
+        public Vec3 lastOwnerPos() { return lastOwnerPos; }
+        public void setLastOwnerPos(Vec3 value) { lastOwnerPos = value; }
+        public String lastDimension() { return lastDimension; }
+        public void setLastDimension(String value) { lastDimension = value; }
+        public LivingEntity lastFought() { return lastFought; }
+        public void setLastFought(LivingEntity value) { lastFought = value; }
+        public BlockPos station() { return station; }
+        public int lastStationTick() { return lastStationTick; }
+        public BlockPos target() { return target; }
+        public int seenCooldown() { return seenCooldown; }
+        public int setSeenCooldown(int value) { seenCooldown = value; return seenCooldown; }
+        public int attackCooldown() { return attackCooldown; }
+        public void setAttackCooldown(int value) { attackCooldown = value; }
+        public long inWallTicks() { return inWallTicks; }
+        public void setInWallTicks(long value) { inWallTicks = value; }
+        public void setSuffocationTick(int value) { suffocationTick = value; }
+        public int absorbed() { return absorbed; }
+        public void setAbsorbed(int value) { absorbed = value; }
+        public BlockPos followFrom() { return followFrom; }
+        public void setFollowFrom(BlockPos value) { followFrom = value; }
+        public void setFollowStillSince(int value) { followStillSince = value; }
+        public boolean escaping() { return escaping; }
+        public void setEscaping(boolean value) { escaping = value; }
+        public String portalTargetDim() { return portalTargetDim; }
     }
 }

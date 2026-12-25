@@ -41,7 +41,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 /** The companion looking after itself and its owner: what it feels, and what it does about it. */
-final class Survivor {
+public final class Survivor {
     private final CompanionEntity me;
     private final EntityBody body;
     private Vitals felt = Vitals.CALM;
