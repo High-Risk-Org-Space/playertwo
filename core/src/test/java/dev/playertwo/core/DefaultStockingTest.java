@@ -78,7 +78,7 @@ class DefaultStockingTest {
                 .noneMatch(n -> n.kind().equals("pickaxe")));
         // Worn single copy: expensive replacement restores more copies.
         var worn = new java.util.ArrayList<>(fullKit());
-        worn.set(0, copy("minecraft:stone_pickaxe", "pickaxe", 1, 0.9));
+        worn.set(0, copy("minecraft:stone_pickaxe", "pickaxe", 1, 0.05));
         int cheap = DefaultStocking.assess(catalog, worn, Map.of(), k -> 1).stream()
                 .filter(n -> n.kind().equals("pickaxe")).findFirst().orElseThrow().copies();
         int dear = DefaultStocking.assess(catalog, worn, Map.of(), k -> 100).stream()

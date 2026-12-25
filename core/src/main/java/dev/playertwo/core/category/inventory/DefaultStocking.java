@@ -99,7 +99,9 @@ public final class DefaultStocking {
             // companion searching for a spare it does not yet need
             // (scenario run 51702844299: fresh pickaxe, oak search).
             if (coverage >= 1.0 - 1e-9) continue;
-            int obtain = Math.max(1, (int) Math.ceil(target - coverage - 1e-9));
+            // Half-copy tolerance: one fresh copy overshooting the target
+            // is enough; only expensive replacement justifies a second.
+            int obtain = Math.max(1, (int) Math.ceil(target - coverage - 0.5));
             needs.add(new Need(kind, adequate, coverage, target, obtain,
                     Math.min(obtain, storedAdequate),
                     kind + " coverage " + String.format("%.2f", coverage)
