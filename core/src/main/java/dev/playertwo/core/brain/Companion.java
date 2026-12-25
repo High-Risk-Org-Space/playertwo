@@ -215,7 +215,7 @@ public final class Companion {
                                 .map(stage -> stage.category().label() + ": " + stage.what())
                                 .collect(java.util.stream.Collectors.joining(" -> ")));
         goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
-        prereqIndex = 0; prereqDone = false; locatorTried = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
+        prereqIndex = 0; prereqDone = false; locatorTried = false; locatorLogged = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -514,13 +514,15 @@ public final class Companion {
     }
 
     private boolean locatorTried;
+    private boolean locatorLogged;
     /** Explore composition: obtain a declared locator (compass) via planner first where
      *  the body says one is obtainable, then Finding (compass route or biome/xyz fallback). */
     private void tickExplore(Goal.Explore e) {
         if (!locatorTried) {
             String need = body.locatorNeed(e.kind());
             if (need != null) {
-                body.decision("find-locator", e.kind(), "obtaining " + need + " before searching");
+                if (!locatorLogged) { locatorLogged = true;
+                    body.decision("find-locator", e.kind(), "obtaining " + need + " before searching"); }
                 switch (executePlan(need, 1)) {
                     case DONE -> { planned = false; locatorTried = true; }
                     case FAILED -> { planned = false; locatorTried = true;
