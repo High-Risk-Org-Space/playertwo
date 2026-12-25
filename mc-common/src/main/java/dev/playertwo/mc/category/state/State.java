@@ -2,6 +2,7 @@ package dev.playertwo.mc.category.state;
 
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.mc.CompanionEntity;
+import dev.playertwo.mc.Compat;
 import dev.playertwo.mc.Survivor;
 import java.util.Comparator;
 import net.minecraft.core.BlockPos;
