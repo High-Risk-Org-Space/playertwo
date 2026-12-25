@@ -226,6 +226,25 @@ public interface Body {
     /** Tools of which every held copy is nearly worn out, so a replacement is wanted. */
     default Set<String> wornOut() { return Set.of(); }
     /**
+     * Carried tool copies with remaining durability, for default stocking
+     * coverage (docs/default-stocking-spec.md). Platform bodies report
+     * real per-copy durability; the default derives kind/tier from the
+     * item id and treats worn-out kinds as nearly spent.
+     */
+    default java.util.List<dev.playertwo.core.category.inventory.DefaultStocking.Copy> toolCopies() {
+        var catalog = new dev.playertwo.core.knowledge.ToolCatalog();
+        var out = new java.util.ArrayList<dev.playertwo.core.category.inventory.DefaultStocking.Copy>();
+        inventory().forEach((item, n) -> {
+            String kind = catalog.kindOf(item);
+            if (kind == null) return;
+            double left = wornOut().contains(item) ? 0.05 : 1.0;
+            for (int i = 0; i < n; i++)
+                out.add(new dev.playertwo.core.category.inventory.DefaultStocking.Copy(
+                        item, kind, catalog.tierOf(item), left));
+        });
+        return out;
+    }
+    /**
      * Fingerprint of the state a failed plan depended on: searched area,
      * dimension, surface/underground class, inventory/tools, stored items.
      * Failed-source exclusions clear only when this changes; a rest/timer

@@ -20,7 +20,7 @@ public final class Preferences {
     public final Set<String> preferredRecipes = new LinkedHashSet<>();
     public final Set<String> disabledRecipes = new LinkedHashSet<>();
     public final List<IdleWant> idleWants = new ArrayList<>();
-    public static final int IDLE_WANTS_V = 6;
+    public static final int IDLE_WANTS_V = 7;
 
     /**
      * Keep at least {@code stock} of a tag on hand while idle ("#minecraft:logs",

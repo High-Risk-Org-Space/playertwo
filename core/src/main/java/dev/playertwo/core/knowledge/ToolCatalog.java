@@ -10,6 +10,8 @@ public final class ToolCatalog {
     public static final List<String> TIERS = List.of("wood", "stone", "iron", "diamond", "netherite");
     private static final List<String> VANILLA_PREFIX = List.of("wooden", "stone", "iron", "diamond", "netherite");
     private static final List<String> KINDS = List.of("pickaxe", "axe", "shovel", "hoe", "sword");
+    /** Kinds that dig/break by material type: default stocking keeps one of each plus spare coverage. */
+    public static final List<String> DIGGING_KINDS = List.of("pickaxe", "axe", "shovel", "hoe", "shears");
     /** Armour slots are equipment kinds too, so {@code helmet:iron} names a requirement the
      *  same way {@code pickaxe:iron} does. Tier ladder maps onto armour materials:
      *  wood=leather, stone=chainmail/golden, iron, diamond, netherite. */
@@ -65,6 +67,14 @@ public final class ToolCatalog {
         var byTier = tools.get(kind);
         if (byTier == null || tier < 0 || tier >= byTier.size()) return List.of();
         return List.copyOf(byTier.get(tier));
+    }
+
+    /** Highest tier with a registered item of {@code kind}, or -1. */
+    public int maxTier(String kind) {
+        var byTier = tools.get(kind);
+        if (byTier == null) return -1;
+        for (int t = byTier.size() - 1; t >= 0; t--) if (!byTier.get(t).isEmpty()) return t;
+        return -1;
     }
 
     /** Tool category ({@code "pickaxe"}, {@code "axe"}, etc.) for a known tool, or {@code null}. */

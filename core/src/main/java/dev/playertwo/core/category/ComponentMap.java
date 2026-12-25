@@ -59,6 +59,7 @@ public final class ComponentMap {
             c("core/src/main/java/dev/playertwo/core/category/Composition.java", "Composition", GOAL, "goal/step/source/job decomposition into categories"),
             c("core/src/main/java/dev/playertwo/core/category/finding/Exploration.java", "Exploration", cat(Category.FINDING), "long-range exploration maths: bearings, triangulation"),
             c("core/src/main/java/dev/playertwo/core/category/interaction/TableOffers.java", "TableOffers", cat(Category.INTERACTION), "choosing between enchanting-table offers"),
+            c("core/src/main/java/dev/playertwo/core/category/inventory/DefaultStocking.java", "DefaultStocking", cat(Category.INVENTORY), "default kit: tool per digging kind, spare coverage by replacement cost"),
             c("core/src/main/java/dev/playertwo/core/category/inventory/Restock.java", "Restock", cat(Category.INVENTORY), "restock marks and target counts"),
             c("core/src/main/java/dev/playertwo/core/category/placing/MachineGroupLayout.java", "MachineGroupLayout", cat(Category.PLACING), "grouped-machine placement layout"),
             c("core/src/main/java/dev/playertwo/core/category/state/Hunger.java", "Hunger", cat(Category.STATE_MANAGEMENT), "own hunger state"),
