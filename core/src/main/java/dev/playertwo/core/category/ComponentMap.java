@@ -162,6 +162,8 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/category/finding/FindingHost.java", "FindingHost", cat(Category.FINDING), "narrow seam from Finder into unextracted EntityBody state"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/farming/Farming.java", "Farming", cat(Category.FARMING), "farming owner: tree felling, replanting and crop growing"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/farming/FarmingHost.java", "FarmingHost", cat(Category.FARMING), "access from the body to the farming owner"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/interaction/Interaction.java", "Interaction", cat(Category.INTERACTION), "interaction category owner: portals, beds/sleep, machine & blueprint fitting, stations, Blood Magic altar/orbs"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/interaction/InteractionHost.java", "InteractionHost", cat(Category.INTERACTION), "host interface from EntityBody to the Interaction owner"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/Bag.java", "Bag", cat(Category.INVENTORY), "inside of a backpack item"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/Inventory.java", "Inventory", cat(Category.INVENTORY), "inventory owner: carried accounting, room/spoil tossing, retrieval, restock, tool choice, policy/surplus and auto-deposit"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/InventoryHost.java", "InventoryHost", cat(Category.INVENTORY), "narrow seam from Inventory into unextracted EntityBody state"),
