@@ -74,7 +74,7 @@ final class WorkRunner {
         // replace that record, so the cached copy can still be the incomplete order
         // (haul with no destination, brew with no ingredient) after the follow-up command.
         if (order.id() != 0) {
-            var latest = WorldData.get(level().getServer()).orders(me.ownerId()).get(order.id());
+            var latest = WorldData.get(level().getServer()).orders(me.dataOwner()).get(order.id());
             if (latest.isPresent()) order = latest.get();
         }
         if (!order.equals(task)) { task = order; target = null; scanAt = 0; wait = 0; skip.clear(); brewStage = 0; body.restrict(null); }
@@ -596,7 +596,7 @@ final class WorkRunner {
                 s.shrink(in); body.cleanEmpty();
                 me.swing(InteractionHand.MAIN_HAND);
                 me.gain("haul", 1);
-                Containers.observe(level(), sink, me.ownerId());
+                Containers.observe(level(), sink, me.dataOwner());
                 return Status.RUNNING;
             }
         }
@@ -620,7 +620,7 @@ final class WorkRunner {
                 if (out.isEmpty()) continue;
                 body.keepOrDrop(out);
                 me.swing(InteractionHand.MAIN_HAND);
-                Containers.observe(level(), source, me.ownerId());
+                Containers.observe(level(), source, me.dataOwner());
                 return Status.RUNNING;
             }
         }
@@ -658,7 +658,7 @@ final class WorkRunner {
                 in += put;
                 if (put < chunk.getCount()) body.keepOrDrop(Compat.copyWithCount(chunk, chunk.getCount() - put));
             }
-            if (in > 0) { me.gain("haul", 1); Containers.observe(level(), sortTo, me.ownerId()); }
+            if (in > 0) { me.gain("haul", 1); Containers.observe(level(), sortTo, me.dataOwner()); }
             sortItem = null;
             return Status.RUNNING;
         }
@@ -680,7 +680,7 @@ final class WorkRunner {
                     ItemStack out = extractId(boxes.get(from), id, Math.min(e.getValue(), max));
                     if (out.isEmpty()) continue;
                     body.keepOrDrop(out);
-                    Containers.observe(level(), boxes.get(from), me.ownerId());
+                    Containers.observe(level(), boxes.get(from), me.dataOwner());
                     sortItem = id; sortTo = boxes.get(to);
                     return Status.RUNNING;
                 }
@@ -709,10 +709,10 @@ final class WorkRunner {
                         in += put;
                         if (put < chunk.getCount()) body.keepOrDrop(Compat.copyWithCount(chunk, chunk.getCount() - put));
                     }
-                    if (in > 0) { me.gain("keep", 1); Containers.observe(level(), sink, me.ownerId()); return Status.RUNNING; }
+                    if (in > 0) { me.gain("keep", 1); Containers.observe(level(), sink, me.dataOwner()); return Status.RUNNING; }
                     continue;
                 }
-                var elsewhere = WorldData.get(level().getServer()).storage(me.ownerId()).holding(id, WorldData.spot(level(), me.blockPosition()), Logistics.RANGE)
+                var elsewhere = WorldData.get(level().getServer()).storage(me.dataOwner()).holding(id, WorldData.spot(level(), me.blockPosition()), Logistics.RANGE)
                         .stream().map(WorldData::pos).filter(p -> !sinks.contains(p)).findFirst();
                 if (elsewhere.isEmpty()) {
                     // A storage network may be able to make more by itself.
@@ -721,7 +721,7 @@ final class WorkRunner {
                 }
                 if (!body.walkTo(elsewhere.get())) return Status.RUNNING;
                 ItemStack out = extractId(elsewhere.get(), id, Math.min(missing, new ItemStack(item(id)).getMaxStackSize()));
-                Containers.observe(level(), elsewhere.get(), me.ownerId());
+                Containers.observe(level(), elsewhere.get(), me.dataOwner());
                 if (out.isEmpty()) continue;
                 body.keepOrDrop(out);
                 return Status.RUNNING;

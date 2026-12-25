@@ -380,7 +380,7 @@ public final class CompanionMenu extends AbstractContainerMenu {
     private void startJob(String job, boolean order, ServerPlayer sp) {
         if (order) {
             var data = WorldData.get(sp.getServer());
-            var o = data.orders(companion.ownerId()).add(job, WorldData.spot(sp.serverLevel(), sp.blockPosition()),
+            var o = data.orders(companion.dataOwner()).add(job, WorldData.spot(sp.serverLevel(), sp.blockPosition()),
                     dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS);
             data.changed();
             sp.sendSystemMessage(Component.literal("<" + companion.getName().getString() + "> Order " + o.describe() + "."));

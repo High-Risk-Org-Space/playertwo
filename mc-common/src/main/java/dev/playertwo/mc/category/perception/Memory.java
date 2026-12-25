@@ -36,7 +36,7 @@ public final class Memory {
 
     public void registerPoi(Pois.Kind kind, String name, BlockPos at, int radius, String detail) {
         var data = WorldData.get(level().getServer());
-        if (!data.pois(me.ownerId()).register(kind, name, WorldData.spot(level(), at), radius, detail)) return;
+        if (!data.pois(me.dataOwner()).register(kind, name, WorldData.spot(level(), at), radius, detail)) return;
         data.changed();
         reporter.event("poi", "registerPoi", kind.name().toLowerCase(Locale.ROOT), at, name + " " + detail);
     }
@@ -51,7 +51,7 @@ public final class Memory {
 
     /** Nearest shared POI of a kind in this dimension, or null. */
     public BlockPos poiAt(Pois.Kind kind) {
-        var poi = WorldData.get(level().getServer()).pois(me.ownerId())
+        var poi = WorldData.get(level().getServer()).pois(me.dataOwner())
                 .nearest(kind, WorldData.spot(level(), me.blockPosition()));
         return poi.map(p -> WorldData.pos(p.at())).orElse(null);
     }
@@ -61,7 +61,7 @@ public final class Memory {
      *  prices a far site honestly. Quantified goals only: this changes source
      *  cost, never invents a goal. */
     public void refreshPoiFactors() {
-        var pois = WorldData.get(level().getServer()).pois(me.ownerId());
+        var pois = WorldData.get(level().getServer()).pois(me.dataOwner());
         Map<String, Double> factors = new HashMap<>();
         var here = WorldData.spot(level(), me.blockPosition());
         for (var poi : pois.all()) {
@@ -88,7 +88,7 @@ public final class Memory {
         try { kind = Pois.Kind.valueOf(kindName.toUpperCase(Locale.ROOT)); }
         catch (IllegalArgumentException e) { return "unknown POI kind " + kindName + " (base farm ranch mine construction station storage portal)"; }
         var data = WorldData.get(level().getServer());
-        data.pois(me.ownerId()).assign(kind, name, WorldData.spot(level(), at), 32);
+        data.pois(me.dataOwner()).assign(kind, name, WorldData.spot(level(), at), 32);
         data.changed();
         reporter.event("poi", "assignPoi", kind.name().toLowerCase(Locale.ROOT), at, name);
         return kind.name().toLowerCase(Locale.ROOT) + " '" + name + "' set at " + at.toShortString()
@@ -100,13 +100,13 @@ public final class Memory {
         try { kind = Pois.Kind.valueOf(kindName.toUpperCase(Locale.ROOT)); }
         catch (IllegalArgumentException e) { return "unknown POI kind " + kindName; }
         var data = WorldData.get(level().getServer());
-        boolean removed = data.pois(me.ownerId()).remove(kind, name);
+        boolean removed = data.pois(me.dataOwner()).remove(kind, name);
         if (removed) data.changed();
         return removed ? "cleared " + kindName + (name == null ? "" : " '" + name + "'") : "no such POI";
     }
 
     public String poiSummary() {
-        var all = WorldData.get(level().getServer()).pois(me.ownerId()).all();
+        var all = WorldData.get(level().getServer()).pois(me.dataOwner()).all();
         if (all.isEmpty()) return "none";
         StringBuilder b = new StringBuilder();
         for (var p : all) b.append(p.kind()).append(' ').append(p.name()).append(" @ ").append(p.at().dim())

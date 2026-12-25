@@ -472,14 +472,14 @@ final class Explorer {
                 ? new dev.playertwo.core.work.Spot("minecraft:overworld", me.getBlockX() * 8, me.getBlockY(), me.getBlockZ() * 8)
                 : WorldData.spot(body.level(), me.blockPosition());
         WorldData data = WorldData.get(body.level().getServer());
-        data.orders(me.ownerId()).place("nether_portal", spot);
+        data.orders(me.dataOwner()).place("nether_portal", spot);
         data.changed();
         body.dbg("portal: remembered the overworld portal around " + spot.x() + ", " + spot.z());
     }
 
     /** Where to walk to find the portal again, in this dimension's coordinates; null if none is remembered. */
     private Point rememberedPortalLeg() {
-        var spot = WorldData.get(body.level().getServer()).orders(me.ownerId()).place("nether_portal");
+        var spot = WorldData.get(body.level().getServer()).orders(me.dataOwner()).place("nether_portal");
         if (spot.isEmpty() || !spot.get().dim().equals("minecraft:overworld")) return null;
         if (body.dimensionId().equals("minecraft:the_nether"))
             return new Point(spot.get().x() / 8.0, spot.get().z() / 8.0);

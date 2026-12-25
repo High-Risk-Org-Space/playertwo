@@ -32,8 +32,8 @@ final class Manager {
     static String apply(ServerPlayer sender, CompanionEntity c, Manage m) {
         String said = "<" + c.getName().getString() + "> ";
         var data = WorldData.get(c.level().getServer());
-        Orders orders = data.orders(c.ownerId());
-        Storage storage = data.storage(c.ownerId());
+        Orders orders = data.orders(c.dataOwner());
+        Storage storage = data.storage(c.dataOwner());
         switch (m.verb()) {
             case STATUS: return said + status(c);
             case WHY: return said + why(c);
@@ -114,7 +114,7 @@ final class Manager {
                 ServerLevel level = WorldData.level(c.level().getServer(), at);
                 if (level == null || !Containers.isStorage(level, p)) return said + "Look at a container when you say that.";
                 Storage.Mark mark = m.value().startsWith("deposit") ? Storage.Mark.DEPOSIT : m.value().startsWith("exclude") ? Storage.Mark.EXCLUDED : Storage.Mark.NONE;
-                Containers.observe(level, p, c.ownerId());
+                Containers.observe(level, p, c.dataOwner());
                 storage.mark(at, mark); data.changed();
                 return said + (mark == Storage.Mark.DEPOSIT ? "I'll put things in that one." : mark == Storage.Mark.EXCLUDED ? "I'll leave that one alone." : "That one is ordinary again.");
             }

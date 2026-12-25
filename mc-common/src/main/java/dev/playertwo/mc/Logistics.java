@@ -36,7 +36,7 @@ final class Logistics {
 
     void unloadAt(BlockPos p) { chosen = p; full.clear(); }
 
-    private Storage storage() { return WorldData.get(body.level().getServer()).storage(me.ownerId()); }
+    private Storage storage() { return WorldData.get(body.level().getServer()).storage(me.dataOwner()); }
     private Spot here() { return WorldData.spot(body.level(), me.blockPosition()); }
     private static Item item(String id) {
         return BuiltInRegistries.ITEM.get(Compat.id(dev.playertwo.core.knowledge.Filled.base(id)));
@@ -47,7 +47,7 @@ final class Logistics {
         // Full fetch range: base storage a short walk away must be known before planning,
         // or the companion gathers what a chest already holds.
         var near = Containers.around(body.level(), me.blockPosition(), RANGE, SCAN_HEIGHT);
-        for (BlockPos p : near) Containers.observe(body.level(), p, me.ownerId());
+        for (BlockPos p : near) Containers.observe(body.level(), p, me.dataOwner());
         if (!near.isEmpty()) body.noteStorage(near.get(0));
     }
 
@@ -63,7 +63,7 @@ final class Logistics {
         if (!body.walkTo(next)) return Status.RUNNING;
         toScan.poll();
         me.swing(InteractionHand.MAIN_HAND);
-        Containers.observe(body.level(), next, me.ownerId());
+        Containers.observe(body.level(), next, me.dataOwner());
         seen++;
         return Status.RUNNING;
     }
@@ -185,7 +185,7 @@ final class Logistics {
             ItemStack rest = me.inventory.stow(out);
             if (!rest.isEmpty()) { me.spawnAtLocation(rest); body.fail("my backpack is full"); return Status.FAILED; }
         }
-        Containers.observe(body.level(), at, me.ownerId());
+        Containers.observe(body.level(), at, me.dataOwner());
         // An unobservable or already emptied container mustn't be tried for ever.
         if (storage().holding(id, here(), RANGE).contains(from.get(0)) && need > 0) storage().gone(from.get(0));
         if (body.count(id) - baseline >= count) { withdrawKey = null; return Status.SUCCESS; }
@@ -233,7 +233,7 @@ final class Logistics {
             left |= in < e.getValue();
         }
         body.cleanEmpty();
-        Containers.observe(body.level(), at, me.ownerId());
+        Containers.observe(body.level(), at, me.dataOwner());
         if (!moved) full.add(at);
         if (chosen != null && left && !moved) { chosen = null; body.fail("that container is full"); return Status.FAILED; }
         if (left) return Status.RUNNING;
@@ -269,7 +269,7 @@ final class Logistics {
             me.swing(InteractionHand.MAIN_HAND);
             return Status.RUNNING;
         }
-        var place = WorldData.get(body.level().getServer()).orders(me.ownerId()).place(to);
+        var place = WorldData.get(body.level().getServer()).orders(me.dataOwner()).place(to);
         if (place.isEmpty()) { body.fail("I don't know a place called " + to); deliveryKey = null; return Status.FAILED; }
         if (!WorldData.here(body.level(), place.get())) {
             Status st = body.navigate(place.get().dim(), WorldData.pos(place.get()));
@@ -288,7 +288,7 @@ final class Logistics {
             }
             if (in == 0) continue;
             delivered += in;
-            Containers.observe(body.level(), p, me.ownerId());
+            Containers.observe(body.level(), p, me.dataOwner());
             me.swing(InteractionHand.MAIN_HAND);
             return Status.RUNNING;
         }
