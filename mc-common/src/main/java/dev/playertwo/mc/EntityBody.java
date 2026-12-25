@@ -94,6 +94,8 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** Farming owner: tree felling, replanting, crop growing. */
+    final dev.playertwo.mc.category.farming.Farming farming;
     /** Ranching owner: herd breeding/luring/penning/culling and item-on-entity/fluid use. */
     final dev.playertwo.mc.category.ranching.Ranching ranching;
     /** Finding owner. */
@@ -112,6 +114,7 @@ final class EntityBody implements Body {
         reporter.bind(new CommunicationAccess());
         sight = new dev.playertwo.mc.category.perception.Sight(me, seen, SCAN_RADIUS);
         memory = new dev.playertwo.mc.category.perception.Memory(me, seen, reporter);
+        farming = new dev.playertwo.mc.category.farming.Farming(new FarmingAccess());
         ranching = new dev.playertwo.mc.category.ranching.Ranching(new RanchingAccess());
         finder = new dev.playertwo.mc.category.finding.Finder(me, sight, memory, reporter, REACH_SQ, SCAN_RADIUS, new FindingAccess());
         inv = new dev.playertwo.mc.category.inventory.Inventory(me, sight, reporter, REACH_SQ, new InventoryAccess());
@@ -3671,103 +3674,29 @@ final class EntityBody implements Body {
     }
 
     /** Aiming at any log of a tree means starting at its foot. */
-    private void aimAtTrunk() {
-        if (target == null || !level().getBlockState(target).is(BlockTags.LOGS)) return;
-        if (!tree.contains(target)) {
-            Set<BlockPos> found = grownTree(target);
-            if (found.isEmpty()) return;
-            tree.clear(); tree.addAll(found); treeRetries = 0; treeModIdle = false;
-            BlockPos foot0 = footOfTree();
-            if (foot0 != null) { replantAt = foot0; replantLog = BuiltInRegistries.BLOCK.getKey(level().getBlockState(foot0).getBlock()).toString(); plantedTick = -1; }
-        }
-        BlockPos foot = footOfTree();
-        if (foot != null) {
-            target = foot;
-            if (treeFoot == null || foot.getY() <= treeFoot.getY()) {
-                treeFoot = foot;
-                treeSpecies = BuiltInRegistries.BLOCK.getKey(level().getBlockState(foot).getBlock()).getPath()
-                        .replace("_log", "").replace("_stem", "").replace("stripped_", "");
-            }
-        }
-    }
+    private void aimAtTrunk() { farming.aimAtTrunk(); }
 
     /**
      * Default after felling: put a sapling back where the tree stood (same species if
      * carried or dropped by the leaves, else any sapling), so the forest regrows.
      */
-    private boolean replantTree() {
-        BlockPos foot = treeFoot;
-        treeFoot = null;
-        if (foot == null || !level().getBlockState(foot).isAir()) return false;
-        var ground = level().getBlockState(foot.below());
-        if (!ground.is(BlockTags.DIRT)) return false;
-        absorbFresh(new net.minecraft.world.phys.AABB(foot).inflate(4.0));
-        int slot = me.inventory.find(st -> idOf(st).contains(treeSpecies == null ? "" : treeSpecies)
-                && (idOf(st).endsWith("_sapling") || idOf(st).endsWith("_propagule")));
-        if (slot < 0) slot = me.inventory.find(st -> idOf(st).endsWith("_sapling") || idOf(st).endsWith("_propagule"));
-        if (slot < 0) return false;
-        var sapling = me.inventory.getItem(slot).getItem();
-        Block block = Block.byItem(sapling);
-        if (block == net.minecraft.world.level.block.Blocks.AIR) return false;
-        me.inventory.getItem(slot).shrink(1);
-        level().setBlock(foot, block.defaultBlockState(), 3);
-        registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "trees", foot, 32, idOf(new ItemStack(sapling)));
-        event("farm", "replantTree", "plant", foot, idOf(new ItemStack(sapling)));
-        dbg("replanted " + idOf(new ItemStack(sapling)) + " at " + foot.toShortString());
-        return false; // planted in one tick; tidying continues
-    }
+    private boolean replantTree() { return farming.replantTree(); }
 
     private BlockPos footOfTree() {
         return dev.playertwo.mc.category.perception.Recognition.footOfTree(tree, skipUntil, chopping, me.blockPosition(), level());
     }
 
-    private boolean treeModActs(ItemStack tool) {
-        if (treeModIdle) return false;
-        if (Platform.modLoaded("treechop")) return true;
-        return tool.getItem() instanceof net.minecraft.world.item.AxeItem && (Platform.modLoaded("fallingtree") || Platform.modLoaded("treeharvester"));
-    }
+    private boolean treeModActs(ItemStack tool) { return farming.treeModActs(tool); }
 
     private net.minecraft.world.phys.AABB treeBox() {
         return dev.playertwo.mc.category.perception.Recognition.treeBox(tree);
     }
 
     /** The foot has just been cut: bring down the rest, unless a tree mod already has. */
-    private void fell(ServerPlayer fake, BlockPos cut, boolean byMod) {
-        int before = tree.size();
-        tree.remove(cut);
-        tree.removeIf(p -> !level().getBlockState(p).is(BlockTags.LOGS));
-        if (byMod) {
-            // Installed but did nothing (switched off, tree too big for it...): do it ourselves from here on.
-            if (before > 1 && tree.size() == before - 1) treeModIdle = true;
-            return;
-        }
-        for (BlockPos p : List.copyOf(tree)) {
-            BlockState s = level().getBlockState(p);
-            if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) { tree.remove(p); continue; }
-            fake.setItemInHand(InteractionHand.MAIN_HAND, equipBestTool(s));
-            fake.gameMode.destroyBlock(p);
-            cleanEmpty();
-            if (level().getBlockState(p).isAir()) tree.remove(p);
-        }
-    }
+    private void fell(ServerPlayer fake, BlockPos cut, boolean byMod) { farming.fell(fake, cut, byMod); }
 
     /** Whatever is left of the tree, log by log. RUNNING until it is all down or truly out of reach. */
-    private Status finishTree() {
-        tree.removeIf(p -> !level().getBlockState(p).is(BlockTags.LOGS) && !p.equals(chopping));
-        if (tree.isEmpty()) { tryReplant(); return Status.SUCCESS; }
-        BlockPos next = footOfTree();
-        if (next == null) {
-            if (treeRetries < 1 && !scaffold.isEmpty()) return tearDownScaffold(); // try again from the ground, from another side
-            if (treeRetries++ < 1) { tree.forEach(skipUntil::remove); return Status.RUNNING; }
-            say("I couldn't reach the rest of that tree."); tree.clear();
-            return Status.SUCCESS;
-        }
-        if (next.distSqr(me.blockPosition()) > 48 * 48) { tree.clear(); return Status.SUCCESS; } // led far away since
-        if (!next.equals(target)) { target = next; detour = null; resetMining("vein", "next vein block"); bestDist = Double.MAX_VALUE; noProgress = 0; }
-        String id = BuiltInRegistries.BLOCK.getKey(level().getBlockState(next).getBlock()).toString();
-        if (mineStep(new Source(Source.Kind.BLOCK, id, 1, 1, null)) == Status.FAILED) tree.clear();
-        return Status.RUNNING;
-    }
+    private Status finishTree() { return farming.finishTree(); }
 
     /**
      * A felled tree is a renewable supply, not a one-off: collect the saplings its leaves
@@ -3775,100 +3704,13 @@ final class EntityBody implements Body {
      * sapling is growing there. Leaves decay after the logs go, so this is retried on
      * later log gathers, not only at fell time.
      */
-    private boolean tryReplant() {
-        if (replantAt == null || replantLog == null) return false;
-        String wood = replantLog.replace("_log", "").replace("_wood", "").replace("_stem", "");
-        for (String id : List.of(wood + "_sapling", wood + "_propagule")) {
-            var block = BuiltInRegistries.BLOCK.get(Compat.id(id));
-            if (!block.defaultBlockState().isAir() && level().getBlockState(replantAt).is(block)) return true; // already planted, growing
-        }
-        if (!level().getBlockState(replantAt).isAir()) return false;
-        // Break the remaining canopy ourselves: its leaves drop the saplings, and waiting
-        // for decay loses them to despawn at high tick rates.
-        for (BlockPos q : BlockPos.betweenClosed(replantAt.offset(-3, 1, -3), replantAt.offset(3, 9, 3))) {
-            if (level().getBlockState(q).is(BlockTags.LEAVES) && mayChange(q)) {
-                fakePlayer().gameMode.destroyBlock(q);
-                absorbFresh(new net.minecraft.world.phys.AABB(q).inflate(3.0));
-            }
-        }
-        // Saplings the decaying leaves dropped near the foot, however old.
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, new net.minecraft.world.phys.AABB(replantAt).inflate(6.0, 4.0, 6.0),
-                e -> e.isAlive() && (idOf(e.getItem()).endsWith("_sapling") || idOf(e.getItem()).endsWith("_propagule")))) {
-            ItemStack rest = me.inventory.stow(ie.getItem().copy());
-            if (rest.isEmpty()) ie.discard(); else ie.setItem(rest);
-        }
-        // Plant every sapling the canopy dropped, spaced around the foot: whichever grows
-        // first is the next tree, and the rest are the stand after it.
-        boolean planted = false;
-        for (String id : List.of(wood + "_sapling", wood + "_propagule")) {
-            var item = BuiltInRegistries.ITEM.get(Compat.id(id));
-            if (!(item instanceof net.minecraft.world.item.BlockItem bi)) continue;
-            BlockState sapling = bi.getBlock().defaultBlockState();
-            for (BlockPos at : List.of(replantAt, replantAt.offset(2, 0, 0), replantAt.offset(-2, 0, 0),
-                    replantAt.offset(0, 0, 2), replantAt.offset(0, 0, -2), replantAt.offset(2, 0, 2))) {
-                if (count(id) == 0) break;
-                if (!level().getBlockState(at).isAir() || !sapling.canSurvive(level(), at) || !mayChange(at)) continue;
-                level().setBlock(at, sapling, 3);
-                removeItems(id, 1);
-                planted = true;
-                dbg("replanted " + id + " at " + at.toShortString());
-            }
-        }
-        if (planted && plantedTick < 0) plantedTick = me.tickCount;
-        return planted;
-    }
+    private boolean tryReplant() { return farming.tryReplant(); }
 
     /** No log in sight, but our replanted sapling is growing: wait for it, bounded, instead of wandering off. */
-    private boolean waitingForTree(Block wantedLog) {
-        // Only wait for a tree that can satisfy this job: waiting on a replanted
-        // birch for an oak_log gather stood in place 14249 ticks in a birch forest
-        // while the shelter cap burned (build run 51176672608). A different
-        // species means search/fail/replan to the species that is actually here.
-        if (replantLog == null) return false;
-        Block replantBlock = BuiltInRegistries.BLOCK.get(Compat.id(replantLog));
-        if (!replantBlock.equals(wantedLog) && !wanted.contains(replantBlock)) return false;
-        // Waiting is one search option, not a substitute for searching: a player
-        // chops another tree while the sapling grows. Cap continuous waiting,
-        // then wander search resumes; growth also stalls at dusk/in shade, so an
-        // unbounded wait burned 13567 ticks of base kit (build 51177696889).
-        if (me.tickCount < treeWaitCooldownUntil) return false;
-        if (treeWaitStartTick < 0) treeWaitStartTick = me.tickCount;
-        if (me.tickCount - treeWaitStartTick > 2400) {
-            treeWaitStartTick = -1;
-            treeWaitCooldownUntil = me.tickCount + 4800;
-            dbg("sapling at " + replantAt.toShortString() + " not grown yet: searching other trees meanwhile");
-            return false;
-        }
-        if (!tryReplant()) { treeWaitStartTick = -1; return false; }
-        patient(); pendingAbort = false; // standing by a growing tree is the work
-        if (plantedTick < 0) plantedTick = me.tickCount;
-        // Clear the old canopy over the sapling: shade stops growth, and its leaves drop more saplings.
-        for (int y = 1; y <= 8; y++) {
-            BlockPos above = replantAt.above(y);
-            if (level().getBlockState(above).is(BlockTags.LEAVES) && mayChange(above)) {
-                fakePlayer().gameMode.destroyBlock(above);
-                absorbFresh(new net.minecraft.world.phys.AABB(above).inflate(3.0));
-            }
-        }
-        if (me.tickCount - plantedTick > 20 * 1800) {
-            dbg("replanted sapling at " + replantAt.toShortString() + " still not grown: state=" + level().getBlockState(replantAt)
-                    + " light=" + level().getMaxLocalRawBrightness(replantAt) + " below=" + level().getBlockState(replantAt.below())
-                    + " gameTime=" + level().getGameTime() + " waitedTicks=" + (me.tickCount - plantedTick));
-            replantAt = null; plantedTick = -1; return false;
-        }
-        return true;
-    }
+    private boolean waitingForTree(Block wantedLog) { return farming.waitingForTree(wantedLog); }
 
     /** The nearest block of the same ore touching the vein we're on that we haven't given up on. */
-    private BlockPos nextOfVein() {
-        BlockPos best = null; double bd = Double.MAX_VALUE;
-        for (BlockPos q : BlockPos.betweenClosed(veinAnchor.offset(-2, -2, -2), veinAnchor.offset(2, 2, 2))) {
-            if (!level().getBlockState(q).is(veinBlock) || skipUntil.containsKey(q) || !exposed(q) || unsafe(q)) continue;
-            double d = q.distSqr(me.blockPosition());
-            if (d < bd) { bd = d; best = q.immutable(); }
-        }
-        return best;
-    }
+    private BlockPos nextOfVein() { return farming.nextOfVein(); }
 
     BlockPos findBlock(Block block) { return finder.findBlock(block); }
     BlockPos findBlock(Set<Block> blocks) { return finder.findBlock(blocks); }
@@ -5602,113 +5444,7 @@ final class EntityBody implements Body {
      * wait for ripening, until {@code want} more of {@code item} are carried.
      * One source in the planner's cost order, not a vague farm order.
      */
-    private Status growStep(Source src, String item, int want) {
-        if (approachDrops()) return Status.RUNNING;
-        Block cropBlock = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
-        int have = count(item) - jobBaseline;
-        BlockPos c = me.blockPosition();
-        BlockPos ripe = null; int growing = 0; int maxAge = -1; double bestD = Double.MAX_VALUE;
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -SCAN_RADIUS; x <= SCAN_RADIUS; x++) for (int y = -4; y <= 4; y++) for (int z = -SCAN_RADIUS; z <= SCAN_RADIUS; z++) {
-            m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-            var st = level().getBlockState(m);
-            if (!st.is(cropBlock)) continue;
-            if (KnowledgeLoader.ripe(st)) {
-                double d = x * x + y * y + z * z;
-                if (d < bestD) { bestD = d; ripe = m.immutable(); }
-            } else { growing++;
-                maxAge = Math.max(maxAge, KnowledgeLoader.ageValue(st)); }
-        }
-        if (ripe != null) {
-            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(ripe)) > REACH_SQ) { gotoWithinReach(ripe); return Status.RUNNING; }
-            me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
-            fakePlayer().gameMode.destroyBlock(ripe);
-            absorbFresh(new net.minecraft.world.phys.AABB(ripe).inflate(3.0));
-            // Replant the same plot while more are still wanted and a seed is carried.
-            var seedItem = BuiltInRegistries.ITEM.get(Compat.id(src.tool()));
-            if (have + 1 < want && !me.inventory.removeItemType(seedItem, 1).isEmpty())
-                level().setBlock(ripe, cropBlock.defaultBlockState(), 3);
-            event("grow", "growStep", "harvest", ripe, src.id() + " want=" + want);
-            return Status.RUNNING;
-        }
-        // Crops do not grow in darkness (brightness < 9): an underground plot
-        // sat unripe for the whole cap (wheat arena run 51451851219, y=-60,
-        // no light). Light the plot with a carried torch, like a player.
-        if (level().getMaxLocalRawBrightness(c) < 9 && count("minecraft:torch") > 0) {
-            for (BlockPos q : BlockPos.betweenClosed(c.offset(-2, -1, -2), c.offset(2, 0, 2))) {
-                if (!level().getBlockState(q).isAir()) continue;
-                var below = level().getBlockState(q.below());
-                if (below.isAir() || below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) continue;
-                level().setBlock(q, net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3);
-                removeItems("minecraft:torch", 1);
-                event("grow", "growStep", "torch", q, "light plot for " + item);
-                break;
-            }
-        }
-        // Bonemeal carried is used on the growing crop, like a player: random
-        // ticks do not advance crops in arena chunks (age 0 after 3600 ticks
-        // at randomTickSpeed 2000, run 51467344406), and waiting is not proof.
-        if (growing > 0 && count("minecraft:bone_meal") > 0) {
-            for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
-                BlockPos q = c.offset(x, 0, z);
-                var st = level().getBlockState(q);
-                if (!st.is(cropBlock)) continue;
-                if (st.getBlock() instanceof net.minecraft.world.level.block.BonemealableBlock bb
-                        && !KnowledgeLoader.ripe(st)) {
-                    bb.performBonemeal((net.minecraft.server.level.ServerLevel) level(), level().random, q, st);
-                    int age = KnowledgeLoader.ageValue(level().getBlockState(q));
-                    removeItems("minecraft:bone_meal", 1);
-                    event("grow", "growStep", "bonemeal", q, src.id() + " age=" + age);
-                    return Status.RUNNING;
-                }
-            }
-        }
-        if (have + growing >= want) { patient(); pendingAbort = false;
-            if (me.tickCount % 400 == 0) event("grow", "growStep", "wait", c,
-                    src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + level().getMaxLocalRawBrightness(c)
-                    + " want=" + want + " have=" + have
-                    + " below=" + level().getBlockState(c.below()).getBlock()
-                    + " moisture=" + level().getBlockState(c.offset(1, -1, 0)).getOptionalValue(net.minecraft.world.level.block.FarmBlock.MOISTURE).orElse(-1));
-            return Status.RUNNING; } // planted enough: waiting for ripening is the work
-        int seedSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
-        if (seedSlot < 0) { endJob(); fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }
-        // Nearest plantable plot: first-in-scan-order sent it 7 blocks to a cell it
-        // then stalled reaching, watchdog abort x8, seeds intact (run 51269975405).
-        BlockPos plot = null; double plotD = Double.MAX_VALUE;
-        for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) for (int y = -2; y <= 2; y++) {
-            BlockPos q = c.offset(x, y, z);
-            // Never plant at/under our own feet: the crop is trampled and the
-            // seed recovered, then the watchdog aborts the wait (wheat arena
-            // run 51450191816: plant 2,-60,5 at own cell, seeds still 3).
-            if (q.above().equals(c) || q.equals(c.below())) continue;
-            var below = level().getBlockState(q);
-            if (!level().getBlockState(q.above()).isAir()) continue;
-            boolean ok = cropBlock.defaultBlockState().canSurvive(level(), q.above())
-                    || cropBlock instanceof net.minecraft.world.level.block.CropBlock
-                    && below.is(net.minecraft.tags.BlockTags.DIRT)
-                    && me.inventory.find(st -> idOf(st).endsWith("_hoe")) >= 0 && nearWater(q);
-            // Prefer the waterside plot over the nearest grass: dry farmland
-            // (moisture 0) grows so slowly the crop sat at age 0 for the whole
-            // cap (wheat arena run 51460963386). Score by water distance first.
-            int waterDist = 99;
-            for (int wx = -4; wx <= 4; wx++) for (int wz = -4; wz <= 4; wz++)
-                if (!level().getFluidState(q.offset(wx, 0, wz)).isEmpty()
-                        || !level().getFluidState(q.offset(wx, 1, wz)).isEmpty())
-                    waterDist = Math.min(waterDist, Math.abs(wx) + Math.abs(wz));
-            double d = waterDist * 100.0 + q.distSqr(c);
-            if (ok && d < plotD) { plotD = d; plot = q; }
-        }
-        if (plot == null) { endJob(); fail("nowhere to plant " + src.tool() + " (farmland or waterside soil and a hoe)"); return Status.FAILED; }
-        if (me.blockPosition().distSqr(plot) > 9) { gotoWithinReach(plot.above()); return Status.RUNNING; }
-        if (cropBlock instanceof net.minecraft.world.level.block.CropBlock
-                && !level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
-            level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState(), 3);
-        me.inventory.getItem(seedSlot).shrink(1);
-        level().setBlock(plot.above(), cropBlock.defaultBlockState(), 3);
-        registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "crops", plot, 16, src.tool());
-        event("grow", "growStep", "plant", plot.above(), src.tool() + " want=" + want);
-        return Status.RUNNING;
-    }
+    private Status growStep(Source src, String item, int want) { return farming.growStep(src, item, want); }
 
     private Status interactStep(Source src, String item) { return ranching.interactStep(src, item); }
 
@@ -9249,5 +8985,79 @@ final class EntityBody implements Body {
         public BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) { return EntityBody.this.poiAt(kind); }
         public void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) { EntityBody.this.registerPoi(kind, name, at, radius, detail); }
     }
-}
 
+    /** Farming owner reaches shared body state and helpers through this; the state stays where its other users are. */
+    private final class FarmingAccess implements dev.playertwo.mc.category.farming.FarmingHost {
+        public CompanionEntity me() { return me; }
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public int scanRadius() { return SCAN_RADIUS; }
+        public double reachSq() { return REACH_SQ; }
+        public int inventoryFind(java.util.function.Predicate<ItemStack> want) { return me.inventory.find(want); }
+        public ItemStack inventoryGet(int slot) { return me.inventory.getItem(slot); }
+        public ItemStack inventoryStow(ItemStack stack) { return me.inventory.stow(stack); }
+        public ItemStack inventoryRemoveItemType(net.minecraft.world.item.Item item, int count) { return me.inventory.removeItemType(item, count); }
+        public Set<BlockPos> tree() { return tree; }
+        public BlockPos chopping() { return chopping; }
+        public BlockPos treeFoot() { return treeFoot; }
+        public void treeFoot(BlockPos foot) { treeFoot = foot; }
+        public String treeSpecies() { return treeSpecies; }
+        public void treeSpecies(String species) { treeSpecies = species; }
+        public BlockPos replantAt() { return replantAt; }
+        public void replantAt(BlockPos at) { replantAt = at; }
+        public String replantLog() { return replantLog; }
+        public void replantLog(String log) { replantLog = log; }
+        public int plantedTick() { return plantedTick; }
+        public void plantedTick(int tick) { plantedTick = tick; }
+        public int treeWaitStartTick() { return treeWaitStartTick; }
+        public void treeWaitStartTick(int tick) { treeWaitStartTick = tick; }
+        public int treeWaitCooldownUntil() { return treeWaitCooldownUntil; }
+        public void treeWaitCooldownUntil(int tick) { treeWaitCooldownUntil = tick; }
+        public int treeRetries() { return treeRetries; }
+        public void treeRetries(int retries) { treeRetries = retries; }
+        public int treeRetriesPostInc() { return treeRetries++; }
+        public boolean treeModIdle() { return treeModIdle; }
+        public void treeModIdle(boolean idle) { treeModIdle = idle; }
+        public BlockPos veinAnchor() { return veinAnchor; }
+        public Block veinBlock() { return veinBlock; }
+        public BlockPos target() { return target; }
+        public void target(BlockPos t) { target = t; }
+        public BlockPos detour() { return detour; }
+        public void detour(BlockPos d) { detour = d; }
+        public double bestDist() { return bestDist; }
+        public void bestDist(double dist) { bestDist = dist; }
+        public int noProgress() { return noProgress; }
+        public void noProgress(int n) { noProgress = n; }
+        public Map<BlockPos, Integer> skipUntil() { return skipUntil; }
+        public Deque<BlockPos> scaffold() { return scaffold; }
+        public Set<Block> wanted() { return wanted; }
+        public void pendingAbort(boolean pending) { pendingAbort = pending; }
+        public int jobBaseline() { return jobBaseline; }
+        public Set<BlockPos> grownTree(BlockPos from) { return EntityBody.this.grownTree(from); }
+        public BlockPos footOfTree() { return EntityBody.this.footOfTree(); }
+        public void absorbFresh(net.minecraft.world.phys.AABB box) { EntityBody.this.absorbFresh(box); }
+        public void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) { EntityBody.this.registerPoi(kind, name, at, radius, detail); }
+        public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
+        public void dbg(String line) { EntityBody.this.dbg(line); }
+        public void say(String message) { EntityBody.this.say(message); }
+        public ItemStack equipBestTool(BlockState state) { return EntityBody.this.equipBestTool(state); }
+        public void cleanEmpty() { EntityBody.this.cleanEmpty(); }
+        public boolean mayChange(BlockPos p) { return EntityBody.this.mayChange(p); }
+        public ServerPlayer fakePlayer() { return EntityBody.this.fakePlayer(); }
+        public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
+        public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
+        public Status mineStep(Source src) { return EntityBody.this.mineStep(src); }
+        public void patient() { EntityBody.this.patient(); }
+        public void endJob() { EntityBody.this.endJob(); }
+        public void fail(String why) { EntityBody.this.fail(why); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public void removeItems(String id, int n) { EntityBody.this.removeItems(id, n); }
+        public boolean nearWater(BlockPos p) { return EntityBody.this.nearWater(p); }
+        public boolean approachDrops() { return EntityBody.this.approachDrops(); }
+        public boolean gotoWithinReach(BlockPos work) { return EntityBody.this.gotoWithinReach(work); }
+        public boolean exposed(BlockPos p) { return EntityBody.this.exposed(p); }
+        public boolean unsafe(BlockPos cell) { return EntityBody.this.unsafe(cell); }
+        public boolean modLoaded(String id) { return Platform.modLoaded(id); }
+        public boolean mayBreak(String blockId) { return PrefsStore.PREFS.mayBreak(blockId); }
+        public int ageValue(BlockState s) { return KnowledgeLoader.ageValue(s); }
+    }
+}
