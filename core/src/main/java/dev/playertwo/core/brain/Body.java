@@ -63,8 +63,10 @@ public interface Body {
             return flatten();
         if (primitive instanceof dev.playertwo.core.plan.Primitive.Attack a && a.entity().contains("dragon"))
             return dragonFight();
-        if (primitive instanceof dev.playertwo.core.plan.Primitive.Place pl && pl.item().endsWith("end_crystal"))
-            return respawnDragon();
+        if (primitive instanceof dev.playertwo.core.plan.Primitive.Place pl) {
+            if (pl.item().endsWith("end_crystal")) return respawnDragon();
+            return place(pl.item());
+        }
         return Status.FAILED;
     }
 
@@ -83,6 +85,9 @@ public interface Body {
     Status stay();
     /** Platform implementation of interaction at a bed; SUCCESS when asleep/woke, FAILED with problem() reason (day, no bed). Call via {@link #interact}. */
     default Status sleep() { return Status.FAILED; }
+    /** Placing category: set one carried block item down on a dry, reachable cell
+     *  (support/orientation/multi-cell derived by the platform place primitive). */
+    default Status place(String item) { return Status.FAILED; }
     /** One step of clearing everything above the marked level; SUCCESS when nothing is left, FAILED if some of it can't be removed. */
     default Status flatten() { return Status.FAILED; }
     /** One step of feeding nearby fuel burners; SUCCESS if at least one was fed. */

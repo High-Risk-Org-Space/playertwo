@@ -2213,6 +2213,29 @@ def sleep_in_bed(ox):
     return cmds, (ox + 2, -60, 5), [], "sleep", lambda y, inv, log: "sleep" in log and ("asleep" in log or "woke" in log)
 SCENARIOS.append(("sleep in a standing bed at night", 60, sleep_in_bed))
 
+def sleep_bed_from_chest(ox):
+    # No bed standing/carried, red bed in chest, night: planner storage-first
+    # fetch, general Placing, interact sleep + respawn.
+    cmds = ["time set night", f"setblock {ox+8} -60 5 minecraft:chest",
+            f"item replace block {ox+8} -60 5 container.0 with minecraft:red_bed 1"]
+    return cmds, (ox + 2, -60, 5), [], "sleep", lambda y, inv, log: "placeNearby" in log and ("asleep" in log or "woke" in log)
+SCENARIOS.append(("sleep: bed fetched from chest, placed, slept", 120, sleep_bed_from_chest))
+
+def sleep_bed_crafted(ox):
+    # No bed anywhere; wool + planks + table carried, night: planner crafts
+    # the bed, Placing sets it down dry/reachable, interact sleeps.
+    gear = ["companion give minecraft:white_wool 3", "companion give minecraft:oak_planks 3",
+            "companion give minecraft:crafting_table 1"]
+    return ["time set night"], (ox + 2, -60, 5), gear, "sleep", \
+        lambda y, inv, log: "placeNearby" in log and ("asleep" in log or "woke" in log)
+SCENARIOS.append(("sleep: no bed, crafted, placed, slept", 180, sleep_bed_crafted))
+
+def sleep_day_refused(ox):
+    # Day, no bed: refuse once with reason, obtain/place nothing (no churn).
+    return ["time set day"], (ox + 2, -60, 5), [], "sleep", \
+        lambda y, inv, log: "cannot sleep until night" in log and "placeNearby" not in log and "sleep-compose" not in log
+SCENARIOS.append(("sleep: day refusal with reason, no churn", 60, sleep_day_refused))
+
 def hungry_eats_own_food(ox):
     # Own hunger primitive: hunger set low, bread carried; it eats through the
     # use-held-item primitive and its own hunger rises (not instant heal, not owner).

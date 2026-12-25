@@ -1978,6 +1978,31 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
+    /** Placing category: one carried block item onto the nearest dry, reachable
+     *  cell with solid ground, through the general placeCell primitive (support,
+     *  orientation and multi-cell shape derived there). No item-specific path:
+     *  a bed, station or layout block all place this way. */
+    @Override public Status place(String item) {
+        if (count(item) == 0) { fail("I have no " + item + " to place"); return Status.FAILED; }
+        BlockPos base = me.blockPosition();
+        java.util.List<BlockPos> cells = new java.util.ArrayList<>();
+        for (int dx = -3; dx <= 3; dx++) for (int dy = -2; dy <= 2; dy++) for (int dz = -3; dz <= 3; dz++) {
+            BlockPos q = base.offset(dx, dy, dz);
+            if (!level().getBlockState(q).canBeReplaced() || !level().getFluidState(q).isEmpty()) continue;
+            if (!level().getBlockState(q.below()).isSolid() || !level().getFluidState(q.below()).isEmpty()) continue;
+            if (!mayChange(q) || new net.minecraft.world.phys.AABB(q).intersects(me.getBoundingBox())) continue;
+            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(q)) > REACH_SQ) continue;
+            cells.add(q.immutable());
+        }
+        cells.sort(java.util.Comparator.comparingDouble(q -> q.distSqr(base) + Math.abs(q.getY() - base.getY()) * 2));
+        for (BlockPos q : cells) if (placeCell(q, item, null)) {
+            event("place", "placeNearby", "placed", q, item + " on dry reachable cell");
+            return Status.SUCCESS;
+        }
+        fail("no dry reachable cell to place " + item);
+        return Status.FAILED;
+    }
+
     // ---- water ------------------------------------------------------------------------
 
     private BlockPos waterFrom;
