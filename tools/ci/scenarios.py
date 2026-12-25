@@ -1013,6 +1013,30 @@ def prospect_no_pickaxe(ox):
     return cmds, (ox + 2, -60, 5), gear, "get 1 raw iron", \
         lambda y, inv, log: inv.get("minecraft:raw_iron", 0) >= 1
 
+def prospect_empty_branch(ox):
+    """Plan-stability audit 3: stone massif with NO iron ore. Branch mining
+    returns nothing and wears the pickaxe out; the plan must change only for
+    that recorded chance outcome (relocate, or replan to a replacement
+    pickaxe from carried materials), never hand-digging host rock."""
+    cmds = [f"fill {ox+4} -61 0 {ox+34} -41 10 minecraft:stone"]
+    gear = ["companion give minecraft:stone_pickaxe 1",
+            "companion give minecraft:cobblestone 16",
+            "companion give minecraft:stick 8",
+            "companion give minecraft:crafting_table 1",
+            "companion give minecraft:dirt 32"]
+    def ok(y, inv, log):
+        # Proof: branch returned nothing, a pickaxe wore out, and work continued
+        # with stocked/crafted replacement tools (brain replan to tools if none
+        # stocked, spare already in plan if materials carried) — never by hand.
+        prospected = "prospecting minecraft:iron_ore" in log
+        tool_wore_out = "tool broke: minecraft:stone_pickaxe" in log
+        tools_continue = (inv.get("minecraft:stone_pickaxe", 0) >= 1
+                          or "classification=chance" in log)
+        hand_digging = ("minecraft:stone tool=hand" in log
+                        or "minecraft:deepslate tool=hand" in log)
+        return prospected and tool_wore_out and tools_continue and not hand_digging
+    return cmds, (ox + 10, -40, 5), gear, "get 1 raw iron", ok
+
 def flooded_pocket_escape(ox):
     """Segment 51390435321: escape surface route and another travelNav
     target alternated x39, dig progress reset, no movement owner.
@@ -1743,6 +1767,7 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool, True),
              ("craft chest station across gap", 300, station_across_gap),
              ("flooded pocket escape owns nav", 300, flooded_pocket_escape),
              ("prospect with no pickaxe crafts one", 300, prospect_no_pickaxe),
+             ("empty branch mine replans to tools not hand digging", 300, prospect_empty_branch),
              ("goto across scaffold bridge", 300, scaffold_bridge_goto),
              ("teardown transit scaffold no place-mine loop", 300, teardown_transit_scaffold),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
@@ -1864,7 +1889,19 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool, True),
              ("nav terrain seed 93 lava canopy to target", 300, nav_terrain(93)),
              ("nav terrain seed 94 trees sand to target", 300, nav_terrain(94)),
              ("nav terrain seed 95 underground pocket to target", 300, nav_terrain(95)),
-             ("nav terrain seed 96 cliff overhang to target", 300, nav_terrain(96))]
+             ("nav terrain seed 96 cliff overhang to target", 300, nav_terrain(96)),
+             ("nav terrain seed 97 cave gravel to target", 300, nav_terrain(97)),
+             ("nav terrain seed 98 water shoreline to target", 300, nav_terrain(98)),
+             ("nav terrain seed 99 lava canopy to target", 300, nav_terrain(99)),
+             ("nav terrain seed 100 trees sand to target", 300, nav_terrain(100)),
+             ("nav terrain seed 101 underground pocket to target", 300, nav_terrain(101)),
+             ("nav terrain seed 102 cliff overhang to target", 300, nav_terrain(102)),
+             ("nav terrain seed 103 cave gravel to target", 300, nav_terrain(103)),
+             ("nav terrain seed 104 water shoreline to target", 300, nav_terrain(104)),
+             ("nav terrain seed 105 lava canopy to target", 300, nav_terrain(105)),
+             ("nav terrain seed 106 trees sand to target", 300, nav_terrain(106)),
+             ("nav terrain seed 107 underground pocket to target", 300, nav_terrain(107)),
+             ("nav terrain seed 108 cliff overhang to target", 300, nav_terrain(108))]
 
 # Third-party mods (see mods_test.sh): one end-to-end check per way of working a recipe. Creative power sources stand in for a player's setup.
 def make(blocks, gear, want):

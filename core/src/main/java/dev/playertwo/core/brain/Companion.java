@@ -64,6 +64,13 @@ public final class Companion {
     /** Ordered Obtain that exhausted its routes: when (in {@link #clock}) to replan it from scratch. */
     private long retryAt;
     private Step lastStep;
+    /** Plan-stability audit: inventory of the step's item when the step started,
+     *  so a gather's actual yield vs planned count is in the step outcome. */
+    private int stepStartHave;
+    /** Why the current plan was discarded, carried into the next plan-chosen decision so a
+     *  plan change can be classified outside/chance/self-induced from the record alone:
+     *  executing a step must not alter the remaining plan without a recorded trigger. */
+    private String pendingReplan = "";
     /** Idle chores that just failed, and when (in {@link #clock}) to try them again. */
     private final Map<String, Long> givenUp = new HashMap<>();
     private long clock;
@@ -1096,8 +1103,9 @@ public final class Companion {
                 // run 50609471757: both iron ores excluded, "I don't know how to get
                 // minecraft:iron_pickaxe here" 19 s into the milestone).
                 body.debug("plan for " + item + " infeasible only through excluded sources; clearing and retrying");
+                pendingReplan = "trigger=excluded-sources-only classification=outside remaining-before=" + steps;
                 body.decision("replan", item, "only excluded sources remained; state changed ("
-                        + body.stateFingerprint() + "), clearing exclusions and retrying");
+                        + body.stateFingerprint() + "), clearing exclusions and retrying; " + pendingReplan);
                 failedSources.clear(); exclusionGeneration++;
                 return PlanResult.RUNNING;
             }
@@ -1127,15 +1135,25 @@ public final class Companion {
             body.debug("plan for " + count + "x " + item + ": " + p.steps().size() + " steps, cost " + Math.round(p.cost()) + " " + p.steps());
             body.decision("plan-chosen", item, "have=" + body.inventory().getOrDefault(item, 0) + " need=" + count
                     + " steps=" + p.steps().size() + " cost=" + Math.round(p.cost())
-                    + (p.steps().isEmpty() ? "" : " first=" + p.steps().get(0)));
+                    + " plan=" + p.steps()
+                    + (pendingReplan.isEmpty() ? " trigger=initial" : " " + pendingReplan));
+            pendingReplan = "";
         }
         Step s = steps.peek();
-        if (s == null) { planned = false; return PlanResult.RUNNING; } // re-plan against real inventory
+        if (s == null) { // re-plan against real inventory: plan exhausted, goal unmet (yield shortfall)
+            pendingReplan = "trigger=plan-exhausted classification=chance-or-self have="
+                    + body.inventory().getOrDefault(item, 0) + " need=" + count + " remaining-before=[]";
+            body.decision("replan", item, "plan steps exhausted, have="
+                    + body.inventory().getOrDefault(item, 0) + " need=" + count + "; " + pendingReplan);
+            planned = false; return PlanResult.RUNNING;
+        }
         if (s != lastStep) {
             lastStep = s; body.debug("step " + s);
             // Steps are composition nodes; the trace names the primitives
             // actually executed (docs/architecture-spec.md).
-            body.decision("step-start", item, s + " primitives=" + s.primitives());
+            stepStartHave = s instanceof Step.Gather g ? body.inventory().getOrDefault(g.item(), 0) : -1;
+            body.decision("step-start", item, s + " primitives=" + s.primitives() + " remainingBefore=" + steps
+                    + (stepStartHave >= 0 ? " haveBefore=" + stepStartHave : ""));
         }
         Status st;
         // Storage is planner-owned: glance + stored contents at plan time put the
@@ -1150,7 +1168,9 @@ public final class Companion {
         if (st != Status.RUNNING) {
             body.debug("step " + st + ": " + s);
             body.decision(st == Status.SUCCESS ? "step-done" : "step-failed", item,
-                    s + (st == Status.FAILED && !body.problem().isEmpty() ? "; " + body.problem() : ""));
+                    s + (st == Status.FAILED && !body.problem().isEmpty() ? "; " + body.problem() : "")
+                    + "; have=" + body.inventory().getOrDefault(item, 0) + " need=" + count
+                    + " remaining-before=" + steps);
             if (st == Status.FAILED) {
                 publish(FactEvent.of(FactEvent.Kind.STEP_FAILED, item,
                         body.problem().isEmpty() ? String.valueOf(s) : body.problem(), ticks));
@@ -1159,11 +1179,48 @@ public final class Companion {
         }
         if (st == Status.SUCCESS) {
             steps.poll(); failures = 0; lastStepProblem = ""; lastStepProblemItem = "";
-            // Felling a whole tree or ore vein yields more than one step asked for: re-plan so we don't gather it again.
-            if (s instanceof Step.Gather g && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item())))
-                planned = false;
+            // Felling a whole tree or ore vein can yield more than the step
+            // asked for: only then is the remaining plan wrong. Exact yield
+            // must not discard B/C and replan (plan stability, audit 1:
+            // yield=plannedCount replanned an identical plan twice). Replan
+            // only when the surplus already covers every later gather of the
+            // same item, so those steps are genuinely redundant.
+            boolean sameItemLater = s instanceof Step.Gather g
+                    && steps.stream().anyMatch(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item()));
+            if (s instanceof Step.Gather g && sameItemLater) {
+                int laterTotal = steps.stream()
+                        .filter(next -> next instanceof Step.Gather g2 && g2.item().equals(g.item()))
+                        .mapToInt(next -> ((Step.Gather) next).count()).sum();
+                // Surplus is yield beyond what the step planned to add, not
+                // inventory in hand: that stock is earmarked for the crafts
+                // between here and the later gather.
+                int expectedDelta = Math.max(0, g.count() - Math.max(0, stepStartHave));
+                int surplus = body.inventory().getOrDefault(g.item(), 0) - Math.max(0, stepStartHave) - expectedDelta;
+                if (surplus >= laterTotal) {
+                    // Surplus yield is a chance outcome: record it as the trigger
+                    // the next plan-chosen carries (audit 3).
+                    pendingReplan = "trigger=gather-yield classification=chance step=" + s
+                            + " yield=" + (body.inventory().getOrDefault(g.item(), 0) - stepStartHave)
+                            + " plannedCount=" + g.count() + " surplus=" + surplus + " laterTotal=" + laterTotal
+                            + " have=" + body.inventory().getOrDefault(g.item(), 0)
+                            + " remaining-before=" + steps;
+                    body.decision("replan", item, pendingReplan);
+                    planned = false;
+                }
+            }
+            // Plan-stability: remainingAfter must equal remainingBefore minus
+            // the completed step; a full replan here is recorded with the
+            // gather's actual yield so self-induced vs chance is decidable.
+            body.decision("plan-after-step", item, "completed=" + s
+                    + " remainingAfter=" + steps + " replanNext=" + !planned
+                    + (s instanceof Step.Gather g ? " yield=" + (body.inventory().getOrDefault(g.item(), 0) - stepStartHave)
+                            + " plannedCount=" + g.count() + " sameItemLater=" + sameItemLater : ""));
         }
         else if (st == Status.FAILED) {
+            body.decision("plan-after-step", item, "failed=" + s
+                    + " remainingDiscarded=" + steps + " problem=" + body.problem()
+                    + (s instanceof Step.Gather g ? " yield=" + (body.inventory().getOrDefault(g.item(), 0) - stepStartHave)
+                            + " plannedCount=" + g.count() : ""));
             lastPlanFailed = true;
             // Spare digging pickaxes are best-effort stock, not the goal: a spare craft
             // that cannot fit must not terminal-fail diamond gear while an iron/diamond
@@ -1172,6 +1229,8 @@ public final class Companion {
                     && !item.equals(c.recipe().output())
                     && body.inventory().keySet().stream().anyMatch(i -> i.endsWith("_pickaxe"))) {
                 body.debug("spare " + c.recipe().output() + " craft failed (" + body.problem() + "); proceeding with held pickaxe");
+                body.decision("step-dropped", item, "trigger=spare-craft-failed classification=self-induced-candidate step=" + s
+                        + " problem=" + body.problem() + " remaining-before=" + steps);
                 steps.poll();
                 return PlanResult.RUNNING;
             }
@@ -1195,6 +1254,20 @@ public final class Companion {
             }
             // A failed step never triggers base return: that is a state check
             // (tools running out + pack full), independent of the current goal.
+            // Record why the remaining plan is being discarded, with a classification
+            // candidate, so the next plan-chosen can be audited: chance outcome
+            // (empty branch, drop, tool wear) and outside influence legitimately
+            // replan; a craft/build execution failure is self-induced until the
+            // quoted problem shows otherwise.
+            String classification = body.problem().contains("right tool") ? "chance"
+                    : s instanceof Step.Gather g && g.source().prospectable() ? "chance"
+                    : s instanceof Step.Gather ? "outside"
+                    : "self-induced-candidate";
+            pendingReplan = "trigger=step-failed classification=" + classification + " step=" + s
+                    + " problem=" + body.problem()
+                    + " have=" + body.inventory().getOrDefault(item, 0) + " need=" + count
+                    + " remaining-before=" + steps;
+            body.decision("replan", item, pendingReplan);
             planned = false;
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.

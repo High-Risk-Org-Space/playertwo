@@ -131,11 +131,14 @@ public final class Navigation {
                     if (next == null || next.nodes().size() < 2) {
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
                     } else {
+                        String remainingBefore = dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex());
                         host.approachNodes().addAll(next.nodes().subList(1, next.nodes().size()));
                         host.commitment().extend(host.planKey(host.approachNodes())); // same committed path, longer
                         host.addApproachPlacements(next.placements());
                         host.approachPartial(!next.reachedGoal());
                         host.event("nav", "travelNav", "astar-splice", to, "+" + (next.nodes().size() - 1) + " nodes"
+                                + " remainingBefore=" + remainingBefore
+                                + " remainingAfter=" + dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex())
                                 + (host.approachPartial() ? ", segment (more to splice)" : ", route complete"));
                     }
                 }
@@ -673,13 +676,42 @@ public final class Navigation {
         // Final node must be arrived at, not merely passed within radius: the
         // body trails the route by a node, and radius-advance ended the route
         // out of reach of the work cell (bridge-to-log run 51291878225).
+        // String-pull execution can outrun the index: body passes nodes the
+        // index never consumed, then wedge detector invalidates the remaining
+        // path despite progress (audit 2: index node dist 12.6, body ahead).
+        // Advance to the farthest passed clear node in the pull window first;
+        // passedClearNode requires solid floor, so no placement is skipped.
+        var nodes = host.approachNodes();
+        for (int j = Math.min(nodes.size() - 2, host.approachIndex() + 12); j > host.approachIndex(); j--) {
+            if (nodes.get(j)[1] == nodes.get(j - 1)[1] && passedClearNode(nodes.get(j))) {
+                while (host.approachIndex() <= j) {
+                    int[] doneNode = nodes.get(host.approachIndex());
+                    host.incApproachIndex();
+                    host.event("nav", "path", "step", host.approachTarget(),
+                            "executed=" + doneNode[0] + "," + doneNode[1] + "," + doneNode[2]
+                                    + " index=" + host.approachIndex() + "/" + nodes.size()
+                                    + " remaining=" + dev.playertwo.mc.category.planning.Planning.remainingKey(nodes, host.approachIndex())
+                                    + " caught-up");
+                }
+                host.approachStepSince(me.tickCount);
+                host.approachBestDist(Double.MAX_VALUE);
+                host.approachBestTick(me.tickCount);
+                host.noteProgress();
+                break;
+            }
+        }
         while (host.approachIndex() < host.approachNodes().size()
                 && (arrived(host.approachNodes().get(host.approachIndex()))
                     // Level nodes only: a pillar node must not count mid-jump before its block lands.
                     || (host.approachIndex() < host.approachNodes().size() - 1 // final node: arrived() only, radius counts adjacent cell
                         && host.approachNodes().get(host.approachIndex())[1] == host.approachNodes().get(Math.max(0, host.approachIndex() - 1))[1]
                         && passedClearNode(host.approachNodes().get(host.approachIndex()))))) {
+            int[] doneNode = host.approachNodes().get(host.approachIndex());
             host.incApproachIndex();
+            host.event("nav", "path", "step", host.approachTarget(),
+                    "executed=" + doneNode[0] + "," + doneNode[1] + "," + doneNode[2]
+                            + " index=" + host.approachIndex() + "/" + host.approachNodes().size()
+                            + " remaining=" + dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex()));
             host.approachStepSince(me.tickCount);
             host.approachBestDist(Double.MAX_VALUE);
             host.approachBestTick(me.tickCount);
@@ -973,7 +1005,15 @@ public final class Navigation {
                     return;
                 }
             }
-            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp ? 1.2 : nextClear ? 1.0 : 0.7);
+            boolean swimDown = swimStep && me.isInWater() && next[1] < me.getY() - 0.5;
+            if (swimDown) {
+                host.setSprintWanted(true); me.getLookControl().setLookAt(c.x, c.y, c.z);
+                // Wanted-Y alone does not dive a buoyant fake player (audit 2
+                // flooded pocket, body held at y=-52.80 over node -54);
+                // Survivor's swim-down applies downward velocity directly.
+                me.setDeltaMovement(me.getDeltaMovement().x, -0.15, me.getDeltaMovement().z);
+            }
+            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp || swimDown ? 1.2 : nextClear ? 1.0 : 0.7);
         }
     }
 
