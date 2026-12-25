@@ -6677,6 +6677,6 @@ final class EntityBody implements Body {
         @Override public String dropFedFor() { return dropFedFor; }
         @Override public void setDropFedFor(String key) { dropFedFor = key; }
         @Override public int incrementSparkAttempts() { return ++sparkAttempts; }
-        @Override public void resetNearbyUntil() { nearbyUntil = 0; }
+        @Override public void resetNearbyUntil() { finder.invalidateNearby(); }
     }
 }
