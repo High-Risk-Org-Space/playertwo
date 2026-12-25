@@ -111,7 +111,15 @@ public final class SeenIndex implements Availability {
         if (blocked.contains(s.id()) && n == 0) return Double.POSITIVE_INFINITY;
         Double poi = poiFactors.get(s.id());
         if (poi != null && n == 0) return poi;
-        if (s.kind() == Source.Kind.RANCH) return n > 0 ? 0.35 : 1.0; // unseen herd still production search, not hunt
+        if (s.kind() == Source.Kind.RANCH) {
+            if (n > 0) return 0.35;
+            // Unseen ranching is still a search for that species' habitat. Pricing every
+            // unseen herd at 1.0 made ranching rare mooshrooms for leather tie or beat
+            // hunting common cows, and the diamond-age enchanting table searched for
+            // mooshrooms while cows stood in the arena pen. Never cheaper than 1.0.
+            Double herdPrior = priors.get(s.id());
+            return herdPrior != null ? Math.max(1.0, herdPrior) : 1.0;
+        }
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
         // Abundance matters, not just presence: a shelter at spawn chose oak over the birch
