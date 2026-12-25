@@ -2415,9 +2415,12 @@ def flooded_room(ox):
     gear = [f"tp @e[type=playertwo:companion,distance=..24] {ox+8} -60 5"]
     start = []
     def passed(y, inv, log):
-        if not start: start.append(time.time()); return False
-        # air lasts 15 s and then health about 10 more
-        if time.time() - start[0] < 40: return False
+        # Survival is 40 s of game time (800 ticks): air lasts 15 s and then health about 10 more.
+        # Wall seconds never reach 40 under unlimited TPS, where thousands of game ticks pass in a couple of seconds.
+        now = GAMETIME[0]
+        if now is None: return False
+        if not start: start.append(now); return False
+        if now - start[0] < 40 * 20: return False
         return probe(f"execute if entity @e[type=playertwo:companion,x={ox+4},y=-60,z=5,distance=..12]", f"BREATHING {ox}")(y, inv, log) and "diag air=" in log and "diag died" not in log
     return cmds, (ox + 4, -60, 5), gear, None, passed
 
