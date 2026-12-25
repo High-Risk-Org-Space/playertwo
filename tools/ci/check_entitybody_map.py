@@ -67,7 +67,7 @@ def methods():
     raw = ENTITY.read_text()
     clean = strip(raw).splitlines()
     decl = re.compile(
-        r"^    (?:@Override\s+)?(?:public|private|protected)?\s*"
+        r"^    (?! )(?:@Override\s+)?(?:public|private|protected)?\s*"
         r"(?:static\s+|final\s+|synchronized\s+)*"
         r"(?:[\w<>\[\], ?.]+\s+)?(\w+)\s*\(")
     names, i = [], 0
