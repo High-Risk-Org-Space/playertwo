@@ -28,7 +28,7 @@ Rules for the separation:
 | Owner | Methods | Lines | Home | State |
 |---|---:|---:|---|---|
 | Navigation | 47 | 47 | mc/category/navigation/ (Navigation) | extracted; EntityBody keeps delegating wrappers |
-| Breaking | 18 | 499 | mc/category/breaking/ | in EntityBody, extraction pending |
+| Breaking | 18 | 18 | mc/category/breaking/ (Breaking) | extracted; EntityBody keeps delegating wrappers |
 | Placing | 39 | 39 | mc/category/placing/ (Placer) | extracted; EntityBody keeps delegating wrappers |
 | Finding | 23 | 23 | mc/category/finding/ (Finder) | extracted; EntityBody keeps delegating wrappers |
 | Fighting | 9 | 185 | mc/category/fighting/ | in EntityBody, extraction pending |
@@ -140,8 +140,8 @@ Rules for the separation:
 | event | Communication | 3 |
 | decision | Communication | 3 |
 | recentEvents | Communication | 1 |
-| resetMining | Breaking | 7 |
-| switchMiningCell | Breaking | 9 |
+| resetMining | Breaking | 1 |
+| switchMiningCell | Breaking | 1 |
 | patient | Planning | 1 |
 | stillPatient | Planning | 1 |
 | markWork | Planning | 1 |
@@ -197,9 +197,9 @@ Rules for the separation:
 | gather | Planning | 132 |
 | endJob | Planning | 2 |
 | searchStep | Planning | 57 |
-| waterEdgeNear | Breaking | 13 |
-| castStep | Breaking | 46 |
-| mineStep | Breaking | 159 |
+| waterEdgeNear | Breaking | 1 |
+| castStep | Breaking | 1 |
+| mineStep | Breaking | 1 |
 | pathTo | Navigation | 1 |
 | reachesBlock | Navigation | 1 |
 | standSpotsFor | Navigation | 1 |
@@ -231,16 +231,16 @@ Rules for the separation:
 | relocateProspect | Finding | 1 |
 | prospectMoveStep | Finding | 1 |
 | prospect | Finding | 1 |
-| unsafe | Breaking | 10 |
-| destroyProgress | Breaking | 8 |
-| mineCell | Breaking | 40 |
-| lavaUnsafe | Breaking | 6 |
+| unsafe | Breaking | 1 |
+| destroyProgress | Breaking | 1 |
+| mineCell | Breaking | 1 |
+| lavaUnsafe | Breaking | 1 |
 | blockedEvent | Communication | 1 |
-| digCells | Breaking | 99 |
+| digCells | Breaking | 1 |
 | holdPosition | State management | 1 |
-| fallingColumnAbove | Breaking | 8 |
-| clearFalling | Breaking | 20 |
-| fallingAbove | Breaking | 9 |
+| fallingColumnAbove | Breaking | 1 |
+| clearFalling | Breaking | 1 |
+| fallingAbove | Breaking | 1 |
 | torchIfDark | Using | 7 |
 | noteStairBlocked | Communication | 1 |
 | dumpStairBlocked | Communication | 1 |
@@ -288,9 +288,9 @@ Rules for the separation:
 | findStation | Finding | 1 |
 | findBlock | Finding | 1 |
 | flattenAt | Breaking | 1 |
-| flatten | Breaking | 33 |
+| flatten | Breaking | 1 |
 | removable | Perception: Recognition | 5 |
-| nextToFlatten | Breaking | 14 |
+| nextToFlatten | Breaking | 1 |
 | buildKey | Placing | 1 |
 | blockedCells | Placing | 1 |
 | beginBuild | Placing | 1 |
@@ -343,7 +343,7 @@ Rules for the separation:
 | enclosedHere | Perception: Sight | 1 |
 | withinWanderBound | Finding | 1 |
 | wanderLocal | Finding | 1 |
-| digYield | Breaking | 16 |
+| digYield | Breaking | 1 |
 | equipBestTool | Inventory | 1 |
 | cleanEmpty | Inventory | 1 |
 | placeBlock | Placing | 1 |
