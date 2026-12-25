@@ -1835,7 +1835,38 @@ public final class Crafter {
                                 boolean builtHere, boolean trackOnStation, List<String> evict, boolean required) {
         return host.installInto(target, groups, label, builtHere, trackOnStation, evict, required);
     }
-    private boolean makeRoom() { return host.makeRoom(); }
+    /** Standing in water with nowhere dry to set the station: walk to the nearest
+     *  dry bank instead of letting makeRoom scaffold with carried blocks. In the
+     *  pond furnace scenario the scaffold was cobblestone the furnace itself needs,
+     *  and tearing it down by hand dropped nothing, so the craft lost an ingredient
+     *  and went looking for logs to make a pickaxe. */
+    private boolean makeRoom() {
+        BlockPos bank = dryBankFromWater();
+        if (bank != null) {
+            event("craft", "makeRoom", "walk-to-bank", bank, "in water at " + me.blockPosition().toShortString());
+            travelNav(bank);
+            return true;
+        }
+        return host.makeRoom();
+    }
+
+    private BlockPos dryBankFromWater() {
+        BlockPos c = me.blockPosition();
+        boolean wet = me.isInWater() || !level().getFluidState(c).isEmpty()
+                || !level().getFluidState(c.below()).isEmpty();
+        if (!wet) return null;
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-16, -3, -16), c.offset(16, 3, 16))) {
+            if (!level().getFluidState(p).isEmpty() || !level().getFluidState(p.above()).isEmpty()) continue;
+            if (!level().getBlockState(p).isAir() || !level().getBlockState(p.above()).isAir()) continue;
+            if (!level().getBlockState(p.below()).isSolid() || !level().getFluidState(p.below()).isEmpty()) continue;
+            double d = p.distSqr(c);
+            if (d < bestD && d > 0) { bestD = d; best = p.immutable(); }
+        }
+        if (best != null && best.distSqr(c) <= 2) return null; // already beside it: normal placement decides
+        return best;
+    }
     private BlockPos placeBeside(BlockPos target, String itemId) { return host.placeBeside(target, itemId); }
     private BlockPos placeStation(Block block, String itemId) { return host.placeStation(block, itemId); }
     private BlockPos placeStationWithSetup(Block block, String itemId, Recipe r, RecipeSupport sup,
