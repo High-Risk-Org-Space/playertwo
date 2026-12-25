@@ -764,6 +764,69 @@ final class EntityBody implements Body {
     @Override public long dayTime() { return level().getDayTime(); }
     @Override public Status job(Goal.Job job) { return runner.job(job); }
     @Override public Status explore(Goal.Explore explore) { return explorer.explore(explore); }
+
+    // ---- Finding locator items (docs/find-compass-spec.md) ------------------
+    // Declared locator items (compasses) are data; using one is the general
+    // Using path (held item use through a fake player, as a player
+    // right-clicks), and its data is read generically by core Locator.
+
+    /** Carried declared locator stacks with their item data. */
+    java.util.List<dev.playertwo.core.category.finding.Locator.Carried> carriedLocators() {
+        var out = new java.util.ArrayList<dev.playertwo.core.category.finding.Locator.Carried>();
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty()) continue;
+            String kind = KnowledgeLoader.ADAPTERS.locatorKind(idOf(s));
+            if (kind != null) out.add(new dev.playertwo.core.category.finding.Locator.Carried(
+                    idOf(s), kind, Compat.tagString(s)));
+        }
+        return out;
+    }
+
+    /** Declared locator for this target kind that the planner can obtain and we don't carry. */
+    @Override public String locatorNeed(String exploreKind) {
+        var target = dev.playertwo.core.category.finding.Locator.target(exploreKind);
+        if (target.kind() != dev.playertwo.core.category.finding.Locator.Kind.BIOME
+                && target.kind() != dev.playertwo.core.category.finding.Locator.Kind.STRUCTURE) return null;
+        String want = target.kind() == dev.playertwo.core.category.finding.Locator.Kind.BIOME
+                ? "biome" : "structure";
+        // Already carrying a usable locator naming the target: nothing to obtain.
+        var decision = dev.playertwo.core.category.finding.Locator.decide(target, carriedLocators(), null);
+        if (decision.route() == dev.playertwo.core.category.finding.Locator.Route.COMPASS) return null;
+        for (var e : KnowledgeLoader.ADAPTERS.locators().entrySet()) {
+            if (!e.getValue().equals(want) || count(e.getKey()) > 0) continue;
+            if (!BuiltInRegistries.ITEM.containsKey(Compat.id(e.getKey()))) continue; // mod not installed
+            var k = KnowledgeLoader.KNOWLEDGE;
+            if (k.crafted().contains(e.getKey()) || k.sourced().contains(e.getKey())) return e.getKey();
+        }
+        return null;
+    }
+
+    /** Use a carried locator through the general Using path; data updates stay on the stack. */
+    void useLocator(String item) {
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
+            ItemStack s = me.inventory.getItem(i);
+            if (s.isEmpty() || !idOf(s).equals(item)) continue;
+            ItemStack held = me.inventory.removeItem(i, 1);
+            ServerPlayer fake = fakePlayer();
+            fake.setPos(me.getX(), me.getY(), me.getZ());
+            fake.setItemInHand(InteractionHand.MAIN_HAND, held);
+            fake.gameMode.useItem(fake, level(), held, InteractionHand.MAIN_HAND);
+            ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
+            fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            if (!after.isEmpty()) keepOrDrop(after);
+            me.swing(InteractionHand.MAIN_HAND);
+            event("finding", "locator", "use", me.blockPosition(), item + " via general using");
+            cleanEmpty();
+            return;
+        }
+    }
+
+    /** Biome id where the companion stands. */
+    String biomeHere() {
+        return level().getBiome(me.blockPosition()).unwrapKey()
+                .map(k -> k.location().toString()).orElse("unknown");
+    }
     @Override public Status work(dev.playertwo.core.work.Order order) { return runner.run(order); }
 
     @Override

@@ -5,6 +5,7 @@ import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.category.finding.Exploration;
 import dev.playertwo.core.category.finding.Exploration.Bearing;
 import dev.playertwo.core.category.finding.Exploration.Point;
+import dev.playertwo.core.category.finding.Locator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -67,6 +68,10 @@ final class Explorer {
     private List<Point> sweep = List.of();
     private int sweepAt;
     private boolean headingToFound;
+    private Locator.Target findTarget;
+    private dev.playertwo.core.plan.SearchPlan findPlan;
+    private boolean locatorUsed;
+    private String findRouteLogged = "";
 
     // the eye currently in the air / on the ground
     private int eyeId = -1;
@@ -102,6 +107,7 @@ final class Explorer {
             case "leg" -> task != null && task.kind().equals("fortress") ? "sweeping for a fortress"
                     : task != null && task.kind().equals("stronghold") ? "walking to the next eye throw"
                     : "exploring " + (task == null ? "" : task.kind());
+            case "find" -> "searching for " + (findTarget == null ? "?" : findTarget.id());
             default -> "exploring";
         };
     }
@@ -125,6 +131,7 @@ final class Explorer {
         detourTo = null;
         sidesteps = 0;
         headingToFound = false;
+        findTarget = null; findPlan = null; locatorUsed = false; findRouteLogged = "";
         portalLegTried = false;
         endStartedAt = me.tickCount;
         endProgressTick = me.tickCount;
@@ -146,8 +153,17 @@ final class Explorer {
             phase = "portal";
         } else if (goal.kind().equals("end")) {
             phase = "end";
-        } else {
+        } else if (goal.kind().startsWith("biome:") || goal.kind().startsWith("structure:")
+                || goal.kind().startsWith("other:")) {
+            findTarget = Locator.target(goal.kind());
+            phase = "find";
+        } else if (goal.kind().equals("stronghold")) {
             phase = "throw";
+        } else {
+            // Finding is biome/xyz-scoped: unknown kinds are excluded named,
+            // never eye-thrown wandering (docs/find-compass-spec.md).
+            findTarget = Locator.target(goal.kind());
+            phase = "find";
         }
     }
 
@@ -176,12 +192,57 @@ final class Explorer {
             }
         }
         return switch (phase) {
+            case "find" -> findStep();
             case "throw" -> throwEye();
             case "watch" -> watchEye();
             case "retrieve" -> retrieveEye();
             case "leg" -> walkLeg();
             default -> Status.FAILED;
         };
+    }
+
+    // ---- finding: biome/structure via locator item or biome/xyz fallback -----------------------
+
+    private Status findStep() {
+        var decision = Locator.decide(findTarget, body.carriedLocators(), null);
+        if (!findRouteLogged.equals(decision.route().name())) {
+            findRouteLogged = decision.route().name();
+            body.dbg("find: " + findTarget.kind() + " " + findTarget.id() + " route=" + decision.route()
+                    + " " + decision.reason());
+        }
+        switch (decision.route()) {
+            case EXCLUDED -> { body.fail(decision.reason()); return Status.FAILED; }
+            case COMPASS -> {
+                if (!locatorUsed) { locatorUsed = true; body.useLocator(decision.item()); return Status.RUNNING; }
+                body.say("The compass puts " + findTarget.id() + " around "
+                        + decision.x() + ", " + decision.z() + " - heading there.");
+                beginLeg(new Point(decision.x(), decision.z()), "found");
+                return Status.RUNNING;
+            }
+            default -> { return fallbackSearch(); }
+        }
+    }
+
+    /** No usable locator: systematic ring/bearing legs, checking biome/structure at each. */
+    private Status fallbackSearch() {
+        if (findTarget.kind() == Locator.Kind.BIOME && body.biomeHere().equals(findTarget.id())) {
+            body.say("This is " + findTarget.id() + ", around " + me.getBlockX() + ", " + me.getBlockZ() + ".");
+            return Status.SUCCESS;
+        }
+        if (findPlan == null) {
+            findPlan = new dev.playertwo.core.plan.SearchPlan(me.getBlockX(), me.getBlockZ(),
+                    (x, z) -> KnowledgeLoader.habitatScore(body.level(), findTarget.id(), x, z));
+            body.dbg("find: fallback biome/xyz search " + findPlan.describe());
+        }
+        if (findPlan.exhausted()) {
+            body.fail("searched every ring/bearing around " + findPlan.describe()
+                    + " without finding " + findTarget.id());
+            return Status.FAILED;
+        }
+        int[] xz = findPlan.legTarget();
+        findPlan.advance("leg");
+        beginLeg(new Point(xz[0], xz[1]), "find");
+        return Status.RUNNING;
     }
 
     // ---- stronghold: throw, watch, fetch back, triangulate ------------------------------------
@@ -346,6 +407,7 @@ final class Explorer {
         return switch (afterLeg) {
             case "done" -> Status.SUCCESS;
             case "found" -> Status.SUCCESS;
+            case "find" -> { phase = "find"; yield Status.RUNNING; }
             case "throw" -> { phase = "throw"; yield Status.RUNNING; }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }

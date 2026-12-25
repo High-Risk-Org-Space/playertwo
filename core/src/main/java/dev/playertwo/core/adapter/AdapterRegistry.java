@@ -46,6 +46,8 @@ public final class AdapterRegistry {
     private final Map<String, Interaction> interactions = new HashMap<>();
     /** Multi-block structure recipes a pack declares (see {@link Structure}), by station id. */
     private final Map<String, Structure> structures = new LinkedHashMap<>();
+    /** Locator items a pack declares (see Locator): item id -> "biome"|"structure". */
+    private final Map<String, String> locators = new LinkedHashMap<>();
 
     /**
      * What an interaction (enchant, anvil, grindstone, brew) needs before it can run,
@@ -122,6 +124,12 @@ public final class AdapterRegistry {
 
     /** Every declared structure recipe, by station id, in declaration order. */
     public Map<String, Structure> structures() { return Collections.unmodifiableMap(structures); }
+
+    /** Locator kind declared for an item ("biome"/"structure"), or null where none. */
+    public String locatorKind(String item) { return item == null ? null : locators.get(item); }
+
+    /** Every declared locator item by kind, in declaration order. */
+    public Map<String, String> locators() { return Collections.unmodifiableMap(locators); }
 
     /** Every station block any declared interaction names, so the world scan reports them standing. */
     public Set<String> interactionStations() {
@@ -501,6 +509,10 @@ public final class AdapterRegistry {
         if (o.has("structures")) {
             for (var e : o.getAsJsonObject("structures").entrySet())
                 structures.put(e.getKey(), structure(e.getKey(), e.getValue().getAsJsonObject()));
+        }
+        if (o.has("locators")) for (var e : o.getAsJsonObject("locators").entrySet()) {
+            String kind = e.getValue().getAsString();
+            if (kind.equals("biome") || kind.equals("structure")) locators.put(e.getKey(), kind);
         }
         if (o.has("tool_hints")) {
             for (var e : o.getAsJsonObject("tool_hints").entrySet()) toolHints.put(e.getKey(), e.getValue().getAsString());

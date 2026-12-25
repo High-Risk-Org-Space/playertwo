@@ -218,6 +218,18 @@ public final class CommandParser {
         if (t.matches("(enter|go to|go into|travel to|head to)( the)? end( portal)?")) return Optional.of(new Goal.Explore("end", 0));
         if (t.matches("(find|locate|search for|look for)( a| the)? (stronghold|end portal)")) return Optional.of(new Goal.Explore("stronghold", 0));
         if (t.matches("(find|locate|search for|look for)( a| the)? (nether )?fortress")) return Optional.of(new Goal.Explore("fortress", 0));
+        // Finding is biome/xyz-scoped (docs/find-compass-spec.md): biome and
+        // structure targets by id or plain name; anything else find-shaped
+        // is excluded named, never wandered after.
+        Matcher findKind = Pattern.compile("^(?:find|locate|search for|look for)(?: a| the)? (biome|structure) ([a-z0-9_:/ ]+)$").matcher(t);
+        if (findKind.matches()) return Optional.of(new Goal.Explore(
+                findKind.group(1) + ":" + findId(findKind.group(2)), 0));
+        Matcher findNamed = Pattern.compile("^(?:find|locate|search for|look for)(?: a| the)? ([a-z0-9_ ]+) (biome|structure)$").matcher(t);
+        if (findNamed.matches()) return Optional.of(new Goal.Explore(
+                findNamed.group(2) + ":" + findId(findNamed.group(1)), 0));
+        Matcher findOther = Pattern.compile("^(?:find|locate|search for|look for)(?: a| the)? ([a-z0-9_:/ ]+)$").matcher(t);
+        if (findOther.matches())
+            return Optional.of(new Goal.Explore("other:" + findOther.group(1).trim().replace(' ', '_'), 0));
         Matcher explore = Pattern.compile("^explore (north|south|east|west)(?: (\\d+))?$").matcher(t);
         if (explore.matches()) return Optional.of(new Goal.Explore(explore.group(1),
                 explore.group(2) == null ? 0 : Math.max(1, Math.min(4096, Integer.parseInt(explore.group(2))))));
@@ -242,6 +254,12 @@ public final class CommandParser {
                     : Math.max(1, Math.min(dev.playertwo.core.work.Order.MAX_RADIUS, Integer.parseInt(j.group(2))))));
         }
         return Optional.empty();
+    }
+
+    /** Biome/structure id from chat: id form kept, plain words become minecraft:<words>. */
+    private static String findId(String words) {
+        String w = words.trim().replace(' ', '_');
+        return w.contains(":") ? w : "minecraft:" + w;
     }
 
     /**
