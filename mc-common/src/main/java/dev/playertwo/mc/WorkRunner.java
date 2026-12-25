@@ -70,6 +70,13 @@ final class WorkRunner {
     }
 
     Status run(Order order) {
+        // Duty caches the Order snapshot it selected. Link, filter, count and priority
+        // replace that record, so the cached copy can still be the incomplete order
+        // (haul with no destination, brew with no ingredient) after the follow-up command.
+        if (order.id() != 0) {
+            var latest = WorldData.get(level().getServer()).orders(me.ownerId()).get(order.id());
+            if (latest.isPresent()) order = latest.get();
+        }
         if (!order.equals(task)) { task = order; target = null; scanAt = 0; wait = 0; skip.clear(); brewStage = 0; body.restrict(null); }
         if (!WorldData.here(body.level(), order.at())) return nothing("it's in another dimension");
         BlockPos centre = WorldData.pos(order.at());
