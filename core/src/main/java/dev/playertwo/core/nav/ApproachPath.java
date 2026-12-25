@@ -145,8 +145,16 @@ public final class ApproachPath {
             Node node = new Node((int) cur[2], (int) cur[3], (int) cur[4]);
             double g = cur[1];
             if (g > best.getOrDefault(node, VoxelWorld.INF) + 1e-9) continue;
-            if (exact ? node.x() == target[0] && node.y() == target[1] && node.z() == target[2]
-                    : withinReach(node, target, reach)) {
+            boolean goal = exact ? node.x() == target[0] && node.y() == target[1] && node.z() == target[2]
+                    : withinReach(node, target, reach);
+            // Runtime approach reach is 3.1, not the 3.3 used by the older unit test.
+            // At 3.1 a cell level with a platform (6,-54) is just out of reach of a log
+            // at (9,-54), while the cell one below (6,-55) is within reach, so the route
+            // stepped down and mined from y=-55 (bridge across a gap, proof y > -55).
+            // Do not finish an approach below the height we started at when the target
+            // itself is not below us: keep going to a level cell within reach.
+            if (goal && !exact && node.y() < start[1] && target[1] >= start[1]) goal = false;
+            if (goal) {
                 List<int[]> nodes = new ArrayList<>();
                 for (Node n = node; n != null; n = parent.get(n)) nodes.add(0, new int[]{n.x(), n.y(), n.z()});
                 return new Plan(nodes, placed.getOrDefault(node, 0), g, true,

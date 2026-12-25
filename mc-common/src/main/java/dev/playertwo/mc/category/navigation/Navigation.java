@@ -91,6 +91,17 @@ public final class Navigation {
 
     public void travelNav(BlockPos to, boolean preempt) {
         host.markWork();
+        // Surface search from the bottom of an open shaft plans a sideways tunnel
+        // to the ground outside (shaft arenas: route 2053,-59 -> 2054,-59 ... and
+        // out at y=-60) before escape ever runs: the shaft is only ~7 below the
+        // rim, so below(8) is false and startEscape does not pre-empt the search.
+        // Aim that goto at the rim/top instead, so the route climbs or staircases up.
+        BlockPos shaftExit = shaftClimbTarget(me.blockPosition());
+        if (shaftExit != null && to.getY() < shaftExit.getY() && !to.equals(shaftExit)) {
+            host.event("nav", "travelNav", "shaft-climb", to,
+                    "open shaft: climbing to " + shaftExit.toShortString() + " instead of " + to.toShortString());
+            to = shaftExit;
+        }
         if (to.equals(host.navSkipTarget()) && me.tickCount < host.navSkipUntil()) return; // skip must stick (segments 51237288886)
         // A skipped exact-goto work cell (to.above(2), where commitPath
         // records the skip) must stick even when navPlanTarget was never
@@ -1397,6 +1408,18 @@ public final class Navigation {
             if (d < bestD) { bestD = d; best = cell; }
         }
         return best;
+    }
+
+    /** Rim/top to climb to when standing in an open shaft below the surrounding ground; otherwise null. */
+    private BlockPos shaftClimbTarget(BlockPos p) {
+        if (me.isInWater()) return null;
+        int surface = host.surfaceAround();
+        if (!(surface > p.getY() + 2 && shaftColumnOpenToSky(p, surface))) return null;
+        BlockPos top = new BlockPos(p.getX(), surface, p.getZ());
+        if (!open(top) || !open(top.above())) return null;
+        if (solid(top.below()) || host.scaffoldItem() != null) return top;
+        BlockPos rim = shaftRimCell(p, surface);
+        return rim != null ? rim : top;
     }
 
     /** Open shaft: every cell of our own column from the head up past surrounding ground level is open. */
