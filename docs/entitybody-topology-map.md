@@ -41,7 +41,7 @@ Rules for the separation:
 | Perception: Sight | 9 | 9 | mc/category/perception/ (Sight) | extracted; EntityBody keeps delegating wrappers |
 | Perception: Memory | 7 | 7 | mc/category/perception/ (Memory) | extracted; EntityBody keeps delegating wrappers |
 | Perception: Recognition | 25 | 72 | mc/category/perception/ (Recognition) | extracted; EntityBody keeps delegating wrappers |
-| Planning | 28 | 446 | core planner/brain; EntityBody dispatch stays thin | in EntityBody, extraction pending |
+| Planning | 28 | 28 | mc/category/planning/ (Planning) | extracted; EntityBody keeps delegating wrappers |
 | Communication | 26 | 32 | mc/category/communication/Reporter | extracted; EntityBody keeps delegating wrappers |
 | State management | 20 | 20 | mc/category/state/ (State) | extracted; EntityBody keeps delegating wrappers |
 | Events | 3 | - | core/event/ (FactEvent, EventQueue, StateDecider) | overlay above all owners: facts in, State decides ignore/queue/interrupt/replan, intent outcomes back; Instinct is the survival subscriber; EventRing is the bus log |
@@ -131,8 +131,8 @@ Rules for the separation:
 | moveToApproach | Navigation | 1 |
 | ignitePortal | Interaction | 1 |
 | enterPortal | Navigation | 1 |
-| nextOrder | Planning | 7 |
-| offShift | Planning | 8 |
+| nextOrder | Planning | 1 |
+| offShift | Planning | 1 |
 | debug | Communication | 1 |
 | debug | Communication | 1 |
 | dbg | Communication | 1 |
@@ -145,8 +145,8 @@ Rules for the separation:
 | patient | Planning | 1 |
 | stillPatient | Planning | 1 |
 | markWork | Planning | 1 |
-| stuckAbort | Planning | 6 |
-| watchdog | Planning | 42 |
+| stuckAbort | Planning | 1 |
+| watchdog | Planning | 1 |
 | activity | Communication | 1 |
 | doing | Communication | 1 |
 | blockName | Perception: Recognition | 1 |
@@ -166,7 +166,7 @@ Rules for the separation:
 | absorbXp | State management | 1 |
 | pickUpItems | Inventory | 1 |
 | scanSeen | Perception: Sight | 1 |
-| stateFingerprint | Planning | 8 |
+| stateFingerprint | Planning | 1 |
 | inventory | Inventory | 1 |
 | qualifiedId | Perception: Recognition | 3 |
 | wornOut | Inventory | 1 |
@@ -186,7 +186,7 @@ Rules for the separation:
 | nearestDrySpot | Navigation | 1 |
 | open | Navigation | 1 |
 | anchorGoal | Planning | 1 |
-| anchorIdle | Planning | 10 |
+| anchorIdle | Planning | 1 |
 | registerPoi | Perception: Memory | 1 |
 | noteStorage | Perception: Memory | 1 |
 | poiAt | Perception: Memory | 1 |
@@ -194,9 +194,9 @@ Rules for the separation:
 | assignPoi | Perception: Memory | 1 |
 | clearPoi | Perception: Memory | 1 |
 | poiSummary | Perception: Memory | 1 |
-| gather | Planning | 132 |
-| endJob | Planning | 2 |
-| searchStep | Planning | 57 |
+| gather | Planning | 1 |
+| endJob | Planning | 1 |
+| searchStep | Planning | 1 |
 | waterEdgeNear | Breaking | 1 |
 | castStep | Breaking | 1 |
 | mineStep | Breaking | 1 |
@@ -204,15 +204,15 @@ Rules for the separation:
 | reachesBlock | Navigation | 1 |
 | standSpotsFor | Navigation | 1 |
 | crouch | Navigation | 1 |
-| giveUp | Planning | 7 |
-| planKey | Planning | 5 |
-| pathFingerprint | Planning | 11 |
-| commitPath | Planning | 32 |
-| clearApproach | Planning | 15 |
-| completeApproach | Planning | 9 |
-| skipApproach | Planning | 17 |
+| giveUp | Planning | 1 |
+| planKey | Planning | 1 |
+| pathFingerprint | Planning | 1 |
+| commitPath | Planning | 1 |
+| clearApproach | Planning | 1 |
+| completeApproach | Planning | 1 |
+| skipApproach | Planning | 1 |
 | noteProgress | Planning | 1 |
-| startApproach | Planning | 31 |
+| startApproach | Planning | 1 |
 | followApproach | Navigation | 1 |
 | corridorClear | Navigation | 1 |
 | arrived | Navigation | 1 |
@@ -449,13 +449,13 @@ Rules for the separation:
 | unloadStep | Inventory | 1 |
 | releaseStation | Placing | 1 |
 | pickupPlaced | Placing | 1 |
-| activeSetup | Planning | 3 |
+| activeSetup | Planning | 1 |
 | logCharge | Communication | 1 |
 | stationEnergy | Crafting | 1 |
 | setupCell | Placing | 1 |
 | setupCellFor | Placing | 1 |
 | placeStationWithSetup | Placing | 1 |
-| chooseVariant | Planning | 24 |
+| chooseVariant | Planning | 1 |
 | standingCasingHeat | Placing | 1 |
 | ensureSetup | Placing | 1 |
 | pairAlchemyTable | Placing | 1 |
@@ -464,7 +464,7 @@ Rules for the separation:
 | placeableStandCell | Placing | 1 |
 | makeRoom | Placing | 1 |
 | relocateForRoom | Placing | 1 |
-| deriveRecipeTypesOnce | Planning | 12 |
+| deriveRecipeTypesOnce | Planning | 1 |
 | nearbyStations | Finding | 1 |
 | placeBlockAt | Placing | 1 |
 | placeStation | Placing | 1 |
