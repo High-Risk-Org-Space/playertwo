@@ -1,6 +1,6 @@
 package dev.playertwo.mc.category.navigation;
 
-import dev.playertwo.core.brain.Body;
+import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.nav.PathCommitment;
 import dev.playertwo.core.nav.SkipRegistry;
@@ -56,17 +56,17 @@ public interface NavigationHost {
     void fail(String why);
     BlockPos fallingAbove(BlockPos from);
     boolean fallingColumnAbove(BlockPos dest);
-    Body.Status finishTree();
+    Status finishTree();
     int groundUnder(BlockPos p);
     void holdPosition();
-    Body.Status ignitePortal();
+    Status ignitePortal();
     boolean isPortalBlock(BlockPos p);
     boolean isPortalBlockIn(ServerLevel level, BlockPos p);
     boolean lavaUnsafe(BlockPos cell);
     void markWork();
     boolean mayChange(BlockPos p);
     boolean mineCell(BlockPos cell);
-    Body.Status mineStep(Source src);
+    Status mineStep(Source src);
     BlockPos nextOfVein();
     void noteProgress();
     void noteStairBlocked(BlockPos p, Direction dir, List<BlockPos> cells, BlockPos dest);
@@ -88,7 +88,7 @@ public interface NavigationHost {
     boolean stuckAbort();
     int surfaceAround();
     boolean surfaceHere();
-    Body.Status tearDownScaffold();
+    Status tearDownScaffold();
     void torchIfDark(BlockPos p);
     boolean unsafe(BlockPos cell);
     boolean wanderLocal();

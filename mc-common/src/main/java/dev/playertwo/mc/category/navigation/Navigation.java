@@ -1,6 +1,6 @@
 package dev.playertwo.mc.category.navigation;
 
-import dev.playertwo.core.brain.Body.Status;
+import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.nav.ApproachPath;
 import dev.playertwo.mc.CompanionEntity;
