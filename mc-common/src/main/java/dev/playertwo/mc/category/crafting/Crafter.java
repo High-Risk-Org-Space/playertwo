@@ -175,7 +175,7 @@ public final class Crafter {
         List<List<String>> slots = new ArrayList<>();
         for (var ing : game.getIngredients())
             slots.add(ing.isEmpty() ? List.of()
-                    : Arrays.stream(ing.getItems()).map(EntityBody::qualifiedId).distinct().toList());
+                    : Arrays.stream(ing.getItems()).map(host::qualifiedId).distinct().toList());
         if (slots.stream().allMatch(List::isEmpty)) {
             slots.clear();
             for (Ingredient in : r.inputs())
