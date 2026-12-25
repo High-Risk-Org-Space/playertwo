@@ -31,30 +31,6 @@
   "disabled_recipes": [],
   "idle_wants": [
     {
-      "tag": "#playertwo:tool/pickaxe",
-      "stock": 1
-    },
-    {
-      "tag": "#playertwo:tool/axe",
-      "stock": 1
-    },
-    {
-      "tag": "#playertwo:tool/shovel",
-      "stock": 1
-    },
-    {
-      "tag": "#playertwo:tool/pickaxe/stone",
-      "stock": 1
-    },
-    {
-      "tag": "#playertwo:tool/axe/stone",
-      "stock": 1
-    },
-    {
-      "tag": "#playertwo:tool/shovel/stone",
-      "stock": 1
-    },
-    {
       "tag": "#minecraft:stone_tool_materials",
       "stock": 64
     },
@@ -87,5 +63,5 @@
       "stock": 1
     }
   ],
-  "idle_wants_v": 6
+  "idle_wants_v": 7
 }

@@ -56,7 +56,10 @@ public final class InventoryPolicy {
      * deposit/spare/toss. Everything else: the best copy plus one spare.
      */
     public int keepCopies(String category) {
-        return "pickaxe".equals(category) ? 4 : 2;
+        // Prospecting kit (planner) is four pickaxes; other digging kinds
+        // keep what default stocking's coverage target can obtain.
+        if ("pickaxe".equals(category)) return 4;
+        return dev.playertwo.core.category.inventory.DefaultStocking.keepCopies(category, 10);
     }
 
     /** Excess of {@code item} over policy given {@code held} carried. */

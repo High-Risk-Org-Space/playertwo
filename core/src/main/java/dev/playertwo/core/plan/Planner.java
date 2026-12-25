@@ -58,6 +58,9 @@ public final class Planner {
      * from the same catalog gather requirements use ("#playertwo:tool/pickaxe",
      * "#playertwo:tool/pickaxe/stone" for stone tier or better).
      */
+    /** The tool catalog requirements and stocking assess against. */
+    public ToolCatalog toolCatalog() { return tools; }
+
     public List<String> tagItems(String tag) {
         if (tag.startsWith("#playertwo:tool/")) {
             String[] p = tag.substring("#playertwo:tool/".length()).split("/");

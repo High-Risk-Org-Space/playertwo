@@ -775,6 +775,8 @@ public final class Companion {
     /** A wanted item that can be crafted or borrowed right now from held, stored, or peer spares, without gathering in the world. */
     private Optional<Goal> freeTool() {
         pendingIdleWant = null;
+        var stocking = pickStockingChore(true);
+        if (stocking.isPresent()) return stocking;
         var inv = usable();
         body.glanceStorage();
         Map<String, Integer> stored = body.stored();
@@ -832,12 +834,76 @@ public final class Companion {
         return Optional.ofNullable(best);
     }
 
+    /**
+     * Default stocking (docs/default-stocking-spec.md): one tool per
+     * digging kind plus spare durability coverage sized by replacement
+     * cost, and basic supplies from storage/carried materials. Obtaining
+     * is the planner's ordinary storage-first route; this only picks
+     * the quantified goal. {@code freeOnly} restricts to withdraw/craft
+     * from what is held or stored (quick craft while following).
+     */
+    private Optional<Goal> pickStockingChore(boolean freeOnly) {
+        body.glanceStorage();
+        Map<String, Integer> stored = body.stored();
+        Map<String, Integer> peerSpares = body.peerSpares();
+        var catalog = planner.toolCatalog();
+        var held = body.toolCopies();
+        Map<String, Double> costs = new HashMap<>();
+        var needs = dev.playertwo.core.category.inventory.DefaultStocking.assess(
+                catalog, held, stored, kind -> costs.computeIfAbsent(kind, k -> {
+                    var members = planner.tagItems("#playertwo:tool/" + k + "/"
+                            + dev.playertwo.core.knowledge.ToolCatalog.TIERS.get(
+                                    dev.playertwo.core.category.inventory.DefaultStocking.adequateTier(catalog, k)));
+                    int have = members.stream().mapToInt(i -> usable().getOrDefault(i, 0)).sum();
+                    var spendable = spendableAny(members);
+                    spendable.keySet().removeAll(body.wornOut());
+                    var any = planner.planAny(members, have + 1, spendable,
+                            body.nearbyStations(), stored, peerSpares);
+                    return any.map(a -> a.plan().cost()).orElse(Double.POSITIVE_INFINITY);
+                }));
+        for (var need : needs) {
+            var members = planner.tagItems("#playertwo:tool/" + need.kind() + "/"
+                    + dev.playertwo.core.knowledge.ToolCatalog.TIERS.get(need.adequateTier()));
+            if (members.isEmpty() || members.stream().anyMatch(this::resting)) continue;
+            int have = members.stream().mapToInt(i -> usable().getOrDefault(i, 0)).sum();
+            var spendable = spendableAny(members);
+            spendable.keySet().removeAll(body.wornOut());
+            var any = planner.planAny(members, have + need.copies(), spendable,
+                    body.nearbyStations(), stored, peerSpares);
+            if (any.isEmpty() || freeOnly && !isFreeToolPlan(any.get().plan())) continue;
+            body.decision("default-stocking", need.kind(),
+                    need.reason() + "; obtaining " + need.copies() + " x " + any.get().item()
+                            + " storage-first, goal unchanged");
+            return Optional.of(new Goal.Obtain(any.get().item(),
+                    body.inventory().getOrDefault(any.get().item(), 0) + need.copies()));
+        }
+        // Basic supplies: top up torches/sticks only from storage or
+        // carried materials (free plan), never a gathering expedition.
+        for (var supply : Map.of("minecraft:torch",
+                        dev.playertwo.core.work.InventoryPolicy.KEEP_TORCHES).entrySet()) {
+            if (stored.getOrDefault(supply.getKey(), 0) <= 0) continue;
+            int have = usable().getOrDefault(supply.getKey(), 0);
+            if (have >= supply.getValue() || resting(supply.getKey())) continue;
+            var plan = planner.plan(supply.getKey(), supply.getValue(), spendable(supply.getKey()),
+                    body.nearbyStations(), stored, peerSpares);
+            if (plan.feasible() && isFreeToolPlan(plan)) {
+                body.decision("default-stocking", supply.getKey(),
+                        "basic supply " + have + " below keep " + supply.getValue()
+                                + "; topping up from storage/carried only");
+                return Optional.of(new Goal.Obtain(supply.getKey(), supply.getValue()));
+            }
+        }
+        return Optional.empty();
+    }
+
     /** First own hunger, then the player's stock rules, then idle wants. */
     private Optional<Goal> pickIdleChore() {
         var hunger = pickHungerChore();
         if (hunger.isPresent()) { hungerChore = true; return hunger; }
         hungerChore = false;
         pendingIdleWant = null;
+        var stocking = pickStockingChore(false);
+        if (stocking.isPresent()) return stocking;
         if (body.scanDue()) return Optional.of(new Goal.Scan());
         body.glanceStorage();
         var inv = usable();

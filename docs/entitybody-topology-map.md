@@ -167,6 +167,7 @@ Rules for the separation:
 | inventory | Inventory | 18 |
 | qualifiedId | Perception: Recognition | 5 |
 | wornOut | Inventory | 10 |
+| toolCopies | Inventory | 19 |
 | count | Inventory | 1 |
 | idOf | Perception: Recognition | 1 |
 | ownerIdleTicks | State management | 1 |

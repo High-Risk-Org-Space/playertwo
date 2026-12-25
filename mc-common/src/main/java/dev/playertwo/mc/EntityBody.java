@@ -1822,6 +1822,25 @@ final class EntityBody implements Body {
         return worn;
     }
 
+    @Override
+    public java.util.List<dev.playertwo.core.category.inventory.DefaultStocking.Copy> toolCopies() {
+        var out = new java.util.ArrayList<dev.playertwo.core.category.inventory.DefaultStocking.Copy>();
+        List<ItemStack> all = me.inventory.packed();
+        for (int i = 0; i < me.inventory.getContainerSize(); i++) all.add(me.inventory.getItem(i));
+        for (EquipmentSlot slot : EquipmentSlot.values()) all.add(me.getItemBySlot(slot));
+        for (ItemStack s : all) {
+            if (s.isEmpty() || !s.isDamageableItem()) continue;
+            String item = idOf(s);
+            String kind = KnowledgeLoader.TOOLS.kindOf(item);
+            if (kind == null) continue;
+            double left = s.getMaxDamage() <= 0 ? 1.0
+                    : Math.max(0, 1.0 - (double) s.getDamageValue() / s.getMaxDamage());
+            out.add(new dev.playertwo.core.category.inventory.DefaultStocking.Copy(
+                    item, kind, KnowledgeLoader.TOOLS.tierOf(item), left));
+        }
+        return out;
+    }
+
     int count(String item) { return inventory().getOrDefault(item, 0); }
 
     static String idOf(ItemStack s) { return dev.playertwo.mc.category.perception.Recognition.idOf(s); }

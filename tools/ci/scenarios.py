@@ -2310,6 +2310,41 @@ def cooperation_chest_tool(ox):
 
 SCENARIOS.append(("cooperation: fresh companion takes spare tool from nearby chest", 60, cooperation_chest_tool))
 
+KIT = ["companion give minecraft:stone_pickaxe 1", "companion give minecraft:stone_axe 1",
+       "companion give minecraft:stone_shovel 1", "companion give minecraft:stone_hoe 1",
+       "companion give minecraft:shears 1"]
+
+def stocking_chest_spare(ox):
+    # Default stocking: only axe nearly worn out, spare in chest -> withdrawn
+    # storage-first before any order, coverage restored.
+    cmds = [f"setblock {ox+7} -60 5 minecraft:chest",
+            f"item replace block {ox+7} -60 5 container.0 with minecraft:stone_axe 1",
+            f"item replace block {ox+7} -60 5 container.1 with minecraft:stone_axe 1"]
+    gear = [g for g in KIT if "stone_axe" not in g] + ["companion give minecraft:stone_axe 1 damage125"]
+    return cmds, (ox + 5, -60, 5), gear, "follow", \
+        lambda y, inv, log: inv.get("minecraft:stone_axe", 0) >= 2 and "default-stocking" in log
+SCENARIOS.append(("default stocking: worn axe spare withdrawn from chest", 90, stocking_chest_spare))
+
+def stocking_crafted_spare(ox):
+    # Low pickaxe, no chest spare, materials carried -> spare crafted.
+    gear = [g for g in KIT if "stone_pickaxe" not in g] + [
+        "companion give minecraft:stone_pickaxe 1 damage125",
+        "companion give minecraft:cobblestone 3", "companion give minecraft:stick 2",
+        "companion give minecraft:crafting_table 1"]
+    return [], (ox + 5, -60, 5), gear, "follow", \
+        lambda y, inv, log: inv.get("minecraft:stone_pickaxe", 0) >= 2 and "default-stocking" in log
+SCENARIOS.append(("default stocking: worn pickaxe spare crafted from carried materials", 90, stocking_crafted_spare))
+
+def stocking_missing_kinds(ox):
+    # Missing digging types stocked from chest before an order arrives.
+    cmds = [f"setblock {ox+7} -60 5 minecraft:chest",
+            f"item replace block {ox+7} -60 5 container.0 with minecraft:stone_hoe 1",
+            f"item replace block {ox+7} -60 5 container.1 with minecraft:shears 1"]
+    gear = [g for g in KIT if "stone_hoe" not in g and "shears" not in g]
+    return cmds, (ox + 5, -60, 5), gear, "follow", \
+        lambda y, inv, log: inv.get("minecraft:stone_hoe", 0) >= 1 and inv.get("minecraft:shears", 0) >= 1
+SCENARIOS.append(("default stocking: missing hoe and shears stocked from chest", 120, stocking_missing_kinds))
+
 def explore_east(ox):
     """A leg far beyond the forceloaded arena: the chunks ahead have to be held loaded by the companion itself."""
     return [], (ox + 5, -60, 5), [], "explore east 80", lambda y, inv, log: "Explored east." in log
