@@ -90,16 +90,14 @@ public final class Locator {
 
     private static Integer coord(String data, char axis) {
         // key containing the axis letter (case-insensitive), then : or = then integer
-        Matcher m = Pattern.compile("(?i)\"?[A-Za-z_]*" + axis + "[A-Za-z_]*\"?\\s*[:=]\\s*(-?\\d+)")
+        Matcher m = Pattern.compile("(?i)\"?([A-Za-z_]*" + axis + "[A-Za-z_]*)\"?\\s*[:=]\\s*(-?\\d+)")
                 .matcher(data);
         Integer found = null;
         while (m.find()) {
-            String key = m.group(0);
             // Skip keys that merely contain the letter inside another word
             // (e.g. "maxDistance" for x, "size" for z): axis must start a
             // word part — key start, after _ , or capitalised axis.
-            String k = key.replaceAll("[\"\\s:=].*$", "");
-            if (axisPart(k, axis)) found = Integer.parseInt(m.group(1));
+            if (axisPart(m.group(1), axis)) found = Integer.parseInt(m.group(2));
         }
         return found;
     }
