@@ -807,7 +807,9 @@ public final class Companion {
                             + dev.playertwo.core.knowledge.ToolCatalog.TIERS.get(
                                     dev.playertwo.core.category.inventory.DefaultStocking.adequateTier(catalog, k)));
                     int have = members.stream().mapToInt(i -> usable().getOrDefault(i, 0)).sum();
-                    var any = planner.planAny(members, have + 1, spendableAny(members),
+                    var spendable = spendableAny(members);
+                    spendable.keySet().removeAll(body.wornOut());
+                    var any = planner.planAny(members, have + 1, spendable,
                             body.nearbyStations(), stored, peerSpares);
                     return any.map(a -> a.plan().cost()).orElse(Double.POSITIVE_INFINITY);
                 }));
@@ -816,7 +818,9 @@ public final class Companion {
                     + dev.playertwo.core.knowledge.ToolCatalog.TIERS.get(need.adequateTier()));
             if (members.isEmpty() || members.stream().anyMatch(this::resting)) continue;
             int have = members.stream().mapToInt(i -> usable().getOrDefault(i, 0)).sum();
-            var any = planner.planAny(members, have + need.copies(), spendableAny(members),
+            var spendable = spendableAny(members);
+            spendable.keySet().removeAll(body.wornOut());
+            var any = planner.planAny(members, have + need.copies(), spendable,
                     body.nearbyStations(), stored, peerSpares);
             if (any.isEmpty() || freeOnly && !isFreeToolPlan(any.get().plan())) continue;
             body.decision("default-stocking", need.kind(),
