@@ -20,6 +20,10 @@ on:
       modrinth_tag:
         description: "Re-upload an existing dev release (tag, e.g. 0.1+42) to Modrinth; nothing is built"
         default: ""
+      playthrough:
+        description: "Run the whole-chain playthrough (manual only, after component gaps are solved)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -78,14 +82,14 @@ jobs:
   # once (tools/ci/shard_scenarios.py). The whole-chain playthrough without a
   # scenario regex is one run and stays a single shard.
   scenario-prepare:
-    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.playthrough == true)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { contents: read, pull-requests: read }
     outputs:
-      run: ${{ steps.marker.outputs.regex != '' || steps.marker.outputs.set == 'playthrough' }}
+      run: ${{ steps.marker.outputs.regex != '' || steps.testbranch.outputs.run == 'true' || (github.event_name == 'workflow_dispatch' && inputs.playthrough == true) }}
       module: ${{ steps.marker.outputs.module }}
-      set: ${{ steps.marker.outputs.set }}
+      set: ${{ (github.event_name == 'workflow_dispatch' && inputs.playthrough == true) && 'playthrough' || steps.marker.outputs.set }}
       matrix: ${{ steps.shard.outputs.matrix || steps.shard-playthrough.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
@@ -104,10 +108,15 @@ jobs:
               gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[] | .title, (.body // "")' || true
             fi
           } | python3 -I tools/ci/markers.py >> "$GITHUB_OUTPUT"
+      - id: testbranch
+        run: |
+          # test/* branches run the full component matrix directly. Whole-chain is manual only.
+          ref="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
+          if [[ "$ref" == test/* ]]; then echo 'run=true' >> "$GITHUB_OUTPUT"; else echo 'run=false' >> "$GITHUB_OUTPUT"; fi
       - id: shard
-        if: steps.marker.outputs.regex != ''
+        if: steps.marker.outputs.regex != '' || (steps.testbranch.outputs.run == 'true' && steps.marker.outputs.set != 'playthrough')
         env:
-          REGEX: ${{ steps.marker.outputs.regex }}
+          REGEX: ${{ steps.marker.outputs.regex || '.' }}
           MODULE: ${{ steps.marker.outputs.module }}
           SCENARIO_SET: ${{ steps.marker.outputs.set }}
         run: |
@@ -115,7 +124,7 @@ jobs:
           echo "shards: $matrix" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
       - id: shard-playthrough
-        if: steps.marker.outputs.regex == '' && steps.marker.outputs.set == 'playthrough'
+        if: github.event_name == 'workflow_dispatch' && inputs.playthrough == true
         run: echo 'matrix={"include":[{"shard":1,"count":1,"regex":""}]}' >> "$GITHUB_OUTPUT"
 
   scenario:

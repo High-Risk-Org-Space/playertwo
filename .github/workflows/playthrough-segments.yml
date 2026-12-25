@@ -11,11 +11,6 @@ name: playthrough-segments
 # Run with "[set:segments]" in a commit message / PR title/body, or by hand
 # (Actions > playthrough-segments > Run workflow).
 on:
-  push:
-    branches: ["**"]
-    tags-ignore: ["**"]
-  pull_request:
-    types: [opened, reopened, edited]
   workflow_dispatch:
     inputs:
       seeds:
@@ -55,7 +50,7 @@ jobs:
 
   prepare:
     needs: marker
-    if: "!cancelled() && (github.event_name == 'workflow_dispatch' || needs.marker.outputs.run == 'true')"
+    if: "!cancelled() && github.event_name == 'workflow_dispatch'"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

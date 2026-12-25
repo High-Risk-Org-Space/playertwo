@@ -99,7 +99,9 @@ SEND_LOCK = threading.RLock()
 SETUP_LOCK = threading.RLock()  # parallel plots: one arena setup (clear, build, spawn, stay, gear, order) at a time
 def send(cmd, pause=0.5):
     with SEND_LOCK:
-        proc.stdin.write(cmd + "\n"); proc.stdin.flush(); time.sleep(pause)
+        proc.stdin.write(cmd + "\n"); proc.stdin.flush()
+    if pause:
+        time.sleep(pause)
 
 LEGACY_1201 = "1.20.1" in MOD
 def set_tick_rate(rate):
@@ -135,7 +137,7 @@ FINAL_PROOF_POLLS = 12  # probe proofs need one poll per probed cell
 CAP_GRACE_POLLS = 2  # extra proof polls after the game-tick cap is crossed
 STATUS_REPLY_WAIT = 1.5  # normal wait for the time + status replies
 LATE_REPLY_WAIT = 15.0  # extra bounded wait when the server thread lags behind the console
-def status(pos, dimension=None):
+def status(pos, dimension=None, plot_radius=None):
     """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
     mark = len(lines)  # before the time query, so a fast reply is never missed (stale g0 = bogus game-tick counts)
     send("time query gametime", 0)  # caps/stall judged in game ticks, wall is CI safety only
@@ -169,13 +171,15 @@ def status(pos, dimension=None):
             inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
             found.append(((int(m[1]) - pos[0]) ** 2 + (int(m[3]) - pos[2]) ** 2, int(m[2]), inv,
                           (int(m[1]), int(m[2]), int(m[3])), m[4]))
+    if plot_radius is not None:
+        found = [f for f in found if f[0] <= plot_radius * plot_radius]
     if not found: return None, {}
     _, y, inv, xyz, goal = min(found, key=lambda f: f[0])
     LAST[0] = (xyz, goal)
     return y, inv
 
 dumps = []
-def failure_dump(name, limit, secs, pos, order, mark):
+def failure_dump(name, limit, secs, pos, order, mark, plot_radius=None):
     """Evidence for a failed/timed-out scenario, captured before the next arena kills the companion:
     position/goal/inventory (status, every dimension), the companion's own "why" (goal, current plan
     step, what comes next, the trouble), the bounded in-game failure dump (final state, block
@@ -198,6 +202,8 @@ def failure_dump(name, limit, secs, pos, order, mark):
                 mm = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=", l)
                 if mm:
                     d = (int(mm[1]) - pos[0]) ** 2 + (int(mm[3]) - pos[2]) ** 2
+                    if plot_radius is not None and d > plot_radius * plot_radius:
+                        continue
                     if nearest is None or d < nearest[0]: nearest = (d, dim, int(mm[1]), int(mm[2]), int(mm[3]))
         dim, x, y, z = (nearest[1], nearest[2], nearest[3], nearest[4]) if nearest else ("minecraft:overworld", *pos)
         out.append(f"nearest companion: {'none in any dimension' if nearest is None else f'{x}, {y}, {z} in {dim} ({int(nearest[0] ** 0.5)} blocks from arena)'}")
@@ -2935,8 +2941,10 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         send(f"execute in {dimension} run forceload add -128 -128 143 63", 1)
         send(f"execute in {dimension} run forceload add -128 64 143 143", 1)
         wait_generated((-128, -16, 0, 16, 143), (-128, -16, 0, 16, 143), dimension)
-    send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
-    wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
+    # Plots far from world spawn do not inherit spawn loading. Fixtures such as the far
+    # chest at ox+80 sit outside ox-16..ox+31 and fail with "That position is not loaded".
+    send(f"forceload add {ox-48} -48 {ox+140} 64", 1)
+    wait_generated((ox - 48, ox - 16, ox, ox + 31, ox + 80, ox + 140), (-48, -16, 0, 16, 31, 64))
     # Clear strays BEFORE building the arena: a previous companion's idle log
     # chore harvests the new arena tree during the build commands at unlimited
     # tick rate (netherite run 50804389276, tree gone before spawn).
@@ -2981,10 +2989,10 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
     no_progress_cap, absolute_cap = 6000, 7 * 24000
     best_progress, last_progress_tick = None, None
     wall_cap = (absolute_cap // 20 * 2 + 600) if progress_cap else wall_safety(limit, tick_limit)  # CI safety only
-    y, inv = status(pos, dimension)
+    y, inv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None)
     for _ in range(2):  # never start the tick budget from an earlier scenario's gametime
         if TIME_FRESH[0] or proc.poll() is not None: break
-        y, inv = status(pos, dimension)
+        y, inv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None)
     g0 = GAMETIME[0] if TIME_FRESH[0] else None
     if setup_locked:
         SETUP_LOCK.release(); setup_locked = False
@@ -3008,6 +3016,12 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         if parallel and who is None: who = status_name_near(seen, pos, radius=PLOT_SPACING // 2)
         if parallel: seen = isolate_log(seen, who)
         return "".join(seen)
+    # Judge the setup status too: at unlimited TPS the goal can finish before the first
+    # loop poll, and an idle chore may then consume the proof item.
+    if not ok:
+        ok = passed(y, inv, scenario_log())
+        if ok == "fail":
+            ok = False
     def final_proof():
         """Last proof polls (fresh status + log) before a cap or early abort ends the scenario.
         Block-probe proofs (shelter cells, felled trees) confirm one probe reply per call, so poll
@@ -3016,7 +3030,7 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         fy = finv = flog = fok = None
         limit_polls = FINAL_PROOF_POLLS
         for _ in range(limit_polls):
-            fy, finv = status(pos, dimension)
+            fy, finv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None)
             flog = scenario_log()
             fok = passed(fy, finv, flog)
             if fok:
@@ -3027,7 +3041,7 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         # Poll every 3 s wall at 20 TPS (~60 ticks); at unlimited TPS 3 s is thousands of ticks,
         # so poll ~4x a second to keep tick caps, fail-fast and pass detection tight.
         time.sleep(0.25 if TARGET_RATE else 3)
-        y, inv = status(pos, dimension)
+        y, inv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None)
         if g0 is None and TIME_FRESH[0]: g0 = GAMETIME[0]  # first fresh gametime starts the budget
         note_ticks()
         log = scenario_log()
@@ -3083,11 +3097,17 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
             break
     wall = int(time.time() - t0)
     ticks_used = GAMETIME[0] - g0 if g0 is not None and GAMETIME[0] is not None else None
+    ok = bool(ok)
+    dumped = False
+    if parallel and not ok:
+        # Dump while this plot's companion is still here. Dumping after dismissnearest
+        # makes the nearest companion a sibling ~1024 blocks away.
+        failure_dump(name, limit, wall, pos, order, mark, plot_radius=PLOT_SPACING // 2)
+        dumped = True
     if parallel:
         send(clear, 0.5)  # this plot's companion only
     else:
         send("gamerule doMobSpawning false", 0)  # spawn scenario turns it on; never leak into next arena
-    ok = bool(ok)
     with RESULTS_LOCK:
         results.append((name, ok, wall, limit, f"y={y} inv={inv}"))
         BENCH_RESULTS.append({"name": name, "ok": ok, "wall_s": wall, "game_ticks": ticks_used, "tick_cap": tick_cap,
@@ -3095,7 +3115,7 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
                               "parallel": parallel})
     print("SCENARIO", name, "PASS" if ok else "FAIL", wall, "wall s, game_ticks", ticks_used, "cap_ticks", tick_cap,
           ("[%s slot %d]" % (who, slot)) if parallel else "", flush=True)
-    if not ok: failure_dump(name, limit, wall, pos, order, mark)
+    if not ok and not dumped: failure_dump(name, limit, wall, pos, order, mark)
 
 def run_parallel():
     """Up to COMPANIONS scenarios at once in this server, each in its own plot PLOT_SPACING apart.
