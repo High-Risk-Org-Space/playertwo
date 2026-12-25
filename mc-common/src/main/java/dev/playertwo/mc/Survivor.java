@@ -50,7 +50,7 @@ public final class Survivor {
     private BlockPos fire;
     private int strafeDir = 1, strafeUntil, deflectAt = -100, canopyAt, canopyReadyAt = -1000, canopyReturnSince;
 
-    void clearCanopy() { canopy = null; }
+    public void clearCanopy() { canopy = null; }
     private float lastFightHealth = Float.MAX_VALUE;
     private BlockPos canopy, spawnerAt;
     private int spawnerCheckedAt = -100;
@@ -60,7 +60,7 @@ public final class Survivor {
     /** Tactics traits derived from the mob itself: height, flight, ranged attack, fire
      *  immunity, and class-derived projectile immunity / deflectable projectile / explosion /
      *  gaze-aggro. No species id table; a modded mob with these traits gets these tactics. */
-    static MobTactics.Traits traitsOf(LivingEntity e) {
+    public static MobTactics.Traits traitsOf(LivingEntity e) {
         boolean flying = e instanceof net.minecraft.world.entity.FlyingMob
                 || e instanceof net.minecraft.world.entity.animal.FlyingAnimal;
         boolean ranged = e instanceof net.minecraft.world.entity.monster.RangedAttackMob;
@@ -217,10 +217,10 @@ public final class Survivor {
         return w >= 0 ? w : me.inventory.find(s -> EntityBody.idOf(s).equals("minecraft:snowball"));
     }
 
-    boolean hasFood() { return consumableCarried(); }
+    public boolean hasFood() { return consumableCarried(); }
 
     /** Consume if hurt/hungry and carrying something usable; true while still needed. */
-    boolean eatIfHurt() {
+    public boolean eatIfHurt() {
         if (!hasFood()) return false;
         boolean needed = me.getHealth() < me.getMaxHealth() * 0.75 || me.hunger().hungry() || harmfulEffect();
         if (!needed) return false;
@@ -319,7 +319,7 @@ public final class Survivor {
      * fireballs, a ghast from the side at bow range; anything else with the best thing carried.
      * Low health breaks the fight off to eat, and the caller resumes it once healed.
      */
-    Status fight(LivingEntity enemy) {
+    public Status fight(LivingEntity enemy) {
         if (enemy == null || !enemy.isAlive()) return Status.SUCCESS;
         body.noteFought(enemy);
         if (enemy.getHealth() < lastFightHealth) { lastFightHealth = enemy.getHealth(); body.patient(); }
@@ -530,7 +530,7 @@ public final class Survivor {
     }
 
     /** A spawner near the fight (the anchor a blaze farm returns to), or null. */
-    BlockPos spawnerNear() {
+    public BlockPos spawnerNear() {
         if (me.tickCount - spawnerCheckedAt < 20) return spawnerAt;
         spawnerCheckedAt = me.tickCount;
         spawnerAt = null;

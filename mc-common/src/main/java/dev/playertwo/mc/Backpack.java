@@ -15,7 +15,7 @@ import net.minecraft.world.item.ItemStack;
  * hand) stays and can be used. Backpack items carried in it are extra room: what they hold counts as carried, and is
  * taken out when it's needed.
  */
-final class Backpack extends SimpleContainer {
+public final class Backpack extends SimpleContainer {
     private int open;
     /** GUI restock marks: a marked slot is reserved for its item (see Restock). Set by the entity. */
     dev.playertwo.core.category.inventory.Restock restock;
@@ -107,7 +107,7 @@ final class Backpack extends SimpleContainer {
     }
 
     /** The slot holding a matching stack, first bringing one out of a backpack if need be; -1 if there is none. */
-    int find(Predicate<ItemStack> want) {
+    public int find(Predicate<ItemStack> want) {
         for (int i = 0; i < getContainerSize(); i++) if (!getItem(i).isEmpty() && want.test(getItem(i))) return i;
         ItemStack got = takePacked(want, 64);
         if (got.isEmpty()) return -1;

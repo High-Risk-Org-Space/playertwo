@@ -36,7 +36,7 @@ public class CompanionEntity extends CompanionBase {
     public static EntityType<CompanionEntity> TYPE;
 
     /** 45 slots; how many it fills by itself grows with experience. */
-    final Backpack inventory = new Backpack(45);
+    public final Backpack inventory = new Backpack(45);
     public int inventorySize() { return inventory.getContainerSize(); }
     public ItemStack inventoryItem(int slot) { return inventory.getItem(slot); }
     /** GUI restock marks on backpack slots (ctrl+click in the companion GUI). */
@@ -229,7 +229,7 @@ public class CompanionEntity extends CompanionBase {
     private net.minecraft.world.phys.Vec3 walkedFrom;
     private boolean keptLoaded;
 
-    Progress progress() { return progress; }
+    public Progress progress() { return progress; }
     Experience experience() { return experience; }
 
     /** Vanilla experience points from something it did itself: a kill, an ore, a furnace it emptied. */
@@ -257,7 +257,7 @@ public class CompanionEntity extends CompanionBase {
     net.minecraft.core.BlockPos respawnPos() { return respawnPos; }
 
     /** Experience from having done something in a job. */
-    void gain(String job, double xp) {
+    public void gain(String job, double xp) {
         String skill = dev.playertwo.core.work.Jobs.skillOf(job);
         boolean up = progress.practise(skill, xp);
         if (up && progress.skill(skill) == Progress.ABILITY_LEVEL) body().say("I've got the hang of " + skill + ".");
