@@ -27,7 +27,7 @@ Rules for the separation:
 
 | Owner | Methods | Lines | Home | State |
 |---|---:|---:|---|---|
-| Navigation | 47 | 1394 | mc/category/navigation/ | in EntityBody, extraction pending |
+| Navigation | 47 | 47 | mc/category/navigation/ (Navigation) | extracted; EntityBody keeps delegating wrappers |
 | Breaking | 18 | 499 | mc/category/breaking/ | in EntityBody, extraction pending |
 | Placing | 38 | 1519 | mc/category/placing/ | in EntityBody, extraction pending |
 | Finding | 23 | 23 | mc/category/finding/ (Finder) | extracted; EntityBody keeps delegating wrappers |
@@ -74,12 +74,12 @@ Rules for the separation:
 | spoilCapped | Inventory | 1 |
 | keepOrDrop | Inventory | 1 |
 | freeSlots | Inventory | 1 |
-| travel | Navigation | 19 |
+| travel | Navigation | 1 |
 | navSkippedNear | Navigation | 1 |
 | travelNav | Navigation | 1 |
-| travelNav | Navigation | 134 |
-| gotoWithinReach | Navigation | 62 |
-| gotoEntity | Navigation | 5 |
+| travelNav | Navigation | 1 |
+| gotoWithinReach | Navigation | 1 |
+| gotoEntity | Navigation | 1 |
 | usingHeldItem | Using | 1 |
 | useHeldItem | Using | 34 |
 | useHeldItemStep | Using | 31 |
@@ -90,8 +90,8 @@ Rules for the separation:
 | react | State management | 1 |
 | attack | Fighting | 1 |
 | survivor | State management | 1 |
-| awayFromBase | Navigation | 5 |
-| returnToBase | Navigation | 13 |
+| awayFromBase | Navigation | 1 |
+| returnToBase | Navigation | 1 |
 | dragonFight | Fighting | 1 |
 | respawnDragon | Placing | 1 |
 | retrieve | Inventory | 1 |
@@ -114,23 +114,23 @@ Rules for the separation:
 | useLocator | Using | 20 |
 | biomeHere | Perception: Sight | 1 |
 | work | Planning | 1 |
-| goTo | Navigation | 20 |
+| goTo | Navigation | 1 |
 | dimensionId | Finding | 1 |
 | portalTravelling | Navigation | 1 |
-| clearPortal | Navigation | 4 |
-| portalFailed | Navigation | 6 |
-| navigate | Navigation | 27 |
-| portalLeg | Navigation | 136 |
+| clearPortal | Navigation | 1 |
+| portalFailed | Navigation | 1 |
+| navigate | Navigation | 1 |
+| portalLeg | Navigation | 1 |
 | shortDim | Finding | 1 |
 | isPortalBlockIn | Perception: Recognition | 3 |
 | isPortalBlock | Perception: Recognition | 3 |
 | destinationGuess | Finding | 1 |
 | scanPortal | Finding | 1 |
 | portalAxis | Perception: Recognition | 3 |
-| approachFor | Navigation | 18 |
-| moveToApproach | Navigation | 16 |
+| approachFor | Navigation | 1 |
+| moveToApproach | Navigation | 1 |
 | ignitePortal | Interaction | 1 |
-| enterPortal | Navigation | 21 |
+| enterPortal | Navigation | 1 |
 | nextOrder | Planning | 7 |
 | offShift | Planning | 8 |
 | debug | Communication | 1 |
@@ -181,9 +181,9 @@ Rules for the separation:
 | comeToOwner | State management | 1 |
 | sleep | Interaction | 1 |
 | place | Placing | 1 |
-| swim | Navigation | 20 |
+| swim | Navigation | 1 |
 | solid | Navigation | 1 |
-| nearestDrySpot | Navigation | 11 |
+| nearestDrySpot | Navigation | 1 |
 | open | Navigation | 1 |
 | anchorGoal | Planning | 1 |
 | anchorIdle | Planning | 10 |
@@ -200,10 +200,10 @@ Rules for the separation:
 | waterEdgeNear | Breaking | 13 |
 | castStep | Breaking | 46 |
 | mineStep | Breaking | 159 |
-| pathTo | Navigation | 10 |
-| reachesBlock | Navigation | 6 |
-| standSpotsFor | Navigation | 21 |
-| crouch | Navigation | 4 |
+| pathTo | Navigation | 1 |
+| reachesBlock | Navigation | 1 |
+| standSpotsFor | Navigation | 1 |
+| crouch | Navigation | 1 |
 | giveUp | Planning | 7 |
 | planKey | Planning | 5 |
 | pathFingerprint | Planning | 11 |
@@ -213,13 +213,13 @@ Rules for the separation:
 | skipApproach | Planning | 17 |
 | noteProgress | Planning | 1 |
 | startApproach | Planning | 31 |
-| followApproach | Navigation | 323 |
-| corridorClear | Navigation | 22 |
-| arrived | Navigation | 22 |
-| passedClearNode | Navigation | 17 |
-| placementNeeded | Navigation | 18 |
-| voxelWorld | Navigation | 91 |
-| obstruction | Navigation | 8 |
+| followApproach | Navigation | 1 |
+| corridorClear | Navigation | 1 |
+| arrived | Navigation | 1 |
+| passedClearNode | Navigation | 1 |
+| placementNeeded | Navigation | 1 |
+| voxelWorld | Navigation | 1 |
+| obstruction | Navigation | 1 |
 | wantedBlocks | Finding | 1 |
 | isOre | Finding | 1 |
 | isBulk | Finding | 1 |
@@ -244,22 +244,22 @@ Rules for the separation:
 | torchIfDark | Using | 7 |
 | noteStairBlocked | Communication | 1 |
 | dumpStairBlocked | Communication | 1 |
-| stairDown | Navigation | 8 |
-| stairUp | Navigation | 21 |
-| branch | Navigation | 31 |
+| stairDown | Navigation | 1 |
+| stairUp | Navigation | 1 |
+| branch | Navigation | 1 |
 | surfaceAround | Perception: Sight | 1 |
 | surfaceHere | Perception: Sight | 1 |
-| escapeCoolingDown | Navigation | 4 |
-| ascend | Navigation | 81 |
-| escapeSurfaceCell | Navigation | 37 |
-| escapeStairStep | Navigation | 36 |
+| escapeCoolingDown | Navigation | 1 |
+| ascend | Navigation | 1 |
+| escapeSurfaceCell | Navigation | 1 |
+| escapeStairStep | Navigation | 1 |
 | scaffoldCount | Inventory | 1 |
 | restock | Inventory | 1 |
 | planksFromLogs | Inventory | 1 |
 | givesScaffold | Perception: Recognition | 4 |
-| climbToward | Navigation | 53 |
-| dropAhead | Navigation | 5 |
-| headroomBlocker | Navigation | 8 |
+| climbToward | Navigation | 1 |
+| dropAhead | Navigation | 1 |
+| headroomBlocker | Navigation | 1 |
 | scaffoldStanding | Inventory | 1 |
 | isScaffold | Perception: Recognition | 1 |
 | scaffoldSize | Inventory | 1 |
@@ -269,8 +269,8 @@ Rules for the separation:
 | setPropValue | Interaction | 1 |
 | placeScaffold | Placing | 11 |
 | tearDownScaffold | Placing | 78 |
-| finishTidy | Navigation | 7 |
-| tidyUp | Navigation | 36 |
+| finishTidy | Navigation | 1 |
+| tidyUp | Navigation | 1 |
 | unfinished | Navigation | 1 |
 | grownTree | Perception: Recognition | 3 |
 | aimAtTrunk | Farming | 1 |

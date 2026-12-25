@@ -76,8 +76,8 @@ final class EntityBody implements Body {
     private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
     /** Decision trace: why each cell was skipped + state fingerprint; re-pick needs a state change, not a clock. */
     private final dev.playertwo.core.nav.SkipRegistry skipRegistry = new dev.playertwo.core.nav.SkipRegistry();
-    private String cellFingerprint(BlockPos p) { return blockName(p.below())+"/"+blockName(p)+"/"+blockName(p.above())+"@"+me.blockPosition().toShortString(); }
-    boolean skipBlocked(BlockPos p) { return skipRegistry.blocked(p.getX(),p.getY(),p.getZ(),cellFingerprint(p)) || skipRegistry.blocked(p.getX(),p.getY()+2,p.getZ(),cellFingerprint(p.above(2))) || navSkippedNear(p); }
+    private String cellFingerprint(BlockPos p) { return navigation.cellFingerprint(p); }
+    boolean skipBlocked(BlockPos p) { return navigation.skipBlocked(p); }
     private double bestDist;
     private int noProgress;
 
@@ -93,6 +93,8 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** Navigation owner. */
+    final dev.playertwo.mc.category.navigation.Navigation navigation;
     /** Interaction category owner. */
     final dev.playertwo.mc.category.interaction.Interaction interaction;
     private final dev.playertwo.mc.category.crafting.Crafter crafter;
@@ -118,6 +120,7 @@ final class EntityBody implements Body {
         reporter.bind(new CommunicationAccess());
         sight = new dev.playertwo.mc.category.perception.Sight(me, seen, SCAN_RADIUS);
         memory = new dev.playertwo.mc.category.perception.Memory(me, seen, reporter);
+        navigation = new dev.playertwo.mc.category.navigation.Navigation(me, new NavigationAccess());
         interaction = new dev.playertwo.mc.category.interaction.Interaction(new InteractionAccess());
         crafter = new dev.playertwo.mc.category.crafting.Crafter(me, new CraftingAccess());
         state = new dev.playertwo.mc.category.state.State(new StateAccess());
@@ -173,176 +176,25 @@ final class EntityBody implements Body {
     @Override public int freeSlots() { return inv.freeSlots(); }
 
     /** Head towards somewhere far off, in hops pathfinding can manage; teleport like a pet if allowed and not getting there. */
-    void travel(BlockPos to) {
-        markWork();
-        if (travelTo == null || !travelTo.equals(to) || me.tickCount - travelSeen > 20) { travelTo = to; travelBest = Double.MAX_VALUE; travelProgress = me.tickCount; }
-        travelSeen = me.tickCount;
-        double d = me.blockPosition().distSqr(to);
-        if (d < travelBest - 4) { travelBest = d; travelProgress = me.tickCount; }
-        if (SettingsStore.SETTINGS.teleport && me.tickCount - travelProgress > 300 && level().hasChunkAt(to)) {
-            BlockPos spot = to;
-            for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
-            event("nav", "travel", "teleport", spot, "no progress toward " + to.toShortString() + " for 300 ticks");
-            me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
-            scaffold.clear();
-            travelProgress = me.tickCount;
-            return;
-        }
-        // Unified navigation at any range (segmented goto): no 16-block vanilla hops.
-        // Teleport-if-allowed above stays explicit pet policy on nav no-progress.
-        travelNav(to);
-    }
+    void travel(BlockPos to) { navigation.travel(to); }
 
     private BlockPos navPlanTarget;
     private int navPlanFailedUntil;
     private BlockPos navSkipTarget;
     private int navSkipUntil;
     /** Exact goto to near p was skipped after repeated wedges: caller should fail/replan, not retry. */
-    boolean navSkippedNear(BlockPos p) { return navSkipTarget != null && me.tickCount < navSkipUntil && navSkipTarget.distSqr(p) <= 9; }
+    boolean navSkippedNear(BlockPos p) { return navigation.navSkippedNear(p); }
     /** Move to exact cell over terrain: voxel A* dig/stair/bridge/pillar route
      *  (ApproachPath exact goal), greedy travelNav only if no plan exists.
      *  Greedy heuristics plateaued nav terrain at 31/48 across three patches. */
-    void travelNav(BlockPos to) { travelNav(to, false); }
+    void travelNav(BlockPos to) { navigation.travelNav(to); }
 
     /** Exact goto with path commitment: the committed path executes step by
      *  step; a different target does not replace it on a timer (alternating
      *  callers replanned both routes x39, segment 51390435321). Only
      *  survival preemption, completion, or invalidation with a recorded
      *  reason ends the committed path. */
-    void travelNav(BlockPos to, boolean preempt) {
-        markWork();
-        if (to.equals(navSkipTarget) && me.tickCount < navSkipUntil) return; // skip must stick (segments 51237288886)
-        // A skipped exact-goto work cell (to.above(2), where commitPath
-        // records the skip) must stick even when navPlanTarget was never
-        // set because the commit itself was refused: otherwise travelNav
-        // replans the identical path every tick and skipApproach repeats
-        // unchanged (run 51483212093 diamond42 x11802 skipApproach lines).
-        if (skipRegistry.blocked(to.getX(), to.getY() + 2, to.getZ(), cellFingerprint(to.above(2)))) { navSkipTarget = to.immutable(); navSkipUntil = me.tickCount + 6000; return; }
-        if (approachNodes != null && commitment.active() && !to.equals(approachTarget)) {
-            if (!preempt || approachPreemptive) { followApproach(approachWork); return; }
-            clearApproach("survival preemption: target changed to " + to.toShortString());
-            navPlanTarget = null;
-        }
-        if (me.blockPosition().distSqr(to) > 0 && me.tickCount >= navPlanFailedUntil) { // exact plan even final cells; greedy west step stalled 1 short
-            if (!to.equals(navPlanTarget) || approachNodes == null) {
-                // Segmented calculation: bounded expansions per segment, partial segment
-                // spliced with the next while moving (below), so a 500-block goto neither
-                // waits on one whole-route search nor degrades to greedy steering when the
-                // budget runs out. Short gotos finish inside one segment as before.
-                var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null),
-                        new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
-                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
-                if (plan == null) { navPlanFailedUntil = me.tickCount + 600; clearApproach("no route to exact target"); }
-                else if (commitPath(to, to.above(2), plan.nodes(), plan.placements(), !plan.reachedGoal(),
-                        "exact goto planned")) {
-                    approachPreemptive = preempt;
-                    navPlanTarget = to.immutable();
-                    event("nav", "travelNav", "astar-route", to, plan.nodes().size() + " nodes, " + plan.placements()
-                            + " placements" + (approachPartial ? ", segment (more to splice)" : ""));
-                }
-            }
-            if (approachNodes != null && to.equals(approachTarget)) {
-                // Precalculate the next segment once halfway through this one, from the
-                // segment's end node, and splice it on: movement never pauses for planning.
-                if (approachPartial && approachIndex >= approachNodes.size() / 2 && me.tickCount >= approachSpliceAt) {
-                    int[] end = approachNodes.get(approachNodes.size() - 1);
-                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null), end,
-                            new int[]{to.getX(), to.getY(), to.getZ()}, 8, scaffoldItem() != null, 25_000);
-                    if (next == null || next.nodes().size() < 2) {
-                        approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
-                    } else {
-                        approachNodes.addAll(next.nodes().subList(1, next.nodes().size()));
-                        commitment.extend(planKey(approachNodes)); // same committed path, longer
-                        approachPlacements += next.placements();
-                        approachPartial = !next.reachedGoal();
-                        event("nav", "travelNav", "astar-splice", to, "+" + (next.nodes().size() - 1) + " nodes"
-                                + (approachPartial ? ", segment (more to splice)" : ", route complete"));
-                    }
-                }
-                followApproach(to.above(2)); return;
-            } // work cell above target: route may dig target feet/head
-        }
-        BlockPos p = me.blockPosition();
-        int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
-        boolean vertical = Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 3;
-        if (!vertical && !me.getNavigation().isDone()) return;
-        Vec3 c = Vec3.atBottomCenterOf(to);
-        if (!vertical && me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
-        if (to.getY() - p.getY() > 1) {
-            // Climb before pillar/restock: adjacent climbable column is the route.
-            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
-                BlockPos cpos = p.offset(dx, 0, dz);
-                if (level().getBlockState(cpos).is(BlockTags.CLIMBABLE)
-                        || level().getBlockState(cpos.above()).is(BlockTags.CLIMBABLE)) {
-                    me.getNavigation().stop();
-                    me.getMoveControl().setWantedPosition(cpos.getX() + 0.5, to.getY(), cpos.getZ() + 0.5, 0.9);
-                    me.getJumpControl().jump();
-                    event("nav", "travelNav", "climb", to, "climbing climbable column " + cpos.toShortString());
-                    return;
-                }
-            }
-        }
-        if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1) {
-            if (me.isInWater() && !solid(p.above(2))) { // pillar jump cannot work swimming: swim up toward target
-                me.getJumpControl().jump();
-                me.getMoveControl().setWantedPosition(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.2);
-                event("nav", "travelNav", "swim-up", to, "swim up toward exact target from " + p.toShortString());
-                return;
-            }
-            // Below/near target with open headroom: reuse climbToward's centring and
-            // fail-count. Enclosed/under terrain must stair-dig below instead:
-            // climbToward pathfinding to the foot starved that and regressed nav
-            // to 28/48 (seeds 2,3,6,9,18,19,24,43 standing hdist2-3 under target).
-            // The duplicate pillar here bobbed -56/-55 on nav seed 19: off-centre jump
-            // clipped the north column, then solid headroom switched to north dig and
-            // it fell back, alternating pillar x202 / north x101 to the cap.
-            BlockPos blocker = headroomBlocker();
-            if (!me.isInWater() && blocker != null && (blocker.getX() != p.getX() || blocker.getZ() != p.getZ())) {
-                // Off-centre overlap: centre above2 is air but bounding box clips the
-                // neighbouring column (nav seed3 pos16,-55,6 exact16.66,6.07 target
-                // 16,-46,5, north headroom 16,-53,5 stone, travelNav north x300).
-                // Dig that headroom over the step, then step/pillar next tick.
-                BlockPos step = new BlockPos(blocker.getX(), p.getY(), blocker.getZ());
-                digCells(java.util.List.of(blocker), step);
-                event("nav", "travelNav", "dig-headroom-blocker", to, "digging " + blocker.toShortString());
-                return;
-            }
-            if (!me.isInWater() && !solid(p.above(2)) && blocker == null && climbToward(to)) {
-                event("nav", "travelNav", "pillar", to, "pillar up toward exact target from " + p.toShortString());
-                return;
-            }
-        }
-        if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1 && solid(p.above(2))) {
-            // Under the target column: step aside to an open column, then pillar.
-            for (var d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST}) {
-                BlockPos side = p.relative(d);
-                if (!solid(side) && !solid(side.above()) && !solid(side.above(2))) {
-                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.2);
-                    event("nav", "travelNav", "step-aside", to, "step aside to open column " + side.toShortString());
-                    return;
-                }
-            }
-            // No fully open side: dig the side column headroom, then step there next tick.
-            for (var d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.WEST, net.minecraft.core.Direction.EAST}) {
-                BlockPos side = p.relative(d);
-                if (!solid(side) && !solid(side.above())) { digCells(java.util.List.of(side.above(2)), side.above(2)); return; }
-            }
-            digCells(java.util.List.of(p.south().above(), p.south()), p.south());
-            return;
-        }
-        var dir = net.minecraft.core.Direction.getNearest(hdx, 0, hdz);
-        BlockPos a = p.relative(dir);
-        int dy = to.getY() - p.getY();
-        if (dy > 0 && solid(a)) { digCells(java.util.List.of(p.above(2), a.above(), a.above(2)), a.above()); return; }
-        if (dy < 0) { digCells(java.util.List.of(a, a.above()), a.below()); return; }
-        Dig r = digCells(java.util.List.of(a, a.above()), a);
-        if (r == Dig.BLOCKED) {
-            // Bridge/place step or step sideways around obstacle.
-            if (!solid(a) && scaffoldItem() != null && mayChange(a)) placeScaffold(a, scaffoldItem());
-            else me.getMoveControl().setWantedPosition(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 1.2);
-        }
-        event("nav", "travelNav", dir.getName(), to, "dig/stair/bridge toward exact target from " + p.toShortString());
-    }
+    void travelNav(BlockPos to, boolean preempt) { navigation.travelNav(to, preempt); }
 
     /**
      * The one movement entry for "get within arm's reach of this cell": true when already
@@ -350,80 +202,11 @@ final class EntityBody implements Body {
      * owns movement. Callers submit a goal cell; they do not steer, watch stall timers, or
      * escalate from vanilla movement to digging by hand.
      */
-    private BlockPos gotoReachTarget;
-    private double gotoReachBest = Double.MAX_VALUE;
-    private int gotoReachProgressAt;
 
-    boolean gotoWithinReach(BlockPos work) {
-        double dist = me.getEyePosition().distanceToSqr(Vec3.atCenterOf(work));
-        if (dist <= REACH_SQ
-                && !me.blockPosition().equals(work) && !me.blockPosition().below().equals(work)) {
-            me.getNavigation().stop();
-            gotoReachTarget = null;
-            return true;
-        }
-        // In or on the work cell (standing on the crafting table, build
-        // 51323070630): not "beside it", but an approach plan to a cell
-        // already within reach is one node that completes with no movement,
-        // so returning RUNNING here idled forever. Step off to an adjacent
-        // standable cell within reach through unified navigation.
-        if (me.blockPosition().equals(work) || me.blockPosition().below().equals(work)) {
-            for (BlockPos spot : standSpotsFor(work)) {
-                if (spot.equals(me.blockPosition()) || spot.below().equals(work)) continue;
-                // A spot already wedged/skipped (segment 51331149527: step-off
-                // re-picked 38,60,83 x1278 after skipApproach banned 38,62,83)
-                // is not re-picked while state is unchanged; choose another side.
-                if (skipBlocked(spot)) continue;
-                event("nav", "gotoWithinReach", "step-off-work-cell", work,
-                        "standing in/on work cell; stepping to " + spot.toShortString());
-                travelNav(spot);
-                return false;
-            }
-            // No standable spot in reach: step cardinally off regardless;
-            // the next tick replans from beside the cell.
-            BlockPos side = me.blockPosition().relative(
-                    net.minecraft.core.Direction.Plane.HORIZONTAL.getRandomDirection(me.getRandom()));
-            me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.0);
-            return false;
-        }
-        // A skipped approach is not re-picked unchanged: skipApproach
-        // recorded the wedge, but this entry never read it, so teardown
-        // re-approached -39,68,-20 x52 after every skip, placing/mining
-        // the same floor cell (segment 51425012327). No churn while
-        // skipped; callers that can abandon (teardown) or fail do so.
-        if (skipBlocked(work)) return false;
-        if (!work.equals(gotoReachTarget)) {
-            gotoReachTarget = work.immutable(); gotoReachBest = dist; gotoReachProgressAt = me.tickCount;
-        } else if (dist < gotoReachBest - 0.25) { gotoReachBest = dist; gotoReachProgressAt = me.tickCount; }
-        if (approachNodes != null && commitment.active()) { followApproach(work); return false; } // committed path continues
-        // Walking but not closing (path ended under a cliff, circling a ravine):
-        // the component escalates itself to a dig/bridge/pillar route. Callers
-        // used to each watch their own stall timer and escalate by hand.
-        if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater())) {
-            me.getNavigation().stop();
-            gotoReachProgressAt = me.tickCount;
-            startApproach(work, true);
-            return false;
-        }
-        if (!me.getNavigation().isDone()) return false; // walking route already owns movement
-        if (!me.onGround() && !me.isInWater()) return false; // plan from where we land
-        var path = me.isInWater() ? null : pathTo(work);
-        // Walk when the path reaches, or at least ends much closer than we stand
-        // (the foot of the cliff): digging starts from there, not across the valley.
-        boolean walk = path != null && (reachesBlock(path, work)
-                || path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(work) < me.blockPosition().distSqr(work) - 4);
-        if (walk) me.getNavigation().moveTo(path, 1.0);
-        else startApproach(work, true); // dig/bridge/pillar/swim the rest, costed in one plan
-        return false;
-    }
+    boolean gotoWithinReach(BlockPos work) { return navigation.gotoWithinReach(work); }
 
-    private BlockPos gotoEntityTarget;
     /** Goto a moving entity's cell through unified navigation, retargeting only when it moved. */
-    void gotoEntity(net.minecraft.world.entity.Entity e) {
-        BlockPos cell = e.blockPosition();
-        if (gotoEntityTarget == null || gotoEntityTarget.distSqr(cell) > 9) gotoEntityTarget = cell.immutable();
-        if (me.distanceToSqr(e) > 6.0) travelNav(gotoEntityTarget);
-    }
+    void gotoEntity(net.minecraft.world.entity.Entity e) { navigation.gotoEntity(e); }
 
     // ---- use held item primitive -------------------------------------------------
     // One executor for eat/drink/use: hold the item in the derived hand, use it
@@ -530,9 +313,6 @@ final class EntityBody implements Body {
         return out;
     }
 
-    private BlockPos travelTo;
-    private int travelSeen, travelProgress;
-    private double travelBest;
 
     private java.util.function.Predicate<BlockPos> within;
 
@@ -545,25 +325,8 @@ final class EntityBody implements Body {
     @Override public Status react(dev.playertwo.core.survival.Instinct.Reflex r) { return state.react(r); }
     void attack(LivingEntity enemy) { survivor.fight(enemy); }
     Survivor survivor() { return state.survivor(); }
-    private BlockPos baseReturnTarget;
-    @Override public boolean awayFromBase() {
-        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
-        if (base == null) base = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
-        return base != null && me.blockPosition().distSqr(base) > 16;
-    }
-    @Override public Status returnToBase(String reason) {
-        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
-        if (base == null) base = poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
-        if (base == null) { event("nav", "returnToBase", "no-base-poi", null, reason); return Status.FAILED; }
-        if (me.blockPosition().distSqr(base) <= 16) { baseReturnTarget = null; return Status.SUCCESS; }
-        if (!base.equals(baseReturnTarget)) {
-            baseReturnTarget = base.immutable();
-            event("nav", "returnToBase", "goto-base", base, "state-check: " + reason + " from " + me.blockPosition().toShortString()
-                    + " dist=" + Math.round(Math.sqrt(me.blockPosition().distSqr(base))));
-        }
-        travelNav(base);
-        return Status.RUNNING;
-    }
+    @Override public boolean awayFromBase() { return navigation.awayFromBase(); }
+    @Override public Status returnToBase(String reason) { return navigation.returnToBase(reason); }
     @Override public Status dragonFight() { markWork(); return dragon.fight(); }
     @Override public Status respawnDragon() { markWork(); return dragon.respawn(); }
 
@@ -624,27 +387,7 @@ final class EntityBody implements Body {
     String biomeHere() { return sight.biomeHere(); }
     @Override public Status work(dev.playertwo.core.work.Order order) { return runner.run(order); }
 
-    @Override
-    public Status goTo(String place) {
-        // Exact coordinates: move to x,y,z, nothing else (nav terrain requirement).
-        var cm = java.util.regex.Pattern.compile("^(-?\\d+) (-?\\d+) (-?\\d+)$").matcher(place);
-        if (cm.matches()) {
-            BlockPos to = new BlockPos(Integer.parseInt(cm.group(1)), Integer.parseInt(cm.group(2)), Integer.parseInt(cm.group(3)));
-            escaping = false; // exact nav goal owns movement; escape must not override it
-            if (me.blockPosition().equals(to)) { me.getNavigation().stop(); event("nav","goTo","arrived",to,"exact target reached"); say("Arrived at " + to.toShortString() + " - exact target reached"); return Status.SUCCESS; }
-            travelNav(to);
-            return Status.RUNNING;
-        }
-        var spot = WorldData.get(level().getServer()).orders(me.ownerId()).place(place);
-        if (spot.isEmpty()) { fail("I don't know a place called " + place); return Status.FAILED; }
-        BlockPos to = WorldData.pos(spot.get());
-        // Navigate intent is (dimension, cell): portal transit is a leg inside
-        // the route, not a caller-side special.
-        Status st = navigate(spot.get().dim(), to);
-        if (st != Status.SUCCESS) return st;
-        if (me.blockPosition().distSqr(to) <= 6) { me.getNavigation().stop(); return Status.SUCCESS; }
-        return Status.RUNNING;
-    }
+    @Override public Status goTo(String place) { return navigation.goTo(place); }
 
     // ---- portals and dimension travel ---------------------------------------------------------
     //
@@ -662,28 +405,17 @@ final class EntityBody implements Body {
     private BlockPos portalApproach; // standable cell beside the portal, on the side we came from
     private BlockPos portalIgnite;   // obsidian under the frame interior while it is still unlit, else null
     private int portalStartedAt, portalScanAt, portalAttempts, portalRetryAt, portalCooldownSeen;
-    private boolean portalVanillaFailed;
-    private BlockPos portalPricedFor;
-    private int portalScanFailSince = -1;
 
     private String lastDimension; // for the dimension-change decision event below
 
     String dimensionId() { return finder.dimensionId(); }
 
     /** Mid-trip to another dimension: its chunks must stay loaded even though the goal is only following. */
-    boolean portalTravelling() { return portalTargetDim != null && !portalTargetDim.equals(dimensionId()); }
+    boolean portalTravelling() { return navigation.portalTravelling(); }
 
-    private void clearPortal() {
-        portalTargetDim = null; portalEntry = null; portalApproach = null; portalIgnite = null; portalAttempts = 0;
-        portalVanillaFailed = false;
-    }
+    private void clearPortal() { navigation.clearPortal(); }
 
-    private Status portalFailed(String why) {
-        fail(why);
-        clearPortal();
-        portalRetryAt = me.tickCount + 200; // following retries later instead of rescanning (and re-failing) every tick
-        return Status.FAILED;
-    }
+    private Status portalFailed(String why) { return navigation.portalFailed(why); }
 
     /**
      * One tick of getting to {@code targetDim} through a nearby portal. SUCCESS only once already there
@@ -699,174 +431,12 @@ final class EntityBody implements Body {
      * Follow/come/goTo/explore/logistics state intent here and nothing else:
      * no teleport, no caller-side portal special.
      */
-    private String navRouteKey;
-    Status navigate(String targetDim, BlockPos cell) {
-        markWork();
-        if (!dimensionId().equals(targetDim)) {
-            String key = dimensionId() + "->" + targetDim + "@" + (cell == null ? "-" : cell.toShortString());
-            if (!key.equals(navRouteKey)) {
-                navRouteKey = key;
-                var route = dev.playertwo.core.nav.Navigate.plan(dimensionId(),
-                        new int[]{me.getBlockX(), me.getBlockY(), me.getBlockZ()}, targetDim,
-                        cell == null ? new int[]{me.getBlockX(), me.getBlockY(), me.getBlockZ()}
-                                : new int[]{cell.getX(), cell.getY(), cell.getZ()},
-                        Double.POSITIVE_INFINITY,
-                        portalEntry == null ? List.of()
-                                : List.of(new dev.playertwo.core.nav.Navigate.PortalCandidate(
-                                        new int[]{portalEntry.getX(), portalEntry.getY(), portalEntry.getZ()},
-                                        Math.sqrt(me.blockPosition().distSqr(portalEntry)))),
-                        cell == null ? 0 : 20);
-                event("nav", "navigate", "route", cell,
-                        route.reason() + " legs=" + route.legs().size()
-                        + " totalCost=" + Math.round(route.totalCost()));
-            }
-            return portalLeg(targetDim);
-        }
-        navRouteKey = null;
-        if (cell == null || me.blockPosition().distSqr(cell) <= 1) return Status.SUCCESS;
-        travelNav(cell);
-        return Status.RUNNING;
-    }
+    Status navigate(String targetDim, BlockPos cell) { return navigation.navigate(targetDim, cell); }
 
     /** Portal transit leg of a Navigate route: find/light/enter the portal, wait
      *  out cooldown, keep destination chunks ticking (AreaKeeper is leg
      *  infrastructure). Only navigate() calls this. */
-    private Status portalLeg(String targetDim) {
-        markWork();
-        patient(); // waiting out a portal cooldown is standing still on purpose, not being stuck
-        if (dimensionId().equals(targetDim)) { clearPortal(); return Status.SUCCESS; }
-        if (me.tickCount < portalRetryAt) return Status.RUNNING;
-        boolean netherRoute = (dimensionId().equals(OVERWORLD) && targetDim.equals(NETHER))
-                || (dimensionId().equals(NETHER) && targetDim.equals(OVERWORLD));
-        boolean endRoute = (dimensionId().equals(OVERWORLD) && targetDim.equals(END))
-                || (dimensionId().equals(END) && targetDim.equals(OVERWORLD));
-        if (!netherRoute && !endRoute)
-            return portalFailed("there's no portal route from " + shortDim(dimensionId()) + " to " + shortDim(targetDim));
-        if (!targetDim.equals(portalTargetDim)) {
-            clearPortal();
-            portalTargetDim = targetDim;
-            portalStartedAt = me.tickCount;
-            portalScanAt = 0;
-            portalCooldownSeen = me.getPortalCooldown(); // a cooldown carried in from arrival is not a failed touch
-            dbg("portal: heading for " + shortDim(targetDim) + " through a nearby portal");
-        }
-        if (me.tickCount - portalStartedAt > 20 * 180) return portalFailed("I couldn't get through a portal to " + shortDim(targetDim));
-        if (me.tickCount % 20 == 0) {
-            AreaKeeper.keepHere(me);
-            // A stale copy of this companion left in another dimension -- chunk storage can resurrect
-            // one after a dimension change, under its old UUID but the same roster number -- must not
-            // be waiting at the destination: it ticks, tracks itself into the roster under a new
-            // number, and on 1.20.1 the trip bounces off the portal cooldown instead of arriving.
-            // The real companion is the one travelling; a different companion has a different number.
-            for (ServerLevel other : level().getServer().getAllLevels()) {
-                if (other == level()) continue;
-                for (var e : other.getAllEntities()) {
-                    if (e instanceof CompanionEntity stale && stale != me
-                            && CompanionEntity.numberIn(stale.getName().getString()) == me.number()
-                            && java.util.Objects.equals(stale.ownerId(), me.ownerId())) {
-                        dbg("portal: discarding a stale copy of me in " + shortDim(other.dimension().location().toString()));
-                        stale.superseded = true;
-                        stale.discard();
-                    }
-                }
-            }
-        }
-        // Keep the destination ticking before we arrive, so arrival is not into a frozen chunk.
-        if (me.tickCount % 100 == 0)
-            AreaKeeper.keepDestination(level().getServer(), targetDim, destinationGuess(portalEntry == null ? me.blockPosition() : portalEntry));
-
-        // A cached frame that has lit (by us or anyone) is now an ordinary lit portal; a cached portal
-        // that has gone out or been broken is forgotten and the search starts again.
-        if (portalEntry != null && portalIgnite != null && isPortalBlock(portalEntry)) { portalIgnite = null; portalAttempts = 0; }
-        if (portalEntry != null && portalIgnite == null && !isPortalBlock(portalEntry)) { portalEntry = null; portalApproach = null; }
-        if (portalEntry != null && portalIgnite == null && !portalEntry.equals(portalPricedFor)) {
-            portalPricedFor = portalEntry;
-            var legPlan = ApproachPath.planSegmentViaPortal(voxelWorld(null),
-                    new int[]{me.getBlockX(), me.getBlockY(), me.getBlockZ()},
-                    new int[]{portalEntry.getX(), portalEntry.getY(), portalEntry.getZ()},
-                    8, scaffoldItem() != null, 25_000);
-            event("nav", "navigate", "portal-leg", portalEntry,
-                    legPlan == null ? "no priced route to portal cell yet"
-                            : "portal move priced in route: cost=" + Math.round(legPlan.cost())
-                            + " nodes=" + legPlan.nodes().size() + " transit=" + legPlan.portalTransit());
-        }
-        if (portalEntry == null) {
-            if (me.tickCount < portalScanAt) return Status.RUNNING;
-            portalScanAt = me.tickCount + 60;
-            String problem = scanPortal(netherRoute);
-            if (portalEntry == null) {
-                // Finding the portal entry is part of the transit leg: a first
-                // scan that sees no frame (chunks/sensing settling) retries
-                // within the leg instead of failing the whole route at once.
-                if (portalScanFailSince < 0) portalScanFailSince = me.tickCount;
-                if (me.tickCount - portalScanFailSince < 600) {
-                    dbg("portal: scan found no entry yet (" + problem + "), retrying leg scan");
-                    return Status.RUNNING;
-                }
-                portalScanFailSince = -1;
-                return portalFailed(problem);
-            }
-            portalScanFailSince = -1;
-            dbg("portal: " + (portalIgnite != null ? "unlit frame" : "lit portal") + " at " + portalEntry.toShortString()
-                    + ", approach " + portalApproach.toShortString());
-        }
-
-        if (me.tickCount % 100 == 0)
-            dbg("portal: at " + me.blockPosition().toShortString() + " in " + shortDim(dimensionId())
-                    + ", entry " + portalEntry.toShortString() + ", cooldown " + me.getPortalCooldown()
-                    + (portalIgnite != null ? ", unlit" : ""));
-        if (me.getPortalCooldown() > portalCooldownSeen && portalEntry != null && isPortalBlock(portalEntry)) {
-            // Cooldown started while still on this side: vanilla tried to move us and did not.
-            // Say what the destination looks like, so the next failure is diagnosable from the log.
-            BlockPos guess = destinationGuess(portalEntry);
-            String dest = "no destination level";
-            for (ServerLevel other : level().getServer().getAllLevels()) {
-                if (!other.dimension().location().toString().equals(targetDim)) continue;
-                int portals = 0; BlockPos nearest = null;
-                BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-                for (int x = -16; x <= 16; x++) for (int z = -16; z <= 16; z++) for (int y = -32; y <= 32; y++) {
-                    m.set(guess.getX() + x, guess.getY() + y, guess.getZ() + z);
-                    if (other.hasChunkAt(m) && isPortalBlockIn(other, m)) { portals++; if (nearest == null) nearest = m.immutable(); }
-                }
-                dest = "destination guess " + guess.toShortString() + ", chunk loaded " + other.hasChunkAt(guess)
-                        + ", portal blocks near " + portals + (nearest == null ? "" : " first " + nearest.toShortString());
-            }
-            dbg("portal: cooldown started but still in " + shortDim(dimensionId()) + "; " + dest
-                    + ", passenger " + me.isPassenger() + ", vehicle " + me.isVehicle()
-                    + ", canUsePortal " + Compat.canUsePortal(me) + ", sleeping " + me.isSleeping()
-                    + ", deadOrDying " + me.isDeadOrDying() + ", health " + me.getHealth());
-            // Vanilla's portal touch started the cooldown without moving us (seen on 1.20.1 when the
-            // destination has no exit portal yet). Once the cooldown is waited out beside the portal,
-            // ask for the dimension change explicitly instead of bouncing off the portal for ever.
-            portalVanillaFailed = true;
-        }
-        portalCooldownSeen = me.getPortalCooldown();
-        // Just came through (or were pushed in): step out and wait the cooldown out beside the portal,
-        // or a return trip would bounce off it. Vanilla sets the cooldown; we only honour it.
-        if (me.isOnPortalCooldown()) {
-            moveToApproach();
-            return Status.RUNNING;
-        }
-
-        if (portalIgnite != null) return ignitePortal();
-        if (portalVanillaFailed && moveToApproach()) {
-            portalVanillaFailed = false;
-            for (ServerLevel other : level().getServer().getAllLevels()) {
-                if (!other.dimension().location().toString().equals(targetDim)) continue;
-                BlockPos guess = destinationGuess(portalEntry);
-                var axis = portalAxis(portalEntry);
-                BlockPos exit = Compat.createExitPortal(other, guess,
-                        axis == null ? net.minecraft.core.Direction.Axis.X : axis);
-                dbg("portal: exit portal in " + shortDim(targetDim) + " "
-                        + (exit == null ? "could not be created" : "ready at " + exit.toShortString()));
-                me.setPortalCooldown(); // carried to the recreated entity, so arrival does not bounce back
-                boolean moved = Compat.changeDimension(me, other, exit == null ? guess : exit);
-                dbg("portal: explicit dimension change to " + shortDim(targetDim) + " " + (moved ? "worked" : "failed"));
-                return Status.RUNNING;
-            }
-        }
-        return enterPortal();
-    }
+    private Status portalLeg(String targetDim) { return navigation.portalLeg(targetDim); }
 
     private static String shortDim(String dim) { return dev.playertwo.mc.category.finding.Finder.shortDim(dim); }
 
@@ -887,68 +457,16 @@ final class EntityBody implements Body {
     }
 
     /** A standable cell beside the portal (perpendicular to its plane), nearest first; null if none. */
-    private BlockPos approachFor(BlockPos entry, net.minecraft.core.Direction.Axis axis) {
-        List<net.minecraft.core.Direction> sides = axis == net.minecraft.core.Direction.Axis.X
-                ? List.of(net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH)
-                : axis == net.minecraft.core.Direction.Axis.Z
-                ? List.of(net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST)
-                : List.of(net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH,
-                        net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST);
-        BlockPos best = null;
-        double bestD = Double.MAX_VALUE;
-        for (var side : sides) for (int dy : new int[] {0, -1, 1, -2, 2}) {
-            BlockPos p = entry.relative(side).offset(0, dy, 0);
-            if (!open(p) || !open(p.above()) || isPortalBlock(p)) continue;
-            if (level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty()) continue;
-            double d = p.distSqr(me.blockPosition()) + Math.abs(dy) * 4;
-            if (d < bestD) { bestD = d; best = p.immutable(); }
-        }
-        return best;
-    }
+    private BlockPos approachFor(BlockPos entry, net.minecraft.core.Direction.Axis axis) { return navigation.approachFor(entry, axis); }
 
     /** Walk to the approach cell; true once close enough to step in (or to reach the frame). */
-    private boolean moveToApproach() {
-        Vec3 at = Vec3.atBottomCenterOf(portalApproach);
-        me.getLookControl().setLookAt(Vec3.atCenterOf(portalEntry).x, Vec3.atCenterOf(portalEntry).y, Vec3.atCenterOf(portalEntry).z);
-        double dist = me.position().distanceToSqr(at);
-        if (dist <= 0.36) { me.getNavigation().stop(); return true; }
-        if (dist <= 2.25) { // close: walk straight there, including stepping out of the portal to wait
-            me.getNavigation().stop();
-            me.getMoveControl().setWantedPosition(at.x, at.y, at.z, 1.0);
-            return false;
-        }
-        // Getting to the approach cell is a goto through unified navigation
-        // (the portal may sit in a cave/wall/water vanilla pathing can't
-        // cross); only the final step through the plane is direct steering.
-        travelNav(portalApproach);
-        return false;
-    }
+    private boolean moveToApproach() { return navigation.moveToApproach(); }
 
     /** Light the frame with carried flint and steel, through the same generic use-on-a-block as everything else. */
     private Status ignitePortal() { return interaction.ignitePortal(); }
 
     /** Step through: to the approach cell, then straight through the portal plane until vanilla moves us. */
-    private Status enterPortal() {
-        Vec3 centre = Vec3.atBottomCenterOf(portalEntry);
-        Vec3 from = Vec3.atBottomCenterOf(portalApproach);
-        Vec3 dir = new Vec3(centre.x - from.x, 0, centre.z - from.z).normalize();
-        // Already past the portal plane without being moved (it lit late, or we were pushed through
-        // during the cooldown): go back through it instead of pushing on away from it for ever.
-        double side = (me.getX() - centre.x) * dir.x + (me.getZ() - centre.z) * dir.z;
-        double offAxis = Math.abs((me.getX() - centre.x) * dir.z - (me.getZ() - centre.z) * dir.x);
-        // Not lined up with the approach cell (knocked aside while lighting, say): path back to it
-        // around the frame instead of pushing straight at the frame's side for ever.
-        if (me.position().distanceToSqr(from) > 1.44 && offAxis > 0.75 && !isPortalBlock(me.blockPosition())) {
-            moveToApproach();
-            return Status.RUNNING;
-        }
-        me.getNavigation().stop();
-        me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
-        Vec3 wanted = side > 0.75 ? from : centre.add(dir.scale(1.5));
-        me.getMoveControl().setWantedPosition(wanted.x, centre.y, wanted.z, 1.0);
-        if (me.horizontalCollision && me.onGround()) me.getJumpControl().jump(); // the frame's bottom row is a step up
-        return Status.RUNNING;
-    }
+    private Status enterPortal() { return navigation.enterPortal(); }
 
     @Override
     public java.util.Optional<dev.playertwo.core.work.Order> nextOrder(Map<Integer, Long> lastWorked, Set<Integer> resting) {
@@ -1239,52 +757,21 @@ final class EntityBody implements Body {
 
     // ---- water ------------------------------------------------------------------------
 
-    private BlockPos waterFrom;
-    private int waterSince;
 
     /**
      * Not getting anywhere in water for 10 s: swim for dry ground and jump onto 1-block ledges;
      * if still stuck after a few seconds, dig a 1-block step or place a scaffold block to climb out;
      * after 30 s, teleport there as a last resort (when that is allowed).
      */
-    private void swim() {
-        if (!me.isInWater()) { waterFrom = null; return; }
-        if (waterFrom == null || me.blockPosition().distSqr(waterFrom) > 9) { waterFrom = me.blockPosition(); waterSince = me.tickCount; return; }
-        int held = me.tickCount - waterSince;
-        if (held < 200) return;
-        if (me.isUnderWater() && me.getAirSupply() < me.getMaxAirSupply() * 6 / 10) return; // Survivor.surface() is getting air
-        boolean giveUp = held >= 600 && SettingsStore.SETTINGS.teleport;
-        if (!giveUp && held < 260 && !me.getNavigation().isDone()) return; // already headed somewhere
-        BlockPos dry = nearestDrySpot();
-        if (dry == null) return;
-        if (!giveUp) {
-            travelNav(dry); // goto dry cell: swim/exit/dig-step costed in one plan
-            return;
-        }
-        waterFrom = null;
-        dbg("stuck in water: teleporting to " + dry.toShortString());
-        me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
-        scaffold.clear();
-        me.getNavigation().stop();
-    }
+    private void swim() { navigation.swim(); }
 
 
-    boolean solid(BlockPos p) { return !level().getBlockState(p).getCollisionShape(level(), p).isEmpty(); }
+    boolean solid(BlockPos p) { return navigation.solid(p); }
 
 
-    private BlockPos nearestDrySpot() {
-        BlockPos c = me.blockPosition(), best = null; double bd = Double.MAX_VALUE;
-        for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -3, -10), c.offset(10, 8, 10))) {
-            double d = p.distSqr(c);
-            if (d >= bd) continue;
-            BlockState floor = level().getBlockState(p.below());
-            if (floor.getCollisionShape(level(), p.below()).isEmpty()) continue;
-            if (open(p) && open(p.above())) { bd = d; best = p.immutable(); }
-        }
-        return best;
-    }
+    private BlockPos nearestDrySpot() { return navigation.nearestDrySpot(); }
 
-    boolean open(BlockPos p) { return level().getBlockState(p).getCollisionShape(level(), p).isEmpty() && level().getFluidState(p).isEmpty(); }
+    boolean open(BlockPos p) { return navigation.open(p); }
 
     // ---- gathering ----------------------------------------------------------------
 
@@ -1769,51 +1256,14 @@ final class EntityBody implements Body {
      * cliff top when a block sits two or three up on a cave wall, so if it misses reach, try a standable spot at each
      * nearby elevation within mining reach of {@code work}.
      */
-    private net.minecraft.world.level.pathfinder.Path pathTo(BlockPos work) {
-        var path = me.getNavigation().createPath(work, 2);
-        if (path != null && reachesBlock(path, work)) return path;
-        for (BlockPos stand : standSpotsFor(work)) {
-            var alt = me.getNavigation().createPath(stand, 0);
-            if (alt != null && reachesBlock(alt, work)) return alt;
-            if (path == null) path = alt;
-        }
-        return path;
-    }
+    private net.minecraft.world.level.pathfinder.Path pathTo(BlockPos work) { return navigation.pathTo(work); }
 
-    private boolean reachesBlock(net.minecraft.world.level.pathfinder.Path path, BlockPos work) {
-        var end = path.getEndNode();
-        if (end == null) return false;
-        Vec3 eye = Vec3.atBottomCenterOf(end.asBlockPos()).add(0, me.getEyeHeight(), 0);
-        return eye.distanceToSqr(Vec3.atCenterOf(work)) <= REACH_SQ;
-    }
+    private boolean reachesBlock(net.minecraft.world.level.pathfinder.Path path, BlockPos work) { return navigation.reachesBlock(path, work); }
 
     /** Nearest standable spot at each elevation from which our eyes are within mining reach of {@code work}. */
-    private List<BlockPos> standSpotsFor(BlockPos work) {
-        List<BlockPos> spots = new ArrayList<>();
-        Vec3 target = Vec3.atCenterOf(work);
-        double eyeH = me.getEyeHeight();
-        BlockPos here = me.blockPosition();
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int dy = -3; dy <= 2; dy++) {
-            BlockPos best = null; double bestD = Double.MAX_VALUE;
-            for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
-                m.set(work.getX() + dx, work.getY() + dy, work.getZ() + dz);
-                if (!open(m) || !open(m.above()) || level().getBlockState(m.below()).getCollisionShape(level(), m.below()).isEmpty()) continue;
-                Vec3 eye = new Vec3(m.getX() + 0.5, m.getY() + eyeH, m.getZ() + 0.5);
-                if (eye.distanceToSqr(target) > REACH_SQ - 0.5) continue;
-                double d = m.distSqr(here);
-                if (d < bestD) { bestD = d; best = m.immutable(); }
-            }
-            if (best != null) spots.add(best);
-        }
-        spots.sort(Comparator.comparingDouble(p -> p.distSqr(here)));
-        return spots;
-    }
+    private List<BlockPos> standSpotsFor(BlockPos work) { return navigation.standSpotsFor(work); }
 
-    private static void crouch(ServerPlayer fake, boolean down) {
-        fake.setShiftKeyDown(down);
-        fake.setPose(down ? net.minecraft.world.entity.Pose.CROUCHING : net.minecraft.world.entity.Pose.STANDING);
-    }
+    private static void crouch(ServerPlayer fake, boolean down) { dev.playertwo.mc.category.navigation.Navigation.crouch(fake, down); }
 
     private void giveUp(String reason) {
         event("gather", "giveUp", "give-up", target, mining, 0,
@@ -1831,7 +1281,6 @@ final class EntityBody implements Body {
     private boolean approachRestockTried;
     /** Current route is one segment of a longer goto; splice the next segment on while moving. */
     private boolean approachPartial;
-    private int approachSpliceAt;
     private double approachBestDist = Double.MAX_VALUE;
     private int approachBestTick;
 
@@ -1996,518 +1445,24 @@ final class EntityBody implements Body {
     }
 
     /** Follow the planned route one cell at a time: dig what's in the way, place what's missing, step. */
-    private void followApproach(BlockPos work) {
-        if (approachNodes == null) { startApproach(work, true); return; }
-        // Execute the committed path, whatever cell the caller named: a
-        // different work is a target change, not a silent path swap.
-        if (approachWork != null) work = approachWork;
-        // World changed under the committed path: a block this path placed
-        // for its current step was removed before the step was taken
-        // (teardown mined the approach floor, segment 51425012327).
-        // Invalidate with that reason; the identical replan is then banned
-        // instead of re-placing the same cell forever.
-        for (var e : approachPlaced.entrySet()) {
-            if (!e.getValue().endsWith(":" + blockName(e.getKey()))) {
-                clearApproach("world changed under committed path: placed " + e.getValue()
-                        + " at " + e.getKey().toShortString() + " removed before step taken");
-                return;
-            }
-        }
-        // Final node must be arrived at, not merely passed within radius: the
-        // body trails the route by a node, and radius-advance ended the route
-        // out of reach of the work cell (bridge-to-log run 51291878225).
-        while (approachIndex < approachNodes.size()
-                && (arrived(approachNodes.get(approachIndex))
-                    // Level nodes only: a pillar node must not count mid-jump before its block lands.
-                    || (approachIndex < approachNodes.size() - 1 // final node: arrived() only, radius counts adjacent cell
-                        && approachNodes.get(approachIndex)[1] == approachNodes.get(Math.max(0, approachIndex - 1))[1]
-                        && passedClearNode(approachNodes.get(approachIndex))))) {
-            approachIndex++;
-            approachStepSince = me.tickCount;
-            approachBestDist = Double.MAX_VALUE;
-            approachBestTick = me.tickCount;
-            noteProgress();
-        }
-        if (approachIndex >= approachNodes.size() && approachPartial) return; // segment end: travelNav splices the next
-        if (approachIndex >= approachNodes.size()) {
-            // Route walked: within reach now, or the world moved under us. Replanning is bounded,
-            // and a block that still can't be reached after that is skipped, never looped on.
-            boolean far = me.getEyePosition().distanceToSqr(Vec3.atCenterOf(work)) > REACH_SQ;
-            int replans = approachReplans;
-            if (far) clearApproach("route ended out of reach of work cell");
-            else completeApproach();
-            if (far && replans + 1 > 3) {
-                skipApproach(work, "approach keeps ending out of reach");
-            } else if (far) {
-                approachTarget = work.immutable(); // keep the replan count for this block
-                approachReplans = replans + 1;
-                startApproach(work, true);
-            }
-            return;
-        }
-        // Progress-based wedge detection: a step whose distance-to-node has not improved
-        // for 100 ticks (and is not a dig step, where progress is mining) is wedged --
-        // replan from here instead of burning the full 600t step timeout against a wall.
-        {
-            int[] n0 = approachNodes.get(Math.min(approachIndex, approachNodes.size() - 1));
-            double dist = Math.hypot(me.getX() - (n0[0] + 0.5), me.getZ() - (n0[2] + 0.5))
-                    + Math.abs(me.getY() - n0[1]);
-            if (dist < approachBestDist - 0.5) { approachBestDist = dist; approachBestTick = me.tickCount; }
-            // Clearing a falling column over the next node is progress too: the body
-            // holds position beside the step while the column is exhausted, so
-            // distance does not improve. Without this the wedge detector replanned
-            // the exact goto into a reach-approach over the column and the body
-            // rode the fallen sand up suffocating (arena run 51223029050).
-            boolean digging = solid(new BlockPos(n0[0], n0[1], n0[2])) || solid(new BlockPos(n0[0], n0[1] + 1, n0[2]))
-                    || fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]));
-            if (!digging && approachIndex < approachNodes.size() && me.tickCount - approachBestTick > 100
-                    && me.tickCount - approachStepSince > 100) {
-                if (++approachReplans > 6) { skipApproach(work, "approach step wedged repeatedly"); return; }
-                int[] pv = approachNodes.get(Math.max(0, approachIndex - 1));
-                dbg("approach step no progress: replanning to " + work.toShortString()
-                        + " node=" + n0[0] + "," + n0[1] + "," + n0[2] + " index=" + approachIndex + "/" + approachNodes.size()
-                        + " prev=" + pv[0] + "," + pv[1] + "," + pv[2]
-                        + " dist=" + dist + " pos=" + me.blockPosition().toShortString()
-                        + " exact=" + String.format("%.2f,%.2f,%.2f", me.getX(), me.getY(), me.getZ())
-                        + " onGround=" + me.onGround() + " motion=" + me.getDeltaMovement() + " pillarBase=" + pillarBase
-                        + " floor=" + blockName(new BlockPos(n0[0], n0[1] - 1, n0[2]))
-                        + " prevFloor=" + blockName(new BlockPos(pv[0], pv[1] - 1, pv[2]))
-                        + " fallingAbove=" + fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]))
-                        + " feet=" + blockName(new BlockPos(n0[0], n0[1], n0[2]))
-                        + " head=" + blockName(new BlockPos(n0[0], n0[1] + 1, n0[2]))
-                        + " floor=" + blockName(new BlockPos(n0[0], n0[1] - 1, n0[2]))
-                        + String.format(" exact=%.2f,%.2f,%.2f motion=%.2f,%.2f,%.2f ground=%s scaffold=%s",
-                                me.getX(), me.getY(), me.getZ(), me.getDeltaMovement().x,
-                                me.getDeltaMovement().y, me.getDeltaMovement().z, me.onGround(), scaffold)
-                        + " route=" + approachNodes.stream().map(n -> n[0] + "," + n[1] + "," + n[2]).toList());
-                BlockPos keep = approachTarget;
-                int replans = approachReplans;
-                boolean partial = approachPartial;
-                clearApproach("step blocked: no distance improvement for 100 ticks at node "
-                        + n0[0] + "," + n0[1] + "," + n0[2]);
-                approachTarget = keep;
-                approachReplans = replans;
-                approachPartial = partial;
-                approachBestDist = Double.MAX_VALUE;
-                approachBestTick = me.tickCount;
-                // Exact goto stays exact: replanning as a reach-approach to
-                // work=target.above(2) routed over the sand column the exact
-                // route was tunnelling through (arena run 51224304497).
-                if (partial || (navPlanTarget != null && navPlanTarget.equals(keep))) navPlanTarget = null;
-                else startApproach(work, true);
-                return;
-            }
-        }
-        if (me.tickCount - approachStepSince > 600
-                && !(approachIndex < approachNodes.size()
-                        && fallingColumnAbove(new BlockPos(approachNodes.get(approachIndex)[0],
-                                approachNodes.get(approachIndex)[1], approachNodes.get(approachIndex)[2])))) {
-            if (++approachReplans > 3) {
-                skipApproach(work, "approach step wedged repeatedly");
-                return;
-            }
-            dbg("approach step wedged: replanning to " + work.toShortString());
-            BlockPos keep = approachTarget;
-            int replans = approachReplans;
-            clearApproach("step blocked: 600 ticks on one step");
-            approachTarget = keep;
-            approachReplans = replans;
-            if (navPlanTarget != null && navPlanTarget.equals(keep)) navPlanTarget = null; // exact goto re-segments
-            else startApproach(work, true);
-            return;
-        }
-        int[] prev = approachNodes.get(Math.max(0, approachIndex - 1));
-        int[] next = approachNodes.get(approachIndex);
-        BlockPos nextPos = new BlockPos(next[0], next[1], next[2]);
-        Vec3 c = Vec3.atBottomCenterOf(nextPos);
-        me.getLookControl().setLookAt(c.x, c.y + 1, c.z);
-        if (next[0] == prev[0] && next[2] == prev[2] && Math.abs(next[1] - prev[1]) == 1
-                && (level().getBlockState(new BlockPos(prev[0], prev[1], prev[2])).is(BlockTags.CLIMBABLE)
-                    || level().getBlockState(nextPos).is(BlockTags.CLIMBABLE))) {
-            // Climb move: steer vertically through climbable cells, no pillar/dig.
-            me.getNavigation().stop();
-            me.getMoveControl().setWantedPosition(next[0] + 0.5, next[1], next[2] + 0.5, 0.8);
-            if (next[1] > prev[1]) me.getJumpControl().jump();
-            return;
-        }
-        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] + 1
-                && !me.isInWater()
-                && level().getFluidState(nextPos).isEmpty()) {
-            // Pillar step: clear headroom, jump, place a block underfoot. (In water the
-            // same node delta is a swim-up move, steered below, not a pillar.)
-            BlockPos headroom = new BlockPos(prev[0], prev[1] + 2, prev[2]);
-            // Never dig straight up: mining the roof over our own head drops whatever is
-            // above it (gravel, lava) onto us. The planner only pillars through open
-            // headroom, so a blocked column means the world changed under the plan --
-            // skip this target and let the scan pick another, or a diagonal staircase.
-            if (fallingAbove(headroom) != null || solid(headroom)) {
-                skipApproach(work, "pillar headroom blocked overhead at " + headroom.toShortString() + ": not digging straight up");
-                return;
-            }
-            if (scaffoldItem() == null) { placementNeeded(work); return; }
-            // Pillar from the prev node cell, not wherever the body drifted:
-            // seed54 body exact 10.21,-45,5.26 with prev 9,-45,5, jump/place
-            // under the wrong column, motion 0, wedge/skip loop.
-            if (pillarBase == null && me.onGround()
-                    && (Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5)) > 0.35
-                    || Math.abs(me.getY() - prev[1]) > 0.6)) { // never centre mid-jump: cancels pillar place
-                pillarBase = null;
-                me.getNavigation().stop();
-                me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
-                return;
-            }
-            BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
-            if (pillarBase == null) {
-                if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + scaffoldItem()); }
-            } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) {
-                boolean placed = placeScaffold(pillarBase, scaffoldItem()); if (placed) approachPlaced.put(pillarBase.immutable(), scaffoldItem()); dbg("pillar place base=" + pillarBase.toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) { noteProgress(); pillarBase = null; }
-                // Refused (body still overlaps base cell early in jump): keep base, retry higher.
-            } else if (me.tickCount - pillarSince > 30) {
-                dbg("pillar timeout base=" + pillarBase.toShortString() + " y=" + me.getY() + " onGround=" + me.onGround()); pillarBase = null; // jump went nowhere
-            }
-            return;
-        }
-        if (next[0] == prev[0] && next[2] == prev[2] && next[1] == prev[1] - 1 && !me.isInWater()
-                && solid(nextPos)) {
-            // Never dig straight down through our own floor (lava/cave/long fall unseen
-            // below). The planner has no such move on land; in water it is a dive.
-            // A vertical step into an open/swimmable cell mines nothing: it is the
-            // planner's swim-down node, and refusing it because the body at the
-            // surface is not counted in water banned the retrieve target for 5m
-            // (dev segment 51324405446, fingerprint water/water/andesite).
-            skipApproach(work, "refusing dig-straight-down step to " + nextPos.toShortString());
-            return;
-        }
-        // Step-up from off-centre: body drifted outside the prev cell (passedClearNode
-        // radius) and hopping diagonally presses it into the scaffold corner forever
-        // (dragon arena 51289659793 prev31,70,21 exact30.56,70,21.20). Centre on the
-        // prev node first, as the pillar step does, then hop.
-        if (next[1] == prev[1] + 1 && !me.isInWater()
-                && Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5)) > 0.6
-                && Math.abs(me.getY() - prev[1]) < 0.6) {
-            me.getNavigation().stop();
-            me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
-            return;
-        }
-        // Horizontal step: dig the cells the body passes through, place a floor if the step
-        // crosses air, then walk (hopping up a step).
-        List<BlockPos> dig = new ArrayList<>();
-        dig.add(nextPos);
-        dig.add(nextPos.above());
-        if (next[1] == prev[1] + 1) dig.add(new BlockPos(prev[0], prev[1] + 2, prev[2]));
-        if (next[1] == prev[1] - 1) dig.add(new BlockPos(next[0], prev[1] + 1, next[2]));
-        // Support-before-dig, as in digCells: exhaust a falling column over the
-        // next node from beside it before mining the cells supporting it or
-        // stepping in. Clearing only after the dig loop let the column fall
-        // into the head cell and the route climb the fallen sand, suffocating
-        // en route (arena run 51219208696 health 20->14, inWallTicks=15).
-        if (clearFalling(nextPos)) { holdPosition(); return; }
-        for (BlockPos cell : dig) {
-            if (cell.equals(work)) continue; // the plan never digs the target itself
-            if (isScaffold(cell)) continue; // own scaffold: step on/over, never mine it back
-            if (level().getBlockState(cell).is(BlockTags.CLIMBABLE)) continue; // climb through, never mine the ladder
-            if (solid(cell)) {
-                if (mineCell(cell)) noteProgress();
-                // Press forward while mining, the way a player tunnels: collision holds
-                // the body at the wall, and the step into the opened cell starts from
-                // motion instead of a standstill. Falling columns already returned
-                // above with holdPosition, so this never presses under a column.
-                me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.6);
-                return;
-            }
-        }
-        BlockPos floor = nextPos.below();
-        // Stepping/swimming into water is a planned swim move now, not a refusal:
-        // the planner priced the swim cells and the executor steers through them.
-        boolean swimStep = level().getFluidState(nextPos).is(net.minecraft.tags.FluidTags.WATER)
-                || level().getFluidState(nextPos.above()).is(net.minecraft.tags.FluidTags.WATER);
-        // Dry node over water floor: place scaffold into the water (never lava)
-        // so the exit step has a floor top at surface level to mount. Excluding
-        // fluid floors left the body bobbing under the node, scaffold unplaced
-        // (swim-exit arena 51266205047 node 8,-57 floor 8,-58 water).
-        if (!swimStep && !solid(floor) && level().getBlockState(floor).canBeReplaced()
-                && (level().getFluidState(floor).isEmpty()
-                    || level().getFluidState(floor).is(net.minecraft.tags.FluidTags.WATER))) {
-            String id = scaffoldItem();
-            if (id == null) { placementNeeded(work); return; }
-            // Standing at the edge of the previous cell, our body overlaps the floor cell and
-            // placeScaffold's own-body guard refuses it -- silently, every tick, so the step
-            // wedged, replanned the same route, and the job timed out into the same replan
-            // (7-log tree: exact x=3.80, floor at 4,-60,5, top two logs never reached).
-            // Step back to the previous node's centre, then place.
-            if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(floor))) {
-                event("approach", "followApproach", "step-back", floor, "body overlaps scaffold floor cell");
-                me.getNavigation().stop();
-                // Fallen below route level: stepping back is a step up, needs the
-                // hop -- without it the body presses against the scaffold floor
-                // side until the wedge detector replans the same route
-                // (bridge-to-log run 51284996740, body 69,-56 node 70,-55).
-                if (prev[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
-                me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
-                return;
-            }
-            if (placeScaffold(floor, id)) { approachPlaced.put(floor.immutable(), id); noteProgress(); }
-            else skipApproach(work, "scaffold placement refused at " + floor.toShortString());
-            return;
-        }
-        if (clearFalling(nextPos)) return; // never step under a gravel/sand column
-        me.getNavigation().stop();
-        if (next[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
-        if (me.isInWater() && next[1] >= me.getY() - 0.5) me.getJumpControl().jump();
-        // Fluid execution: string-pull the route. Over clear nodes (no dig, no place,
-        // solid floor -- read off the plan itself) steer for the farthest node whose
-        // sampled corridor from the body is open, instead of stop-starting at every
-        // cell centre. Turns and single steps are fine when the corridor proves the
-        // line is clear; a blocked corridor shortens the pull, which replaces the old
-        // straight-and-aligned restriction that wedged on corners (nav-perf
-        // wall/traverse40). Sprint the run the way a player would, sprint-jumping
-        // clear level stretches; the companion has no hunger to spend, so terrain
-        // priced by the plan is what gates speed.
-        int maxEnd = approachIndex;
-        while (maxEnd + 1 < approachNodes.size() && maxEnd - approachIndex < 12) {
-            int[] a = approachNodes.get(maxEnd), b = approachNodes.get(maxEnd + 1);
-            // Level only: string-pulling at speed across step-up bridge nodes
-            // overshot the edge into lava beside the route (seed 63, died at
-            // 13.87,-56.45,3.18). Steps keep the careful single-cell step.
-            if (b[1] != a[1]) break;
-            BlockPos bp = new BlockPos(b[0], b[1], b[2]);
-            if (solid(bp) || solid(bp.above()) || !solid(bp.below())
-                    || !level().getFluidState(bp).isEmpty()) break;
-            maxEnd++;
-        }
-        int runEnd = approachIndex;
-        // The step into the next node must itself be level to pull through it.
-        for (int e = next[1] == prev[1] ? maxEnd : approachIndex; e > approachIndex; e--) {
-            if (corridorClear(approachNodes.get(e))) { runEnd = e; break; }
-        }
-        int run = runEnd - approachIndex;
-        boolean nextClear = !solid(nextPos) && !solid(nextPos.above()) && solid(nextPos.below());
-        if (run >= 1) {
-            int[] far = approachNodes.get(runEnd);
-            boolean sprint = run >= 2 && !me.isInWater();
-            me.setSprintWanted(sprint);
-            // No sprint-jump: measured slower than grounded sprint in this executor
-            // (long500 2154t jumping vs 1546t grounded, runs 51242113091/51209227655);
-            // the arc plus move-control steering loses what the jump gains.
-            me.getMoveControl().setWantedPosition(far[0] + 0.5, far[1], far[2] + 0.5, 1.0);
-        } else {
-            me.setSprintWanted(false);
-            // Swim-exit: mounting a dry node whose floor top is above the water
-            // surface needs momentum + swim jump, like a player exiting water.
-            // At careful 0.7 the body bobs beside the scaffold/bank top forever
-            // and replans the identical route (nav seed2, arena 51258345676).
-            boolean swimExit = me.isInWater() && !swimStep && next[1] > me.getY() - 0.5;
-            // Dry step-up onto a scaffold floor is the same mount: at 0.7 the
-            // body jumps pressed against the scaffold side and never gets on
-            // top (bridge-to-log run 51286127823, body 5,-56 node 6,-55).
-            boolean stepUp = next[1] > me.getY() + 0.5;
-            // Pressed against the step with no run-up, jump cycles in place with
-            // zero horizontal motion (bridge-to-log run 51288644230, exact
-            // 5.70,-55.98 pressed at scaffold edge x=6.0). Back to the previous
-            // node's centre first, then charge the step like a player.
-            double nodeFlat = Math.hypot(me.getX() - c.x, me.getZ() - c.z);
-            double prevFlat = Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5));
-            if (stepUp && !me.isInWater() && nodeFlat < 1.1 && prevFlat > 0.4) approachBackingUp = true;
-            if (approachBackingUp) {
-                if (prevFlat < 0.35 || !stepUp) approachBackingUp = false;
-                else {
-                    if (prev[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
-                    me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 1.0);
-                    return;
-                }
-            }
-            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp ? 1.2 : nextClear ? 1.0 : 0.7);
-        }
-    }
+    private void followApproach(BlockPos work) { navigation.followApproach(work); }
 
     /** Sampled straight line body -> node centre: feet/head open and floor solid all the way. */
-    private boolean corridorClear(int[] node) {
-        double x0 = me.getX(), y0 = me.getY(), z0 = me.getZ();
-        double x1 = node[0] + 0.5, y1 = node[1], z1 = node[2] + 0.5;
-        double dist = Math.hypot(x1 - x0, z1 - z0);
-        int steps = Math.max(1, (int) Math.ceil(dist / 0.25));
-        for (int i = 1; i <= steps; i++) {
-            double t = (double) i / steps;
-            double x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
-            BlockPos feet = BlockPos.containing(x, y + 0.1, z);
-            if (solid(feet) || solid(feet.above())) return false;
-            // Floor within one step below the line: a drop or gap on the line means the
-            // pull would steer over air the plan intended to bridge or step around.
-            if (!solid(feet.below()) && !solid(feet.below(2))) return false;
-            // No fluid under the line either: floor two below with lava between
-            // steered the body over a lava canopy it then fell into (seed 63,
-            // run 51243071554, died of lava at 12.40,-56.63,6.70).
-            if (!level().getFluidState(feet).isEmpty()
-                    || !level().getFluidState(feet.below()).isEmpty()
-                    || !level().getFluidState(feet.below(2)).isEmpty()) return false;
-        }
-        return true;
-    }
+    private boolean corridorClear(int[] node) { return navigation.corridorClear(node); }
 
-    private boolean arrived(int[] node) {
-        // On the ground at the node: mid-jump the feet cell passes through the pillar node
-        // before the block is placed, and counting that would abandon the pillar half-built.
-        // In water there is no ground: closeness to the swim node is arrival.
-        // Dry node: must actually stand on it. In-water closeness counted a dry
-        // placed-floor node passed while bobbing beside it, advancing the route
-        // to an unmountable next node (swim-exit arena 51262094614 index3).
-        BlockPos np0 = new BlockPos(node[0], node[1], node[2]);
-        boolean swimNode = level().getFluidState(np0).is(net.minecraft.tags.FluidTags.WATER)
-                || level().getFluidState(np0.above()).is(net.minecraft.tags.FluidTags.WATER);
-        if (!me.onGround() && !(swimNode && me.isInWater())) return false;
-        // Sand/gravel in feet or head is not arrival: the column is still falling
-        // through the node and counting it steps the body into the pile.
-        BlockPos np = new BlockPos(node[0], node[1], node[2]);
-        if (level().getBlockState(np).getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                || level().getBlockState(np.above()).getBlock() instanceof net.minecraft.world.level.block.FallingBlock)
-            return false;
-        BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
-        if (feet.getX() == node[0] && feet.getY() == node[1] && feet.getZ() == node[2]) return true;
-        return Math.abs(me.getY() - node[1]) < 0.6
-                && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.45;
-    }
+    private boolean arrived(int[] node) { return navigation.arrived(node); }
 
     /** Sprinted/lookahead past a level node without centring on it: count it and keep moving. */
-    private boolean passedClearNode(int[] node) {
-        // Clear means clear: radius alone advanced past a node still full of
-        // fallen sand (body at its edge), and the executor then only dug the
-        // following node's cells while the body stayed blocked by this one
-        // (arena run 51227517686 node=9 index7/17, x8 feet/head=sand).
-        BlockPos np = new BlockPos(node[0], node[1], node[2]);
-        boolean swimNode = level().getFluidState(np).is(net.minecraft.tags.FluidTags.WATER)
-                || level().getFluidState(np.above()).is(net.minecraft.tags.FluidTags.WATER);
-        // Floor must exist too: radius alone counted a bridge node passed from
-        // the previous node, skipping its scaffold floor placement; the body
-        // then fell through the missing floor and wedged against the next
-        // node's floor (bridge-to-log run 51290834578, route 4,-55/5,-55/6,-55,
-        // floors placed at 4 and 6 but never 5).
-        return (me.onGround() || (swimNode && me.isInWater())) && Math.abs(me.getY() - node[1]) < 0.6
-                && !solid(np) && !solid(np.above()) && (swimNode || solid(np.below()))
-                && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
-    }
+    private boolean passedClearNode(int[] node) { return navigation.passedClearNode(node); }
 
     /** A planned placement with nothing to place: fetch blocks once, else replan digging-only. */
-    private void placementNeeded(BlockPos work) {
-        if (!approachRestockTried && me.tickCount >= restockBlockedUntil) {
-            approachRestockTried = true;
-            restocking = true;
-            restockWant = Math.min(64, Math.max(RESTOCK, approachPlacements + 4));
-            dbg("approach needs blocks to place: collecting " + restockWant);
-            return;
-        }
-        if (restocking) return; // still fetching; mineStep drives restock() above the approach
-        dbg("no blocks to place and none to collect: replanning to " + work.toShortString() + " digging only");
-        BlockPos keep = approachTarget;
-        int replans = approachReplans;
-        clearApproach("no scaffold blocks to place: replanning digging only");
-        approachTarget = keep;
-        approachReplans = replans;
-        approachRestockTried = true;
-        startApproach(work, false);
-    }
+    private void placementNeeded(BlockPos work) { navigation.placementNeeded(work); }
 
     /** The world as the approach pathfinder sees it, with per-plan caching of cell costs. */
-    private ApproachPath.VoxelWorld voxelWorld(BlockPos work) {
-        Set<BlockPos> own = new HashSet<>(scaffold); own.addAll(transitScaffold);
-        Map<Long, Double> clearCache = new HashMap<>(), supportCache = new HashMap<>();
-        return new ApproachPath.VoxelWorld() {
-            private long key(int x, int y, int z) { return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF); }
-
-            @Override public double clearCost(int x, int y, int z) {
-                return clearCache.computeIfAbsent(key(x, y, z), k -> {
-                    BlockPos p = new BlockPos(x, y, z);
-                    if (p.equals(work)) return INF; // never dig the target as a passage
-                    BlockState s = level().getBlockState(p);
-                    // Water is swimmable (priced by ApproachPath swim cost), lava never is.
-                    // Fluid=INF forced escapePool/swim/wayToAir patches around every pool
-                    // and flooded cave (audit rows 2/16/28/29).
-                    if (s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
-                    // Portal blocks teleport: never a free passage cell unless the
-                    // goal is portal travel itself (dragon arena run 51283612736:
-                    // goto route crossed exit portal, respawn failed in overworld).
-                    if (!portalTravelling() && (s.is(net.minecraft.world.level.block.Blocks.END_PORTAL)
-                            || s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL))) return INF;
-                    if (!s.getFluidState().isEmpty()) return 0.0;
-                    if (s.is(BlockTags.CLIMBABLE)) return 0.0; // passable climb route, never dug as passage
-                    var shape = s.getCollisionShape(level(), p);
-                    if (shape.isEmpty()) return 0.0;
-                    // Decor at or below step height (candle, carpet, pressure
-                    // plate) is walked over, not dug or stepped onto as a
-                    // node: segment 51351818595 routed step-up onto a candle
-                    // node the executor could never centre on, replanning the
-                    // identical approach x1336.
-                    if (shape.bounds().maxY <= 0.6) return 0.0;
-                    float hardness = s.getDestroySpeed(level(), p);
-                    if (hardness < 0 || s.hasBlockEntity()) return INF;
-                    if (!PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) return INF;
-                    if (unsafe(p)) return INF; // lava in or beside the cell would flow into the dig
-                    // Own scaffold is route infrastructure, never a passage to
-                    // dig through: pricing it +24 still routed through it and
-                    // the executor placed/mined the same cell x78-3610
-                    // (segments 51380627413, 51416434302). Forbid it; routes
-                    // go over or around.
-                    if (own.contains(p)) return INF;
-                    double cost = 2 + hardness * 4;
-                    if (s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) {
-                        // Falling blocks refill the hole and suffocate: price the whole
-                        // column above, not one block, so routes go around/under a
-                        // sand/gravel column instead of climbing into it (segments
-                        // run 51208549097: 5 inWall deaths; arena health 20->16).
-                        int column = 0;
-                        for (int dy = 1; dy <= 8; dy++)
-                            if (level().getBlockState(p.above(dy)).getBlock() instanceof net.minecraft.world.level.block.FallingBlock) column++;
-                            else break;
-                        cost += 6 + 8.0 * column;
-                    }
-                    return cost;
-                });
-            }
-
-            @Override public double supportCost(int x, int y, int z) {
-                return supportCache.computeIfAbsent(key(x, y, z), k -> {
-                    BlockPos floor = new BlockPos(x, y - 1, z);
-                    BlockState s = level().getBlockState(floor);
-                    if (!s.getCollisionShape(level(), floor).isEmpty())
-                        // Standing on sand/gravel: the floor itself can fall away.
-                        return s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? 12.0 : 0.0;
-                    if (!s.canBeReplaced() || s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
-                    for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
-                        if (level().getFluidState(floor.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return INF;
-                    return 4.0; // bridge/pillar block placed into air (or water) beside no lava
-                });
-            }
-
-            @Override public boolean needsPlacement(int x, int y, int z) {
-                if (swimAt(x, y, z) || swimAt(x, y + 1, z)) return false; // buoyancy, not a placed block
-                double support = supportCost(x, y, z);
-                return support > 0 && !Double.isInfinite(support);
-            }
-
-            @Override public boolean swimAt(int x, int y, int z) {
-                return level().getFluidState(new BlockPos(x, y, z)).is(net.minecraft.tags.FluidTags.WATER);
-            }
-
-            @Override public boolean climbAt(int x, int y, int z) {
-                return level().getBlockState(new BlockPos(x, y, z)).is(BlockTags.CLIMBABLE);
-            }
-
-            @Override public boolean portalAt(int x, int y, int z) {
-                Block b = level().getBlockState(new BlockPos(x, y, z)).getBlock();
-                return b instanceof net.minecraft.world.level.block.NetherPortalBlock
-                        || b instanceof net.minecraft.world.level.block.EndPortalBlock;
-            }
-        };
-    }
+    private ApproachPath.VoxelWorld voxelWorld(BlockPos work) { return navigation.voxelWorld(work); }
 
     /** First solid block between the eyes and the target that isn't the target itself (leaves in front of a log), if we may break it. */
-    private BlockPos obstruction(BlockPos t) {
-        var hit = level().clip(new net.minecraft.world.level.ClipContext(me.getEyePosition(), Vec3.atCenterOf(t),
-                net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, me));
-        if (hit.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK || hit.getBlockPos().equals(t)) return null;
-        BlockPos p = hit.getBlockPos(); BlockState st = level().getBlockState(p);
-        if (st.isAir() || st.getDestroySpeed(level(), p) < 0 || !PrefsStore.PREFS.mayBreak(BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString())) return null;
-        return p;
-    }
+    private BlockPos obstruction(BlockPos t) { return navigation.obstruction(t); }
 
     // ---- how each kind of material is taken ---------------------------------------------
 
@@ -2817,70 +1772,13 @@ final class EntityBody implements Body {
     private void dumpStairBlocked(BlockPos p) { reporter.dumpStairBlocked(p); }
 
     /** One step of a diagonal staircase: clear the two blocks ahead and the one below that, then step down into it. */
-    private boolean stairDown(BlockPos p) {
-        BlockPos a = p.relative(pdir);
-        var cells = java.util.List.of(a.above(), a, a.below());
-        Dig r = digCells(cells, a.below());
-        if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); stairBlockedDirs.clear(); stairDumped = false; }
-        else if (r == Dig.BLOCKED) { dbg("stair blocked at " + a.toShortString() + " heading " + pdir + ": " + lastBlockedReason); noteStairBlocked(p, pdir, cells, a.below()); pdir = pdir.getClockWise(); prospectBlocked++; }
-        return true;
-    }
+    private boolean stairDown(BlockPos p) { return navigation.stairDown(p); }
 
     /** One step of a staircase up: clear headroom ahead, hop onto the block ahead. */
-    private boolean stairUp(BlockPos p) {
-        BlockPos a = p.relative(pdir);
-        // p.above(2) is the room our own head needs to hop onto the step: without clearing
-        // it the hop bounces under the ceiling forever, wedged at one spot rotating
-        // directions (diamond gear run 50743225561, 0,-42,-146, onGround bouncing).
-        // The escape staircase already clears it; prospecting stair-up did not.
-        var cells = java.util.List.of(p.above(2), a.above(), a.above(2));
-        Dig r = digCells(cells, a.above());
-        if (r == Dig.DONE) { prospectAdvances++; torchIfDark(p); stairBlockedDirs.clear(); stairDumped = false; }
-        else if (r == Dig.BLOCKED && digBlockedOverhead) {
-            // Falling/fluid over our own head cell: rotating under the same
-            // pocket changes nothing (segment 51368828185, relocate x105).
-            // Tunnel sideways out from under it, as the escape staircase
-            // does; only a blocked side tunnel turns the heading.
-            Dig side = digCells(java.util.List.of(a, a.above()), a);
-            if (side == Dig.DONE) { prospectAdvances++; torchIfDark(p); }
-            else if (side == Dig.BLOCKED) { dbg("stair up blocked at " + a.toShortString() + " heading " + pdir + ": " + lastBlockedReason); noteStairBlocked(p, pdir, cells, a.above()); pdir = pdir.getClockWise(); prospectBlocked++; }
-        }
-        else if (r == Dig.BLOCKED) { dbg("stair up blocked at " + a.toShortString() + " heading " + pdir + ": " + lastBlockedReason); noteStairBlocked(p, pdir, cells, a.above()); pdir = pdir.getClockWise(); prospectBlocked++; }
-        return true;
-    }
+    private boolean stairUp(BlockPos p) { return navigation.stairUp(p); }
 
     /** Spine of 3, then a 12-long branch each side with the walk back to the spine in between; repeat. */
-    private boolean branch(BlockPos p) {
-        if (prospectCursor == null) { prospectCursor = p; prospectCyc = 0; prospectK = 0; }
-        boolean spine = prospectCyc == 0, left = prospectCyc == 1, right = prospectCyc == 3, back = prospectCyc == 2 || prospectCyc == 4;
-        net.minecraft.core.Direction d = spine ? pdir : left ? pdir.getCounterClockWise() : pdir.getClockWise();
-        int len = spine ? 3 : 12;
-        if (back) {
-            Vec3 c = Vec3.atBottomCenterOf(prospectCursor);
-            if (me.position().distanceToSqr(c) < 2.5) { prospectCyc = (prospectCyc + 1) % 5; prospectK = 0; return true; }
-            if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
-            return true;
-        }
-        if (prospectK >= len) {
-            if (spine) prospectCursor = p;
-            prospectCyc = (prospectCyc + 1) % 5; prospectK = 0; dbg("branch segment done; next " + prospectCyc);
-            return true;
-        }
-        BlockPos f = p.relative(d);
-        Dig r = digCells(java.util.List.of(f, f.above()), f);
-        if (r == Dig.DONE) {
-            // Already-air cave cells are DONE instantly: must actually step in,
-            // else segments complete in place (diamond run 51023795278).
-            me.getMoveControl().setWantedPosition(f.getX() + 0.5, f.getY(), f.getZ() + 0.5, 1.2);
-            if (me.blockPosition().equals(f)) { prospectK++; prospectAdvances++; torchIfDark(p); }
-        }
-        else if (r == Dig.BLOCKED) {
-            dbg("tunnel blocked at " + f.toShortString() + " heading " + d + " (segment " + prospectCyc + ")");
-            prospectBlocked++;
-            if (spine) pdir = pdir.getClockWise(); else prospectK = len; // a branch just ends; the spine turns
-        }
-        return true;
-    }
+    private boolean branch(BlockPos p) { return navigation.branch(p); }
 
     // ---- getting back out: a shaft or tunnel we dug is a dead end for the pathfinder ---------------
 
@@ -2904,140 +1802,16 @@ final class EntityBody implements Body {
     private boolean surfaceHere() { return sight.surfaceHere(); }
 
     /** After a wedged escape gave up here, don't immediately re-escape into the same wedge (iron run 50616179526 looped shield->escape->give-up for the whole cap). */
-    private boolean escapeCoolingDown() {
-        return me.tickCount < escapeCooldownUntil && escapeCooldownAt != null
-                && me.blockPosition().distSqr(escapeCooldownAt) <= 64;
-    }
+    private boolean escapeCoolingDown() { return navigation.escapeCoolingDown(); }
 
-    private int escapeBestY = Integer.MIN_VALUE, escapeProgressTick;
-    private int escapeCooldownUntil;
-    private BlockPos escapeCooldownAt;
-    private boolean escapeStair; // pillaring gained no height: staircase out, and stay with it
-    private int escapeRotations; // staircase directions tried at this height before giving up escaping
     private BlockPos escapeApproachTarget; // staircase wedged too: planned diagonal route up
     private int escapeApproachRetryAt;
 
     /** Head for the open sky the way a player would: pillar up on blocks if we have any, otherwise dig a staircase up. True while still below ground. */
-    private boolean ascend() {
-        BlockPos p = me.blockPosition();
-        // In water the way out is swimming, not pillaring: a walled stream reads as "below
-        // ground" (the banks are the neighbouring columns), and escaping up pre-empts every
-        // goal — the swim scenario sat in the current digging a staircase instead of delivering.
-        // Only swim out when the water is open to the sky; an underground aquifer is not an
-        // exit, and stopping escape there looped wander/escape at y=-11 forever (nether
-        // branch run 50701169575, event ring escape/ascend stop in water).
-        if (me.isInWater() && level().canSeeSky(me.blockPosition().above())) { escaping = false; escapeStair = false; pillarBase = null; detour = null; event("escape", "ascend", "stop", null, "in water under sky: swimming out instead"); dbg("in water under sky: swimming out instead of escaping up"); return false; }
-        int surface = surfaceAround();
-        // Open sky and not enclosed is the escape goal met, whatever local heightmap
-        // median says (inside a massif it reads the roof, so ground level outside
-        // never counted as reached). But the bottom of an open shaft also sees sky
-        // and is not enclosed overhead: walled in on every side well below the
-        // surrounding ground is still underground (shaft arena run 51277802095,
-        // ascend/mineStep looped x24, dirt never placed).
-        if (surfaceHere()) { escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; scaffold.clear(); escapeBestY = Integer.MIN_VALUE; event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
-        if (p.getY() >= surface && enclosedHere()) {
-            // At surface height but roofed in (canopy/riverbank overhang, bow run
-            // 50947131134): ascend declared surface, hunt re-entered escape, loop
-            // x200 at one spot. Dig the roof out overhead like a player would.
-            BlockPos roof = p.above(2);
-            if (!level().getBlockState(roof).isAir() && mayChange(roof)) { noteProgress(); mineCell(roof); return true; }
-            if (!level().canSeeSky(p.above()) && wanderLocal()) return true;
-        }
-        if (p.getY() > escapeBestY + 1) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; escapeRotations = 0; } // bobbing +1 is not progress
-        else if (me.tickCount - escapeProgressTick > 2400 && escapeRotations < 4) {
-            // One staircase direction wedged (blocked headroom, lava, a cave drop): turn and dig
-            // the next way up instead of giving up escaping and wandering underground, which
-            // re-entered the same wedge from a few blocks away for the whole milestone cap
-            // (iron run 50623611546: escape give-up -> log wander -> escape, mining frozen).
-            escapeRotations++;
-            pdir = pdir.getClockWise();
-            escapeStair = true; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
-            event("escape", "ascend", "rotate", null, "no height for 2400 ticks; staircase rotation "
-                    + escapeRotations + "/4 heading " + pdir + " miningAt=" + miningAt);
-            dbg("escape gained no height for 2400 ticks at " + p.toShortString() + ": rotating staircase " + pdir
-                    + " (" + escapeRotations + "/4)");
-        }
-        else if (me.tickCount - escapeProgressTick > 2400) {
-            // Escaping pre-empts every goal; an escape that gains no height for two minutes
-            // must not freeze the order for its whole cap. Give up escaping and let the
-            // work proceed from here (prospecting digs its own way out anyway).
-            dbg("escape gained no height for 2400 ticks at " + p.toShortString() + ": giving up escaping, resuming work"
-                    + " pillarBase=" + pillarBase + " miningAt=" + miningAt + " mining=" + mining
-                    + " headroom=" + headroomBlocker() + " falling=" + fallingAbove(p.above(2))
-                    + " scaffoldItem=" + scaffoldItem() + " station=" + station);
-            event("escape", "ascend", "give-up", null, mining, mining,
-                    "no height for 2400 ticks after " + escapeRotations + " rotations miningAt=" + miningAt
-                            + " headroom=" + headroomBlocker());
-            escaping = false; escapeStair = false; escapeRotations = 0; pillarBase = null; detour = null; escapeBestY = Integer.MIN_VALUE;
-            escapeCooldownUntil = me.tickCount + 12000; escapeCooldownAt = p.immutable();
-            return false;
-        }
-        else if (!escapeStair && me.tickCount - escapeProgressTick > 300) {
-            // Pillaring in place (full nightly 50572617995: bouncing at one height until the server
-            // watchdog killed the tick): dig a staircase out instead. Stay with the staircase until
-            // the surface: alternating back to pillaring every 200 ticks switched the mining target
-            // between the pillar roof and the stair cells, resetting mining progress each switch, so
-            // neither ever finished and no height was ever gained (playthrough run 50595376330,
-            // iron sword, 480s at y=49). Rotating direction on every completed step spiralled the
-            // staircase back into its own shaft, so only a blocked step turns.
-            event("escape", "ascend", "staircase", null, "pillaring gained no height for 300 ticks heading " + pdir);
-            dbg("escape gained no height at y=" + p.getY() + ": digging a staircase " + pdir);
-            escapeStair = true; escapeProgressTick = me.tickCount; pillarBase = null; detour = null;
-        }
-        // Escape movement is goto(surfaceCell) through unified navigation: the planner
-        // costs pillar vs staircase vs tunnel vs swim in one plan. The hand staircase
-        // remains only as fallback when no plan exists at all (bedrock/lava/protected),
-        // proven per-arena before deletion (audit rows 16-17).
-        BlockPos surfaceCell = escapeSurfaceCell(p, surface);
-        if (surfaceCell != null && me.tickCount >= navPlanFailedUntil) {
-            detour = null;
-            travelNav(surfaceCell, true); // escape preempts any committed path
-            if (approachNodes != null) { noteProgress(); return true; }
-        }
-        if (escapeStair) { escapeStairStep(p); return true; }
-        detour = null;
-        escapeStairStep(p);
-        return true;
-    }
+    private boolean ascend() { return navigation.ascend(); }
 
     /** Nearest standable open-sky cell at surrounding ground level, within 20 columns. */
-    private BlockPos escapeSurfaceCell(BlockPos p, int surface) {
-        // Open shaft: the way out is up our own column to surrounding ground
-        // level; the planner prices pillaring vs staircase in one plan. The
-        // wide-median cell sent it tunnelling sideways through the dirt block,
-        // wedging on the tunnel step (run 51281699069).
-        if (level().canSeeSky(p.above()) && surface > p.getY() + 2) {
-            BlockPos top = new BlockPos(p.getX(), surface, p.getZ());
-            if (open(top) && open(top.above())) return top;
-        }
-        // Ground level from a wide heightmap median: inside a structure/canopy the
-        // local median is the roof overhead, and goto(roof) mines through it for
-        // thousands of ticks (water-headroom arena: surfaceAround=-53 inside a 5x5
-        // massif, 4274t to surface). Wide median reads the terrain around it.
-        int[] hs = new int[81]; int hi = 0;
-        for (int dx = -16; dx <= 16; dx += 4) for (int dz = -16; dz <= 16; dz += 4)
-            hs[hi++] = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    p.getX() + dx, p.getZ() + dz);
-        Arrays.sort(hs);
-        int ground = hs[hs.length / 2];
-        BlockPos best = null; double bestD = Double.MAX_VALUE;
-        for (int dx = -20; dx <= 20; dx++) for (int dz = -20; dz <= 20; dz++) {
-            int x = p.getX() + dx, z = p.getZ() + dz;
-            int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            if (y < ground - 2 || y > ground + 1) continue;
-            BlockPos cell = new BlockPos(x, y, z);
-            // The destination is somewhere else: in a shaft through a dirt block
-            // the wide median is the flat ground around it and the nearest
-            // in-band cell was the companion's own shaft cell -- goto nowhere,
-            // staircase digs a side cell, ascend declares surface, loop
-            // (run 51280101538). Tunnel out to a cell columns away instead.
-            if (Math.abs(dx) + Math.abs(dz) < 3 && y <= p.getY() + 2) continue;
-            if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
-            double d = cell.distSqr(p);
-            if (d < bestD) { bestD = d; best = cell; }
-        }
-        return best;
-    }
+    private BlockPos escapeSurfaceCell(BlockPos p, int surface) { return navigation.escapeSurfaceCell(p, surface); }
 
     /**
      * One diagonal staircase step up. If the headroom cell over our own head has falling
@@ -3045,42 +1819,7 @@ final class EntityBody implements Body {
      * help (the cell is the same in every direction): tunnel sideways one cell first, so
      * the staircase resumes from beside the pocket, not under it.
      */
-    private void escapeStairStep(BlockPos p) {
-        BlockPos a = p.relative(pdir);
-        // The step is a itself: clear headroom over it (and over our own head to hop), never
-        // mine a. Mining a left the landing floor air, so digCells blocked on "drop into cave
-        // under landing" in every direction, rotating each tick, mining frozen at one
-        // increment (iron run 50646696166, event ring: nav/digCells blocked x2400).
-        // Over a cave opening there is no step block: place one from carried scaffold.
-        // Not when tunnelling sideways under a falling/fluid pocket: the side tunnel digs
-        // a itself, so placing a step there first loops place->mine->place at one cell for
-        // the whole cap (diamond run 50664459808: dirt placed at 88,44,-17 every ~14 ticks,
-        // mining cycling, position never changed).
-        BlockState overHead = level().getBlockState(p.above(3));
-        boolean pocketOverhead = solid(p.above(2)) && (overHead.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                || !overHead.getFluidState().isEmpty());
-        if (!pocketOverhead && !lavaUnsafe(p.above(2)) && !solid(a) && level().getBlockState(a).canBeReplaced() && scaffoldItem() != null && mayChange(a)) { // headroom lava-blocked: side tunnel digs a, placing step there loops place-mine (lava arena 50994781586)
-            event("escape", "escapeStairStep", "place-step", a, "no step block heading " + pdir);
-            placeScaffold(a, scaffoldItem());
-        }
-        Dig r = digCells(java.util.List.of(p.above(2), a.above(), a.above(2)), a.above()); // p.above(2): room to hop up the step
-        if (r != Dig.BLOCKED) return;
-        if (digBlockedOverhead) {
-            event("escape", "escapeStairStep", "tunnel-sideways", p.above(2), "falling/fluid over headroom heading " + pdir);
-            dbg("escape: falling/fluid over headroom at " + p.above(2).toShortString() + ": tunnelling sideways " + pdir + " instead of digging straight up");
-            Dig side = digCells(java.util.List.of(a, a.above()), a);
-            event("escape", "escapeStairStep", "side-result", a, "side=" + side + " overhead=" + blockName(p.above(2))
-                    + " aboveOverhead=" + blockName(p.above(3)) + " sideCell=" + blockName(a) + " sideHead=" + blockName(a.above())
-                    + " miningAt=" + miningAt + " mining=" + mining);
-            if (side == Dig.BLOCKED) pdir = pdir.getClockWise();
-            else if (open(a) && open(a.above())) {
-                // Consume DONE: step into the side cell so staircase resumes beside
-                // pocket. DONE repeated x193 without moving (run 51001424250).
-                me.getMoveControl().setWantedPosition(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 1.2);
-                noteProgress();
-            }
-        } else pdir = pdir.getClockWise();
-    }
+    private void escapeStairStep(BlockPos p) { navigation.escapeStairStep(p); }
 
     // ---- climbing: build a pillar under ourselves --------------------------------------
 
@@ -3109,77 +1848,14 @@ final class EntityBody implements Body {
     }
 
     /** The target is above anything we can walk to: go to its foot, then jump-and-place blocks beneath us until it's in reach. */
-    boolean climbToward(BlockPos t) {
-        if (t.getY() - me.getY() < 2.0) return false;
-        // Eyeball it before starting up (up, plus any reach out sideways at the top) and fetch half as much again:
-        // there's nothing to dig from the top of a pillar.
-        int out = (int) Math.max(0, Math.hypot(t.getX() + 0.5 - me.getX(), t.getZ() + 0.5 - me.getZ()) - 4);
-        int baseY = Math.max(me.getBlockY(), groundUnder(t));
-        int need = Math.max(1, Math.min(48, t.getY() - baseY - 3 + out));
-        if (!escaping && (scaffoldItem() == null || scaffold.isEmpty() && pillarBase == null && scaffoldCount() < need)) { // down a hole there's nowhere to go fetching
-            if (me.tickCount < restockBlockedUntil) { restockWant = Math.max(RESTOCK, need); planksFromLogs(); } // no ground to dig, but logs may have come in since
-            if (me.tickCount >= restockBlockedUntil) { restocking = true; restockWant = Math.min(64, Math.max(RESTOCK, (need * 3 + 1) / 2)); pillarBase = null; return true; }
-            if (scaffoldItem() == null) return false;
-        }
-        double h = Math.hypot(me.getX() - (t.getX() + 0.5), me.getZ() - (t.getZ() + 0.5));
-        if (h > 2.6) {
-            if (me.getNavigation().isDone()) {
-                if (!me.onGround() && !me.isInWater()) return true;
-                BlockPos best = null; double bd = Double.MAX_VALUE;
-                for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                    int nx = t.getX() + dir.getStepX(), nz = t.getZ() + dir.getStepZ();
-                    BlockPos g = new BlockPos(nx, groundUnder(new BlockPos(nx, t.getY(), nz)), nz);
-                    double d = g.distSqr(me.blockPosition());
-                    if (d < bd) { bd = d; best = g; }
-                }
-                if (best == null || !me.getNavigation().moveTo(best.getX() + 0.5, best.getY(), best.getZ() + 0.5, 1.0)) return false;
-            }
-            return true;
-        }
-        me.getNavigation().stop();
-        if (pillarBase == null) {
-            // Centre first: off-centre in a one-wide shaft the box overlaps the wall column,
-            // so headroomBlocker sees the wall at y+2 as a roof and refuses a pillar that
-            // would fit once centred (diamond segment 50614900442: frozen at -18,19,-14,
-            // mining progress constant, escaping pre-empting the whole milestone).
-            BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
-            double ox = me.getX() - (feet.getX() + 0.5), oz = me.getZ() - (feet.getZ() + 0.5);
-            boolean clipped = Math.abs(ox) > 0.18 && (solid(feet.offset(ox > 0 ? 1 : -1, 0, 0)) || solid(feet.offset(ox > 0 ? 1 : -1, 1, 0)))
-                    || Math.abs(oz) > 0.18 && (solid(feet.offset(0, 0, oz > 0 ? 1 : -1)) || solid(feet.offset(0, 1, oz > 0 ? 1 : -1)));
-            if (clipped && me.onGround()) { me.getMoveControl().setWantedPosition(feet.getX() + 0.5, me.getY(), feet.getZ() + 0.5, 0.6); return true; }
-            // Never dig straight up: a falling column or solid roof overhead is not mined
-            // from underneath. Refuse the pillar; callers staircase diagonally or approach
-            // from the side instead (gravel suffocation, iron segment 50611815808).
-            if (fallingAbove(me.blockPosition().above(2)) != null || headroomBlocker() != null) return false;
-            // containing(y + 0.5): on farmland or a path we stand just inside the block below
-            if (me.onGround()) { pillarBase = feet; pillarSince = me.tickCount; me.getJumpControl().jump(); }
-        } else if (me.getY() >= pillarBase.getY() + 1.0 && level().getBlockState(pillarBase).canBeReplaced()) { // grass and snow give way
-            if (!placeScaffold(pillarBase, scaffoldItem())) { pillarBase = null; return false; }
-            pillarBase = null; pillarFails = 0;
-        } else if (me.tickCount - pillarSince > 30) {
-            pillarBase = null; // the jump went nowhere; try again, but not forever
-            if (++pillarFails >= 3) { pillarFails = 0; return false; }
-        }
-        return true;
-    }
+    boolean climbToward(BlockPos t) { return navigation.climbToward(t); }
 
 
     /** Whether a straight step toward {@code to} goes off a ledge. */
-    private boolean dropAhead(Vec3 to) {
-        Vec3 d = new Vec3(to.x - me.getX(), 0, to.z - me.getZ()).normalize();
-        BlockPos below = BlockPos.containing(me.getX() + d.x, me.getY() - 0.5, me.getZ() + d.z);
-        return me.onGround() && open(below) && open(below.below()) && open(below.below(2));
-    }
+    private boolean dropAhead(Vec3 to) { return navigation.dropAhead(to); }
 
     /** A solid block in the space a jump needs. The whole body counts: standing off-centre, a neighbouring ledge stops the jump. */
-    private BlockPos headroomBlocker() {
-        var box = me.getBoundingBox();
-        for (BlockPos q : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.maxY, box.minZ), BlockPos.containing(box.maxX, box.maxY + 1.25, box.maxZ))) {
-            BlockState s = level().getBlockState(q);
-            if (!s.getCollisionShape(level(), q).isEmpty() && s.getDestroySpeed(level(), q) >= 0 && !unsafe(q)) return q.immutable();
-        }
-        return null;
-    }
+    private BlockPos headroomBlocker() { return navigation.headroomBlocker(); }
 
     private BlockPos scaffoldTarget;
     private double scaffoldBestDist;
@@ -3398,52 +2074,10 @@ final class EntityBody implements Body {
      * the canopy at y=104 still reporting the finished logs job). The scaffold is never
      * just forgotten here — callers tear it down first, which is also the way back down.
      */
-    private Status finishTidy() {
-        endJob();
-        scaffoldJob = null;
-        clearProblem();
-        tidyTicks = 0;
-        return Status.SUCCESS;
-    }
+    private Status finishTidy() { return navigation.finishTidy(); }
 
     /** After the item count is met: finish the tree we were in, then take down any scaffolding. */
-    @Override
-    public Status tidyUp() {
-        if (escaping && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; } // the pillar is the way out, not tidying
-        if (stuckAbort()) {
-            // stuckAbort already ended the job (tree included); what remains is getting
-            // down: tear the scaffold down over the next ticks instead of forgetting it
-            // and stranding the companion on top of it.
-            if (!scaffold.isEmpty()) return Status.RUNNING;
-            return finishTidy();
-        }
-        if (veinModAt != null) {
-            absorbFresh(new net.minecraft.world.phys.AABB(veinModAt).inflate(8.0));
-            if (me.tickCount < veinModUntil) return Status.RUNNING;
-            if (nextOfVein() == null) dbg("nothing left of the vein at " + veinModAt.toShortString() + " after the vein mod");
-            veinModAt = null;
-        }
-        if (tidyTicks++ > 20 * 90) {
-            // Give up on the tree/vein, not on getting down: the scaffold teardown is the
-            // descent from the canopy, and it bounds itself (unreachable blocks are popped).
-            tree.clear(); veinAnchor = null;
-            if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
-            return finishTidy();
-        }
-        if (!tree.isEmpty() && finishTree() == Status.RUNNING) return Status.RUNNING;
-        if (treeFoot != null && replantTree()) return Status.RUNNING;
-        if (veinAnchor != null) {
-            BlockPos next = nextOfVein();
-            if (next != null) {
-                if (!next.equals(target)) { target = next; detour = null; resetMining("vein", "next vein block"); bestDist = Double.MAX_VALUE; noProgress = 0; }
-                if (mineStep(new Source(Source.Kind.BLOCK, BuiltInRegistries.BLOCK.getKey(veinBlock).toString(), 1, 1, null)) == Status.FAILED) veinAnchor = null;
-                return Status.RUNNING;
-            }
-            veinAnchor = null;
-        }
-        if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
-        return finishTidy();
-    }
+    @Override public Status tidyUp() { return navigation.tidyUp(); }
 
     // ---- trees: found whole, cut at the foot ------------------------------------------------
 
@@ -3459,8 +2093,7 @@ final class EntityBody implements Body {
     private int treeRetries;
     private boolean treeModIdle;
 
-    @Override
-    public boolean unfinished() { return escaping || !tree.isEmpty() || !scaffold.isEmpty(); }
+    @Override public boolean unfinished() { return navigation.unfinished(); }
 
     /**
      * Every log of the grown tree this one belongs to. Empty for anything built: a tree has leaves of its own (not ones someone
@@ -6678,5 +5311,201 @@ final class EntityBody implements Body {
         @Override public void setDropFedFor(String key) { dropFedFor = key; }
         @Override public int incrementSparkAttempts() { return ++sparkAttempts; }
         @Override public void resetNearbyUntil() { finder.invalidateNearby(); }
+    }
+
+    /** Navigation owner reads/writes shared body state and cross-owner helpers through this. */
+    private final class NavigationAccess implements dev.playertwo.mc.category.navigation.NavigationHost {
+        public void keepHere() { AreaKeeper.keepHere(me); }
+        public void keepDestination(String dimension, BlockPos at) { AreaKeeper.keepDestination(level().getServer(), dimension, at); }
+        public boolean mayBreak(String blockId) { return PrefsStore.PREFS.mayBreak(blockId); }
+        public boolean teleportEnabled() { return SettingsStore.SETTINGS.teleport; }
+        public Optional<dev.playertwo.core.work.Spot> orderPlace(String place) { return WorldData.get(level().getServer()).orders(me.ownerId()).place(place); }
+        public int companionNumber() { return me.number(); }
+        public int companionNumberIn(String name) { return CompanionEntity.numberIn(name); }
+        public void setSprintWanted(boolean wanted) { me.setSprintWanted(wanted); }
+        public boolean canUsePortal() { return Compat.canUsePortal(me); }
+        public BlockPos createExitPortal(ServerLevel dest, BlockPos guess, net.minecraft.core.Direction.Axis axis) { return Compat.createExitPortal(dest, guess, axis); }
+        public boolean changeDimension(ServerLevel dest, BlockPos guess) { return Compat.changeDimension(me, dest, guess); }
+
+        public void absorbFresh(net.minecraft.world.phys.AABB box) { EntityBody.this.absorbFresh(box); }
+        public void clearApproach(String reason) { EntityBody.this.clearApproach(reason); }
+        public boolean clearFalling(BlockPos dest) { return EntityBody.this.clearFalling(dest); }
+        public void clearProblem() { EntityBody.this.clearProblem(); }
+        public boolean commitPath(BlockPos dest, BlockPos work, List<int[]> nodes, int placements, boolean partial, String reason) { return EntityBody.this.commitPath(dest, work, nodes, placements, partial, reason); }
+        public void completeApproach() { EntityBody.this.completeApproach(); }
+        public void dbg(String line) { EntityBody.this.dbg(line); }
+        public BlockPos destinationGuess(BlockPos from) { return EntityBody.this.destinationGuess(from); }
+        public Dig digCells(List<BlockPos> cells, BlockPos dest) {
+            return switch (EntityBody.this.digCells(cells, dest)) {
+                case DONE -> Dig.DONE;
+                case WORKING -> Dig.WORKING;
+                case BLOCKED -> Dig.BLOCKED;
+            };
+        }
+        public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
+        public void endJob() { EntityBody.this.endJob(); }
+        public void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason) { EntityBody.this.event(subsystem, caller, action, at, miningBefore, miningAfter, reason); }
+        public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
+        public void fail(String why) { EntityBody.this.fail(why); }
+        public BlockPos fallingAbove(BlockPos from) { return EntityBody.this.fallingAbove(from); }
+        public boolean fallingColumnAbove(BlockPos dest) { return EntityBody.this.fallingColumnAbove(dest); }
+        public Status finishTree() { return EntityBody.this.finishTree(); }
+        public int groundUnder(BlockPos p) { return EntityBody.this.groundUnder(p); }
+        public void holdPosition() { EntityBody.this.holdPosition(); }
+        public Status ignitePortal() { return EntityBody.this.ignitePortal(); }
+        public boolean isPortalBlock(BlockPos p) { return EntityBody.this.isPortalBlock(p); }
+        public boolean isPortalBlockIn(ServerLevel level, BlockPos p) { return EntityBody.this.isPortalBlockIn(level, p); }
+        public boolean lavaUnsafe(BlockPos cell) { return EntityBody.this.lavaUnsafe(cell); }
+        public void markWork() { EntityBody.this.markWork(); }
+        public boolean mayChange(BlockPos p) { return EntityBody.this.mayChange(p); }
+        public boolean mineCell(BlockPos cell) { return EntityBody.this.mineCell(cell); }
+        public Status mineStep(Source src) { return EntityBody.this.mineStep(src); }
+        public BlockPos nextOfVein() { return EntityBody.this.nextOfVein(); }
+        public void noteProgress() { EntityBody.this.noteProgress(); }
+        public void noteStairBlocked(BlockPos p, net.minecraft.core.Direction dir, List<BlockPos> cells, BlockPos dest) { EntityBody.this.noteStairBlocked(p, dir, cells, dest); }
+        public void patient() { EntityBody.this.patient(); }
+        public boolean placeScaffold(BlockPos pos, String id) { return EntityBody.this.placeScaffold(pos, id); }
+        public String planKey(List<int[]> nodes) { return EntityBody.planKey(nodes); }
+        public void planksFromLogs() { EntityBody.this.planksFromLogs(); }
+        public BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) { return EntityBody.this.poiAt(kind); }
+        public net.minecraft.core.Direction.Axis portalAxis(BlockPos entry) { return EntityBody.this.portalAxis(entry); }
+        public boolean replantTree() { return EntityBody.this.replantTree(); }
+        public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
+        public void say(String message) { EntityBody.this.say(message); }
+        public int scaffoldCount() { return EntityBody.this.scaffoldCount(); }
+        public String scaffoldItem() { return EntityBody.this.scaffoldItem(); }
+        public String scanPortal(boolean netherRoute) { return EntityBody.this.scanPortal(netherRoute); }
+        public String shortDim(String dim) { return EntityBody.shortDim(dim); }
+        public void skipApproach(BlockPos work, String why) { EntityBody.this.skipApproach(work, why); }
+        public void startApproach(BlockPos work, boolean allowPlacement) { EntityBody.this.startApproach(work, allowPlacement); }
+        public boolean stuckAbort() { return EntityBody.this.stuckAbort(); }
+        public int surfaceAround() { return EntityBody.this.surfaceAround(); }
+        public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
+        public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
+        public void torchIfDark(BlockPos p) { EntityBody.this.torchIfDark(p); }
+        public boolean unsafe(BlockPos cell) { return EntityBody.this.unsafe(cell); }
+        public boolean wanderLocal() { return EntityBody.this.wanderLocal(); }
+
+        public void incApproachIndex() { approachIndex++; }
+        public void addApproachPlacements(int delta) { approachPlacements += delta; }
+        public int incApproachReplans() { return ++approachReplans; }
+        public int incPillarFails() { return ++pillarFails; }
+        public void incProspectAdvances() { prospectAdvances++; }
+        public void incProspectBlocked() { prospectBlocked++; }
+        public void incProspectK() { prospectK++; }
+        public int postIncTidyTicks() { return tidyTicks++; }
+
+        public boolean approachBackingUp() { return approachBackingUp; }
+        public void approachBackingUp(boolean value) { approachBackingUp = value; }
+        public double approachBestDist() { return approachBestDist; }
+        public void approachBestDist(double value) { approachBestDist = value; }
+        public int approachBestTick() { return approachBestTick; }
+        public void approachBestTick(int value) { approachBestTick = value; }
+        public int approachIndex() { return approachIndex; }
+        public void approachIndex(int value) { approachIndex = value; }
+        public List<int[]> approachNodes() { return approachNodes; }
+        public boolean approachPartial() { return approachPartial; }
+        public void approachPartial(boolean value) { approachPartial = value; }
+        public Map<BlockPos, String> approachPlaced() { return approachPlaced; }
+        public int approachPlacements() { return approachPlacements; }
+        public void approachPlacements(int value) { approachPlacements = value; }
+        public boolean approachPreemptive() { return approachPreemptive; }
+        public void approachPreemptive(boolean value) { approachPreemptive = value; }
+        public int approachReplans() { return approachReplans; }
+        public void approachReplans(int value) { approachReplans = value; }
+        public boolean approachRestockTried() { return approachRestockTried; }
+        public void approachRestockTried(boolean value) { approachRestockTried = value; }
+        public int approachStepSince() { return approachStepSince; }
+        public void approachStepSince(int value) { approachStepSince = value; }
+        public BlockPos approachTarget() { return approachTarget; }
+        public void approachTarget(BlockPos value) { approachTarget = value; }
+        public BlockPos approachWork() { return approachWork; }
+        public double bestDist() { return bestDist; }
+        public void bestDist(double value) { bestDist = value; }
+        public dev.playertwo.core.nav.PathCommitment commitment() { return commitment; }
+        public BlockPos detour() { return detour; }
+        public void detour(BlockPos value) { detour = value; }
+        public boolean digBlockedOverhead() { return digBlockedOverhead; }
+        public boolean escaping() { return escaping; }
+        public void escaping(boolean value) { escaping = value; }
+        public String lastBlockedReason() { return lastBlockedReason; }
+        public float mining() { return mining; }
+        public BlockPos miningAt() { return miningAt; }
+        public int navPlanFailedUntil() { return navPlanFailedUntil; }
+        public void navPlanFailedUntil(int value) { navPlanFailedUntil = value; }
+        public BlockPos navPlanTarget() { return navPlanTarget; }
+        public void navPlanTarget(BlockPos value) { navPlanTarget = value; }
+        public BlockPos navSkipTarget() { return navSkipTarget; }
+        public void navSkipTarget(BlockPos value) { navSkipTarget = value; }
+        public int navSkipUntil() { return navSkipUntil; }
+        public void navSkipUntil(int value) { navSkipUntil = value; }
+        public int noProgress() { return noProgress; }
+        public void noProgress(int value) { noProgress = value; }
+        public net.minecraft.core.Direction pdir() { return pdir; }
+        public void pdir(net.minecraft.core.Direction value) { pdir = value; }
+        public boolean pendingAbort() { return pendingAbort; }
+        public void pendingAbort(boolean value) { pendingAbort = value; }
+        public BlockPos pillarBase() { return pillarBase; }
+        public void pillarBase(BlockPos value) { pillarBase = value; }
+        public int pillarFails() { return pillarFails; }
+        public void pillarFails(int value) { pillarFails = value; }
+        public int pillarSince() { return pillarSince; }
+        public void pillarSince(int value) { pillarSince = value; }
+        public BlockPos portalApproach() { return portalApproach; }
+        public void portalApproach(BlockPos value) { portalApproach = value; }
+        public int portalAttempts() { return portalAttempts; }
+        public void portalAttempts(int value) { portalAttempts = value; }
+        public int portalCooldownSeen() { return portalCooldownSeen; }
+        public void portalCooldownSeen(int value) { portalCooldownSeen = value; }
+        public BlockPos portalEntry() { return portalEntry; }
+        public void portalEntry(BlockPos value) { portalEntry = value; }
+        public BlockPos portalIgnite() { return portalIgnite; }
+        public void portalIgnite(BlockPos value) { portalIgnite = value; }
+        public int portalRetryAt() { return portalRetryAt; }
+        public void portalRetryAt(int value) { portalRetryAt = value; }
+        public int portalScanAt() { return portalScanAt; }
+        public void portalScanAt(int value) { portalScanAt = value; }
+        public int portalStartedAt() { return portalStartedAt; }
+        public void portalStartedAt(int value) { portalStartedAt = value; }
+        public String portalTargetDim() { return portalTargetDim; }
+        public void portalTargetDim(String value) { portalTargetDim = value; }
+        public int prospectAdvances() { return prospectAdvances; }
+        public void prospectAdvances(int value) { prospectAdvances = value; }
+        public int prospectBlocked() { return prospectBlocked; }
+        public void prospectBlocked(int value) { prospectBlocked = value; }
+        public BlockPos prospectCursor() { return prospectCursor; }
+        public void prospectCursor(BlockPos value) { prospectCursor = value; }
+        public int prospectCyc() { return prospectCyc; }
+        public void prospectCyc(int value) { prospectCyc = value; }
+        public int prospectK() { return prospectK; }
+        public void prospectK(int value) { prospectK = value; }
+        public int restockBlockedUntil() { return restockBlockedUntil; }
+        public int restockWant() { return restockWant; }
+        public void restockWant(int value) { restockWant = value; }
+        public boolean restocking() { return restocking; }
+        public void restocking(boolean value) { restocking = value; }
+        public Deque<BlockPos> scaffold() { return scaffold; }
+        public String scaffoldJob() { return scaffoldJob; }
+        public void scaffoldJob(String value) { scaffoldJob = value; }
+        public dev.playertwo.core.nav.SkipRegistry skipRegistry() { return skipRegistry; }
+        public Map<net.minecraft.core.Direction, String> stairBlockedDirs() { return stairBlockedDirs; }
+        public boolean stairDumped() { return stairDumped; }
+        public void stairDumped(boolean value) { stairDumped = value; }
+        public BlockPos station() { return station; }
+        public BlockPos target() { return target; }
+        public void target(BlockPos value) { target = value; }
+        public int tidyTicks() { return tidyTicks; }
+        public void tidyTicks(int value) { tidyTicks = value; }
+        public Set<BlockPos> transitScaffold() { return transitScaffold; }
+        public Set<BlockPos> tree() { return tree; }
+        public BlockPos treeFoot() { return treeFoot; }
+        public BlockPos veinAnchor() { return veinAnchor; }
+        public void veinAnchor(BlockPos value) { veinAnchor = value; }
+        public Block veinBlock() { return veinBlock; }
+        public BlockPos veinModAt() { return veinModAt; }
+        public void veinModAt(BlockPos value) { veinModAt = value; }
+        public int veinModUntil() { return veinModUntil; }
+        public Set<Block> wanted() { return wanted; }
+        public void wanted(Set<Block> value) { wanted = value; }
     }
 }
