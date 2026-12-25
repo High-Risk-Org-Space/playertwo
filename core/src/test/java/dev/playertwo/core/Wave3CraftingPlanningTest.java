@@ -81,7 +81,7 @@ class Wave3CraftingPlanningTest {
         var seen = new SeenIndex();
         seen.prior("minecraft:cow", 1.2);
         Source ranchCow = new Source(Source.Kind.RANCH, "minecraft:cow", 1, 18, "minecraft:wheat");
-        assertEquals(1.2, seen.factor(ranchCow), 1e-9);
+        assertEquals(1.0, seen.factor(ranchCow), 1e-9);
         seen.replace(Map.of("minecraft:cow", 4));
         assertEquals(0.35, seen.factor(ranchCow), 1e-9);
     }

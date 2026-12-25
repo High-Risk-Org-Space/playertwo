@@ -44,8 +44,6 @@ public final class Fighting {
     private float huntPreyHealth = Float.MAX_VALUE;
     private boolean huntRetreating;
     private BlockPos huntNavTarget;
-    private int huntKillTick = Integer.MIN_VALUE / 2;
-    private BlockPos huntKillAt;
 
     public Fighting(CompanionEntity me, Survivor survivor, DragonFight dragon) {
         this.me = me;
@@ -81,7 +79,6 @@ public final class Fighting {
         }
         // A kill is progress even when the drop roll misses: the farm keeps going.
         if (huntPrey != null && !huntPrey.isAlive()) {
-            huntKillTick = me.tickCount; huntKillAt = huntPrey.blockPosition();
             huntPrey = null; huntKills++; host.jobTicks(0); huntWaitSince = me.tickCount;
             me.gain("guard", 3);
             host.dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + host.count(item) + " " + item);
@@ -91,16 +88,6 @@ public final class Fighting {
 
         // Recover the drop before looking for the next one (a ghast tear does not wait around).
         if (host.approachDrop(item, traits.flying() ? 32 : 20)) { host.jobTicks(0); return Status.RUNNING; }
-        // Drops can land a moment after the kill is noticed, or a block away from
-        // where the prey died. Stay by the kill spot briefly instead of walking off
-        // on a search leg and leaving the drop behind (spider string, wave 2).
-        if (huntKillAt != null && me.tickCount - huntKillTick < 60 && host.count(item) < want) {
-            if (me.blockPosition().distSqr(huntKillAt) > 4) host.travelNav(huntKillAt);
-            else me.getNavigation().stop();
-            host.jobTicks(0);
-            return Status.RUNNING;
-        }
-
         // Retreat/heal latch: break off early, resume only once healed (hysteresis in MobTactics).
         double health = me.getHealth() / me.getMaxHealth();
         if (!huntRetreating && health < MobTactics.retreatHealth(traits, 1, spawner != null) && survivor.hasFood()) {

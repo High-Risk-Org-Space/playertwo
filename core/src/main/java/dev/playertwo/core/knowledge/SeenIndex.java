@@ -118,7 +118,12 @@ public final class SeenIndex implements Availability {
             // hunting common cows, and the diamond-age enchanting table searched for
             // mooshrooms while cows stood in the arena pen. Never cheaper than 1.0.
             Double herdPrior = priors.get(s.id());
-            return herdPrior != null ? Math.max(1.0, herdPrior) : 1.0;
+            // Common unseen herds (cow prior is about 1.7) stay at the production
+            // price 1.0, so cow ranching/luring still beats hunting. Only a
+            // genuinely rare, biome-locked herd (mooshroom prior about 8.6)
+            // takes the habitat-rarity penalty.
+            if (herdPrior != null && herdPrior >= 4.0) return Math.max(1.0, herdPrior);
+            return 1.0;
         }
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
