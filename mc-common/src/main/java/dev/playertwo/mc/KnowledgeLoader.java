@@ -27,10 +27,10 @@ import org.slf4j.LoggerFactory;
  */
 public final class KnowledgeLoader {
     static final Logger LOG = LoggerFactory.getLogger("playertwo");
-    static final Knowledge KNOWLEDGE = new Knowledge();
-    static final AdapterRegistry ADAPTERS = new AdapterRegistry();
+    public static final Knowledge KNOWLEDGE = new Knowledge();
+    public static final AdapterRegistry ADAPTERS = new AdapterRegistry();
     static final Set<String> SEEN_TYPES = new TreeSet<>();
-    static final ToolCatalog TOOLS = new ToolCatalog();
+    public static final ToolCatalog TOOLS = new ToolCatalog();
     /** Template only (priors + grown registrations); each companion plans from its own copy. */
     static final SeenIndex SEEN = new SeenIndex();
     static SeenIndex newSeen() { return SEEN.copy(); }
@@ -1226,7 +1226,7 @@ public final class KnowledgeLoader {
                 || s.is(ORES);
     }
 
-    static boolean isWorldgenMaterial(BlockState s) {
+    public static boolean isWorldgenMaterial(BlockState s) {
         return s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.BASE_STONE_NETHER)
                 || s.is(BlockTags.DIRT) || s.is(BlockTags.SAND) || s.is(BlockTags.ICE) || s.is(BlockTags.SNOW) || s.is(BlockTags.TERRACOTTA)
                 || s.is(BlockTags.FLOWERS) || s.is(BlockTags.CROPS) || s.is(BlockTags.COAL_ORES) || s.is(BlockTags.IRON_ORES) || s.is(BlockTags.COPPER_ORES)
