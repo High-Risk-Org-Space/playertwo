@@ -54,6 +54,17 @@ final class CompanionCommand {
                     c.getSource().sendSuccess(() -> Component.literal("Dismissed " + n + " companion(s)."), false);
                     return n;
                 }))
+                // Test harness only: parallel scenarios share one world, so clearing one arena must not dismiss the others.
+                .then(Commands.literal("dismissnearest").requires(src -> src.hasPermission(2) && TickSprint.testMode()).executes(c -> {
+                    var target = nearest(c.getSource());
+                    // Only a companion inside this plot (within 256 blocks): the nearest one anywhere may belong to another parallel plot.
+                    if (target != null && target.position().distanceToSqr(c.getSource().getPosition()) > 256 * 256) target = null;
+                    if (target == null) { c.getSource().sendFailure(Component.literal("No companion.")); return 0; }
+                    dismissOne(target);
+                    final String dismissedName = target.getName().getString();
+                    c.getSource().sendSuccess(() -> Component.literal("Dismissed " + dismissedName + "."), false);
+                    return 1;
+                }))
                 .then(Commands.literal("tell").then(Commands.argument("text", com.mojang.brigadier.arguments.StringArgumentType.greedyString())
                         .executes(c -> {
                             var src = c.getSource();
@@ -321,6 +332,17 @@ final class CompanionCommand {
     private static CompanionEntity nearest(CommandSourceStack src) {
         return src.getLevel().getEntities(CompanionEntity.TYPE, e -> true).stream().map(e -> (CompanionEntity) e)
                 .min(Comparator.comparingDouble(e -> e.position().distanceToSqr(src.getPosition()))).orElse(null);
+    }
+
+    /** Discard one companion the way dismissAll does: no death, no drops, no respawn. */
+    private static void dismissOne(CompanionEntity c) {
+        var server = c.level().getServer();
+        var data = WorldData.get(server);
+        AreaKeeper.release(c);
+        data.busy.remove(c.getUUID());
+        RosterStore.forget(c);
+        c.discard();
+        data.changed();
     }
 
     /** Discard every companion on the server (all dimensions, roster included): no death, no drops, no respawn. */

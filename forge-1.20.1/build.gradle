@@ -58,3 +58,10 @@ processResources {
 
 // Headless test runs feed console commands through stdin (dev only).
 tasks.matching { it.name == "runServer" }.configureEach { standardInput = System.in }
+
+// Test harness: -Dplayertwo.testRunDir=<dir> gives a parallel server instance its own run directory;
+// PLAYERTWO_TEST_TICK_SPRINT=true enables the test-only /p2tick sprint hook (1.20.1 unlimited TPS).
+tasks.matching { it.name == "runServer" }.configureEach {
+    if (System.getProperty('playertwo.testRunDir')) workingDir = file(System.getProperty('playertwo.testRunDir'))
+    if (System.getenv('PLAYERTWO_TEST_TICK_SPRINT') == 'true') jvmArgs '-Dplayertwo.test.tickSprint=true'
+}

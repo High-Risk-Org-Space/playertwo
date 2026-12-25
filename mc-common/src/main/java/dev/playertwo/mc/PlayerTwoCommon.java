@@ -21,5 +21,5 @@ public final class PlayerTwoCommon {
         return p != null && pos != null && p.isShiftKeyDown()
                 && CompanionChat.markingCompanionOf(p).map(c -> c.takeMark(p, pos)).orElse(false);
     }
-    public static void commands(CommandDispatcher<CommandSourceStack> d) { CompanionCommand.register(d); }
+    public static void commands(CommandDispatcher<CommandSourceStack> d) { CompanionCommand.register(d); TickSprint.register(d); }
 }

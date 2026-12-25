@@ -7,13 +7,63 @@ from dump_format import clean_section, collapse, meaningful_debug
 from stall import StallDetector, GoalFailureDetector, scenario_allow_idle, chain_link_count
 import os, random, re, subprocess, sys, threading, time, pathlib
 
-MOD, FLAGS = sys.argv[1], sys.argv[2:]
+from harness_parallel import (parse_args, tick_budget, wall_safety, plot_origin, instance_layout, global_reason,
+                               isolate_log, status_name_near, partition_instances, benchmark_record, write_benchmark,
+                               git_sha, PLOT_SPACING)
+INSTANCES, COMPANIONS, BENCH_OUT, _ARGV = parse_args(sys.argv[1:])
+MOD, FLAGS = _ARGV[0], _ARGV[1:]
 SERVER_DIR = os.environ.get("SERVER_DIR")  # an installed production server (mods already in place) instead of a Gradle dev run
 ROOT = pathlib.Path.cwd(); OUT = ROOT / "ci-out"; OUT.mkdir(exist_ok=True)
-RUN = pathlib.Path(SERVER_DIR) if SERVER_DIR else ROOT / MOD / "run"; RUN.mkdir(parents=True, exist_ok=True)
+INST_INDEX = int(os.environ.get("P2_INSTANCE_INDEX", "0"))
+INST_COUNT = int(os.environ.get("P2_INSTANCE_COUNT", "1"))
+LAYOUT = instance_layout(INST_INDEX, str(ROOT), MOD)
+if INST_COUNT > 1 and not SERVER_DIR:
+    os.environ["MC_PORT"] = str(LAYOUT["port"])
+RUN = pathlib.Path(SERVER_DIR) if SERVER_DIR else pathlib.Path(LAYOUT["run_dir"]); RUN.mkdir(parents=True, exist_ok=True)
+LOG_TAG = ("-" + LAYOUT["tag"]) if INST_COUNT > 1 else ""
+RUN_STARTED = time.time()
+STARTED_AT = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+def orchestrate():
+    """--instances N: N headless servers on this VM, each with its own run dir, ports and log, each running
+    its share of the scenarios (and --companions-per-instance of them at once)."""
+    import json
+    kids = []
+    for k in range(INSTANCES):
+        lay = instance_layout(k, str(ROOT), MOD)
+        env = dict(os.environ, P2_INSTANCE_INDEX=str(k), P2_INSTANCE_COUNT=str(INSTANCES), MC_PORT=str(lay["port"]))
+        cmd = [sys.executable, os.path.abspath(__file__), MOD, *FLAGS, "--companions-per-instance", str(COMPANIONS)]
+        if BENCH_OUT: cmd += ["--benchmark-out", BENCH_OUT]
+        kids.append(subprocess.Popen(cmd, env=env))
+    codes = [k.wait() for k in kids]
+    merged, benches = [], []
+    for k in range(INSTANCES):
+        tag = instance_layout(k, str(ROOT), MOD)["tag"]
+        bp = OUT / ("benchmark-%s-%s%s.json" % (MOD, os.environ.get("SCENARIO_SET", ""), tag))
+        if bp.exists(): benches.append(json.loads(bp.read_text()))
+        rp = OUT / ("results-%s-%s%s.json" % (MOD, os.environ.get("SCENARIO_SET", ""), tag))
+        if rp.exists(): merged += json.loads(rp.read_text())
+    wall = time.time() - RUN_STARTED
+    span = max([b.get("server_ticks_span") or 0 for b in benches] or [0])
+    b = benchmark_record(merged, module=MOD, scenario_set=os.environ.get("SCENARIO_SET", ""), instances=INSTANCES,
+                         companions=COMPANIONS, wall_seconds=wall, sha=git_sha(ROOT),
+                         tick_mode=(benches[0]["tick_mode"] if benches else "?"), started_at=STARTED_AT)
+    b["server_ticks_span"] = span
+    b["effective_tps"] = round(span / wall, 2) if wall and span else None
+    b["per_instance"] = [{k: v for k, v in x.items() if k != "scenarios"} for x in benches]
+    md = write_benchmark(b, BENCH_OUT or str(OUT / "benchmark.json"), history=str(OUT / "benchmark-history.jsonl"))
+    print(md)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f: f.write(md + "\n")
+    ok = all(c == 0 for c in codes) and merged and all(r["ok"] for r in merged)
+    sys.exit(0 if ok else 1)
+
+if INSTANCES > 1 and INST_COUNT == 1:
+    orchestrate()
 subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo")])
 (RUN / "eula.txt").write_text("eula=true\n")
-(RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=easy\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n")
+(RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=easy\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n"
+                                      + ("enable-rcon=true\nrcon.port=%d\nrcon.password=playertwo-test\n" % LAYOUT["rcon_port"] if INST_COUNT > 1 else ""))
 
 # Declared locator item for find-compass scenarios: vanilla compass stands in
 # for Nature's Compass (adapter data, same mechanism any locator mod uses).
@@ -29,16 +79,35 @@ if os.environ.get("SCENARIO_SET") == "polymorph":  # two things out of one input
         '{"type":"minecraft:smelting","ingredient":{"item":"minecraft:cobblestone"},"result":{"id":"minecraft:brick"},"experience":0.1,"cookingtime":200}')
 
 lines = []
-proc = subprocess.Popen(["bash", "run.sh", "nogui"] if SERVER_DIR else ["sh", "./gradlew", "--no-daemon", "--console=plain", *FLAGS, f":{MOD}:runServer"],
-                        cwd=RUN if SERVER_DIR else ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+# 1.20.1 has no vanilla /tick rate: the test-only /p2tick hook is enabled by system property for test servers only.
+SPRINT_ENV = dict(os.environ)
+if True:  # test servers only: enables /p2tick (1.20.1) and /companion dismissnearest (parallel plots)
+    SPRINT_ENV["PLAYERTWO_TEST_TICK_SPRINT"] = "true"
+    SPRINT_ENV["JAVA_TOOL_OPTIONS"] = (os.environ.get("JAVA_TOOL_OPTIONS", "") + " -Dplayertwo.test.tickSprint=true").strip()
+GRADLE_FLAGS = list(FLAGS)
+if INST_COUNT > 1 and not SERVER_DIR:
+    GRADLE_FLAGS.append("-Dplayertwo.testRunDir=" + str(RUN))
+proc = subprocess.Popen(["bash", "run.sh", "nogui"] if SERVER_DIR else ["sh", "./gradlew", "--no-daemon", "--console=plain", *GRADLE_FLAGS, f":{MOD}:runServer"],
+                        cwd=RUN if SERVER_DIR else ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=SPRINT_ENV)
 def pump():
-    with open(OUT / f"scenarios-{MOD}{os.environ.get('SCENARIO_SET', '')}.log", "w") as f:
+    with open(OUT / f"scenarios-{MOD}{os.environ.get('SCENARIO_SET', '')}{LOG_TAG}.log", "w") as f:
         for line in proc.stdout:
             lines.append(line); f.write(line); f.flush()
 threading.Thread(target=pump, daemon=True).start()
 
+SEND_LOCK = threading.RLock()
+SETUP_LOCK = threading.RLock()  # parallel plots: one arena setup (clear, build, spawn, stay, gear, order) at a time
 def send(cmd, pause=0.5):
-    proc.stdin.write(cmd + "\n"); proc.stdin.flush(); time.sleep(pause)
+    with SEND_LOCK:
+        proc.stdin.write(cmd + "\n"); proc.stdin.flush(); time.sleep(pause)
+
+LEGACY_1201 = "1.20.1" in MOD
+def set_tick_rate(rate):
+    """Unlimited TPS on every loader: vanilla /tick rate on 1.21.1+, the test-only /p2tick hook on 1.20.1."""
+    if LEGACY_1201:
+        send("p2tick " + ("normal" if str(rate) == "20" else "sprint"), 0.2)
+    else:
+        send("tick rate " + str(rate), 0.2)
 
 def wait_for(pattern, secs, start=0):
     end = time.time() + secs
@@ -47,12 +116,32 @@ def wait_for(pattern, secs, start=0):
         time.sleep(1)
     return False
 
-GAMETIME = [None]
-LAST = [None]  # (xyz, goal) of nearest companion, for stall signature
+class _PerScenario(threading.local):
+    gametime = None
+    last = None
+_STATE = _PerScenario()
+class _Slot:
+    """Per-scenario-thread view of a shared slot (concurrent scenarios must not overwrite each other)."""
+    def __init__(self, attr): self.attr = attr
+    def __getitem__(self, i): return getattr(_STATE, self.attr)
+    def __setitem__(self, i, v): setattr(_STATE, self.attr, v)
+GAMETIME = _Slot("gametime")
+LAST = _Slot("last")  # (xyz, goal) of nearest companion, for stall signature
 def status(pos, dimension=None):
     """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
+    mark = len(lines)  # before the time query, so a fast reply is never missed (stale g0 = bogus game-tick counts)
     send("time query gametime", 0)  # caps/stall judged in game ticks, wall is CI safety only
-    mark = len(lines); send((f"execute in {dimension} run " if dimension else "") + "companion status", 1.5)
+    send((f"execute in {dimension} run " if dimension else "") + "companion status", 0 if TARGET_RATE else 1.5)
+    if TARGET_RATE:
+        # wait for the reply itself (up to 1.5 s) instead of a fixed 1.5 s pause
+        end = time.time() + 1.5
+        while time.time() < end and proc.poll() is None:
+            seen_now = lines[mark:]
+            # debug lines also contain " goal=": wait for the status reply itself and the time reply
+            if (any(" @ " in l and " goal=" in l or "No companions" in l for l in seen_now)
+                    and any("The time is " in l for l in seen_now)): break
+            time.sleep(0.02)
+        time.sleep(0.05)
     found = []
     for l in lines[mark:]:
         gm = re.search(r"The time is (\d+)", l)
@@ -2636,6 +2725,10 @@ if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]
 picked = re.search(r"\[scenario:((?:\\\]|[^\]])*)\]", os.environ.get("HEAD_MESSAGE", ""))
 if picked: SCENARIOS = [s for s in SCENARIOS if re.search(picked[1], s[0])]
 if picked and not SCENARIOS: sys.exit(f"[scenario:{picked[1]}] matches no scenario")  # a typo must not pass silently
+if INST_COUNT > 1:  # this server instance runs only its share (balanced by limit)
+    _mine = set(partition_instances(SCENARIOS, INST_COUNT)[INST_INDEX])
+    SCENARIOS = [sc for j, sc in enumerate(SCENARIOS) if j in _mine]
+    print(f"INSTANCE {INST_INDEX}/{INST_COUNT}: {len(SCENARIOS)} scenarios", flush=True)
 
 def wait_generated(xs, zs, dimension=None):
     """Block until the forceloaded chunks exist, so world generation never counts against a time limit."""
@@ -2646,121 +2739,255 @@ def wait_generated(xs, zs, dimension=None):
         if any("WORLD READY" in l for l in lines[mark:]): return
     print("world still not generated after 900 s", flush=True)
 
+import json
+BENCH_RESULTS = []
+RESULTS_LOCK = threading.Lock()
+SERVER_TICKS = {"first": None, "last": None}
+
+# Tick mode: unlimited by default on every loader (1.21.1+ /tick rate, 1.20.1 test-only /p2tick sprint).
+# TICK_RATE=<n> keeps the old meaning; TICK_RATE=off or the perf set (which measures real 20 TPS) stay at 20.
+_tr = os.environ.get("TICK_RATE", "")
+if SUFFIX == "perf" or _tr == "off":
+    TARGET_RATE = None
+elif _tr:
+    TARGET_RATE = _tr
+else:
+    TARGET_RATE = "10000"
+TICK_MODE = "20tps" if TARGET_RATE is None else ("unlimited" if TARGET_RATE == "10000" else "rate" + TARGET_RATE)
+
+def note_ticks():
+    g = GAMETIME[0]
+    if g is None: return
+    if SERVER_TICKS["first"] is None: SERVER_TICKS["first"] = g
+    SERVER_TICKS["last"] = g
+
+def run_scenario(i, scenario, ox, parallel=False, slot=0):
+    if parallel: SETUP_LOCK.acquire()
+    setup_locked = parallel
+    name, limit, build = scenario[:3]
+    cmds, pos, gear, order, passed = build(ox)
+    dimension = "minecraft:the_end" if SUFFIX == "dragon" else None
+    # Dismiss, never kill: death is player-like, so a killed stray respawns at world
+    # spawn, retrieves its things and idle-chore harvests this arena (run 50898733643).
+    # Parallel: dismiss only the companion nearest this arena, never the other plots' companions.
+    here_pos = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos
+    clear = (here_pos + "companion dismissnearest") if parallel else "companion dismiss"
+    if not parallel: send("companion dismiss", 2)
+    if dimension:
+        # the game's dragon fight only ticks while the arena chunks (8 either side of the origin) are
+        # loaded; one forceload command caps at 256 chunks, so the 17x17 square goes in two halves
+        send(f"execute in {dimension} run forceload add -128 -128 143 63", 1)
+        send(f"execute in {dimension} run forceload add -128 64 143 143", 1)
+        wait_generated((-128, -16, 0, 16, 143), (-128, -16, 0, 16, 143), dimension)
+    send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
+    wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
+    # Clear strays BEFORE building the arena: a previous companion's idle log
+    # chore harvests the new arena tree during the build commands at unlimited
+    # tick rate (netherite run 50804389276, tree gone before spawn).
+    send(clear, 1)
+    for c in cmds:
+        if callable(c): c()
+        else: send(c)
+    mark = len(lines)
+    here = here_pos  # companion commands act on the one nearest this arena
+    # Setup at normal tick rate (nightly #137): at unlimited rate the 0.2 s wall between
+    # spawn and stay is ~1700 ticks of idle chores (no owner = free to work), which ate
+    # the arena's logs/stone before the order arrived. Speed up only once ordered.
+    # Parallel plots can't drop the shared tick rate, so setup commands go in back to back
+    # (no wall pause between spawn, stay and the order) instead.
+    setup_pause = 0 if parallel else None
+    if TARGET_RATE and not parallel: set_tick_rate(20)
+    send(clear, 0 if parallel else 1)
+    send(here + "companion spawn", 0.2 if setup_pause is None else setup_pause)
+    send(here + "companion tell stay", 0.5 if setup_pause is None else setup_pause)  # or idle chores walk it out of the arena before the order arrives
+    send(here + "companion tell remove all orders", 0.2 if setup_pause is None else setup_pause)  # work orders outlive the companion that was given them
+    for c in gear: send(here + c, 0.5 if setup_pause is None else setup_pause)
+    if order: send(here + "companion tell " + order, 0.5 if setup_pause is None else setup_pause)
+    if TARGET_RATE and not parallel: set_tick_rate(TARGET_RATE)
+    if parallel:
+        # Console commands run on the server thread, which can lag seconds behind at unlimited TPS
+        # ("Can't keep up"): wait until this setup has actually executed before the next plot sets up,
+        # otherwise a late order/gear command lands on the next plot's companion.
+        sync = "P2SETUP DONE %d" % ox
+        m0 = len(lines)
+        send("say " + sync, 0)
+        end = time.time() + 60
+        while time.time() < end and proc.poll() is None and not any(sync in l for l in lines[m0:]):
+            time.sleep(0.02)
+    t0, ok, y, inv = time.time(), False, None, {}
+    tick_limit = scenario[5] if len(scenario) > 5 and isinstance(scenario[5], int) else None
+    tick_cap = tick_budget(limit, tick_limit)  # old wall-second limit at nominal 20tps = game ticks, no raise
+    # Progress-based cap (general principle): a fight legitimately lasts as long as the
+    # dragon is losing health / crystals are decreasing. Fail on no progress for a bound,
+    # plus an absurd absolute bound. 6000t no-progress = 0.25 day, several perch cycles;
+    # 7 game days absolute is beyond any real fight (first kill measured ~0.41 day).
+    progress_cap = SUFFIX == "dragon"
+    no_progress_cap, absolute_cap = 6000, 7 * 24000
+    best_progress, last_progress_tick = None, None
+    wall_cap = (absolute_cap // 20 * 2 + 600) if progress_cap else wall_safety(limit, tick_limit)  # CI safety only
+    y, inv = status(pos, dimension); g0 = GAMETIME[0]
+    if setup_locked:
+        SETUP_LOCK.release(); setup_locked = False
+    note_ticks()
+    who = status_name_near(lines[mark:], pos, radius=PLOT_SPACING // 2) if parallel else None
+    # Repo-wide fail-fast (tools/ci/stall.py): identical plan replanned,
+    # repeated action loop, or stillness with unchanged pos/goal/inv
+    # aborts early with dump instead of burning the cap.
+    stall = StallDetector(); log_seen = len(lines)
+    # Explicit per-scenario flag only. Orders sent via gear or later from the
+    # pass check, and names containing "idle", still fail fast.
+    allow_idle = scenario_allow_idle(scenario)
+    goal_failure = GoalFailureDetector(allow_idle=allow_idle, chain_links=chain_link_count(order, gear))
+    while time.time() - t0 < wall_cap and proc.poll() is None and not ok:
+        # Poll every 3 s wall at 20 TPS (~60 ticks); at unlimited TPS 3 s is thousands of ticks,
+        # so poll ~4x a second to keep tick caps, fail-fast and pass detection tight.
+        time.sleep(0.25 if TARGET_RATE else 3)
+        y, inv = status(pos, dimension)
+        note_ticks()
+        seen = lines[mark:]
+        if parallel and who is None: who = status_name_near(seen, pos, radius=PLOT_SPACING // 2)
+        if parallel: seen = isolate_log(seen, who)
+        log = "".join(seen)
+        ok = passed(y, inv, log)
+        if not ok and progress_cap and g0 is not None and GAMETIME[0] is not None:
+            elapsed = GAMETIME[0] - g0
+            states = re.findall(r"dragon: health=(\d+) crystals=(\d+)", log)
+            kills = log.count("The dragon is down.")
+            # Monotonic progress: kills, respawn, fewer crystals, lower dragon health.
+            sig = (kills, 1 if "The dragon is back." in log else 0,
+                   -int(states[-1][1]) if states else -99,
+                   -int(states[-1][0]) if states else -999)
+            if best_progress is None or sig > best_progress:
+                best_progress, last_progress_tick = sig, elapsed
+            if elapsed - (last_progress_tick or 0) >= no_progress_cap:
+                print("SCENARIO", name, f"no-progress cap {elapsed-(last_progress_tick or 0)}/{no_progress_cap} ticks "
+                      f"progress={best_progress} elapsed={elapsed} ({elapsed/24000:.2f} days)", flush=True)
+                break
+            if elapsed >= absolute_cap:
+                print("SCENARIO", name, f"absolute cap {elapsed}/{absolute_cap} ticks (7 days) progress={best_progress}", flush=True)
+                break
+        elif not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
+            print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
+            break
+        if not ok:
+            fresh = lines[log_seen:]
+            log_seen = len(lines)
+            if parallel: fresh = isolate_log(fresh, who)
+            reason = goal_failure.observe(fresh)
+            if reason:
+                print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
+                break
+            reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), fresh)
+            if reason:
+                print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
+                break
+        if ok == "fail":  # proved impossible (e.g. farm cap exhausted): don't burn the limit
+            ok = False
+            break
+        # a failed dragon order can never turn into a pass; don't burn the whole limit finding out
+        if SUFFIX == "dragon" and ("I couldn't finish the dragon fight" in log or "I couldn't respawn the dragon" in log):
+            break
+    wall = int(time.time() - t0)
+    ticks_used = GAMETIME[0] - g0 if g0 is not None and GAMETIME[0] is not None else None
+    if parallel:
+        send(clear, 0.5)  # this plot's companion only
+    else:
+        send("gamerule doMobSpawning false", 0)  # spawn scenario turns it on; never leak into next arena
+    ok = bool(ok)
+    with RESULTS_LOCK:
+        results.append((name, ok, wall, limit, f"y={y} inv={inv}"))
+        BENCH_RESULTS.append({"name": name, "ok": ok, "wall_s": wall, "game_ticks": ticks_used, "tick_cap": tick_cap,
+                              "instance": INST_INDEX, "slot": slot, "arena_x": ox, "companion": who,
+                              "parallel": parallel})
+    print("SCENARIO", name, "PASS" if ok else "FAIL", wall, "wall s, game_ticks", ticks_used, "cap_ticks", tick_cap,
+          ("[%s slot %d]" % (who, slot)) if parallel else "", flush=True)
+    if not ok: failure_dump(name, limit, wall, pos, order, mark)
+
+def run_parallel():
+    """Up to COMPANIONS scenarios at once in this server, each in its own plot PLOT_SPACING apart.
+    Global-state scenarios (time/weather/gamerules/other dimensions/dismiss-all/...) run alone."""
+    reasons = dict((s[0], global_reason(s, SUFFIX)) for s in SCENARIOS)
+    for n, why in reasons.items():
+        if why: print("PARALLEL serial-only:", n, "-", why, flush=True)
+    pending = list(enumerate(SCENARIOS))
+    active = {}  # slot -> (thread, is_global)
+    plots = [0]  # monotonically increasing plot counter: every launch gets a fresh plot
+    errors = []
+
+    def work(i, scenario, ox, slot, par):
+        try:
+            run_scenario(i, scenario, ox, par, slot)
+        except Exception as e:  # keep the other plots running; report at the end
+            errors.append((scenario[0], repr(e)))
+            print("SCENARIO", scenario[0], "ERROR", repr(e), flush=True)
+
+    def launch(i, scenario, slot, par):
+        # A plot is reused only after its previous scenario ended; each reuse moves further out so a
+        # stale arena is never rebuilt on top of itself.
+        ox = plot_origin(plots[0])
+        plots[0] += 1
+        t = threading.Thread(target=work, args=(i, scenario, ox, slot, par))
+        active[slot] = (t, not par)
+        t.start()
+
+    while (pending or active) and proc.poll() is None:
+        for slot in [s for s, (t, g) in active.items() if not t.is_alive()]:
+            active[slot][0].join()
+            del active[slot]
+        while pending:
+            i, scenario = pending[0]
+            is_global = reasons[scenario[0]] is not None
+            busy_global = any(g for t, g in active.values())
+            if is_global and not active:
+                pending.pop(0)
+                launch(i, scenario, COMPANIONS, False)
+                break
+            if not is_global and not busy_global and len(active) < COMPANIONS:
+                free = next(s for s in range(COMPANIONS) if s not in active)
+                pending.pop(0)
+                launch(i, scenario, free, True)
+                continue
+            break
+        if active:
+            time.sleep(0.5)
+    for t, g in active.values(): t.join()
+    if errors: print("PARALLEL errors:", errors, flush=True)
+
 results = []
 try:
     if not wait_for(r"Done \(", 1500): sys.exit("server never started")
     for c in ("gamerule doDaylightCycle false", "gamerule doMobSpawning false", "companion debug on"): send(c)
-    if os.environ.get("TICK_RATE"): send("tick rate " + os.environ["TICK_RATE"])  # 1.21.1+; speeds the whole server
+    if TARGET_RATE: set_tick_rate(TARGET_RATE)  # speeds the whole server
     if os.environ.get("RANDOM_TICK"): send("gamerule randomTickSpeed " + os.environ["RANDOM_TICK"])
-    for i, scenario in enumerate(SCENARIOS):
-        name, limit, build = scenario[:3]
-        ox = i * 64
-        cmds, pos, gear, order, passed = build(ox)
-        dimension = "minecraft:the_end" if SUFFIX == "dragon" else None
-        # Dismiss, never kill: death is player-like, so a killed stray respawns at world
-        # spawn, retrieves its things and idle-chore harvests this arena (run 50898733643).
-        send("companion dismiss", 2)
-        if dimension:
-            # the game's dragon fight only ticks while the arena chunks (8 either side of the origin) are
-            # loaded; one forceload command caps at 256 chunks, so the 17x17 square goes in two halves
-            send(f"execute in {dimension} run forceload add -128 -128 143 63", 1)
-            send(f"execute in {dimension} run forceload add -128 64 143 143", 1)
-            wait_generated((-128, -16, 0, 16, 143), (-128, -16, 0, 16, 143), dimension)
-        send(f"forceload add {ox-16} -16 {ox+31} 31", 1)
-        wait_generated((ox - 16, ox, ox + 16, ox + 31), (-16, 0, 16, 31))
-        # Clear strays BEFORE building the arena: a previous companion's idle log
-        # chore harvests the new arena tree during the build commands at unlimited
-        # tick rate (netherite run 50804389276, tree gone before spawn).
-        here0 = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos
-        send("companion dismiss", 1)
-        for c in cmds:
-            if callable(c): c()
-            else: send(c)
-        mark = len(lines)
-        here = ("execute in %s positioned %%d %%d %%d run " % dimension if dimension else "execute positioned %d %d %d run ") % pos  # companion commands act on the one nearest this arena
-        # Setup at normal tick rate (nightly #137): at unlimited rate the 0.2 s wall between
-        # spawn and stay is ~1700 ticks of idle chores (no owner = free to work), which ate
-        # the arena's logs/stone before the order arrived. Speed up only once ordered.
-        if os.environ.get("TICK_RATE"): send("tick rate 20")
-        send("companion dismiss", 1)
-        send(here + "companion spawn", 0.2)
-        send(here + "companion tell stay")  # or idle chores walk it out of the arena before the order arrives
-        send(here + "companion tell remove all orders", 0.2)  # work orders outlive the companion that was given them
-        for c in gear: send(here + c)
-        if order: send(here + "companion tell " + order)
-        if os.environ.get("TICK_RATE"): send("tick rate " + os.environ["TICK_RATE"])
-        t0, ok, y, inv = time.time(), False, None, {}
-        tick_cap = limit * 20  # old wall-second limit at nominal 20tps = game ticks, no raise
-        # Progress-based cap (general principle): a fight legitimately lasts as long as the
-        # dragon is losing health / crystals are decreasing. Fail on no progress for a bound,
-        # plus an absurd absolute bound. 6000t no-progress = 0.25 day, several perch cycles;
-        # 7 game days absolute is beyond any real fight (first kill measured ~0.41 day).
-        progress_cap = SUFFIX == "dragon"
-        no_progress_cap, absolute_cap = 6000, 7 * 24000
-        best_progress, last_progress_tick = None, None
-        wall_safety = (absolute_cap // 20 * 2 + 600) if progress_cap else limit * 4 + 120  # CI safety only
-        y, inv = status(pos, dimension); g0 = GAMETIME[0]
-        # Repo-wide fail-fast (tools/ci/stall.py): identical plan replanned,
-        # repeated action loop, or stillness with unchanged pos/goal/inv
-        # aborts early with dump instead of burning the cap.
-        stall = StallDetector(); log_seen = len(lines)
-        # Explicit per-scenario flag only. Orders sent via gear or later from the
-        # pass check, and names containing "idle", still fail fast.
-        allow_idle = scenario_allow_idle(scenario)
-        goal_failure = GoalFailureDetector(allow_idle=allow_idle, chain_links=chain_link_count(order, gear))
-        while time.time() - t0 < wall_safety and proc.poll() is None and not ok:
-            time.sleep(3)
-            y, inv = status(pos, dimension)
-            log = "".join(lines[mark:])
-            ok = passed(y, inv, log)
-            if not ok and progress_cap and g0 is not None and GAMETIME[0] is not None:
-                elapsed = GAMETIME[0] - g0
-                states = re.findall(r"dragon: health=(\d+) crystals=(\d+)", log)
-                kills = log.count("The dragon is down.")
-                # Monotonic progress: kills, respawn, fewer crystals, lower dragon health.
-                sig = (kills, 1 if "The dragon is back." in log else 0,
-                       -int(states[-1][1]) if states else -99,
-                       -int(states[-1][0]) if states else -999)
-                if best_progress is None or sig > best_progress:
-                    best_progress, last_progress_tick = sig, elapsed
-                if elapsed - (last_progress_tick or 0) >= no_progress_cap:
-                    print("SCENARIO", name, f"no-progress cap {elapsed-(last_progress_tick or 0)}/{no_progress_cap} ticks "
-                          f"progress={best_progress} elapsed={elapsed} ({elapsed/24000:.2f} days)", flush=True)
-                    break
-                if elapsed >= absolute_cap:
-                    print("SCENARIO", name, f"absolute cap {elapsed}/{absolute_cap} ticks (7 days) progress={best_progress}", flush=True)
-                    break
-            elif not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
-                print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
-                break
-            if not ok:
-                reason = goal_failure.observe(lines[log_seen:])
-                if reason:
-                    print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
-                    break
-                reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), lines[log_seen:])
-                log_seen = len(lines)
-                if reason:
-                    print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
-                    break
-            if ok == "fail":  # proved impossible (e.g. farm cap exhausted): don't burn the limit
-                ok = False
-                break
-            # a failed dragon order can never turn into a pass; don't burn the whole limit finding out
-            if SUFFIX == "dragon" and ("I couldn't finish the dragon fight" in log or "I couldn't respawn the dragon" in log):
-                break
-        send("gamerule doMobSpawning false", 0)  # spawn scenario turns it on; never leak into next arena
-        results.append((name, ok, int(time.time() - t0), limit, f"y={y} inv={inv}"))
-        print("SCENARIO", name, "PASS" if ok else "FAIL", results[-1][2], "wall s, game_ticks", (GAMETIME[0]-g0 if g0 is not None and GAMETIME[0] is not None else None), "cap_ticks", tick_cap, flush=True)
-        if not ok: failure_dump(name, limit, results[-1][2], pos, order, mark)
+    if COMPANIONS > 1:
+        run_parallel()
+    else:
+        for i, scenario in enumerate(SCENARIOS):
+            run_scenario(i, scenario, i * 64)
     send("stop")
-    proc.wait(timeout=120)
+    try:
+        proc.wait(timeout=120)
+    except subprocess.TimeoutExpired:
+        proc.kill(); proc.wait(timeout=30)  # gradle wrapper can outlive the stopped server
 finally:
     if proc.poll() is None: proc.kill()
     table = [f"### {MOD}", "", "| scenario | result | seconds | limit | end state |", "|---|---|---|---|---|"]
     table += [f"| {n} | {'pass' if ok else 'FAIL'} | {s} | {l} | {'' if ok else st} |" for n, ok, s, l, st in results]
-    text = "\n".join(table) + "\n" + "".join(f"\n```\n{d}```\n" for d in dumps)
-    (OUT / f"scenarios-{MOD}{SUFFIX}.md").write_text(text)
+    text = "\n".join(table) + "\n" + "".join("\n```\n" + d + "```\n" for d in dumps)
+    (OUT / f"scenarios-{MOD}{SUFFIX}{LOG_TAG}.md").write_text(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"): open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(text)
     print(text)
+    wall_total = time.time() - RUN_STARTED
+    span = (SERVER_TICKS["last"] - SERVER_TICKS["first"]) if SERVER_TICKS["first"] is not None and SERVER_TICKS["last"] is not None else 0
+    for r in BENCH_RESULTS: r["server_ticks_span"] = span
+    bench = benchmark_record(BENCH_RESULTS, module=MOD, scenario_set=SUFFIX, instances=INST_COUNT, companions=COMPANIONS,
+                             wall_seconds=wall_total, sha=git_sha(ROOT), tick_mode=TICK_MODE, started_at=STARTED_AT)
+    if INST_COUNT > 1:
+        tag = LAYOUT["tag"]
+        write_benchmark(bench, str(OUT / ("benchmark-%s%s-%s.json" % (MOD, SUFFIX, tag))))
+        (OUT / ("results-%s%s-%s.json" % (MOD, SUFFIX, tag))).write_text(json.dumps(BENCH_RESULTS))
+    else:
+        md = write_benchmark(bench, BENCH_OUT or str(OUT / "benchmark.json"), history=str(OUT / "benchmark-history.jsonl"))
+        print(md)
+        if os.environ.get("GITHUB_STEP_SUMMARY"): open(os.environ["GITHUB_STEP_SUMMARY"], "a").write(md)
 sys.exit(0 if len(results) == len(SCENARIOS) and all(r[1] for r in results) else 1)

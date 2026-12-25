@@ -10,3 +10,5 @@ logs/
 kaggle/
 __pycache__/
 .codegraph/
+run-inst*/
+ci-out/

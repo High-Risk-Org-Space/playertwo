@@ -33,3 +33,13 @@ processResources {
     // Built-in adapter packs live where datapacks/modpacks can override them.
     from('../core/src/main/resources/playertwo/adapters') { into 'data/playertwo/playertwo_adapters' }
 }
+
+// Test harness: -Dplayertwo.testRunDir=<dir> gives a parallel server instance its own run directory;
+// PLAYERTWO_TEST_TICK_SPRINT=true enables the test-only /p2tick sprint hook (1.20.1 unlimited TPS).
+tasks.matching { it.name == "runServer" }.configureEach {
+    if (System.getProperty('playertwo.testRunDir')) {
+        def dir = System.getProperty('playertwo.testRunDir')
+        loom { runs { server { runDir dir } } }
+    }
+    if (System.getenv('PLAYERTWO_TEST_TICK_SPRINT') == 'true') jvmArgs '-Dplayertwo.test.tickSprint=true'
+}
