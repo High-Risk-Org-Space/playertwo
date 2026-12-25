@@ -192,7 +192,10 @@ public final class Ranching {
         double herdMaxDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).max().orElse(0);
         int penRadius = Math.max(4, Math.min(6, (int) Math.ceil(herdMaxDist) + 1));
         boolean herdInPen = herdMaxDist <= penRadius - 0.5;
-        if (basePoi != null && lureFood >= 0 && !herdHome) {
+        // NoAI cows cannot follow a lure. Leading them walks off the pair and the
+        // approach fails before any wheat is fed (feed a pair of cows to breed).
+        boolean herdCanFollow = herd.stream().anyMatch(a -> !a.isNoAi());
+        if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow) {
             host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
             double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
             for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
@@ -276,7 +279,7 @@ public final class Ranching {
         if (finishStillBreeding(adults)) return Status.RUNNING;
         if (foodSlot >= 0 && (ready.size() >= 2 || mateInLove && !ready.isEmpty())) {
             var a = ready.stream().min(Comparator.comparingDouble(host.me()::distanceToSqr)).orElseThrow();
-            if (host.me().distanceToSqr(a) > 4.0) { host.gotoEntity(a); return Status.RUNNING; }
+            if (host.me().distanceToSqr(a) > 9.0) { host.gotoEntity(a); return Status.RUNNING; }
             host.me().getNavigation().stop();
             var fake = host.fakePlayer();
             fake.setPos(host.me().getX(), host.me().getY(), host.me().getZ());

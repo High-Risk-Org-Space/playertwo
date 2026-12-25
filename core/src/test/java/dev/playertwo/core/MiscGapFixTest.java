@@ -36,6 +36,26 @@ class MiscGapFixTest {
     }
 
     @Test
+    void torchFromBirchUsesCharcoalNotUnheldCoal() {
+        k.addSource("minecraft:birch_log", new Source(Source.Kind.BLOCK, "minecraft:birch_log", 1, 1));
+        k.addRecipe(new Recipe("sticks", "minecraft:crafting", List.of(Ingredient.of(2, "minecraft:oak_planks", "minecraft:birch_planks")), "minecraft:stick", 4));
+        k.addRecipe(new Recipe("birch_planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:birch_log")), "minecraft:birch_planks", 4));
+        k.addRecipe(new Recipe("charcoal_birch", "minecraft:smelting", List.of(Ingredient.of(1, "minecraft:birch_log", "minecraft:oak_log")), "minecraft:charcoal", 1));
+        k.addRecipe(new Recipe("torch", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:coal", "minecraft:charcoal"), Ingredient.of(1, "minecraft:stick")), "minecraft:torch", 4));
+        var seen = new SeenIndex();
+        seen.prior("minecraft:oak_log", 1.3); seen.prior("minecraft:birch_log", 1.3);
+        seen.replace(Map.of("minecraft:birch_log", 16));
+        Plan p = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan("minecraft:torch", 8,
+                Map.of("minecraft:furnace", 1, "minecraft:stone_pickaxe", 1));
+        assertTrue(p.feasible(), p.toString());
+        boolean coal = p.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.item().equals("minecraft:coal"));
+        assertFalse(coal, "torches should use charcoal from logs, not search coal: " + p.steps());
+        boolean oak = p.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.item().equals("minecraft:oak_log"));
+        boolean birch = p.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.item().equals("minecraft:birch_log"));
+        assertTrue(birch && !oak, "birch in view should be the charcoal wood: " + p.steps());
+    }
+
+    @Test
     void castObsidianSourceIsPlannable() {
         k.addSource("minecraft:obsidian", new Source(Source.Kind.BLOCK, "minecraft:obsidian", 1, 4,
                 "pickaxe:diamond", false, null, Source.Search.CAST, List.of("minecraft:water_bucket", "minecraft:bucket")));
