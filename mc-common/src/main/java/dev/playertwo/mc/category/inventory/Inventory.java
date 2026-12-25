@@ -129,21 +129,11 @@ public final class Inventory {
 
     public ItemStack tossSpoilFor(ItemStack rest) {
         if (rest.isEmpty() || isSpoil(idOf(rest))) return rest;
-        String scaffold = scaffoldItem();
-        int keptScaffold = 0;
         int size = host.inventorySize();
-        for (int i = 0; i < size && !rest.isEmpty(); i++) {
-            ItemStack s = host.inventoryItem(i);
-            if (s.isEmpty() || !isSpoil(idOf(s))) continue;
-            int keep = 0;
-            if (idOf(s).equals(scaffold)) {
-                keep = Math.max(0, 64 - keptScaffold);
-                keptScaffold += Math.min(keep, s.getCount());
-            }
-            if (s.getCount() <= keep) continue;
-            tossForRoom(s.split(s.getCount() - keep));
-            rest = host.stow(rest);
-        }
+        // Excess over one stack of a bulk item goes before spoil: cobblestone is
+        // spoil, but it is also the ingredient of the stone tools being crafted,
+        // and tossing the last 5 to fit the third pickaxe left the craft short
+        // (diamond chestplate with full junk pack). Junk beyond one stack is shed first.
         while (!rest.isEmpty()) {
             int worst = -1;
             for (int i = 0; i < size; i++) {
@@ -158,6 +148,20 @@ public final class Inventory {
             reporter.dbg("tossing excess " + idOf(ws) + " x" + ws.getCount()
                     + " (over one stack) to make room for " + idOf(rest));
             tossForRoom(ws.split(ws.getCount()));
+            rest = host.stow(rest);
+        }
+        String scaffold = scaffoldItem();
+        int keptScaffold = 0;
+        for (int i = 0; i < size && !rest.isEmpty(); i++) {
+            ItemStack s = host.inventoryItem(i);
+            if (s.isEmpty() || !isSpoil(idOf(s))) continue;
+            int keep = 0;
+            if (idOf(s).equals(scaffold)) {
+                keep = Math.max(0, 64 - keptScaffold);
+                keptScaffold += Math.min(keep, s.getCount());
+            }
+            if (s.getCount() <= keep) continue;
+            tossForRoom(s.split(s.getCount() - keep));
             rest = host.stow(rest);
         }
         while (!rest.isEmpty()) {
@@ -558,7 +562,11 @@ public final class Inventory {
         }
         var chosen = DigToolChoice.choose(candidates);
         ItemStack tool = stacks.get(candidates.indexOf(chosen));
-        if (tool.isEmpty() && state.requiresCorrectToolForDrops()) {
+        // Sampled yield can read the same for a tool that cannot harvest the block
+        // (diamond ore: hand, stone and iron pickaxe all sampled 1.0), and the
+        // cheapest-tier tiebreak then picks the stone pickaxe. A block that needs
+        // the correct tool is dug with a carried correct tool whenever one exists.
+        if (state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) {
             int packed = host.findInInventory(stack -> stack.isCorrectToolForDrops(state));
             if (packed >= 0) tool = host.inventoryItem(packed);
         }

@@ -806,6 +806,11 @@ public final class Companion {
     /** A wanted item that can be crafted or borrowed right now from held, stored, or peer spares, without gathering in the world. */
     private Optional<Goal> freeTool() {
         pendingIdleWant = null;
+        // Player stock rules (keep rules and marked-slot restock) outrank default
+        // stocking here too: a free stocking craft otherwise spends the materials a
+        // stock rule was about to use (keep 4 stick from 4 carried planks).
+        var rule = pickStockRuleChore(true);
+        if (rule.isPresent()) return rule;
         var stocking = pickStockingChore(true);
         if (stocking.isPresent()) return stocking;
         var inv = usable();
@@ -927,12 +932,41 @@ public final class Companion {
         return Optional.empty();
     }
 
-    /** First own hunger, then the player's stock rules, then idle wants. */
+    /**
+     * A player stock rule (keep rule or marked-slot restock) below its count with a
+     * feasible plan. {@code freeOnly} keeps the quick-craft path to withdraw/craft
+     * from what is held or stored.
+     */
+    private Optional<Goal> pickStockRuleChore(boolean freeOnly) {
+        if (body.stockRules().isEmpty()) return Optional.empty();
+        body.glanceStorage();
+        var inv = usable();
+        Map<String, Integer> stored = body.stored();
+        Map<String, Integer> peerSpares = body.peerSpares();
+        for (var rule : body.stockRules().entrySet()) {
+            if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue() || resting(rule.getKey())) continue;
+            var plan = planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()),
+                    body.nearbyStations(), stored, peerSpares);
+            if (!plan.feasible() || freeOnly && !isFreeToolPlan(plan)) continue;
+            body.decision("stock-rule", rule.getKey(),
+                    "player stock rule " + inv.getOrDefault(rule.getKey(), 0) + " below " + rule.getValue()
+                            + "; before default stocking");
+            return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
+        }
+        return Optional.empty();
+    }
+
+    /** First own hunger, then the player's stock rules, then default stocking, then idle wants. */
     private Optional<Goal> pickIdleChore() {
         var hunger = pickHungerChore();
         if (hunger.isPresent()) { hungerChore = true; return hunger; }
         hungerChore = false;
         pendingIdleWant = null;
+        // The player's stock rules come before default stocking: a missing-kind
+        // stocking chore (no pickaxe held) otherwise runs a long gathering
+        // expedition and the keep rule / marked-slot restock never gets a turn.
+        var rule = pickStockRuleChore(false);
+        if (rule.isPresent()) return rule;
         var stocking = pickStockingChore(false);
         if (stocking.isPresent()) return stocking;
         if (body.scanDue()) return Optional.of(new Goal.Scan());
@@ -940,11 +974,6 @@ public final class Companion {
         var inv = usable();
         Map<String, Integer> stored = body.stored();
         Map<String, Integer> peerSpares = body.peerSpares();
-        for (var rule : body.stockRules().entrySet()) {
-            if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue() || resting(rule.getKey())) continue;
-            if (planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()), body.nearbyStations(), stored, peerSpares).feasible())
-                return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
-        }
         for (var w : prefs.idleWants) {
             var members = planner.tagItems(w.tag());
             int have = members.stream().mapToInt(i -> inv.getOrDefault(i, 0)).sum();
