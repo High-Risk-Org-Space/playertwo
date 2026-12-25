@@ -670,13 +670,11 @@ class PlannerTest {
             c.setGoal(new Goal.Follow());
         }
         System.out.println("idle progression order=" + order);
-        assertTrue(order.size() >= 11, "order=" + order);
-        // Default stocking first: one adequate tool per digging kind, then
-        // spare coverage per kind, then the material idle wants.
+        assertTrue(order.size() >= 6, "order=" + order);
+        // Default stocking first: one adequate tool per digging kind,
+        // then the material idle wants. Fresh tools trigger no spares.
         assertEquals(List.of("minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel",
-                "minecraft:stone_hoe", "minecraft:shears",
-                "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel",
-                "minecraft:stone_hoe", "minecraft:shears", "minecraft:cobblestone"), order.subList(0, 11), "order=" + order);
+                "minecraft:stone_hoe", "minecraft:shears", "minecraft:cobblestone"), order.subList(0, 6), "order=" + order);
     }
 
     @Test

@@ -18,8 +18,8 @@ carried, it crafts one. The goal it was on does not change.
   kind; a lone wooden tool still counts its remaining durability, and
   the spare obtained is the cheapest adequate tier the planner can
   reach, not a copy of the best held tier.
-- Target coverage is one full tool plus spare coverage sized by
-  replacement cost: the planner's cost to obtain one more adequate
+- When coverage drops below one full tool, it is restored to one full
+  tool plus spare coverage sized by replacement cost: the planner's cost to obtain one more adequate
   copy here and now. Cheap replacement (materials carried, chest
   nearby) needs little spare coverage; expensive replacement (long
   gather chain) needs up to a second full tool of coverage. No fixed
@@ -27,8 +27,9 @@ carried, it crafts one. The goal it was on does not change.
 - Missing kind: obtain one adequate copy first; spare coverage is
   assessed once a copy is held, so a fresh companion does not craft
   two of everything before doing anything else.
-- Low durability: when coverage falls below target, obtain enough
-  fresh copies to restore it. A tool breaking mid-goal is the same
+- Low durability: when coverage falls below one full tool, obtain
+  enough fresh copies to restore target coverage. A fresh single
+  tool triggers no spare expedition. A tool breaking mid-goal is the same
   assessment with coverage dropped; the planner's tool readiness for
   the current step already re-obtains, and stocking tops coverage
   back up at the next idle gate — the goal and its step are unchanged.

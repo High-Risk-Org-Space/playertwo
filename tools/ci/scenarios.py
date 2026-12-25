@@ -2295,7 +2295,8 @@ def stocking_chest_spare(ox):
     # Default stocking: only axe nearly worn out, spare in chest -> withdrawn
     # storage-first before any order, coverage restored.
     cmds = [f"setblock {ox+7} -60 5 minecraft:chest",
-            f"item replace block {ox+7} -60 5 container.0 with minecraft:stone_axe 1"]
+            f"item replace block {ox+7} -60 5 container.0 with minecraft:stone_axe 1",
+            f"item replace block {ox+7} -60 5 container.1 with minecraft:stone_axe 1"]
     gear = [g for g in KIT if "stone_axe" not in g] + ["companion give minecraft:stone_axe 1 damage125"]
     return cmds, (ox + 5, -60, 5), gear, "follow", \
         lambda y, inv, log: inv.get("minecraft:stone_axe", 0) >= 2 and "default-stocking" in log

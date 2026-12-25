@@ -92,7 +92,13 @@ public final class DefaultStocking {
             double cost = replacementCost.applyAsDouble(kind);
             if (!Double.isFinite(cost)) continue; // no known replacement route: work with what is held
             double target = targetCoverage(cost);
-            if (coverage >= target - 1e-9) continue;
+            // A fresh full tool needs no spare expedition: spare coverage
+            // is restored when coverage drops below one full tool
+            // (worn/broken), sized by replacement cost. Expensive
+            // replacement in a resource-poor place must not send the
+            // companion searching for a spare it does not yet need
+            // (scenario run 51702844299: fresh pickaxe, oak search).
+            if (coverage >= 1.0 - 1e-9) continue;
             int obtain = Math.max(1, (int) Math.ceil(target - coverage - 1e-9));
             needs.add(new Need(kind, adequate, coverage, target, obtain,
                     Math.min(obtain, storedAdequate),

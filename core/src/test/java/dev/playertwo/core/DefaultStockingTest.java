@@ -72,8 +72,18 @@ class DefaultStockingTest {
         held.add(copy("minecraft:stone_pickaxe", "pickaxe", 1, 0.5));
         assertTrue(DefaultStocking.assess(catalog, held, Map.of(), k -> 1).stream()
                 .noneMatch(n -> n.kind().equals("pickaxe")));
+        // Fresh + half-worn is over one full tool: no spare expedition
+        // even when replacement is expensive.
         assertTrue(DefaultStocking.assess(catalog, held, Map.of(), k -> 100).stream()
-                .anyMatch(n -> n.kind().equals("pickaxe")));
+                .noneMatch(n -> n.kind().equals("pickaxe")));
+        // Worn single copy: expensive replacement restores more copies.
+        var worn = new java.util.ArrayList<>(fullKit());
+        worn.set(0, copy("minecraft:stone_pickaxe", "pickaxe", 1, 0.05));
+        int cheap = DefaultStocking.assess(catalog, worn, Map.of(), k -> 1).stream()
+                .filter(n -> n.kind().equals("pickaxe")).findFirst().orElseThrow().copies();
+        int dear = DefaultStocking.assess(catalog, worn, Map.of(), k -> 100).stream()
+                .filter(n -> n.kind().equals("pickaxe")).findFirst().orElseThrow().copies();
+        assertTrue(dear > cheap, cheap + " vs " + dear);
     }
 
     @Test void noReplacementRouteDoesNotBlockWork() {
