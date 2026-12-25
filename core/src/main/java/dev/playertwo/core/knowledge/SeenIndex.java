@@ -85,7 +85,10 @@ public final class SeenIndex implements Availability {
         // 51538122067). Declared search prices the unseen search instead.
         if (grown.contains(s.id()) && s.search() == Source.Search.SEEN)
             return n > 0 ? 0.02 : Double.POSITIVE_INFINITY;
-        if (grown.contains(s.id()) && n > 0) return 0.6; // ripe in sight cheap, but GROW (0.5) still owns the plot: BLOCK step searched wild after harvest
+        // Ripe crop in sight is cheaper than planting (GROW is 0.5): a ripe wheat field
+        // was skipped for seed search from grass after this was raised to 0.6.
+        // Unseen grown SURFACE stays infinite below, so planting still owns an empty plot.
+        if (grown.contains(s.id()) && n > 0) return 0.02;
         // Seen-only dismantling must not override a declared search route
         // (sugar cane WATERSIDE yet seenOnly-registered, run 51566413246):
         // derivation already routes placed-only forms to SEEN.

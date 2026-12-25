@@ -71,4 +71,20 @@ class SeenIndexTest {
         assertTrue(Double.isFinite(seen.factor(cane)), "declared waterside search must price unseen cane");
         assertTrue(Double.isInfinite(seen.factor(seenOnly)), "seen-only grown source stays seen-only");
     }
+
+    @Test
+    void ripeGrownBlockInSightBeatsGrowing() {
+        SeenIndex seen = new SeenIndex();
+        seen.grows("minecraft:wheat");
+        seen.replace(Map.of("minecraft:wheat", 5));
+        Source ripe = new Source(Source.Kind.BLOCK, "minecraft:wheat", 1, 1.5, null, false, null,
+                Source.Search.SURFACE);
+        Source grow = new Source(Source.Kind.GROW, "minecraft:wheat", 1, 1.5, null, false, null,
+                Source.Search.SURFACE);
+        assertTrue(seen.factor(ripe) < seen.factor(grow),
+                "a ripe crop in sight is harvested before planting another");
+        seen.replace(Map.of());
+        assertTrue(Double.isInfinite(seen.factor(ripe)),
+                "unseen ripe crop is not a surface search");
+    }
 }
