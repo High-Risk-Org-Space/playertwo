@@ -193,6 +193,10 @@ public final class Breaking {
             if (host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
             Set<Block> any = new HashSet<>(host.wanted()); any.add(block);
             host.target(host.findBlock(any));
+            // Branch tunnels at y=-47 walk on the diamond/iron band at y=-48.
+            // The floor ore is exposed upward, but it was never acquired
+            // (flooded diamond: standing on deepslate_diamond_ore, target=none).
+            if (host.target() == null && src.prospectable()) host.target(floorOre(any));
             if (host.target() != null) host.event("gather", "mineStep", "target-acquired", host.target(),
                     src.id() + " job=" + host.jobKey() + " anchor=" + (host.jobAnchor() == null ? "none" : host.jobAnchor().toShortString()));
             if (host.target() == null && host.within() != null) { host.endJob(); return Status.FAILED; }
@@ -628,6 +632,23 @@ public final class Breaking {
      * Returns false when no nearby ground has a band either, so the caller searches as before.
      */
 
+
+    /** Wanted ore directly underfoot or under a neighbouring floor cell, with air above it. */
+    private BlockPos floorOre(Set<Block> any) {
+        BlockPos feet = me.blockPosition();
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            BlockPos ore = feet.offset(dx, -1, dz);
+            BlockState st = level().getBlockState(ore);
+            if (!any.contains(st.getBlock()) || host.skipUntil().getOrDefault(ore, 0) > me.tickCount) continue;
+            if (!level().getBlockState(ore.above()).isAir() && !ore.above().equals(feet)) continue;
+            double d = ore.distSqr(feet);
+            if (d < bestD) { bestD = d; best = ore.immutable(); }
+        }
+        return best;
+    }
+
     private BlockPos highestGroundColumn(int radius) {
         int best = Integer.MIN_VALUE;
         BlockPos at = null;
@@ -656,7 +677,9 @@ public final class Breaking {
         // staircase in open air and then mines its own landing. Walk onto the
         // raised ground first so the branch band is dug inside the rock.
         BlockPos high = highestGroundColumn(24);
-        if (high != null && top - p.getY() > 3 && high.distSqr(p) > 4) {
+        BlockPos highWork = high == null ? null : high.above(2);
+        boolean highSkipped = highWork != null && host.skipUntil().getOrDefault(highWork, 0) > me.tickCount;
+        if (high != null && top - p.getY() > 3 && high.distSqr(p) > 4 && !highSkipped) {
             host.dbg("prospecting " + src.id() + ": branch level y=" + y + " from y=" + p.getY() + " (raised ground)");
             host.travelNav(high);
             return true;
