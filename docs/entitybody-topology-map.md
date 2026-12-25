@@ -29,7 +29,7 @@ Rules for the separation:
 |---|---:|---:|---|---|
 | Navigation | 47 | 47 | mc/category/navigation/ (Navigation) | extracted; EntityBody keeps delegating wrappers |
 | Breaking | 18 | 499 | mc/category/breaking/ | in EntityBody, extraction pending |
-| Placing | 38 | 1519 | mc/category/placing/ | in EntityBody, extraction pending |
+| Placing | 39 | 39 | mc/category/placing/ (Placer) | extracted; EntityBody keeps delegating wrappers |
 | Finding | 23 | 23 | mc/category/finding/ (Finder) | extracted; EntityBody keeps delegating wrappers |
 | Fighting | 9 | 185 | mc/category/fighting/ | in EntityBody, extraction pending |
 | Ranching | 2 | 2 | mc/category/ranching/ (Ranching) | extracted; EntityBody keeps delegating wrappers |
@@ -263,12 +263,12 @@ Rules for the separation:
 | scaffoldStanding | Inventory | 1 |
 | isScaffold | Perception: Recognition | 1 |
 | scaffoldSize | Inventory | 1 |
-| placeCell | Placing | 3 |
-| placeCell | Placing | 75 |
+| placeCell | Placing | 1 |
+| placeCell | Placing | 1 |
 | survivableState | Perception: Recognition | 3 |
 | setPropValue | Interaction | 1 |
-| placeScaffold | Placing | 11 |
-| tearDownScaffold | Placing | 78 |
+| placeScaffold | Placing | 1 |
+| tearDownScaffold | Placing | 1 |
 | finishTidy | Navigation | 1 |
 | tidyUp | Navigation | 1 |
 | unfinished | Navigation | 1 |
@@ -291,26 +291,26 @@ Rules for the separation:
 | flatten | Breaking | 33 |
 | removable | Perception: Recognition | 5 |
 | nextToFlatten | Breaking | 14 |
-| buildKey | Placing | 9 |
-| blockedCells | Placing | 12 |
-| beginBuild | Placing | 112 |
-| chooseShelterSite | Placing | 26 |
-| shelterSiteScore | Placing | 36 |
-| shelterPrepCells | Placing | 17 |
-| clearShelterSite | Placing | 26 |
+| buildKey | Placing | 1 |
+| blockedCells | Placing | 1 |
+| beginBuild | Placing | 1 |
+| chooseShelterSite | Placing | 1 |
+| shelterSiteScore | Placing | 1 |
+| shelterPrepCells | Placing | 1 |
+| clearShelterSite | Placing | 1 |
 | nearestBlock | Perception: Sight | 1 |
-| ensureBuildAnchor | Placing | 7 |
+| ensureBuildAnchor | Placing | 1 |
 | clearProblem | Communication | 1 |
 | escapeIfUnderground | State management | 1 |
 | undergroundHere | State management | 1 |
 | startEscape | State management | 1 |
-| buildCellDone | Placing | 17 |
+| buildCellDone | Placing | 1 |
 | stateMatches | Perception: Recognition | 3 |
 | propName | Perception: Recognition | 3 |
-| withState | Placing | 9 |
-| setProp | Placing | 3 |
-| buildFormed | Placing | 6 |
-| formedMismatch | Placing | 12 |
+| withState | Placing | 1 |
+| setProp | Placing | 1 |
+| buildFormed | Placing | 1 |
+| formedMismatch | Placing | 1 |
 | isAe2Cable | Perception: Recognition | 3 |
 | isAe2Part | Perception: Recognition | 3 |
 | takeCarried | Inventory | 1 |
@@ -318,7 +318,7 @@ Rules for the separation:
 | fitStorageCell | Interaction | 1 |
 | fitPatterns | Interaction | 1 |
 | encodePattern | Interaction | 1 |
-| fitSideConfigs | Placing | 88 |
+| fitSideConfigs | Placing | 1 |
 | enumValue | Perception: Recognition | 3 |
 | relativeSide | Interaction | 1 |
 | fitSeparatorWater | Interaction | 1 |
@@ -335,8 +335,8 @@ Rules for the separation:
 | sparkOver | Interaction | 1 |
 | fitSparks | Interaction | 1 |
 | fitGeneratorExtras | Interaction | 1 |
-| remainingBuild | Placing | 89 |
-| build | Placing | 331 |
+| remainingBuild | Placing | 1 |
+| build | Placing | 1 |
 | growStep | Farming | 1 |
 | interactStep | Ranching | 1 |
 | approachDrops | Inventory | 1 |
@@ -346,7 +346,7 @@ Rules for the separation:
 | digYield | Breaking | 16 |
 | equipBestTool | Inventory | 1 |
 | cleanEmpty | Inventory | 1 |
-| placeBlock | Placing | 4 |
+| placeBlock | Placing | 1 |
 | dropNear | Inventory | 1 |
 | approachDrop | Inventory | 1 |
 | ranchStep | Ranching | 1 |
@@ -385,7 +385,7 @@ Rules for the separation:
 | pulse | Crafting | 1 |
 | bloodAltarTier | Crafting | 1 |
 | sourceAt | Crafting | 1 |
-| placeBeside | Placing | 13 |
+| placeBeside | Placing | 1 |
 | arsSupply | Crafting | 1 |
 | pedestalCraft | Crafting | 1 |
 | walkToStation | Crafting | 1 |
@@ -447,27 +447,27 @@ Rules for the separation:
 | unpackSurplus | Inventory | 1 |
 | autoDeposit | Inventory | 1 |
 | unloadStep | Inventory | 1 |
-| releaseStation | Placing | 28 |
-| pickupPlaced | Placing | 14 |
+| releaseStation | Placing | 1 |
+| pickupPlaced | Placing | 1 |
 | activeSetup | Planning | 3 |
 | logCharge | Communication | 1 |
 | stationEnergy | Crafting | 1 |
-| setupCell | Placing | 3 |
-| setupCellFor | Placing | 14 |
-| placeStationWithSetup | Placing | 57 |
+| setupCell | Placing | 1 |
+| setupCellFor | Placing | 1 |
+| placeStationWithSetup | Placing | 1 |
 | chooseVariant | Planning | 24 |
-| standingCasingHeat | Placing | 14 |
-| ensureSetup | Placing | 121 |
-| pairAlchemyTable | Placing | 13 |
-| installInto | Placing | 74 |
-| facingToward | Placing | 12 |
-| placeableStandCell | Placing | 17 |
-| makeRoom | Placing | 102 |
-| relocateForRoom | Placing | 34 |
+| standingCasingHeat | Placing | 1 |
+| ensureSetup | Placing | 1 |
+| pairAlchemyTable | Placing | 1 |
+| installInto | Placing | 1 |
+| facingToward | Placing | 1 |
+| placeableStandCell | Placing | 1 |
+| makeRoom | Placing | 1 |
+| relocateForRoom | Placing | 1 |
 | deriveRecipeTypesOnce | Planning | 12 |
 | nearbyStations | Finding | 1 |
-| placeBlockAt | Placing | 6 |
-| placeStation | Placing | 25 |
+| placeBlockAt | Placing | 1 |
+| placeStation | Placing | 1 |
 
 ## Extraction order
 

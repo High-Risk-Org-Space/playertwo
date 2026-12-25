@@ -37,6 +37,8 @@ public class CompanionEntity extends CompanionBase {
 
     /** 45 slots; how many it fills by itself grows with experience. */
     final Backpack inventory = new Backpack(45);
+    public int inventorySize() { return inventory.getContainerSize(); }
+    public ItemStack inventoryItem(int slot) { return inventory.getItem(slot); }
     /** GUI restock marks on backpack slots (ctrl+click in the companion GUI). */
     private final dev.playertwo.core.category.inventory.Restock restock = new dev.playertwo.core.category.inventory.Restock();
 
@@ -247,7 +249,7 @@ public class CompanionEntity extends CompanionBase {
     /** Its bed respawn point, like a player's: dimension id + bed foot position; null = world spawn. */
     private String respawnDim;
     private net.minecraft.core.BlockPos respawnPos;
-    void setRespawnBed(ServerLevel level, net.minecraft.core.BlockPos bed) {
+    public void setRespawnBed(ServerLevel level, net.minecraft.core.BlockPos bed) {
         respawnDim = level.dimension().location().toString();
         respawnPos = bed.immutable();
     }
