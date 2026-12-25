@@ -37,7 +37,7 @@ Rules for the separation:
 | Crafting | 52 | 52 | mc/category/crafting/ (Crafter) | extracted; EntityBody keeps delegating wrappers |
 | Inventory | 43 | 43 | mc/category/inventory/ (Inventory) | extracted; EntityBody keeps delegating wrappers |
 | Using | 12 | 155 | mc/category/using/ | in EntityBody, extraction pending |
-| Interaction | 34 | 883 | mc/category/interaction/ | in EntityBody, extraction pending |
+| Interaction | 34 | 34 | mc/category/interaction/ (Interaction) | extracted; EntityBody keeps delegating wrappers |
 | Perception: Sight | 9 | 9 | mc/category/perception/ (Sight) | extracted; EntityBody keeps delegating wrappers |
 | Perception: Memory | 7 | 7 | mc/category/perception/ (Memory) | extracted; EntityBody keeps delegating wrappers |
 | Perception: Recognition | 25 | 72 | mc/category/perception/ (Recognition) | extracted; EntityBody keeps delegating wrappers |
@@ -129,7 +129,7 @@ Rules for the separation:
 | portalAxis | Perception: Recognition | 3 |
 | approachFor | Navigation | 18 |
 | moveToApproach | Navigation | 16 |
-| ignitePortal | Interaction | 15 |
+| ignitePortal | Interaction | 1 |
 | enterPortal | Navigation | 21 |
 | nextOrder | Planning | 7 |
 | offShift | Planning | 8 |
@@ -179,7 +179,7 @@ Rules for the separation:
 | threatTo | State management | 1 |
 | stay | State management | 1 |
 | comeToOwner | State management | 1 |
-| sleep | Interaction | 28 |
+| sleep | Interaction | 1 |
 | place | Placing | 1 |
 | swim | Navigation | 20 |
 | solid | Navigation | 1 |
@@ -266,7 +266,7 @@ Rules for the separation:
 | placeCell | Placing | 3 |
 | placeCell | Placing | 75 |
 | survivableState | Perception: Recognition | 3 |
-| setPropValue | Interaction | 4 |
+| setPropValue | Interaction | 1 |
 | placeScaffold | Placing | 11 |
 | tearDownScaffold | Placing | 78 |
 | finishTidy | Navigation | 7 |
@@ -314,27 +314,27 @@ Rules for the separation:
 | isAe2Cable | Perception: Recognition | 3 |
 | isAe2Part | Perception: Recognition | 3 |
 | takeCarried | Inventory | 1 |
-| linkSourceRelay | Interaction | 19 |
-| fitStorageCell | Interaction | 13 |
-| fitPatterns | Interaction | 12 |
-| encodePattern | Interaction | 54 |
+| linkSourceRelay | Interaction | 1 |
+| fitStorageCell | Interaction | 1 |
+| fitPatterns | Interaction | 1 |
+| encodePattern | Interaction | 1 |
 | fitSideConfigs | Placing | 88 |
 | enumValue | Perception: Recognition | 3 |
-| relativeSide | Interaction | 19 |
-| fitSeparatorWater | Interaction | 56 |
-| fitAlloyerHeat | Interaction | 14 |
-| enableIfFacing | Interaction | 26 |
-| enableFacingIn | Interaction | 26 |
+| relativeSide | Interaction | 1 |
+| fitSeparatorWater | Interaction | 1 |
+| fitAlloyerHeat | Interaction | 1 |
+| enableIfFacing | Interaction | 1 |
+| enableFacingIn | Interaction | 1 |
 | dumpBeFields | Communication | 1 |
-| fittedLens | Interaction | 19 |
-| putIntoComponent | Interaction | 76 |
-| configurePipe | Interaction | 67 |
-| fitIndustrialForegoing | Interaction | 60 |
+| fittedLens | Interaction | 1 |
+| putIntoComponent | Interaction | 1 |
+| configurePipe | Interaction | 1 |
+| fitIndustrialForegoing | Interaction | 1 |
 | cellHoldsAny | Perception: Recognition | 3 |
 | cellHolds | Perception: Recognition | 3 |
-| sparkOver | Interaction | 6 |
-| fitSparks | Interaction | 35 |
-| fitGeneratorExtras | Interaction | 52 |
+| sparkOver | Interaction | 1 |
+| fitSparks | Interaction | 1 |
+| fitGeneratorExtras | Interaction | 1 |
 | remainingBuild | Placing | 89 |
 | build | Placing | 331 |
 | growStep | Farming | 1 |
@@ -374,7 +374,7 @@ Rules for the separation:
 | enchant | Interaction | 1 |
 | anvil | Interaction | 1 |
 | grindstone | Interaction | 1 |
-| interactionNeeds | Interaction | 3 |
+| interactionNeeds | Interaction | 1 |
 | levelBlocker | State management | 1 |
 | experienceLevel | State management | 1 |
 | experienceItem | Using | 7 |
@@ -405,7 +405,7 @@ Rules for the separation:
 | feedOxidizer | Crafting | 1 |
 | topUpGasSupply | Crafting | 1 |
 | configureIndustrialForegoing | Crafting | 1 |
-| setField | Interaction | 11 |
+| setField | Interaction | 1 |
 | machineStep | Crafting | 1 |
 | manaCharcoalNeeded | Crafting | 1 |
 | manaAt | Crafting | 1 |
@@ -420,16 +420,16 @@ Rules for the separation:
 | useOn | Using | 20 |
 | transformCraft | Crafting | 1 |
 | refuel | Crafting | 1 |
-| altarLp | Interaction | 5 |
-| altarCredit | Interaction | 19 |
+| altarLp | Interaction | 1 |
+| altarCredit | Interaction | 1 |
 | altarDiag | Communication | 1 |
-| sacrifice | Interaction | 132 |
-| orbTier | Interaction | 3 |
+| sacrifice | Interaction | 1 |
+| orbTier | Interaction | 1 |
 | orbBound | Interaction | 1 |
-| alchemyOrb | Interaction | 8 |
-| chargeOrb | Interaction | 77 |
-| insertStationOrb | Interaction | 9 |
-| retrieveOrb | Interaction | 10 |
+| alchemyOrb | Interaction | 1 |
+| chargeOrb | Interaction | 1 |
+| insertStationOrb | Interaction | 1 |
+| retrieveOrb | Interaction | 1 |
 | applyCraft | Crafting | 1 |
 | polishCraft | Crafting | 1 |
 | toolStationStep | Crafting | 1 |
