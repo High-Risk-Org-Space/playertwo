@@ -95,6 +95,8 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** Planning owner: dispatch, jobs/orders, search legs, watchdog, approach commitment. */
+    final dev.playertwo.mc.category.planning.Planning planning;
     /** Breaking owner: mining, digging, flattening. */
     final Breaking breaking;
     /** Using owner. */
@@ -139,6 +141,7 @@ final class EntityBody implements Body {
         ranching = new dev.playertwo.mc.category.ranching.Ranching(new RanchingAccess());
         finder = new dev.playertwo.mc.category.finding.Finder(me, sight, memory, reporter, REACH_SQ, SCAN_RADIUS, new FindingAccess());
         inv = new dev.playertwo.mc.category.inventory.Inventory(me, sight, reporter, REACH_SQ, new InventoryAccess());
+        planning = new dev.playertwo.mc.category.planning.Planning(new PlanningAccess());
         seenCooldown = 0; // first plan must know what is in sight; stagger only applies to later scans via Budget
     }
 
@@ -244,7 +247,7 @@ final class EntityBody implements Body {
     private java.util.function.Predicate<BlockPos> within;
 
     /** Limit what gathering may touch (null: no limit), for work confined to an area. */
-    void restrict(java.util.function.Predicate<BlockPos> area) { within = area; }
+    void restrict(java.util.function.Predicate<BlockPos> area) { planning.restrict(area); }
 
     // ---- the rest of Body, handled by the parts ----------------------------------------------
 
@@ -278,7 +281,7 @@ final class EntityBody implements Body {
     /** Player stock rules plus GUI restock marks on backpack slots: one standing-goal mechanism for both. */
     @Override public Map<String, Integer> stockRules() { return inv.stockRules(); }
     @Override public long dayTime() { return state.dayTime(); }
-    @Override public Status job(Goal.Job job) { return runner.job(job); }
+    @Override public Status job(Goal.Job job) { return planning.job(job); }
     @Override public Status explore(Goal.Explore explore) { return explorer.explore(explore); }
 
     // ---- Finding locator items (docs/finding-and-exploration.md) ------------------
@@ -295,7 +298,7 @@ final class EntityBody implements Body {
 
     /** Biome id where the companion stands. */
     String biomeHere() { return sight.biomeHere(); }
-    @Override public Status work(dev.playertwo.core.work.Order order) { return runner.run(order); }
+    @Override public Status work(dev.playertwo.core.work.Order order) { return planning.work(order); }
 
     @Override public Status goTo(String place) { return navigation.goTo(place); }
 
@@ -379,24 +382,11 @@ final class EntityBody implements Body {
     private Status enterPortal() { return navigation.enterPortal(); }
 
     @Override
-    public java.util.Optional<dev.playertwo.core.work.Order> nextOrder(Map<Integer, Long> lastWorked, Set<Integer> resting) {
-        var orders = WorldData.get(level().getServer()).orders(me.ownerId());
-        return orders.candidates(me.number(), o -> !resting.contains(o.id()) && WorldData.here(level(), o.at()) && me.role().takes(o.job())
-                && me.blockPosition().distSqr(WorldData.pos(o.at())) <= 128 * 128
-                && !(o.redstonePause() && level().hasChunkAt(WorldData.pos(o.at())) && level().hasNeighborSignal(WorldData.pos(o.at()))), lastWorked)
-                .stream().findFirst();
-    }
+    public java.util.Optional<dev.playertwo.core.work.Order> nextOrder(Map<Integer, Long> lastWorked, Set<Integer> resting) { return planning.nextOrder(lastWorked, resting); }
 
     /** Off shift: wait (or sleep) at home if one is marked, else stay with the owner. */
     @Override
-    public void offShift(boolean sleeping) {
-        var home = WorldData.get(level().getServer()).orders(me.ownerId()).place("home");
-        if (home.isEmpty()) { followOwner(4.0); return; }
-        if (!WorldData.here(level(), home.get())) { navigate(home.get().dim(), WorldData.pos(home.get())); return; }
-        BlockPos to = WorldData.pos(home.get());
-        if (me.blockPosition().distSqr(to) > 16) travel(to);
-        else { me.getNavigation().stop(); if (sleeping && me.tickCount % 200 == 0) me.heal(1); }
-    }
+    public void offShift(boolean sleeping) { planning.offShift(sleeping); }
 
     String debug() { return reporter.debug(); }
 
@@ -439,65 +429,19 @@ final class EntityBody implements Body {
     private boolean stuckFlag;
 
     /** Standing still on purpose (a line in the water, a brew, a watch): not a sign of being stuck. */
-    void patient() { wdProgressTick = me.tickCount; jobTicks = 0; }
+    void patient() { planning.patient(); }
 
     /** Standing still in a fight (under a canopy, holding range): watchdog-calm, but the job clock still runs. */
-    void stillPatient() { wdProgressTick = me.tickCount; }
+    void stillPatient() { planning.stillPatient(); }
 
-    void markWork() { wdWorkTick = me.tickCount; if (stuckFlag) stuckFlag = false; }
+    void markWork() { planning.markWork(); }
 
     /** True once if the watchdog decided this job is hopeless; the brain gets FAILED and re-plans. */
-    boolean stuckAbort() {
-        markWork();
-        if (!pendingAbort) return false;
-        pendingAbort = false; endJob(); releaseStation();
-        return true;
-    }
+    boolean stuckAbort() { return planning.stuckAbort(); }
 
     private boolean pendingAbort;
 
-    private void watchdog() {
-        int t = me.tickCount;
-        if (t - wdWorkTick > 5) { wdProgressTick = t; wdAnchor = me.blockPosition(); stuckLevel = 0; pendingAbort = false; return; } // not working on anything
-        int inv = 0;
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) inv += me.inventory.getItem(i).getCount();
-        boolean moved = wdAnchor == null || me.blockPosition().distSqr(wdAnchor) > 4;
-        boolean gained = inv != wdInv, dug = mining != wdMining && mining > 0;
-        if (moved) { wdAnchor = me.blockPosition(); }
-        if (moved || gained || dug || station != null) wdProgressTick = t;
-        // Only gaining the wanted item buys more search time. Any inventory change or
-        // unrelated digging (pillaring/scaffold churn while searching for an unseen
-        // block) resetting the clock let one cobbled_deepslate search run a whole
-        // foundation milestone (segments 51206786809: job ticks 290/290 at cap).
-        if (jobItem != null && count(jobItem) > jobHaveMark) { jobHaveMark = count(jobItem); jobTicks = 0; }
-        if (gained) stuckLevel = 0;
-        wdInv = inv; wdMining = mining;
-        // An approach route being followed is bounded work, not being stuck: its step timeout
-        // replans, and after three replans the block is skipped for five minutes. Aborting the
-        // job here instead is what turned unreachable ore into a watchdog loop (issue #64).
-        if (approachNodes != null && !restocking && t - approachStepSince < 700) { wdProgressTick = t; return; }
-        // Prospecting is intentional underground work bounded by the job clock and its own
-        // wedge guard; watchdog escape/abort here staircase-mined from y=-45 to the surface
-        // with the iron pickaxe instead of branch-mining diamonds (run 50668395617).
-        if ((prospectActive || t - lastProspectTick < 1200) && !escaping) { wdProgressTick = t; stuckLevel = 0; pendingAbort = false; return; }
-        if (t - wdProgressTick < STUCK_TICKS) return;
-        wdProgressTick = t; stuckLevel++;
-        if (stuckLevel <= 2 || stuckLevel % 20 == 0) dbg("STUCK level " + stuckLevel + ": " + debugSnapshot());
-        event("watchdog", "watchdog", "stuck", target, "level " + stuckLevel + " escaping=" + escaping
-                + " miningAt=" + miningAt + " activity=" + activity());
-        me.getNavigation().stop();
-        giveUp("watchdog stuck level " + stuckLevel); wanderTo = null; if (!escaping) pillarBase = null; // mid-escape the pillar jump is the progress
-        if (restockAt != null) { skipUntil.put(restockAt, t + 600); restockAt = null; }
-        // Enclosed counts too: trapped inside its own shelter (roof overhead, doorway
-        // path failing) is only ~3 below the heightmap, so below(6) never fired and
-        // every gather failed "can't get to" in place (foundation run 50664070271).
-        boolean enclosed = enclosedHere();
-        if (stuckLevel >= 2 && (below(6) || enclosed) && !escaping && !me.isInWater() && !escapeCoolingDown()) { escaping = true; event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); dbg("stuck below ground: heading up"); }
-        // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
-        // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
-        if (stuckLevel >= 2 && !escaping && !prospectActive) pendingAbort = true; // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)
-        else if (me.onGround()) me.getJumpControl().jump();
-    }
+    private void watchdog() { planning.watchdog(); }
 
     /** What its hands and feet are busy with, in words. */
     String activity() { return reporter.activity(); }
@@ -578,14 +522,7 @@ final class EntityBody implements Body {
 
     // ---- Body -------------------------------------------------------------------
 
-    @Override public String stateFingerprint() {
-        BlockPos p = me.blockPosition();
-        return level().dimension().location() + "|chunk " + (p.getX() >> 4) + "," + (p.getZ() >> 4)
-                + "|" + (surfaceHere() ? "surface" : "underground")
-                + "|" + new java.util.TreeMap<>(inventory())
-                + "|" + new java.util.TreeMap<>(stored())
-                + "|seen" + seen.snapshot();
-    }
+    @Override public String stateFingerprint() { return planning.stateFingerprint(); }
 
     @Override public Map<String, Integer> inventory() { return inv.inventory(); }
 
@@ -653,19 +590,10 @@ final class EntityBody implements Body {
     // ---- gathering ----------------------------------------------------------------
 
     @Override
-    public void anchorGoal() { jobAnchor = me.blockPosition(); wanderTo = null; searchPlan = null; searchLegTarget = null; }
+    public void anchorGoal() { planning.anchorGoal(); }
 
     @Override
-    public void anchorIdle() {
-        // Idle chores work around the owner (or the base POI), never wherever the
-        // previous job happened to end: chained chores walked 1000+ blocks into
-        // unloaded chunks after the base-kit outcome had already completed (#68).
-        var owner = me.ownerPlayer();
-        BlockPos base = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
-        jobAnchor = owner != null && owner.level() == me.level() ? owner.blockPosition()
-                : base != null ? base : me.blockPosition();
-        wanderTo = null; searchPlan = null; searchLegTarget = null;
-    }
+    public void anchorIdle() { planning.anchorIdle(); }
 
     // ---- shared POIs: work at the base/farm/ranch/mine, not wherever we stand ----
     void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) { memory.registerPoi(kind, name, at, radius, detail); }
@@ -691,141 +619,9 @@ final class EntityBody implements Body {
     String poiSummary() { return memory.poiSummary(); }
 
     @Override
-    public Status gather(String item, int count, Source source) {
-        // Ranch/hunt check for a herd/prey here first (a spawner farm underground is
-        // legitimate work); every other gather gets out of the shaft first. Clearing
-        // escaping for MOB here cancelled the ascent a prey-less hunt had just started,
-        // so the order wandered underground until it failed (seed 42).
-        // Chest fetch is a goto to a known cell: unified navigation digs/stairs
-        // there directly, escape ascent must not preempt it (segments run
-        // 51229987772 chest fetch failed x15 underground).
-        if (escaping && source.kind() != Source.Kind.MOB && source.kind() != Source.Kind.RANCH
-                && source.kind() != Source.Kind.CHEST
-                && ascend()) { pendingAbort = false; markWork(); return Status.RUNNING; }
-        // Generated ore is dug for, not refused: a watchdog abort relocates the branch
-        // pattern instead of failing the gather back to a planner exclusion. Only an
-        // actually-running prospect has a pattern to relocate: converting every abort
-        // to a heading rotation while the seen-ore surface search wandered in water
-        // looped diamond gear at one shoreline cell for the whole cap (run 50902929627,
-        // stuck level 52150, target none, nav idle). Otherwise let stuckAbort fail it.
-        if (source.prospectable() && pendingAbort) {
-            // Consume the abort as a recorded relocation to new ground even
-            // when prospecting was not active: otherwise stuckAbort fails
-            // instantly, the brain re-picks the identical plan on unchanged
-            // state, and the loop repeats (diamond42 arrow flint x283,
-            // segments 51526953025).
-            pendingAbort = false; relocateProspect("watchdog abort");
-        }
-        if (source.kind() == Source.Kind.BLOCK && replantAt != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) pendingAbort = false; // waiting on our tree is progress
-        if (stuckAbort()) { fail(below(6) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
-        if (source.kind() == Source.Kind.CHEST) {
-            String key = item + "|" + count + "|chest";
-            if (!key.equals(jobKey)) { jobKey = key; jobItem = item; jobBaseline = count(item); jobHaveMark = jobBaseline; }
-            markWork();
-            Status st = logistics.withdraw(item, count, jobBaseline);
-            if (st != Status.RUNNING) jobKey = null;
-            return st;
-        }
-        if (source.kind() == Source.Kind.PEER) {
-            String key = item + "|" + count + "|peer";
-            if (!key.equals(jobKey)) { jobKey = key; jobItem = item; jobBaseline = count(item); jobHaveMark = jobBaseline; }
-            markWork();
-            Status st = logistics.borrowFromPeer(item, count, jobBaseline);
-            if (st != Status.RUNNING) jobKey = null;
-            return st;
-        }
-        String key = item + "|" + count + "|" + source.kind() + "|" + source.id();
-        if (!key.equals(jobKey)) { jobKey = key; wanted = source.kind() == Source.Kind.BLOCK ? wantedBlocks(item, source) : Set.of(); lastBulk = null; jobItem = item; jobBaseline = count(item); jobHaveMark = jobBaseline; jobTicks = 0; jobTotalTicks = 0; if (jobAnchor == null) {
-                // Anchor the job at the shared POI for this work (ranch/farm/mine) so every
-                // companion works the same ground; only a first-ever job anchors here.
-                var poiKind = source.kind() == Source.Kind.RANCH ? dev.playertwo.core.work.Pois.Kind.RANCH
-                        : source.prospectable() ? dev.playertwo.core.work.Pois.Kind.MINE
-                        : source.kind() == Source.Kind.BLOCK && (KnowledgeLoader.grows(
-                                BuiltInRegistries.BLOCK.get(Compat.id(source.id())))
-                                || BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS))
-                                ? dev.playertwo.core.work.Pois.Kind.FARM : null;
-                BlockPos poi = poiKind == null ? null : poiAt(poiKind);
-                jobAnchor = poi != null ? poi : me.blockPosition();
-            } target = null; resetMining("gather", "job switch to " + key); scanCooldown = 0; prospectActive = false; finder.clearSurvey(); coverage.clear(); searchPlan = null; searchLegTarget = null; event("gather", "gather", "job-switch", null, key); }
-        if (count(item) - jobBaseline >= count) {
-            if (!tree.isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && finishTree() == Status.RUNNING) {
-                jobTicks = 0; markWork(); return Status.RUNNING;
-            }
-            if (!scaffold.isEmpty() && tearDownScaffold() == Status.RUNNING) {
-                jobTicks = 0; markWork(); return Status.RUNNING;
-            }
-            endJob(); return Status.SUCCESS;
-        }
-        // The tool this gather needs broke mid-job: fail at once so the brain re-plans with a
-        // replacement, instead of prospecting by hand until it falls somewhere (iron segment
-        // run 50611815808: pickaxes wore out branch-mining, hand-digging wandered to a fatal fall).
-        // Prospectable gathers branch-mine host rock even when drop is by hand
-        // (gravel->flint): no pickaxe at all must fail right-tool for replan,
-        // not wander underground (segments 51241578378 tools={bow}).
-        String needTool = source.tool() != null ? source.tool() : source.prospectable() ? "pickaxe:stone" : null;
-        if (source.kind() == Source.Kind.BLOCK && needTool != null && KnowledgeLoader.TOOLS.acceptable(needTool).stream().noneMatch(t -> count(t) > 0)) {
-            endJob(); fail("I don't have the right tool for " + source.id()); return Status.FAILED;
-        }
-        // Prospecting is bounded to the work area like wandering: branch-mining for an
-        // ore that does not generate here (nether gold ore in the overworld) walked
-        // 338+ blocks from the arena, relocating forever (issue #68 netherite).
-        // Failing with this reason lets the brain exclude that source and replan
-        // through a route that exists here instead of relocating the same dig.
-        if (source.prospectable() && jobAnchor != null && !withinWanderBound(me.blockPosition())
-                && !KnowledgeLoader.generatesInDimension(level(), source.id())) {
-            String why = "prospecting for " + source.id() + " left the work area around "
-                    + jobAnchor.toShortString() + " without finding any";
-            event("prospect", "gather", "out-of-area", me.blockPosition(), why);
-            endJob(); fail(why); return Status.FAILED;
-        }
-        // An ore that does not generate in this dimension at all (nether gold ore in
-        // the overworld) will never be found by branch-mining, however bounded:
-        // fail with that reason so the brain excludes it and replans through a
-        // route that exists here (#68 netherite). One in sight is still gathered.
-        if (source.prospectable() && seen.count(source.id()) == 0
-                && !KnowledgeLoader.generatesInDimension(level(), source.id())) {
-            String why = source.id() + " does not generate here (" + level().dimension().location() + ")";
-            event("prospect", "gather", "wrong-dimension", me.blockPosition(), why);
-            endJob(); fail(why); return Status.FAILED;
-        }
-        if (prospectActive || me.tickCount - lastProspectTick < 400) jobTicks = 0;
-        // Search coverage model (spec): progress is coverage increase, for
-        // every search kind. Exhaustion is no new coverage within the
-        // give-up window; the hard cap bounds total search. Replaces the
-        // chunk-reset heuristic with the declared coverage/exhaustion model.
-        if (source.search() != Source.Search.SEEN && source.kind() != Source.Kind.GROW) {
-            long chunk = ((long) (me.blockPosition().getX() >> 4) << 32) | (me.blockPosition().getZ() >> 4 & 0xffffffffL);
-            if (coverage.record(chunk)) jobTicks = 0;
-        }
-        if (source.kind() == Source.Kind.GROW) jobTicks = 0; // waiting for a planted crop to ripen is progress; hard cap bounds it // branch-mining is the search; its own wedge/advance caps bound it
-        if (++jobTotalTicks > HARD_CAP_TICKS) { endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
-        // Give-up is search-plan exhaustion (all rings/bearings, recorded
-        // outcomes) or the hard cap above — never a timer expiring while
-        // coverage/legs are still progressing, and never anchor relocation
-        // to wherever a leg ended (docs/finding-and-exploration.md). Non-search
-        // sources keep the no-progress give-up.
-        boolean searching = source.search() != Source.Search.SEEN && source.search() != Source.Search.PROSPECT
-                && source.kind() != Source.Kind.GROW;
-        if (++jobTicks > GIVE_UP_TICKS && !searching) {
-            endJob(); fail("I couldn't find or reach enough " + source.id()); return Status.FAILED;
-        }
-        switch (source.kind()) {
-            case BLOCK:
-                if (source.prospectable() && prospectMoveStep()) { markWork(); return Status.RUNNING; }
-                return mineStep(source);
-            case MOB: return huntStep(source, item, count);
-            case RANCH: return ranchStep(source, item, count);
-            case GROW: return growStep(source, item, count);
-            case INTERACT: return interactStep(source, item);
-            default:
-                if (warned.put(source.kind().name(), true) == null) say("I can't do " + source.kind().name().toLowerCase(Locale.ROOT) + " sources yet.");
-                endJob();
-                return Status.FAILED;
-        }
-    }
+    public Status gather(String item, int count, Source source) { return planning.gather(item, count, source); }
 
-    private void endJob() { if (jobKey != null) event("gather", "endJob", "end", target, jobKey);
-        jobKey = null; target = null; detour = null; searchLegTarget = null; resetMining("endJob", "job ended"); cellProgress.clear(); restocking = false; restockAt = null; prospectActive = false; scanCooldown = 0; tree.clear(); veinAnchor = null; tearingScaffold = false; clearApproach("job ended"); me.getNavigation().stop(); }
+    private void endJob() { planning.endJob(); }
 
     /**
      * One unseen-search mechanism for every search kind
@@ -837,67 +633,7 @@ final class EntityBody implements Body {
      * bearing advances; ring complete expands radius; budget exhausted
      * fails the step with that reason so the planner excludes/replans.
      */
-    private Status searchStep(Source src, boolean dwellAtEndpoint) {
-        if ((src.search() == Source.Search.SURFACE || src.search() == Source.Search.WATERSIDE)
-                && !surfaceHere() && !escaping && !me.isInWater() && startEscape("search")) return Status.RUNNING;
-        if (searchPlan == null) {
-            BlockPos origin = jobAnchor != null ? jobAnchor : me.blockPosition();
-            // Habitat targeting: bearings ordered by per-biome habitat
-            // derivation; coverage/exhaustion semantics stay SearchPlan's.
-            // Ring budget from habitat rarity: common sources exhaust
-            // early and fall to the next route, rare habitat searches
-            // further before exclusion (no one 264 bound for all).
-            searchPlan = new dev.playertwo.core.plan.SearchPlan(origin.getX(), origin.getZ(),
-                    (x, z) -> KnowledgeLoader.habitatScore(level(), src.id(), x, z),
-                    dev.playertwo.core.plan.HabitatRarity.maxRadius(KnowledgeLoader.habitatFraction(level(), src.id())));
-            searchLegTarget = null;
-            event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + searchPlan.describe());
-        }
-        if (searchPlan.exhausted()) {
-            String why = "searched every ring/bearing around " + searchPlan.describe()
-                    + " without finding " + src.id();
-            event("gather", "search", "exhausted", me.blockPosition(), why);
-            endJob(); fail(why); return Status.FAILED;
-        }
-        jobTicks = 0; // leg/coverage progress; budget + hard cap bound give-up
-        if (me.tickCount < searchDwellUntil) { me.getNavigation().stop(); return Status.RUNNING; }
-        if (searchLegTarget == null) {
-            int[] xz = searchPlan.legTarget();
-            int y = level().hasChunk(xz[0] >> 4, xz[1] >> 4)
-                    ? level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, xz[0], xz[1])
-                    : me.blockPosition().getY();
-            BlockPos leg = new BlockPos(xz[0], y, xz[1]);
-            if (src.search() == Source.Search.WATERSIDE || src.search() == Source.Search.CAST) {
-                BlockPos water = waterEdgeNear(leg, 32);
-                if (water != null) leg = water;
-            }
-            searchLegTarget = leg.immutable();
-            double dist = Math.sqrt(me.blockPosition().distSqr(searchLegTarget));
-            searchLegUntil = me.tickCount + (int) (dist * 40) + 1200;
-            searchLegBestDist = dist; searchLegProgressAt = me.tickCount;
-            event("gather", "search", "leg", searchLegTarget,
-                    src.id() + " kind=" + src.search() + " " + searchPlan.describe() + " covered=" + coverage.covered());
-        }
-        double dist = Math.sqrt(me.blockPosition().distSqr(searchLegTarget));
-        String outcome = null;
-        if (dist < 3) outcome = "arrived";
-        else if (navSkippedNear(searchLegTarget)) outcome = "nav-skipped";
-        else if (me.tickCount > searchLegUntil) outcome = "expired";
-        else if (dist < searchLegBestDist - 4) { searchLegBestDist = dist; searchLegProgressAt = me.tickCount; }
-        else if (me.tickCount - searchLegProgressAt > 600) outcome = "no-progress";
-        if (outcome != null) {
-            event("gather", "search", "leg-outcome", searchLegTarget,
-                    src.id() + " " + outcome + " " + searchPlan.describe() + " covered=" + coverage.covered()
-                            + " pos=" + me.blockPosition().toShortString());
-            searchPlan.advance(outcome);
-            searchLegTarget = null;
-            wanderTo = null;
-            if (dwellAtEndpoint && outcome.equals("arrived")) searchDwellUntil = me.tickCount + 200;
-            return Status.RUNNING;
-        }
-        travelNav(searchLegTarget);
-        return Status.RUNNING;
-    }
+    private Status searchStep(Source src, boolean dwellAtEndpoint) { return planning.searchStep(src, dwellAtEndpoint); }
 
     /** Known water edge near a leg target (loaded chunks only), or null. */
     private BlockPos waterEdgeNear(BlockPos near, int radius) { return breaking.waterEdgeNear(near, radius); }
@@ -927,13 +663,7 @@ final class EntityBody implements Body {
 
     private static void crouch(ServerPlayer fake, boolean down) { dev.playertwo.mc.category.navigation.Navigation.crouch(fake, down); }
 
-    private void giveUp(String reason) {
-        event("gather", "giveUp", "give-up", target, mining, 0,
-                reason + " escaping=" + escaping + " miningAt=" + miningAt);
-        if (target != null) { dbg("give up on " + target.toShortString() + " (skip 30s): " + reason); skipUntil.put(target, me.tickCount + 600); }
-        target = null; detour = null; resetMining("giveUp", reason); scanCooldown = Math.min(scanCooldown, 5);
-        clearApproach("give up: " + reason);
-    }
+    private void giveUp(String reason) { planning.giveUp(reason); }
 
     // ---- approach: dig / bridge / pillar to a block walking can't reach ---------------------
 
@@ -962,110 +692,28 @@ final class EntityBody implements Body {
      *  is passed; removal is a world change under the committed path. */
     private final java.util.Map<BlockPos, String> approachPlaced = new java.util.HashMap<>();
 
-    private static String planKey(java.util.List<int[]> nodes) {
-        StringBuilder b = new StringBuilder();
-        for (int[] n : nodes) b.append(n[0]).append(',').append(n[1]).append(',').append(n[2]).append(';');
-        return b.toString();
-    }
+    private static String planKey(java.util.List<int[]> nodes) { return dev.playertwo.mc.category.planning.Planning.planKey(nodes); }
 
-    private String pathFingerprint(BlockPos dest, java.util.List<int[]> nodes) {
-        StringBuilder b = new StringBuilder(me.blockPosition().toShortString())
-                .append('@').append(dest.toShortString());
-        if (nodes.size() > 1) {
-            int[] n = nodes.get(1);
-            BlockPos step = new BlockPos(n[0], n[1], n[2]);
-            b.append('|').append(blockName(step.below())).append('/')
-             .append(blockName(step)).append('/').append(blockName(step.above()));
-        }
-        return b.toString();
-    }
+    private String pathFingerprint(BlockPos dest, java.util.List<int[]> nodes) { return planning.pathFingerprint(dest, nodes); }
 
     /** Commit a freshly planned path, or refuse it. Returns true when the
      *  caller should execute approachNodes (new commit or same path
      *  continuing); false when a different committed path keeps executing
      *  or the identical plan was already invalidated on this state. */
     private boolean commitPath(BlockPos dest, BlockPos work, java.util.List<int[]> nodes,
-                               int placements, boolean partial, String reason) {
-        var decision = commitment.request(dest.toShortString(), planKey(nodes), pathFingerprint(dest, nodes));
-        switch (decision) {
-            case CONTINUE -> { return approachNodes != null; }
-            case TARGET_CHANGE -> {
-                event("nav", "path", "target-change-refused", dest,
-                        "committed path to " + commitment.activeTarget() + " continues; new target waits or preempts");
-                return false;
-            }
-            case IDENTICAL_REPLAN -> {
-                skipApproach(work, "identical path replanned on unchanged state (last invalidation: "
-                        + commitment.lastInvalidationReason() + ")");
-                return false;
-            }
-            default -> {
-                approachNodes = nodes;
-                approachTarget = dest.immutable();
-                approachWork = work.immutable();
-                approachIndex = Math.min(1, nodes.size() - 1);
-                approachPlacements = placements;
-                approachPartial = partial;
-                approachStepSince = me.tickCount;
-                approachBestDist = Double.MAX_VALUE;
-                approachBestTick = me.tickCount;
-                approachPlaced.clear();
-                event("nav", "path", "commit", dest,
-                        nodes.size() + " steps, " + placements + " placements, reason=" + reason);
-                return true;
-            }
-        }
-    }
+                               int placements, boolean partial, String reason) { return planning.commitPath(dest, work, nodes, placements, partial, reason); }
 
     /** Situation changed: end the committed path with a recorded reason. */
-    private void clearApproach(String reason) {
-        if (commitment.active())
-            event("nav", "path", "invalidate", approachTarget, "reason=" + reason);
-        commitment.invalidate(reason,
-                reason.startsWith("survival preemption") || reason.equals("job ended")
-                        || reason.startsWith("build target no longer needed") || reason.equals("build reset")
-                        ? dev.playertwo.core.nav.PathCommitment.Cause.OUTSIDE
-                        : dev.playertwo.core.nav.PathCommitment.Cause.SELF);
-        approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
-        approachReplans = 0; approachRestockTried = false;
-        approachPartial = false; approachBackingUp = false;
-        approachPlaced.clear();
-        approachPreemptive = false;
-        me.setSprintWanted(false);
-    }
+    private void clearApproach(String reason) { planning.clearApproach(reason); }
 
     /** Path walked to its end: complete, not invalidated; may be planned again later. */
-    private void completeApproach() {
-        commitment.complete();
-        approachNodes = null; approachTarget = null; approachWork = null; approachIndex = 0;
-        approachReplans = 0; approachRestockTried = false;
-        approachPartial = false; approachBackingUp = false;
-        approachPlaced.clear();
-        approachPreemptive = false;
-        me.setSprintWanted(false);
-    }
+    private void completeApproach() { planning.completeApproach(); }
 
     /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
-    private void skipApproach(BlockPos work, String why) {
-        // Recording is idempotent while state is unchanged: re-recording
-        // the same skip every tick is the loop fingerprint, not new
-        // evidence. Clearing the approach still happens every call.
-        boolean already = skipRegistry.blocked(work.getX(), work.getY(), work.getZ(), cellFingerprint(work));
-        if (!already) {
-            dbg(why + ": skipping " + work.toShortString() + " for 5m");
-            skipRegistry.record(work.getX(), work.getY(), work.getZ(), me.tickCount, why, cellFingerprint(work));
-            event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + cellFingerprint(work) + " pos=" + me.blockPosition().toShortString());
-        }
-        skipUntil.put(work, me.tickCount + 6000);
-        if (navPlanTarget != null && work.equals(navPlanTarget.above(2))) {
-            navSkipTarget = navPlanTarget; navSkipUntil = me.tickCount + 6000; navPlanTarget = null;
-        }
-        if (work.equals(target)) { target = null; detour = null; resetMining("skipApproach", why); scanCooldown = Math.min(scanCooldown, 5); }
-        clearApproach("skipped: " + why);
-    }
+    private void skipApproach(BlockPos work, String why) { planning.skipApproach(work, why); }
 
     /** Real progress on an approach step: the watchdog should not call this stuck. */
-    private void noteProgress() { wdProgressTick = me.tickCount; wdAnchor = me.blockPosition(); }
+    private void noteProgress() { planning.noteProgress(); }
 
     /**
      * Plan a dig/bridge/pillar route to {@code work} and start following it. With placement
@@ -1074,37 +722,7 @@ final class EntityBody implements Body {
      * lava and protected blocks make a route impossible, and then the block is skipped for five
      * minutes so the scan picks another instead of looping back to the same unreachable ore.
      */
-    private void startApproach(BlockPos work, boolean allowPlacement) {
-        // Committed path continues: a caller asking again for the same work
-        // does not replan; a different work waits for the committed path.
-        if (approachNodes != null && commitment.active()) {
-            if (work.equals(approachWork) || work.equals(approachTarget)) { followApproach(approachWork); return; }
-            event("nav", "path", "target-change-refused", work,
-                    "committed path to " + commitment.activeTarget() + " continues");
-            followApproach(approachWork);
-            return;
-        }
-        if (skipBlocked(work)) return; // skipped work is not re-approached unchanged, any caller
-        if (!me.onGround() && !me.isInWater()) return; // plan from where we land, not mid-fall
-        if (!work.equals(approachTarget)) { approachReplans = 0; approachRestockTried = false; }
-        BlockPos here = me.blockPosition();
-        // Reach 3.1, not 3.3: eye reach is 3.6, and a route ending at 3.3 left
-        // the body offset/fallen just out of reach, replanning to a 5-minute
-        // skip (bridge-to-log run 51281699069). 2.8 forced one extra bridge
-        // node the executor fell from (run 51283463657); 3.1 keeps margin both ways.
-        var plan = ApproachPath.plan(voxelWorld(work), new int[]{here.getX(), here.getY(), here.getZ()},
-                new int[]{work.getX(), work.getY(), work.getZ()}, 3.1, 6, allowPlacement);
-        if (plan == null && allowPlacement) { startApproach(work, false); return; }
-        if (plan == null) {
-            skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
-            return;
-        }
-        if (!commitPath(work, work, plan.nodes(), plan.placements(), false,
-                allowPlacement ? "approach planned" : "approach planned digging only")) return;
-        me.getNavigation().stop();
-        dbg("approach to " + work.toShortString() + ": " + plan.nodes().size() + " steps, "
-                + plan.placements() + " blocks to place" + (allowPlacement ? "" : " (digging only)"));
-    }
+    private void startApproach(BlockPos work, boolean allowPlacement) { planning.startApproach(work, allowPlacement); }
 
     /** Follow the planned route one cell at a time: dig what's in the way, place what's missing, step. */
     private void followApproach(BlockPos work) { navigation.followApproach(work); }
@@ -2352,9 +1970,7 @@ final class EntityBody implements Body {
     private int chargeSeenAt;
 
     /** The arrangement in use for this recipe: the variant ensureSetup chose, else the pack's first. */
-    private dev.playertwo.core.adapter.AdapterRegistry.Setup activeSetup(Recipe r) {
-        return chosenSetup != null ? chosenSetup : KnowledgeLoader.ADAPTERS.setup(r.type());
-    }
+    private dev.playertwo.core.adapter.AdapterRegistry.Setup activeSetup(Recipe r) { return planning.activeSetup(r); }
 
     /**
      * A modelled power supply (a fusion ring's generator network) reports what it is
@@ -2391,29 +2007,7 @@ final class EntityBody implements Body {
      * demanding a creative panel that is not carried.
      */
     private dev.playertwo.core.adapter.AdapterRegistry.Setup chooseVariant(
-            dev.playertwo.core.adapter.AdapterRegistry.Setup declared, BlockPos at) {
-        var variants = declared.variants();
-        if (variants.size() == 1) return variants.get(0);
-        dev.playertwo.core.adapter.AdapterRegistry.Setup best = variants.get(0);
-        int bestMissing = Integer.MAX_VALUE;
-        for (var variant : variants) {
-            Map<String, Integer> carried = new HashMap<>(inventory());
-            int missing = 0;
-            for (var place : variant.place()) for (var cell : place.at()) {
-                if (at != null) {
-                    String there = BuiltInRegistries.BLOCK.getKey(
-                            level().getBlockState(setupCell(at, cell)).getBlock()).toString();
-                    if (place.blocks().contains(there)) continue;
-                }
-                String item = place.items().stream().filter(i -> carried.getOrDefault(i, 0) > 0)
-                        .max(Comparator.comparingInt(place::heatOf)).orElse(null);
-                if (item == null) missing++;
-                else carried.merge(item, -1, Integer::sum);
-            }
-            if (missing < bestMissing) { bestMissing = missing; best = variant; }
-        }
-        return best;
-    }
+            dev.playertwo.core.adapter.AdapterRegistry.Setup declared, BlockPos at) { return planning.chooseVariant(declared, at); }
 
     /** Heat the casing currently around the station reaches, bonus included; -1 where no tier is declared. */
     private int standingCasingHeat(dev.playertwo.core.adapter.AdapterRegistry.Setup setup) { return placer.standingCasingHeat(setup); }
@@ -2461,18 +2055,7 @@ final class EntityBody implements Body {
      * named by planner explain. Runs before the first station scan so the derived
      * stations are scanned for like declared ones.
      */
-    private void deriveRecipeTypesOnce() {
-        if (derivedRecipeTypes || KnowledgeLoader.SEEN_TYPES.isEmpty()) return;
-        derivedRecipeTypes = true;
-        List<String> blockEntityBlocks = new ArrayList<>();
-        for (Block block : BuiltInRegistries.BLOCK)
-            if (block.defaultBlockState().hasBlockEntity())
-                blockEntityBlocks.add(BuiltInRegistries.BLOCK.getKey(block).toString());
-        var derived = KnowledgeLoader.ADAPTERS.deriveRecipeTypes(KnowledgeLoader.SEEN_TYPES, blockEntityBlocks);
-        if (!derived.isEmpty()) dbg("derived recipe-type stations from registry data: " + derived);
-        var uncovered = KnowledgeLoader.ADAPTERS.uncovered(KnowledgeLoader.SEEN_TYPES);
-        if (!uncovered.isEmpty()) dbg("recipe types with no derived or declared station: " + uncovered);
-    }
+    private void deriveRecipeTypesOnce() { planning.deriveRecipeTypesOnce(); }
 
     @Override public Set<String> nearbyStations() { return finder.nearbyStations(); }
 
@@ -3549,5 +3132,194 @@ final class EntityBody implements Body {
         public boolean solid(BlockPos p) { return EntityBody.this.solid(p); }
         public boolean stuckAbort() { return EntityBody.this.stuckAbort(); }
         public boolean removable(BlockPos p) { return EntityBody.this.removable(p); }
+    }
+
+    /** Planning owner reads and writes body state through this; the state stays in EntityBody. */
+    private final class PlanningAccess implements dev.playertwo.mc.category.planning.PlanningHost {
+        public CompanionEntity me() { return me; }
+        public void setSprintWanted(boolean wanted) { me.setSprintWanted(wanted); }
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public int carriedCount() { int n = 0; for (int i = 0; i < me.inventory.getContainerSize(); i++) n += me.inventory.getItem(i).getCount(); return n; }
+        public dev.playertwo.core.work.Orders orders() { return WorldData.get(level().getServer()).orders(me.ownerId()); }
+        public boolean here(dev.playertwo.core.work.Spot spot) { return WorldData.here(level(), spot); }
+        public int number() { return me.number(); }
+        public boolean roleTakes(String job) { return me.role().takes(job); }
+        public List<String> acceptableTools(String requirement) { return KnowledgeLoader.TOOLS.acceptable(requirement); }
+        public boolean generatesInDimension(ServerLevel level, String blockId) { return KnowledgeLoader.generatesInDimension(level, blockId); }
+        public int habitatScore(ServerLevel level, String sourceId, int x, int z) { return KnowledgeLoader.habitatScore(level, sourceId, x, z); }
+        public double habitatFraction(ServerLevel level, String sourceId) { return KnowledgeLoader.habitatFraction(level, sourceId); }
+        public dev.playertwo.core.adapter.AdapterRegistry.Setup setup(String recipeType) { return KnowledgeLoader.ADAPTERS.setup(recipeType); }
+        public Set<String> seenTypes() { return KnowledgeLoader.SEEN_TYPES; }
+        public Map<String, String> deriveRecipeTypes(Collection<String> seenTypes, Collection<String> blockEntityBlocks) { return KnowledgeLoader.ADAPTERS.deriveRecipeTypes(seenTypes, blockEntityBlocks); }
+        public Set<String> uncovered(Collection<String> seenTypes) { return KnowledgeLoader.ADAPTERS.uncovered(seenTypes); }
+        public Status job(Goal.Job job) { return runner.job(job); }
+        public Status run(dev.playertwo.core.work.Order order) { return runner.run(order); }
+        public Status withdraw(String item, int count, int baseline) { return logistics.withdraw(item, count, baseline); }
+        public Status borrowFromPeer(String item, int count, int baseline) { return logistics.borrowFromPeer(item, count, baseline); }
+        public String activity() { return EntityBody.this.activity(); }
+        public boolean ascend() { return EntityBody.this.ascend(); }
+        public boolean below(int depth) { return EntityBody.this.below(depth); }
+        public String blockName(BlockPos p) { return EntityBody.this.blockName(p); }
+        public String cellFingerprint(BlockPos p) { return EntityBody.this.cellFingerprint(p); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public void dbg(String line) { EntityBody.this.dbg(line); }
+        public String debugSnapshot() { return EntityBody.this.debugSnapshot(); }
+        public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
+        public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
+        public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
+        public void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason) { EntityBody.this.event(subsystem, caller, action, at, miningBefore, miningAfter, reason); }
+        public void fail(String why) { EntityBody.this.fail(why); }
+        public Status finishTree() { return EntityBody.this.finishTree(); }
+        public void followApproach(BlockPos work) { EntityBody.this.followApproach(work); }
+        public Status followOwner(double comfortable) { return EntityBody.this.followOwner(comfortable); }
+        public Status growStep(dev.playertwo.core.knowledge.Source src, String item, int want) { return EntityBody.this.growStep(src, item, want); }
+        public Status huntStep(dev.playertwo.core.knowledge.Source src, String item, int want) { return EntityBody.this.huntStep(src, item, want); }
+        public Status interactStep(dev.playertwo.core.knowledge.Source src, String item) { return EntityBody.this.interactStep(src, item); }
+        public Map<String, Integer> inventory() { return EntityBody.this.inventory(); }
+        public Status mineStep(dev.playertwo.core.knowledge.Source src) { return EntityBody.this.mineStep(src); }
+        public boolean navSkippedNear(BlockPos p) { return EntityBody.this.navSkippedNear(p); }
+        public Status navigate(String targetDim, BlockPos cell) { return EntityBody.this.navigate(targetDim, cell); }
+        public BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) { return EntityBody.this.poiAt(kind); }
+        public boolean prospectMoveStep() { return EntityBody.this.prospectMoveStep(); }
+        public Status ranchStep(dev.playertwo.core.knowledge.Source src, String item, int want) { return EntityBody.this.ranchStep(src, item, want); }
+        public void releaseStation() { EntityBody.this.releaseStation(); }
+        public void relocateProspect(String reason) { EntityBody.this.relocateProspect(reason); }
+        public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
+        public void say(String message) { EntityBody.this.say(message); }
+        public BlockPos setupCell(BlockPos stationPos, dev.playertwo.core.adapter.AdapterRegistry.Cell cell) { return EntityBody.this.setupCell(stationPos, cell); }
+        public boolean skipBlocked(BlockPos p) { return EntityBody.this.skipBlocked(p); }
+        public boolean startEscape(String why) { return EntityBody.this.startEscape(why); }
+        public Map<String, Integer> stored() { return EntityBody.this.stored(); }
+        public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
+        public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
+        public void travel(BlockPos to) { EntityBody.this.travel(to); }
+        public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public ApproachPath.VoxelWorld voxelWorld(BlockPos work) { return EntityBody.this.voxelWorld(work); }
+        public Set<Block> wantedBlocks(String item, dev.playertwo.core.knowledge.Source source) { return EntityBody.this.wantedBlocks(item, source); }
+        public BlockPos waterEdgeNear(BlockPos near, int radius) { return EntityBody.this.waterEdgeNear(near, radius); }
+        public boolean withinWanderBound(BlockPos p) { return EntityBody.this.withinWanderBound(p); }
+        public dev.playertwo.core.knowledge.SeenIndex seen() { return seen; }
+        public void clearSurvey() { finder.clearSurvey(); }
+        public java.util.function.Predicate<BlockPos> within() { return within; }
+        public void within(java.util.function.Predicate<BlockPos> area) { within = area; }
+        public String jobKey() { return jobKey; }
+        public void jobKey(String value) { jobKey = value; }
+        public String jobItem() { return jobItem; }
+        public void jobItem(String value) { jobItem = value; }
+        public int jobBaseline() { return jobBaseline; }
+        public void jobBaseline(int value) { jobBaseline = value; }
+        public int jobTicks() { return jobTicks; }
+        public void jobTicks(int value) { jobTicks = value; }
+        public int incJobTicks() { return ++jobTicks; }
+        public int jobHaveMark() { return jobHaveMark; }
+        public void jobHaveMark(int value) { jobHaveMark = value; }
+        public int jobTotalTicks() { return jobTotalTicks; }
+        public void jobTotalTicks(int value) { jobTotalTicks = value; }
+        public int incJobTotalTicks() { return ++jobTotalTicks; }
+        public BlockPos jobAnchor() { return jobAnchor; }
+        public void jobAnchor(BlockPos value) { jobAnchor = value; }
+        public BlockPos target() { return target; }
+        public void target(BlockPos value) { target = value; }
+        public float mining() { return mining; }
+        public BlockPos miningAt() { return miningAt; }
+        public Map<BlockPos, Float> cellProgress() { return cellProgress; }
+        public Map<String, Boolean> warned() { return warned; }
+        public BlockPos station() { return station; }
+        public Map<BlockPos, Integer> skipUntil() { return skipUntil; }
+        public dev.playertwo.core.nav.SkipRegistry skipRegistry() { return skipRegistry; }
+        public Set<Block> wanted() { return wanted; }
+        public void wanted(Set<Block> value) { wanted = value; }
+        public BlockPos lastBulk() { return lastBulk; }
+        public void lastBulk(BlockPos value) { lastBulk = value; }
+        public BlockPos veinAnchor() { return veinAnchor; }
+        public void veinAnchor(BlockPos value) { veinAnchor = value; }
+        public int scanCooldown() { return scanCooldown; }
+        public void scanCooldown(int value) { scanCooldown = value; }
+        public BlockPos wdAnchor() { return wdAnchor; }
+        public void wdAnchor(BlockPos value) { wdAnchor = value; }
+        public int wdProgressTick() { return wdProgressTick; }
+        public void wdProgressTick(int value) { wdProgressTick = value; }
+        public int wdWorkTick() { return wdWorkTick; }
+        public void wdWorkTick(int value) { wdWorkTick = value; }
+        public int wdInv() { return wdInv; }
+        public void wdInv(int value) { wdInv = value; }
+        public int stuckLevel() { return stuckLevel; }
+        public void stuckLevel(int value) { stuckLevel = value; }
+        public float wdMining() { return wdMining; }
+        public void wdMining(float value) { wdMining = value; }
+        public boolean stuckFlag() { return stuckFlag; }
+        public void stuckFlag(boolean value) { stuckFlag = value; }
+        public boolean pendingAbort() { return pendingAbort; }
+        public void pendingAbort(boolean value) { pendingAbort = value; }
+        public BlockPos wanderTo() { return wanderTo; }
+        public void wanderTo(BlockPos value) { wanderTo = value; }
+        public dev.playertwo.core.plan.SearchCoverage coverage() { return coverage; }
+        public dev.playertwo.core.plan.SearchPlan searchPlan() { return searchPlan; }
+        public void searchPlan(dev.playertwo.core.plan.SearchPlan value) { searchPlan = value; }
+        public BlockPos searchLegTarget() { return searchLegTarget; }
+        public void searchLegTarget(BlockPos value) { searchLegTarget = value; }
+        public int searchLegUntil() { return searchLegUntil; }
+        public void searchLegUntil(int value) { searchLegUntil = value; }
+        public int searchLegProgressAt() { return searchLegProgressAt; }
+        public void searchLegProgressAt(int value) { searchLegProgressAt = value; }
+        public int searchDwellUntil() { return searchDwellUntil; }
+        public void searchDwellUntil(int value) { searchDwellUntil = value; }
+        public double searchLegBestDist() { return searchLegBestDist; }
+        public void searchLegBestDist(double value) { searchLegBestDist = value; }
+        public boolean prospectActive() { return prospectActive; }
+        public void prospectActive(boolean value) { prospectActive = value; }
+        public int lastProspectTick() { return lastProspectTick; }
+        public boolean escaping() { return escaping; }
+        public void escaping(boolean value) { escaping = value; }
+        public BlockPos pillarBase() { return pillarBase; }
+        public void pillarBase(BlockPos value) { pillarBase = value; }
+        public BlockPos detour() { return detour; }
+        public void detour(BlockPos value) { detour = value; }
+        public Deque<BlockPos> scaffold() { return scaffold; }
+        public boolean restocking() { return restocking; }
+        public void restocking(boolean value) { restocking = value; }
+        public BlockPos restockAt() { return restockAt; }
+        public void restockAt(BlockPos value) { restockAt = value; }
+        public Set<BlockPos> tree() { return tree; }
+        public BlockPos replantAt() { return replantAt; }
+        public boolean tearingScaffold() { return tearingScaffold; }
+        public void tearingScaffold(boolean value) { tearingScaffold = value; }
+        public BlockPos navPlanTarget() { return navPlanTarget; }
+        public void navPlanTarget(BlockPos value) { navPlanTarget = value; }
+        public BlockPos navSkipTarget() { return navSkipTarget; }
+        public void navSkipTarget(BlockPos value) { navSkipTarget = value; }
+        public int navSkipUntil() { return navSkipUntil; }
+        public void navSkipUntil(int value) { navSkipUntil = value; }
+        public List<int[]> approachNodes() { return approachNodes; }
+        public void approachNodes(List<int[]> value) { approachNodes = value; }
+        public BlockPos approachTarget() { return approachTarget; }
+        public void approachTarget(BlockPos value) { approachTarget = value; }
+        public int approachIndex() { return approachIndex; }
+        public void approachIndex(int value) { approachIndex = value; }
+        public int approachReplans() { return approachReplans; }
+        public void approachReplans(int value) { approachReplans = value; }
+        public int approachStepSince() { return approachStepSince; }
+        public void approachStepSince(int value) { approachStepSince = value; }
+        public int approachPlacements() { return approachPlacements; }
+        public void approachPlacements(int value) { approachPlacements = value; }
+        public boolean approachRestockTried() { return approachRestockTried; }
+        public void approachRestockTried(boolean value) { approachRestockTried = value; }
+        public boolean approachPartial() { return approachPartial; }
+        public void approachPartial(boolean value) { approachPartial = value; }
+        public double approachBestDist() { return approachBestDist; }
+        public void approachBestDist(double value) { approachBestDist = value; }
+        public int approachBestTick() { return approachBestTick; }
+        public void approachBestTick(int value) { approachBestTick = value; }
+        public boolean approachBackingUp() { return approachBackingUp; }
+        public void approachBackingUp(boolean value) { approachBackingUp = value; }
+        public dev.playertwo.core.nav.PathCommitment commitment() { return commitment; }
+        public BlockPos approachWork() { return approachWork; }
+        public void approachWork(BlockPos value) { approachWork = value; }
+        public boolean approachPreemptive() { return approachPreemptive; }
+        public void approachPreemptive(boolean value) { approachPreemptive = value; }
+        public Map<BlockPos, String> approachPlaced() { return approachPlaced; }
+        public dev.playertwo.core.adapter.AdapterRegistry.Setup chosenSetup() { return chosenSetup; }
+        public boolean derivedRecipeTypes() { return derivedRecipeTypes; }
+        public void derivedRecipeTypes(boolean value) { derivedRecipeTypes = value; }
     }
 }

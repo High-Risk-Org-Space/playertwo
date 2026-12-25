@@ -170,6 +170,8 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/category/navigation/Navigation.java", "Navigation", cat(Category.NAVIGATION), "navigation owner: travel, voxel approach following, portals, swimming, climbing, escape and tidy-up"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/navigation/NavigationHost.java", "NavigationHost", cat(Category.NAVIGATION), "cross-package bridge between Navigation and EntityBody"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/navigation/SwimMoveControl.java", "SwimMoveControl", cat(Category.NAVIGATION), "swim-aware move control"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/planning/Planning.java", "Planning", new Placement.System("Planning"), "planning owner: dispatch, jobs/orders, search legs, watchdog, approach commitment"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/planning/PlanningHost.java", "PlanningHost", new Placement.System("Planning"), "access from the body to the planning owner"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Memory.java", "Memory", new Placement.System("Perception:Memory"), "perception memory owner: shared POI registration, lookup and pricing"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Recognition.java", "Recognition", new Placement.System("Perception:Recognition"), "perception recognition owner: naming what a thing is"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/using/Using.java", "Using", cat(Category.USING), "using owner: use-held-item primitive, food candidates, locators, torches, experience bottles, useOn"),
