@@ -110,6 +110,10 @@ Rules for the separation:
 | dayTime | State management | 1 |
 | job | Planning | 1 |
 | explore | Finding | 1 |
+| carriedLocators | Finding | 12 |
+| locatorNeed | Finding | 16 |
+| useLocator | Using | 20 |
+| biomeHere | Perception: Sight | 4 |
 | work | Planning | 1 |
 | goTo | Navigation | 20 |
 | dimensionId | Finding | 1 |
