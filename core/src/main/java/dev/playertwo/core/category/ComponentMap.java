@@ -172,6 +172,8 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/category/navigation/SwimMoveControl.java", "SwimMoveControl", cat(Category.NAVIGATION), "swim-aware move control"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Memory.java", "Memory", new Placement.System("Perception:Memory"), "perception memory owner: shared POI registration, lookup and pricing"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Recognition.java", "Recognition", new Placement.System("Perception:Recognition"), "perception recognition owner: naming what a thing is"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/using/Using.java", "Using", cat(Category.USING), "using owner: use-held-item primitive, food candidates, locators, torches, experience bottles, useOn"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/using/UsingHost.java", "UsingHost", cat(Category.USING), "access from the using owner to body state and helpers"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/perception/Sight.java", "Sight", new Placement.System("Perception:Sight"), "perception sight owner: line-of-sight scan, biome, surface and nearby block sensing"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/placing/Placer.java", "Placer", cat(Category.PLACING), "placing owner: block placement, scaffolding, build anchoring/execution, station setup"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/placing/PlacingHost.java", "PlacingHost", cat(Category.PLACING), "host contract between EntityBody and the placing owner"),
