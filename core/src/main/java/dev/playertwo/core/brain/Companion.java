@@ -683,7 +683,11 @@ public final class Companion {
             long tod = Math.floorMod(body.dayTime(), 24000);
             if (!(tod >= 12542 && tod < 23460)) {
                 body.decision("sleep-refused", "day", "no bed standing and it is day: cannot sleep until night; obtaining nothing");
-                once(Status.FAILED, "", "I couldn't sleep", "it is day: cannot sleep until night, and no bed is standing");
+                // Record this reason directly: once()/trouble() prefers the body's
+                // last problem ("no bed standing"), which would bury the day reason.
+                recordProblem("I couldn't sleep: it is day: cannot sleep until night, and no bed is standing");
+                body.say(lastProblem + ".");
+                ended("failed", lastProblem); next();
                 return;
             }
             sleepPhase = 1;
