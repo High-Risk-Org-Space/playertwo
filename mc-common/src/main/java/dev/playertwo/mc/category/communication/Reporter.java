@@ -86,6 +86,12 @@ public final class Reporter {
                 me.blockPosition().toShortString(), reason == null ? "" : reason));
     }
 
+    /** Same event, with the body's current mining progress recorded before and after. */
+    public void event(String subsystem, String caller, String action, BlockPos at, String reason) {
+        float mining = host.mining();
+        event(subsystem, caller, action, at, mining, mining, reason);
+    }
+
     /** Brain decision (goal/plan/step/idle/stop) recorded with tick, position and reason. */
     public void decision(String action, String target, String reason) {
         dbg("decision-event decision/brain/" + action
