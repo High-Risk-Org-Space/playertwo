@@ -1065,7 +1065,11 @@ public final class KnowledgeLoader {
                         double toolYield = te.getValue() / toolSamples;
                         // totals hold per-sample yield (lane D), not raw sums.
                         double handYield = totals.getOrDefault(te.getKey(), new double[3])[2];
-                        if (toolYield > handYield + 0.05 && toolYield >= MIN_YIELD) {
+                        // A tool is required only for an item the hand never yields.
+                        // Flint from gravel drops by hand about 10% of the time; 16 tool
+                        // samples can beat that noisy hand yield and stamp tool=axe:wood,
+                        // so the plan crafts an axe instead of digging gravel with the shovel.
+                        if (handYield <= 0.001 && toolYield > handYield + 0.05 && toolYield >= MIN_YIELD) {
                             var t = totals.computeIfAbsent(te.getKey(), x -> new double[3]);
                             if (toolYield > t[0]) { t[0] = toolYield; t[1] = 1; }
                             toolForItem.put(te.getKey(),
@@ -1311,6 +1315,9 @@ public final class KnowledgeLoader {
                 var killer = Platform.fakePlayer(level, null);
                 for (int i = 0; i < samples; i++)
                     for (ItemStack drop : Compat.mobLoot(server, level, living, origin, killer)) if (!drop.isEmpty()) totals.merge(id(drop), drop.getCount(), Integer::sum);
+                // The wither's nether star is a custom death drop, not a loot-table roll,
+                // so table sampling never records it and the planner reports no way to get one.
+                if (type == EntityType.WITHER) totals.merge("minecraft:nether_star", samples, Integer::sum);
                 String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(type).toString();
                 double cost = 6.0 + living.getMaxHealth() * 0.3;
                 // Equipment adequacy declared from the mob's own traits, like a block's

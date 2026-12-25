@@ -118,6 +118,9 @@ public final class Fighting {
             huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;
         }
         LivingEntity prey = acquirePrey(src, traits);
+        // Chasing a teleporting enderman is progress. The no-progress give-up
+        // otherwise ends the hunt while the prey is still being followed.
+        if (prey != null) host.jobTicks(0);
         if (prey == null) {
             survivor.eatIfHurt();
             // At a spawner (or a ghast/blaze anchor) the next one comes to us: wait there, healed,
@@ -207,7 +210,8 @@ public final class Fighting {
                 me.getBoundingBox().inflate(radius, traits.flying() ? 128 : radius, radius),
                 e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
                         && !(e.getId() == huntIgnoreId && me.tickCount < huntIgnoreUntil)
-                        && (me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
+                        && (e instanceof net.minecraft.world.entity.FlyingMob
+                                || me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
         huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
             double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
             if (traits.fireImmune() && traits.ranged() && me.getHealth() < me.getMaxHealth() * 0.75)
