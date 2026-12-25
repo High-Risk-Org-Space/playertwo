@@ -186,7 +186,7 @@ public final class Finder {
      * Returns why not, when neither is within reach; on success portalEntry/portalApproach are set.
      */
     public String scanPortal(boolean netherRoute) {
-        var remembered = WorldData.get(level().getServer()).pois(me.ownerId()).named(
+        var remembered = WorldData.get(level().getServer()).pois(me.dataOwner()).named(
                 Pois.Kind.PORTAL, netherRoute ? "nether" : "end");
         if (remembered.isPresent() && remembered.get().at().dim().equals(dimensionId())) {
             BlockPos at = WorldData.pos(remembered.get().at());
@@ -533,7 +533,7 @@ public final class Finder {
             memory.registerPoi(Pois.Kind.STATION, BuiltInRegistries.BLOCK.getKey(block).toString(), seenAt, 8, "");
             return seenAt;
         }
-        var poi = WorldData.get(level().getServer()).pois(me.ownerId()).named(
+        var poi = WorldData.get(level().getServer()).pois(me.dataOwner()).named(
                 Pois.Kind.STATION, BuiltInRegistries.BLOCK.getKey(block).toString());
         if (poi.isPresent() && poi.get().at().dim().equals(dimensionId())) {
             BlockPos at = WorldData.pos(poi.get().at());
@@ -745,7 +745,7 @@ public final class Finder {
                             memory.registerPoi(Pois.Kind.STATION, id, m.immutable(), 8, "");
                     }
                 }
-        for (var poi : WorldData.get(level().getServer()).pois(me.ownerId()).ofKind(Pois.Kind.STATION)) {
+        for (var poi : WorldData.get(level().getServer()).pois(me.dataOwner()).ofKind(Pois.Kind.STATION)) {
             if (!poi.at().dim().equals(dimensionId()) || found.contains(poi.name())) continue;
             BlockPos at = WorldData.pos(poi.at());
             if (at.distSqr(c) <= (double) scanRadius * scanRadius && level().hasChunkAt(at)

@@ -44,6 +44,8 @@ public class CompanionEntity extends CompanionBase {
 
     dev.playertwo.core.category.inventory.Restock restock() { return restock; }
     private UUID owner;
+    /** Test servers only: ownerless companions on parallel plots must not share orders, POIs or storage. */
+    private UUID plotScope;
     private EntityBody body;
     /** Body's sprint intent on land (clear planned run); swimming sprint is derived in travel(). */
     private boolean sprintWanted;
@@ -158,6 +160,12 @@ public class CompanionEntity extends CompanionBase {
     public void setOwner(ServerPlayer p) { owner = p == null ? null : p.getUUID(); }
     void setOwnerId(UUID id) { owner = id; }
     public UUID ownerId() { return owner; }
+    public void setPlotScope(UUID scope) { plotScope = scope; }
+    /** Key for shared world data. Ownerless test companions use the plot they spawned on. */
+    public UUID dataOwner() {
+        if (owner == null && plotScope != null) return plotScope;
+        return owner;
+    }
 
     public ServerPlayer ownerPlayer() {
         return owner != null && level() instanceof ServerLevel sl ? sl.getServer().getPlayerList().getPlayer(owner) : null;
@@ -488,7 +496,7 @@ public class CompanionEntity extends CompanionBase {
         switch (what) {
             case FLATTEN -> { body().flattenAt(pos); brain().setGoal(new dev.playertwo.core.brain.Goal.Flatten()); }
             case LINK -> {
-                var orders = data.orders(owner);
+                var orders = data.orders(dataOwner());
                 var last = orders.last();
                 if (last.isPresent()) { orders.put(last.get().withLink(WorldData.spot(level, pos))); data.changed(); body().say("Order #" + last.get().id() + " takes things there."); }
                 else body().say("There's no order to link yet.");
@@ -496,9 +504,9 @@ public class CompanionEntity extends CompanionBase {
             case CONTAINER -> {
                 // Round and round: put things here, leave it alone, ordinary.
                 if (!Containers.isStorage(level, pos)) { body().say("That isn't a container."); return true; }
-                var storage = data.storage(owner);
+                var storage = data.storage(dataOwner());
                 var spot = WorldData.spot(level, pos);
-                Containers.observe(level, pos, owner);
+                Containers.observe(level, pos, dataOwner());
                 var next = switch (storage.get(spot).map(dev.playertwo.core.storage.Storage.Chest::mark).orElse(dev.playertwo.core.storage.Storage.Mark.NONE)) {
                     case NONE -> dev.playertwo.core.storage.Storage.Mark.DEPOSIT;
                     case DEPOSIT -> dev.playertwo.core.storage.Storage.Mark.EXCLUDED;

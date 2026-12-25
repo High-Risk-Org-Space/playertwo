@@ -300,7 +300,7 @@ public final class Inventory {
     // ---- accounting, pickup & durability --------------------------------------------------
 
     public Map<String, Integer> stockRules() {
-        return host.restockRules(WorldData.get(level().getServer()).storage(me.ownerId()).stockRules());
+        return host.restockRules(WorldData.get(level().getServer()).storage(me.dataOwner()).stockRules());
     }
 
     public String toolDurability() {

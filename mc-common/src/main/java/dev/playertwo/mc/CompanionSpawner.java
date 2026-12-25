@@ -13,6 +13,11 @@ public final class CompanionSpawner {
         CompanionEntity e = CompanionEntity.TYPE.spawn(level, pos, MobSpawnType.COMMAND);
         if (e == null) return null;
         if (owner != null) e.setOwner(owner);
+        else if (TickSprint.testMode()) {
+            // Plot spacing is 1024. Bucket by the spawn plot so a companion that walks away keeps its own orders/POIs.
+            long plot = Math.floorDiv(pos.getX() + 512, 1024);
+            e.setPlotScope(new java.util.UUID(2L, plot));
+        }
         e.setCustomName(net.minecraft.network.chat.Component.literal(CompanionEntity.nameFor(nextNumber(level, e))));
         RosterStore.track(e);
         e.body().glanceStorage();

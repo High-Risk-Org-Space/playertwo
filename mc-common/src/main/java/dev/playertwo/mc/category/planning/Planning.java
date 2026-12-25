@@ -179,6 +179,10 @@ public final class Planning {
             host.pendingAbort(false); host.relocateProspect("watchdog abort");
         }
         if (source.kind() == Source.Kind.BLOCK && host.replantAt() != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) host.pendingAbort(false); // waiting on our tree is progress
+        // Standing beside a planted crop while it ripens is the work. The watchdog
+        // otherwise aborts the grow step ("I can't get to minecraft:potatoes") and
+        // the planner drops the crop for an oak-log tool chain.
+        if (source.kind() == Source.Kind.GROW) host.pendingAbort(false);
         if (stuckAbort()) { host.fail(host.below(6) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
@@ -279,6 +283,13 @@ public final class Planning {
             case RANCH: return host.ranchStep(source, item, count);
             case GROW: return host.growStep(source, item, count);
             case INTERACT: return host.interactStep(source, item);
+            case FISHING: {
+                // Anchor the fish order: a spot taken from the current position changes as
+                // the companion walks to water, and WorkRunner resets the cast whenever the order changes.
+                var at = host.jobAnchor() != null ? host.jobAnchor() : host.me().blockPosition();
+                var order = dev.playertwo.core.work.Order.of(0, "fish", WorldData.spot(host.level(), at), 16);
+                return host.run(order);
+            }
             default:
                 if (host.warned().put(source.kind().name(), true) == null) host.say("I can't do " + source.kind().name().toLowerCase(Locale.ROOT) + " sources yet.");
                 endJob();

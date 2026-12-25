@@ -300,7 +300,7 @@ final class PageMenu extends ChestMenu {
             button(i, new ItemStack(jobIcon(job)), title(job), b -> {
                 if (b == 1) {
                     var data = WorldData.get(player.getServer());
-                    var o = data.orders(companion.ownerId()).add(job, WorldData.spot(player.serverLevel(), player.blockPosition()), dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS);
+                    var o = data.orders(companion.dataOwner()).add(job, WorldData.spot(player.serverLevel(), player.blockPosition()), dev.playertwo.core.brain.CommandParser.DEFAULT_RADIUS);
                     data.changed();
                     tell("Order " + o.describe() + ".");
                     start(new dev.playertwo.core.brain.Goal.Duty());
@@ -314,7 +314,7 @@ final class PageMenu extends ChestMenu {
 
     private void orders() {
         var data = WorldData.get(player.getServer());
-        var orders = data.orders(companion.ownerId());
+        var orders = data.orders(companion.dataOwner());
         var shown = paged(new ArrayList<>(orders.all()));
         for (int i = 0; i < shown.size(); i++) {
             var o = shown.get(i);
