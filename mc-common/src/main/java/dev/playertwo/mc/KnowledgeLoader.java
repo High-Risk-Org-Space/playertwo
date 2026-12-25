@@ -87,6 +87,12 @@ public final class KnowledgeLoader {
         loadMobSources(server);
         loadInteractSources(server);
         ADAPTERS.forEachExtraSource(KNOWLEDGE::addSource);
+        // Fishing is a production route for fish. Without it "get 1 cod" hunts a
+        // cod mob and crafts a sword from oak logs while a rod and water are already there.
+        for (String fish : List.of("minecraft:cod", "minecraft:salmon", "minecraft:pufferfish", "minecraft:tropical_fish")) {
+            if (BuiltInRegistries.ITEM.containsKey(Compat.id(fish)))
+                KNOWLEDGE.addSource(fish, new Source(Source.Kind.FISHING, "minecraft:water", 1.0, 8.0, "minecraft:fishing_rod"));
+        }
         registerTools();
         registerPriors(server);
         Set<String> uncovered = ADAPTERS.uncovered(SEEN_TYPES);
@@ -1096,7 +1102,11 @@ public final class KnowledgeLoader {
                     // Worldgen/structure materials are exempt however many recipes (mod conversions included) also produce them.
                     boolean natural = ADAPTERS.isNaturalBlock(blockId) || isWorldgenMaterial(sample);
                     boolean structureOnly = !natural && STRUCTURE_BLOCKS.contains(blockId);
-                    if (selfDrop && !prospectable && !natural && !structureOnly && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
+                    // Cast blocks (obsidian) are manufactured by fluid contact. A mod recipe whose
+                    // output is a vanilla item is registered even when that mod is absent, and that
+                    // recipe must not erase the cast source (cast 3 obsidian: sources=[]).
+                    var castReq = ADAPTERS.castRequires(blockId);
+                    if (castReq == null && selfDrop && !prospectable && !natural && !structureOnly && !KNOWLEDGE.recipesFor(item).isEmpty()) continue;
                     // Breaking a crafted block back down (hay bale -> wheat, bookshelf -> book) is dismantling
                     // somebody's placed block, not a way to obtain the item: it made the planner wander off
                     // looking for hay bales instead of harvesting the ripe field in front of it.
@@ -1109,7 +1119,7 @@ public final class KnowledgeLoader {
                             // recipe, so potted_bamboo slipped through and outbid crafting sticks
                             // from logs once log sources were excluded (run 50650680575).
                             || blockId.contains(":potted_");
-                    if (!prospectable && !natural && !structureOnly && placedForm) continue;
+                    if (castReq == null && !prospectable && !natural && !structureOnly && placedForm) continue;
                     // Incidental loot (stick from leaves/dead bush, string from
                     // cobweb) is not excluded: sampled yield + rarity prior
                     // price it against crafting/hunting, and a seen source
@@ -1119,7 +1129,6 @@ public final class KnowledgeLoader {
                     // facts only (no item-id checks): waterside from block
                     // behaviour class, cast from adapter declaration, natural
                     // from worldgen/adapter data.
-                    var castReq = ADAPTERS.castRequires(blockId);
                     var route = dev.playertwo.core.plan.SearchDerivation.derive(
                             new dev.playertwo.core.plan.SearchDerivation.Facts(prospectable,
                                     block instanceof net.minecraft.world.level.block.SugarCaneBlock,
