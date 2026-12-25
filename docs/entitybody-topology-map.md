@@ -36,7 +36,7 @@ Rules for the separation:
 | Farming | 9 | 9 | mc/category/farming/ (Farming) | extracted; EntityBody keeps delegating wrappers |
 | Crafting | 52 | 52 | mc/category/crafting/ (Crafter) | extracted; EntityBody keeps delegating wrappers |
 | Inventory | 43 | 43 | mc/category/inventory/ (Inventory) | extracted; EntityBody keeps delegating wrappers |
-| Using | 12 | 155 | mc/category/using/ | in EntityBody, extraction pending |
+| Using | 12 | 155 | mc/category/using/ | extracted; EntityBody keeps delegating wrappers |
 | Interaction | 34 | 34 | mc/category/interaction/ (Interaction) | extracted; EntityBody keeps delegating wrappers |
 | Perception: Sight | 9 | 9 | mc/category/perception/ (Sight) | extracted; EntityBody keeps delegating wrappers |
 | Perception: Memory | 7 | 7 | mc/category/perception/ (Memory) | extracted; EntityBody keeps delegating wrappers |

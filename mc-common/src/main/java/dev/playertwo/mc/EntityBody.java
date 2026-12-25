@@ -93,6 +93,8 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** Using owner. */
+    final dev.playertwo.mc.category.using.Using using;
     /** Placing category owner. */
     final dev.playertwo.mc.category.placing.Placer placer;
     /** Navigation owner. */
@@ -122,6 +124,7 @@ final class EntityBody implements Body {
         reporter.bind(new CommunicationAccess());
         sight = new dev.playertwo.mc.category.perception.Sight(me, seen, SCAN_RADIUS);
         memory = new dev.playertwo.mc.category.perception.Memory(me, seen, reporter);
+        using = new dev.playertwo.mc.category.using.Using(new UsingAccess());
         placer = new dev.playertwo.mc.category.placing.Placer(me, reporter, sight, memory, new PlacingAccess());
         navigation = new dev.playertwo.mc.category.navigation.Navigation(me, new NavigationAccess());
         interaction = new dev.playertwo.mc.category.interaction.Interaction(new InteractionAccess());
@@ -218,103 +221,19 @@ final class EntityBody implements Body {
     // consequence vanilla does not apply to a mob: nutrition into own hunger.
     // No per-item executor: Sustenance states intent, UseHeldItem derives kind/hand.
 
-    private ItemStack usingStack;
-    private int usingUntil;
-    private dev.playertwo.core.survival.UseHeldItem.Facts usingFacts;
 
-    boolean usingHeldItem() { return usingStack != null; }
+    boolean usingHeldItem() { return using.usingHeldItem(); }
 
     /** Start using the inventory stack in {@code slot}; RUNNING until finished. */
-    Status useHeldItem(int slot) {
-        ItemStack stack = me.inventory.getItem(slot);
-        if (stack.isEmpty()) return Status.SUCCESS;
-        var facts = Compat.useFacts(stack, me);
-        var plan = dev.playertwo.core.survival.UseHeldItem.derive(facts);
-        if (!plan.usable()) {
-            event("survival", "useHeldItem", "not-usable", me.blockPosition(),
-                    facts.item() + " " + plan.reason());
-            return Status.SUCCESS;
-        }
-        if (plan.kind() == dev.playertwo.core.survival.UseHeldItem.Kind.HOLD) {
-            // Death-save: hold in offhand so vanilla death protection applies.
-            ItemStack held = me.inventory.removeItem(slot, 1);
-            ItemStack previous = me.getItemBySlot(EquipmentSlot.OFFHAND);
-            if (!previous.isEmpty()) keepOrDrop(previous.copy());
-            me.setItemSlot(EquipmentSlot.OFFHAND, held);
-            event("survival", "useHeldItem", "hold-offhand", me.blockPosition(),
-                    facts.item() + " " + plan.reason());
-            cleanEmpty();
-            return Status.SUCCESS;
-        }
-        usingStack = me.inventory.removeItem(slot, 1);
-        usingFacts = facts;
-        usingUntil = me.tickCount + plan.durationTicks();
-        ItemStack previous = me.getItemBySlot(EquipmentSlot.MAINHAND);
-        if (!previous.isEmpty()) keepOrDrop(previous.copy());
-        me.setItemSlot(EquipmentSlot.MAINHAND, usingStack);
-        me.startUsingItem(InteractionHand.MAIN_HAND);
-        event("survival", "useHeldItem", plan.kind().name().toLowerCase(java.util.Locale.ROOT),
-                me.blockPosition(), facts.item() + " duration=" + plan.durationTicks()
-                + " nutrition=" + facts.nutrition() + " ownHunger=" + me.hunger().food());
-        cleanEmpty();
-        return Status.RUNNING;
-    }
+    Status useHeldItem(int slot) { return using.useHeldItem(slot); }
 
     /** One tick of an in-progress use; finishes through the item itself. */
-    Status useHeldItemStep() {
-        if (usingStack == null) return Status.SUCCESS;
-        if (me.tickCount < usingUntil && me.getItemBySlot(EquipmentSlot.MAINHAND) == usingStack) {
-            if (me.tickCount % 4 == 0) me.swing(InteractionHand.MAIN_HAND);
-            return Status.RUNNING;
-        }
-        ItemStack stack = usingStack;
-        var facts = usingFacts;
-        usingStack = null; usingFacts = null;
-        me.stopUsingItem();
-        ItemStack hand = me.getItemBySlot(EquipmentSlot.MAINHAND);
-        if (hand == stack) {
-            // The item's own finish: potion effects, milk cure, food effects and
-            // the remainder (bottle/bowl/bucket) are the game's, not a table here.
-            ItemStack remainder = stack.finishUsingItem(level(), me);
-            me.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            if (remainder != null && !remainder.isEmpty() && remainder != stack) keepOrDrop(remainder);
-            else if (!stack.isEmpty()) keepOrDrop(stack);
-        } else {
-            // Vanilla already completed the use and left the remainder in hand.
-            me.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-            if (!hand.isEmpty()) keepOrDrop(hand);
-        }
-        if (facts != null && facts.nutrition() > 0)
-            me.hunger().eat(facts.nutrition(), (float) facts.saturation());
-        event("survival", "useHeldItem", "finished", me.blockPosition(),
-                (facts == null ? "?" : facts.item()) + " ownHunger=" + me.hunger().food()
-                + " health=" + Math.round(me.getHealth()) + "/" + Math.round(me.getMaxHealth()));
-        cleanEmpty();
-        return Status.SUCCESS;
-    }
+    Status useHeldItemStep() { return using.useHeldItemStep(); }
 
-    @Override public int hungerNeed() {
-        return me.hunger().nutritionToObtain(
-                dev.playertwo.core.survival.Sustenance.carriedNutrition(survivor.carriedOptions()));
-    }
+    @Override public int hungerNeed() { return using.hungerNeed(); }
 
     /** Food candidates derived from item nutrition data + planner knowledge (sourced/crafted). */
-    @Override public Map<String, Integer> foodCandidates() {
-        var knowledge = KnowledgeLoader.KNOWLEDGE;
-        Map<String, Integer> out = new TreeMap<>();
-        for (Item item : BuiltInRegistries.ITEM) {
-            ItemStack stack = new ItemStack(item);
-            var facts = Compat.useFacts(stack, me);
-            if (facts.nutrition() <= 0 || facts.harmful()) continue;
-            if (dev.playertwo.core.survival.UseHeldItem.derive(facts).kind()
-                    != dev.playertwo.core.survival.UseHeldItem.Kind.EAT) continue;
-            String id = facts.item();
-            if (!PrefsStore.PREFS.allowed(id)) continue;
-            if (!knowledge.sourced().contains(id) && !knowledge.crafted().contains(id)) continue;
-            out.put(id, facts.nutrition());
-        }
-        return out;
-    }
+    @Override public Map<String, Integer> foodCandidates() { return using.foodCandidates(); }
 
 
     private java.util.function.Predicate<BlockPos> within;
@@ -339,7 +258,7 @@ final class EntityBody implements Body {
 
     @Override public Status retrieve(Goal.Retrieve r) { return inv.retrieve(r); }
     void noteFought(LivingEntity enemy) { lastFought = enemy; }
-    boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
+    boolean placeTorch(BlockPos p) { return using.placeTorch(p); }
 
     @Override public Status deliver(String item, int count, String to) { markWork(); return logistics.deliver(item, count, to); }
     @Override
@@ -367,24 +286,7 @@ final class EntityBody implements Body {
     @Override public String locatorNeed(String exploreKind) { return finder.locatorNeed(exploreKind); }
 
     /** Use a carried locator through the general Using path; data updates stay on the stack. */
-    void useLocator(String item) {
-        for (int i = 0; i < me.inventory.getContainerSize(); i++) {
-            ItemStack s = me.inventory.getItem(i);
-            if (s.isEmpty() || !idOf(s).equals(item)) continue;
-            ItemStack held = me.inventory.removeItem(i, 1);
-            ServerPlayer fake = fakePlayer();
-            fake.setPos(me.getX(), me.getY(), me.getZ());
-            fake.setItemInHand(InteractionHand.MAIN_HAND, held);
-            fake.gameMode.useItem(fake, level(), held, InteractionHand.MAIN_HAND);
-            ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
-            fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            if (!after.isEmpty()) keepOrDrop(after);
-            me.swing(InteractionHand.MAIN_HAND);
-            event("finding", "locator", "use", me.blockPosition(), item + " via general using");
-            cleanEmpty();
-            return;
-        }
-    }
+    void useLocator(String item) { using.useLocator(item); }
 
     /** Biome id where the companion stands. */
     String biomeHere() { return sight.biomeHere(); }
@@ -1737,13 +1639,7 @@ final class EntityBody implements Body {
         return null;
     }
 
-    private void torchIfDark(BlockPos p) {
-        if (prospectAdvances % 7 != 6 || count("minecraft:torch") == 0) return;
-        if (level().getBlockState(p).isAir() && level().getBlockState(p.below()).isSolid() && mayChange(p)) {
-            level().setBlock(p, net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3);
-            removeItems("minecraft:torch", 1);
-        }
-    }
+    private void torchIfDark(BlockPos p) { using.torchIfDark(p); }
 
     // Stair-blocked evidence: which directions blocked at this exact spot, and why.
     private BlockPos stairBlockedAt;
@@ -2635,44 +2531,8 @@ final class EntityBody implements Body {
     @Override public List<Need> interactionNeeds(String name, String item) { return interaction.interactionNeeds(name, item); }
     @Override public int levelBlocker() { return state.levelBlocker(); }
     @Override public int experienceLevel() { return state.experienceLevel(); }
-    @Override public String experienceItem() {
-        // Derived from the item registry: whatever item class grants experience on use.
-        for (var item : BuiltInRegistries.ITEM)
-            if (item instanceof net.minecraft.world.item.ExperienceBottleItem)
-                return BuiltInRegistries.ITEM.getKey(item).toString();
-        return null;
-    }
-    private int gainLevelWait;
-    @Override public Status gainLevels(int levels) {
-        if (me.experience().level() >= levels) return Status.SUCCESS;
-        String bottle = experienceItem();
-        // Orbs from earlier throws, any age, within reach are ours.
-        int points = 0;
-        for (var orb : level().getEntitiesOfClass(net.minecraft.world.entity.ExperienceOrb.class,
-                me.getBoundingBox().inflate(3.0), e -> e.isAlive())) {
-            points += orb.getValue(); orb.discard();
-        }
-        if (points > 0) me.gainXp(points, "bottle");
-        if (me.experience().level() >= levels) return Status.SUCCESS;
-        if (bottle == null || count(bottle) == 0) {
-            // A thrown bottle may still be in flight; wait briefly before failing.
-            if (++gainLevelWait <= 40) return Status.RUNNING;
-            gainLevelWait = 0;
-            return Status.FAILED;
-        }
-        gainLevelWait = 0;
-        // Throw one bottle at our feet through the real item use, absorb its orbs.
-        ServerPlayer fake = fakePlayer();
-        fake.setPos(me.getX(), me.getY(), me.getZ());
-        fake.setXRot(90f);
-        ItemStack hand = new ItemStack(item(bottle), 1);
-        fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
-        fake.gameMode.useItem(fake, level(), hand, InteractionHand.MAIN_HAND);
-        removeItems(bottle, 1);
-        me.swing(InteractionHand.MAIN_HAND);
-        absorbXp(me.getBoundingBox().inflate(3.0), "bottle");
-        return Status.RUNNING;
-    }
+    @Override public String experienceItem() { return using.experienceItem(); }
+    @Override public Status gainLevels(int levels) { return using.gainLevels(levels); }
 
     /** Waiting beside a station isn't being stuck. */
     void waitingAt(BlockPos p) { crafter.waitingAt(p); }
@@ -2850,32 +2710,11 @@ final class EntityBody implements Body {
     private Status dropCraft(Recipe r, int runs, RecipeSupport sup) { return crafter.dropCraft(r, runs, sup); }
 
     /** Right-click a block with one of the carried item; whatever the hand holds afterwards (an emptied bucket) comes back to us. */
-    void useOn(BlockPos at, String item) { useOn(at, item, net.minecraft.core.Direction.UP); }
+    void useOn(BlockPos at, String item) { using.useOn(at, item); }
 
-    void useOn(BlockPos at, String item, net.minecraft.core.Direction face) {
-        useOn(at, item, face, isAe2Part(item));
-    }
+    void useOn(BlockPos at, String item, net.minecraft.core.Direction face) { using.useOn(at, item, face); }
 
-    void useOn(BlockPos at, String item, net.minecraft.core.Direction face, boolean shift) {
-        ServerPlayer fake = fakePlayer();
-        fake.setPos(me.getX(), me.getY(), me.getZ());
-        // Shift-click: an AE2 block's own use swallows a plain click before the held
-        // cable part is ever used (arena-proven on controller and interface faces);
-        // sneaking bypasses block use, as a player placing against a machine does. On a
-        // cable bus itself the click stays plain: shift-clicking a bus with a terminal
-        // consumed the terminal and placed nothing (arena-proven), where a player's
-        // plain click on the bus face fits the part there.
-        fake.setShiftKeyDown(shift);
-        ItemStack hand = stackOf(item, 1);
-        fake.setItemInHand(InteractionHand.MAIN_HAND, hand);
-        fake.gameMode.useItemOn(fake, level(), hand, InteractionHand.MAIN_HAND,
-                new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(at).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5), face, at, false));
-        me.swing(InteractionHand.MAIN_HAND);
-        ItemStack after = fake.getItemInHand(InteractionHand.MAIN_HAND);
-        fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-        fake.setShiftKeyDown(false);
-        if (!item.equals("minecraft:air") && (after.isEmpty() || !qualifiedId(after).equals(item))) { removeItems(item, 1); if (!after.isEmpty()) giveItem(qualifiedId(after), after.getCount()); }
-    }
+    void useOn(BlockPos at, String item, net.minecraft.core.Direction face, boolean shift) { using.useOn(at, item, face, shift); }
 
 
     /** Set blocks down around the station, wait for them to change, take them back. */
@@ -4052,5 +3891,32 @@ final class EntityBody implements Body {
         public int veinModUntil() { return veinModUntil; }
         public Set<Block> wanted() { return wanted; }
         public void wanted(Set<Block> value) { wanted = value; }
+    }
+
+    /** Using owner reaches body state and helpers through this; it does not own them. */
+    private final class UsingAccess implements dev.playertwo.mc.category.using.UsingHost {
+        public CompanionEntity me() { return me; }
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public net.minecraft.world.Container inventory() { return me.inventory; }
+        public dev.playertwo.core.category.state.Hunger hunger() { return me.hunger(); }
+        public dev.playertwo.core.progress.Experience experience() { return me.experience(); }
+        public void gainXp(int points, String source) { me.gainXp(points, source); }
+        public void keepOrDrop(ItemStack stack) { EntityBody.this.keepOrDrop(stack); }
+        public void cleanEmpty() { EntityBody.this.cleanEmpty(); }
+        public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
+        public java.util.List<dev.playertwo.core.survival.Sustenance.Option> carriedOptions() { return survivor.carriedOptions(); }
+        public boolean placeTorch(BlockPos p) { return survivor.placeTorch(p); }
+        public boolean allowed(String id) { return PrefsStore.PREFS.allowed(id); }
+        public boolean foodKnown(String id) { var k = KnowledgeLoader.KNOWLEDGE; return k.sourced().contains(id) || k.crafted().contains(id); }
+        public ServerPlayer fakePlayer() { return EntityBody.this.fakePlayer(); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public boolean mayChange(BlockPos p) { return EntityBody.this.mayChange(p); }
+        public int prospectAdvances() { return prospectAdvances; }
+        public Item item(String id) { return EntityBody.item(id); }
+        public void removeItems(String id, int n) { EntityBody.this.removeItems(id, n); }
+        public void absorbXp(net.minecraft.world.phys.AABB box, String source) { EntityBody.this.absorbXp(box, source); }
+        public ItemStack stackOf(String id, int n) { return EntityBody.this.stackOf(id, n); }
+        public String qualifiedId(ItemStack s) { return EntityBody.qualifiedId(s); }
+        public void giveItem(String id, int n) { EntityBody.this.giveItem(id, n); }
     }
 }
