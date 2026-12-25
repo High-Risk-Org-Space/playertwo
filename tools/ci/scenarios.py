@@ -2325,7 +2325,7 @@ SCENARIOS.append(("explore east beyond the loaded chunks", 180, explore_east))
 
 def find_compass_carried(ox):
     """Carried declared locator naming the biome: use it, read coords, navigate there."""
-    gear = [f'companion give minecraft:compass 1 "data-{{BiomeID:\"minecraft:plains\",FoundX:{ox+20},FoundZ:5}}"']
+    gear = [f"companion give minecraft:compass 1 \"data-{{BiomeID:'minecraft:plains',FoundX:{ox+20},FoundZ:5}}\""]
     return [], (ox + 5, -60, 5), gear, "find biome minecraft:plains", \
         lambda y, inv, log: "route=COMPASS" in log and "Found minecraft:plains." in log
 
