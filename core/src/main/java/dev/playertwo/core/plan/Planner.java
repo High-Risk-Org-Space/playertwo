@@ -1006,6 +1006,13 @@ public final class Planner {
     }
 
     /** Satisfy an ingredient slot with the cheapest of its alternatives, preferring plentiful held items, then preferred materials. */
+
+    /** Coal or charcoal already held or stored. Unseen coal must not beat plank fuel,
+     *  or the first charcoal batch searches coal instead of burning planks from the logs. */
+    private static boolean coalFuelReady(List<String> alts, State in) {
+        return alts.stream().anyMatch(x -> (x.endsWith(":coal") || x.endsWith(":charcoal"))
+                && (in.have.getOrDefault(x, 0) > 0 || in.stored.getOrDefault(x, 0) > 0));
+    }
     private State obtainAny(Ingredient ing, int runs, State in, Deque<String> stack, int depth) {
         List<String> alts = new ArrayList<>();
         for (String a : ing.alternatives()) if (prefs.allowed(a)) alts.add(a);
@@ -1016,7 +1023,7 @@ public final class Planner {
         if (ing.uneven()) {
             for (String a : alts) {
                 int need = ing.countFor(a) * runs;
-                if (a.endsWith("_planks") && alts.stream().anyMatch(x -> x.endsWith(":coal") || x.endsWith(":charcoal"))) continue;
+                if (a.endsWith("_planks") && coalFuelReady(alts, in)) continue;
                 if (in.have.getOrDefault(a, 0) >= need) {
                     State s = in.copy();
                     s.have.merge(a, -need, Integer::sum);
@@ -1044,8 +1051,13 @@ public final class Planner {
                 // Burning planks is burning building material: coal/charcoal in sight
                 // wins even though held planks look free, or the shield's wood goes
                 // up the furnace and the companion wanders after logs (#68 iron).
-                if (a.endsWith("_planks") && alts.stream().anyMatch(x -> x.endsWith(":coal") || x.endsWith(":charcoal")))
+                if (a.endsWith("_planks") && coalFuelReady(alts, in))
                     t.cost += need * 3.0;
+                // Coal/charcoal that is not already held is a search, not fuel in hand.
+                // Pricing that search below plank fuel made the charcoal bootstrap
+                // wander for coal while logs that could be burned were carried.
+                if ((a.endsWith(":coal") || a.endsWith(":charcoal")) && !coalFuelReady(alts, in))
+                    t.cost += 40.0;
                 best = cheaper(best, t);
             }
             return best;

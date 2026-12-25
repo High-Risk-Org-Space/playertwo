@@ -943,15 +943,29 @@ public final class Companion {
         var inv = usable();
         Map<String, Integer> stored = body.stored();
         Map<String, Integer> peerSpares = body.peerSpares();
+        // A marked slot that can be topped up from a chest must not wait behind a
+        // keep rule that needs a gathering trip. Restock-from-chest wandered off
+        // on "keep 4 stick" and never withdrew the marked torches.
+        String fallback = null;
+        int fallbackTarget = 0;
         for (var rule : body.stockRules().entrySet()) {
             if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue() || resting(rule.getKey())) continue;
             var plan = planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()),
                     body.nearbyStations(), stored, peerSpares);
             if (!plan.feasible() || freeOnly && !isFreeToolPlan(plan)) continue;
-            body.decision("stock-rule", rule.getKey(),
-                    "player stock rule " + inv.getOrDefault(rule.getKey(), 0) + " below " + rule.getValue()
+            if (isFreeToolPlan(plan)) {
+                body.decision("stock-rule", rule.getKey(),
+                        "player stock rule " + inv.getOrDefault(rule.getKey(), 0) + " below " + rule.getValue()
+                                + "; before default stocking");
+                return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
+            }
+            if (fallback == null) { fallback = rule.getKey(); fallbackTarget = rule.getValue(); }
+        }
+        if (fallback != null) {
+            body.decision("stock-rule", fallback,
+                    "player stock rule " + inv.getOrDefault(fallback, 0) + " below " + fallbackTarget
                             + "; before default stocking");
-            return Optional.of(new Goal.Obtain(rule.getKey(), rule.getValue()));
+            return Optional.of(new Goal.Obtain(fallback, fallbackTarget));
         }
         return Optional.empty();
     }
