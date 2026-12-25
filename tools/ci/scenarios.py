@@ -2834,6 +2834,10 @@ register_modded_build_scenarios(MOD_SCENARIOS, send)
 from power_scenarios import register_power_scenarios
 register_power_scenarios(SCENARIOS, MOD_SCENARIOS, probe)
 
+# Dedicated Sight / Memory / Recognition / State coverage lives in its own file.
+from coverage_scenarios import register_coverage_scenarios
+register_coverage_scenarios(SCENARIOS, probe, send, lambda: LAST[0])
+
 SUFFIX = os.environ.get("SCENARIO_SET", "")
 if SUFFIX in ("base", "segments", "playthrough"): SUFFIX = ""  # base set; "segments" is the playthrough workflow marker, not a scenario set
 if SUFFIX: SCENARIOS = MOD_SCENARIOS[SUFFIX]

@@ -133,6 +133,7 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/Containers.java", "Containers", cat(Category.INVENTORY), "container recognition and contents"),
             c("mc-common/src/main/java/dev/playertwo/mc/DebugLog.java", "DebugLog", INFRA, "debug trace log"),
             c("mc-common/src/main/java/dev/playertwo/mc/TickSprint.java", "TickSprint", INFRA, "test-only tick sprint (1.20.1 unlimited TPS)"),
+            c("mc-common/src/main/java/dev/playertwo/mc/TestOwner.java", "TestOwner", INFRA, "test-only fake owner for follow/come/stay scenarios"),
             c("mc-common/src/main/java/dev/playertwo/mc/DragonFight.java", "DragonFight", cat(Category.FIGHTING), "dragon fight composition executor; rename pending EntityBody split"),
             c("mc-common/src/main/java/dev/playertwo/mc/EnchantWork.java", "EnchantWork", cat(Category.INTERACTION), "enchanting table, anvil and grindstone menus; rename pending EntityBody split"),
             c("mc-common/src/main/java/dev/playertwo/mc/EntityBody.java", "EntityBody", GOAL, "platform Body implementation spanning categories; split pending PR 208/209 merge"),
