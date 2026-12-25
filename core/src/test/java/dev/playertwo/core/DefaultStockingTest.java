@@ -44,9 +44,9 @@ class DefaultStockingTest {
         var worn = new java.util.ArrayList<>(fullKit());
         worn.set(1, copy("minecraft:stone_axe", "axe", 1, 0.05));
         var needs = DefaultStocking.assess(catalog, worn, Map.of(), k -> 5);
-        assertEquals(1, needs.size());
-        assertEquals("axe", needs.get(0).kind());
-        assertTrue(needs.get(0).copies() >= 1);
+        var axe = needs.stream().filter(n -> n.kind().equals("axe")).findFirst().orElseThrow();
+        assertEquals(0.05, axe.coverage(), 1e-9);
+        assertTrue(axe.copies() >= 1);
 
         var pair = new java.util.ArrayList<>(fullKit());
         pair.add(copy("minecraft:iron_axe", "axe", 2, 1));

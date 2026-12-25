@@ -79,6 +79,11 @@ public final class ToolCatalog {
 
     /** Tool category ({@code "pickaxe"}, {@code "axe"}, etc.) for a known tool, or {@code null}. */
     public String kindOf(String item) {
+        // Deterministic: an axe is a digging kind first, a weapon second.
+        for (String kind : DIGGING_KINDS) {
+            var byTier = tools.get(kind);
+            if (byTier != null) for (var set : byTier) if (set.contains(item)) return kind;
+        }
         for (var e : tools.entrySet()) {
             for (var set : e.getValue()) if (set.contains(item)) return e.getKey();
         }

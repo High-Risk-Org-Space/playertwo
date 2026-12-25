@@ -3,7 +3,7 @@
 What it does: the companion keeps a working kit without being told —
 one tool for each digging type (pickaxe, axe, shovel, hoe, shears),
 a spare when the held copies are nearly worn out, and basic supplies
-(torches, food, scaffold blocks, sticks). Example: its only axe is at
+(torches from storage; food/scaffold/arrows keep targets stay inventory policy). Example: its only axe is at
 5% durability and a stone axe sits in the base chest; before the next
 goal it withdraws that axe. With no chest axe but planks and sticks
 carried, it crafts one. The goal it was on does not change.
@@ -35,10 +35,10 @@ carried, it crafts one. The goal it was on does not change.
 - Source order is the planner's ordinary order: remembered storage
   first (withdraw from chest), then peer spares, then craft/gather.
   Stocking adds no source rules of its own.
-- Basic supplies top up to the one inventory policy's keep targets
-  (torches, food, arrows, scaffold) only from storage/carried
-  materials — stocking never sends the companion gathering torches
-  across the map; gathering supplies is an idle want / order.
+- Basic supplies top up to the one inventory policy's keep target
+  (torches) only from remembered storage — stocking never sends the
+  companion gathering supplies across the map; gathering supplies is
+  an idle want / order, and food is the hunger chore.
 - Deposit excess stays the inventory policy's job: copies above the
   coverage target are surplus and auto-deposit at base. Keep-copy
   counts derive from the same coverage target, so stocking and

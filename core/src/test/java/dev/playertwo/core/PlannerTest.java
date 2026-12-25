@@ -659,7 +659,7 @@ class PlannerTest {
         };
         // The fixture only knows a wooden pickaxe recipe; give it the rest of the tool
         // progression so the tag wants have something feasible to plan, as in game.
-        for (String tool : List.of("wooden_pickaxe", "wooden_axe", "wooden_shovel", "stone_pickaxe", "stone_axe", "stone_shovel"))
+        for (String tool : List.of("wooden_pickaxe", "wooden_axe", "wooden_shovel", "stone_pickaxe", "stone_axe", "stone_shovel", "stone_hoe", "shears"))
             k.addRecipe(new Recipe(tool, "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_planks")), "minecraft:" + tool, 1));
         var c = new Companion(body, new Planner(k, ad, prefs, new ToolCatalog(), Availability.NONE), prefs);
         for (int i = 0; i < 12; i++) {
@@ -670,9 +670,13 @@ class PlannerTest {
             c.setGoal(new Goal.Follow());
         }
         System.out.println("idle progression order=" + order);
-        assertTrue(order.size() >= 7, "order=" + order);
-        assertEquals(List.of("minecraft:wooden_pickaxe", "minecraft:wooden_axe", "minecraft:wooden_shovel",
-                "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel", "minecraft:cobblestone"), order.subList(0, 7), "order=" + order);
+        assertTrue(order.size() >= 11, "order=" + order);
+        // Default stocking first: one adequate tool per digging kind, then
+        // spare coverage per kind, then the material idle wants.
+        assertEquals(List.of("minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel",
+                "minecraft:stone_hoe", "minecraft:shears",
+                "minecraft:stone_pickaxe", "minecraft:stone_axe", "minecraft:stone_shovel",
+                "minecraft:stone_hoe", "minecraft:shears", "minecraft:cobblestone"), order.subList(0, 11), "order=" + order);
     }
 
     @Test

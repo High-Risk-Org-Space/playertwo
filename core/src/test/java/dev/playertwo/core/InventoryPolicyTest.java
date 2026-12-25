@@ -32,7 +32,7 @@ class InventoryPolicyTest {
     @Test void plannerSparePickaxesAreKit() {
         var p = InventoryPolicy.of(Map.of(), Map.of(), null);
         assertEquals(4, p.keepCopies("pickaxe")); // planner prospecting kit: 2 cheap + 2 ore
-        assertEquals(2, p.keepCopies("axe"));
+        assertEquals(3, p.keepCopies("axe")); // worn copy + stocking spare coverage
         assertEquals(2, p.keepCopies("armor:chest"));
         assertEquals(16, p.keepFood());
     }

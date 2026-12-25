@@ -828,8 +828,8 @@ public final class Companion {
         // Basic supplies: top up torches/sticks only from storage or
         // carried materials (free plan), never a gathering expedition.
         for (var supply : Map.of("minecraft:torch",
-                        dev.playertwo.core.work.InventoryPolicy.KEEP_TORCHES,
-                        "minecraft:stick", 16).entrySet()) {
+                        dev.playertwo.core.work.InventoryPolicy.KEEP_TORCHES).entrySet()) {
+            if (stored.getOrDefault(supply.getKey(), 0) <= 0) continue;
             int have = usable().getOrDefault(supply.getKey(), 0);
             if (have >= supply.getValue() || resting(supply.getKey())) continue;
             var plan = planner.plan(supply.getKey(), supply.getValue(), spendable(supply.getKey()),
