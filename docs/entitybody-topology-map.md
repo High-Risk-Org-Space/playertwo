@@ -176,6 +176,7 @@ Rules for the separation:
 | stay | State management | 1 |
 | comeToOwner | State management | 12 |
 | sleep | Interaction | 28 |
+| place | Placing | 1 |
 | swim | Navigation | 20 |
 | solid | Navigation | 1 |
 | nearestDrySpot | Navigation | 11 |
