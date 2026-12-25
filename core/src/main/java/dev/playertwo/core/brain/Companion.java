@@ -215,7 +215,7 @@ public final class Companion {
                                 .map(stage -> stage.category().label() + ": " + stage.what())
                                 .collect(java.util.stream.Collectors.joining(" -> ")));
         goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
-        prereqIndex = 0; prereqDone = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
+        prereqIndex = 0; prereqDone = false; locatorTried = false; locatorLogged = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
         else if (pendingIdleWant != null) { idleWant = pendingIdleWant; pendingIdleWant = null; }
@@ -318,11 +318,7 @@ public final class Companion {
                 () -> body.execute(new Primitive.InteractWithBlock("minecraft:grindstone", g.item())),
                 "I couldn't grind that down", problem -> false);
         else if (goal instanceof Goal.EncodePattern e) tickEncode(e);
-        else if (goal instanceof Goal.Explore e) once(body.execute(new Primitive.Navigate(e.kind() + ":" + e.distance(), "explore")),
-                e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress."
-                        : e.kind().equals("nether") ? "I'm in the nether." : e.kind().equals("overworld") ? "I'm back in the overworld."
-                        : e.kind().equals("end") ? "I'm in the end." : "Explored " + e.kind() + ".",
-                "I couldn't finish exploring", "");
+        else if (goal instanceof Goal.Explore e) tickExplore(e);
         else if (goal instanceof Goal.Farm) {
             // Legacy vague goal: producing needs an item and an amount.
             finish("Tell me how many of what to get, like 'get 5 wheat'.");
@@ -515,6 +511,34 @@ public final class Companion {
         }
         planned = false;
         once(body.execute(new Primitive.InteractWithBlock("pattern provider", "ae2:blank_pattern", e.item())), "", "I couldn't encode a pattern for " + e.item(), "");
+    }
+
+    private boolean locatorTried;
+    private boolean locatorLogged;
+    /** Explore composition: obtain a declared locator (compass) via planner first where
+     *  the body says one is obtainable, then Finding (compass route or biome/xyz fallback). */
+    private void tickExplore(Goal.Explore e) {
+        if (!locatorTried) {
+            String need = body.locatorNeed(e.kind());
+            if (need != null) {
+                if (!locatorLogged) { locatorLogged = true;
+                    body.decision("find-locator", e.kind(), "obtaining " + need + " before searching"); }
+                switch (executePlan(need, 1)) {
+                    case DONE -> { planned = false; locatorTried = true; }
+                    case FAILED -> { planned = false; locatorTried = true;
+                        body.decision("find-locator", e.kind(), "could not obtain " + need + "; biome/xyz fallback"); }
+                    case RUNNING -> { return; }
+                }
+            } else locatorTried = true;
+        }
+        once(body.execute(new Primitive.Navigate(e.kind() + ":" + e.distance(), "explore")),
+                e.kind().equals("stronghold") ? "Found where the stronghold should be." : e.kind().equals("fortress") ? "Found a fortress."
+                        : e.kind().equals("nether") ? "I'm in the nether." : e.kind().equals("overworld") ? "I'm back in the overworld."
+                        : e.kind().equals("end") ? "I'm in the end."
+                        : e.kind().startsWith("biome:") ? "Found " + e.kind().substring(6) + "."
+                        : e.kind().startsWith("structure:") ? "Found " + e.kind().substring(10) + "."
+                        : "Explored " + e.kind() + ".",
+                "I couldn't finish exploring", "");
     }
 
     private int prereqIndex;

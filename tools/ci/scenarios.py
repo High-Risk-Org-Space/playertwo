@@ -15,6 +15,13 @@ subprocess.run(["rm", "-rf", str(RUN / "world"), str(RUN / "config" / "playertwo
 (RUN / "eula.txt").write_text("eula=true\n")
 (RUN / "server.properties").write_text("level-type=minecraft\\:flat\nonline-mode=false\nspawn-protection=0\ndifficulty=easy\ngenerate-structures=false\nserver-port=" + os.environ.get("MC_PORT", "25565") + "\n")
 
+# Declared locator item for find-compass scenarios: vanilla compass stands in
+# for Nature's Compass (adapter data, same mechanism any locator mod uses).
+_pack = RUN / "world" / "datapacks" / "locator"; (_pack / "data" / "pt" / "playertwo_adapters").mkdir(parents=True, exist_ok=True)
+(_pack / "pack.mcmeta").write_text('{"pack":{"pack_format":48,"description":"locator"}}')
+(_pack / "data" / "pt" / "playertwo_adapters" / "locator.json").write_text(
+    '{"mod":"pt","locators":{"minecraft:compass":"biome"}}')
+
 if os.environ.get("SCENARIO_SET") == "polymorph":  # two things out of one input, for the station to be told which
     pack = RUN / "world" / "datapacks" / "conflict"; (pack / "data" / "pt" / "recipe").mkdir(parents=True)
     (pack / "pack.mcmeta").write_text('{"pack":{"pack_format":48,"description":"conflicting recipes"}}')
@@ -2350,6 +2357,30 @@ def explore_east(ox):
     return [], (ox + 5, -60, 5), [], "explore east 80", lambda y, inv, log: "Explored east." in log
 
 SCENARIOS.append(("explore east beyond the loaded chunks", 180, explore_east))
+
+def find_compass_carried(ox):
+    """Carried declared locator naming the biome: use it, read coords, navigate there."""
+    gear = [f"companion give minecraft:compass 1 \"data-{{BiomeID:'minecraft:plains',FoundX:{ox+20},FoundZ:5}}\""]
+    return [], (ox + 5, -60, 5), gear, "find biome minecraft:plains", \
+        lambda y, inv, log: "route=COMPASS" in log and "Found minecraft:plains." in log
+
+SCENARIOS.append(("find biome with carried compass", 180, find_compass_carried))
+
+def find_fallback_no_compass(ox):
+    """No structure locator declared/carried: biome/xyz ring search legs run.
+    Full-ring exhaustion is SearchPlan unit proof; walking every ring at real
+    tick rate is ~20k blocks, beyond any scenario cap."""
+    return [], (ox + 5, -60, 5), [], "find structure minecraft:village_plains", \
+        lambda y, inv, log: "route=FALLBACK_SEARCH" in log and "fallback biome/xyz search" in log and "explore: leg to" in log
+
+SCENARIOS.append(("find structure fallback search without compass", 180, find_fallback_no_compass))
+
+def find_excluded(ox):
+    """Non-biome/xyz target: excluded named immediately, no wandering."""
+    return [], (ox + 5, -60, 5), [], "find diamond", \
+        lambda y, inv, log: "not biome/xyz-locatable" in log
+
+SCENARIOS.append(("find excluded target named no wandering", 60, find_excluded))
 
 def fortress_sweep(ox):
     """Simulated fortress: nether brick placed east in a flat arena (the harness has no nether terrain to

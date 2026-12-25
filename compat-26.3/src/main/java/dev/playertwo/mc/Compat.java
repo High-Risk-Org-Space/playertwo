@@ -107,6 +107,11 @@ public final class Compat {
         return data == null ? "" : data.copyTag().toString();
     }
 
+    public static ItemStack withTag(ItemStack s, String snbt) {
+        try { s.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA,
+                net.minecraft.world.item.component.CustomData.of(net.minecraft.nbt.TagParser.parseTag(snbt))); } catch (Exception e) { }
+        return s;
+    }
     public static ItemStack copyWithCount(ItemStack s, int n) { return s.copyWithCount(n); }
     /** The same stack as a filled container of {@code fluid} (a Tech Reborn cell), for /companion give. */
     public static ItemStack withFluid(ItemStack s, String fluid, MinecraftServer server) {

@@ -125,6 +125,8 @@ public interface Body {
     default boolean awayFromBase() { return false; }
     /** One step of long-range exploration (stronghold by eye, fortress sweep, or a cardinal leg). */
     default Status explore(Goal.Explore explore) { return Status.FAILED; }
+    /** Declared locator item (compass) for this explore kind worth obtaining via planner first, or null. */
+    default String locatorNeed(String exploreKind) { return null; }
     /** One step of looking through nearby containers. */
     default Status scanStorage() { return Status.FAILED; }
     /** One tick of the ender dragon fight here; SUCCESS once the dragon is down and the exit portal is reached. */

@@ -370,6 +370,7 @@ final class CompanionCommand {
             ItemStack stack = new ItemStack(item, chunk);
             if (fluid != null && fluid.startsWith("damage")) stack.setDamageValue(Integer.parseInt(fluid.substring(6)));
             else if (fluid != null && fluid.startsWith("potion-")) stack = Compat.withPotion(stack, fluid.substring(7));
+            else if (fluid != null && fluid.startsWith("data-")) stack = Compat.withTag(stack, fluid.substring(5));
             else if (fluid != null) stack = Compat.withFluid(stack, fluid, src.getServer());
             target.inventory.addItem(stack);
             left -= chunk;
