@@ -732,7 +732,7 @@ public final class KnowledgeLoader {
     }
 
     private static final Map<String, Boolean> GENERATED_HERE = new HashMap<>();
-    static final java.util.Set<String> PROSPECTABLE_IDS = new java.util.HashSet<>();
+    public static final java.util.Set<String> PROSPECTABLE_IDS = new java.util.HashSet<>();
 
     private static final Map<String, java.util.Set<String>> DIMENSION_HABITAT = new HashMap<>();
     /** Dimension -> biome id -> source ids whose habitat that biome is. */
@@ -749,7 +749,7 @@ public final class KnowledgeLoader {
      * sources still gather (SeenIndex blocks only unseen); CAST/GROW are
      * manufactured, not habitat-searched. Unknown data fails open.
      */
-    static java.util.Set<String> blockedHere(net.minecraft.server.level.ServerLevel level) {
+    public static java.util.Set<String> blockedHere(net.minecraft.server.level.ServerLevel level) {
         String dim = level.dimension().location().toString();
         var present = DIMENSION_HABITAT.get(dim);
         if (present == null) {
@@ -1236,14 +1236,14 @@ public final class KnowledgeLoader {
     }
 
     /** Crops and the like: worth something only once grown. (Cane and cactus are takeable at any age.) */
-    static boolean grows(Block block) {
+    public static boolean grows(Block block) {
         return age(block.defaultBlockState()) != null
                 && (block instanceof net.minecraft.world.level.block.BonemealableBlock
                 || block instanceof net.minecraft.world.level.block.BushBlock
                 || block instanceof net.minecraft.world.level.block.CocoaBlock);
     }
 
-    static boolean ripe(BlockState s) {
+    public static boolean ripe(BlockState s) {
         if (s.getBlock() instanceof net.minecraft.world.level.block.CropBlock crop) return crop.isMaxAge(s);
         var age = age(s);
         return age == null || s.getValue(age).equals(Collections.max(age.getPossibleValues()));

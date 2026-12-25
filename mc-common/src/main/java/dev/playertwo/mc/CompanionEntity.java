@@ -612,5 +612,5 @@ public class CompanionEntity extends CompanionBase {
     @Override protected net.minecraft.sounds.SoundEvent getAmbientSound() { return AMBIENT; }
     @Override public int getAmbientSoundInterval() { return 600; }
 
-    static String typeId(net.minecraft.world.entity.Entity e) { return BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString(); }
+    public static String typeId(net.minecraft.world.entity.Entity e) { return BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString(); }
 }

@@ -38,8 +38,8 @@ Rules for the separation:
 | Inventory | 50 | 658 | mc/category/inventory/ | in EntityBody, extraction pending |
 | Using | 12 | 155 | mc/category/using/ | in EntityBody, extraction pending |
 | Interaction | 34 | 883 | mc/category/interaction/ | in EntityBody, extraction pending |
-| Perception: Sight | 8 | 82 | mc/category/perception/ (Sight) | in EntityBody, extraction pending |
-| Perception: Memory | 7 | 66 | mc/category/perception/ (Memory) | in EntityBody, extraction pending |
+| Perception: Sight | 9 | 9 | mc/category/perception/ (Sight) | extracted; EntityBody keeps delegating wrappers |
+| Perception: Memory | 7 | 7 | mc/category/perception/ (Memory) | extracted; EntityBody keeps delegating wrappers |
 | Perception: Recognition | 25 | 72 | mc/category/perception/ (Recognition) | extracted; EntityBody keeps delegating wrappers |
 | Planning | 28 | 446 | core planner/brain; EntityBody dispatch stays thin | in EntityBody, extraction pending |
 | Communication | 26 | 32 | mc/category/communication/Reporter | extracted; EntityBody keeps delegating wrappers |
@@ -113,7 +113,7 @@ Rules for the separation:
 | carriedLocators | Finding | 12 |
 | locatorNeed | Finding | 16 |
 | useLocator | Using | 20 |
-| biomeHere | Perception: Sight | 4 |
+| biomeHere | Perception: Sight | 1 |
 | work | Planning | 1 |
 | goTo | Navigation | 20 |
 | dimensionId | Finding | 1 |
@@ -166,7 +166,7 @@ Rules for the separation:
 | absorbFresh | State management | 10 |
 | absorbXp | State management | 9 |
 | pickUpItems | Inventory | 17 |
-| scanSeen | Perception: Sight | 19 |
+| scanSeen | Perception: Sight | 1 |
 | stateFingerprint | Planning | 8 |
 | inventory | Inventory | 18 |
 | qualifiedId | Perception: Recognition | 3 |
@@ -188,13 +188,13 @@ Rules for the separation:
 | open | Navigation | 1 |
 | anchorGoal | Planning | 1 |
 | anchorIdle | Planning | 10 |
-| registerPoi | Perception: Memory | 6 |
-| noteStorage | Perception: Memory | 5 |
-| poiAt | Perception: Memory | 5 |
-| refreshPoiFactors | Perception: Memory | 21 |
-| assignPoi | Perception: Memory | 11 |
-| clearPoi | Perception: Memory | 9 |
-| poiSummary | Perception: Memory | 9 |
+| registerPoi | Perception: Memory | 1 |
+| noteStorage | Perception: Memory | 1 |
+| poiAt | Perception: Memory | 1 |
+| refreshPoiFactors | Perception: Memory | 1 |
+| assignPoi | Perception: Memory | 1 |
+| clearPoi | Perception: Memory | 1 |
+| poiSummary | Perception: Memory | 1 |
 | gather | Planning | 132 |
 | endJob | Planning | 2 |
 | searchStep | Planning | 57 |
@@ -226,8 +226,8 @@ Rules for the separation:
 | isBulk | Finding | 4 |
 | nearWater | Finding | 4 |
 | groundUnder | Finding | 9 |
-| exposed | Perception: Sight | 4 |
-| visible | Perception: Sight | 12 |
+| exposed | Perception: Sight | 1 |
+| visible | Perception: Sight | 1 |
 | prospecting | Finding | 1 |
 | relocateProspect | Finding | 20 |
 | prospectMoveStep | Finding | 14 |
@@ -253,8 +253,8 @@ Rules for the separation:
 | stairDown | Navigation | 8 |
 | stairUp | Navigation | 21 |
 | branch | Navigation | 31 |
-| surfaceAround | Perception: Sight | 8 |
-| surfaceHere | Perception: Sight | 12 |
+| surfaceAround | Perception: Sight | 1 |
+| surfaceHere | Perception: Sight | 1 |
 | escapeCoolingDown | Navigation | 4 |
 | ascend | Navigation | 81 |
 | escapeSurfaceCell | Navigation | 37 |
@@ -305,7 +305,7 @@ Rules for the separation:
 | shelterSiteScore | Placing | 36 |
 | shelterPrepCells | Placing | 17 |
 | clearShelterSite | Placing | 26 |
-| nearestBlock | Perception: Sight | 12 |
+| nearestBlock | Perception: Sight | 1 |
 | ensureBuildAnchor | Placing | 7 |
 | clearProblem | Communication | 1 |
 | escapeIfUnderground | State management | 9 |
@@ -348,7 +348,7 @@ Rules for the separation:
 | interactStep | Ranching | 94 |
 | approachDrops | Inventory | 28 |
 | wander | Finding | 1 |
-| enclosedHere | Perception: Sight | 4 |
+| enclosedHere | Perception: Sight | 1 |
 | forestHeading | Finding | 29 |
 | withinWanderBound | Finding | 5 |
 | wanderGoto | Finding | 7 |
@@ -413,7 +413,7 @@ Rules for the separation:
 | extractStation | Crafting | 39 |
 | drainCreosote | Crafting | 16 |
 | feedBlaze | Crafting | 27 |
-| nearbyBlock | Perception: Sight | 11 |
+| nearbyBlock | Perception: Sight | 1 |
 | feedOxidizer | Crafting | 20 |
 | topUpGasSupply | Crafting | 29 |
 | configureIndustrialForegoing | Crafting | 72 |

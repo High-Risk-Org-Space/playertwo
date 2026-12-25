@@ -1,0 +1,141 @@
+package dev.playertwo.mc.category.perception;
+
+import dev.playertwo.core.knowledge.SeenIndex;
+import dev.playertwo.mc.CompanionEntity;
+import dev.playertwo.mc.KnowledgeLoader;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Perception: Sight owner (docs/entitybody-topology-map.md): what the
+ * companion sees right now — line-of-sight block and mob scanning, biome,
+ * surface/enclosure checks, and nearby block lookup. Extracted from
+ * EntityBody with identical semantics; EntityBody keeps delegating wrappers.
+ */
+public final class Sight {
+    private final CompanionEntity me;
+    private final SeenIndex seen;
+    private final int scanRadius;
+
+    public Sight(CompanionEntity me, SeenIndex seen, int scanRadius) {
+        this.me = me;
+        this.seen = seen;
+        this.scanRadius = scanRadius;
+    }
+
+    private ServerLevel level() {
+        return (ServerLevel) me.level();
+    }
+
+    private boolean open(BlockPos p) {
+        return level().getBlockState(p).getCollisionShape(level(), p).isEmpty()
+                && level().getFluidState(p).isEmpty();
+    }
+
+    public String biomeHere() {
+        return level().getBiome(me.blockPosition()).unwrapKey()
+                .map(k -> k.location().toString()).orElse("unknown");
+    }
+
+    public void scanSeen(Runnable refreshPoiFactors) {
+        Map<String, Integer> counts = new HashMap<>();
+        BlockPos c = me.blockPosition();
+        int r = scanRadius; // same reach findBlock gathers from: planner must not call nearby ore/wheat unseen
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -r; x <= r; x++) for (int y = -r / 2; y <= r; y++) for (int z = -r; z <= r; z++) {
+            BlockState s = level().getBlockState(m.set(c.getX() + x, c.getY() + y, c.getZ() + z));
+            // No x-ray: only blocks with a clear line of sight count as seen. An exposed
+            // cave ore behind stone is not knowledge a player would have.
+            if (!s.isAir() && visible(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s)))
+                counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
+        }
+        // One sensing rule: mobs count only with line of sight, same as blocks.
+        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(24))) {
+            if (e != me && me.hasLineOfSight(e)) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
+        }
+        seen.replace(counts);
+        refreshPoiFactors.run();
+        seen.setBlocked(KnowledgeLoader.blockedHere(level()));
+    }
+
+    public boolean exposed(BlockPos p) {
+        for (Direction d : Direction.values()) if (!level().getBlockState(p.relative(d)).canOcclude()) return true;
+        return false;
+    }
+
+    public boolean visible(BlockPos p) {
+        if (!exposed(p)) return false;
+        Vec3 eye = me.getEyePosition();
+        if (eye.distanceToSqr(Vec3.atCenterOf(p)) < 2.0) return true;
+        for (Direction d : Direction.values()) {
+            if (level().getBlockState(p.relative(d)).canOcclude()) continue;
+            Vec3 face = Vec3.atCenterOf(p).add(d.getStepX() * 0.45, d.getStepY() * 0.45, d.getStepZ() * 0.45);
+            var hit = level().clip(new ClipContext(eye, face, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, me));
+            if (hit.getType() == HitResult.Type.MISS || hit.getBlockPos().equals(p)) return true;
+        }
+        return false;
+    }
+
+    public int surfaceAround() {
+        int[] h = new int[8];
+        int i = 0;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (dx != 0 || dz != 0)
+            h[i++] = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX() + dx, me.getBlockZ() + dz);
+        Arrays.sort(h);
+        return h[4];
+    }
+
+    public boolean surfaceHere() {
+        BlockPos p = me.blockPosition();
+        if (me.isInWater() || enclosedHere() || !level().canSeeSky(p.above())) return false;
+        if (p.getY() >= surfaceAround() - 2) return true;
+        for (var d : Direction.Plane.HORIZONTAL) {
+            BlockPos side = p.relative(d);
+            int sideGround = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    side.getX(), side.getZ());
+            if (open(side) && open(side.above()) && sideGround <= p.getY() + 2) return true;
+        }
+        return false;
+    }
+
+    public BlockPos nearestBlock(String id) {
+        BlockPos c = me.blockPosition(), best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (BlockPos q : BlockPos.betweenClosed(c.offset(-scanRadius, -scanRadius / 2, -scanRadius),
+                c.offset(scanRadius, scanRadius / 2, scanRadius))) {
+            if (!level().hasChunkAt(q)) continue;
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString().equals(id)) continue;
+            double d = q.distSqr(c);
+            if (d < bestDist) { bestDist = d; best = q.immutable(); }
+        }
+        return best;
+    }
+
+    public boolean enclosedHere() {
+        BlockPos above = me.blockPosition().above(2);
+        return !level().getBlockState(above).getCollisionShape(level(), above).isEmpty();
+    }
+
+    public BlockPos nearbyBlock(BlockPos center, String id, int r) {
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (BlockPos q : BlockPos.betweenClosed(center.offset(-r, -2, -r), center.offset(r, 2, r))) {
+            if (!level().hasChunkAt(q)) continue;
+            if (!BuiltInRegistries.BLOCK.getKey(level().getBlockState(q).getBlock()).toString().equals(id)) continue;
+            double d = q.distSqr(center);
+            if (d < bestDist) { bestDist = d; best = q.immutable(); }
+        }
+        return best;
+    }
+}

@@ -17,7 +17,7 @@ import net.minecraft.world.level.storage.LevelResource;
  * What the running world's companions share, kept in the world folder (playertwo/data.json): each owner's work orders,
  * places and storage memory, the dead waiting to be revived, and which companions had work in hand.
  */
-final class WorldData {
+public final class WorldData {
     /** A companion that died: everything needed to bring it back. */
     record Grave(int number, UUID owner, Spot at, String items, String state) {}
 
@@ -36,7 +36,7 @@ final class WorldData {
 
     private static Path file(MinecraftServer s) { return s.getWorldPath(LevelResource.ROOT).resolve("playertwo").resolve("data.json"); }
 
-    static WorldData get(MinecraftServer server) {
+    public static WorldData get(MinecraftServer server) {
         if (loadedFor != server) {
             loadedFor = server;
             data = new WorldData();
@@ -57,13 +57,13 @@ final class WorldData {
 
     Orders orders(UUID owner) { return orders.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Orders()); }
     /** POIs shared by all of an owner's companions (base/farm/ranch/mine/constructions). */
-    Pois pois(UUID owner) { return pois.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Pois()); }
+    public Pois pois(UUID owner) { return pois.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Pois()); }
     Storage storage(UUID owner) { return storage.computeIfAbsent(owner == null ? NOBODY : owner, u -> new Storage()); }
 
-    void changed() { dirty = true; }
+    public void changed() { dirty = true; }
 
-    static Spot spot(ServerLevel level, BlockPos p) { return new Spot(level.dimension().location().toString(), p.getX(), p.getY(), p.getZ()); }
-    static BlockPos pos(Spot s) { return new BlockPos(s.x(), s.y(), s.z()); }
+    public static Spot spot(ServerLevel level, BlockPos p) { return new Spot(level.dimension().location().toString(), p.getX(), p.getY(), p.getZ()); }
+    public static BlockPos pos(Spot s) { return new BlockPos(s.x(), s.y(), s.z()); }
     static boolean here(ServerLevel level, Spot s) { return level.dimension().location().toString().equals(s.dim()); }
 
     static ServerLevel level(MinecraftServer server, Spot s) {
