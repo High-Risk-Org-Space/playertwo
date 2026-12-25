@@ -59,7 +59,7 @@ def enumerate_scenarios(module, scenario_set):
         os.environ.clear()
         os.environ.update(saved_env)
     scenarios = namespace["SCENARIOS"]
-    names = [name for name, _limit, _build in scenarios]
+    names = [scenario[0] for scenario in scenarios]
     if len(names) != len(set(names)):
         dupes = sorted({n for n in names if names.count(n) > 1})
         raise SystemExit(f"duplicate scenario names cannot be sharded exactly: {dupes}")

@@ -143,31 +143,58 @@ _GOAL_FAILURE = re.compile(
     r"not enough|no reachable|unreachable", re.I)
 
 
+_SAY_FAILURE = re.compile(
+    r"<Player (?:Two|\d+)> (I couldn't(?! build the (shelter|portal frame)| reach the rest of that tree| get my things back)|I didn't understand|I don't know how to get|"
+    r"I fell at|.*no fortress found|.*the eye didn't fly|.*I've thrown \d+ eyes|"
+    r".*there's no (lit portal|end portal)|.*I don't know a place|"
+    r".*need eyes of ender|.*dug down to .*no end portal|"
+    r".*lava or water blocks the way down|.*not allowed to dig)", re.I)
+
+
+def scenario_allow_idle(scenario):
+    """Explicit 4th tuple field. Missing means fail-fast stays on."""
+    return len(scenario) > 3 and scenario[3] is True
+
+
+def chain_link_count(order, gear=()):
+    """How many ordered links a scenario asked for, including orders sent in gear."""
+    texts = []
+    if order:
+        texts.append(order)
+    for g in gear or ():
+        if isinstance(g, str) and "companion tell " in g:
+            texts.append(g.split("companion tell ", 1)[1])
+    links = 1
+    for t in texts:
+        links = max(links, 1 + len(re.findall(r"\bthen\b", t)))
+    return links
+
+
 class GoalFailureDetector:
     """Immediate fail-fast for an unresolved ordered goal/milestone.
 
-    Spec (checkpoint 2026-12-24 12:19): proof already satisfied is checked
-    by the harness first and passes. Before proof, a goal-finished with a
-    failure/stuck reason, or an idle-enter while the ordered goal is
-    unresolved, fails at that tick with a dump -- idle chores must not
-    reset progress or burn the cap waiting for a stall signature (nether
-    run 51477444836: Build[portal] goal-finished stuck, then Follow/idle,
-    stall only after 6853/8004 unchanged ticks). Survival preemption
-    (escape/flee goal-start) and goal-finished success are not failures.
-    allow_idle exempts follow/stay/idle-behaviour orders themselves.
+    Proof already satisfied is checked by the harness first and passes.
+    Before proof, a goal-finished with a failure/stuck reason, a failure
+    say-line from the companion itself, or an idle-enter while the ordered
+    goal is unresolved, fails at that tick.
 
-    Idle-enter before any ordered goal starts is not idle during a goal:
-    a companion ticks once at spawn (idle chore picked) before the
-    harness's stay/order commands land, and that line can reach the log
-    reader after the order was sent (pack run 51592661284: all three
-    scenarios early-aborted on the spawn tick's idle-enter, t=1, before
-    the ordered goal started). The detector therefore arms on the first
-    ordered goal-start and disarms on a successful goal-finished; a
-    queued next goal re-arms on its own goal-start.
+    allow_idle is an explicit scenario flag for follow/stay autonomy and
+    passive checks. It is not inferred from the order text or the name.
+
+    A successful goal-finished disarms the detector only when no chained
+    link remains. Between "then" links it stays armed, so an idle-enter
+    before the next link starts fails fast. After the last link succeeds,
+    the idle chore on the next tick is after resolution, not abandonment
+    (arena 51518564033: Got 5 sand t=3282, idle-enter t=3283, stale poll).
+
+    Idle-enter before any ordered goal starts is ignored: a companion can
+    tick once at spawn before the harness order lands.
     """
 
-    def __init__(self, allow_idle=False):
+    def __init__(self, allow_idle=False, chain_links=1):
         self.allow_idle = allow_idle
+        self.chain_links = max(1, chain_links)
+        self.successes = 0
         self.active = False
 
     def observe(self, new_log_lines):
@@ -177,11 +204,12 @@ class GoalFailureDetector:
             elif _GOAL_FINISHED.search(line):
                 if self.active and _GOAL_FAILURE.search(line):
                     return "goal-finished failure before milestone proof: " + line.strip()[:200]
-                # Ordered goal finished successfully; the idle chore entered
-                # next tick is after resolution, not idle during an
-                # unresolved goal (arena 51518564033: Got 5 sand t=3282,
-                # idle-enter t=3283, stale poll inventory sand=4).
-                self.active = False
+                if self.active:
+                    self.successes += 1
+                    if self.successes >= self.chain_links:
+                        self.active = False
+            elif self.active and not self.allow_idle and _SAY_FAILURE.search(line):
+                return "failure say-line before milestone proof: " + line.strip()[:200]
             elif self.active and not self.allow_idle and _IDLE_ENTER.search(line):
                 return "idle-enter before milestone proof: " + line.strip()[:200]
         return None

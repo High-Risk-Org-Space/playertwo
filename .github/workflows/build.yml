@@ -54,7 +54,7 @@ jobs:
           python3 -I tools/ci/check_entitybody_map.py || failed=1
           sh ./gradlew --no-daemon --console=plain :core:test || failed=1
           node --test tools/telemetry/test/worker.test.mjs
-          python3 tools/ci/test_dump_format.py && python3 tools/ci/test_stall.py && python3 tools/ci/test_shard_scenarios.py || failed=1
+          python3 tools/ci/test_dump_format.py && python3 tools/ci/test_stall.py && python3 tools/ci/test_failfast.py && python3 tools/ci/test_shard_scenarios.py || failed=1
           mkdir out
           for m in $LOADER_MODULES; do
             flags=; [ $m = forge-1.20.1 ] && flags=-PwithForge
