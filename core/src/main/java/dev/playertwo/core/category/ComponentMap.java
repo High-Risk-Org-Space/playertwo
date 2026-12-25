@@ -158,6 +158,8 @@ public final class ComponentMap {
             c("mc-common/src/main/java/dev/playertwo/mc/category/communication/CommunicationHost.java", "CommunicationHost", new Placement.System("Communication"), "read access from the body to the communication owner"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/finding/Finder.java", "Finder", cat(Category.FINDING), "finding owner: blocks, stations, portals, ore depths, locators and bounded wandering"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/finding/FindingHost.java", "FindingHost", cat(Category.FINDING), "narrow seam from Finder into unextracted EntityBody state"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/farming/Farming.java", "Farming", cat(Category.FARMING), "farming owner: tree felling, replanting and crop growing"),
+            c("mc-common/src/main/java/dev/playertwo/mc/category/farming/FarmingHost.java", "FarmingHost", cat(Category.FARMING), "access from the body to the farming owner"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/Bag.java", "Bag", cat(Category.INVENTORY), "inside of a backpack item"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/Inventory.java", "Inventory", cat(Category.INVENTORY), "inventory owner: carried accounting, room/spoil tossing, retrieval, restock, tool choice, policy/surplus and auto-deposit"),
             c("mc-common/src/main/java/dev/playertwo/mc/category/inventory/InventoryHost.java", "InventoryHost", cat(Category.INVENTORY), "narrow seam from Inventory into unextracted EntityBody state"),

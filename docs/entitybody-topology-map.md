@@ -33,7 +33,7 @@ Rules for the separation:
 | Finding | 23 | 23 | mc/category/finding/ (Finder) | extracted; EntityBody keeps delegating wrappers |
 | Fighting | 9 | 185 | mc/category/fighting/ | in EntityBody, extraction pending |
 | Ranching | 2 | 2 | mc/category/ranching/ (Ranching) | extracted; EntityBody keeps delegating wrappers |
-| Farming | 9 | 276 | mc/category/farming/ | in EntityBody, extraction pending |
+| Farming | 9 | 9 | mc/category/farming/ (Farming) | extracted; EntityBody keeps delegating wrappers |
 | Crafting | 52 | 1664 | mc/category/crafting/ | in EntityBody, extraction pending |
 | Inventory | 43 | 43 | mc/category/inventory/ (Inventory) | extracted; EntityBody keeps delegating wrappers |
 | Using | 12 | 155 | mc/category/using/ | in EntityBody, extraction pending |
@@ -273,16 +273,16 @@ Rules for the separation:
 | tidyUp | Navigation | 36 |
 | unfinished | Navigation | 1 |
 | grownTree | Perception: Recognition | 3 |
-| aimAtTrunk | Farming | 19 |
-| replantTree | Farming | 21 |
+| aimAtTrunk | Farming | 1 |
+| replantTree | Farming | 1 |
 | footOfTree | Perception: Recognition | 3 |
-| treeModActs | Farming | 5 |
+| treeModActs | Farming | 1 |
 | treeBox | Perception: Recognition | 3 |
-| fell | Farming | 18 |
-| finishTree | Farming | 16 |
-| tryReplant | Farming | 42 |
-| waitingForTree | Farming | 39 |
-| nextOfVein | Farming | 9 |
+| fell | Farming | 1 |
+| finishTree | Farming | 1 |
+| tryReplant | Farming | 1 |
+| waitingForTree | Farming | 1 |
+| nextOfVein | Farming | 1 |
 | findBlock | Finding | 1 |
 | findBlock | Finding | 1 |
 | findStation | Finding | 1 |
@@ -337,7 +337,7 @@ Rules for the separation:
 | fitGeneratorExtras | Interaction | 52 |
 | remainingBuild | Placing | 89 |
 | build | Placing | 331 |
-| growStep | Farming | 107 |
+| growStep | Farming | 1 |
 | interactStep | Ranching | 1 |
 | approachDrops | Inventory | 1 |
 | enclosedHere | Perception: Sight | 1 |
