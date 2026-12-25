@@ -75,9 +75,18 @@ print(f"playthrough segment {SEGMENT}: " + (f"checkpoint state, seed {SEED}" if 
       else f"fresh normal world, seed {SEED}, nothing seeded"), flush=True)
 
 lines = []
+def set_tick_rate(rate, pause=0.5):
+    """Unlimited TPS on every loader: vanilla /tick rate on 1.21.1+, the test-only /p2tick hook on 1.20.1."""
+    if "1.20.1" in MOD:
+        send("p2tick " + ("normal" if str(rate) == "20" else "sprint"), pause)
+    else:
+        send("tick rate " + str(rate), pause)
+# Test servers only: enables the test-only /p2tick sprint hook, which gives 1.20.1 unlimited TPS.
+SPRINT_ENV = dict(os.environ, PLAYERTWO_TEST_TICK_SPRINT="true")
+SPRINT_ENV["JAVA_TOOL_OPTIONS"] = (os.environ.get("JAVA_TOOL_OPTIONS", "") + " -Dplayertwo.test.tickSprint=true").strip()
 proc = subprocess.Popen(["sh", "./gradlew", "--no-daemon", "--console=plain", *FLAGS, f":{MOD}:runServer"],
                         cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                        text=True, errors="replace")
+                        text=True, errors="replace", env=SPRINT_ENV)
 def pump():
     with open(OUT / f"playthrough-{MOD}.log", "w") as f:
         for line in proc.stdout:
@@ -306,7 +315,7 @@ try:
     # the "first order immediately" below actually arrived after the companion had wandered
     # off, tooled up and anchored the shelter on a tree canopy (segment runs 50601101492 et al).
     # A player standing there orders promptly; the unlimited rate starts with the order.
-    send("tick rate 20", 1)
+    set_tick_rate(20, 1)
     if checkpoint:
         # The companion is an entity in the saved world; forceload where it was left so it loads.
         cx, cy, cz = checkpoint["pos"] or [0, 64, 0]
@@ -370,7 +379,7 @@ try:
         at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
         send(at + "companion tell " + order, 1)
         if name == MILESTONES[0][0]:
-            send("tick rate 10000", 0)  # effectively unlimited from here: as fast as the CPU allows
+            set_tick_rate(10000, 0)  # effectively unlimited from here: as fast as the CPU allows
         t0, ok, failed, g1 = time.time(), False, "", g0
         missing_since = None; last_known = (dim, goal, inv, pos)
         stall = StallDetector(stall_ticks=6000); log_seen = len(lines); goal_failure = GoalFailureDetector()  # segments: longer legit waits, loop/plan fail-fast still applies
