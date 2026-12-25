@@ -101,6 +101,8 @@ public final class DefaultStocking {
                             + " (replacement cost " + String.format("%.1f", cost) + ")"
                             + (storedAdequate > 0 ? ": withdraw spare from storage first" : ": craft/gather spare")));
         }
+        // Missing kinds before spares: a working kit first, coverage second.
+        needs.sort(java.util.Comparator.comparingInt(n -> n.coverage() == 0 ? 0 : 1));
         return needs;
     }
 
