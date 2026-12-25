@@ -94,6 +94,8 @@ final class EntityBody implements Body {
     final dev.playertwo.mc.category.perception.Sight sight;
     /** Perception: Memory owner. */
     final dev.playertwo.mc.category.perception.Memory memory;
+    /** Ranching owner: herd breeding/luring/penning/culling and item-on-entity/fluid use. */
+    final dev.playertwo.mc.category.ranching.Ranching ranching;
     /** Finding owner. */
     final dev.playertwo.mc.category.finding.Finder finder;
     /** Inventory owner. */
@@ -110,6 +112,7 @@ final class EntityBody implements Body {
         reporter.bind(new CommunicationAccess());
         sight = new dev.playertwo.mc.category.perception.Sight(me, seen, SCAN_RADIUS);
         memory = new dev.playertwo.mc.category.perception.Memory(me, seen, reporter);
+        ranching = new dev.playertwo.mc.category.ranching.Ranching(new RanchingAccess());
         finder = new dev.playertwo.mc.category.finding.Finder(me, sight, memory, reporter, REACH_SQ, SCAN_RADIUS, new FindingAccess());
         inv = new dev.playertwo.mc.category.inventory.Inventory(me, sight, reporter, REACH_SQ, new InventoryAccess());
         seenCooldown = 0; // first plan must know what is in sight; stagger only applies to later scans via Budget
@@ -5707,121 +5710,7 @@ final class EntityBody implements Body {
         return Status.RUNNING;
     }
 
-    /**
-     * Use the consumed item (src.tool) on a living thing or a fluid source: milk a cow with a bucket, fill a bucket from water.
-     * Animals go through the real interaction, so modded entities with their own right-click behaviour work too.
-     */
-    private Status interactStep(Source src, String item) {
-        var rl = Compat.id(src.id());
-        var toolItem = BuiltInRegistries.ITEM.get(Compat.id(src.tool()));
-        int slot = me.inventory.find(s -> s.is(toolItem));
-        if (slot < 0) { endJob(); fail("I need a " + src.tool()); return Status.FAILED; }
-        if (BuiltInRegistries.ENTITY_TYPE.containsKey(rl) && !BuiltInRegistries.BLOCK.containsKey(rl)) {
-            // Variant acceptance: any species/block variant registered as an
-            // interact source for this item+tool satisfies the step (bee nest
-            // planned, beehive in sight must not search away, run 51564598021;
-            // cow planned, goat in sight likewise).
-            var variantTypes = new java.util.HashSet<net.minecraft.world.entity.EntityType<?>>();
-            for (Source o : KnowledgeLoader.KNOWLEDGE.sourcesFor(item))
-                if (o.kind() == Source.Kind.INTERACT && java.util.Objects.equals(o.tool(), src.tool())
-                        && BuiltInRegistries.ENTITY_TYPE.containsKey(Compat.id(o.id()))
-                        && !BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
-                    variantTypes.add(BuiltInRegistries.ENTITY_TYPE.get(Compat.id(o.id())));
-            var near = level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(SCAN_RADIUS),
-                    e -> variantTypes.contains(e.getType()) && e.isAlive()
-                            && !(e instanceof net.minecraft.world.entity.Shearable sh && !sh.readyForShearing()));
-            if (near.isEmpty()) return searchStep(src, true);
-            near.sort(java.util.Comparator.comparingDouble(me::distanceToSqr));
-            var animal = near.get(0);
-            if (me.distanceToSqr(animal) > 9.0) { gotoEntity(animal); return Status.RUNNING; } // same 3-block reach candidates below use
-            me.getNavigation().stop();
-            ServerPlayer fake = fakePlayer();
-            fake.setPos(me.getX(), me.getY(), me.getZ());
-            // Try ready candidates in reach order: one not-ready animal
-            // (shorn sheep, dry cow variant) must not fail the whole step
-            // while another beside it would give.
-            for (var candidate : near) {
-                if (me.distanceToSqr(candidate) > 9.0) break;
-                ItemStack held = Compat.copyWithCount(me.inventory.getItem(slot), 1);
-                fake.setItemInHand(InteractionHand.MAIN_HAND, held);
-                var result = candidate.interact(fake, InteractionHand.MAIN_HAND);
-                if (!result.consumesAction()) continue;
-                me.swing(InteractionHand.MAIN_HAND);
-                me.inventory.removeItem(slot, 1);
-                ItemStack out = fake.getItemInHand(InteractionHand.MAIN_HAND);
-                fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                // Retained tool comes back in hand (shears, with wear);
-                // transformed tool is the output (milk bucket); drops on
-                // the ground (wool) are collected by this step, not left.
-                if (!out.isEmpty()) keepOrDrop(out);
-                else if (src.toolConsumed()) keepOrDrop(stackOf(item, 1));
-                absorbFresh(candidate.getBoundingBox().inflate(3.0));
-                event("gather", "interactStep", "entity-use", candidate.blockPosition(),
-                        src.id() + " with " + src.tool() + " consumed=" + src.toolConsumed());
-                return Status.RUNNING;
-            }
-            fake.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            return searchStep(src, true); // none ready here: search/dwell for more, recorded by search legs
-        }
-        // Block interact: fluid source blocks are bucketed (block disappears,
-        // container fills); any other block is right-clicked with the tool
-        // through the real interaction (hive + bottle/shears, modded blocks).
-        boolean fluidBlock = !BuiltInRegistries.BLOCK.get(rl).defaultBlockState().getFluidState().isEmpty();
-        if (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) target = null;
-        if (target == null) {
-            if (--scanCooldown > 0) { if (searchLegTarget != null) return searchStep(src, false); return Status.RUNNING; }
-            scanCooldown = 20;
-            var variantBlocks = new java.util.HashSet<Block>();
-            for (Source o : KnowledgeLoader.KNOWLEDGE.sourcesFor(item))
-                if (o.kind() == Source.Kind.INTERACT && java.util.Objects.equals(o.tool(), src.tool())
-                        && BuiltInRegistries.BLOCK.containsKey(Compat.id(o.id())))
-                    variantBlocks.add(BuiltInRegistries.BLOCK.get(Compat.id(o.id())));
-            if (variantBlocks.isEmpty()) variantBlocks.add(BuiltInRegistries.BLOCK.get(rl));
-            target = findBlock(variantBlocks);
-            while (target != null && fluidBlock && !level().getBlockState(target).getFluidState().isSource()) { skipUntil.put(target, me.tickCount + 600); target = findBlock(variantBlocks); }
-            if (target == null) return searchStep(src, false);
-        }
-        if (!fluidBlock) {
-            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
-                gotoWithinReach(target);
-                return Status.RUNNING;
-            }
-            int before = count(item);
-            useOn(target, src.tool());
-            absorbFresh(new net.minecraft.world.phys.AABB(target).inflate(3.0));
-            event("gather", "interactStep", "block-use", target, src.id() + " with " + src.tool());
-            if (count(item) <= before) {
-                String why = src.id() + " gave no " + item + " with " + src.tool() + " (not ready?)";
-                target = null; endJob(); fail(why); return Status.FAILED;
-            }
-            target = null;
-            return Status.RUNNING;
-        }
-        if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(target)) > REACH_SQ) {
-            // Lava is bucketed from beside it, never by walking into it.
-            BlockPos stand = target;
-            if (level().getBlockState(target).getFluidState().is(net.minecraft.world.level.material.Fluids.LAVA)) {
-                stand = null;
-                for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                    BlockPos p = target.relative(d);
-                    if (level().getBlockState(p).isAir() && level().getBlockState(p.above()).isAir()
-                            && !level().getBlockState(p.below()).isAir()
-                            && level().getBlockState(p.below()).getFluidState().isEmpty()
-                            && (stand == null || p.distSqr(me.blockPosition()) < stand.distSqr(me.blockPosition())))
-                        stand = p.immutable();
-                }
-                if (stand == null) { skipUntil.put(target, me.tickCount + 600); target = null; return Status.RUNNING; }
-            }
-            travelNav(stand);
-            return Status.RUNNING;
-        }
-        me.getNavigation().stop(); me.swing(InteractionHand.MAIN_HAND);
-        level().setBlock(target, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
-        me.inventory.removeItem(slot, 1);
-        keepOrDrop(stackOf(item, 1));
-        target = null;
-        return Status.RUNNING;
-    }
+    private Status interactStep(Source src, String item) { return ranching.interactStep(src, item); }
 
     boolean approachDrops() { return inv.approachDrops(); }
 
@@ -5890,101 +5779,7 @@ final class EntityBody implements Body {
     boolean dropNear(String item, double radius) { return inv.dropNear(item, radius); }
     boolean approachDrop(String item, double radius) { return inv.approachDrop(item, radius); }
 
-    /**
-     * Ranching: breed the flock/herd with its food (planned and carried like any consumable),
-     * wait for the young to grow, butcher only the surplus over a breeding pair. Feathers and
-     * beef this way instead of hunting every wild chicken/cow in reach and then stalling.
-     */
-    private Status ranchStep(Source src, String item, int want) {
-        if (approachDrop(item, 20)) { jobTicks = 0; return Status.RUNNING; }
-        var herd = level().getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,
-                me.getBoundingBox().inflate(48), e -> e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
-                        && !(e instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame()) && !e.hasCustomName());
-        if (herd.isEmpty() || undergroundHere() && herd.stream().allMatch(a -> a.getBlockY() > me.getBlockY() + 8)) {
-            // No reachable herd and underground: cows live on the surface, so ascend
-            // (order retained) instead of wandering the cave until the job times out.
-            if (startEscape("ranch")) { jobTicks = 0; return Status.RUNNING; }
-            BlockPos ranch = poiAt(dev.playertwo.core.work.Pois.Kind.RANCH);
-            if (ranch != null && me.blockPosition().distSqr(ranch) > 32) { travelNav(ranch); return Status.RUNNING; }
-            return searchStep(src, true);
-        }
-        escaping = false; // a herd is here
-        // Lure: herd far from base POI is brought home, not ranched where found.
-        // Tempt food is the derived breeding food (isFood); companion holds it and
-        // walks legs toward base, herd paths to companion. Any breedable species.
-        BlockPos poiBase = poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
-        final BlockPos basePoi = poiBase != null ? poiBase : jobAnchor; // order start is home when no base POI
-        int lureFood = me.inventory.find(st -> idOf(st).equals(src.tool()));
-        if (basePoi != null && lureFood >= 0) {
-            double herdDist = herd.stream().mapToDouble(a -> Math.sqrt(a.blockPosition().distSqr(basePoi))).average().orElse(0);
-            if (herdDist > 16) {
-                me.setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(me.inventory.getItem(lureFood), 1));
-                double lag = herd.stream().mapToDouble(me::distanceTo).max().orElse(0);
-                for (var a : herd) if (me.distanceTo(a) > 3) a.getNavigation().moveTo(me, 1.15);
-                event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
-                double nearest = herd.stream().mapToDouble(me::distanceTo).min().orElse(0);
-                if (nearest > 14) {
-                    var lead = herd.stream().min(Comparator.comparingDouble(me::distanceTo)).orElseThrow();
-                    travelNav(lead.blockPosition()); // go to herd before leading it
-                } else if (lag > 14) { me.getNavigation().stop(); patient(); }
-                else travelNav(basePoi);
-                return Status.RUNNING;
-            }
-            // Arrived: pen ring from any carried fence (tag-derived), gate gap south.
-            int fenceSlot = me.inventory.find(st -> st.is(net.minecraft.tags.ItemTags.FENCES));
-            if (fenceSlot >= 0 && herdDist <= 8) {
-                var fenceBlock = net.minecraft.world.level.block.Block.byItem(me.inventory.getItem(fenceSlot).getItem());
-                for (int dx = -4; dx <= 4; dx++) for (int dz = -4; dz <= 4; dz++) {
-                    if (Math.abs(dx) != 4 && Math.abs(dz) != 4) continue;
-                    if (dx == 0 && dz == 4) continue; // gate gap
-                    BlockPos q = basePoi.offset(dx, 0, dz);
-                    if (level().getBlockState(q).isAir() && count(idOf(me.inventory.getItem(fenceSlot))) > 0) {
-                        level().setBlock(q, fenceBlock.defaultBlockState(), 3);
-                        me.inventory.getItem(fenceSlot).shrink(1);
-                    }
-                }
-                event("ranch", "pen", src.id(), basePoi, "herd=" + herd.size());
-            }
-        }
-        registerPoi(dev.playertwo.core.work.Pois.Kind.RANCH, src.id(), herd.get(0).blockPosition(), 32, "herd=" + herd.size());
-        var adults = herd.stream().filter(e -> !e.isBaby()).toList();
-        int needAnimals = (int) Math.ceil((want - count(item)) / Math.max(src.yield(), 0.01));
-        // Surplus adults beyond the breeding pair are the harvest.
-        if (adults.size() > 2 && (adults.size() - 2 >= needAnimals || herd.size() >= needAnimals + 2)) {
-            var prey = adults.stream().max(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
-            survivor.fight(prey);
-            return Status.RUNNING;
-        }
-        // Breed: feed a ready adult whose mate is also ready, seeds/wheat/carrot in hand.
-        int foodSlot = me.inventory.find(st -> idOf(st).equals(src.tool()));
-        var ready = adults.stream().filter(e -> e.getAge() == 0 && e.canFallInLove()).toList();
-        if (foodSlot >= 0 && ready.size() >= 2) {
-            var a = ready.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
-            if (me.distanceToSqr(a) > 4.0) { gotoEntity(a); return Status.RUNNING; }
-            me.getNavigation().stop();
-            var fake = fakePlayer();
-            fake.setPos(me.getX(), me.getY(), me.getZ());
-            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
-                    Compat.copyWithCount(me.inventory.getItem(foodSlot), 1));
-            var result = a.interact(fake, net.minecraft.world.InteractionHand.MAIN_HAND);
-            fake.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            if (result.consumesAction()) {
-                me.inventory.getItem(foodSlot).shrink(1);
-                event("ranch", "ranchStep", "breed", a.blockPosition(), src.id() + " herd=" + herd.size() + " want=" + want);
-                dbg("ranching " + src.id() + ": bred, herd " + herd.size() + ", need " + needAnimals + " more for " + item);
-            }
-            patient();
-            return Status.RUNNING;
-        }
-        if (foodSlot < 0 && herd.size() < needAnimals + 2) {
-            endJob(); fail("I need " + src.tool() + " to breed " + src.id()); return Status.FAILED;
-        }
-        // Young growing / breeding cooldown: stay with the herd, drops collected above.
-        patient();
-        var nearest = herd.stream().min(Comparator.comparingDouble(me::distanceToSqr)).orElseThrow();
-        if (me.distanceToSqr(nearest) > 64) gotoEntity(nearest); else me.getNavigation().stop();
-        return Status.RUNNING;
-    }
+    private Status ranchStep(Source src, String item, int want) { return ranching.ranchStep(src, item, want); }
 
     private Status huntStep(Source src, String item, int want) {
         MobTactics.Traits traits = huntPrey != null && huntPrey.isAlive() ? Survivor.traitsOf(huntPrey) : MobTactics.Traits.GENERIC;
@@ -9410,6 +9205,49 @@ final class EntityBody implements Body {
         public void glanceLogistics() { logistics.glance(); }
         public boolean hasContainersAround(BlockPos center) { return !Containers.around(level(), center, Logistics.RANGE, 8).isEmpty(); }
         public Status unloadLogistics() { return logistics.unload(); }
+    }
+    /** Ranching owner reaches shared body state and helpers through this; it does not own them. */
+    private final class RanchingAccess implements dev.playertwo.mc.category.ranching.RanchingHost {
+        public CompanionEntity me() { return me; }
+        public ServerLevel level() { return EntityBody.this.level(); }
+        public int inventoryFind(java.util.function.Predicate<ItemStack> want) { return me.inventory.find(want); }
+        public ItemStack inventoryItem(int slot) { return me.inventory.getItem(slot); }
+        public ItemStack inventoryRemove(int slot, int amount) { return me.inventory.removeItem(slot, amount); }
+        public String idOf(ItemStack stack) { return EntityBody.idOf(stack); }
+        public int count(String item) { return EntityBody.this.count(item); }
+        public ItemStack stackOf(String id, int n) { return EntityBody.this.stackOf(id, n); }
+        public void keepOrDrop(ItemStack stack) { EntityBody.this.keepOrDrop(stack); }
+        public void absorbFresh(net.minecraft.world.phys.AABB box) { EntityBody.this.absorbFresh(box); }
+        public java.util.List<Source> sourcesFor(String item) { return KnowledgeLoader.KNOWLEDGE.sourcesFor(item); }
+        public void endJob() { EntityBody.this.endJob(); }
+        public void fail(String why) { EntityBody.this.fail(why); }
+        public void dbg(String line) { EntityBody.this.dbg(line); }
+        public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
+        public BlockPos target() { return target; }
+        public void target(BlockPos t) { target = t; }
+        public int decrementScanCooldown() { return --scanCooldown; }
+        public void scanCooldown(int value) { scanCooldown = value; }
+        public BlockPos searchLegTarget() { return searchLegTarget; }
+        public void skipUntil(BlockPos p, int until) { skipUntil.put(p, until); }
+        public void resetJobTicks() { jobTicks = 0; }
+        public BlockPos jobAnchor() { return jobAnchor; }
+        public void clearEscaping() { escaping = false; }
+        public int scanRadius() { return SCAN_RADIUS; }
+        public double reachSq() { return REACH_SQ; }
+        public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
+        public boolean approachDrop(String item, double radius) { return EntityBody.this.approachDrop(item, radius); }
+        public boolean undergroundHere() { return EntityBody.this.undergroundHere(); }
+        public boolean startEscape(String why) { return EntityBody.this.startEscape(why); }
+        public void patient() { EntityBody.this.patient(); }
+        public void fight(LivingEntity enemy) { survivor.fight(enemy); }
+        public void gotoEntity(net.minecraft.world.entity.Entity e) { EntityBody.this.gotoEntity(e); }
+        public boolean gotoWithinReach(BlockPos work) { return EntityBody.this.gotoWithinReach(work); }
+        public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public ServerPlayer fakePlayer() { return EntityBody.this.fakePlayer(); }
+        public void useOn(BlockPos at, String item) { EntityBody.this.useOn(at, item); }
+        public BlockPos findBlock(java.util.Set<Block> blocks) { return EntityBody.this.findBlock(blocks); }
+        public BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) { return EntityBody.this.poiAt(kind); }
+        public void registerPoi(dev.playertwo.core.work.Pois.Kind kind, String name, BlockPos at, int radius, String detail) { EntityBody.this.registerPoi(kind, name, at, radius, detail); }
     }
 }
 

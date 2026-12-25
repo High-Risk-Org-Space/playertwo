@@ -32,7 +32,7 @@ Rules for the separation:
 | Placing | 38 | 1519 | mc/category/placing/ | in EntityBody, extraction pending |
 | Finding | 23 | 23 | mc/category/finding/ (Finder) | extracted; EntityBody keeps delegating wrappers |
 | Fighting | 9 | 185 | mc/category/fighting/ | in EntityBody, extraction pending |
-| Ranching | 2 | 184 | mc/category/ranching/ | in EntityBody, extraction pending |
+| Ranching | 2 | 2 | mc/category/ranching/ (Ranching) | extracted; EntityBody keeps delegating wrappers |
 | Farming | 9 | 276 | mc/category/farming/ | in EntityBody, extraction pending |
 | Crafting | 52 | 1664 | mc/category/crafting/ | in EntityBody, extraction pending |
 | Inventory | 43 | 43 | mc/category/inventory/ (Inventory) | extracted; EntityBody keeps delegating wrappers |
@@ -338,7 +338,7 @@ Rules for the separation:
 | remainingBuild | Placing | 89 |
 | build | Placing | 331 |
 | growStep | Farming | 107 |
-| interactStep | Ranching | 94 |
+| interactStep | Ranching | 1 |
 | approachDrops | Inventory | 1 |
 | enclosedHere | Perception: Sight | 1 |
 | withinWanderBound | Finding | 1 |
@@ -349,7 +349,7 @@ Rules for the separation:
 | placeBlock | Placing | 4 |
 | dropNear | Inventory | 1 |
 | approachDrop | Inventory | 1 |
-| ranchStep | Ranching | 90 |
+| ranchStep | Ranching | 1 |
 | huntStep | Fighting | 112 |
 | acquirePrey | Fighting | 25 |
 | fight | Fighting | 1 |
