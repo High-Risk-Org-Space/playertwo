@@ -8,7 +8,7 @@ import java.util.stream.Collectors;
 /**
  * Every main-source component class in core and mc-common, assigned to one of
  * the eleven {@link Category categories} plus separate state management, a separate system * (perception, planning, communication), the goal/planner layer, or
- * infrastructure that is not behaviour (docs/category-regroup-spec.md). A core
+ * infrastructure that is not behaviour (docs/architecture-spec.md). A core
  * test scans both source trees and fails on an unmapped or stale entry, so a
  * new executor cannot appear outside the taxonomy. Classes still spanning
  * categories say so in their note; their split waits on open PRs #208/#209.

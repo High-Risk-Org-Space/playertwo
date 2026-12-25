@@ -113,7 +113,7 @@ class PlannerTest {
 
     @Test
     void totalRequirementGatheredOnceNotSplitPerBranch() {
-        // Spec docs/planner-aggregation-spec.md: wooden pickaxe needs planks for
+        // Spec docs/planner-and-stability-spec.md: wooden pickaxe needs planks for
         // sticks (2) and head (3) = 5 planks total. The plan must gather logs
         // once and craft planks once with total runs, not get 4 planks now and
         // more later per branch.
@@ -469,7 +469,7 @@ class PlannerTest {
         assertTrue(bare.steps().stream().anyMatch(st -> st instanceof Step.Gather g
                 && g.source().kind() == Source.Kind.GROW && g.count() == 5), "" + bare.steps());
         // Unseen hay is never searched when growing is available (spec:
-        // docs/planner-source-spec.md; audit 3 run 51443388421 chose
+        // docs/planner-and-stability-spec.md; audit 3 run 51443388421 chose
         // [Gather hay_block, Craft wheat] over GROW with seeds+hoe+plot).
         k.addSource("minecraft:hay_block", new Source(Source.Kind.BLOCK, "minecraft:hay_block", 1, 1.5));
         k.addRecipe(new Recipe("hay_to_wheat", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:hay_block")), "minecraft:wheat", 9));

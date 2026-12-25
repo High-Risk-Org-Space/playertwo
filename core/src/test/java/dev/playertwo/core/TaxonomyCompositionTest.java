@@ -13,7 +13,7 @@ import java.util.*;
 import org.junit.jupiter.api.*;
 
 /**
- * Taxonomy falsifiers (docs/taxonomy-composition-spec.md): enchanting is
+ * Taxonomy falsifiers (docs/architecture-spec.md): enchanting is
  * not a category/action — using a table is interact-with-block, and an
  * enchanted-item goal composes obtaining item/materials, interacting, and
  * reroll/anvil composition. Every category decomposes the same way; no

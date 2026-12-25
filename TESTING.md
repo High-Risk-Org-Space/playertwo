@@ -5,6 +5,7 @@
 |---|---|---|
 | Basic gate | every push to any branch (`build.yml`) and every PR to dev/main (`pr-fast.yml`) | `:core:test`, the telemetry worker test, builds of fabric-1.21.1, neoforge-1.21.1, fabric-1.20.1, forge-1.20.1 (`-PwithForge`) |
 | Intention test | a `[scenario:...]` marker | only the matching scenario(s), on one module |
+| Whole-chain segments | push / PR / manual (`playthrough-segments.yml`) | the 7 parallel checkpointed segments (`foundation` through `finale` dragon kill/respawn/kill; see `tools/ci/SEGMENTS.md`) |
 | Comprehensive | nightly (`release-nightly.yml`) | the full `tools/ci/run_tests.sh` suite, 4 shards |
 
 ### Scenario markers
@@ -13,7 +14,7 @@ Put these in the commit message **or** the PR title/body (a squash merge looks t
 - `[module:<name>]` optional; default `fabric-1.21.1`. Use `forge-1.20.1`, `neoforge-1.21.1` or `fabric-1.20.1` only for loader-specific behaviour.
 - `[set:<name>]` optional scenario set (e.g. `water`; `dragon` is the seeded End arena fight/respawn/fight, run at high tick rate like `outcomes`). The mod sets `pack`, `create`, `botania`, `techreborn` and `tinkers` (Hephaestus on Fabric 1.20.1) run with their mods installed, the way the nightly installs them (pack = production Forge server with all target mods; the named sets = Fabric dev servers).
 A new behaviour adds its scenario in the same PR. Opening, reopening or editing a PR re-runs the marker. Other mod-specific sets (backpacks, trees, ...) are only covered nightly.
-Adapter station/building coverage per mod is in `docs/adapter-stations.md`; `AdapterStationTest` pins all 73 adapter recipe types in the basic gate.
+Adapter station/building coverage per mod is in `docs/adapter-stations.md`; `AdapterStationTest` pins all 89 adapter recipe types (across 18 bundled adapter packs) in the basic gate.
 
 ## Publishing (dev only)
 - Only `dev` publishes. Other branches build and test only. A newer push to a branch cancels its older gate/scenario run.

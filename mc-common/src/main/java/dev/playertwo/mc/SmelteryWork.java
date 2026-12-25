@@ -11,7 +11,7 @@ import java.util.*;
 
 /**
  * Interact-with-block / observe implementation for a smeltery controller
- * and faucet (docs/taxonomy-composition-spec.md): "smelt" is not an
+ * and faucet (docs/architecture-spec.md): "smelt" is not an
  * executor — the goal composes obtaining inputs/fuel, transferring them
  * in, waiting, and transferring results out. This class only performs the
  * block interactions: what is in it, melting into it without spoiling what

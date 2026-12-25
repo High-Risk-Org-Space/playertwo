@@ -2,7 +2,7 @@ package dev.playertwo.core.plan;
 
 /**
  * One player-like action with no outcome in its name — the only executors
- * (docs/taxonomy-composition-spec.md). Enchanting, smelting, ranching,
+ * (docs/architecture-spec.md). Enchanting, smelting, ranching,
  * farming, hunting, building and sleeping are not primitives and have no
  * executor: they are goal compositions over these. Using an enchanting
  * table is {@link InteractWithBlock}; an enchanted-item goal composes

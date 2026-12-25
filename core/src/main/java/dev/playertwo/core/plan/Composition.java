@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Goal composition over {@link Primitive}s (docs/taxonomy-composition-spec.md).
+ * Goal composition over {@link Primitive}s (docs/architecture-spec.md).
  * Every goal, planner step, source kind and job decomposes here into
  * primitives only; there is no goal-named executor or category. A
  * composition node is either a primitive, a quantified {@link Obtain}

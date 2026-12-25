@@ -46,7 +46,7 @@
 |---|---|---|
 | Follow/come/stay | State repeatedly using Navigation, come arrives stops, follow walks no teleport | Follow through portal/water untested (legs unit only) |
 | Body state | Hunger/saturation/exhaustion, health, effects; planner obtains food when hungry, survival reads own state | Lightly varied |
-| Goal state | Current goal/plan step have/need, idle in test = immediate goal failure with dump | Segment integration and whole-chain proof not done |
+| Goal state | Current goal/plan step have/need, idle in test = immediate goal failure with dump; 7 whole-chain segments (`foundation`..`finale` dragon kill/respawn/kill) wired in `tools/ci/playthrough.py` (`tools/ci/SEGMENTS.md`) | Segment integration and unseeded whole-chain proof not done (open PRs #168, #174, #175, #179, #208) |
 
 ## Events
 

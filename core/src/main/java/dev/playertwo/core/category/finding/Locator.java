@@ -6,7 +6,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Finding scope and locator-item route (docs/find-compass-spec.md).
+ * Finding scope and locator-item route (docs/finding-and-exploration.md).
  * Finding is biome/xyz-scoped: biome, structure and xyz targets are in;
  * anything else is excluded with a named reason, never wandered after.
  * A locator item (Nature's Compass, Explorer's Compass, any mod's) is

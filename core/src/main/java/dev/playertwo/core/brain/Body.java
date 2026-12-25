@@ -17,7 +17,7 @@ import java.util.Set;
  */
 public interface Body {
     /**
-     * The one primitive dispatch (docs/taxonomy-composition-spec.md): goals
+     * The one primitive dispatch (docs/architecture-spec.md): goals
      * compose primitives, and nothing above the body calls a goal-named
      * executor. The default routes each primitive to the platform
      * implementation behind it — interacting with an enchanting table,
@@ -143,7 +143,7 @@ public interface Body {
      * "combine"/"repair", or empty). Goals compose this category; there is no
      * enchanting executor above this dispatch. The goal-named methods below
      * are the platform implementation behind it until EntityBody is split
-     * into per-category components (docs/category-regroup-spec.md).
+     * into per-category components (docs/architecture-spec.md).
      */
     default Status interact(String station, String item, String option) {
         return switch (station) {

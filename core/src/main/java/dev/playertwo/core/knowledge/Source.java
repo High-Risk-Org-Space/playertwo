@@ -27,7 +27,7 @@ public record Source(Kind kind, String id, double yield, double cost, String too
     public enum Kind { BLOCK, MOB, INTERACT, RANCH, GROW, FISHING, CHEST, PEER }
     /**
      * How an unseen source is searched for; part of the source declaration,
-     * priced honestly (docs/plan-path-source-stability-spec.md).
+     * priced honestly (docs/planner-and-stability-spec.md).
      * PROSPECT: dig to worldgen level and branch-mine (ore).
      * SURFACE: walk exposed terrain and dig exposed blocks (sand, dirt, logs).
      * WATERSIDE: surface search along water edges (sugar cane).

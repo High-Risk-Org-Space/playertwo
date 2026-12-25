@@ -8,7 +8,7 @@ import dev.playertwo.core.knowledge.Source;
 /**
  * One unit of a plan, in dependency order. A step is a composition node,
  * not an executor: gather/craft/build are outcome labels over primitives
- * (docs/taxonomy-composition-spec.md), and {@link #primitives()} is the
+ * (docs/architecture-spec.md), and {@link #primitives()} is the
  * only executable view of a step. The node types remain while
  * {@code Planner} is in open PR #209; replacing them is the follow-up.
  */

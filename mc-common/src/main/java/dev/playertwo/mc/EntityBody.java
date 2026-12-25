@@ -765,7 +765,7 @@ final class EntityBody implements Body {
     @Override public Status job(Goal.Job job) { return runner.job(job); }
     @Override public Status explore(Goal.Explore explore) { return explorer.explore(explore); }
 
-    // ---- Finding locator items (docs/find-compass-spec.md) ------------------
+    // ---- Finding locator items (docs/finding-and-exploration.md) ------------------
     // Declared locator items (compasses) are data; using one is the general
     // Using path (held item use through a fake player, as a player
     // right-clicks), and its data is read generically by core Locator.
@@ -2282,7 +2282,7 @@ final class EntityBody implements Body {
         // Give-up is search-plan exhaustion (all rings/bearings, recorded
         // outcomes) or the hard cap above — never a timer expiring while
         // coverage/legs are still progressing, and never anchor relocation
-        // to wherever a leg ended (docs/search-process-spec.md). Non-search
+        // to wherever a leg ended (docs/finding-and-exploration.md). Non-search
         // sources keep the no-progress give-up.
         boolean searching = source.search() != Source.Search.SEEN && source.search() != Source.Search.PROSPECT
                 && source.kind() != Source.Kind.GROW;
@@ -2309,7 +2309,7 @@ final class EntityBody implements Body {
 
     /**
      * One unseen-search mechanism for every search kind
-     * (docs/search-process-spec.md): SearchPlan ring/bearing legs from the
+     * (docs/finding-and-exploration.md): SearchPlan ring/bearing legs from the
      * ORIGINAL job anchor. This is the only leg owner while searching —
      * random, spiral, forest-heading and waterside wander legs never
      * override a ring leg, and the anchor never relocates to a leg end.

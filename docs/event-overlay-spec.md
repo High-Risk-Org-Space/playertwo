@@ -48,36 +48,9 @@ emits its outcome, and mining continues on the plan it already had.
 | Interest seen (Perception) | Ignore, remember | Recorded in memory/POI only. It becomes work only if the current goal needs it or the companion is idle and picks it as a chore. |
 | Goal done (Planning) | Queue report | Report done, then idle/follow. Idle chores never run while a goal is active, queued, or resumable. |
 
-## Checkpoint: exact why (before this change)
+## Implementation status
 
-Hypothesis: reactions are wired point-to-point, so whether something
-interrupts, queues or is ignored depends on which owner noticed it,
-and repeats are handled ad hoc per owner.
-
-Evidence from code on the topology branch:
-
-1. `Companion.survive()` polls `Instinct.decide(vitals)` directly each
-   tick; threat, hunger, fire and darkness bypass any queue, ordering
-   or coalescing, and the decision is only a debug line.
-2. `Companion.baseTrip()` is a second private state check (worn tools
-   plus full pack) with its own hysteresis and logging, beside
-   `body.autoDeposit(...)` calls in the goal dispatch — inventory-full
-   has two unrelated paths.
-3. Orders enter through `setGoal`/`enqueue`/`skip`/`cancelQueued`
-   method calls, not facts, so an order and a threat landing on the
-   same tick have no defined order between them.
-4. `EventRing` records what the body did, but nothing records the
-   fact that caused a decision or the classification chosen; a dump
-   shows the reflex, not why it outranked the goal.
-5. Nightfall, player leaving, seen-world changes and interests have
-   no single entry point: schedule, follow, seen index and POI code
-   each read the world on their own schedule.
-
-Falsifier: the catalogue above implemented as one queue with the
-stated ordering, coalescing and classifications, exercised by tests
-that would fail if a threat replanned instead of resuming, a broken
-tool replanned the whole plan, nightfall slept through an active
-goal, or a repeated fact produced repeated decisions.
+Implemented and merged on `dev` (PR #218): `dev.playertwo.core.event.{EventQueue,FactEvent,StateDecider}` and `Instinct` (`core/survival`). Unit falsifiers pass in `EventOverlayTest`; broader varied in-game scenario coverage across all 13 events is tracked in [topology.md](topology.md).
 
 ## Falsifiers
 
