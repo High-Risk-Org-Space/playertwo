@@ -1104,6 +1104,79 @@ def lure_herd_home(ox):
     return cmds, (ox + 2, -60, 5), gear, "get 2 cooked beef", \
         lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2 and "lure" in log
 
+def boss_wither(ox):
+    """Boss-class hunt falsifier: wither (derived boss traits, no species
+    table) shot from a strafing band, armoured phase closed to melee,
+    nether star recovered. Bedrock arena contains the spawn explosion."""
+    cmds = ["time set day",
+            f"fill {ox-4} -62 -4 {ox+28} -62 14 minecraft:bedrock",
+            f"fill {ox-4} -61 -4 {ox+28} -61 14 minecraft:stone",
+            f"fill {ox-4} -60 -4 {ox+28} -40 -4 minecraft:bedrock",
+            f"fill {ox-4} -60 14 {ox+28} -40 14 minecraft:bedrock",
+            f"fill {ox-4} -60 -4 {ox-4} -40 14 minecraft:bedrock",
+            f"fill {ox+28} -60 -4 {ox+28} -40 14 minecraft:bedrock",
+            f"summon minecraft:wither {ox+16} -58 5 {{PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:diamond_helmet 1",
+            "companion give minecraft:diamond_chestplate 1", "companion give minecraft:diamond_leggings 1",
+            "companion give minecraft:diamond_boots 1", "companion give minecraft:bow 1",
+            "companion give minecraft:arrow 128", "companion give minecraft:cooked_beef 16",
+            "companion give minecraft:golden_apple 4", "companion give minecraft:cobblestone 64"]
+    return cmds, (ox + 3, -60, 5), gear, "get 1 nether star", \
+        lambda y, inv, log: inv.get("minecraft:nether_star", 0) >= 1
+
+def water_guardian(ox):
+    """Water-mob hunt falsifier: guardian in a pond (derived aquatic traits)
+    fought from shore/surface, prismarine shard recovered from the water."""
+    cmds = ["time set day",
+            f"fill {ox+8} -63 1 {ox+18} -63 9 minecraft:stone",
+            f"fill {ox+8} -62 1 {ox+18} -60 9 minecraft:water",
+            f"summon minecraft:guardian {ox+13} -61 5 {{PersistenceRequired:1b}}"]
+    gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:iron_helmet 1",
+            "companion give minecraft:iron_chestplate 1", "companion give minecraft:iron_leggings 1",
+            "companion give minecraft:iron_boots 1", "companion give minecraft:bow 1",
+            "companion give minecraft:arrow 64", "companion give minecraft:cooked_beef 8"]
+    spawn = lambda n: f"summon minecraft:guardian {ox+13} -61 5 {{PersistenceRequired:1b}}"
+    passed = farming("minecraft:guardian", "minecraft:prismarine_shard", 1, 16, spawn)
+    return cmds, (ox + 3, -60, 5), gear, "get 1 prismarine shard", passed
+
+def lure_river(ox):
+    """Lure falsifier, varied terrain: herd east across a river channel and a
+    raised bank is tempted home in legs, penned, surplus culled."""
+    cmds = [f"fill {ox-10} -61 -10 {ox+60} -61 20 minecraft:grass_block",
+            f"fill {ox+16} -62 -6 {ox+19} -62 16 minecraft:water",
+            f"fill {ox+16} -61 -6 {ox+19} -61 16 minecraft:water",
+            f"fill {ox+20} -60 -6 {ox+22} -60 16 minecraft:grass_block",
+            f"summon minecraft:cow {ox+34} -60 4", f"summon minecraft:cow {ox+34} -60 6",
+            f"summon minecraft:cow {ox+36} -60 4", f"summon minecraft:cow {ox+36} -60 6"]
+    gear = ["companion give minecraft:wheat 16", "companion give minecraft:oak_fence 40",
+            "companion give minecraft:furnace 1", "companion give minecraft:coal 8",
+            "companion give minecraft:stone_sword 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 2 cooked beef", \
+        lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 2 and "lure" in log and "pen" in log
+
+def breed_pen_count(ox):
+    """Breed-to-count at pen falsifier: a pair at home is penned, bred (mate
+    fed too), baby fed to grow, surplus culled and cooked. No surplus exists
+    until breeding creates it."""
+    cmds = [f"fill {ox-10} -61 -10 {ox+30} -61 20 minecraft:grass_block",
+            f"summon minecraft:cow {ox+4} -60 4", f"summon minecraft:cow {ox+4} -60 6"]
+    gear = ["companion give minecraft:wheat 64", "companion give minecraft:oak_fence 40",
+            "companion give minecraft:furnace 1", "companion give minecraft:coal 8",
+            "companion give minecraft:stone_sword 1"]
+    return cmds, (ox + 2, -60, 5), gear, "get 1 cooked beef", \
+        lambda y, inv, log: inv.get("minecraft:cooked_beef", 0) >= 1 and "breed" in log and "pen" in log
+
+def farm_potato_natural(ox):
+    """Natural growth, varied crop by day: potatoes planted waterside ripen
+    by random tick, no bonemeal."""
+    cmds = ["time set day", "gamerule randomTickSpeed 2000",
+            f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+            f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
+    gear = ["companion give minecraft:potato 8", "companion give minecraft:stone_hoe 1",
+            "companion give minecraft:torch 4"]
+    return cmds, (ox + 2, -60, 5), gear, "get 12 potato", \
+        lambda y, inv, log: inv.get("minecraft:potato", 0) >= 12
+
 def grow_berry(ox):
     """Farm falsifier: non-CropBlock age plant (sweet berry bush) grown via
     derived GROW source, bonemealable harvest, no farmland/hoe."""
@@ -1125,10 +1198,11 @@ def farm_plant(ox):
         lambda y, inv, log: inv.get("minecraft:wheat", 0) >= 5
 
 def farm_plant_natural(ox):
-    """Natural growth proof, no bonemeal: plant waterside, wait for ripening,
-    harvest. Fails while arena chunks do not random-tick (age 0 at
-    randomTickSpeed 2000, run 51467344406) -- harness gap, kept honest."""
-    cmds = ["gamerule randomTickSpeed 2000", f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
+    """Natural growth proof, no bonemeal, at night: plant waterside, torch the
+    plot (effective brightness, not raw sky light), wait for random-tick
+    ripening, harvest. Age 0 at randomTickSpeed 2000 (run 51467344406) was
+    night sky-darkening, not chunk ticking."""
+    cmds = ["time set night", "gamerule randomTickSpeed 2000", f"fill {ox+5} -61 3 {ox+7} -61 7 minecraft:water",
             f"fill {ox+4} -61 3 {ox+4} -61 7 minecraft:dirt"]
     gear = ["companion give minecraft:wheat_seeds 8", "companion give minecraft:stone_hoe 1",
             "companion give minecraft:torch 4"]
@@ -1765,6 +1839,11 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool, True),
              ("sand route not red sand rarity", 600, sand_route_not_red_sand),
              ("snow block seen gathered generated", 180, snow_block_seen_gathered),
              ("lure herd home to base pen then cull", 600, lure_herd_home),
+             ("boss wither hunt for nether star", 900, boss_wither),
+             ("water guardian hunt for prismarine shard", 600, water_guardian),
+             ("lure herd across river to base pen then cull", 900, lure_river),
+             ("breed pair to count at pen then cull", 900, breed_pen_count),
+             ("get 12 potato natural growth no bonemeal", 300, farm_potato_natural),
              ("grow sweet berries non-cropblock", 300, grow_berry),
              ("waterside sugar cane search beyond sight", 600, waterside_cane),
              ("explore to gravel patch for flint when none in sight", 300, gravel_search),

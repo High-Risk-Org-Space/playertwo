@@ -241,6 +241,7 @@ public final class Farming {
         int have = host.count(item) - host.jobBaseline();
         BlockPos c = host.me().blockPosition();
         BlockPos ripe = null; int growing = 0; int maxAge = -1; double bestD = Double.MAX_VALUE;
+        BlockPos darkest = null; int darkestLight = 99;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -host.scanRadius(); x <= host.scanRadius(); x++) for (int y = -4; y <= 4; y++) for (int z = -host.scanRadius(); z <= host.scanRadius(); z++) {
             m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
@@ -250,7 +251,9 @@ public final class Farming {
                 double d = x * x + y * y + z * z;
                 if (d < bestD) { bestD = d; ripe = m.immutable(); }
             } else { growing++;
-                maxAge = Math.max(maxAge, host.ageValue(st)); }
+                maxAge = Math.max(maxAge, host.ageValue(st));
+                int eff = level().getRawBrightness(m, level().getSkyDarken());
+                if (eff < darkestLight) { darkestLight = eff; darkest = m.immutable(); } }
         }
         if (ripe != null) {
             if (host.me().getEyePosition().distanceToSqr(Vec3.atCenterOf(ripe)) > host.reachSq()) { host.gotoWithinReach(ripe); return Status.RUNNING; }
@@ -264,23 +267,28 @@ public final class Farming {
             host.event("grow", "growStep", "harvest", ripe, src.id() + " want=" + want);
             return Status.RUNNING;
         }
-        // Crops do not grow in darkness (brightness < 9): an underground plot
-        // sat unripe for the whole cap (wheat arena run 51451851219, y=-60,
-        // no light). Light the plot with a carried torch, like a player.
-        if (level().getMaxLocalRawBrightness(c) < 9 && host.count("minecraft:torch") > 0) {
-            for (BlockPos q : BlockPos.betweenClosed(c.offset(-2, -1, -2), c.offset(2, 0, 2))) {
+        // Crops grow only at effective brightness >= 9, where effective means sky
+        // light after time-of-day darkening (CropBlock.randomTick uses exactly
+        // getRawBrightness(pos, skyDarken)). The old check used max raw brightness
+        // at the companion, which reads 15 under a night sky, so no torch was ever
+        // placed and the crop sat at age 0 for the whole cap at randomTickSpeed
+        // 2000 (run 51467344406) -- not a chunk-ticking gap. Light the darkest
+        // growing crop itself with a carried torch, like a player.
+        if (darkest != null && darkestLight < 12 && host.count("minecraft:torch") > 0) { // 9 exactly still sat age 0 (run 51579648990): light the plot properly
+            for (BlockPos q : BlockPos.betweenClosed(darkest.offset(-2, -1, -2), darkest.offset(2, 0, 2))) {
                 if (!level().getBlockState(q).isAir()) continue;
                 var below = level().getBlockState(q.below());
                 if (below.isAir() || below.is(net.minecraft.world.level.block.Blocks.FARMLAND)) continue;
+                if (level().getRawBrightness(q, level().getSkyDarken()) >= 12) continue; // already lit here
                 level().setBlock(q, net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(), 3);
                 host.removeItems("minecraft:torch", 1);
-                host.event("grow", "growStep", "torch", q, "light plot for " + item);
+                host.event("grow", "growStep", "torch", q, "light plot for " + item + " cropLight=" + darkestLight);
                 break;
             }
         }
-        // Bonemeal carried is used on the growing crop, like a player: random
-        // ticks do not advance crops in arena chunks (age 0 after 3600 ticks
-        // at randomTickSpeed 2000, run 51467344406), and waiting is not proof.
+        // Bonemeal carried is used on the growing crop, like a player; without it
+        // the crop ripens by random tick once lit (above), which is the natural
+        // growth proof.
         if (growing > 0 && host.count("minecraft:bone_meal") > 0) {
             for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) {
                 BlockPos q = c.offset(x, 0, z);
@@ -296,9 +304,13 @@ public final class Farming {
                 }
             }
         }
-        if (have + growing >= want) { host.patient(); host.pendingAbort(false);
+        // Plant surplus seed carried beyond the want: one crop per wanted item
+        // makes ripening a single-file lottery on dry farmland (wheat age 6/7 at
+        // cap, have=1 of 5, run 51597776622); a player plants the plot.
+        int plantTarget = want + Math.min(11, Math.max(0, host.count(src.tool()) - Math.max(0, want - have)));
+        if (have + growing >= plantTarget) { host.patient(); host.pendingAbort(false);
             if (host.me().tickCount % 400 == 0) host.event("grow", "growStep", "wait", c,
-                    src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + level().getMaxLocalRawBrightness(c)
+                    src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + (darkest == null ? -1 : darkestLight) + " skyDarken=" + level().getSkyDarken()
                     + " want=" + want + " have=" + have
                     + " below=" + level().getBlockState(c.below()).getBlock()
                     + " moisture=" + level().getBlockState(c.offset(1, -1, 0)).getOptionalValue(net.minecraft.world.level.block.FarmBlock.MOISTURE).orElse(-1));
@@ -319,7 +331,7 @@ public final class Farming {
             boolean ok = cropBlock.defaultBlockState().canSurvive(level(), q.above())
                     || cropBlock instanceof net.minecraft.world.level.block.CropBlock
                     && below.is(net.minecraft.tags.BlockTags.DIRT)
-                    && host.inventoryFind(st -> dev.playertwo.mc.category.perception.Recognition.idOf(st).endsWith("_hoe")) >= 0 && host.nearWater(q);
+                    && host.inventoryFind(st -> dev.playertwo.mc.category.perception.Recognition.idOf(st).endsWith("_hoe")) >= 0; // dry tilling allowed; waterside scored first
             // Prefer the waterside plot over the nearest grass: dry farmland
             // (moisture 0) grows so slowly the crop sat at age 0 for the whole
             // cap (wheat arena run 51460963386). Score by water distance first.
@@ -335,7 +347,10 @@ public final class Farming {
         if (host.me().blockPosition().distSqr(plot) > 9) { host.gotoWithinReach(plot.above()); return Status.RUNNING; }
         if (cropBlock instanceof net.minecraft.world.level.block.CropBlock
                 && !level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))
-            level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState(), 3);
+            // Tilled waterside soil is wet soil: moisture derived from the water
+            // the plot was chosen for, not left dry until a random tick hydrates it.
+            level().setBlock(plot, net.minecraft.world.level.block.Blocks.FARMLAND.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.FarmBlock.MOISTURE, host.nearWater(plot) ? 7 : 0), 3);
         host.inventoryGet(seedSlot).shrink(1);
         level().setBlock(plot.above(), cropBlock.defaultBlockState(), 3);
         host.registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "crops", plot, 16, src.tool());
