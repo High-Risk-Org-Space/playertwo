@@ -1188,4 +1188,67 @@ class PlannerTest {
         assertFalse(p.feasible());
         assertTrue(p.missing().toString().contains("cyclic production"), p.missing().toString());
     }
+
+    @Test
+    void unseenBlockedMobIsHuntedWhenItIsTheOnlySource() {
+        // Ghast tear / prismarine shard: the mob is habitat-blocked while unseen in an
+        // overworld arena, so the plan failed with "has to grow" instead of hunting.
+        SeenIndex seen = new SeenIndex();
+        seen.setBlocked(java.util.Set.of("minecraft:ghast", "minecraft:guardian"));
+        k.addSource("minecraft:ghast_tear", new Source(Source.Kind.MOB, "minecraft:ghast", 0.5, 9, "weapon:stone"));
+        Plan tear = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen)
+                .plan("minecraft:ghast_tear", 1, Map.of("minecraft:iron_sword", 1, "minecraft:bow", 1, "minecraft:arrow", 64));
+        assertTrue(tear.feasible(), tear.steps().toString());
+        assertTrue(tear.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:ghast")),
+                "only-source blocked mob is still hunted: " + tear.steps());
+
+        k.addSource("minecraft:prismarine_shard", new Source(Source.Kind.MOB, "minecraft:guardian", 0.9, 15, "weapon:iron", false, "armour:iron"));
+        Plan shard = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen)
+                .plan("minecraft:prismarine_shard", 1, Map.of(
+                        "minecraft:iron_sword", 1, "minecraft:bow", 1, "minecraft:arrow", 64,
+                        "minecraft:iron_helmet", 1, "minecraft:iron_chestplate", 1,
+                        "minecraft:iron_leggings", 1, "minecraft:iron_boots", 1));
+        assertTrue(shard.feasible(), shard.steps().toString());
+        assertTrue(shard.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:guardian")),
+                "guardian hunt planned while unseen: " + shard.steps());
+    }
+
+    @Test
+    void blockedHoglinStillLosesWhenAnOverworldSourceExists() {
+        SeenIndex seen = new SeenIndex();
+        seen.setBlocked(java.util.Set.of("minecraft:hoglin"));
+        k.addSource("minecraft:leather", new Source(Source.Kind.MOB, "minecraft:hoglin", 0.4, 18, "weapon:iron"));
+        k.addSource("minecraft:leather", new Source(Source.Kind.MOB, "minecraft:cow", 1.5, 9, "weapon:wood"));
+        Plan p = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen)
+                .plan("minecraft:leather", 1, Map.of("minecraft:iron_sword", 1));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:hoglin")),
+                "hoglin stays blocked while cow leather is available: " + p.steps());
+    }
+
+    @Test
+    void armedHunterDoesNotGatherArmourBeforeDangerousPrey() {
+        // Enderman canopy and blaze farms already carry an iron sword and no armour.
+        // Requiring a crafted iron set sent them searching for oak logs instead of hunting.
+        for (String[] piece : new String[][]{{"helmet", "5"}, {"chestplate", "8"}, {"leggings", "7"}, {"boots", "4"}})
+            k.addRecipe(new Recipe("iron_" + piece[0], "minecraft:crafting",
+                    List.of(Ingredient.of(Integer.parseInt(piece[1]), "minecraft:iron_ingot")),
+                    "minecraft:iron_" + piece[0], 1));
+        k.addRecipe(new Recipe("iron_sword", "minecraft:crafting",
+                List.of(Ingredient.of(2, "minecraft:iron_ingot"), Ingredient.of(1, "minecraft:stick")),
+                "minecraft:iron_sword", 1));
+        k.addSource("minecraft:ender_pearl", new Source(Source.Kind.MOB, "minecraft:enderman", 1, 18, "weapon:iron", false, "armour:iron"));
+        Plan armed = new Planner(k, ad).plan("minecraft:ender_pearl", 1, Map.of("minecraft:iron_sword", 1, "minecraft:carved_pumpkin", 1));
+        assertTrue(armed.feasible(), armed.steps().toString());
+        assertTrue(armed.steps().stream().noneMatch(st -> st instanceof Step.Gather g && g.item().contains("log")),
+                "armed hunter hunts instead of gathering logs for armour: " + armed.steps());
+        assertTrue(armed.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().id().equals("minecraft:enderman")),
+                armed.steps().toString());
+
+        Plan unarmed = new Planner(k, ad).plan("minecraft:ender_pearl", 1,
+                Map.of("minecraft:iron_ingot", 64, "minecraft:stick", 4));
+        assertTrue(unarmed.feasible(), unarmed.steps().toString());
+        assertTrue(unarmed.steps().stream().anyMatch(st -> st instanceof Step.Craft c && c.recipe().output().equals("minecraft:iron_chestplate")),
+                "no weapon yet: armour is still prepared: " + unarmed.steps());
+    }
 }
