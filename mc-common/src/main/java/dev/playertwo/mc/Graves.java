@@ -68,6 +68,7 @@ final class Graves {
         else where = dropThings(c, level, deathAt, things);
         int number = c.number();
         UUID owner = c.ownerId();
+        UUID plotScope = c.plotScope();
         String respawnDim = c.respawnDim();
         BlockPos respawnPos = c.respawnPos();
         c.body().dbg("died of " + source.getMsgId() + " at " + deathAt.toShortString() + " in " + deathDim
@@ -88,11 +89,18 @@ final class Graves {
             if (at == null) {
                 at = server.overworld();
                 spawn = at.getSharedSpawnPos();
+                // Parallel test plots sit 1024 blocks apart, far from world spawn. Respawning
+                // there makes the walk back burn the scenario tick cap (death and lava deaths).
+                if (plotScope != null && TickSprint.testMode()) {
+                    int px = dev.playertwo.core.PlotScopes.originX(plotScope);
+                    spawn = new BlockPos(px, spawn.getY(), spawn.getZ());
+                }
                 for (int up = 0; up < 8 && !at.getBlockState(spawn).getCollisionShape(at, spawn).isEmpty(); up++) spawn = spawn.above();
             }
             CompanionEntity back = CompanionEntity.TYPE.spawn(at, spawn, net.minecraft.world.entity.MobSpawnType.COMMAND);
             if (back == null) { KnowledgeLoader.LOG.warn("Companion respawn failed at {}", spawn); return; }
             back.setOwnerId(owner);
+            if (plotScope != null) back.setPlotScope(plotScope);
             back.setCustomName(Component.literal(CompanionEntity.nameFor(number)));
             try {
                 back.restore(state);

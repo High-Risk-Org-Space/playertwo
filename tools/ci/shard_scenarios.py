@@ -92,18 +92,24 @@ def main():
     parser.add_argument("--module", default="fabric-1.21.1")
     parser.add_argument("--set", default="")
     parser.add_argument("--regex", default="")
+    parser.add_argument("--also-set", action="append", default=[],
+                        help="Additional scenario set to shard into the same matrix (shard numbers stay unique)")
     args = parser.parse_args()
 
-    names = enumerate_scenarios(args.module, args.set)
-    if args.regex:
-        pattern = re.compile(args.regex)
-        names = [name for name in names if pattern.search(name)]
-    if not names:
-        raise SystemExit(f"[scenario:{args.regex}] matches no scenario in set {args.set or 'base'}")
-    include = [
-        {"shard": i + 1, "count": len(shard), "regex": shard_regex(shard)}
-        for i, shard in enumerate(partition(names))
-    ]
+    sets = [args.set] + list(args.also_set)
+    include = []
+    shard_no = 0
+    for scenario_set in sets:
+        names = enumerate_scenarios(args.module, scenario_set)
+        if args.regex:
+            pattern = re.compile(args.regex)
+            names = [name for name in names if pattern.search(name)]
+        if not names:
+            raise SystemExit(f"[scenario:{args.regex}] matches no scenario in set {scenario_set or 'base'}")
+        label = scenario_set or "base"
+        for shard in partition(names):
+            shard_no += 1
+            include.append({"shard": shard_no, "count": len(shard), "regex": shard_regex(shard), "set": label})
     print(json.dumps({"include": include}))
 
 

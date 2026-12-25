@@ -42,6 +42,7 @@ public final class ComponentMap {
             c("core/src/main/java/dev/playertwo/core/adapter/RecipeJson.java", "RecipeJson", GOAL, "reads mod recipe data for the planner"),
             c("core/src/main/java/dev/playertwo/core/adapter/RecipeSupport.java", "RecipeSupport", cat(Category.CRAFTING), "how a recipe type is performed: hand, station, station+tool"),
             c("core/src/main/java/dev/playertwo/core/blueprint/Blueprints.java", "Blueprints", cat(Category.PLACING), "named multi-block layouts"),
+            c("core/src/main/java/dev/playertwo/core/PlotScopes.java", "PlotScopes", INFRA, "parallel test plot identity kept across dimension travel and death"),
             c("core/src/main/java/dev/playertwo/core/brain/Address.java", "Address", GOAL, "who an order addresses"),
             c("core/src/main/java/dev/playertwo/core/brain/Body.java", "Body", GOAL, "physical interface; category dispatch, platform implements"),
             c("core/src/main/java/dev/playertwo/core/brain/CommandParser.java", "CommandParser", GOAL, "chat words to goals"),
