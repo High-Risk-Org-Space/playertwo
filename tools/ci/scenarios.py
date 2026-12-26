@@ -1568,7 +1568,13 @@ def canopy_hunt(ox):
     no escape fired because it was not below the surface."""
     cmds = [f"fill {ox+3} -59 3 {ox+7} -56 7 minecraft:dark_oak_leaves",
             f"fill {ox+4} -59 4 {ox+6} -58 6 minecraft:air",
-            f"summon minecraft:spider {ox+10} -60 5"]
+            # Vanilla spider drops 0-2 string (33% chance of 0); run 51936007561
+            # escaped the canopy and killed the lone spider for 0 string. Summon
+            # four so the real hunt still drops string reliably without rigging loot.
+            f"summon minecraft:spider {ox+10} -60 5",
+            f"summon minecraft:spider {ox+12} -60 4",
+            f"summon minecraft:spider {ox+12} -60 6",
+            f"summon minecraft:spider {ox+14} -60 5"]
     gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
             "companion give minecraft:cobblestone 64"]
     return cmds, (ox + 5, -59, 5), gear, "get 1 string", \

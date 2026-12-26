@@ -195,13 +195,22 @@ public final class Breaking {
                 return Status.RUNNING; } // keep digging/searching between looks around
             host.scanCooldown(20);
             host.skipUntil().values().removeIf(t -> t < me.tickCount);
-            if (host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
             Set<Block> any = new HashSet<>(host.wanted()); any.add(block);
-            host.target(host.findBlock(any));
-            // Branch tunnels at y=-47 walk on the diamond/iron band at y=-48.
-            // The floor ore is exposed upward, but it was never acquired
-            // (flooded diamond: standing on deepslate_diamond_ore, target=none).
-            if (host.target() == null && src.prospectable()) host.target(floorOre(any));
+            if (host.prospectActive() && src.prospectable()) {
+                // Check exposed wall/floor ore before chasing stray rock drops: otherwise
+                // cobblestone dropped while branch-mining starves findBlock/floorOre right
+                // over an exposed vein (run 51936007561 shoreline 2079,-47,5 & flooded 5140,-47,4).
+                host.target(host.findBlock(any));
+                if (host.target() == null) host.target(floorOre(any));
+            }
+            if (host.target() == null && host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
+            if (host.target() == null) {
+                host.target(host.findBlock(any));
+                // Branch tunnels at y=-47 walk on the diamond/iron band at y=-48.
+                // The floor ore is exposed upward, but it was never acquired
+                // (flooded diamond: standing on deepslate_diamond_ore, target=none).
+                if (host.target() == null && src.prospectable()) host.target(floorOre(any));
+            }
             if (host.target() != null) host.event("gather", "mineStep", "target-acquired", host.target(),
                     src.id() + " job=" + host.jobKey() + " anchor=" + (host.jobAnchor() == null ? "none" : host.jobAnchor().toShortString()));
             if (host.target() == null && host.within() != null) { host.endJob(); return Status.FAILED; }
