@@ -51,6 +51,25 @@ class PartialAuditTest {
     }
 
     @Test
+    void digToolSelectsDiamondPickaxeForObsidian() {
+        // Obsidian with real expected yields: diamond pickaxe wins over stone pickaxe and hand.
+        var realYield = DigToolChoice.choose(List.of(
+                new DigToolChoice.Candidate("", 0.0, 1.0, -1, 1.0),
+                new DigToolChoice.Candidate("minecraft:stone_pickaxe", 0.0, 4.0, 1, 1.0),
+                new DigToolChoice.Candidate("minecraft:diamond_pickaxe", 1.0, 8.0, 3, 1.0)));
+        assertEquals("minecraft:diamond_pickaxe", realYield.item());
+
+        // When sampled yield ties (as documented in Inventory.equipBestTool), DigToolChoice's
+        // cheaper-tier tiebreak picks stone_pickaxe; Inventory.equipBestTool guards that with
+        // requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state).
+        var tiedYield = DigToolChoice.choose(List.of(
+                new DigToolChoice.Candidate("", 1.0, 1.0, -1, 1.0),
+                new DigToolChoice.Candidate("minecraft:stone_pickaxe", 1.0, 4.0, 1, 1.0),
+                new DigToolChoice.Candidate("minecraft:diamond_pickaxe", 1.0, 8.0, 3, 1.0)));
+        assertEquals("minecraft:stone_pickaxe", tiedYield.item());
+    }
+
+    @Test
     void loadoutCountsEnchantAndShield() {
         var loadout = EquipAdequacy.chooseLoadout(List.of(
                 new EquipAdequacy.Piece("minecraft:iron_chestplate", "chestplate", 0, 6, 0, 0, false, 1),

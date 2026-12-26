@@ -55,6 +55,12 @@ public final class ApproachPath {
          *  routes may end standing in one only when the route intent allows portal
          *  transit (target dimension differs), and never pass through one. */
         default boolean portalAt(int x, int y, int z) { return false; }
+
+        /** True when standing at this cell exposes the companion to a burning hazard
+         *  (fire, soul fire, lit campfire, or magma block underfoot). Priced heavily so
+         *  A* routes around hazards whenever a safe detour exists, while still crossing
+         *  if no safer route exists. */
+        default boolean hazardAt(int x, int y, int z) { return false; }
     }
 
     /**
@@ -77,6 +83,11 @@ public final class ApproachPath {
      *  High enough that a same-dimension route never prefers it; a cross-dimension
      *  route pays it once per transit leg. */
     public static final double PORTAL_COST = 400.0;
+
+    /** Extra effort for stepping into a burning hazard cell (fire, soul fire, lit campfire,
+     *  or magma block underfoot): high enough that A* takes a safe detour around fire
+     *  whenever one exists, while remaining finite if no safer route exists. */
+    public static final double HAZARD_COST = 100.0;
 
     private record Node(int x, int y, int z) {}
 
@@ -297,6 +308,8 @@ public final class ApproachPath {
         if (Double.isInfinite(feet) || Double.isInfinite(head)) return VoxelWorld.INF;
         double cost = Math.hypot(next.x() - from.x(), next.z() - from.z()) + feet + head
                 + (portal ? PORTAL_COST : 0);
+        if (world.hazardAt(next.x(), next.y(), next.z())
+                || world.hazardAt(next.x(), next.y() + 1, next.z())) cost += HAZARD_COST;
         if (world.swimAt(next.x(), next.y(), next.z())) cost += SWIM_COST;
         if (world.swimAt(next.x(), next.y() + 1, next.z())) cost += SWIM_COST;
         if (dy == 1) {

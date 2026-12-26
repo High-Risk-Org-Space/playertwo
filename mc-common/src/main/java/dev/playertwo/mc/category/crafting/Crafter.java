@@ -1762,12 +1762,24 @@ public final class Crafter {
     public boolean loadFuel(AbstractFurnaceBlockEntity furnace, int runs, String avoid) {
         // Never burn what the batch is making while anything else will burn: charcoal
         // smelted from logs and then fed back as the longest-burning fuel never stockpiles.
+        // Also prefer ordinary fuel over crafting tables and damageable tools (run 51956152277:
+        // loadFuel burned the carried crafting_table and wooden_pickaxe for iron_ingot because
+        // crafting_table has 300t burn time, forcing a mid-order replan for a new crafting_table).
         int best = -1; int bestTime = 0;
         for (int i = 0; i < host.invSize(); i++) {
             ItemStack s = host.invGet(i);
             if (s.isEmpty() || idOf(s).equals(avoid) || !host.prefAllowed(idOf(s))) continue;
+            if (s.is(net.minecraft.world.item.Items.CRAFTING_TABLE) || s.isDamageableItem()) continue;
             int t = AbstractFurnaceBlockEntity.getFuel().getOrDefault(s.getItem(), 0);
             if (t > bestTime) { bestTime = t; best = i; }
+        }
+        if (best < 0) {
+            for (int i = 0; i < host.invSize(); i++) {
+                ItemStack s = host.invGet(i);
+                if (s.isEmpty() || idOf(s).equals(avoid) || !host.prefAllowed(idOf(s))) continue;
+                int t = AbstractFurnaceBlockEntity.getFuel().getOrDefault(s.getItem(), 0);
+                if (t > bestTime) { bestTime = t; best = i; }
+            }
         }
         if (best < 0) {
             best = host.invFind(s -> host.prefAllowed(idOf(s)) && AbstractFurnaceBlockEntity.getFuel().containsKey(s.getItem())); // the output itself, if that's all there is
@@ -1776,6 +1788,7 @@ public final class Crafter {
         }
         ItemStack fuel = host.invGet(best);
         int n = Math.min(fuel.getCount(), Math.max(1, (int) Math.ceil(runs * 200.0 / bestTime)));
+        dbg("furnace fuel: " + idOf(fuel) + " x" + n + " (burn=" + bestTime + "t) for " + avoid);
         furnace.setItem(1, Compat.copyWithCount(fuel, n));
         fuel.shrink(n);
         return true;
