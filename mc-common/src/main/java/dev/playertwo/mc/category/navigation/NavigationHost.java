@@ -180,7 +180,6 @@ public interface NavigationHost {
     void portalStartedAt(int value);
     String portalTargetDim();
     void portalTargetDim(String value);
-    boolean prospectActive();
     int prospectAdvances();
     void prospectAdvances(int value);
     int prospectBlocked();

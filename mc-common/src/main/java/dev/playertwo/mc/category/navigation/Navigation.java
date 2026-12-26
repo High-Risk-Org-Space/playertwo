@@ -98,9 +98,7 @@ public final class Navigation {
         // out at y=-60) before escape ever runs: the shaft is only ~7 below the
         // rim, so below(8) is false and startEscape does not pre-empt the search.
         // Aim that goto at the rim/top instead, so the route climbs or staircases up.
-        // Never hijack underground prospecting (which intentionally navigates below
-        // the surrounding surface, e.g. at branch level beside an open drop).
-        BlockPos shaftExit = host.prospectActive() ? null : shaftClimbTarget(me.blockPosition());
+        BlockPos shaftExit = shaftClimbTarget(me.blockPosition());
         if (shaftExit != null && to.getY() < shaftExit.getY() && !to.equals(shaftExit)) {
             host.event("nav", "travelNav", "shaft-climb", to,
                     "open shaft: climbing to " + shaftExit.toShortString() + " instead of " + to.toShortString());

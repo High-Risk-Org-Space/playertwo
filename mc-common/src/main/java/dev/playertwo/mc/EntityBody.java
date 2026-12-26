@@ -2778,7 +2778,6 @@ final class EntityBody implements Body {
         public void portalStartedAt(int value) { portalStartedAt = value; }
         public String portalTargetDim() { return portalTargetDim; }
         public void portalTargetDim(String value) { portalTargetDim = value; }
-        public boolean prospectActive() { return prospectActive; }
         public int prospectAdvances() { return prospectAdvances; }
         public void prospectAdvances(int value) { prospectAdvances = value; }
         public int prospectBlocked() { return prospectBlocked; }
