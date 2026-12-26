@@ -321,11 +321,28 @@ public final class Finder {
         host.resetMining("prospect", "relocate: " + reason);
         memory.registerPoi(Pois.Kind.MINE, String.valueOf(host.prospectId()), me.blockPosition(), 64, reason);
         BlockPos from = me.blockPosition();
-        int tx = from.getX() + dir.getStepX() * 48, tz = from.getZ() + dir.getStepZ() * 48;
-        int ty = level().hasChunk(tx >> 4, tz >> 4)
-                ? level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
-                : from.getY();
-        prospectMoveTarget = new BlockPos(tx, ty, tz);
+        int minTop = level().getMinBuildHeight() + 14 + 8;
+        int branchY = host.prospectY() > level().getMinBuildHeight() ? Math.max(from.getY(), host.prospectY()) : from.getY();
+        BlockPos target = null;
+        for (int dist : new int[]{48, 24, 12}) {
+            Direction d = dir;
+            for (int i = 0; i < 4; i++, d = d.getClockWise()) {
+                int tx = from.getX() + d.getStepX() * dist, tz = from.getZ() + d.getStepZ() * dist;
+                int ty = level().hasChunk(tx >> 4, tz >> 4)
+                        ? level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
+                        : from.getY();
+                if (ty >= minTop) {
+                    host.pdir(d);
+                    target = new BlockPos(tx, Math.min(ty, branchY), tz);
+                    break;
+                }
+            }
+            if (target != null) break;
+        }
+        if (target == null) {
+            target = new BlockPos(from.getX() + dir.getStepX() * 12, from.getY(), from.getZ() + dir.getStepZ() * 12);
+        }
+        prospectMoveTarget = target;
         prospectMoveTick = me.tickCount;
         reporter.dbg("prospecting " + host.prospectId() + " relocating (" + reason + ") at "
                 + from.toShortString() + " heading " + dir + " to " + prospectMoveTarget.toShortString());

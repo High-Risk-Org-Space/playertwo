@@ -2736,6 +2736,10 @@ final class EntityBody implements Body {
         public boolean escaping() { return escaping; }
         public void escaping(boolean value) { escaping = value; }
         public boolean prospectActive() { return prospectActive; }
+        public boolean prospectingJob() {
+            return prospectActive || (jobKey != null && jobKey.contains("|BLOCK|")
+                    && dev.playertwo.mc.KnowledgeLoader.PROSPECTABLE_IDS.contains(jobKey.substring(jobKey.lastIndexOf('|') + 1)));
+        }
         public int lastProspectTick() { return lastProspectTick; }
         public String lastBlockedReason() { return lastBlockedReason; }
         public float mining() { return mining; }
