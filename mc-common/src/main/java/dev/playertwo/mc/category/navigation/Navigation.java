@@ -1196,9 +1196,13 @@ public final class Navigation {
                 return supportCache.computeIfAbsent(key(x, y, z), k -> {
                     BlockPos floor = new BlockPos(x, y - 1, z);
                     BlockState s = level().getBlockState(floor);
-                    if (!s.getCollisionShape(level(), floor).isEmpty())
+                    var shape = s.getCollisionShape(level(), floor);
+                    if (!shape.isEmpty()) {
+                        // Fences/walls/gates are 1.5 blocks tall: cannot jump up onto y+1 over them.
+                        if (shape.bounds().maxY > 1.0) return INF;
                         // Standing on sand/gravel: the floor itself can fall away.
                         return s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? 12.0 : 0.0;
+                    }
                     if (!s.canBeReplaced() || s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
                     for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
                         if (level().getFluidState(floor.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return INF;
