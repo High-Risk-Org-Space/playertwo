@@ -98,7 +98,9 @@ public final class Navigation {
         // out at y=-60) before escape ever runs: the shaft is only ~7 below the
         // rim, so below(8) is false and startEscape does not pre-empt the search.
         // Aim that goto at the rim/top instead, so the route climbs or staircases up.
-        BlockPos shaftExit = shaftClimbTarget(me.blockPosition());
+        // Never hijack underground prospecting (which intentionally navigates below
+        // the surrounding surface, e.g. at branch level beside an open drop).
+        BlockPos shaftExit = host.prospectActive() ? null : shaftClimbTarget(me.blockPosition());
         if (shaftExit != null && to.getY() < shaftExit.getY() && !to.equals(shaftExit)) {
             host.event("nav", "travelNav", "shaft-climb", to,
                     "open shaft: climbing to " + shaftExit.toShortString() + " instead of " + to.toShortString());
@@ -159,6 +161,10 @@ public final class Navigation {
             } // work cell above target: route may dig target feet/head
         }
         BlockPos p = me.blockPosition();
+        if (p.equals(to)) {
+            me.getNavigation().stop();
+            return;
+        }
         int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
         boolean vertical = Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 3;
         if (!vertical && !me.getNavigation().isDone()) return;
@@ -305,8 +311,9 @@ public final class Navigation {
 
     public void gotoEntity(net.minecraft.world.entity.Entity e) {
         BlockPos cell = e.blockPosition();
-        if (gotoEntityTarget == null || gotoEntityTarget.distSqr(cell) > 9) gotoEntityTarget = cell.immutable();
-        if (me.distanceToSqr(e) > 6.0) travelNav(gotoEntityTarget);
+        if (gotoEntityTarget == null || gotoEntityTarget.distSqr(cell) > 9
+                || me.blockPosition().distSqr(gotoEntityTarget) <= 1) gotoEntityTarget = cell.immutable();
+        if (me.distanceToSqr(e) > 6.0 && !me.blockPosition().equals(gotoEntityTarget)) travelNav(gotoEntityTarget);
     }
 
     public boolean awayFromBase() {

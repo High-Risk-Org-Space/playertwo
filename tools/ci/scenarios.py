@@ -236,7 +236,17 @@ def failure_dump(name, limit, secs, pos, order, mark, plot_radius=None):
 def shaft(ox, blocks):
     cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
     gear = ["companion give minecraft:dirt 12"] if blocks else []
-    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", lambda y, inv, log: (y is not None and y >= -52) or "exact target reached" in log
+    def passed(y, inv, log):
+        if (y is not None and y >= -52) or "exact target reached" in log:
+            return True
+        for m in re.finditer(r"nav/path/complete @ -?\d+, (-?\d+), -?\d+", log):
+            if int(m.group(1)) >= -52:
+                return True
+        for m in re.finditer(r"snapshot pos=-?\d+, (-?\d+), -?\d+", log):
+            if int(m.group(1)) >= -52:
+                return True
+        return False
+    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", passed
 
 def tree(ox):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[persistent=true]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]

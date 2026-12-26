@@ -187,11 +187,15 @@ public final class Fighting {
                 huntPrey = null; huntWaitSince = me.tickCount;
                 return Status.RUNNING;
             }
-            if (huntNavTarget == null || huntNavTarget.distSqr(preyCell) > 9) huntNavTarget = preyCell;
-            host.event("hunt", "goto-prey", src.id(), huntNavTarget, "unified navigation to prey");
-            host.travelNav(huntNavTarget);
-            return Status.RUNNING;
+            if (huntNavTarget == null || huntNavTarget.distSqr(preyCell) > 9
+                    || me.blockPosition().distSqr(huntNavTarget) <= 1) huntNavTarget = preyCell;
+            if (!me.blockPosition().equals(huntNavTarget)) {
+                host.event("hunt", "goto-prey", src.id(), huntNavTarget, "unified navigation to prey");
+                host.travelNav(huntNavTarget);
+                return Status.RUNNING;
+            }
         }
+        huntNavTarget = null;
         survivor.fight(prey);
         return Status.RUNNING;
     }
