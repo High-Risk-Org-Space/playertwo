@@ -339,7 +339,13 @@ public final class Planning {
             endJob(); host.fail(why); return Status.FAILED;
         }
         host.jobTicks(0); // leg/coverage progress; budget + hard cap bound give-up
-        if (host.me().tickCount < host.searchDwellUntil()) { host.me().getNavigation().stop(); return Status.RUNNING; }
+        if (host.me().tickCount < host.searchDwellUntil()) {
+            // Intentional bounded dwell (200 ticks) waiting for spawns at the leg endpoint;
+            // keep the stuck watchdog patient so it does not abort the search on arrival.
+            host.me().getNavigation().stop();
+            patient();
+            return Status.RUNNING;
+        }
         if (host.searchLegTarget() == null) {
             int[] xz = host.searchPlan().legTarget();
             int y = host.level().hasChunk(xz[0] >> 4, xz[1] >> 4)
