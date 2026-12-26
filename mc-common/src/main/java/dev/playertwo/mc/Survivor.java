@@ -286,7 +286,7 @@ public final class Survivor {
     }
 
     private static boolean isBurnHazard(net.minecraft.server.level.ServerLevel level, BlockPos feet) {
-        BlockState s = level.getBlockState(feet);
+        var s = level.getBlockState(feet);
         if (s.getBlock() instanceof BaseFireBlock) return true;
         if (s.getBlock() instanceof net.minecraft.world.level.block.CampfireBlock
                 && s.getValue(net.minecraft.world.level.block.CampfireBlock.LIT)) return true;
