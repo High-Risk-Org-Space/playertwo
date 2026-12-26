@@ -220,6 +220,16 @@ public final class Placer {
             // Never mine the support directly under the body: teardown after exact
             // arrival dropped the companion one cell short of the reached target.
             if (top.equals(me.blockPosition().below())) { host.scaffold().pop(); host.transitScaffold().add(top); teardownTargets.remove(top); continue; }
+            // Station platform beside a pillar (stair-down pillar craft): makeRoom
+            // places cobble at the adjacent feet-1 cell, then stationCraft tears
+            // scaffold down before placing the station, and makeRoom places it
+            // again. Leave that platform so the station can be set on it.
+            BlockPos feet = me.blockPosition();
+            if (top.getY() == feet.getY() - 1 && Math.abs(top.getX() - feet.getX()) + Math.abs(top.getZ() - feet.getZ()) == 1
+                    && level().getBlockState(top.above()).isAir()) {
+                reporter.dbg("scaffold: keeping station platform " + top.toShortString());
+                host.scaffold().pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
+            }
             if (top.distSqr(me.blockPosition()) > 24 * 24) { host.scaffold().clear(); teardownTargets = null; scaffoldTarget = null; return Status.SUCCESS; }
             // Already descended / fell off: scaffold far above a grounded body is
             // abandoned, never reclimbed to recover. Reclimb goto placements reset

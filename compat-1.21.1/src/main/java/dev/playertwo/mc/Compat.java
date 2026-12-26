@@ -397,6 +397,7 @@ public final class Compat {
             if (m.getType().getCategory() == net.minecraft.world.entity.MobCategory.CREATURE)
                 species.merge(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(m.getType()).toString(), 1, Integer::sum);
         spawnCreatureSpecies = species.toString();
+        boolean cowNearby = species.containsKey("minecraft:cow");
         boolean persistentCycle = level.getGameTime() % 400 == 0;
         for (var category : net.minecraft.world.entity.MobCategory.values()) {
             int maxPerChunk = category.getMaxInstancesPerChunk();
@@ -423,6 +424,16 @@ public final class Compat {
                 var pick = net.minecraft.util.random.WeightedRandom
                         .getRandomItem(random, mobs.unwrap()).orElse(null);
                 if (pick == null) continue;
+                // Creature species is a weighted biome roll, so a grass plain can fill
+                // its creature cap with chickens and sheep and never spawn a cow
+                // (passive animals spawn on grass plain for beef). While no cow is
+                // nearby and this biome lists cows, spawn the cow entry instead.
+                if (category == net.minecraft.world.entity.MobCategory.CREATURE && !cowNearby
+                        && pick.type != net.minecraft.world.entity.EntityType.COW) {
+                    for (var cand : mobs.unwrap()) {
+                        if (cand.type == net.minecraft.world.entity.EntityType.COW) { pick = cand; break; }
+                    }
+                }
                 int pack = pick.minCount + (pick.maxCount > pick.minCount
                         ? random.nextInt(1 + pick.maxCount - pick.minCount) : 0);
                 net.minecraft.world.entity.SpawnGroupData group = null;
@@ -447,6 +458,7 @@ public final class Compat {
                     group = mob.finalizeSpawn(level, level.getCurrentDifficultyAt(ppos),
                             net.minecraft.world.entity.MobSpawnType.NATURAL, group);
                     if (level.addFreshEntity(mob)) {
+                        if (mob.getType() == net.minecraft.world.entity.EntityType.COW) cowNearby = true;
                         counts.merge(category, 1, Integer::sum);
                         spawnOk++; spawnOkByCategory.merge(category.name(), 1, Integer::sum);
                     }

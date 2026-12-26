@@ -20,6 +20,8 @@ import net.minecraft.world.phys.Vec3;
  * swimming, climbing/staircasing, escape ascent, and tidy-up.
  */
 public final class Navigation {
+    private int pillarSideUntil;
+    private BlockPos pillarSideStand;
     private static final double REACH_SQ = 3.6 * 3.6;
     private static final String OVERWORLD = "minecraft:overworld", NETHER = "minecraft:the_nether", END = "minecraft:the_end";
     private static final int RESTOCK = 8;
@@ -863,7 +865,19 @@ public final class Navigation {
                 boolean placed = host.placeScaffold(host.pillarBase(), host.scaffoldItem()); if (placed) host.approachPlaced().put(host.pillarBase().immutable(), host.scaffoldItem()); host.dbg("pillar place base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) { host.noteProgress(); host.pillarBase(null); }
                 // Refused (body still overlaps base cell early in jump): keep base, retry higher.
             } else if (me.tickCount - host.pillarSince() > 30) {
-                host.dbg("pillar timeout base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " onGround=" + me.onGround()); host.pillarBase(null); // jump went nowhere
+                host.dbg("pillar timeout base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " onGround=" + me.onGround());
+                // Vertical pillar jump can stay on the ground (7-log tree, wave 2:
+                // route 4100,-59,5 -> 4100,-58,5 timed out onGround, then the last
+                // log was skipped). Wave 1 reached that log by placing a side step
+                // in the trunk column and climbing onto it.
+                if (me.onGround() && pillarSideStep(prev, work)) { host.pillarBase(null); return; }
+                host.pillarBase(null); // jump went nowhere
+            }
+            if (pillarSideUntil > me.tickCount && pillarSideStand != null) {
+                me.getNavigation().stop();
+                if (me.onGround() && me.getY() < pillarSideStand.getY() - 0.1) me.getJumpControl().jump();
+                me.getMoveControl().setWantedPosition(pillarSideStand.getX() + 0.5, pillarSideStand.getY(), pillarSideStand.getZ() + 0.5, 1.0);
+                return;
             }
             return;
         }
@@ -1212,7 +1226,39 @@ public final class Navigation {
         return p;
     }
 
+
+    private void preferRockStairHeading(BlockPos p) {
+        BlockPos ahead = p.relative(host.pdir()).below();
+        if (naturalFloor(ahead)) return;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos floor = p.relative(d).below();
+            if (naturalFloor(floor)) { host.pdir(d); return; }
+        }
+        // Outside the rock on a scaffold stair: head back toward the highest nearby ground.
+        net.minecraft.core.Direction toward = null;
+        int best = Integer.MIN_VALUE;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            int h = Integer.MIN_VALUE;
+            for (int step = 1; step <= 12; step++) {
+                int x = p.getX() + d.getStepX() * step, z = p.getZ() + d.getStepZ() * step;
+                if (!level().hasChunk(x >> 4, z >> 4)) break;
+                h = Math.max(h, level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1);
+            }
+            if (h > best) { best = h; toward = d; }
+        }
+        if (toward != null && best > p.getY() + 2) host.pdir(toward);
+    }
+
+    private boolean naturalFloor(BlockPos floor) {
+        return solid(floor) && !host.scaffold().contains(floor);
+    }
+
     public boolean stairDown(BlockPos p) {
+        // A descending scaffold stair built off the edge of raised ground walks
+        // away from the rock (shoreline iron: bridge north to z=-8, then the
+        // climb back up the stair wedges). Prefer a heading whose landing floor
+        // is natural solid ground, so the stair goes down inside the massif.
+        preferRockStairHeading(p);
         BlockPos a = p.relative(host.pdir());
         var cells = java.util.List.of(a.above(), a, a.below());
         NavigationHost.Dig r = host.digCells(cells, a.below());
@@ -1367,6 +1413,10 @@ public final class Navigation {
         // level; the planner prices pillaring vs staircase in one plan. The
         // wide-median cell sent it tunnelling sideways through the dirt block,
         // wedging on the tunnel step (run 51281699069).
+        if (surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface)) {
+            BlockPos beside = shaftBesideRim(p, surface);
+            if (beside != null) return beside;
+        }
         if (surface > p.getY() + 2 && shaftColumnOpenToSky(p, surface)) {
             BlockPos top = new BlockPos(p.getX(), surface, p.getZ());
             if (open(top) && open(top.above())) {
@@ -1414,12 +1464,58 @@ public final class Navigation {
     private BlockPos shaftClimbTarget(BlockPos p) {
         if (me.isInWater()) return null;
         int surface = host.surfaceAround();
+        if (surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface)) {
+            // Carved into the shaft wall: our column is roofed, but the open shaft is
+            // still beside us. Keep climbing to its rim instead of a lower outside exit.
+            BlockPos beside = shaftBesideRim(p, surface);
+            if (beside != null) return beside;
+        }
         if (!(surface > p.getY() + 2 && shaftColumnOpenToSky(p, surface))) return null;
         BlockPos top = new BlockPos(p.getX(), surface, p.getZ());
         if (!open(top) || !open(top.above())) return null;
         if (solid(top.below()) || host.scaffoldItem() != null) return top;
         BlockPos rim = shaftRimCell(p, surface);
         return rim != null ? rim : top;
+    }
+
+
+
+    /** Place a step beside a failed vertical pillar, toward the work, and climb onto it. */
+    private boolean pillarSideStep(int[] prev, BlockPos work) {
+        String id = host.scaffoldItem();
+        if (id == null || work == null) return false;
+        int dx = Integer.compare(work.getX(), prev[0]);
+        int dz = Integer.compare(work.getZ(), prev[2]);
+        if (dx == 0 && dz == 0) return false;
+        BlockPos side = new BlockPos(prev[0] + dx, prev[1], prev[2] + dz);
+        if (!open(side) || !open(side.above())) return false;
+        if (!solid(side.below())) {
+            if (!level().getBlockState(side.below()).canBeReplaced()) return false;
+            if (!host.placeScaffold(side.below(), id)) return false;
+        }
+        if (!host.placeScaffold(side, id)) return false;
+        pillarSideStand = side.above().immutable();
+        pillarSideUntil = me.tickCount + 80;
+        host.noteProgress();
+        host.dbg("pillar side step placed at " + side.toShortString() + " toward " + work.toShortString());
+        me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY() + 1, side.getZ() + 0.5, 1.0);
+        me.getJumpControl().jump();
+        return true;
+    }
+
+    /** Rim of an open shaft whose column is horizontally beside us, when we have dug into its wall. */
+    private BlockPos shaftBesideRim(BlockPos p, int surface) {
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            if (dx == 0 && dz == 0) continue;
+            BlockPos n = new BlockPos(p.getX() + dx, p.getY(), p.getZ() + dz);
+            if (!shaftColumnOpenToSky(n, surface)) continue;
+            BlockPos top = new BlockPos(n.getX(), surface, n.getZ());
+            if (!open(top) || !open(top.above())) continue;
+            if (solid(top.below()) || host.scaffoldItem() != null) return top;
+            BlockPos rim = shaftRimCell(n, surface);
+            if (rim != null) return rim;
+        }
+        return null;
     }
 
     /** Open shaft: every cell of our own column from the head up past surrounding ground level is open. */

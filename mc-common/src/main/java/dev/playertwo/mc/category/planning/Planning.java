@@ -229,7 +229,13 @@ public final class Planning {
         // (gravel->flint): no pickaxe at all must fail right-tool for replan,
         // not wander underground (segments 51241578378 tools={bow}).
         String needTool = source.tool() != null ? source.tool() : source.prospectable() ? "pickaxe:stone" : null;
-        if (source.kind() == Source.Kind.BLOCK && needTool != null && host.acceptableTools(needTool).stream().noneMatch(t -> host.count(t) > 0)) {
+        // "any:<tier>" is not a tool requirement: no catalog kind is "any", so its
+        // acceptable list is empty and the check refused every such gather. Cobweb
+        // string is stamped any:wood, so after the spider search failed the cobweb
+        // fallback died with "I don't have the right tool for minecraft:cobweb"
+        // while holding two stone swords (wave-2 regression).
+        if (source.kind() == Source.Kind.BLOCK && needTool != null && !needTool.startsWith("any:")
+                && host.acceptableTools(needTool).stream().noneMatch(t -> host.count(t) > 0)) {
             endJob(); host.fail("I don't have the right tool for " + source.id()); return Status.FAILED;
         }
         // Prospecting is bounded to the work area like wandering: branch-mining for an

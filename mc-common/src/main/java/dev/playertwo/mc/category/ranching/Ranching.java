@@ -25,6 +25,8 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class Ranching {
     private final RanchingHost host;
+    /** Surplus adult chosen for the cull; kept until it dies so the cull does not ping-pong. */
+    private int cullTargetId = -1;
 
     public Ranching(RanchingHost host) {
         this.host = host;
@@ -194,7 +196,10 @@ public final class Ranching {
         boolean herdInPen = herdMaxDist <= penRadius - 0.5;
         // NoAI cows cannot follow a lure. Leading them walks off the pair and the
         // approach fails before any wheat is fed (feed a pair of cows to breed).
-        boolean herdCanFollow = herd.stream().anyMatch(a -> !a.isNoAi());
+        // Only the animals that can walk count: a wild cow with AI wandering in
+        // made this true for a pair of NoAI cows, the lure walked off the pair and
+        // the step failed "couldn't find or reach enough cow" (wave 2).
+        boolean herdCanFollow = herd.stream().filter(a -> !a.isNoAi()).count() >= 2;
         if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow) {
             host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
             double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
@@ -244,7 +249,15 @@ public final class Ranching {
         int needAnimals = (int) Math.ceil((want - host.count(item)) / Math.max(src.yield(), 0.01));
         // Surplus adults beyond the breeding pair are the harvest.
         if (adults.size() > 2 && (adults.size() - 2 >= needAnimals || herd.size() >= needAnimals + 2)) {
-            var prey = adults.stream().max(Comparator.comparingDouble(host.me()::distanceToSqr)).orElseThrow();
+            // Cull the nearest surplus adult and keep that animal until it dies.
+            // The farthest adult made the companion chase whichever cow was
+            // currently farthest: it walked to one side, that cow stopped being
+            // farthest, and it walked back, never landing the kill (breed pair
+            // to count, feed a pair of cows; wave 3).
+            var locked = adults.stream().filter(e -> e.getId() == cullTargetId).findFirst().orElse(null);
+            var prey = locked != null ? locked
+                    : adults.stream().min(Comparator.comparingDouble(host.me()::distanceToSqr)).orElseThrow();
+            cullTargetId = prey.getId();
             host.fight(prey);
             return Status.RUNNING;
         }

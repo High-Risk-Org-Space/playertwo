@@ -7,6 +7,10 @@ name: build
 # Ordinary PRs without an explicit marker skip scenario jobs entirely.
 # "[set:playthrough]" alone runs the whole-chain fresh-world playthrough (tools/ci/playthrough.py) instead.
 #
+# Manual short runs: workflow_dispatch with component (one component, or all for the full base + outcomes matrix) and/or
+# scenario_filter (scenario-name regex) runs only those scenarios, sharded 4-10 per machine, on the branch chosen in the
+# dispatch UI (or on git_ref). Whole-chain stays manual via playthrough.
+#
 # Only `dev` publishes. After the gate passes and all four jars exist, the publish job signs them (detached Ed25519, key only in
 # that job), writes SHA256SUMS, and creates one GitHub pre-release; the modrinth job then uploads the same jars as alpha versions.
 # Heavy tests are not run here: see release-nightly.yml.
@@ -26,6 +30,15 @@ on:
         description: "Run the whole-chain playthrough (manual only, after component gaps are solved)"
         type: boolean
         default: false
+      component:
+        description: "Short run: one component (sight, memory, recognition, communication, state, finding, inventory, ranching, farming, using, fighting, breaking, placing, interaction, navigation, planning, crafting) or all (base + outcomes). Empty runs nothing unless scenario_filter is set"
+        default: ""
+      scenario_filter:
+        description: "Short run: scenario-name regex. Alone it matches base + outcomes; combined with component it narrows that component"
+        default: ""
+      git_ref:
+        description: "Optional branch or SHA to test. Dispatch from dev and set this to reuse the dev Gradle cache on another branch. Empty uses the branch selected in the dispatch UI"
+        default: ""
 permissions:
   contents: read
 env:
@@ -50,8 +63,12 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/loom-cache
-          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
-          restore-keys: gradle-
+            ~/.gradle/wrapper
+            .gradle
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-all-
+            gradle-
       - name: Basic gate
         run: |
           failed=0
@@ -93,17 +110,20 @@ jobs:
         || contains(github.event.pull_request.body, '[set:')
       ))
       || (github.event_name == 'workflow_dispatch' && inputs.playthrough == true)
+      || (github.event_name == 'workflow_dispatch' && inputs.playthrough != true && (inputs.component != '' || inputs.scenario_filter != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: { contents: read, pull-requests: read }
     outputs:
-      run: ${{ steps.marker.outputs.regex != '' || steps.testbranch.outputs.run == 'true' || (github.event_name == 'workflow_dispatch' && inputs.playthrough == true) }}
+      run: ${{ steps.marker.outputs.regex != '' || steps.testbranch.outputs.run == 'true' || (github.event_name == 'workflow_dispatch' && inputs.playthrough == true) || steps.dispatch.outputs.run == 'true' }}
       module: ${{ steps.marker.outputs.module }}
       set: ${{ (github.event_name == 'workflow_dispatch' && inputs.playthrough == true) && 'playthrough' || steps.marker.outputs.set }}
       matrix: ${{ steps.shard.outputs.matrix || steps.shard-playthrough.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.git_ref) || github.sha }}
       - id: marker
         env:
           GH_TOKEN: ${{ github.token }}
@@ -123,13 +143,40 @@ jobs:
           # test/* branches run the full component matrix directly. Whole-chain is manual only.
           ref="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}"
           if [[ "$ref" == test/* ]]; then echo 'run=true' >> "$GITHUB_OUTPUT"; else echo 'run=false' >> "$GITHUB_OUTPUT"; fi
+      - id: dispatch
+        env:
+          COMPONENT: ${{ inputs.component }}
+          FILTER: ${{ inputs.scenario_filter }}
+        run: |
+          # Manual component / filter runs. Ignored unless this is a dispatch that did not ask for the whole-chain playthrough.
+          if [ "${{ github.event_name }}" = workflow_dispatch ] && [ "${{ inputs.playthrough }}" != true ] && { [ -n "$COMPONENT" ] || [ -n "$FILTER" ]; }; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          fi
       - id: shard
-        if: steps.marker.outputs.regex != '' || (steps.testbranch.outputs.run == 'true' && steps.marker.outputs.set != 'playthrough')
+        if: steps.dispatch.outputs.run == 'true' || steps.marker.outputs.regex != '' || (steps.testbranch.outputs.run == 'true' && steps.marker.outputs.set != 'playthrough')
         env:
           REGEX: ${{ steps.marker.outputs.regex || '.' }}
           MODULE: ${{ steps.marker.outputs.module }}
           SCENARIO_SET: ${{ steps.marker.outputs.set }}
+          DISPATCH_RUN: ${{ steps.dispatch.outputs.run }}
+          COMPONENT: ${{ inputs.component }}
+          FILTER: ${{ inputs.scenario_filter }}
         run: |
+          if [ "$DISPATCH_RUN" = true ]; then
+            # Short manual run: only the requested component and/or scenario regex, never the whole-chain.
+            args=(--module "$MODULE")
+            if [ -n "$COMPONENT" ]; then args+=(--component "$COMPONENT"); fi
+            if [ -n "$FILTER" ]; then args+=(--regex "$FILTER"); fi
+            # A bare filter (no component) should also see the outcomes scenarios.
+            if [ -z "$COMPONENT" ]; then args+=(--also-set outcomes); fi
+            matrix=$(python3 tools/ci/shard_scenarios.py "${args[@]}") || exit 1
+            echo "manual dispatch component=${COMPONENT:-none} filter=${FILTER:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "shards: $matrix" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # test/* pushes have no marker, so they used to run only the 303 base scenarios.
           # Include the 5 outcomes scenarios in that direct matrix. Whole-chain stays manual.
           extra=()
@@ -157,18 +204,27 @@ jobs:
     permissions: { contents: read, pull-requests: read }
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with:
+          persist-credentials: false
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.git_ref) || github.sha }}
       - if: needs.scenario-prepare.outputs.run == 'true'
         uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
+      # Restore only here; the save is a separate step at the end with if: always(), so a shard whose
+      # scenarios fail still seeds the cache for the next run on this branch.
       - if: needs.scenario-prepare.outputs.run == 'true'
-        uses: actions/cache@v4
+        id: gradle-cache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/loom-cache
-          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
-          restore-keys: gradle-
+            ~/.gradle/wrapper
+            .gradle
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-all-
+            gradle-
       # Third-party mod jars + Modrinth metadata for the mod sets below, restored
       # before any download and saved after (tools/ci/mod_cache.py). Keyed by the
       # pack manifest scripts' hash plus scenario set/module (loader+version);
@@ -214,6 +270,15 @@ jobs:
       - if: "!cancelled() && needs.scenario-prepare.outputs.run == 'true'"
         uses: actions/upload-artifact@v4
         with: { name: "scenario-logs-${{ matrix.shard }}", retention-days: 7, path: ci-out/, if-no-files-found: ignore }
+      - if: "!cancelled() && needs.scenario-prepare.outputs.run == 'true' && steps.gradle-cache.outputs.cache-hit != 'true'"
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/loom-cache
+            ~/.gradle/wrapper
+            .gradle
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
 
   # ---- publish: dev only ----
   publish:

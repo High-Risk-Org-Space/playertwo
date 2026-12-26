@@ -88,7 +88,6 @@ public final class Fighting {
 
         // Recover the drop before looking for the next one (a ghast tear does not wait around).
         if (host.approachDrop(item, traits.flying() ? 32 : 20)) { host.jobTicks(0); return Status.RUNNING; }
-
         // Retreat/heal latch: break off early, resume only once healed (hysteresis in MobTactics).
         double health = me.getHealth() / me.getMaxHealth();
         if (!huntRetreating && health < MobTactics.retreatHealth(traits, 1, spawner != null) && survivor.hasFood()) {
@@ -112,7 +111,12 @@ public final class Fighting {
             }
         }
 
-        if (huntPrey != null && huntPrey.isAlive() && me.tickCount - huntProgressAt > 600) {
+        // A boss in its armoured phase (wither below half health) takes no arrow
+        // damage for a while, and a ghast overhead is missed for stretches. Giving
+        // up on live prey here sent the hunt searching, and the search leg outside
+        // the bedrock arena wedged against the wall ("I can't get to minecraft:wither").
+        boolean stubborn = huntPrey != null && (Survivor.traitsOf(huntPrey).boss() || Survivor.traitsOf(huntPrey).flying());
+        if (huntPrey != null && huntPrey.isAlive() && !stubborn && me.tickCount - huntProgressAt > 600) {
             host.dbg("no progress on " + src.id() + " for 30 s; breaking off to re-acquire");
             huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 12000;
             huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;

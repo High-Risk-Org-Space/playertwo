@@ -936,6 +936,23 @@ public final class Planner {
         return false;
     }
 
+    /** True when {@code item} is held/stored or a recipe makes it directly from a held or stored item. */
+    private boolean madeFromHeld(String item, State s) {
+        if (s.have.getOrDefault(item, 0) > 0 || s.stored.getOrDefault(item, 0) > 0) return true;
+        for (Recipe r : knowledge.recipesFor(item)) {
+            if (r.inputs().isEmpty()) continue;
+            boolean all = true;
+            for (Ingredient ing : r.inputs()) {
+                boolean ok = false;
+                for (String a : ing.alternatives())
+                    if (s.have.getOrDefault(a, 0) > 0 || s.stored.getOrDefault(a, 0) > 0) { ok = true; break; }
+                if (!ok) { all = false; break; }
+            }
+            if (all) return true;
+        }
+        return false;
+    }
+
     /** A dangerous hunt already holding its weapon should not abandon the prey to gather
      *  a full armour set from logs and ore. Armour already held or stored is still used,
      *  and a hunter with no weapon still prepares the kit (pearl armour-first). */
@@ -1088,7 +1105,13 @@ public final class Planner {
         // Try the best-ranked few; later alternatives only win if strictly cheaper.
         List<String> byRank = new ArrayList<>(alts);
         byRank.removeIf(a -> !reachable(a) && s.stored.getOrDefault(a, 0) == 0 && s.peerSpares.getOrDefault(a, 0) == 0);
-        byRank.sort(Comparator.comparingDouble((String a) -> estimates.of(a) * altFactor(a))
+        // An alternative made straight from something already carried (birch planks
+        // from birch logs in hand) costs almost nothing, but the estimate ignores
+        // carried items. Ranked by estimate alone, birch planks fell outside the
+        // few alternatives tried once oak was ruled out, and torch sticks came
+        // from searching dead bushes while birch logs were held (birch charcoal torches).
+        byRank.sort(Comparator.comparingInt((String a) -> madeFromHeld(a, s) ? 0 : 1)
+                .thenComparingDouble((String a) -> estimates.of(a) * altFactor(a))
                 .thenComparingInt(prefs::rank).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {

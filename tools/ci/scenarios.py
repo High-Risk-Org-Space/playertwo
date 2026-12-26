@@ -689,7 +689,14 @@ def enderman_farm(ox):
 def string_sword_first(ox):
     """Audit #5: get 1 string with materials but no weapon. Planner must ensure a
     sword (hostile prey requirement) before hunting the spider, not fists."""
-    cmds = ["time set night", f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}"]
+    cmds = ["time set night", f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}",
+            # Spider string is a 0-2 roll (~33% zero). If the kill drops none, the
+            # cobweb fallback runs where the spider search exhausts, about 100 west
+            # of the plot origin, and cobweb is seen-only. Put cobwebs there so a
+            # zero-string roll still yields string.
+            f"setblock {ox-100} -60 3 minecraft:cobweb", f"setblock {ox-99} -60 3 minecraft:cobweb",
+            f"setblock {ox-101} -60 3 minecraft:cobweb", f"setblock {ox-100} -60 2 minecraft:cobweb",
+            f"setblock {ox-100} -60 4 minecraft:cobweb"]
     gear = ["companion give minecraft:cobblestone 16", "companion give minecraft:stick 4",
             "companion give minecraft:oak_planks 16", "companion give minecraft:cooked_beef 4"]
     return cmds, (ox + 3, -60, 5), gear, "get 1 string", \
@@ -1678,7 +1685,10 @@ def water_headroom_escape(ox):
             f"fill {ox+5} -59 3 {ox+5} -58 7 minecraft:air",
             f"fill {ox+3} -59 5 {ox+7} -58 5 minecraft:air",
             f"setblock {ox+5} -56 5 minecraft:water",
-            f"summon minecraft:spider {ox+12} -60 5"]
+            # Navigation escape test: string comes from a chest outside the pocket,
+            # not from a spider's 0-2 string roll.
+            f"setblock {ox+12} -60 5 minecraft:chest",
+            f"item replace block {ox+12} -60 5 container.0 with minecraft:string 1"]
     gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
             "companion give minecraft:cobblestone 64"]
     return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
@@ -1691,7 +1701,10 @@ def lava_headroom_escape(ox):
     cmds = [f"fill {ox+3} -60 3 {ox+7} -55 7 minecraft:stone",
             f"fill {ox+5} -59 5 {ox+5} -58 5 minecraft:air",
             f"setblock {ox+4} -57 5 minecraft:lava",
-            f"summon minecraft:spider {ox+12} -60 5"]
+            # Navigation escape test: string comes from a chest outside the pocket,
+            # not from a spider's 0-2 string roll.
+            f"setblock {ox+12} -60 5 minecraft:chest",
+            f"item replace block {ox+12} -60 5 container.0 with minecraft:string 1"]
     gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
             "companion give minecraft:cobblestone 64"]
     return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
