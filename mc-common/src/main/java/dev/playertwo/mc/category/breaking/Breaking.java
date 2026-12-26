@@ -294,6 +294,12 @@ public final class Breaking {
         fake.setOnGround(true); // otherwise the fake player mines at a fifth of normal speed
         fake.setItemInHand(InteractionHand.MAIN_HAND, tool);
         if (host.detour() != null && state.getDestroySpeed(host.level(), work) < 0) { host.giveUp("detour unbreakable"); return Status.RUNNING; }
+        // Don't spend hundreds/thousands of ticks grinding an obstructing block (e.g. obsidian
+        // with a stone pickaxe) when we carry no correct tool for it; give up so gather re-routes.
+        if (host.detour() != null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) {
+            host.giveUp("detour requires tool for " + host.blockName(work) + " (have " + (tool.isEmpty() ? "hand" : host.idOf(tool)) + ")");
+            return Status.RUNNING;
+        }
         // Without the right tool a block that needs one yields nothing; fail fast so the planner re-plans with a tool.
         if (host.detour() == null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) { host.endJob(); host.fail("I don't have the right tool for " + src.id()); return Status.FAILED; }
         // The whole tree is known either way; it only comes down at once through a tree mod or when that's switched on.
