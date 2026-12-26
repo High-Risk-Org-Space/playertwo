@@ -520,7 +520,7 @@ public final class Inventory {
     // ---- drop recovery & tool equipping ---------------------------------------------------
 
     public boolean approachDrops() {
-        if (!me.onGround() && !me.isInWater()) return false;
+        if (!me.onGround() && !me.isInWater() && !host.approachActive()) return false;
         skipDropUntil.values().removeIf(t -> t < me.tickCount);
         List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
                 e -> e.isAlive() && host.allowed(idOf(e.getItem())) && !skipDropUntil.containsKey(e.getId()));
@@ -536,7 +536,7 @@ public final class Inventory {
                 continue;
             }
             if (d > 2.25) host.travelNav(ie.blockPosition());
-            else me.getNavigation().stop();
+            else me.getMoveControl().setWantedPosition(ie.getX(), ie.getY(), ie.getZ(), 1.0);
             return true;
         }
         return false;

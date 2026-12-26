@@ -38,6 +38,9 @@ public final class DigToolChoice {
         if (ct != bt) return ct < bt;
         if (Math.abs(c.destroySpeed() - best.destroySpeed()) >= 0.01)
             return c.destroySpeed() > best.destroySpeed();
-        return c.durabilityLeft() > best.durabilityLeft();
+        // Finish the more-worn duplicate tool first instead of round-robining
+        // across equal-tier tools (frees inventory slots naturally and lets
+        // tool wear/replan trigger after one tool lifetime instead of N).
+        return c.durabilityLeft() < best.durabilityLeft();
     }
 }

@@ -159,6 +159,10 @@ public final class Navigation {
             } // work cell above target: route may dig target feet/head
         }
         BlockPos p = me.blockPosition();
+        if (p.equals(to)) {
+            me.getNavigation().stop();
+            return;
+        }
         int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
         boolean vertical = Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 3;
         if (!vertical && !me.getNavigation().isDone()) return;
@@ -305,8 +309,9 @@ public final class Navigation {
 
     public void gotoEntity(net.minecraft.world.entity.Entity e) {
         BlockPos cell = e.blockPosition();
-        if (gotoEntityTarget == null || gotoEntityTarget.distSqr(cell) > 9) gotoEntityTarget = cell.immutable();
-        if (me.distanceToSqr(e) > 6.0) travelNav(gotoEntityTarget);
+        if (gotoEntityTarget == null || gotoEntityTarget.distSqr(cell) > 9
+                || me.blockPosition().distSqr(gotoEntityTarget) <= 1) gotoEntityTarget = cell.immutable();
+        if (me.distanceToSqr(e) > 6.0 && !me.blockPosition().equals(gotoEntityTarget)) travelNav(gotoEntityTarget);
     }
 
     public boolean awayFromBase() {
@@ -680,7 +685,7 @@ public final class Navigation {
         // Invalidate with that reason; the identical replan is then banned
         // instead of re-placing the same cell forever.
         for (var e : host.approachPlaced().entrySet()) {
-            if (!e.getValue().endsWith(":" + blockName(e.getKey()))) {
+            if (e.getValue() == null || !e.getValue().endsWith(":" + blockName(e.getKey()))) {
                 host.clearApproach("world changed under committed path: placed " + e.getValue()
                         + " at " + e.getKey().toShortString() + " removed before step taken");
                 return;
@@ -847,11 +852,13 @@ public final class Navigation {
                 return;
             }
             if (host.scaffoldItem() == null) { placementNeeded(work); return; }
-            // Pillar from the prev node cell, not wherever the body drifted:
-            // seed54 body exact 10.21,-45,5.26 with prev 9,-45,5, jump/place
-            // under the wrong column, motion 0, wedge/skip loop.
+            // Pillar from inside the 1x1 prev column, not overlapping an adjacent wall:
+            // body half-width is 0.30, so >0.18 off-centre clips the neighbour's headroom
+            // (shaft empty-handed run 51932747634: exact 5.71,5.56 clipped 6,-57,5 and
+            // bonked every pillar jump, skipping 5,-50,5 and tunnelling out at y=-60).
             if (host.pillarBase() == null && me.onGround()
-                    && (Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5)) > 0.35
+                    && (Math.abs(me.getX() - (prev[0] + 0.5)) > 0.18
+                    || Math.abs(me.getZ() - (prev[2] + 0.5)) > 0.18
                     || Math.abs(me.getY() - prev[1]) > 0.6)) { // never centre mid-jump: cancels pillar place
                 host.pillarBase(null);
                 me.getNavigation().stop();
@@ -862,7 +869,11 @@ public final class Navigation {
             if (host.pillarBase() == null) {
                 if (me.onGround()) { host.pillarBase(feet); host.pillarSince(me.tickCount); me.getJumpControl().jump(); host.dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + host.scaffoldItem()); }
             } else if (me.getY() >= host.pillarBase().getY() + 1.0 && level().getBlockState(host.pillarBase()).canBeReplaced()) {
-                boolean placed = host.placeScaffold(host.pillarBase(), host.scaffoldItem()); if (placed) host.approachPlaced().put(host.pillarBase().immutable(), host.scaffoldItem()); host.dbg("pillar place base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) { host.noteProgress(); host.pillarBase(null); }
+                String id = host.scaffoldItem();
+                boolean placed = host.placeScaffold(host.pillarBase(), id);
+                if (placed && id != null) host.approachPlaced().put(host.pillarBase().immutable(), id);
+                host.dbg("pillar place base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " placed=" + placed);
+                if (placed) { host.noteProgress(); host.pillarBase(null); }
                 // Refused (body still overlaps base cell early in jump): keep base, retry higher.
             } else if (me.tickCount - host.pillarSince() > 30) {
                 host.dbg("pillar timeout base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " onGround=" + me.onGround());
@@ -1185,9 +1196,13 @@ public final class Navigation {
                 return supportCache.computeIfAbsent(key(x, y, z), k -> {
                     BlockPos floor = new BlockPos(x, y - 1, z);
                     BlockState s = level().getBlockState(floor);
-                    if (!s.getCollisionShape(level(), floor).isEmpty())
+                    var shape = s.getCollisionShape(level(), floor);
+                    if (!shape.isEmpty()) {
+                        // Fences/walls/gates are 1.5 blocks tall: cannot jump up onto y+1 over them.
+                        if (shape.bounds().maxY > 1.0) return INF;
                         // Standing on sand/gravel: the floor itself can fall away.
                         return s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock ? 12.0 : 0.0;
+                    }
                     if (!s.canBeReplaced() || s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return INF;
                     for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values())
                         if (level().getFluidState(floor.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) return INF;
@@ -1306,6 +1321,21 @@ public final class Navigation {
             return true;
         }
         BlockPos f = p.relative(d);
+        if (level().getBlockState(f).isAir() && level().getBlockState(f.above()).isAir()
+                && level().canSeeSky(f)) {
+            host.dbg("tunnel exited to open air at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + ")");
+            host.incProspectBlocked();
+            if (spine) {
+                net.minecraft.core.Direction next = host.pdir().getClockWise();
+                for (net.minecraft.core.Direction cand : new net.minecraft.core.Direction[]{
+                        host.pdir().getClockWise(), host.pdir().getCounterClockWise(), host.pdir().getOpposite()}) {
+                    BlockPos c = p.relative(cand);
+                    if (!level().getBlockState(c).isAir() || !level().canSeeSky(c)) { next = cand; break; }
+                }
+                host.pdir(next);
+            } else host.prospectK(len);
+            return true;
+        }
         NavigationHost.Dig r = host.digCells(java.util.List.of(f, f.above()), f);
         if (r == NavigationHost.Dig.DONE) {
             // Already-air cave cells are DONE instantly: must actually step in,
@@ -1463,6 +1493,9 @@ public final class Navigation {
     /** Rim/top to climb to when standing in an open shaft below the surrounding ground; otherwise null. */
     private BlockPos shaftClimbTarget(BlockPos p) {
         if (me.isInWater()) return null;
+        // Branch mining / prospecting deliberately digs and walks underground
+        // beside its own open entry shaft; never hijack those gotos back to the rim.
+        if (host.prospectActive() || host.prospectingJob() || me.tickCount - host.lastProspectTick() < 1200) return null;
         int surface = host.surfaceAround();
         if (surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface)) {
             // Carved into the shaft wall: our column is roofed, but the open shaft is

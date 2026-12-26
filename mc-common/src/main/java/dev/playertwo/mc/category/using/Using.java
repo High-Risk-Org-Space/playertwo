@@ -80,7 +80,7 @@ public final class Using {
             // Death-save: hold in offhand so vanilla death protection applies.
             ItemStack held = inventory().removeItem(slot, 1);
             ItemStack previous = me.getItemBySlot(EquipmentSlot.OFFHAND);
-            if (!previous.isEmpty()) keepOrDrop(previous.copy());
+            if (!previous.isEmpty() && !inInventory(previous)) keepOrDrop(previous.copy());
             me.setItemSlot(EquipmentSlot.OFFHAND, held);
             event("survival", "useHeldItem", "hold-offhand", me.blockPosition(),
                     facts.item() + " " + plan.reason());
@@ -91,7 +91,9 @@ public final class Using {
         usingFacts = facts;
         usingUntil = me.tickCount + plan.durationTicks();
         ItemStack previous = me.getItemBySlot(EquipmentSlot.MAINHAND);
-        if (!previous.isEmpty()) keepOrDrop(previous.copy());
+        // Combat/mining alias inventory stacks directly into MAINHAND; cloning an
+        // already-carried stack here duplicated bows/swords every time it ate.
+        if (!previous.isEmpty() && !inInventory(previous)) keepOrDrop(previous.copy());
         me.setItemSlot(EquipmentSlot.MAINHAND, usingStack);
         me.startUsingItem(InteractionHand.MAIN_HAND);
         event("survival", "useHeldItem", plan.kind().name().toLowerCase(java.util.Locale.ROOT),
@@ -132,6 +134,13 @@ public final class Using {
                 + " health=" + Math.round(me.getHealth()) + "/" + Math.round(me.getMaxHealth()));
         cleanEmpty();
         return Status.SUCCESS;
+    }
+
+    private boolean inInventory(ItemStack stack) {
+        for (int i = 0; i < inventory().getContainerSize(); i++) {
+            if (inventory().getItem(i) == stack) return true;
+        }
+        return false;
     }
 
     public int hungerNeed() {

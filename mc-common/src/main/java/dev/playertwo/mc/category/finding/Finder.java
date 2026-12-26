@@ -321,11 +321,36 @@ public final class Finder {
         host.resetMining("prospect", "relocate: " + reason);
         memory.registerPoi(Pois.Kind.MINE, String.valueOf(host.prospectId()), me.blockPosition(), 64, reason);
         BlockPos from = me.blockPosition();
-        int tx = from.getX() + dir.getStepX() * 48, tz = from.getZ() + dir.getStepZ() * 48;
-        int ty = level().hasChunk(tx >> 4, tz >> 4)
-                ? level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
-                : from.getY();
-        prospectMoveTarget = new BlockPos(tx, ty, tz);
+        int minTop = level().getMinBuildHeight() + 14 + 8;
+        int branchY = host.prospectY() > level().getMinBuildHeight() ? Math.max(from.getY(), host.prospectY()) : from.getY();
+        BlockPos target = null;
+        for (int dist : new int[]{48, 24, 12, 6}) {
+            Direction d = dir;
+            for (int i = 0; i < 4; i++, d = d.getClockWise()) {
+                int tx = from.getX() + d.getStepX() * dist, tz = from.getZ() + d.getStepZ() * dist;
+                boolean loaded = level().hasChunk(tx >> 4, tz >> 4);
+                int ty = loaded
+                        ? level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
+                        : from.getY();
+                if (ty >= minTop) {
+                    BlockPos cand = new BlockPos(tx, Math.min(ty, branchY), tz);
+                    if (loaded && level().getBlockState(cand).isAir() && level().canSeeSky(cand)) continue;
+                    host.pdir(d);
+                    target = cand;
+                    break;
+                }
+            }
+            if (target != null) break;
+        }
+        if (target == null) {
+            // Stay inside the massif instead of stepping off its edge into open sky.
+            prospectMoveTarget = null;
+            reporter.dbg("prospecting " + host.prospectId() + " relocating (" + reason + ") in place at "
+                    + from.toShortString() + " heading " + dir + " (no interior target)");
+            reporter.event("prospect", "prospect", "relocate", null, reason + " (in-place)");
+            return;
+        }
+        prospectMoveTarget = target;
         prospectMoveTick = me.tickCount;
         reporter.dbg("prospecting " + host.prospectId() + " relocating (" + reason + ") at "
                 + from.toShortString() + " heading " + dir + " to " + prospectMoveTarget.toShortString());
@@ -334,6 +359,13 @@ public final class Finder {
 
     public boolean prospectMoveStep() {
         if (prospectMoveTarget == null) return false;
+        if (level().hasChunk(prospectMoveTarget.getX() >> 4, prospectMoveTarget.getZ() >> 4)
+                && level().getBlockState(prospectMoveTarget).isAir() && level().canSeeSky(prospectMoveTarget)) {
+            reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, "open-sky");
+            prospectMoveTarget = null;
+            prospectAdvanceTick = me.tickCount;
+            return false;
+        }
         BlockPos p = me.blockPosition();
         if (p.distSqr(prospectMoveTarget) <= 9 || me.tickCount - prospectMoveTick > 2400) {
             reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget,

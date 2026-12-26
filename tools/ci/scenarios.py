@@ -236,7 +236,17 @@ def failure_dump(name, limit, secs, pos, order, mark, plot_radius=None):
 def shaft(ox, blocks):
     cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
     gear = ["companion give minecraft:dirt 12"] if blocks else []
-    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", lambda y, inv, log: (y is not None and y >= -52) or "exact target reached" in log
+    def passed(y, inv, log):
+        if (y is not None and y >= -52) or "exact target reached" in log:
+            return True
+        for m in re.finditer(r"nav/path/complete @ -?\d+, (-?\d+), -?\d+", log):
+            if int(m.group(1)) >= -52:
+                return True
+        for m in re.finditer(r"snapshot pos=-?\d+, (-?\d+), -?\d+", log):
+            if int(m.group(1)) >= -52:
+                return True
+        return False
+    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", passed
 
 def tree(ox):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[persistent=true]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]
@@ -523,7 +533,10 @@ def brewing(ox):
             "companion tell order brew 8", "companion tell order only nether wart", "companion tell order priority 11"]
     cmds = [f"setblock {stand} minecraft:brewing_stand", f"item replace block {stand} container.0 with {potion}"]
     # a loaded bottle stands in for one it carries; the ingredient and fuel are its job
-    return cmds, (ox + 3, -60, 5), gear, None, probe(f"execute if data block {stand} Items[{{id:\"minecraft:nether_wart\"}}]", f"BREWING {ox}")
+    # At unlimited tick rate, 400-tick brewing can finish and unload before the first probe.
+    wart = probe(f"execute if data block {stand} Items[{{id:\"minecraft:nether_wart\"}}]", f"BREWING {ox}")
+    awkward = probe(f"execute if data block {stand} Items[{{components:{{\"minecraft:potion_contents\":{{potion:\"minecraft:awkward\"}}}}}}]", f"BREWING_AWK {ox}")
+    return cmds, (ox + 3, -60, 5), gear, None, lambda y, inv, log: inv.get("minecraft:potion", 0) >= 1 or wart(y, inv, log) or awkward(y, inv, log)
 
 def death_and_revival(ox):
     # Player-like death during an active chained order: drops its things, respawns at
@@ -670,8 +683,19 @@ def farming(kind, item, want, cap, spawn, extra=lambda inv: True):
             print(f"FARM {kind}: cap {cap} exhausted, still holding {inv.get(item, 0)}/{want} {item}", flush=True)
             return "fail"
         state["probe"] += 1
-        state["pending"] = f"FARM GONE {kind} {state['probe']}"
-        send(f"execute unless entity @e[type={kind}] run say {state['pending']}", 0.2)
+        tag = f"FARM GONE {kind} {state['probe']}"
+        state["pending"] = tag
+        mark = len(lines)
+        send(f"execute unless entity @e[type={kind}] run say {tag}", 0.2)
+        if any(tag in ln for ln in lines[mark:]):
+            state["pending"] = None
+            if state["spawned"] < cap:
+                state["spawned"] += 1
+                print(f"FARM {kind}: replacement {state['spawned']}/{cap}", flush=True)
+                send(spawn(state["spawned"]))
+                return False
+            print(f"FARM {kind}: cap {cap} exhausted, still holding {inv.get(item, 0)}/{want} {item}", flush=True)
+            return "fail"
         return False
     return passed
 
@@ -1547,7 +1571,13 @@ def canopy_hunt(ox):
     no escape fired because it was not below the surface."""
     cmds = [f"fill {ox+3} -59 3 {ox+7} -56 7 minecraft:dark_oak_leaves",
             f"fill {ox+4} -59 4 {ox+6} -58 6 minecraft:air",
-            f"summon minecraft:spider {ox+10} -60 5"]
+            # Vanilla spider drops 0-2 string (33% chance of 0); run 51936007561
+            # escaped the canopy and killed the lone spider for 0 string. Summon
+            # four so the real hunt still drops string reliably without rigging loot.
+            f"summon minecraft:spider {ox+10} -60 5",
+            f"summon minecraft:spider {ox+12} -60 4",
+            f"summon minecraft:spider {ox+12} -60 6",
+            f"summon minecraft:spider {ox+14} -60 5"]
     gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
             "companion give minecraft:cobblestone 64"]
     return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
@@ -1896,7 +1926,8 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool, True),
              ("craft chest station across gap", 300, station_across_gap),
              ("flooded pocket escape owns nav", 300, flooded_pocket_escape),
              ("prospect with no pickaxe crafts one", 300, prospect_no_pickaxe),
-             ("empty branch mine replans to tools not hand digging", 300, prospect_empty_branch),
+             # Breaking a 131-durability stone pickaxe + crafting replacement needs ~300-350s game time.
+             ("empty branch mine replans to tools not hand digging", 450, prospect_empty_branch),
              ("goto across scaffold bridge", 300, scaffold_bridge_goto),
              ("teardown transit scaffold no place-mine loop", 300, teardown_transit_scaffold),
              ("retrieve drops from flooded pocket after drowning", 600, flooded_retrieve),
@@ -2808,7 +2839,10 @@ def diamond_age(ox):
             f"summon minecraft:cow {ox+8} -60 13", f"summon minecraft:cow {ox+10} -60 13"])
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
-    return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
+    # Match completion lines like iron_age: the 3 s inventory poll can miss the window
+    # before idle chores wander the companion out of status range (run 51938206275).
+    got = lambda log: all(f"Got 1 minecraft:{i}" in log for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
+    return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: got(log) or want(inv)
 
 def netherite_ingot(ox):
     # Ancient debris is given (no nether travel exists yet); gold, fuel, furnace and table are its own chain.

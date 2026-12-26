@@ -187,16 +187,30 @@ public final class Breaking {
                 // steering only on scan ticks took 2340t for 38 blocks
                 // (arena 51514579994 ring0 bearing225 at cap).
                 else if (host.searchLegTarget() != null) return host.searchStep(src, false);
+                // Active drop/approach route must also be ticked every tick between scans:
+                // running followApproach only when scanCooldown hits 0 gave 1 tick of
+                // movement per 20 ticks, timing out pillar jumps and firing the 100-tick
+                // step-blocked detector on flat air (Wave 3 run 51865214227 s9/s11).
+                else if (host.approachTarget() != null && host.approachDrops()) return Status.RUNNING;
                 return Status.RUNNING; } // keep digging/searching between looks around
             host.scanCooldown(20);
             host.skipUntil().values().removeIf(t -> t < me.tickCount);
-            if (host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
             Set<Block> any = new HashSet<>(host.wanted()); any.add(block);
-            host.target(host.findBlock(any));
-            // Branch tunnels at y=-47 walk on the diamond/iron band at y=-48.
-            // The floor ore is exposed upward, but it was never acquired
-            // (flooded diamond: standing on deepslate_diamond_ore, target=none).
-            if (host.target() == null && src.prospectable()) host.target(floorOre(any));
+            if (host.prospectActive() && src.prospectable()) {
+                // Check exposed wall/floor ore before chasing stray rock drops: otherwise
+                // cobblestone dropped while branch-mining starves findBlock/floorOre right
+                // over an exposed vein (run 51936007561 shoreline 2079,-47,5 & flooded 5140,-47,4).
+                host.target(host.findBlock(any));
+                if (host.target() == null) host.target(floorOre(any));
+            }
+            if (host.target() == null && host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
+            if (host.target() == null) {
+                host.target(host.findBlock(any));
+                // Branch tunnels at y=-47 walk on the diamond/iron band at y=-48.
+                // The floor ore is exposed upward, but it was never acquired
+                // (flooded diamond: standing on deepslate_diamond_ore, target=none).
+                if (host.target() == null && src.prospectable()) host.target(floorOre(any));
+            }
             if (host.target() != null) host.event("gather", "mineStep", "target-acquired", host.target(),
                     src.id() + " job=" + host.jobKey() + " anchor=" + (host.jobAnchor() == null ? "none" : host.jobAnchor().toShortString()));
             if (host.target() == null && host.within() != null) { host.endJob(); return Status.FAILED; }
@@ -675,11 +689,12 @@ public final class Breaking {
         BlockPos p = me.blockPosition();
         // Standing on the flat beside the massif, stair-up builds a scaffold
         // staircase in open air and then mines its own landing. Walk onto the
-        // raised ground first so the branch band is dug inside the rock.
+        // raised ground first so the branch band is dug inside the rock -- only
+        // when out in the open, never climbing back up out of an active rock tunnel.
         BlockPos high = highestGroundColumn(24);
         BlockPos highWork = high == null ? null : high.above(2);
         boolean highSkipped = highWork != null && host.skipUntil().getOrDefault(highWork, 0) > me.tickCount;
-        if (high != null && top - p.getY() > 3 && high.distSqr(p) > 4 && !highSkipped) {
+        if (high != null && level().canSeeSky(p) && top - p.getY() > 3 && high.distSqr(p) > 4 && !highSkipped) {
             host.dbg("prospecting " + src.id() + ": branch level y=" + y + " from y=" + p.getY() + " (raised ground)");
             host.travelNav(high);
             return true;

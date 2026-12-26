@@ -116,7 +116,7 @@ public final class Farming {
         if (host.tree().isEmpty()) { tryReplant(); return Status.SUCCESS; }
         BlockPos next = host.footOfTree();
         if (next == null) {
-            if (host.treeRetries() < 1 && !host.scaffold().isEmpty()) return host.tearDownScaffold(); // try again from the ground, from another side
+            if (host.treeRetries() < 1 && !host.scaffold().isEmpty()) { host.tearDownScaffold(); return Status.RUNNING; } // keep RUNNING when teardown finishes so skipUntil retry runs next tick
             if (host.treeRetriesPostInc() < 1) { host.tree().forEach(host.skipUntil()::remove); return Status.RUNNING; }
             host.say("I couldn't reach the rest of that tree."); host.tree().clear();
             return Status.SUCCESS;

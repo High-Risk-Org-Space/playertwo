@@ -40,6 +40,7 @@ public interface InventoryHost {
 
     void markWork();
     void patient();
+    boolean approachActive();
     boolean navSkippedNear(BlockPos p);
     void travelNav(BlockPos to);
     void gotoWithinReach(BlockPos to);

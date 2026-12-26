@@ -42,6 +42,12 @@ class PartialAuditTest {
                 new DigToolChoice.Candidate("minecraft:iron_shovel", 0, 6, 2, 0.5)));
         assertEquals("minecraft:iron_shovel", passage.item());
         assertEquals(List.of("minecraft:shears"), new ToolCatalog().acceptable("shears"));
+        // Same-tier/same-speed duplicates: finish the more-worn tool first.
+        var worn = DigToolChoice.choose(List.of(
+                new DigToolChoice.Candidate("minecraft:stone_pickaxe", 1.0, 4, 1, 1.0),
+                new DigToolChoice.Candidate("minecraft:stone_pickaxe", 1.0, 4, 1, 0.35),
+                new DigToolChoice.Candidate("minecraft:stone_pickaxe", 1.0, 4, 1, 0.80)));
+        assertEquals(0.35, worn.durabilityLeft());
     }
 
     @Test

@@ -1088,7 +1088,7 @@ public final class KnowledgeLoader {
                 boolean bulk = sample.is(BlockTags.BASE_STONE_OVERWORLD) || sample.is(BlockTags.BASE_STONE_NETHER)
                         || sample.is(net.minecraft.world.level.block.Blocks.GRAVEL);
                 boolean surfaceBulk = sample.is(BlockTags.DIRT) || sample.is(BlockTags.SAND);
-                boolean prospectable = !blockId.equals("minecraft:coal_ore") && !blockId.equals("minecraft:deepslate_coal_ore") && !blockId.equals("minecraft:deepslate_iron_ore")
+                boolean prospectable = !blockId.equals("minecraft:coal_ore") && !blockId.equals("minecraft:deepslate_coal_ore")
                         && (generatedOres.contains(blockId) || isWorldgenMaterial(sample) && isOreBlock(sample)
                         || ADAPTERS.oreLevel(blockId).isPresent() || bulk);
                 // A planted crop is somebody's field, not something to count on finding: making the item from what's held beats it.
