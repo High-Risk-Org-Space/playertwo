@@ -685,7 +685,7 @@ public final class Navigation {
         // Invalidate with that reason; the identical replan is then banned
         // instead of re-placing the same cell forever.
         for (var e : host.approachPlaced().entrySet()) {
-            if (!e.getValue().endsWith(":" + blockName(e.getKey()))) {
+            if (e.getValue() == null || !e.getValue().endsWith(":" + blockName(e.getKey()))) {
                 host.clearApproach("world changed under committed path: placed " + e.getValue()
                         + " at " + e.getKey().toShortString() + " removed before step taken");
                 return;
@@ -869,7 +869,11 @@ public final class Navigation {
             if (host.pillarBase() == null) {
                 if (me.onGround()) { host.pillarBase(feet); host.pillarSince(me.tickCount); me.getJumpControl().jump(); host.dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + host.scaffoldItem()); }
             } else if (me.getY() >= host.pillarBase().getY() + 1.0 && level().getBlockState(host.pillarBase()).canBeReplaced()) {
-                boolean placed = host.placeScaffold(host.pillarBase(), host.scaffoldItem()); if (placed) host.approachPlaced().put(host.pillarBase().immutable(), host.scaffoldItem()); host.dbg("pillar place base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " placed=" + placed); if (placed) { host.noteProgress(); host.pillarBase(null); }
+                String id = host.scaffoldItem();
+                boolean placed = host.placeScaffold(host.pillarBase(), id);
+                if (placed && id != null) host.approachPlaced().put(host.pillarBase().immutable(), id);
+                host.dbg("pillar place base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " placed=" + placed);
+                if (placed) { host.noteProgress(); host.pillarBase(null); }
                 // Refused (body still overlaps base cell early in jump): keep base, retry higher.
             } else if (me.tickCount - host.pillarSince() > 30) {
                 host.dbg("pillar timeout base=" + host.pillarBase().toShortString() + " y=" + me.getY() + " onGround=" + me.onGround());
