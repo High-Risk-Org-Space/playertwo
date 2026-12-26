@@ -533,7 +533,10 @@ def brewing(ox):
             "companion tell order brew 8", "companion tell order only nether wart", "companion tell order priority 11"]
     cmds = [f"setblock {stand} minecraft:brewing_stand", f"item replace block {stand} container.0 with {potion}"]
     # a loaded bottle stands in for one it carries; the ingredient and fuel are its job
-    return cmds, (ox + 3, -60, 5), gear, None, probe(f"execute if data block {stand} Items[{{id:\"minecraft:nether_wart\"}}]", f"BREWING {ox}")
+    # At unlimited tick rate, 400-tick brewing can finish and unload before the first probe.
+    wart = probe(f"execute if data block {stand} Items[{{id:\"minecraft:nether_wart\"}}]", f"BREWING {ox}")
+    awkward = probe(f"execute if data block {stand} Items[{{components:{{\"minecraft:potion_contents\":{{potion:\"minecraft:awkward\"}}}}}}]", f"BREWING_AWK {ox}")
+    return cmds, (ox + 3, -60, 5), gear, None, lambda y, inv, log: inv.get("minecraft:potion", 0) >= 1 or wart(y, inv, log) or awkward(y, inv, log)
 
 def death_and_revival(ox):
     # Player-like death during an active chained order: drops its things, respawns at
