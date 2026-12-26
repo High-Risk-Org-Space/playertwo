@@ -303,9 +303,9 @@ public final class Breaking {
         // Avoid chewing through a very slow detour blocker (e.g. obsidian ~180t even with
         // a diamond pickaxe) when an adjacent open-air cell offers a walk-around route.
         if (host.detour() != null && host.target() != null) {
-            float perTick = destroyProgress(state, fake, work, tool) * host.miningSpeed();
-            if (perTick > 0 && perTick < 0.01f && hasOpenSide(host.target())) {
-                host.giveUp("detour too slow for " + host.blockName(work) + " (" + Math.round(1f / perTick) + "t); open side around " + host.target().toShortString());
+            double perTick = destroyProgress(state, fake, work, tool) * host.miningSpeed();
+            if (perTick > 0 && perTick < 0.01 && hasOpenSide(host.target())) {
+                host.giveUp("detour too slow for " + host.blockName(work) + " (" + Math.round(1.0 / perTick) + "t); open side around " + host.target().toShortString());
                 return Status.RUNNING;
             }
         }
