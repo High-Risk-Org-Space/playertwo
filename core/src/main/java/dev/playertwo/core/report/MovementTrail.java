@@ -33,10 +33,6 @@ public final class MovementTrail {
             return this.activity.equals(activity) && this.target.equals(target) && this.nav.equals(nav);
         }
 
-        int span() {
-            return Math.max(Math.abs(lastX - firstX), Math.max(Math.abs(lastY - firstY), Math.abs(lastZ - firstZ)));
-        }
-
         String format() {
             StringBuilder b = new StringBuilder("t=").append(firstTick);
             if (lastTick > firstTick) b.append("..").append(lastTick);
