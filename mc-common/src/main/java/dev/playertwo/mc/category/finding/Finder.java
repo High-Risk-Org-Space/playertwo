@@ -324,23 +324,31 @@ public final class Finder {
         int minTop = level().getMinBuildHeight() + 14 + 8;
         int branchY = host.prospectY() > level().getMinBuildHeight() ? Math.max(from.getY(), host.prospectY()) : from.getY();
         BlockPos target = null;
-        for (int dist : new int[]{48, 24, 12}) {
+        for (int dist : new int[]{48, 24, 12, 6}) {
             Direction d = dir;
             for (int i = 0; i < 4; i++, d = d.getClockWise()) {
                 int tx = from.getX() + d.getStepX() * dist, tz = from.getZ() + d.getStepZ() * dist;
-                int ty = level().hasChunk(tx >> 4, tz >> 4)
+                boolean loaded = level().hasChunk(tx >> 4, tz >> 4);
+                int ty = loaded
                         ? level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
                         : from.getY();
                 if (ty >= minTop) {
+                    BlockPos cand = new BlockPos(tx, Math.min(ty, branchY), tz);
+                    if (loaded && level().getBlockState(cand).isAir() && level().canSeeSky(cand)) continue;
                     host.pdir(d);
-                    target = new BlockPos(tx, Math.min(ty, branchY), tz);
+                    target = cand;
                     break;
                 }
             }
             if (target != null) break;
         }
         if (target == null) {
-            target = new BlockPos(from.getX() + dir.getStepX() * 12, from.getY(), from.getZ() + dir.getStepZ() * 12);
+            // Stay inside the massif instead of stepping off its edge into open sky.
+            prospectMoveTarget = null;
+            reporter.dbg("prospecting " + host.prospectId() + " relocating (" + reason + ") in place at "
+                    + from.toShortString() + " heading " + dir + " (no interior target)");
+            reporter.event("prospect", "prospect", "relocate", null, reason + " (in-place)");
+            return;
         }
         prospectMoveTarget = target;
         prospectMoveTick = me.tickCount;

@@ -2839,7 +2839,10 @@ def diamond_age(ox):
             f"summon minecraft:cow {ox+8} -60 13", f"summon minecraft:cow {ox+10} -60 13"])
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
-    return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
+    # Match completion lines like iron_age: the 3 s inventory poll can miss the window
+    # before idle chores wander the companion out of status range (run 51938206275).
+    got = lambda log: all(f"Got 1 minecraft:{i}" in log for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
+    return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: got(log) or want(inv)
 
 def netherite_ingot(ox):
     # Ancient debris is given (no nether travel exists yet); gold, fuel, furnace and table are its own chain.
