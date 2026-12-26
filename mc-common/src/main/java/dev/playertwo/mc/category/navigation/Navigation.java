@@ -98,11 +98,49 @@ public final class Navigation {
         // out at y=-60) before escape ever runs: the shaft is only ~7 below the
         // rim, so below(8) is false and startEscape does not pre-empt the search.
         // Aim that goto at the rim/top instead, so the route climbs or staircases up.
-        BlockPos shaftExit = shaftClimbTarget(me.blockPosition());
+        BlockPos here = me.blockPosition();
+        BlockPos shaftExit = shaftClimbTarget(here);
         if (shaftExit != null && to.getY() < shaftExit.getY() && !to.equals(shaftExit)) {
-            host.event("nav", "travelNav", "shaft-climb", to,
-                    "open shaft: climbing to " + shaftExit.toShortString() + " instead of " + to.toShortString());
-            to = shaftExit;
+            // A staircase cut down from the top of a massif (flooded-cave diamond
+            // descent, wave 3 run 2: branch tunnel at y=-47 under a top of -40)
+            // reads as an open shaft too. Its targets stay at branch depth, well
+            // above the plain around the massif; only a target down at that plain
+            // (shaft arena: search leg 3117,-60,5) is the sideways way out that
+            // needs the climb. Climbing out of the branch tunnel pulled the
+            // prospect back up and the repeated redirect aborted the scenario.
+            if (to.getY() <= surroundingPlain(here) + 2) {
+                shaftRim = shaftExit.immutable();
+                host.event("nav", "travelNav", "shaft-climb", to,
+                        "open shaft: climbing to " + shaftExit.toShortString() + " instead of " + to.toShortString());
+                to = shaftExit;
+            }
+        } else if (shaftExit == null && shaftRim != null) {
+            // Out on the rim: the next surface-search leg lies on the plain below
+            // the mound, and walking/staircasing down to it (shaft empty-handed,
+            // wave 3 run 2: rim 3077,-52,5 then route down to 3117,-60,5) left the
+            // companion at y=-60. Stay on the raised ground around the shaft mouth
+            // instead of descending back off it.
+            // Only horizontal distance forgets the rim: while still climbing, the
+            // exit can briefly stop reading as a shaft below the rim.
+            if (here.distSqr(new BlockPos(shaftRim.getX(), here.getY(), shaftRim.getZ())) > 24 * 24) {
+                shaftRim = null;
+            } else if (here.getY() >= shaftRim.getY() - 1 && to.getY() <= shaftRim.getY() - 3
+                    && to.getY() <= surroundingPlain(here) + 2) {
+                BlockPos stay = rimStandCell(here, shaftRim.getY());
+                if (stay == null) stay = here;
+                if (host.approachNodes() != null && host.approachTarget() != null
+                        && host.approachTarget().getY() < shaftRim.getY() - 2) {
+                    host.clearApproach("shaft rim: not descending to " + to.toShortString());
+                }
+                // No per-tick decision event here: an identical event repeated with
+                // an unchanged position is exactly what the stall detector aborts on.
+                if (!stay.equals(shaftRimStayLogged)) {
+                    shaftRimStayLogged = stay.immutable();
+                    host.dbg("on shaft rim at " + here.toShortString() + ": staying up instead of descending to " + to.toShortString());
+                }
+                if (stay.distSqr(here) <= 1) return;
+                to = stay;
+            }
         }
         if (to.equals(host.navSkipTarget()) && me.tickCount < host.navSkipUntil()) return; // skip must stick (segments 51237288886)
         // A skipped exact-goto work cell (to.above(2), where commitPath
@@ -1454,6 +1492,33 @@ public final class Navigation {
             // (run 51280101538). Tunnel out to a cell columns away instead.
             if (Math.abs(dx) + Math.abs(dz) < 3 && y <= p.getY() + 2) continue;
             if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
+            double d = cell.distSqr(p);
+            if (d < bestD) { bestD = d; best = cell; }
+        }
+        return best;
+    }
+
+    /** Rim we climbed to out of an open shaft, while we stay on the raised ground around it. */
+    private BlockPos shaftRim;
+    private BlockPos shaftRimStayLogged;
+
+    /** Ground level of the plain around a raised mound/massif: lower quartile of a wide heightmap grid. */
+    private int surroundingPlain(BlockPos p) {
+        int[] hs = new int[81]; int i = 0;
+        for (int dx = -16; dx <= 16; dx += 4) for (int dz = -16; dz <= 16; dz += 4)
+            hs[i++] = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    p.getX() + dx, p.getZ() + dz);
+        Arrays.sort(hs);
+        return hs[hs.length / 4];
+    }
+
+    /** Nearest standable cell at rim height within 2 blocks, or null when already standing there. */
+    private BlockPos rimStandCell(BlockPos p, int rimY) {
+        if (p.getY() >= rimY - 1 && solid(p.below())) return p;
+        BlockPos best = null; double bestD = Double.MAX_VALUE;
+        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {
+            BlockPos cell = new BlockPos(p.getX() + dx, rimY, p.getZ() + dz);
+            if (!open(cell) || !open(cell.above()) || !solid(cell.below())) continue;
             double d = cell.distSqr(p);
             if (d < bestD) { bestD = d; best = cell; }
         }
