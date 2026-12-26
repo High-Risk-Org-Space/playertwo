@@ -1322,9 +1322,9 @@ public final class Navigation {
             host.dbg("tunnel exited to open air at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + ")");
             host.incProspectBlocked();
             if (spine) {
-                net.minecraft.core.Direction next = host.pdir().getOpposite();
+                net.minecraft.core.Direction next = host.pdir().getClockWise();
                 for (net.minecraft.core.Direction cand : new net.minecraft.core.Direction[]{
-                        host.pdir().getOpposite(), host.pdir().getClockWise(), host.pdir().getCounterClockWise()}) {
+                        host.pdir().getClockWise(), host.pdir().getCounterClockWise(), host.pdir().getOpposite()}) {
                     BlockPos c = p.relative(cand);
                     if (!level().getBlockState(c).isAir() || !level().canSeeSky(c)) { next = cand; break; }
                 }

@@ -27,6 +27,10 @@ public final class Ranching {
     private final RanchingHost host;
     /** Surplus adult chosen for the cull; kept until it dies so the cull does not ping-pong. */
     private int cullTargetId = -1;
+    private BlockPos lureBestBase;
+    private double lureBestDist = Double.MAX_VALUE;
+    private int lureProgressTick = -1;
+    private boolean lureStalled;
 
     public Ranching(RanchingHost host) {
         this.host = host;
@@ -199,26 +203,39 @@ public final class Ranching {
         // Only the animals that can walk count: a wild cow with AI wandering in
         // made this true for a pair of NoAI cows, the lure walked off the pair and
         // the step failed "couldn't find or reach enough cow" (wave 2).
+        if (basePoi != null && !basePoi.equals(lureBestBase) || herdHome) {
+            lureBestBase = basePoi;
+            lureBestDist = Double.MAX_VALUE;
+            lureProgressTick = host.me().tickCount;
+            lureStalled = false;
+        }
         boolean herdCanFollow = herd.stream().filter(a -> !a.isNoAi()).count() >= 2;
-        if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow) {
-            host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
-            double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
-            for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
-            if (host.me().tickCount % 100 == 0) host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
-            double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
-            if (nearest > 12) {
-                var lead = herd.stream().min(Comparator.comparingDouble(host.me()::distanceTo)).orElseThrow();
-                host.travelNav(lead.blockPosition()); // go to herd before leading it
-            } else if (lag > 12) { host.me().getNavigation().stop(); host.patient(); } // wait for stragglers to swim/climb up
-            else {
-                // One leg toward home, capped so the herd is never asked to follow
-                // further than tempt range in a single path.
-                Vec3 from = host.me().position(), to = Vec3.atCenterOf(basePoi);
-                Vec3 leg = to.subtract(from); double len = Math.hypot(leg.x, leg.z);
-                Vec3 dest = len <= 8 ? to : from.add(leg.x / len * 8, 0, leg.z / len * 8);
-                host.travelNav(BlockPos.containing(dest.x, basePoi.getY(), dest.z));
+        if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow && !lureStalled) {
+            if (herdDist < lureBestDist - 0.5) { lureBestDist = herdDist; lureProgressTick = host.me().tickCount; }
+            else if (lureProgressTick >= 0 && host.me().tickCount - lureProgressTick > 600) {
+                lureStalled = true;
+                host.event("ranch", "lure", src.id(), basePoi, "stalled herd=" + herd.size() + " dist=" + (int) herdDist);
             }
-            return Status.RUNNING;
+            if (!lureStalled) {
+                host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
+                double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
+                for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
+                if (host.me().tickCount % 100 == 0) host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
+                double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
+                if (nearest > 12) {
+                    var lead = herd.stream().min(Comparator.comparingDouble(host.me()::distanceTo)).orElseThrow();
+                    host.travelNav(lead.blockPosition()); // go to herd before leading it
+                } else if (lag > 12) { host.me().getNavigation().stop(); host.patient(); } // wait for stragglers to swim/climb up
+                else {
+                    // One leg toward home, capped so the herd is never asked to follow
+                    // further than tempt range in a single path.
+                    Vec3 from = host.me().position(), to = Vec3.atCenterOf(basePoi);
+                    Vec3 leg = to.subtract(from); double len = Math.hypot(leg.x, leg.z);
+                    Vec3 dest = len <= 8 ? to : from.add(leg.x / len * 8, 0, leg.z / len * 8);
+                    host.travelNav(BlockPos.containing(dest.x, basePoi.getY(), dest.z));
+                }
+                return Status.RUNNING;
+            }
         }
         // Home: pen ring from any carried fence (tag-derived) once the herd is
         // inside the ring, gate gap closed last so nobody is fenced out.

@@ -249,8 +249,11 @@ public final class Survivor {
         // A hit could kill at this health whether or not the threat is known
         // to be targeting it: hold the death-save before the hit, not after.
         boolean lethal = me.getHealth() < me.getMaxHealth() * 0.35;
+        var opts = carriedOptions();
+        if (me.hunger().food() > 6 && me.brain().goal() instanceof dev.playertwo.core.brain.Goal.Obtain ob)
+            opts.removeIf(o -> o.item().equals(ob.item()));
         var decision = Sustenance.decide(me.getHealth() / me.getMaxHealth(), me.hunger().food(),
-                harmfulEffect(), lethal, carriedOptions());
+                harmfulEffect(), lethal, opts);
         if (decision.action() == Sustenance.Action.NONE) return Status.SUCCESS;
         int slot = me.inventory.find(st -> EntityBody.idOf(st).equals(decision.item()));
         if (slot < 0) {
