@@ -670,8 +670,19 @@ def farming(kind, item, want, cap, spawn, extra=lambda inv: True):
             print(f"FARM {kind}: cap {cap} exhausted, still holding {inv.get(item, 0)}/{want} {item}", flush=True)
             return "fail"
         state["probe"] += 1
-        state["pending"] = f"FARM GONE {kind} {state['probe']}"
-        send(f"execute unless entity @e[type={kind}] run say {state['pending']}", 0.2)
+        tag = f"FARM GONE {kind} {state['probe']}"
+        state["pending"] = tag
+        mark = len(lines)
+        send(f"execute unless entity @e[type={kind}] run say {tag}", 0.2)
+        if any(tag in ln for ln in lines[mark:]):
+            state["pending"] = None
+            if state["spawned"] < cap:
+                state["spawned"] += 1
+                print(f"FARM {kind}: replacement {state['spawned']}/{cap}", flush=True)
+                send(spawn(state["spawned"]))
+                return False
+            print(f"FARM {kind}: cap {cap} exhausted, still holding {inv.get(item, 0)}/{want} {item}", flush=True)
+            return "fail"
         return False
     return passed
 
