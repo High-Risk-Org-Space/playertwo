@@ -211,8 +211,11 @@ public final class Ranching {
         }
         boolean herdCanFollow = herd.stream().filter(a -> !a.isNoAi()).count() >= 2;
         if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow && !lureStalled) {
-            if (herdDist < lureBestDist - 0.5) { lureBestDist = herdDist; lureProgressTick = host.me().tickCount; }
-            else if (lureProgressTick >= 0 && host.me().tickCount - lureProgressTick > 600) {
+            boolean anyInWater = herd.stream().anyMatch(net.minecraft.world.entity.Entity::isInWater);
+            if (herdDist < lureBestDist - 0.5 || anyInWater) {
+                lureBestDist = Math.min(lureBestDist, herdDist);
+                lureProgressTick = host.me().tickCount;
+            } else if (lureProgressTick >= 0 && host.me().tickCount - lureProgressTick > 300) {
                 lureStalled = true;
                 host.event("ranch", "lure", src.id(), basePoi, "stalled herd=" + herd.size() + " dist=" + (int) herdDist);
             }
