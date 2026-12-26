@@ -300,6 +300,15 @@ public final class Breaking {
             host.giveUp("detour requires tool for " + host.blockName(work) + " (have " + (tool.isEmpty() ? "hand" : host.idOf(tool)) + ")");
             return Status.RUNNING;
         }
+        // Avoid chewing through a very slow detour blocker (e.g. obsidian ~180t even with
+        // a diamond pickaxe) when an adjacent open-air cell offers a walk-around route.
+        if (host.detour() != null && host.target() != null) {
+            float perTick = destroyProgress(state, fake, work, tool) * host.miningSpeed();
+            if (perTick > 0 && perTick < 0.01f && hasOpenSide(host.target())) {
+                host.giveUp("detour too slow for " + host.blockName(work) + " (" + Math.round(1f / perTick) + "t); open side around " + host.target().toShortString());
+                return Status.RUNNING;
+            }
+        }
         // Without the right tool a block that needs one yields nothing; fail fast so the planner re-plans with a tool.
         if (host.detour() == null && state.requiresCorrectToolForDrops() && !tool.isCorrectToolForDrops(state)) { host.endJob(); host.fail("I don't have the right tool for " + src.id()); return Status.FAILED; }
         // The whole tree is known either way; it only comes down at once through a tree mod or when that's switched on.
@@ -347,6 +356,15 @@ public final class Breaking {
             host.cellProgress().remove(work);
         }
         return Status.RUNNING;
+    }
+
+    private boolean hasOpenSide(BlockPos target) {
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+            BlockPos n = target.relative(d);
+            BlockState ns = host.level().getBlockState(n);
+            if (ns.isAir() || ns.getCollisionShape(host.level(), n).isEmpty()) return true;
+        }
+        return false;
     }
 
     public boolean unsafe(BlockPos cell) {

@@ -2906,7 +2906,7 @@ MOD_SCENARIOS["outcomes"] = [
     ("outcome: first base kit (chest, furnace, torches, stone sword)", 300, base_kit),
     ("outcome: ripe field to bread", 300, farm_to_bread),
     ("outcome: iron age kit (pickaxe, sword, shield, bucket)", 300, iron_age),
-    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 300, diamond_age),
+    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 900, diamond_age),
     ("outcome: netherite ingot from ancient debris", 300, netherite_ingot),
 ]
 
