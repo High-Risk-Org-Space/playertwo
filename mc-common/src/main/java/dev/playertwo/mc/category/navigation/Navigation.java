@@ -1318,7 +1318,7 @@ public final class Navigation {
         }
         BlockPos f = p.relative(d);
         if (level().getBlockState(f).isAir() && level().getBlockState(f.above()).isAir()
-                && level().getBlockState(f.below()).isAir() && level().canSeeSky(f)) {
+                && level().canSeeSky(f)) {
             host.dbg("tunnel exited to open air at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + ")");
             host.incProspectBlocked();
             if (spine) host.pdir(host.pdir().getClockWise()); else host.prospectK(len);

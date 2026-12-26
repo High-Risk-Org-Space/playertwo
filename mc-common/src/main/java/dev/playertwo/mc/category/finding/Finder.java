@@ -359,6 +359,13 @@ public final class Finder {
 
     public boolean prospectMoveStep() {
         if (prospectMoveTarget == null) return false;
+        if (level().hasChunk(prospectMoveTarget.getX() >> 4, prospectMoveTarget.getZ() >> 4)
+                && level().getBlockState(prospectMoveTarget).isAir() && level().canSeeSky(prospectMoveTarget)) {
+            reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, "open-sky");
+            prospectMoveTarget = null;
+            prospectAdvanceTick = me.tickCount;
+            return false;
+        }
         BlockPos p = me.blockPosition();
         if (p.distSqr(prospectMoveTarget) <= 9 || me.tickCount - prospectMoveTick > 2400) {
             reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget,
