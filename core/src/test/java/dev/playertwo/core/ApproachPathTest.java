@@ -21,6 +21,7 @@ class ApproachPathTest {
         final Set<String> lava = new HashSet<>();
         final Set<String> water = new HashSet<>();
         final Set<String> climb = new HashSet<>();
+        final Set<String> hazard = new HashSet<>();
         int[] target;
 
         World carve(int x0, int y0, int z0, int x1, int y1, int z1) {
@@ -44,6 +45,7 @@ class ApproachPathTest {
 
         @Override public boolean climbAt(int x,int y,int z){return climb.contains(key(x,y,z));}
         @Override public boolean swimAt(int x, int y, int z) { return water.contains(key(x, y, z)); }
+        @Override public boolean hazardAt(int x, int y, int z) { return hazard.contains(key(x, y, z)); }
 
         @Override public boolean needsPlacement(int x, int y, int z) {
             return open.contains(key(x, y - 1, z)) && !lava.contains(key(x, y - 1, z));
@@ -310,5 +312,25 @@ class ApproachPathTest {
         assertNotNull(seg);
         assertTrue(seg.reachedGoal());
         assertArrayEquals(new int[]{10, 16, 0}, seg.nodes().get(seg.nodes().size() - 1));
+    }
+
+    @Test
+    void routesAroundFireWhenOpenDetourExists() {
+        World w = new World().carve(0, 16, -2, 6, 17, 2);
+        w.hazard.add(World.key(3, 16, 0));
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{6, 16, 0}, 4, true);
+        assertNotNull(plan);
+        assertTrue(plan.nodes().stream().noneMatch(n -> w.hazardAt(n[0], n[1], n[2])),
+                "must route around fire cell when open detour exists");
+    }
+
+    @Test
+    void crossesFireWhenNoSafeDetourExists() {
+        World w = new World().carve(0, 16, 0, 4, 17, 0);
+        w.hazard.add(World.key(2, 16, 0));
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{4, 16, 0}, 0, true);
+        assertNotNull(plan);
+        assertTrue(plan.cost() >= ApproachPath.HAZARD_COST,
+                "crossing unavoidable hazard must include HAZARD_COST");
     }
 }

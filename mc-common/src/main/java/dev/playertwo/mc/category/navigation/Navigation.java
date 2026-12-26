@@ -1229,6 +1229,17 @@ public final class Navigation {
                 return b instanceof net.minecraft.world.level.block.NetherPortalBlock
                         || b instanceof net.minecraft.world.level.block.EndPortalBlock;
             }
+
+            @Override public boolean hazardAt(int x, int y, int z) {
+                if (me.fireImmune() || me.hasEffect(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE)) return false;
+                BlockPos p = new BlockPos(x, y, z);
+                BlockState s = level().getBlockState(p);
+                if (s.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock) return true;
+                if (s.getBlock() instanceof net.minecraft.world.level.block.CampfireBlock
+                        && s.getValue(net.minecraft.world.level.block.CampfireBlock.LIT)) return true;
+                BlockState floor = level().getBlockState(p.below());
+                return floor.is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK);
+            }
         };
     }
 
