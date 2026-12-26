@@ -137,6 +137,8 @@ public interface NavigationHost {
     boolean digBlockedOverhead();
     boolean escaping();
     void escaping(boolean value);
+    boolean prospectActive();
+    int lastProspectTick();
     String lastBlockedReason();
     float mining();
     BlockPos miningAt();

@@ -1463,6 +1463,9 @@ public final class Navigation {
     /** Rim/top to climb to when standing in an open shaft below the surrounding ground; otherwise null. */
     private BlockPos shaftClimbTarget(BlockPos p) {
         if (me.isInWater()) return null;
+        // Branch mining / prospecting deliberately digs and walks underground
+        // beside its own open entry shaft; never hijack those gotos back to the rim.
+        if (host.prospectActive() || me.tickCount - host.lastProspectTick() < 1200) return null;
         int surface = host.surfaceAround();
         if (surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface)) {
             // Carved into the shaft wall: our column is roofed, but the open shaft is
