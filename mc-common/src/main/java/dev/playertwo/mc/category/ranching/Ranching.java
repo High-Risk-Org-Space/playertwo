@@ -31,6 +31,7 @@ public final class Ranching {
     private double lureBestDist = Double.MAX_VALUE;
     private int lureProgressTick = -1;
     private boolean lureStalled;
+    private boolean lureLogged;
 
     public Ranching(RanchingHost host) {
         this.host = host;
@@ -208,6 +209,7 @@ public final class Ranching {
             lureBestDist = Double.MAX_VALUE;
             lureProgressTick = host.me().tickCount;
             lureStalled = false;
+            lureLogged = false;
         }
         boolean herdCanFollow = herd.stream().filter(a -> !a.isNoAi()).count() >= 2;
         if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow && !lureStalled) {
@@ -223,7 +225,10 @@ public final class Ranching {
                 host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
                 double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
                 for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
-                if (host.me().tickCount % 100 == 0) host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
+                if (!lureLogged || host.me().tickCount % 100 == 0) {
+                    lureLogged = true;
+                    host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
+                }
                 double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
                 if (nearest > 12) {
                     var lead = herd.stream().min(Comparator.comparingDouble(host.me()::distanceTo)).orElseThrow();
