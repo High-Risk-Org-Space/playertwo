@@ -200,12 +200,7 @@ public final class Ranching {
         // made this true for a pair of NoAI cows, the lure walked off the pair and
         // the step failed "couldn't find or reach enough cow" (wave 2).
         boolean herdCanFollow = herd.stream().filter(a -> !a.isNoAi()).count() >= 2;
-        var adults = herd.stream().filter(e -> !e.isBaby()).toList();
-        int needAnimals = (int) Math.ceil((want - host.count(item)) / Math.max(src.yield(), 0.01));
-        // Surplus adults can be harvested where they stand; luring a fenced herd
-        // to basePoi before culling hangs forever at lag > 12 (diamond_age run 51938658643).
-        boolean surplusReady = adults.size() > 2 && (adults.size() - 2 >= needAnimals || herd.size() >= needAnimals + 2);
-        if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow && !surplusReady) {
+        if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow) {
             host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
             double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
             for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
@@ -250,8 +245,10 @@ public final class Ranching {
             }
         }
         host.registerPoi(dev.playertwo.core.work.Pois.Kind.RANCH, src.id(), herd.get(0).blockPosition(), 32, "herd=" + herd.size());
+        var adults = herd.stream().filter(e -> !e.isBaby()).toList();
+        int needAnimals = (int) Math.ceil((want - host.count(item)) / Math.max(src.yield(), 0.01));
         // Surplus adults beyond the breeding pair are the harvest.
-        if (surplusReady) {
+        if (adults.size() > 2 && (adults.size() - 2 >= needAnimals || herd.size() >= needAnimals + 2)) {
             // Cull the nearest surplus adult and keep that animal until it dies.
             // The farthest adult made the companion chase whichever cow was
             // currently farthest: it walked to one side, that cow stopped being
