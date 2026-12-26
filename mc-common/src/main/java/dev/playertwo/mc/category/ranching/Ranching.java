@@ -182,7 +182,9 @@ public final class Ranching {
             if (home != null && herd.size() > 1) {
                 var seed = herd.stream().min(Comparator.comparingDouble(a -> a.blockPosition().distSqr(home))).orElseThrow();
                 var cluster = herd.stream().filter(a -> a.distanceToSqr(seed) <= 400).toList();
-                if (!cluster.isEmpty()) herd = new java.util.ArrayList<>(cluster);
+                // Do not collapse a herd onto a single stray cow closest to home: that
+                // skips luring (herdCanFollow needs >= 2) and pens the lone stray alone.
+                if (cluster.size() >= 2) herd = new java.util.ArrayList<>(cluster);
             }
         }
         // Lure: herd not yet home is brought to the base pen, not ranched where
