@@ -35,6 +35,14 @@ final class AreaKeeper {
     private static final TicketType<ChunkPos> TICKET = TicketType.create("playertwo", Comparator.comparingLong(ChunkPos::toLong), 0); // no timeout: removed on move/release
     /** After a restart a companion with work in hand gets this long to load and take over renewing. */
     private static final TicketType<ChunkPos> WAKE = TicketType.create("playertwo_wake", Comparator.comparingLong(ChunkPos::toLong), 600);
+    /**
+     * Work ticket radius in FULL chunks: level is {@code 33 - radius} at centre and +1 per
+     * chunk out, so radius 3 only entity-ticks distance <= 1 (3x3 chunks). Ranged combat
+     * (ghasts/bosses at 16-28+ blocks) routinely puts the prey and fired arrows at chunk
+     * distance 2, where they froze in mid-air at level 32 (ghast runs 51865214227 & 51932747634).
+     * Radius 4 keeps 5x5 chunks entity-ticking (level <= 31 through distance 2).
+     */
+    private static final int WORK_TICKET_RADIUS = 4;
 
     /** owner -> companion -> last renewal (game time). */
     private static final Map<UUID, Map<UUID, Long>> HELD = new HashMap<>();
@@ -51,8 +59,8 @@ final class AreaKeeper {
         mine.put(c.getUUID(), now);
         ChunkPos at = c.chunkPosition();
         ChunkPos was = HELD_AT.put(c.getUUID(), at);
-        if (was != null && !was.equals(at)) level.getChunkSource().removeRegionTicket(TICKET, was, 3, was);
-        level.getChunkSource().addRegionTicket(TICKET, at, 3, at);
+        if (was != null && !was.equals(at)) level.getChunkSource().removeRegionTicket(TICKET, was, WORK_TICKET_RADIUS, was);
+        level.getChunkSource().addRegionTicket(TICKET, at, WORK_TICKET_RADIUS, at);
         level.resetEmptyTime();
         randomTickAround(c, level, at);
         return true;
@@ -159,7 +167,7 @@ final class AreaKeeper {
     /** Work done: let the held area go. */
     static void release(CompanionEntity c) {
         ChunkPos was = HELD_AT.remove(c.getUUID());
-        if (was != null) ((ServerLevel) c.level()).getChunkSource().removeRegionTicket(TICKET, was, 3, was);
+        if (was != null) ((ServerLevel) c.level()).getChunkSource().removeRegionTicket(TICKET, was, WORK_TICKET_RADIUS, was);
         var mine = HELD.get(c.ownerId() == null ? new UUID(0, 0) : c.ownerId());
         if (mine != null) mine.remove(c.getUUID());
     }
