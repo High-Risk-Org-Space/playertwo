@@ -77,7 +77,16 @@ final class WorkRunner {
             var latest = WorldData.get(level().getServer()).orders(me.dataOwner()).get(order.id());
             if (latest.isPresent()) order = latest.get();
         }
-        if (!order.equals(task)) { task = order; target = null; scanAt = 0; wait = 0; skip.clear(); brewStage = 0; body.restrict(null); }
+        if (!order.equals(task)) {
+            boolean sameActive = task != null && order.id() != 0 && order.id() == task.id()
+                    && order.job().equals(task.job()) && order.filter().equals(task.filter())
+                    && order.at().equals(task.at());
+            task = order;
+            // Updating priority/radius/count on the same active order must not wipe
+            // in-flight brewStage or target (otherwise brew() asks for a second
+            // nether wart after the first finishes brewing).
+            if (!sameActive) { target = null; scanAt = 0; wait = 0; skip.clear(); brewStage = 0; body.restrict(null); }
+        }
         if (!WorldData.here(body.level(), order.at())) return nothing("it's in another dimension");
         BlockPos centre = WorldData.pos(order.at());
         if (me.blockPosition().distSqr(centre) > Math.pow(order.radius() + 12, 2) && !order.job().equals("haul")) { body.travel(centre); return Status.RUNNING; }

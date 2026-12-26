@@ -944,8 +944,10 @@ public final class Planner {
             boolean all = true;
             for (Ingredient ing : r.inputs()) {
                 boolean ok = false;
-                for (String a : ing.alternatives())
-                    if (s.have.getOrDefault(a, 0) > 0 || s.stored.getOrDefault(a, 0) > 0) { ok = true; break; }
+                for (String a : ing.alternatives()) {
+                    int need = ing.countFor(a);
+                    if (s.have.getOrDefault(a, 0) >= need || s.stored.getOrDefault(a, 0) >= need) { ok = true; break; }
+                }
                 if (!ok) { all = false; break; }
             }
             if (all) return true;

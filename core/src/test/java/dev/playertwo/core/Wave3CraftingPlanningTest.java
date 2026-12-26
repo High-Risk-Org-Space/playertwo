@@ -85,4 +85,21 @@ class Wave3CraftingPlanningTest {
         seen.replace(Map.of("minecraft:cow", 4));
         assertEquals(0.35, seen.factor(ranchCow), 1e-9);
     }
+
+    /** Partial log holdings (< 4) must not mark the 4-log oak_wood recipe as made-from-held. */
+    @Test
+    void planksDoNotDetourThroughOakWoodWithPartialLogs() {
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3.0));
+        k.addRecipe(new Recipe("minecraft:oak_wood", "minecraft:crafting",
+                List.of(Ingredient.of(4, "minecraft:oak_log")), "minecraft:oak_wood", 3));
+        k.addRecipe(new Recipe("minecraft:oak_planks", "minecraft:crafting",
+                List.of(Ingredient.of(1, "minecraft:oak_log", "minecraft:oak_wood")), "minecraft:oak_planks", 4));
+        var seen = new SeenIndex();
+        seen.replace(Map.of("minecraft:oak_log", 4));
+        Plan p = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen).plan(
+                "minecraft:oak_planks", 4, Map.of("minecraft:oak_log", 0));
+        assertTrue(p.feasible(), p.toString());
+        assertFalse(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().output().equals("minecraft:oak_wood")),
+                "planks should come straight from oak_log, not oak_wood: " + p.steps());
+    }
 }
