@@ -163,11 +163,14 @@ public final class Fighting {
         // fight pathfinding ever tried (navigation is done until moveTo is called) and
         // dug at an overhang for 5,651 ticks in segment run 51149410533 while the
         // north stair route stood open. Ranged and retreat tactics stay in fight().
-        boolean canShoot = !traits.projectileImmune() && me.hasLineOfSight(prey)
+        boolean canShoot = !traits.projectileImmune() && !survivor.isBossArmoured(prey) && me.hasLineOfSight(prey)
                 && me.distanceToSqr(prey) <= (traits.boss() || traits.ranged() || traits.aquatic() ? 1024 : 400) && host.count("minecraft:arrow") > 0
                 && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
                         || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) >= 0;
-        if (!traits.flying() && me.distanceToSqr(prey) > 6.0 && !canShoot
+        // Bosses stay in survivor.fight() even when closing to melee so skull
+        // dodging, retreat/heal, and live target pursuit are never preempted by a
+        // committed ground A* path to an old position.
+        if (!traits.flying() && !traits.boss() && me.distanceToSqr(prey) > 6.0 && !canShoot
                 && me.getHealth() / me.getMaxHealth() >= 0.35) {
             BlockPos preyCell = prey.blockPosition();
             if (host.navSkippedNear(preyCell) && me.distanceToSqr(prey) <= 256) {

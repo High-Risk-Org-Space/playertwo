@@ -52,6 +52,7 @@ public final class Survivor {
     private int shotsNoDamage; private float healthAtShots = Float.MAX_VALUE; private int armouredUntil;
 
     public void clearCanopy() { canopy = null; }
+    public boolean isBossArmoured(LivingEntity enemy) { return enemy != null && traitsOf(enemy).boss() && me.tickCount < armouredUntil; }
     private float lastFightHealth = Float.MAX_VALUE;
     private BlockPos canopy, spawnerAt;
     private int spawnerCheckedAt = -100;
@@ -339,7 +340,11 @@ public final class Survivor {
         // treated as immune for a while and tactics close to melee. Any boss whose
         // health drops to shots again clears it by the same observation.
         if (traits.boss() && !traits.projectileImmune()) {
-            if (enemy.getHealth() < healthAtShots - 0.5f) { shotsNoDamage = 0; healthAtShots = enemy.getHealth(); armouredUntil = 0; }
+            // Only a recent shot landing clears armoured phase; a melee hit dropping
+            // boss health must not send the companion back to bow range.
+            if (enemy.getHealth() < healthAtShots - 0.5f && (me.tickCount >= armouredUntil || me.tickCount - shotAt < 40)) {
+                shotsNoDamage = 0; healthAtShots = enemy.getHealth(); armouredUntil = 0;
+            }
             if (me.tickCount < armouredUntil)
                 traits = new MobTactics.Traits(traits.tall(), traits.flying(), traits.ranged(), traits.fireImmune(),
                         true, traits.deflectableProjectile(), traits.explosive(), traits.gazeAngers(), true, traits.aquatic());
@@ -614,13 +619,20 @@ public final class Survivor {
         AbstractArrow arrow = newArrow();
         float speed = weapon.getItem() instanceof BowItem || weapon.getItem() instanceof CrossbowItem ? 3.0f : 1.6f;
         float spread = speed > 2f ? 1f : 2f;
-        Vec3 aim = lead(enemy, speed);
-        double dx = aim.x - me.getX(), rawDy = aim.y - arrow.getY(), dz = aim.z - me.getZ();
-        double t = Math.sqrt(dx * dx + rawDy * rawDy + dz * dz) / speed;
-        double dy1 = rawDy + 0.025 * t * t;
-        double t2 = Math.sqrt(dx * dx + dy1 * dy1 + dz * dz) / speed;
-        double dy = rawDy + 0.025 * t2 * t2;
-        arrow.shoot(dx, dy, dz, speed, spread);
+        if (weapon.getItem() instanceof BowItem || weapon.getItem() instanceof CrossbowItem) {
+            Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
+            Vec3 target = enemy.position().add(0, enemy.getBbHeight() * MobTactics.aimHeight(traitsOf(enemy)), 0);
+            Vec3 dir = aim(start, target, enemy.getDeltaMovement(), speed, false);
+            arrow.shoot(dir.x, dir.y, dir.z, speed, spread);
+        } else {
+            Vec3 aim = lead(enemy, speed);
+            double dx = aim.x - me.getX(), rawDy = aim.y - arrow.getY(), dz = aim.z - me.getZ();
+            double t = Math.sqrt(dx * dx + rawDy * rawDy + dz * dz) / speed;
+            double dy1 = rawDy + 0.025 * t * t;
+            double t2 = Math.sqrt(dx * dx + dy1 * dy1 + dz * dz) / speed;
+            double dy = rawDy + 0.025 * t2 * t2;
+            arrow.shoot(dx, dy, dz, speed, spread);
+        }
         arrow.setBaseDamage(2 + me.progress().level(Progress.Stat.DAMAGE) * 0.2);
         level.addFreshEntity(arrow);
         me.playSound(SoundEvents.ARROW_SHOOT, 1f, 1f);
