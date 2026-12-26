@@ -1321,7 +1321,15 @@ public final class Navigation {
                 && level().canSeeSky(f)) {
             host.dbg("tunnel exited to open air at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + ")");
             host.incProspectBlocked();
-            if (spine) host.pdir(host.pdir().getClockWise()); else host.prospectK(len);
+            if (spine) {
+                net.minecraft.core.Direction next = host.pdir().getOpposite();
+                for (net.minecraft.core.Direction cand : new net.minecraft.core.Direction[]{
+                        host.pdir().getOpposite(), host.pdir().getClockWise(), host.pdir().getCounterClockWise()}) {
+                    BlockPos c = p.relative(cand);
+                    if (!level().getBlockState(c).isAir() || !level().canSeeSky(c)) { next = cand; break; }
+                }
+                host.pdir(next);
+            } else host.prospectK(len);
             return true;
         }
         NavigationHost.Dig r = host.digCells(java.util.List.of(f, f.above()), f);
