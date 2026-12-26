@@ -187,6 +187,11 @@ public final class Breaking {
                 // steering only on scan ticks took 2340t for 38 blocks
                 // (arena 51514579994 ring0 bearing225 at cap).
                 else if (host.searchLegTarget() != null) return host.searchStep(src, false);
+                // Active drop/approach route must also be ticked every tick between scans:
+                // running followApproach only when scanCooldown hits 0 gave 1 tick of
+                // movement per 20 ticks, timing out pillar jumps and firing the 100-tick
+                // step-blocked detector on flat air (Wave 3 run 51865214227 s9/s11).
+                else if (host.approachTarget() != null && host.approachDrops()) return Status.RUNNING;
                 return Status.RUNNING; } // keep digging/searching between looks around
             host.scanCooldown(20);
             host.skipUntil().values().removeIf(t -> t < me.tickCount);
