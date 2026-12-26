@@ -680,11 +680,12 @@ public final class Breaking {
         BlockPos p = me.blockPosition();
         // Standing on the flat beside the massif, stair-up builds a scaffold
         // staircase in open air and then mines its own landing. Walk onto the
-        // raised ground first so the branch band is dug inside the rock.
+        // raised ground first so the branch band is dug inside the rock -- only
+        // when out in the open, never climbing back up out of an active rock tunnel.
         BlockPos high = highestGroundColumn(24);
         BlockPos highWork = high == null ? null : high.above(2);
         boolean highSkipped = highWork != null && host.skipUntil().getOrDefault(highWork, 0) > me.tickCount;
-        if (high != null && top - p.getY() > 3 && high.distSqr(p) > 4 && !highSkipped) {
+        if (high != null && level().canSeeSky(p) && top - p.getY() > 3 && high.distSqr(p) > 4 && !highSkipped) {
             host.dbg("prospecting " + src.id() + ": branch level y=" + y + " from y=" + p.getY() + " (raised ground)");
             host.travelNav(high);
             return true;

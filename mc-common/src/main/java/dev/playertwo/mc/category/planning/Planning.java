@@ -470,6 +470,7 @@ public final class Planning {
         host.approachNodes(null); host.approachTarget(null); host.approachWork(null); host.approachIndex(0);
         host.approachReplans(0); host.approachRestockTried(false);
         host.approachPartial(false); host.approachBackingUp(false);
+        host.pillarBase(null);
         host.approachPlaced().clear();
         host.approachPreemptive(false);
         host.setSprintWanted(false);
@@ -485,6 +486,7 @@ public final class Planning {
         host.approachNodes(null); host.approachTarget(null); host.approachWork(null); host.approachIndex(0);
         host.approachReplans(0); host.approachRestockTried(false);
         host.approachPartial(false); host.approachBackingUp(false);
+        host.pillarBase(null);
         host.approachPlaced().clear();
         host.approachPreemptive(false);
         host.setSprintWanted(false);

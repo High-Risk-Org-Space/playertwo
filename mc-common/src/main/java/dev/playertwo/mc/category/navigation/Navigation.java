@@ -852,11 +852,13 @@ public final class Navigation {
                 return;
             }
             if (host.scaffoldItem() == null) { placementNeeded(work); return; }
-            // Pillar from the prev node cell, not wherever the body drifted:
-            // seed54 body exact 10.21,-45,5.26 with prev 9,-45,5, jump/place
-            // under the wrong column, motion 0, wedge/skip loop.
+            // Pillar from inside the 1x1 prev column, not overlapping an adjacent wall:
+            // body half-width is 0.30, so >0.18 off-centre clips the neighbour's headroom
+            // (shaft empty-handed run 51932747634: exact 5.71,5.56 clipped 6,-57,5 and
+            // bonked every pillar jump, skipping 5,-50,5 and tunnelling out at y=-60).
             if (host.pillarBase() == null && me.onGround()
-                    && (Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5)) > 0.35
+                    && (Math.abs(me.getX() - (prev[0] + 0.5)) > 0.18
+                    || Math.abs(me.getZ() - (prev[2] + 0.5)) > 0.18
                     || Math.abs(me.getY() - prev[1]) > 0.6)) { // never centre mid-jump: cancels pillar place
                 host.pillarBase(null);
                 me.getNavigation().stop();
