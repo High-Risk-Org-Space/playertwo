@@ -536,7 +536,7 @@ public final class Inventory {
                 continue;
             }
             if (d > 2.25) host.travelNav(ie.blockPosition());
-            else me.getNavigation().stop();
+            else me.getMoveControl().setWantedPosition(ie.getX(), ie.getY(), ie.getZ(), 1.0);
             return true;
         }
         return false;
