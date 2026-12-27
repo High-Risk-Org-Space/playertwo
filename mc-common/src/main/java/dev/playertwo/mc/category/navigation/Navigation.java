@@ -1534,7 +1534,8 @@ public final class Navigation {
             BlockPos beside = shaftBesideRim(p, surface);
             if (beside != null) return beside;
         }
-        if (surface > p.getY() + 2 && shaftColumnOpenToSky(p, surface)) {
+        if (surface > p.getY() && shaftColumnOpenToSky(p, surface)
+                && (surface > p.getY() + 2 || shaftWallSides(p) >= 3)) {
             BlockPos top = new BlockPos(p.getX(), surface, p.getZ());
             if (open(top) && open(top.above())) {
                 // Our own column top has no floor (the shaft is open beneath it): standing
@@ -1591,9 +1592,9 @@ public final class Navigation {
         if (me.isInWater()) return false;
         BlockPos p = me.blockPosition();
         int surface = host.surfaceAround();
-        if (surface <= p.getY() + 2) return false;
+        if (surface <= p.getY()) return false;
         if (shaftColumnOpenToSky(p, surface) && shaftWallSides(p) >= 3) return true;
-        return !shaftColumnOpenToSky(p, surface) && shaftBesideRim(p, surface) != null;
+        return surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface) && shaftBesideRim(p, surface) != null;
     }
 
     /** Rim of an open shaft whose column is horizontally beside us, when we have dug into its wall. */
