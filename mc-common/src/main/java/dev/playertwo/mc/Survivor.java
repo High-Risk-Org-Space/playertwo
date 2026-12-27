@@ -594,7 +594,7 @@ public final class Survivor {
         BlockPos c = me.blockPosition();
         var level = body.level();
         double bd = Double.MAX_VALUE;
-        for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -3, -10), c.offset(10, 5, 10))) {
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-16, -6, -16), c.offset(16, 8, 16))) {
             if (!level.getBlockState(p).is(Blocks.SPAWNER)) continue;
             double d = p.distSqr(c);
             if (d < bd) { bd = d; spawnerAt = p.immutable(); }

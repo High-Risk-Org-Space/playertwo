@@ -223,7 +223,15 @@ public final class Finder {
             memory.registerPoi(Pois.Kind.PORTAL, netherRoute ? "nether" : "end", entry, 8, "");
             return "";
         }
-        if (!netherRoute) return "there's no end portal near me";
+        // Already inside a matching lit portal when no adjacent standable cell is open: hold inside the portal.
+        if (level().getBlockState(c).is(netherRoute ? Blocks.NETHER_PORTAL : Blocks.END_PORTAL)) {
+            host.setPortalFound(c, c, null);
+            memory.registerPoi(Pois.Kind.PORTAL, netherRoute ? "nether" : "end", c, 8, "");
+            return "";
+        }
+        if (!netherRoute) return !lit.isEmpty()
+                ? "there's an end portal near me but nowhere to stand beside it"
+                : "there's no end portal near me";
         obsidian.sort(Comparator.comparingDouble(p -> p.distSqr(c)));
         boolean frameSeen = false;
         int tried = 0;
@@ -247,8 +255,10 @@ public final class Finder {
                 return "";
             }
         }
-        return (frameSeen ? "there's a portal frame near me but nowhere to stand beside it"
-                : "there's no lit portal or portal frame near me")
+        String msg = !lit.isEmpty() ? "there's a lit portal near me but nowhere to stand beside it"
+                : frameSeen ? "there's a portal frame near me but nowhere to stand beside it"
+                : "there's no lit portal or portal frame near me";
+        return msg
                 + " [scan lit=" + lit.size() + " obsidian=" + obsidian.size()
                 + " frameSeen=" + frameSeen + " tried=" + tried + " at=" + c.toShortString() + "]";
     }

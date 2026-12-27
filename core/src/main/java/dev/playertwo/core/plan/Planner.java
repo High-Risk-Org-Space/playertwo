@@ -45,7 +45,8 @@ public final class Planner {
         this.knowledge = knowledge; this.adapters = adapters; this.prefs = prefs; this.tools = tools; this.availability = availability;
     }
 
-    private Estimates estimates; // as of the plan being made
+    private Estimates estimates; // structural reachability (Availability.NONE), cached on Knowledge
+    private Estimates rankEstimates; // availability-weighted estimates propagated through recipes
     private Set<String> excluded = Set.of(); // "item|kind|sourceId" pairs ruled out for the plan being made
     private Set<String> standingNow = Set.of(); // stations already standing for the plan being made
     private Set<String> unlocked = Set.of();
@@ -157,6 +158,7 @@ public final class Planner {
         stored.forEach((k, v) -> { if (v > 0) held.add(k); });
         peerSpares.forEach((k, v) -> { if (v > 0) held.add(k); });
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
+        rankEstimates = availability == Availability.NONE ? estimates : new Estimates(knowledge, adapters, availability);
         unlocked = estimates.unlockedBy(held);
         searched = 0; limit = SEARCH_THOROUGH; greedy = false; boundReason = null;
         depthLimit = DEPTH_START; depthBoundHit = false;
@@ -331,14 +333,14 @@ public final class Planner {
         List<Recipe> recipes = knowledge.recipesFor(item);
         if (recipes.size() > 1) {
             recipes = new ArrayList<>(recipes);
-            recipes.sort(Comparator.comparingDouble((Recipe r) -> estimates.of(r) * prefs.recipeBias(r.id())));
+            recipes.sort(Comparator.comparingDouble((Recipe r) -> rankEstimates.of(r) * prefs.recipeBias(r.id())));
         }
         int triedRecipes = 0;
         for (Recipe r : recipes) {
             if (!prefs.recipeAllowed(r.id())) continue;
             RecipeSupport sup = adapters.supportFor(r.type());
             if (!sup.supported()) continue;
-            if (greedy && best != null && estimates.of(r) * need >= best.cost - in.cost) continue; // optimistic estimate already loses
+            if (greedy && best != null && Math.min(estimates.of(r), rankEstimates.of(r)) * need >= best.cost - in.cost) continue; // optimistic estimate already loses
             if (greedy && ++triedRecipes > MAX_ALTERNATIVES) break;
             State s = in.copy();
             // A run may make the wanted item beside its main result (sulfuric acid cells
@@ -1018,15 +1020,9 @@ public final class Planner {
         return best;
     }
 
-    /** How available an item's best source looks here (seen nearby vs unseen): species in view win. */
-    private double altFactor(String item) {
-        double best = 1.0;
-        boolean any = false;
-        for (Source src : knowledge.sourcesFor(item)) {
-            double f = availability.factor(src);
-            if (Double.isFinite(f) && (!any || f < best)) { best = f; any = true; }
-        }
-        return any ? best : 1.0;
+    private double rankCost(String item, State s) {
+        if (s.stored.getOrDefault(item, 0) > 0) return availability.fetchCost(item);
+        return rankEstimates.of(item);
     }
 
     /** Satisfy an ingredient slot with the cheapest of its alternatives, preferring plentiful held items, then preferred materials. */
@@ -1056,12 +1052,10 @@ public final class Planner {
             }
             List<String> byRank = new ArrayList<>(alts);
             byRank.removeIf(a -> !reachable(a) && in.stored.getOrDefault(a, 0) == 0 && in.peerSpares.getOrDefault(a, 0) == 0);
-            // Availability first, preference as tie-break: ranking by preference
-            // first truncated the tried alternatives to oak/spruce forms, so a
-            // birch forest's charcoal route was never even tried (segment
-            // 51341988802 torch cycle). What is in view wins; preference only
-            // orders equals.
-            byRank.sort(Comparator.comparingDouble((String a) -> estimates.of(a) * altFactor(a) * ing.countFor(a) * runs)
+            // Propagate availability through recipes (rankCost uses rankEstimates),
+            // so crafted intermediates like birch_planks reflect seen birch_log
+            // instead of tying unseen oak_planks at 1.0 and falling to preference rank.
+            byRank.sort(Comparator.comparingDouble((String a) -> rankCost(a, in) * ing.countFor(a) * runs)
                     .thenComparingInt(prefs::rank).thenComparing(a -> a));
             State best = null;
             boolean plankFuelTried = false;
@@ -1071,7 +1065,8 @@ public final class Planner {
                 if (goodEnough(best) && (coalFuelReady(alts, in) || plankFuelTried
                         || !alts.stream().anyMatch(x -> x.endsWith("_planks") || x.endsWith("_log")))) break;
                 int need = ing.countFor(a) * runs;
-                if (best != null && estimates.of(a) * need >= best.cost - in.cost) continue;
+                if (best != null && in.stored.getOrDefault(a, 0) == 0 && !madeFromHeld(a, in)
+                        && Math.min(estimates.of(a), rankEstimates.of(a)) * need >= best.cost - in.cost) continue;
                 State t = obtain(a, in.have.getOrDefault(a, 0) + need, in, stack, depth);
                 if (t == null) continue;
                 if (a.endsWith("_planks") || a.endsWith("_log")) plankFuelTried = true;
@@ -1112,8 +1107,8 @@ public final class Planner {
         // carried items. Ranked by estimate alone, birch planks fell outside the
         // few alternatives tried once oak was ruled out, and torch sticks came
         // from searching dead bushes while birch logs were held (birch charcoal torches).
-        byRank.sort(Comparator.comparingInt((String a) -> madeFromHeld(a, s) ? 0 : 1)
-                .thenComparingDouble((String a) -> estimates.of(a) * altFactor(a))
+        byRank.sort(Comparator.comparingInt((String a) -> madeFromHeld(a, s) || s.stored.getOrDefault(a, 0) > 0 ? 0 : 1)
+                .thenComparingDouble((String a) -> rankCost(a, s))
                 .thenComparingInt(prefs::rank).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {

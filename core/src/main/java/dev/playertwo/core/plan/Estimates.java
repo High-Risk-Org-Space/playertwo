@@ -16,12 +16,26 @@ final class Estimates {
     private final Map<String, List<Recipe>> users = new HashMap<>();
 
     Estimates(Knowledge knowledge, AdapterRegistry adapters) {
+        this(knowledge, adapters, Availability.NONE);
+    }
+
+    Estimates(Knowledge knowledge, AdapterRegistry adapters, Availability availability) {
         this.knowledge = knowledge;
         this.adapters = adapters;
         Deque<String> changed = new ArrayDeque<>();
         for (String item : knowledge.sourced()) {
+            Collection<Source> sources = knowledge.sourcesFor(item);
+            boolean anyFinite = false;
+            for (Source s : sources) if (Double.isFinite(availability.factor(s))) { anyFinite = true; break; }
             double best = Double.POSITIVE_INFINITY;
-            for (Source s : knowledge.sourcesFor(item)) best = Math.min(best, s.cost() / Math.max(s.yield(), 0.01));
+            for (Source s : sources) {
+                double f = availability.factor(s);
+                if (Double.isInfinite(f)) {
+                    if (s.kind() == Source.Kind.MOB && !anyFinite) f = 2.0;
+                    else continue;
+                }
+                best = Math.min(best, (s.cost() / Math.max(s.yield(), 0.01)) * f);
+            }
             if (best < Double.POSITIVE_INFINITY) { cost.put(item, best); changed.add(item); }
         }
         List<Recipe> free = new ArrayList<>();
