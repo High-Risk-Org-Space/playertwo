@@ -200,6 +200,7 @@ public interface NavigationHost {
     Deque<BlockPos> scaffold();
     String scaffoldJob();
     void scaffoldJob(String value);
+    BlockPos searchLegTarget();
     SkipRegistry skipRegistry();
     Map<Direction, String> stairBlockedDirs();
     boolean stairDumped();

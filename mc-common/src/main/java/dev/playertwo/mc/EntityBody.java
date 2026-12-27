@@ -2827,6 +2827,7 @@ final class EntityBody implements Body {
         public Deque<BlockPos> scaffold() { return scaffold; }
         public String scaffoldJob() { return scaffoldJob; }
         public void scaffoldJob(String value) { scaffoldJob = value; }
+        public BlockPos searchLegTarget() { return searchLegTarget; }
         public dev.playertwo.core.nav.SkipRegistry skipRegistry() { return skipRegistry; }
         public Map<net.minecraft.core.Direction, String> stairBlockedDirs() { return stairBlockedDirs; }
         public boolean stairDumped() { return stairDumped; }
