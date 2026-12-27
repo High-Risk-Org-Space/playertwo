@@ -267,6 +267,7 @@ public final class State {
     public boolean undergroundHere() { return host.below(8) || host.enclosedHere() && host.below(4); }
 
     public boolean startEscape(String why) {
+        if (host.level().dimensionType().hasCeiling()) return false;
         if (host.escaping()) { host.ascend(); return true; }
         // Enclosed at surface height counts too: bow milestone run 50924648863 hunted
         // spiders inside a dark-oak canopy at y=70 (surfaceAround=70, so below(4) was

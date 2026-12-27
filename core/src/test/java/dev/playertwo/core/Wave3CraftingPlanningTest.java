@@ -102,4 +102,41 @@ class Wave3CraftingPlanningTest {
         assertFalse(p.steps().stream().anyMatch(s -> s instanceof Step.Craft c && c.recipe().output().equals("minecraft:oak_wood")),
                 "planks should come straight from oak_log, not oak_wood: " + p.steps());
     }
+
+    /** In a birch forest (empty hand), torch plan must use seen birch logs for charcoal, fuel, and sticks — never unseen oak/oak_wood/spruce/coal. */
+    @Test
+    void torchInBirchForestUsesBirchCharcoalAndBirchPlanksWithoutUnseenWoodOrCoal() {
+        List<String> planks = new ArrayList<>();
+        for (String w : List.of("oak", "spruce", "birch")) {
+            String log = "minecraft:" + w + "_log";
+            String wood = "minecraft:" + w + "_wood";
+            String pl = "minecraft:" + w + "_planks";
+            planks.add(pl);
+            k.addSource(log, new Source(Source.Kind.BLOCK, log, 1, 3.0));
+            k.addRecipe(new Recipe(wood, "minecraft:crafting", List.of(Ingredient.of(4, log)), wood, 3));
+            k.addRecipe(new Recipe(pl, "minecraft:crafting", List.of(Ingredient.of(1, log, wood)), pl, 4));
+        }
+        k.addSource("minecraft:coal", new Source(Source.Kind.BLOCK, "minecraft:coal_ore", 1, 4.0, "pickaxe:wood", true));
+        k.addRecipe(new Recipe("minecraft:stick", "minecraft:crafting",
+                List.of(Ingredient.of(2, planks.toArray(new String[0]))), "minecraft:stick", 4));
+        k.addRecipe(new Recipe("minecraft:charcoal", "minecraft:smelting",
+                List.of(Ingredient.of(1, "minecraft:oak_log", "minecraft:oak_wood", "minecraft:spruce_log", "minecraft:spruce_wood", "minecraft:birch_log", "minecraft:birch_wood")),
+                "minecraft:charcoal", 1));
+        k.addRecipe(new Recipe("minecraft:torch", "minecraft:crafting",
+                List.of(Ingredient.of(1, "minecraft:charcoal", "minecraft:coal"), Ingredient.of(1, "minecraft:stick")),
+                "minecraft:torch", 4));
+        var seen = new SeenIndex();
+        for (String w : List.of("oak", "spruce", "birch")) seen.prior("minecraft:" + w + "_log", 1.5);
+        seen.prior("minecraft:coal_ore", 2.0);
+        seen.replace(Map.of("minecraft:birch_log", 16));
+        var prefs = new Preferences();
+        prefs.preferred.addAll(List.of("oak", "spruce", "birch"));
+        Plan p = new Planner(k, ad, prefs, new ToolCatalog(), seen).plan("minecraft:torch", 8,
+                Map.of("minecraft:furnace", 1, "minecraft:stone_pickaxe", 1));
+        assertTrue(p.feasible(), p.toString());
+        assertTrue(p.steps().stream().allMatch(st -> !(st instanceof Step.Gather g) || g.item().equals("minecraft:birch_log")),
+                "should only gather seen birch_log: " + p.steps());
+        assertFalse(p.steps().stream().anyMatch(st -> st instanceof Step.Craft c && c.recipe().output().endsWith("_wood")),
+                "should never detour through *_wood: " + p.steps());
+    }
 }

@@ -39,6 +39,7 @@ public final class Fighting {
     // ---- hunting state (moved from EntityBody) ------------------------------------------
     private String huntKey;
     private BlockPos huntAnchor;
+    private BlockPos huntSpawner;
     private LivingEntity huntPrey;
     private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt, huntIgnoreId, huntIgnoreUntil;
     private float huntPreyHealth = Float.MAX_VALUE;
@@ -75,7 +76,7 @@ public final class Fighting {
         MobTactics.Traits traits = huntPrey != null && huntPrey.isAlive() ? Survivor.traitsOf(huntPrey) : MobTactics.Traits.GENERIC;
         String key = item + "|" + src.id();
         if (!key.equals(huntKey)) {
-            huntKey = key; huntAnchor = me.blockPosition(); huntPrey = null;
+            huntKey = key; huntAnchor = me.blockPosition(); huntSpawner = null; huntPrey = null;
             huntKills = 0; huntRetreating = false; huntWaitSince = me.tickCount;
             host.dbg("farming " + src.id() + " for " + item + " x" + want + " from " + huntAnchor.toShortString());
         }
@@ -86,13 +87,18 @@ public final class Fighting {
             host.dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + host.count(item) + " " + item);
         }
         BlockPos spawner = survivor.spawnerNear();
-        if (spawner != null) huntAnchor = spawner;
+        if (spawner != null) { huntSpawner = spawner; huntAnchor = spawner; }
+        else if (huntSpawner != null && level().hasChunkAt(huntSpawner)
+                && !level().getBlockState(huntSpawner).is(net.minecraft.world.level.block.Blocks.SPAWNER)) {
+            huntSpawner = null;
+        }
+        BlockPos spawnerAnchor = spawner != null ? spawner : huntSpawner;
 
         // Recover the drop before looking for the next one (a ghast tear does not wait around).
         if (host.approachDrop(item, traits.flying() ? 32 : 20)) { host.jobTicks(0); return Status.RUNNING; }
         // Retreat/heal latch: break off early, resume only once healed (hysteresis in MobTactics).
         double health = me.getHealth() / me.getMaxHealth();
-        if (!huntRetreating && health < MobTactics.retreatHealth(traits, 1, spawner != null) && survivor.hasFood()) {
+        if (!huntRetreating && health < MobTactics.retreatHealth(traits, 1, spawnerAnchor != null) && survivor.hasFood()) {
             huntRetreating = true; huntRetreatSince = me.tickCount;
             host.dbg("breaking off to heal at " + (int) (health * 100) + "% health");
         }
@@ -131,13 +137,13 @@ public final class Fighting {
             survivor.eatIfHurt();
             // At a spawner (or a ghast/blaze anchor) the next one comes to us: wait there, healed,
             // instead of wandering off. Bounded, so an inactive spawner is reported, not waited on forever.
-            if (spawner != null) {
+            if (spawnerAnchor != null) {
                 if (me.tickCount - huntWaitSince > 20 * 300) {
                     host.fail("no " + src.id() + " came to farm here");
-                    huntKey = null; host.endJob();
+                    huntKey = null; huntSpawner = null; host.endJob();
                     return Status.FAILED;
                 }
-                if (huntAnchor != null && me.blockPosition().distSqr(huntAnchor) > 64) host.travel(huntAnchor);
+                if (me.blockPosition().distSqr(spawnerAnchor) > 64) host.travel(spawnerAnchor);
                 else { me.getNavigation().stop(); host.patient(); }
                 return Status.RUNNING;
             }

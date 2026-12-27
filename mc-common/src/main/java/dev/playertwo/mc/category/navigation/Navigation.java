@@ -574,6 +574,12 @@ public final class Navigation {
     public Status enterPortal() {
         Vec3 centre = Vec3.atBottomCenterOf(host.portalEntry());
         Vec3 from = Vec3.atBottomCenterOf(host.portalApproach());
+        if (host.portalEntry().equals(host.portalApproach())) {
+            me.getNavigation().stop();
+            me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
+            me.getMoveControl().setWantedPosition(centre.x, centre.y, centre.z, 1.0);
+            return Status.RUNNING;
+        }
         Vec3 dir = new Vec3(centre.x - from.x, 0, centre.z - from.z).normalize();
         // Already past the portal plane without being moved (it lit late, or we were pushed through
         // during the cooldown): go back through it instead of pushing on away from it for ever.
@@ -1514,6 +1520,15 @@ public final class Navigation {
         return best;
     }
 
+    private int shaftWallSides(BlockPos p) {
+        int blocked = 0;
+        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos s = p.relative(d);
+            if (solid(s) || solid(s.above())) blocked++;
+        }
+        return blocked;
+    }
+
     /** Rim/top to climb to when standing in an open shaft below the surrounding ground; otherwise null. */
     private BlockPos shaftClimbTarget(BlockPos p) {
         if (me.isInWater()) return null;
@@ -1527,7 +1542,7 @@ public final class Navigation {
             BlockPos beside = shaftBesideRim(p, surface);
             if (beside != null) return beside;
         }
-        if (!(surface > p.getY() + 2 && shaftColumnOpenToSky(p, surface))) return null;
+        if (!(surface > p.getY() + 2 && shaftColumnOpenToSky(p, surface) && shaftWallSides(p) >= 3)) return null;
         BlockPos top = new BlockPos(p.getX(), surface, p.getZ());
         if (!open(top) || !open(top.above())) return null;
         if (solid(top.below()) || host.scaffoldItem() != null) return top;
@@ -1565,7 +1580,7 @@ public final class Navigation {
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
             if (dx == 0 && dz == 0) continue;
             BlockPos n = new BlockPos(p.getX() + dx, p.getY(), p.getZ() + dz);
-            if (!shaftColumnOpenToSky(n, surface)) continue;
+            if (!shaftColumnOpenToSky(n, surface) || shaftWallSides(n) < 3) continue;
             BlockPos top = new BlockPos(n.getX(), surface, n.getZ());
             if (!open(top) || !open(top.above())) continue;
             if (solid(top.below()) || host.scaffoldItem() != null) return top;
