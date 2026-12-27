@@ -1032,7 +1032,8 @@ final class EntityBody implements Body {
     private boolean replantTree() { return farming.replantTree(); }
 
     private BlockPos footOfTree() {
-        return dev.playertwo.mc.category.perception.Recognition.footOfTree(tree, this::isSkipped, chopping, me.blockPosition(), level());
+        return dev.playertwo.mc.category.perception.Recognition.footOfTree(
+                tree, p -> skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount, chopping, me.blockPosition(), level());
     }
 
     private boolean treeModActs(ItemStack tool) { return farming.treeModActs(tool); }
