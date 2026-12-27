@@ -698,25 +698,37 @@ public final class Inventory {
             });
             if (b.finish() != null) reserved.merge(b.finish().tool(), 1, Integer::max);
         }
-        boolean head = true;
-        for (Step s : brain.plan()) {
+        List<Step> plan = brain.plan();
+        Map<String, Integer> planReserved = new HashMap<>();
+        for (int i = plan.size() - 1; i >= 0; i--) {
+            Step s = plan.get(i);
             if (s instanceof Step.Craft c) {
                 if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);
                 for (String req : c.support().requires()) reserved.merge(req, 1, Integer::max);
-                if (!skipHeadCraftInputs || !head) {
+                int made = c.runs() * c.recipe().outputCount();
+                planReserved.computeIfPresent(c.recipe().output(), (k, v) -> v <= made ? null : v - made);
+                for (Ingredient extra : c.recipe().extraOutputs()) {
+                    int extraMade = c.runs() * extra.count();
+                    for (String alt : extra.alternatives())
+                        planReserved.computeIfPresent(alt, (k, v) -> v <= extraMade ? null : v - extraMade);
+                }
+                if (!skipHeadCraftInputs || i > 0) {
                     for (Ingredient ing : c.recipe().inputs()) {
                         int need = ing.count() * c.runs();
-                        for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
+                        for (String alt : ing.alternatives()) planReserved.merge(alt, need, Integer::sum);
                     }
                 }
             } else if (s instanceof Step.Build b) {
                 Blueprints.materials(b.build()).forEach((item, n) -> reserved.merge(item, n, Integer::max));
                 if (b.build().finish() != null) reserved.merge(b.build().finish().tool(), 1, Integer::max);
-            } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
-                reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
+            } else if (s instanceof Step.Gather sg) {
+                int gathered = sg.count();
+                planReserved.computeIfPresent(sg.item(), (k, v) -> v <= gathered ? null : v - gathered);
+                if (sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null)
+                    reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
             }
-            head = false;
         }
+        planReserved.forEach((k, v) -> reserved.merge(k, v, Integer::sum));
         brain.order().ifPresent(o -> {
             if (!o.deny()) {
                 for (String f : o.filter()) if (!f.endsWith(":*")) reserved.merge(f, Math.max(1, o.count()), Integer::max);

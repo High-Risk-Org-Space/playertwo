@@ -319,6 +319,23 @@ class PlannerTest {
     }
 
     @Test
+    void diamondPickaxeCarriedMeansNoIronPickaxeChainBeforeObsidianCasting() {
+        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addRecipe(new Recipe("ipick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:iron_ingot"), Ingredient.of(2, "minecraft:stick")), "minecraft:iron_pickaxe", 1));
+        k.addRecipe(new Recipe("smelt_iron", "minecraft:smelting", List.of(Ingredient.of(1, "minecraft:raw_iron")), "minecraft:iron_ingot", 1));
+        k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 4, "pickaxe:stone", true));
+        k.addSource("minecraft:obsidian", new Source(Source.Kind.BLOCK, "minecraft:obsidian", 1, 51, "pickaxe:diamond", false, null, Source.Search.CAST, List.of("minecraft:water_bucket", "minecraft:bucket")));
+        Plan p = new Planner(k, ad).plan("minecraft:obsidian", 10,
+                Map.of("minecraft:diamond_pickaxe", 1, "minecraft:bucket", 1,
+                        "minecraft:cobblestone", 64, "minecraft:stick", 8));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:iron_pickaxe")), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && g.item().equals("minecraft:raw_iron")), p.steps().toString());
+    }
+
+    @Test
     void prospectableGatherWithHandDropStillEnsuresPickaxe() {
         // Segment 51159226906: flint from gravel (hand drop, tool=null) but the
         // search is branch-mining host rock; with no pickaxe carried the plan

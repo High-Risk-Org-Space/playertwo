@@ -394,7 +394,8 @@ public final class Crafter {
             stationPhase = 1;
         }
         // Keep the fire lit if a long batch outlasts the first load.
-        if (furnace.getItem(1).isEmpty() && !furnace.getItem(0).isEmpty()) loadFuel(furnace, 1, r.output());
+        if (furnace.getItem(1).isEmpty() && !furnace.getItem(0).isEmpty())
+            loadFuel(furnace, Math.max(1, furnace.getItem(0).getCount()), r.output());
         ItemStack out = furnace.getItem(2);
         if (!out.isEmpty() && idOf(out).equals(r.output())) {
             int take = out.getCount();
