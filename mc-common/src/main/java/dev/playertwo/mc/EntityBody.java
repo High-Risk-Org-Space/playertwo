@@ -2301,6 +2301,7 @@ final class EntityBody implements Body {
         public void fail(String why) { EntityBody.this.fail(why); }
         public int surfaceAround() { return EntityBody.this.surfaceAround(); }
         public boolean below(int depth) { return EntityBody.this.below(depth); }
+        public boolean belowWide(int depth) { return sight.belowWide(depth); }
         public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
         public boolean inOpenShaft() { return navigation.inOpenShaft(); }
         public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
@@ -2715,6 +2716,7 @@ final class EntityBody implements Body {
         public void startApproach(BlockPos work, boolean allowPlacement) { EntityBody.this.startApproach(work, allowPlacement); }
         public boolean stuckAbort() { return EntityBody.this.stuckAbort(); }
         public int surfaceAround() { return EntityBody.this.surfaceAround(); }
+        public int wideSurfaceAround() { return sight.wideSurfaceAround(); }
         public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
         public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
         public void torchIfDark(BlockPos p) { EntityBody.this.torchIfDark(p); }
@@ -2961,6 +2963,7 @@ final class EntityBody implements Body {
         public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
         public boolean startEscape(String why) { return EntityBody.this.startEscape(why); }
         public boolean below(int depth) { return EntityBody.this.below(depth); }
+        public boolean belowWide(int depth) { return sight.belowWide(depth); }
         public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
         public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
         public void aimAtTrunk() { EntityBody.this.aimAtTrunk(); }
@@ -3014,6 +3017,7 @@ final class EntityBody implements Body {
         public String activity() { return EntityBody.this.activity(); }
         public boolean ascend() { return EntityBody.this.ascend(); }
         public boolean below(int depth) { return EntityBody.this.below(depth); }
+        public boolean belowWide(int depth) { return sight.belowWide(depth); }
         public String blockName(BlockPos p) { return EntityBody.this.blockName(p); }
         public String cellFingerprint(BlockPos p) { return EntityBody.this.cellFingerprint(p); }
         public int count(String item) { return EntityBody.this.count(item); }

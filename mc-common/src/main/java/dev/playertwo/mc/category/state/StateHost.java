@@ -82,6 +82,7 @@ public interface StateHost {
     void fail(String why);
     int surfaceAround();
     boolean below(int depth);
+    boolean belowWide(int depth);
     boolean enclosedHere();
     boolean inOpenShaft();
     boolean escapeCoolingDown();

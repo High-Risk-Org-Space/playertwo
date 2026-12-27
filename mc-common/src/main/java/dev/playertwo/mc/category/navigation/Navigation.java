@@ -118,7 +118,11 @@ public final class Navigation {
             return;
         }
         if (host.approachNodes() != null && host.commitment().active() && !to.equals(host.approachTarget())) {
-            if (!preempt || host.approachPreemptive()) { followApproach(host.approachWork()); return; }
+            if (!preempt || host.approachPreemptive()) {
+                if (host.approachPreemptive() && !splicePartial(host.approachTarget())) return;
+                followApproach(host.approachWork());
+                return;
+            }
             host.clearApproach("survival preemption: target changed to " + to.toShortString());
             host.navPlanTarget(null);
         }
@@ -141,26 +145,7 @@ public final class Navigation {
                 }
             }
             if (host.approachNodes() != null && to.equals(host.approachTarget())) {
-                // Precalculate the next segment once halfway through this one, from the
-                // segment's end node, and splice it on: movement never pauses for planning.
-                if (host.approachPartial() && host.approachIndex() >= host.approachNodes().size() / 2 && me.tickCount >= approachSpliceAt) {
-                    int[] end = host.approachNodes().get(host.approachNodes().size() - 1);
-                    var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null), end,
-                            new int[]{to.getX(), to.getY(), to.getZ()}, 8, host.scaffoldItem() != null, 25_000);
-                    if (next == null || next.nodes().size() < 2) {
-                        approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
-                    } else {
-                        String remainingBefore = dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex());
-                        host.approachNodes().addAll(next.nodes().subList(1, next.nodes().size()));
-                        host.commitment().extend(host.planKey(host.approachNodes())); // same committed path, longer
-                        host.addApproachPlacements(next.placements());
-                        host.approachPartial(!next.reachedGoal());
-                        host.event("nav", "travelNav", "astar-splice", to, "+" + (next.nodes().size() - 1) + " nodes"
-                                + " remainingBefore=" + remainingBefore
-                                + " remainingAfter=" + dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex())
-                                + (host.approachPartial() ? ", segment (more to splice)" : ", route complete"));
-                    }
-                }
+                if (!splicePartial(to)) return;
                 followApproach(to.above(2)); return;
             } // work cell above target: route may dig target feet/head
         }
@@ -334,17 +319,68 @@ public final class Navigation {
         return base != null && me.blockPosition().distSqr(base) > 16;
     }
 
+    /**
+     * Precalculate the next segment once halfway through a partial route, or immediately
+     * upon reaching the end of a partial segment. Returns false if the segment ended and
+     * no continuation route exists (committed path was cleared).
+     */
+    private boolean splicePartial(BlockPos target) {
+        if (host.approachNodes() == null || !host.approachPartial()) return host.approachNodes() != null;
+        boolean atEnd = host.approachIndex() >= host.approachNodes().size();
+        if (!atEnd && (host.approachIndex() < host.approachNodes().size() / 2 || me.tickCount < approachSpliceAt)) {
+            return true;
+        }
+        int[] end = host.approachNodes().get(host.approachNodes().size() - 1);
+        var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null), end,
+                new int[]{target.getX(), target.getY(), target.getZ()}, 8, host.scaffoldItem() != null, 25_000);
+        if (next == null || next.nodes().size() < 2) {
+            if (atEnd) {
+                host.clearApproach("partial segment ended: no continuation route");
+                host.navPlanTarget(null);
+                host.navPlanFailedUntil(me.tickCount + 600);
+                return false;
+            }
+            approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
+            return true;
+        }
+        String remainingBefore = dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex());
+        host.approachNodes().addAll(next.nodes().subList(1, next.nodes().size()));
+        host.commitment().extend(host.planKey(host.approachNodes())); // same committed path, longer
+        host.addApproachPlacements(next.placements());
+        host.approachPartial(!next.reachedGoal());
+        host.event("nav", "travelNav", "astar-splice", target, "+" + (next.nodes().size() - 1) + " nodes"
+                + " remainingBefore=" + remainingBefore
+                + " remainingAfter=" + dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex())
+                + (host.approachPartial() ? ", segment (more to splice)" : ", route complete"));
+        return true;
+    }
+
     public Status returnToBase(String reason) {
         BlockPos base = host.poiAt(dev.playertwo.core.work.Pois.Kind.BASE);
         if (base == null) base = host.poiAt(dev.playertwo.core.work.Pois.Kind.STORAGE);
         if (base == null) { host.event("nav", "returnToBase", "no-base-poi", null, reason); return Status.FAILED; }
         if (me.blockPosition().distSqr(base) <= 16) { baseReturnTarget = null; return Status.SUCCESS; }
+        if (host.stuckAbort() || skipBlocked(base)) {
+            host.event("nav", "returnToBase", "aborted", base, "stuck or skipped while returning to base");
+            baseReturnTarget = null;
+            return Status.FAILED;
+        }
+        if (host.escaping() && ascend()) {
+            host.pendingAbort(false);
+            host.markWork();
+            return Status.RUNNING;
+        }
         if (!base.equals(baseReturnTarget)) {
             baseReturnTarget = base.immutable();
             host.event("nav", "returnToBase", "goto-base", base, "state-check: " + reason + " from " + me.blockPosition().toShortString()
                     + " dist=" + Math.round(Math.sqrt(me.blockPosition().distSqr(base))));
         }
         travelNav(base);
+        if (skipBlocked(base)) {
+            host.event("nav", "returnToBase", "skipped", base, "base target skipped while returning");
+            baseReturnTarget = null;
+            return Status.FAILED;
+        }
         return Status.RUNNING;
     }
 
@@ -870,6 +906,16 @@ public final class Navigation {
                 && level().getFluidState(nextPos).isEmpty()) {
             // Pillar step: clear headroom, jump, place a block underfoot. (In water the
             // same node delta is a swim-up move, steered below, not a pillar.)
+            // If the pillar block at prev is already placed and we are already at/above next.y,
+            // wait on/centre onto nextPos so arrived() advances instead of checking headroom
+            // above nextPos (which would clip the ceiling 3 blocks above prev).
+            BlockPos prevPos = new BlockPos(prev[0], prev[1], prev[2]);
+            if (solid(prevPos) && me.getY() >= next[1] - 0.15) {
+                host.pillarBase(null);
+                me.getNavigation().stop();
+                me.getMoveControl().setWantedPosition(next[0] + 0.5, next[1], next[2] + 0.5, 0.7);
+                return;
+            }
             BlockPos headroom = new BlockPos(prev[0], prev[1] + 2, prev[2]);
             // Never dig straight up: mining the roof over our own head drops whatever is
             // above it (gravel, lava) onto us. The planner only pillars through open
@@ -893,17 +939,15 @@ public final class Navigation {
                 me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.7);
                 return;
             }
-            BlockPos blocker = headroomBlocker();
-            if (host.pillarBase() == null && blocker != null) {
+            BlockPos blocker = host.pillarBase() == null && me.onGround() ? headroomBlocker() : null;
+            if (blocker != null) {
                 if (blocker.getX() == prev[0] && blocker.getZ() == prev[2]) {
                     host.skipApproach(work, "pillar headroom blocked at " + blocker.toShortString());
                     return;
                 }
-                if (me.onGround()) {
-                    me.getNavigation().stop();
-                    me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.6);
-                    return;
-                }
+                me.getNavigation().stop();
+                me.getMoveControl().setWantedPosition(prev[0] + 0.5, prev[1], prev[2] + 0.5, 0.6);
+                return;
             }
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
             if (host.pillarBase() == null) {
@@ -1589,7 +1633,15 @@ public final class Navigation {
         if (surfaceCell != null && me.tickCount >= host.navPlanFailedUntil()) {
             host.detour(null);
             travelNav(surfaceCell, true); // escape preempts any committed path
-            if (host.approachNodes() != null) { host.noteProgress(); return true; }
+            if (host.approachNodes() != null && host.approachPreemptive()
+                    && host.approachIndex() < host.approachNodes().size()) {
+                host.noteProgress();
+                return true;
+            }
+        }
+        if (host.approachNodes() != null && !host.approachPreemptive()) {
+            host.clearApproach("survival preemption: escape staircase");
+            host.navPlanTarget(null);
         }
         if (escapeStair) { escapeStairStep(p); return true; }
         host.detour(null);
@@ -1625,12 +1677,7 @@ public final class Navigation {
         // local median is the roof overhead, and goto(roof) mines through it for
         // thousands of ticks (water-headroom arena: surfaceAround=-53 inside a 5x5
         // massif, 4274t to surface). Wide median reads the terrain around it.
-        int[] hs = new int[81]; int hi = 0;
-        for (int dx = -16; dx <= 16; dx += 4) for (int dz = -16; dz <= 16; dz += 4)
-            hs[hi++] = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    p.getX() + dx, p.getZ() + dz);
-        Arrays.sort(hs);
-        int ground = hs[hs.length / 2];
+        int ground = host.wideSurfaceAround();
         BlockPos best = null; double bestD = Double.MAX_VALUE;
         for (int dx = -20; dx <= 20; dx++) for (int dz = -20; dz <= 20; dz++) {
             int x = p.getX() + dx, z = p.getZ() + dz;
@@ -1644,6 +1691,7 @@ public final class Navigation {
             // (run 51280101538). Tunnel out to a cell columns away instead.
             if (Math.abs(dx) + Math.abs(dz) < 3 && y <= p.getY() + 2) continue;
             if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
+            if (skipBlocked(cell)) continue;
             double d = cell.distSqr(p);
             if (d < bestD) { bestD = d; best = cell; }
         }
@@ -1807,7 +1855,7 @@ public final class Navigation {
 
     public BlockPos headroomBlocker() {
         var box = me.getBoundingBox();
-        for (BlockPos q : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.maxY, box.minZ), BlockPos.containing(box.maxX, box.maxY + 1.25, box.maxZ))) {
+        for (BlockPos q : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.maxY, box.minZ), BlockPos.containing(box.maxX, box.maxY + 1.05, box.maxZ))) {
             BlockState s = level().getBlockState(q);
             if (!s.getCollisionShape(level(), q).isEmpty() && s.getDestroySpeed(level(), q) >= 0 && !host.unsafe(q)) return q.immutable();
         }

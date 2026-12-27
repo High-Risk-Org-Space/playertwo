@@ -119,6 +119,7 @@ public interface BreakingHost {
     boolean surfaceHere();
     boolean startEscape(String why);
     boolean below(int depth);
+    boolean belowWide(int depth);
     boolean enclosedHere();
     boolean escapeCoolingDown();
     void aimAtTrunk();

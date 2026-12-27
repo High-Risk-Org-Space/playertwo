@@ -90,6 +90,7 @@ public interface NavigationHost {
     void startApproach(BlockPos work, boolean allowPlacement);
     boolean stuckAbort();
     int surfaceAround();
+    int wideSurfaceAround();
     boolean surfaceHere();
     Status tearDownScaffold();
     void torchIfDark(BlockPos p);

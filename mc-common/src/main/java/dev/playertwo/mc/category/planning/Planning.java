@@ -142,7 +142,7 @@ public final class Planning {
         // path failing) is only ~3 below the heightmap, so below(6) never fired and
         // every gather failed "can't get to" in place (foundation run 50664070271).
         boolean enclosed = host.enclosedHere();
-        if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.below(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
+        if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.belowWide(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (host.stuckLevel() >= 2 && !host.escaping() && !host.prospectActive()) host.pendingAbort(true); // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -196,7 +196,7 @@ public final class Planning {
         if (stuckAbort()) {
             if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
             failedAreaKeys.add(areaKey);
-            host.fail((host.below(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
+            host.fail((host.belowWide(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
             return Status.FAILED;
         }
         if (source.kind() == Source.Kind.CHEST) {
@@ -492,6 +492,8 @@ public final class Planning {
                     + " remaining=" + remainingKey(host.approachNodes(), host.approachIndex()));
         host.commitment().invalidate(reason,
                 reason.startsWith("survival preemption") || reason.equals("job ended")
+                        || reason.startsWith("escape reached") || reason.startsWith("escape ended")
+                        || reason.startsWith("partial segment ended")
                         || reason.startsWith("build target no longer needed") || reason.equals("build reset")
                         ? dev.playertwo.core.nav.PathCommitment.Cause.OUTSIDE
                         : dev.playertwo.core.nav.PathCommitment.Cause.SELF);

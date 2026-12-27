@@ -331,12 +331,14 @@ public final class Reporter {
 
     public String overhead(BlockPos head) {
         var level = host.level();
+        boolean inFluid = !level.getFluidState(head).isEmpty();
         for (int up = 0; up <= 64; up++) {
             BlockPos p = head.above(up);
             if (!level.getBlockState(p).getCollisionShape(level, p).isEmpty()) return host.blockName(p) + " " + up + " up";
-            if (level.getFluidState(p).isEmpty()) return "surface " + up + " up";
+            if (inFluid && level.getFluidState(p).isEmpty()) return "surface " + up + " up";
         }
-        return "water for 64+";
+        if (inFluid) return "water for 64+";
+        return level.canSeeSky(head) ? "clear (sky)" : "clear 64+ (no sky)";
     }
 
     public void blockedEvent(BlockPos at, String reason) {

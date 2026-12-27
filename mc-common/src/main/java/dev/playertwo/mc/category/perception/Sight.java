@@ -27,6 +27,9 @@ public final class Sight {
     private final CompanionEntity me;
     private final SeenIndex seen;
     private final int scanRadius;
+    private int wideCacheTick = Integer.MIN_VALUE;
+    private BlockPos wideCachePos;
+    private int wideCacheVal;
 
     public Sight(CompanionEntity me, SeenIndex seen, int scanRadius) {
         this.me = me;
@@ -94,6 +97,30 @@ public final class Sight {
             h[i++] = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX() + dx, me.getBlockZ() + dz);
         Arrays.sort(h);
         return h[4];
+    }
+
+    /** Terrain height across a 33x33 grid around the companion; avoids cliff overhangs and tree trunks
+     *  immediately adjacent to the body making surface terrain look deep underground. */
+    public int wideSurfaceAround() {
+        BlockPos p = me.blockPosition();
+        if (me.tickCount == wideCacheTick && p.equals(wideCachePos)) return wideCacheVal;
+        int[] hs = new int[81];
+        int hi = 0;
+        for (int dx = -16; dx <= 16; dx += 4) for (int dz = -16; dz <= 16; dz += 4) {
+            int x = p.getX() + dx, z = p.getZ() + dz;
+            if (!level().hasChunk(x >> 4, z >> 4)) continue;
+            hs[hi++] = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        }
+        wideCacheTick = me.tickCount;
+        wideCachePos = p.immutable();
+        if (hi == 0) { wideCacheVal = surfaceAround(); return wideCacheVal; }
+        Arrays.sort(hs, 0, hi);
+        wideCacheVal = hs[hi / 2];
+        return wideCacheVal;
+    }
+
+    public boolean belowWide(int depth) {
+        return me.getBlockY() <= wideSurfaceAround() - depth;
     }
 
     public boolean surfaceHere() {

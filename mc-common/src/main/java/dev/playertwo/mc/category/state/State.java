@@ -264,7 +264,7 @@ public final class State {
      * resumes at the surface. A wedged escape's cooldown is honoured so a give-up is
      * not immediately re-entered.
      */
-    public boolean undergroundHere() { return host.below(8) || host.enclosedHere() && host.below(4) || host.inOpenShaft(); }
+    public boolean undergroundHere() { return host.belowWide(8) || host.enclosedHere() && host.below(4) || host.inOpenShaft(); }
 
     public boolean startEscape(String why) {
         if (host.level().dimensionType().hasCeiling()) return false;
@@ -273,7 +273,7 @@ public final class State {
         // spiders inside a dark-oak canopy at y=70 (surfaceAround=70, so below(4) was
         // false), wander oscillated between three leaf cells, and every watchdog abort
         // replanned the same spider hunt for the 1560s cap with zero string.
-        if (host.escapeCoolingDown() || host.surfaceHere() || !(undergroundHere() || host.enclosedHere() && host.below(4))) return false;
+        if (host.escapeCoolingDown() || host.surfaceHere() || !undergroundHere()) return false;
         host.setEscaping(true);
         host.event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
         host.ascend();

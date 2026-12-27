@@ -65,6 +65,9 @@ class PathCommitmentTest {
         assertEquals(COMMIT, c.request("13,64,-13", "route", "stone@0,64,0"));
         c.invalidate("job ended", dev.playertwo.core.nav.PathCommitment.Cause.OUTSIDE);
         assertEquals(COMMIT, c.request("13,64,-13", "route", "stone@0,64,0"));
+        c.invalidate("escape reached surface", dev.playertwo.core.nav.PathCommitment.Cause.OUTSIDE);
+        c.invalidate("escape reached surface", dev.playertwo.core.nav.PathCommitment.Cause.OUTSIDE);
+        assertEquals(COMMIT, c.request("13,64,-13", "route", "stone@0,64,0"));
     }
 
     @Test void completedPathMayBeCommittedAgain() {

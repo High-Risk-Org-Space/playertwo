@@ -63,6 +63,7 @@ public interface PlanningHost {
     String activity();
     boolean ascend();
     boolean below(int depth);
+    boolean belowWide(int depth);
     String blockName(BlockPos p);
     String cellFingerprint(BlockPos p);
     int count(String item);
