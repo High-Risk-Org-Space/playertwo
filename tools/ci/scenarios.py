@@ -1223,7 +1223,9 @@ def water_guardian(ox):
     fought from shore/surface, prismarine shard recovered from the water."""
     cmds = ["time set day",
             f"fill {ox+8} -63 1 {ox+18} -63 9 minecraft:stone",
-            f"fill {ox+8} -62 1 {ox+18} -60 9 minecraft:water",
+            # Pond flush with the flat ground (surface block y=-61); water at y=-60 formed a
+            # raised cube that spilled across the plains and washed the guardian 45+ blocks away.
+            f"fill {ox+8} -62 1 {ox+18} -61 9 minecraft:water",
             f"summon minecraft:guardian {ox+13} -61 5 {{PersistenceRequired:1b}}"]
     gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:iron_helmet 1",
             "companion give minecraft:iron_chestplate 1", "companion give minecraft:iron_leggings 1",

@@ -238,7 +238,10 @@ public final class Farming {
     public Status growStep(Source src, String item, int want) {
         if (host.approachDrops()) return Status.RUNNING;
         Block cropBlock = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
-        int have = host.count(item) - host.jobBaseline();
+        // Self-seeded crops (potato, carrot, sweet berries) temporarily leave the inventory
+        // when planted; clamping at 0 keeps growing crops counted toward plantTarget so the
+        // companion stays patient() while waiting instead of tripping the STUCK watchdog.
+        int have = Math.max(0, host.count(item) - host.jobBaseline());
         BlockPos c = host.me().blockPosition();
         BlockPos ripe = null; int growing = 0; int maxAge = -1; double bestD = Double.MAX_VALUE;
         BlockPos darkest = null; int darkestLight = 99;
