@@ -83,10 +83,11 @@ final class Explorer {
 
     // portal travel / end entry
     private boolean portalLegTried;
-    private int endStartedAt, endProgressTick, digTurns;
+    private int endStartedAt, endProgressTick, digTurns, shaftRelocates;
     private double endBest;
     private int digDir; // 0 east, 1 south, 2 west, 3 north
-    private int digY;
+    private int digY, lastDigY;
+    private Point endOrigin;
     private java.util.List<BlockPos> cachedEmptyFrames = java.util.List.of();
     private BlockPos cachedPortal;
 
@@ -143,9 +144,12 @@ final class Explorer {
         endBest = Double.MAX_VALUE;
         digDir = 0;
         digTurns = 0;
+        shaftRelocates = 0;
         cachedEmptyFrames = java.util.List.of();
         cachedPortal = null;
         digY = me.getBlockY();
+        lastDigY = me.getBlockY();
+        endOrigin = here();
         body.dbg("explore " + goal.kind() + (goal.distance() > 0 ? " " + goal.distance() : "") + " from " + me.blockPosition().toShortString());
         double[] heading = Exploration.heading(goal.kind());
         if (heading != null) {
@@ -492,6 +496,7 @@ final class Explorer {
             }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }
+            case "end" -> { phase = "end"; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); yield Status.RUNNING; }
             default -> Status.SUCCESS;
         };
     }
@@ -500,6 +505,7 @@ final class Explorer {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
         if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
+        if (afterLeg.equals("end")) { phase = "end"; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); return Status.RUNNING; }
         if ((afterLeg.equals("throw") || afterLeg.equals("walk")) && body.count("minecraft:ender_eye") > 0) {
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
@@ -570,6 +576,7 @@ final class Explorer {
     }
 
     private Status endStep() {
+        if (phase.equals("leg")) return walkLeg();
         if (body.dimensionId().equals("minecraft:the_end")) return Status.SUCCESS;
         if (!body.dimensionId().equals("minecraft:overworld")) {
             body.fail("the end portal is in the overworld, and I'm not");
@@ -622,7 +629,7 @@ final class Explorer {
             cachedPortal = portal;
         }
         if (portal != null) {
-            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travel(portal); return Status.RUNNING; }
+            if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travelNav(portal); return Status.RUNNING; }
             return body.navigate("minecraft:the_end", null);
         }
         if (nearestFrame != null) {
@@ -647,7 +654,7 @@ final class Explorer {
                 endProgressTick = me.tickCount;
                 return digStair();
             }
-            body.travel(nearestFrame);
+            body.travelNav(nearestFrame);
             return Status.RUNNING;
         }
         // No frames in loaded chunks: dig down from here, scanning as we go.
@@ -660,6 +667,7 @@ final class Explorer {
 
     /** One staircase step down in the current dig direction; turns aside from fluids and every 16 blocks down. */
     private Status digStair() {
+        if (me.getBlockY() < lastDigY) { lastDigY = me.getBlockY(); digTurns = 0; }
         if (digY - me.getBlockY() >= 16) { digY = me.getBlockY(); digDir = (digDir + 1) % 4; digTurns = 0; }
         int dx = digDir == 0 ? 1 : digDir == 2 ? -1 : 0;
         int dz = digDir == 1 ? 1 : digDir == 3 ? -1 : 0;
@@ -667,7 +675,19 @@ final class Explorer {
         BlockPos feet = p.offset(dx, -1, dz), head = feet.above(), above = head.above();
         for (BlockPos cell : java.util.List.of(feet, head, above, feet.below())) {
             if (!body.level().getFluidState(cell).isEmpty()) {
+                if (body.placeBlock(cell)) {
+                    body.dbg("end: plugged fluid in staircase at " + cell.toShortString());
+                    if (cell.equals(feet.below())) return Status.RUNNING;
+                }
                 if (++digTurns > 4) {
+                    if (shaftRelocates < 4 && endOrigin != null) {
+                        int[][] dirs = {{24, 0}, {-24, 0}, {0, 24}, {0, -24}};
+                        int[] d = dirs[shaftRelocates++];
+                        digTurns = 0;
+                        body.dbg("end: all directions flooded at " + p.toShortString() + ", relocating shaft #" + shaftRelocates);
+                        beginLeg(endOrigin.plus(d[0], d[1]), "end");
+                        return Status.RUNNING;
+                    }
                     body.fail("lava or water blocks the way down to the stronghold");
                     return Status.FAILED;
                 }
