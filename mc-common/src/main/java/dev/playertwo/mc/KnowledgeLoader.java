@@ -77,11 +77,21 @@ public final class KnowledgeLoader {
     static void reload(MinecraftServer server) {
         clear();
         loadAdapters(server);
+        registerTools();
         // Planner fuel is derived from the burn-time registry, never a pack table:
-        // any item that burns (stick, bamboo, lava bucket, modded fuel) is plannable.
+        // any item that burns (stick, bamboo, lava bucket, modded fuel) is plannable,
+        // matching Crafter.isExpendableFuel so planner never crafts stations, tools,
+        // or block-entity containers only to burn them.
         Map<String, Double> fuelRuns = new TreeMap<>();
         net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.getFuel()
-                .forEach((item, ticks) -> fuelRuns.put(BuiltInRegistries.ITEM.getKey(item).toString(), ticks / 200.0));
+                .forEach((item, ticks) -> {
+                    String id = BuiltInRegistries.ITEM.getKey(item).toString();
+                    if (ADAPTERS.stations().contains(id) || ADAPTERS.standingStations().contains(id)) return;
+                    if (TOOLS.kindOf(id) != null || new net.minecraft.world.item.ItemStack(item).isDamageableItem()) return;
+                    if (item instanceof net.minecraft.world.item.BlockItem bi
+                            && bi.getBlock() instanceof net.minecraft.world.level.block.EntityBlock) return;
+                    fuelRuns.put(id, ticks / 200.0);
+                });
         ADAPTERS.deriveFuel(fuelRuns);
         BuiltInRegistries.ITEM.keySet().forEach(k -> ITEM_IDS.add(k.toString()));
         loadDisplayNames();
@@ -98,7 +108,6 @@ public final class KnowledgeLoader {
             if (BuiltInRegistries.ITEM.containsKey(Compat.id(fish)))
                 KNOWLEDGE.addSource(fish, new Source(Source.Kind.FISHING, "minecraft:water", 1.0, 8.0, "minecraft:fishing_rod"));
         }
-        registerTools();
         registerPriors(server);
         Set<String> uncovered = ADAPTERS.uncovered(SEEN_TYPES);
         for (var f : ADAPTERS.refuels()) {

@@ -29,11 +29,13 @@ public final class Ranching {
     private int cullTargetId = -1;
     private BlockPos lureBestBase;
     private double lureBestDist = Double.MAX_VALUE;
+    private double lureOverallBestDist = Double.MAX_VALUE;
     private double lureApproachBest = Double.MAX_VALUE;
     private double lureLagBest = Double.MAX_VALUE;
     private int lureProgressTick = -1;
     private int lureLagProgressTick = -1;
     private int lureBlockedTick = -1;
+    private int lureFetchesWithoutProgress;
     private boolean lureFetchingStraggler;
     private boolean lureStalled;
     private double lureStalledDist = Double.MAX_VALUE;
@@ -215,11 +217,13 @@ public final class Ranching {
         if (basePoi != null && !basePoi.equals(lureBestBase) || herdHome || (lureStalled && herdDist < lureStalledDist - 2.0)) {
             lureBestBase = basePoi;
             lureBestDist = Double.MAX_VALUE;
+            lureOverallBestDist = Double.MAX_VALUE;
             lureApproachBest = Double.MAX_VALUE;
             lureLagBest = Double.MAX_VALUE;
             lureProgressTick = host.me().tickCount;
             lureLagProgressTick = host.me().tickCount;
             lureBlockedTick = -1;
+            lureFetchesWithoutProgress = 0;
             lureFetchingStraggler = false;
             lureStalled = false;
             lureStalledDist = Double.MAX_VALUE;
@@ -229,7 +233,16 @@ public final class Ranching {
         if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow && !lureStalled) {
             double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
             double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
-            if (lag <= 9.0) lureFetchingStraggler = false;
+            if (lureFetchingStraggler && (lag <= 9.0 || host.me().tickCount - lureLagProgressTick > 260)) {
+                lureFetchingStraggler = false;
+                lureLagBest = Double.MAX_VALUE;
+                lureLagProgressTick = host.me().tickCount;
+                if (lag <= 9.0 && lureFetchesWithoutProgress < 2) {
+                    lureFetchesWithoutProgress++;
+                    lureBestDist = herdDist;
+                    lureProgressTick = host.me().tickCount;
+                }
+            }
             if (host.navSkippedNear(basePoi)) {
                 lureStalled = true;
                 lureStalledDist = herdDist;
@@ -243,9 +256,13 @@ public final class Ranching {
                 lureBlockedTick = -1;
             } else if (herdDist < lureBestDist - 0.5) {
                 lureBestDist = Math.min(lureBestDist, herdDist);
+                if (herdDist < lureOverallBestDist - 0.5) {
+                    lureOverallBestDist = herdDist;
+                    lureFetchesWithoutProgress = 0;
+                }
                 lureProgressTick = host.me().tickCount;
                 lureBlockedTick = -1;
-            } else {
+            } else if (!lureFetchingStraggler) {
                 // Check actual animal pathability to companion and whether any animal is moving.
                 int pathable = 0;
                 boolean anyMoving = false;
@@ -294,7 +311,9 @@ public final class Ranching {
                             lureLagBest = lag;
                             lureLagProgressTick = host.me().tickCount;
                         }
-                        if (host.me().tickCount - lureLagProgressTick > 60) lureFetchingStraggler = true;
+                        if (lureFetchesWithoutProgress < 2 && host.me().tickCount - lureLagProgressTick > 100) {
+                            lureFetchingStraggler = true;
+                        }
                     }
                     if (lureFetchingStraggler) {
                         var straggler = herd.stream().max(Comparator.comparingDouble(host.me()::distanceTo)).orElseThrow();
