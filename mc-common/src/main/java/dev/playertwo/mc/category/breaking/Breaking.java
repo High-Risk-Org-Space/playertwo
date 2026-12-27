@@ -125,10 +125,12 @@ public final class Breaking {
             BlockPos pour = lava.above();
             if (host.mayChange(pour) && host.level().getBlockState(pour).canBeReplaced()) {
                 host.level().setBlock(pour, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
+                // removeItems already yields the empty bucket crafting remainder for water_bucket.
                 host.removeItems("minecraft:water_bucket", 1);
-                host.giveItem("minecraft:bucket", 1);
                 host.event("gather", "castStep", "pour", lava, "water on lava source, casting " + src.id());
                 host.scanCooldown(0);
+            } else {
+                host.skipBlock(lava, "cannot pour water above lava");
             }
             return Status.RUNNING;
         }
@@ -202,6 +204,16 @@ public final class Breaking {
             castBackTicks = 0;
         }
         host.branch(p);
+        if (host.prospectBlocked() >= 8) {
+            host.prospectBlocked(0);
+            host.pdir(host.pdir().getClockWise());
+            host.prospectCursor(null);
+            host.prospectCyc(0);
+            host.prospectK(0);
+            castBackPos = null;
+            castBackTicks = 0;
+            resetMining("castStep", "branch blocked");
+        }
         return Status.RUNNING;
     }
 
