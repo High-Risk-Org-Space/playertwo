@@ -4,6 +4,7 @@ import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.survival.MobTactics;
 import dev.playertwo.mc.CompanionEntity;
+import dev.playertwo.mc.Compat;
 import dev.playertwo.mc.DragonFight;
 import dev.playertwo.mc.Survivor;
 import java.util.Comparator;
@@ -92,6 +93,7 @@ public final class Fighting {
             host.dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + host.count(item) + " " + item);
         }
         BlockPos spawner = survivor.spawnerNear();
+        if (spawner != null && !spawnerMatches(spawner, src.id())) spawner = null;
         if (spawner != null) { huntSpawner = spawner; huntAnchor = spawner; }
         else if (huntSpawner != null && level().hasChunkAt(huntSpawner)
                 && !level().getBlockState(huntSpawner).is(net.minecraft.world.level.block.Blocks.SPAWNER)) {
@@ -244,6 +246,11 @@ public final class Fighting {
         lastHuntLogTarget = null;
         survivor.fight(prey);
         return Status.RUNNING;
+    }
+
+    private boolean spawnerMatches(BlockPos spawner, String mobId) {
+        String tag = Compat.savedTag(level().getBlockEntity(spawner));
+        return tag != null && tag.contains("\"" + mobId + "\"");
     }
 
     private String preyStateKey(LivingEntity e) {

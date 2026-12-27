@@ -276,7 +276,7 @@ public final class State {
         // spiders inside a dark-oak canopy at y=70 (surfaceAround=70, so below(4) was
         // false), wander oscillated between three leaf cells, and every watchdog abort
         // replanned the same spider hunt for the 1560s cap with zero string.
-        if (host.escapeCoolingDown() || host.surfaceHere() || !undergroundHere()) return false;
+        if (host.escapeCoolingDown() || (!me.onGround() && !me.isInWater()) || host.surfaceHere() || !undergroundHere()) return false;
         // Keep active search legs moving past surface overhangs/shallow valleys unless deep below local terrain or in an open shaft.
         if (host.walkingSearchLeg() && !(host.belowWide(8) && host.below(4) && !host.nearOpenSky()) && !(host.inOpenShaft() && host.below(5))) return false;
         host.setEscaping(true);
