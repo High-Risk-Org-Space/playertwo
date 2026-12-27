@@ -168,29 +168,22 @@ public final class Breaking {
         if (me.isInWater()) {
             if (castDryTarget != null && !isValidCastDryTarget(castDryTarget)) {
                 castDryTarget = null;
+                castDryScanTick = 0;
             }
             if (castDryTarget == null && (castDryScanTick == 0 || me.tickCount - castDryScanTick >= 20)) {
                 castDryScanTick = me.tickCount;
-                castDryTarget = findCastDrySpot();
+                castDryTarget = findCastDrySpot(castDryTicks > 200);
             }
             if (castDryTarget != null && ++castDryTicks <= 2400) {
                 host.noteProgress();
                 host.travelNav(castDryTarget);
                 return Status.RUNNING;
             }
-            // In open water with no dry land found yet: relocate across surface instead of stairDown into the ocean.
+            // In open water with no dry land found yet: swim/search on surface instead of stairDown into the ocean.
             BlockPos here = me.blockPosition();
-            if (!host.solid(here.below()) || !host.level().getFluidState(here.below()).isEmpty()
-                    || host.level().canSeeSky(here.above())) {
+            if (!host.solid(here.below()) || !host.level().getFluidState(here.below()).isEmpty()) {
                 castDryTarget = null;
                 castDryTicks = 0;
-                host.prospectActive(false);
-                BlockPos anchor = host.jobAnchor();
-                if (anchor != null && anchor.distSqr(here) > 64 && !host.isSkipped(anchor)) {
-                    host.noteProgress();
-                    host.travelNav(anchor);
-                    return Status.RUNNING;
-                }
                 return host.searchStep(src, false);
             }
         } else if (me.onGround()) {
@@ -235,11 +228,18 @@ public final class Breaking {
                 && host.level().getFluidState(pos.above()).isEmpty();
     }
 
-    private BlockPos findCastDrySpot() {
+    private BlockPos findNearbyDrySpot() {
         BlockPos dry = host.nearestDrySpot();
         if (dry != null && isValidCastDryTarget(dry)) return dry;
         BlockPos stand = host.placeableStandCell();
-        if (stand != null && isValidCastDryTarget(stand)) return stand;
+        return (stand != null && isValidCastDryTarget(stand)) ? stand : null;
+    }
+
+    private BlockPos findCastDrySpot(boolean preferShore) {
+        if (!preferShore) {
+            BlockPos nearby = findNearbyDrySpot();
+            if (nearby != null) return nearby;
+        }
         BlockPos mePos = me.blockPosition();
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
@@ -267,7 +267,7 @@ public final class Breaking {
                 }
             }
         }
-        return best;
+        return best != null ? best : (preferShore ? findNearbyDrySpot() : null);
     }
 
     public Status mineStep(Source src) {
