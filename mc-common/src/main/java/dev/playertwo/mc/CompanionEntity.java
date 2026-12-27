@@ -156,7 +156,17 @@ public class CompanionEntity extends CompanionBase {
     }
 
     @Override
-    protected void registerGoals() { goalSelector.addGoal(0, new FloatGoal(this)); }
+    protected void registerGoals() {
+        // Do not auto-float into a 2-high ceiling (y+2 solid), which pins the 1.8-tall hitbox against tunnel roofs.
+        goalSelector.addGoal(0, new FloatGoal(this) {
+            private boolean blockedCeiling() {
+                var roof = blockPosition().above(2);
+                return !level().getBlockState(roof).getCollisionShape(level(), roof).isEmpty();
+            }
+            @Override public boolean canUse() { return super.canUse() && !blockedCeiling(); }
+            @Override public boolean canContinueToUse() { return !blockedCeiling() && isInWater(); }
+        });
+    }
 
     public void setOwner(ServerPlayer p) { owner = p == null ? null : p.getUUID(); }
     void setOwnerId(UUID id) { owner = id; }

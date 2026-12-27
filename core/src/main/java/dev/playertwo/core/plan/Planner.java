@@ -215,7 +215,8 @@ public final class Planner {
             s.stored.merge(item, -fetch, Integer::sum);
             double fetchCost = availability.fetchCost(item);
             s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, fetchCost)));
-            s.cost += fetch * fetchCost;
+            // Distance walk is paid once per chest trip, plus minor per-item handling.
+            s.cost += fetchCost + (fetch - 1) * 0.1;
             s.have.merge(item, fetch, Integer::sum);
             // Whatever storage can't cover still has to be got some other way.
             stack.pop();
@@ -245,16 +246,8 @@ public final class Planner {
                         !excluded.contains(item + "|" + o.kind() + "|" + o.id()));
                 if (excluded.contains(item + "|" + src.kind() + "|" + src.id())
                         && (!src.prospectable() || anyUnexcluded)) continue;
-                double factor = availability.factor(src);
-                // A mob whose natural habitat is another dimension is priced infinite while
-                // unseen, so it does not beat an overworld source (hoglin leather). When every
-                // source of this item is such a mob, the hunt is still the only route: a ghast,
-                // blaze or guardian summoned in an overworld arena is often not yet in the seen
-                // index, and refusing it left ghast tears and prismarine shards unplannable.
-                if (Double.isInfinite(factor)) {
-                    if (src.kind() == Source.Kind.MOB && !anyFiniteSource(sources)) factor = 2.0;
-                    else continue; // would have to be grown first
-                }
+                double factor = Availability.effectiveFactor(src, sources, availability);
+                if (Double.isInfinite(factor)) continue;
                 double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * factor;
                 if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse
                 if (greedy && ++tried > MAX_ALTERNATIVES) break;
@@ -933,11 +926,6 @@ public final class Planner {
     }
 
 
-    private boolean anyFiniteSource(List<Source> sources) {
-        for (Source src : sources) if (Double.isFinite(availability.factor(src))) return true;
-        return false;
-    }
-
     /** True when {@code item} is held/stored or a recipe makes it directly from a held or stored item. */
     private boolean madeFromHeld(String item, State s) {
         if (s.have.getOrDefault(item, 0) > 0 || s.stored.getOrDefault(item, 0) > 0) return true;
@@ -1025,14 +1013,21 @@ public final class Planner {
         return rankEstimates.of(item);
     }
 
-    /** Satisfy an ingredient slot with the cheapest of its alternatives, preferring plentiful held items, then preferred materials. */
-
-    /** Coal or charcoal already held or stored. Unseen coal must not beat plank fuel,
-     *  or the first charcoal batch searches coal instead of burning planks from the logs. */
-    private static boolean coalFuelReady(List<String> alts, State in) {
-        return alts.stream().anyMatch(x -> (x.endsWith(":coal") || x.endsWith(":charcoal"))
-                && (in.have.getOrDefault(x, 0) > 0 || in.stored.getOrDefault(x, 0) > 0));
+    /** Estimated cost to obtain {@code need} of {@code item} starting from {@code s},
+     *  discounting held, stored, and locally craftable quantities so ranking prefers
+     *  local materials over unseen exploration without item-name branches. */
+    private double marginalRankCost(String item, int need, State s) {
+        int shortBy = Math.max(0, need - s.have.getOrDefault(item, 0));
+        if (shortBy == 0) return 0.0;
+        int stored = Math.min(shortBy, s.stored.getOrDefault(item, 0));
+        double cost = stored > 0 ? availability.fetchCost(item) + (stored - 1) * 0.1 : 0.0;
+        int rem = shortBy - stored;
+        if (rem <= 0) return cost;
+        if (madeFromHeld(item, s)) return cost + rem * 0.5;
+        return cost + rem * rankCost(item, s);
     }
+
+    /** Satisfy an ingredient slot with the cheapest of its alternatives, preferring plentiful held items, then preferred materials. */
     private State obtainAny(Ingredient ing, int runs, State in, Deque<String> stack, int depth) {
         List<String> alts = new ArrayList<>();
         for (String a : ing.alternatives()) if (prefs.allowed(a)) alts.add(a);
@@ -1041,9 +1036,11 @@ public final class Planner {
         // one coal or six planks) are satisfied by one kind alone, each at its own count;
         // mixing kinds would leave execution unable to tell what was planned.
         if (ing.uneven()) {
-            for (String a : alts) {
+            List<String> heldFirst = new ArrayList<>(alts);
+            heldFirst.sort(Comparator.comparingInt((String a) -> ing.countFor(a) * runs)
+                    .thenComparingInt(prefs::rank).thenComparing(a -> a));
+            for (String a : heldFirst) {
                 int need = ing.countFor(a) * runs;
-                if (a.endsWith("_planks") && coalFuelReady(alts, in)) continue;
                 if (in.have.getOrDefault(a, 0) >= need) {
                     State s = in.copy();
                     s.have.merge(a, -need, Integer::sum);
@@ -1052,36 +1049,22 @@ public final class Planner {
             }
             List<String> byRank = new ArrayList<>(alts);
             byRank.removeIf(a -> !reachable(a) && in.stored.getOrDefault(a, 0) == 0 && in.peerSpares.getOrDefault(a, 0) == 0);
-            // Propagate availability through recipes (rankCost uses rankEstimates),
-            // so crafted intermediates like birch_planks reflect seen birch_log
-            // instead of tying unseen oak_planks at 1.0 and falling to preference rank.
-            byRank.sort(Comparator.comparingDouble((String a) -> rankCost(a, in) * ing.countFor(a) * runs)
+            // Rank by marginal cost from current state (held/stored/craftable-from-held,
+            // then availability-propagated estimates) instead of item-name penalties.
+            byRank.sort(Comparator.comparingInt((String a) -> madeFromHeld(a, in) || in.stored.getOrDefault(a, 0) > 0 ? 0 : 1)
+                    .thenComparingDouble((String a) -> marginalRankCost(a, ing.countFor(a) * runs, in))
                     .thenComparingInt(prefs::rank).thenComparing(a -> a));
             State best = null;
-            boolean plankFuelTried = false;
             for (String a : byRank) {
-                // Greedy stops at the first fuel that works. Unheld coal is ranked
-                // ahead of planks, so the charcoal bootstrap never compares plank fuel.
-                if (goodEnough(best) && (coalFuelReady(alts, in) || plankFuelTried
-                        || !alts.stream().anyMatch(x -> x.endsWith("_planks") || x.endsWith("_log")))) break;
+                if (goodEnough(best)) break;
                 int need = ing.countFor(a) * runs;
+                int shortBy = Math.max(0, need - in.have.getOrDefault(a, 0));
                 if (best != null && in.stored.getOrDefault(a, 0) == 0 && !madeFromHeld(a, in)
-                        && Math.min(estimates.of(a), rankEstimates.of(a)) * need >= best.cost - in.cost) continue;
-                State t = obtain(a, in.have.getOrDefault(a, 0) + need, in, stack, depth);
+                        && Math.min(estimates.of(a), rankEstimates.of(a)) * shortBy >= best.cost - in.cost) continue;
+                State t = obtain(a, need, in, stack, depth);
                 if (t == null) continue;
-                if (a.endsWith("_planks") || a.endsWith("_log")) plankFuelTried = true;
                 t = t.copy();
                 t.have.merge(a, -need, Integer::sum);
-                // Burning planks is burning building material: coal/charcoal in sight
-                // wins even though held planks look free, or the shield's wood goes
-                // up the furnace and the companion wanders after logs (#68 iron).
-                if (a.endsWith("_planks") && coalFuelReady(alts, in))
-                    t.cost += need * 3.0;
-                // Coal/charcoal that is not already held is a search, not fuel in hand.
-                // Pricing that search below plank fuel made the charcoal bootstrap
-                // wander for coal while logs that could be burned were carried.
-                if ((a.endsWith(":coal") || a.endsWith(":charcoal")) && !coalFuelReady(alts, in))
-                    t.cost += 40.0;
                 best = cheaper(best, t);
             }
             return best;
@@ -1107,21 +1090,17 @@ public final class Planner {
         // carried items. Ranked by estimate alone, birch planks fell outside the
         // few alternatives tried once oak was ruled out, and torch sticks came
         // from searching dead bushes while birch logs were held (birch charcoal torches).
+        int remNeed = remaining;
         byRank.sort(Comparator.comparingInt((String a) -> madeFromHeld(a, s) || s.stored.getOrDefault(a, 0) > 0 ? 0 : 1)
-                .thenComparingDouble((String a) -> rankCost(a, s))
+                .thenComparingDouble((String a) -> marginalRankCost(a, remNeed, s))
                 .thenComparingInt(prefs::rank).thenComparing(a -> a));
         State best = null;
         for (String a : byRank.subList(0, Math.min(MAX_ALTERNATIVES, byRank.size()))) {
-            if (goodEnough(best) && !(alts.contains("minecraft:charcoal") && alts.contains("minecraft:coal"))) break;
+            if (goodEnough(best)) break;
             State t = obtain(a, s.have.getOrDefault(a, 0) + remaining, s, stack, depth);
             if (t == null) continue;
             t = t.copy();
             t.have.merge(a, -remaining, Integer::sum);
-            // Torch coal-or-charcoal is an even slot. Unseen coal is a search;
-            // charcoal from logs in view is the birch-torch route.
-            if (a.equals("minecraft:coal") && alts.contains("minecraft:charcoal")
-                    && in.have.getOrDefault(a, 0) <= 0 && in.stored.getOrDefault(a, 0) <= 0)
-                t.cost += 40.0;
             best = cheaper(best, t);
         }
         return best;

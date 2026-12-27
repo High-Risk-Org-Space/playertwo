@@ -288,7 +288,7 @@ public final class Placer {
     public static String buildKey(Goal.Build b) {
         StringBuilder k = new StringBuilder(b.name());
         for (Goal.Placement pl : b.placements()) {
-            if (b.name().equals("shelter") && pl.exact()) continue;
+            if (pl.optional()) continue;
             k.append('|').append(pl.x()).append(',').append(pl.y()).append(',').append(pl.z()).append(pl.exact() ? "!" : "").append(pl.state());
         }
         if (b.finish() != null) k.append("|form:").append(b.finish().formed());
@@ -681,33 +681,19 @@ public final class Placer {
     }
 
 
-    /** Shelter chest is storage, not a wall. Crafting it before the walls are up
-     *  spends the planks the shelter itself needs (52 left of 55 after a chest),
-     *  and the build then gathers logs instead of placing. Defer the chest while
-     *  any wall cell is still missing, and skip it afterwards if the leftover
-     *  material cannot pay for it. A chest already carried is placed normally. */
-    private boolean deferShelterChest(Goal.Build build, Goal.Placement pl) {
-        if (!build.name().equals("shelter") || !pl.item().equals("minecraft:chest")) return false;
-        BlockPos anchor = host.buildAnchor();
-        if (anchor == null) return false;
-        if (host.count("minecraft:chest") > 0) return false;
-        BlockPos chestCell = anchor.offset(pl.x(), pl.y(), pl.z());
-        if (level().hasChunkAt(chestCell) && buildCellDone(chestCell, pl)) return false;
-        int wallsLeft = 0;
+    /** Defer optional interior placements until every required shell placement is standing,
+     *  unless the optional item is already carried. */
+    private boolean deferOptional(Goal.Build build, Goal.Placement pl, BlockPos anchor) {
+        if (!pl.optional() || anchor == null) return false;
+        if (host.count(pl.item()) > 0) return false;
+        BlockPos cell = anchor.offset(pl.x(), pl.y(), pl.z());
+        if (level().hasChunkAt(cell) && buildCellDone(cell, pl)) return false;
         for (Goal.Placement q : build.placements()) {
-            if (q.item().equals("minecraft:chest")) continue;
-            BlockPos cell = anchor.offset(q.x(), q.y(), q.z());
-            if (!level().hasChunkAt(cell) || !buildCellDone(cell, q)) wallsLeft++;
+            if (q.optional()) continue;
+            BlockPos qCell = anchor.offset(q.x(), q.y(), q.z());
+            if (!level().hasChunkAt(qCell) || !buildCellDone(qCell, q)) return true;
         }
-        if (wallsLeft > 0) return true;
-        int chestCost = host.count("minecraft:crafting_table") > 0 ? 8 : 12;
-        int material = 0;
-        for (Map.Entry<String, Integer> e : host.inventory().entrySet()) {
-            String id = e.getKey();
-            if (id.endsWith("_planks")) material += e.getValue();
-            if (id.endsWith("_log") || id.endsWith("_wood") || id.endsWith("_stem")) material += 4 * e.getValue();
-        }
-        return material < chestCost;
+        return false;
     }
 
     public Map<String, Integer> remainingBuild(Goal.Build build) {
@@ -732,7 +718,7 @@ public final class Placer {
             BlockPos cell = host.buildAnchor().offset(pl.x(), pl.y(), pl.z());
             // A right block facing the wrong way needs turning, not another copy gathered.
             boolean reorientOnly = pl.exact() && BuiltInRegistries.BLOCK.getKey(level().getBlockState(cell).getBlock()).toString().equals(pl.item());
-            if (level().hasChunkAt(cell) && !buildCellDone(cell, pl) && !reorientOnly && !deferShelterChest(build, pl)) out.merge(pl.item(), 1, Integer::sum);
+            if (level().hasChunkAt(cell) && !buildCellDone(cell, pl) && !reorientOnly && !deferOptional(build, pl, host.buildAnchor())) out.merge(pl.item(), 1, Integer::sum);
             // Fitted extras (generator charcoal, Ender IO capacitors) are gathered with the
             // blocks, unless the standing cell already holds them.
             if (dev.playertwo.core.blueprint.Blueprints.FUELLED_GENERATORS.contains(pl.item())
@@ -814,7 +800,7 @@ public final class Placer {
         List<Goal.Placement> left = new ArrayList<>();
         if (!buildFormed(build)) for (Goal.Placement pl : build.placements()) {
             BlockPos cell = host.buildAnchor().offset(pl.x(), pl.y(), pl.z());
-            if ((!level().hasChunkAt(cell) || !buildCellDone(cell, pl)) && !deferShelterChest(build, pl)) left.add(pl);
+            if ((!level().hasChunkAt(cell) || !buildCellDone(cell, pl)) && !deferOptional(build, pl, host.buildAnchor())) left.add(pl);
         }
         if (left.isEmpty() && build.finish() != null && !buildFormed(build)) {
             // Every brick is up; now hammer the marked cell into the machine it forms.

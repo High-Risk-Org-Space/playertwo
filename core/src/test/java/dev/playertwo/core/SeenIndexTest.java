@@ -87,4 +87,19 @@ class SeenIndexTest {
         assertTrue(Double.isInfinite(seen.factor(ripe)),
                 "unseen ripe crop is not a surface search");
     }
+
+    @Test
+    void habitatReachabilitySeparatesOffHabitatMobsAndProspectSearch() {
+        SeenIndex seen = new SeenIndex();
+        seen.prior("minecraft:ghast", 7.5);
+        seen.prior("minecraft:coal_ore", 2.0);
+        seen.setBlocked(java.util.Set.of("minecraft:ghast", "minecraft:crimson_fungus"));
+        Source ghast = new Source(Source.Kind.MOB, "minecraft:ghast", 0.5, 9);
+        Source fungus = new Source(Source.Kind.BLOCK, "minecraft:crimson_fungus", 1, 2);
+        Source coal = new Source(Source.Kind.BLOCK, "minecraft:coal_ore", 1, 4, "pickaxe:wood", true);
+        assertTrue(Double.isInfinite(seen.factor(ghast)));
+        assertEquals(7.5, seen.offHabitatFactor(ghast), 1e-9);
+        assertTrue(Double.isInfinite(seen.offHabitatFactor(fungus)));
+        assertTrue(seen.factor(coal) > 2.0, "unseen prospectable ore includes prospecting search cost");
+    }
 }

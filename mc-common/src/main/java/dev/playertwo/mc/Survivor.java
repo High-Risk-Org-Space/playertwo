@@ -310,17 +310,11 @@ public final class Survivor {
                     && level.getBlockState(p.below()).isSolid()) { bc = d; clear = p.immutable(); }
         }
         boolean inHazard = me.isInLava() || isBurnHazard(level, c);
-        BlockPos to = water != null ? water : inHazard ? clear : null;
+        BlockPos to = (inHazard && clear != null && (water == null || water.distSqr(c) > 4))
+                ? clear
+                : water != null ? water : inHazard ? clear : null;
         if (to == null) return Status.SUCCESS; // just burning, nothing to do about it
-        // If already in fire and a safe adjacent open cell exists, step straight out instead
-        // of invoking digging navigation (run 51946183097: ESCAPE_FIRE stood in fire hand-mining
-        // nether_bricks for 367 ticks toward a cell >2 blocks away and died of inFire).
-        if (!me.isInLava() && water == null && to.distSqr(c) <= 2) {
-            me.getNavigation().stop();
-            me.getMoveControl().setWantedPosition(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.2);
-            return Status.RUNNING;
-        }
-        body.travelNav(to, true); // survival preempts committed path; goto water/clear cell: swim/dig routes included, no vanilla-only escape
+        body.travelNav(to, true); // survival preempts committed path; hazard-priced ApproachPath exits fire immediately without mining in place
         if (me.isInLava()) me.getJumpControl().jump();
         return Status.RUNNING;
     }

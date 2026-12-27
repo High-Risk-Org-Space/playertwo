@@ -30,6 +30,8 @@ public interface FightingHost {
     boolean navSkippedNear(BlockPos p);
     void event(String subsystem, String caller, String action, BlockPos at, String reason);
     void travelNav(BlockPos to);
+    void travelNav(BlockPos to, boolean preempt);
+    void clearSearchLeg();
     void gotoEntity(Entity e);
     ServerPlayer fakePlayer();
     void markWork();

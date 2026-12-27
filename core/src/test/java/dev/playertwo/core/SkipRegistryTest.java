@@ -22,4 +22,12 @@ class SkipRegistryTest {
         r.record(1, 2, 3, 1, "a", "f"); r.record(1, 2, 3, 2, "a", "f");
         assertEquals(2, r.get(1, 2, 3).count());
     }
+    @Test void capabilityAndFluidStateChangeInvalidatesSkip() {
+        var r = new SkipRegistry();
+        r.record(10, 64, 10, 500, "no scaffold", "air/minecraft:water:flow/air|chunk=0,0|scaf=false|tools={}");
+        assertTrue(r.blocked(10, 64, 10, "air/minecraft:water:flow/air|chunk=0,0|scaf=false|tools={}"));
+        assertFalse(r.blocked(10, 64, 10, "air/minecraft:water:src/air|chunk=0,0|scaf=false|tools={}"));
+        r.record(20, 70, 20, 600, "no pickaxe", "stone/stone/air|chunk=1,1|scaf=true|tools={}");
+        assertFalse(r.blocked(20, 70, 20, "stone/stone/air|chunk=1,1|scaf=true|tools={pickaxe=1}"));
+    }
 }

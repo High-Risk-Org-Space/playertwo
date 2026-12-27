@@ -39,6 +39,10 @@ public final class Planning {
     private static final int STUCK_TICKS = 100; // 5 s of work with no movement, loot or digging progress
 
     private final PlanningHost host;
+    private int wdProspectAdvances = -1;
+    private int wdProspectProgressTick = -1;
+    private int jobProspectAdvances = -1;
+    private final java.util.Set<String> failedAreaKeys = new java.util.HashSet<>();
 
     public Planning(PlanningHost host) {
         this.host = host;
@@ -105,10 +109,23 @@ public final class Planning {
         // replans, and after three replans the block is skipped for five minutes. Aborting the
         // job here instead is what turned unreachable ore into a watchdog loop (issue #64).
         if (host.approachNodes() != null && !host.restocking() && t - host.approachStepSince() < 700) { host.wdProgressTick(t); return; }
-        // Prospecting is intentional underground work bounded by the job clock and its own
-        // wedge guard; watchdog escape/abort here staircase-mined from y=-45 to the surface
-        // with the iron pickaxe instead of branch-mining diamonds (run 50668395617).
-        if ((host.prospectActive() || t - host.lastProspectTick() < 1200) && !host.escaping()) { host.wdProgressTick(t); host.stuckLevel(0); host.pendingAbort(false); return; }
+        // Active prospecting is bounded by its own wedge/advance caps; only keep watchdog
+        // suppressed when prospecting itself is actively advancing (not during approachDrops/nav).
+        boolean prospectProgress = false;
+        if (host.prospectActive()) {
+            int adv = host.prospectAdvances();
+            if (adv != wdProspectAdvances || dug || moved) {
+                wdProspectAdvances = adv;
+                wdProspectProgressTick = t;
+                prospectProgress = true;
+            }
+        } else {
+            wdProspectAdvances = -1;
+        }
+        if (host.prospectActive() && !host.escaping() && host.approachTarget() == null
+                && (prospectProgress || t - wdProspectProgressTick < 200)) {
+            host.wdProgressTick(t); host.stuckLevel(0); host.pendingAbort(false); return;
+        }
         if (t - host.wdProgressTick() < STUCK_TICKS) return;
         host.wdProgressTick(t); host.stuckLevel(host.stuckLevel() + 1);
         if (host.stuckLevel() <= 2 || host.stuckLevel() % 20 == 0) host.dbg("STUCK level " + host.stuckLevel() + ": " + host.debugSnapshot());
@@ -116,12 +133,16 @@ public final class Planning {
                 + " miningAt=" + host.miningAt() + " activity=" + host.activity());
         host.me().getNavigation().stop();
         giveUp("watchdog stuck level " + host.stuckLevel()); host.wanderTo(null); if (!host.escaping()) host.pillarBase(null); // mid-escape the pillar jump is the progress
-        if (host.restockAt() != null) { host.skipUntil().put(host.restockAt(), t + 600); host.restockAt(null); }
+        if (host.restockAt() != null) {
+            BlockPos rAt = host.restockAt();
+            host.skipRegistry().record(rAt.getX(), rAt.getY(), rAt.getZ(), t, "restock watchdog stuck", host.cellFingerprint(rAt));
+            host.restockAt(null);
+        }
         // Enclosed counts too: trapped inside its own shelter (roof overhead, doorway
         // path failing) is only ~3 below the heightmap, so below(6) never fired and
         // every gather failed "can't get to" in place (foundation run 50664070271).
         boolean enclosed = host.enclosedHere();
-        if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.below(6) || enclosed) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
+        if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.below(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (host.stuckLevel() >= 2 && !host.escaping() && !host.prospectActive()) host.pendingAbort(true); // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -164,26 +185,20 @@ public final class Planning {
         if (host.escaping() && source.kind() != Source.Kind.MOB && source.kind() != Source.Kind.RANCH
                 && source.kind() != Source.Kind.CHEST
                 && host.ascend()) { host.pendingAbort(false); markWork(); return Status.RUNNING; }
-        // Generated ore is dug for, not refused: a watchdog abort relocates the branch
-        // pattern instead of failing the gather back to a planner exclusion. Only an
-        // actually-running prospect has a pattern to relocate: converting every abort
-        // to a heading rotation while the seen-ore surface search wandered in water
-        // looped diamond gear at one shoreline cell for the whole cap (run 50902929627,
-        // stuck level 52150, target none, nav idle). Otherwise let stuckAbort fail it.
-        if (source.prospectable() && host.pendingAbort()) {
-            // Consume the abort as a recorded relocation to new ground even
-            // when prospecting was not active: otherwise stuckAbort fails
-            // instantly, the brain re-picks the identical plan on unchanged
-            // state, and the loop repeats (diamond42 arrow flint x283,
-            // segments 51526953025).
-            host.pendingAbort(false); host.relocateProspect("watchdog abort");
-        }
         if (source.kind() == Source.Kind.BLOCK && host.replantAt() != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) host.pendingAbort(false); // waiting on our tree is progress
-        // Standing beside a planted crop while it ripens is the work. The watchdog
-        // otherwise aborts the grow step ("I can't get to minecraft:potatoes") and
-        // the planner drops the crop for an oak-log tool chain.
-        if (source.kind() == Source.Kind.GROW) host.pendingAbort(false);
-        if (stuckAbort()) { host.fail(host.below(6) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id()); return Status.FAILED; }
+        BlockPos here = host.me().blockPosition();
+        String areaKey = source.kind() + "|" + source.id() + "|" + (here.getX() >> 4) + "," + (here.getZ() >> 4) + "|" + host.cellFingerprint(here);
+        if (failedAreaKeys.contains(areaKey)) {
+            endJob();
+            host.fail("already failed to reach " + source.id() + " in chunk " + (here.getX() >> 4) + "," + (here.getZ() >> 4));
+            return Status.FAILED;
+        }
+        if (stuckAbort()) {
+            if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
+            failedAreaKeys.add(areaKey);
+            host.fail((host.below(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
+            return Status.FAILED;
+        }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
             if (!key.equals(host.jobKey())) { host.jobKey(key); host.jobItem(item); host.jobBaseline(host.count(item)); host.jobHaveMark(host.jobBaseline()); }
@@ -260,7 +275,10 @@ public final class Planning {
             host.event("prospect", "gather", "wrong-dimension", host.me().blockPosition(), why);
             endJob(); host.fail(why); return Status.FAILED;
         }
-        if (host.prospectActive() || host.me().tickCount - host.lastProspectTick() < 400) host.jobTicks(0);
+        if (host.prospectActive() && host.prospectAdvances() != jobProspectAdvances) {
+            jobProspectAdvances = host.prospectAdvances();
+            host.jobTicks(0);
+        }
         // Search coverage model (spec): progress is coverage increase, for
         // every search kind. Exhaustion is no new coverage within the
         // give-up window; the hard cap bounds total search. Replaces the
@@ -269,7 +287,6 @@ public final class Planning {
             long chunk = ((long) (host.me().blockPosition().getX() >> 4) << 32) | (host.me().blockPosition().getZ() >> 4 & 0xffffffffL);
             if (host.coverage().record(chunk)) host.jobTicks(0);
         }
-        if (source.kind() == Source.Kind.GROW) host.jobTicks(0); // waiting for a planted crop to ripen is progress; hard cap bounds it // branch-mining is the search; its own wedge/advance caps bound it
         if (host.incJobTotalTicks() > HARD_CAP_TICKS) { endJob(); host.fail("I couldn't find or reach enough " + source.id()); return Status.FAILED; }
         // Give-up is search-plan exhaustion (all rings/bearings, recorded
         // outcomes) or the hard cap above — never a timer expiring while
@@ -304,6 +321,7 @@ public final class Planning {
     }
 
     public void endJob() { if (host.jobKey() != null) host.event("gather", "endJob", "end", host.target(), host.jobKey());
+        jobProspectAdvances = -1;
         host.jobKey(null); host.target(null); host.detour(null); host.searchLegTarget(null); host.resetMining("endJob", "job ended"); host.cellProgress().clear(); host.restocking(false); host.restockAt(null); host.prospectActive(false); host.scanCooldown(0); host.tree().clear(); host.veinAnchor(null); host.tearingScaffold(false); clearApproach("job ended"); host.me().getNavigation().stop(); }
 
     /**
@@ -387,7 +405,11 @@ public final class Planning {
     public void giveUp(String reason) {
         host.event("gather", "giveUp", "give-up", host.target(), host.mining(), 0,
                 reason + " escaping=" + host.escaping() + " miningAt=" + host.miningAt());
-        if (host.target() != null) { host.dbg("give up on " + host.target().toShortString() + " (skip 30s): " + reason); host.skipUntil().put(host.target(), host.me().tickCount + 600); }
+        if (host.target() != null) {
+            BlockPos t = host.target();
+            host.dbg("give up on " + t.toShortString() + ": " + reason);
+            host.skipRegistry().record(t.getX(), t.getY(), t.getZ(), host.me().tickCount, reason, host.cellFingerprint(t));
+        }
         host.target(null); host.detour(null); host.resetMining("giveUp", reason); host.scanCooldown(Math.min(host.scanCooldown(), 5));
         clearApproach("give up: " + reason);
     }
@@ -498,20 +520,19 @@ public final class Planning {
         host.setSprintWanted(false);
     }
 
-    /** No route, or routes keep failing: skip this block for five minutes and let the scan pick another. */
+    /** No route, or routes keep failing: skip this block until its cell or capability state changes. */
     public void skipApproach(BlockPos work, String why) {
         // Recording is idempotent while state is unchanged: re-recording
         // the same skip every tick is the loop fingerprint, not new
         // evidence. Clearing the approach still happens every call.
         boolean already = host.skipRegistry().blocked(work.getX(), work.getY(), work.getZ(), host.cellFingerprint(work));
         if (!already) {
-            host.dbg(why + ": skipping " + work.toShortString() + " for 5m");
+            host.dbg(why + ": skipping " + work.toShortString());
             host.skipRegistry().record(work.getX(), work.getY(), work.getZ(), host.me().tickCount, why, host.cellFingerprint(work));
             host.event("nav", "skipApproach", "skip", work, "reason=" + why + " fingerprint=" + host.cellFingerprint(work) + " pos=" + host.me().blockPosition().toShortString());
         }
-        host.skipUntil().put(work, host.me().tickCount + 6000);
         if (host.navPlanTarget() != null && work.equals(host.navPlanTarget().above(2))) {
-            host.navSkipTarget(host.navPlanTarget()); host.navSkipUntil(host.me().tickCount + 6000); host.navPlanTarget(null);
+            host.navSkipTarget(host.navPlanTarget()); host.navPlanTarget(null);
         }
         if (work.equals(host.target())) { host.target(null); host.detour(null); host.resetMining("skipApproach", why); host.scanCooldown(Math.min(host.scanCooldown(), 5)); }
         clearApproach("skipped: " + why);

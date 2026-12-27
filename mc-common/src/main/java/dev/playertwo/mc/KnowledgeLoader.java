@@ -27,6 +27,11 @@ import org.slf4j.LoggerFactory;
  */
 public final class KnowledgeLoader {
     static final Logger LOG = LoggerFactory.getLogger("playertwo");
+    private static final Set<String> WARNED_UNEXPECTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void logUnexpectedOnce(String site, RuntimeException e) {
+        if (WARNED_UNEXPECTED.add(site)) LOG.debug("unexpected reflection error at {}: {}", site, e.toString());
+    }
     public static final Knowledge KNOWLEDGE = new Knowledge();
     public static final AdapterRegistry ADAPTERS = new AdapterRegistry();
     static final Set<String> SEEN_TYPES = new TreeSet<>();
@@ -72,11 +77,21 @@ public final class KnowledgeLoader {
     static void reload(MinecraftServer server) {
         clear();
         loadAdapters(server);
+        registerTools();
         // Planner fuel is derived from the burn-time registry, never a pack table:
-        // any item that burns (stick, bamboo, lava bucket, modded fuel) is plannable.
+        // any item that burns (stick, bamboo, lava bucket, modded fuel) is plannable,
+        // matching Crafter.isExpendableFuel so planner never crafts stations, tools,
+        // or block-entity containers only to burn them.
         Map<String, Double> fuelRuns = new TreeMap<>();
         net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity.getFuel()
-                .forEach((item, ticks) -> fuelRuns.put(BuiltInRegistries.ITEM.getKey(item).toString(), ticks / 200.0));
+                .forEach((item, ticks) -> {
+                    String id = BuiltInRegistries.ITEM.getKey(item).toString();
+                    if (ADAPTERS.stations().contains(id) || ADAPTERS.standingStations().contains(id)) return;
+                    if (TOOLS.kindOf(id) != null || new net.minecraft.world.item.ItemStack(item).isDamageableItem()) return;
+                    if (item instanceof net.minecraft.world.item.BlockItem bi
+                            && bi.getBlock() instanceof net.minecraft.world.level.block.EntityBlock) return;
+                    fuelRuns.put(id, ticks / 200.0);
+                });
         ADAPTERS.deriveFuel(fuelRuns);
         BuiltInRegistries.ITEM.keySet().forEach(k -> ITEM_IDS.add(k.toString()));
         loadDisplayNames();
@@ -93,7 +108,6 @@ public final class KnowledgeLoader {
             if (BuiltInRegistries.ITEM.containsKey(Compat.id(fish)))
                 KNOWLEDGE.addSource(fish, new Source(Source.Kind.FISHING, "minecraft:water", 1.0, 8.0, "minecraft:fishing_rod"));
         }
-        registerTools();
         registerPriors(server);
         Set<String> uncovered = ADAPTERS.uncovered(SEEN_TYPES);
         for (var f : ADAPTERS.refuels()) {
@@ -648,7 +662,10 @@ public final class KnowledgeLoader {
                 try {
                     field.setAccessible(true);
                     collectLocations(field.get(o), out, depth + 1, seen);
-                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("collectLocations", e);
+                }
             }
     }
 
@@ -710,7 +727,10 @@ public final class KnowledgeLoader {
                         scoped = coll.stream().map(e -> ((net.minecraft.resources.ResourceKey<?>) e).location().toString())
                                 .collect(java.util.stream.Collectors.toSet());
                     else fields.add(v);
-                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("collectSurface", e);
+                }
             }
         for (Object v : fields) collectSurface(v, scoped, all, byBiome, depth + 1, visited);
     }
@@ -933,7 +953,10 @@ public final class KnowledgeLoader {
                 try {
                     field.setAccessible(true);
                     collectHabitat(field.get(o), present, depth + 1, seen);
-                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("collectHabitat", e);
+                }
             }
     }
 
@@ -1458,7 +1481,13 @@ public final class KnowledgeLoader {
         for (String id : KNOWLEDGE.allSources().stream().map(Source::id).distinct().toList()) {
             Double fraction = fractions.get(id);
             if (fraction == null) continue; // unknown habitat: flat unseen default
-            SEEN.prior(id, dev.playertwo.core.plan.HabitatRarity.prior(fraction));
+            // Underground ores only appear on exposed stone/cliffs rather than flat grassland:
+            // scale their biome fraction by an exposure factor so unseen coal_ore does not
+            // outrank seen forest trees for charcoal/torches.
+            Block blk = BuiltInRegistries.BLOCK.get(Compat.id(id));
+            double effectiveFraction = blk != net.minecraft.world.level.block.Blocks.AIR && isOreBlock(blk.defaultBlockState())
+                    ? fraction * 0.25 : fraction;
+            SEEN.prior(id, dev.playertwo.core.plan.HabitatRarity.prior(effectiveFraction));
             priced++;
             if (fraction < 0.05 && rare.size() < 24) rare.add(id + "=" + String.format("%.3f", fraction));
         }

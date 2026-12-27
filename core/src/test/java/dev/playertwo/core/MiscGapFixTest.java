@@ -114,4 +114,37 @@ class MiscGapFixTest {
         for (int i = 0; i < 8 && !(c.goal() instanceof Goal.Obtain o && o.item().equals("minecraft:torch")); i++) c.tick();
         assertEquals(new Goal.Obtain("minecraft:torch", 64), c.goal(), "chest restock should beat a stick gathering rule");
     }
+
+    @Test
+    void undergroundEscapeWaitsOnlyWhileEscapingAndRecordsStructuredClassification() {
+        boolean[] escaping = {true};
+        int[] gathers = {0};
+        List<String> decisions = new ArrayList<>();
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return Map.of(); }
+            public Status gather(String item, int n, Source s) {
+                gathers[0]++;
+                return Status.FAILED;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.FAILED; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public String problem() { return "I can't get out from underground to reach minecraft:oak_log"; }
+            public boolean escaping() { return escaping[0]; }
+            public void decision(String action, String target, String reason) { decisions.add(action + ":" + reason); }
+            public void say(String m) {}
+        };
+        var c = new Companion(body, new Planner(k, ad));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:oak_log", 1));
+        c.tick();
+        c.tick();
+        assertTrue(decisions.stream().noneMatch(d -> d.startsWith("replan:")), "stays on plan while actively escaping");
+        escaping[0] = false;
+        c.tick(); // transition tick
+        c.tick(); // still fails with !escaping -> replans/refuses unchanged state without 20 blind retries
+        assertTrue(decisions.stream().anyMatch(d -> d.contains("classification=outside:underground")),
+                "structured underground classification recorded: " + decisions);
+        assertTrue(gathers[0] <= 5, "should not spin 20 blind underground retries: " + gathers[0]);
+    }
 }

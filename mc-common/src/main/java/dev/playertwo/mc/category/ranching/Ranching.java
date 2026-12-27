@@ -29,8 +29,16 @@ public final class Ranching {
     private int cullTargetId = -1;
     private BlockPos lureBestBase;
     private double lureBestDist = Double.MAX_VALUE;
+    private double lureOverallBestDist = Double.MAX_VALUE;
+    private double lureApproachBest = Double.MAX_VALUE;
+    private double lureLagBest = Double.MAX_VALUE;
     private int lureProgressTick = -1;
+    private int lureLagProgressTick = -1;
+    private int lureBlockedTick = -1;
+    private int lureFetchesWithoutProgress;
+    private boolean lureFetchingStraggler;
     private boolean lureStalled;
+    private double lureStalledDist = Double.MAX_VALUE;
     private boolean lureLogged;
 
     public Ranching(RanchingHost host) {
@@ -108,7 +116,7 @@ public final class Ranching {
                     variantBlocks.add(BuiltInRegistries.BLOCK.get(Compat.id(o.id())));
             if (variantBlocks.isEmpty()) variantBlocks.add(BuiltInRegistries.BLOCK.get(rl));
             host.target(host.findBlock(variantBlocks));
-            while (host.target() != null && fluidBlock && !host.level().getBlockState(host.target()).getFluidState().isSource()) { host.skipUntil(host.target(), host.me().tickCount + 600); host.target(host.findBlock(variantBlocks)); }
+            while (host.target() != null && fluidBlock && !host.level().getBlockState(host.target()).getFluidState().isSource()) { host.skipBlock(host.target(), "fluid block not a source"); host.target(host.findBlock(variantBlocks)); }
             if (host.target() == null) return host.searchStep(src, false);
         }
         if (!fluidBlock) {
@@ -140,7 +148,7 @@ public final class Ranching {
                             && (stand == null || p.distSqr(host.me().blockPosition()) < stand.distSqr(host.me().blockPosition())))
                         stand = p.immutable();
                 }
-                if (stand == null) { host.skipUntil(host.target(), host.me().tickCount + 600); host.target(null); return Status.RUNNING; }
+                if (stand == null) { host.skipBlock(host.target(), "no dry standable neighbor beside fluid"); host.target(null); return Status.RUNNING; }
             }
             host.travelNav(stand);
             return Status.RUNNING;
@@ -206,37 +214,118 @@ public final class Ranching {
         // Only the animals that can walk count: a wild cow with AI wandering in
         // made this true for a pair of NoAI cows, the lure walked off the pair and
         // the step failed "couldn't find or reach enough cow" (wave 2).
-        if (basePoi != null && !basePoi.equals(lureBestBase) || herdHome) {
+        if (basePoi != null && !basePoi.equals(lureBestBase) || herdHome || (lureStalled && herdDist < lureStalledDist - 2.0)) {
             lureBestBase = basePoi;
             lureBestDist = Double.MAX_VALUE;
+            lureOverallBestDist = Double.MAX_VALUE;
+            lureApproachBest = Double.MAX_VALUE;
+            lureLagBest = Double.MAX_VALUE;
             lureProgressTick = host.me().tickCount;
+            lureLagProgressTick = host.me().tickCount;
+            lureBlockedTick = -1;
+            lureFetchesWithoutProgress = 0;
+            lureFetchingStraggler = false;
             lureStalled = false;
+            lureStalledDist = Double.MAX_VALUE;
             lureLogged = false;
         }
         boolean herdCanFollow = herd.stream().filter(a -> !a.isNoAi()).count() >= 2;
         if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow && !lureStalled) {
-            boolean anyInWater = herd.stream().anyMatch(net.minecraft.world.entity.Entity::isInWater);
-            if (herdDist < lureBestDist - 0.5 || anyInWater) {
-                lureBestDist = Math.min(lureBestDist, herdDist);
-                lureProgressTick = host.me().tickCount;
-            } else if (lureProgressTick >= 0 && host.me().tickCount - lureProgressTick > 300) {
+            double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
+            double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
+            if (lureFetchingStraggler && (lag <= 9.0 || host.me().tickCount - lureLagProgressTick > 260)) {
+                lureFetchingStraggler = false;
+                lureLagBest = Double.MAX_VALUE;
+                lureLagProgressTick = host.me().tickCount;
+                if (lag <= 9.0 && lureFetchesWithoutProgress < 2) {
+                    lureFetchesWithoutProgress++;
+                    lureBestDist = herdDist;
+                    lureProgressTick = host.me().tickCount;
+                }
+            }
+            if (host.navSkippedNear(basePoi)) {
                 lureStalled = true;
-                host.event("ranch", "lure", src.id(), basePoi, "stalled herd=" + herd.size() + " dist=" + (int) herdDist);
+                lureStalledDist = herdDist;
+                host.event("ranch", "lure", src.id(), basePoi, "blocked: nav skipped to base herd=" + herd.size() + " dist=" + (int) herdDist);
+            } else if (nearest > 12) {
+                if (nearest < lureApproachBest - 0.5) {
+                    lureApproachBest = nearest;
+                    lureProgressTick = host.me().tickCount;
+                }
+                lureLagProgressTick = host.me().tickCount;
+                lureBlockedTick = -1;
+            } else if (herdDist < lureBestDist - 0.25) {
+                lureBestDist = Math.min(lureBestDist, herdDist);
+                if (herdDist < lureOverallBestDist - 0.25) {
+                    lureOverallBestDist = herdDist;
+                    lureFetchesWithoutProgress = 0;
+                }
+                lureProgressTick = host.me().tickCount;
+                lureBlockedTick = -1;
+            } else if (!lureFetchingStraggler) {
+                // Check actual animal pathability to companion and whether any animal is moving.
+                int pathable = 0;
+                boolean anyMoving = false;
+                for (var a : herd) {
+                    if (a.isNoAi()) continue;
+                    if (a.getDeltaMovement().horizontalDistanceSqr() > 0.002) anyMoving = true;
+                    if (host.me().distanceToSqr(a) <= 9.0) { pathable++; continue; }
+                    var path = a.getNavigation().createPath(host.me(), 1);
+                    if (path != null && path.getEndNode() != null
+                            && path.getEndNode().asBlockPos().distSqr(host.me().blockPosition()) <= 16) {
+                        pathable++;
+                    }
+                }
+                if (pathable < 2 && !anyMoving) {
+                    if (lureBlockedTick < 0) lureBlockedTick = host.me().tickCount;
+                    else if (host.me().tickCount - lureBlockedTick >= 40) {
+                        lureStalled = true;
+                        lureStalledDist = herdDist;
+                        host.event("ranch", "lure", src.id(), basePoi,
+                                "blocked: " + diagnoseLureObstacle(herd) + " pathable=" + pathable + " herd=" + herd.size() + " dist=" + (int) herdDist);
+                    }
+                } else {
+                    lureBlockedTick = -1;
+                    // Only real distance progress (approaching herd or reducing herdDist) resets
+                    // lureProgressTick; jitter/swimming alone must not suppress stall detection,
+                    // while 600t allows path replans and swimming across river banks.
+                    if (lureProgressTick >= 0 && host.me().tickCount - lureProgressTick > 600) {
+                        lureStalled = true;
+                        lureStalledDist = herdDist;
+                        host.event("ranch", "lure", src.id(), basePoi, "stalled: herd made no progress toward base herd=" + herd.size() + " dist=" + (int) herdDist);
+                    }
+                }
             }
             if (!lureStalled) {
                 host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
-                double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
                 for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
                 if (!lureLogged || host.me().tickCount % 100 == 0) {
                     lureLogged = true;
                     host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
                 }
-                double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
                 if (nearest > 12) {
                     var lead = herd.stream().min(Comparator.comparingDouble(host.me()::distanceTo)).orElseThrow();
                     host.travelNav(lead.blockPosition()); // go to herd before leading it
-                } else if (lag > 12) { host.me().getNavigation().stop(); host.patient(); } // wait for stragglers to swim/climb up
-                else {
+                } else if (lag > 12 || lureFetchingStraggler) {
+                    if (!lureFetchingStraggler) {
+                        if (lag < lureLagBest - 0.5) {
+                            lureLagBest = lag;
+                            lureLagProgressTick = host.me().tickCount;
+                        }
+                        if (lureFetchesWithoutProgress < 2 && host.me().tickCount - lureLagProgressTick > 100) {
+                            lureFetchingStraggler = true;
+                        }
+                    }
+                    if (lureFetchingStraggler) {
+                        var straggler = herd.stream().max(Comparator.comparingDouble(host.me()::distanceTo)).orElseThrow();
+                        host.travelNav(straggler.blockPosition()); // step back to re-engage stalled straggler
+                    } else {
+                        host.me().getNavigation().stop();
+                        host.patient(); // wait briefly while stragglers close the gap
+                    }
+                } else {
+                    lureLagBest = Double.MAX_VALUE;
+                    lureLagProgressTick = host.me().tickCount;
                     // One leg toward home, capped so the herd is never asked to follow
                     // further than tempt range in a single path.
                     Vec3 from = host.me().position(), to = Vec3.atCenterOf(basePoi);
@@ -343,6 +432,31 @@ public final class Ranching {
         var nearest = herd.stream().min(Comparator.comparingDouble(host.me()::distanceToSqr)).orElseThrow();
         if (host.me().distanceToSqr(nearest) > 64) host.gotoEntity(nearest); else host.me().getNavigation().stop();
         return Status.RUNNING;
+    }
+
+    /** Inspect the terrain between companion and herd to explain why animals cannot path to us. */
+    private String diagnoseLureObstacle(java.util.List<? extends net.minecraft.world.entity.animal.Animal> herd) {
+        BlockPos mePos = host.me().blockPosition();
+        for (var a : herd) {
+            if (a.isNoAi()) continue;
+            BlockPos ap = a.blockPosition();
+            if (Math.abs(ap.getY() - mePos.getY()) > 2) return "height gap (" + ap.getY() + " vs " + mePos.getY() + ")";
+            Vec3 step = Vec3.atCenterOf(mePos).subtract(Vec3.atCenterOf(ap));
+            double len = Math.hypot(step.x, step.z);
+            if (len < 1.0) continue;
+            int steps = Math.min(8, (int) Math.ceil(len));
+            for (int i = 1; i <= steps; i++) {
+                BlockPos probe = BlockPos.containing(ap.getX() + 0.5 + step.x / steps * i, ap.getY(), ap.getZ() + 0.5 + step.z / steps * i);
+                var s = host.level().getBlockState(probe);
+                if (s.is(net.minecraft.tags.BlockTags.FENCES) || s.is(net.minecraft.tags.BlockTags.FENCE_GATES) || s.is(net.minecraft.tags.BlockTags.WALLS)) {
+                    return "fence/wall at " + probe.toShortString();
+                }
+                if (!s.getCollisionShape(host.level(), probe).isEmpty() && !host.level().getBlockState(probe.above()).getCollisionShape(host.level(), probe.above()).isEmpty()) {
+                    return "solid wall at " + probe.toShortString();
+                }
+            }
+        }
+        return "no animal path";
     }
 
     /** Complete breeding when both parents are in love but cannot path together. */

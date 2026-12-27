@@ -98,10 +98,10 @@ class BuildTest {
         assertTrue(cells.contains("0,2,2") && cells.contains("0,2,0"), "roof over doorway and middle");
         assertFalse(cells.contains("0,0,0") || cells.contains("0,1,0"), "interior is hollow");
         assertTrue(cells.contains("0,-1,0") && cells.contains("-2,-1,-2"), "floor layer levels the site");
-        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.item().equals("minecraft:chest")
-                && pl.x() == -1 && pl.y() == 0 && pl.z() == -1), "a chest in the corner, crafted and placed");
-        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.item().equals(Blueprints.BED)
-                && pl.x() == 1 && pl.y() == 0 && pl.z() == -1), "a bed in the other corner, crafted, placed and slept in for respawn");
+        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.optional() && pl.item().equals("minecraft:chest")
+                && pl.x() == -1 && pl.y() == 0 && pl.z() == -1), "an optional chest in the corner, crafted and placed");
+        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.optional() && pl.item().equals(Blueprints.BED)
+                && pl.x() == 1 && pl.y() == 0 && pl.z() == -1), "an optional bed in the other corner, crafted, placed and slept in for respawn");
         assertTrue(shelter.finite());
     }
 
@@ -802,15 +802,21 @@ class BuildTest {
     void failedBuildStepRetriesTheSameStructureBeforeReplanning() throws IOException {
         // Arena run 50910470689: the alfheim build wedged in the east pool/spreader gap
         // with the west pool unbuilt, and the replan treated the half-built portal as a
-        // supplied station and waited on it. A failed build step now retries finishing
-        // the same structure first.
+        // supplied station and waited on it. A failed build step that made progress
+        // (placed > 0 blocks) retries finishing the same structure first.
         try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
         k.addRecipe(new Recipe("terrasteel", "botania:terra_plate",
                 List.of(Ingredient.of(1, "botania:manasteel_ingot")), "botania:terrasteel_ingot", 1));
         class Wedged extends Fake {
             int buildCalls;
             @Override public Status build(Goal.Build b) {
-                if (++buildCalls == 1) { problem = "I got stuck building the terra plate"; return Status.FAILED; }
+                buildCalls++;
+                if (buildCalls == 1) {
+                    // Place one cell before wedging so structured build-progress delta > 0.
+                    super.build(b);
+                    problem = "I got stuck building the terra plate";
+                    return Status.FAILED;
+                }
                 return super.build(b);
             }
         }
@@ -827,6 +833,31 @@ class BuildTest {
         assertTrue(f.buildCalls > 1, "the same structure was retried");
         assertEquals(20, f.placed.size(), "the whole powered terra plate structure was placed");
         assertEquals(1, f.inv.getOrDefault("botania:terrasteel_ingot", 0));
+    }
+
+    @Test
+    void zeroProgressBuildStepStopsWithoutBlindRetries() throws IOException {
+        try (var r = new InputStreamReader(getClass().getResourceAsStream("/playertwo/adapters/botania.json"))) { ad.load(r); }
+        k.addRecipe(new Recipe("terrasteel", "botania:terra_plate",
+                List.of(Ingredient.of(1, "botania:manasteel_ingot")), "botania:terrasteel_ingot", 1));
+        int[] buildCalls = {0};
+        Fake f = new Fake() {
+            @Override public Status build(Goal.Build b) {
+                buildCalls[0]++;
+                problem = "I can't reach where the terra plate goes";
+                return Status.FAILED;
+            }
+        };
+        f.inv.putAll(Map.ofEntries(
+                Map.entry("botania:livingrock", 5), Map.entry("minecraft:lapis_block", 4),
+                Map.entry("botania:terra_plate", 1), Map.entry("botania:manasteel_ingot", 1),
+                Map.entry("botania:mana_pool", 1), Map.entry("botania:mana_spreader", 1),
+                Map.entry("botania:endoflame", 4), Map.entry("minecraft:dirt", 4),
+                Map.entry("minecraft:charcoal", 417), Map.entry("botania:spark", 2)));
+        Companion c = companion(f);
+        c.setGoal(new Goal.Obtain("botania:terrasteel_ingot", 1));
+        for (int i = 0; i < 10 && c.goal() instanceof Goal.Obtain; i++) c.tick();
+        assertEquals(1, buildCalls[0], "zero-delta build stall stops without blind retries: " + buildCalls[0]);
     }
 
     @Test
@@ -913,5 +944,21 @@ class BuildTest {
         assertTrue(ring.placements().stream().noneMatch(pl -> pl.x() == -2 && pl.z() == 0), "west doorway stays open");
         assertTrue(ring.placements().stream().filter(pl -> pl.item().equals("minecraft:bookshelf"))
                 .allMatch(pl -> Math.max(Math.abs(pl.x()), Math.abs(pl.z())) == 2 && pl.y() == 0));
+    }
+
+    @Test
+    void genericBlueprintWithOptionalPlacementSkipsUngettableInteriorAfterShell() {
+        var custom = new Goal.Build("custom hut", List.of(
+                new Goal.Placement(0, 0, 0, "minecraft:cobblestone", true),
+                new Goal.Placement(1, 0, 0, "minecraft:oak_fence", true, "", true)));
+        assertEquals(custom, GoalCodec.fromJson(GoalCodec.toJson(custom)).orElseThrow());
+        Fake f = new Fake();
+        f.ungatherable.add("minecraft:oak_fence");
+        Companion c = companion(f);
+        c.setGoal(custom);
+        run(c);
+        assertInstanceOf(Goal.Follow.class, c.goal());
+        assertEquals(Set.of("0,0,0"), f.placed, "shell built while optional interior skipped");
+        assertEquals(List.of("Built the custom hut."), f.said);
     }
 }

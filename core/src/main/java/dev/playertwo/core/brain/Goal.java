@@ -76,16 +76,21 @@ public sealed interface Goal {
      * satisfied by any solid block already standing there. {@code state} is comma-separated
      * blockstate properties a machine needs to work ("axis=z", "facing=west"); properties the
      * placed block does not have are ignored, so one cell can accept either of two source blocks.
+     * {@code optional} marks interior/furnishing placements placed after the required shell
+     * completes and skipped when their material cannot be gathered.
      */
-    record Placement(int x, int y, int z, String item, boolean exact, String state) {
+    record Placement(int x, int y, int z, String item, boolean exact, String state, boolean optional) {
         public Placement {
             if (state == null) state = "";
         }
-        public Placement(int x, int y, int z, String item) { this(x, y, z, item, false, ""); }
-        public Placement(int x, int y, int z, String item, boolean exact) { this(x, y, z, item, exact, ""); }
+        public Placement(int x, int y, int z, String item, boolean exact, String state) {
+            this(x, y, z, item, exact, state, false);
+        }
+        public Placement(int x, int y, int z, String item) { this(x, y, z, item, false, "", false); }
+        public Placement(int x, int y, int z, String item, boolean exact) { this(x, y, z, item, exact, "", false); }
         /** An exact cell facing a given horizontal direction (e.g. "north" -> "facing=north"). */
         public Placement(int x, int y, int z, String item, String facing) {
-            this(x, y, z, item, true, facing == null || facing.isEmpty() ? "" : (facing.contains("=") ? facing : "facing=" + facing));
+            this(x, y, z, item, true, facing == null || facing.isEmpty() ? "" : (facing.contains("=") ? facing : "facing=" + facing), false);
         }
         /** Horizontal direction name from {@code state} ("facing=north" -> "north"), or empty if unset. */
         public String facing() {

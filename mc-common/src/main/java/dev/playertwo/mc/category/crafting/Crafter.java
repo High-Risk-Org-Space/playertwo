@@ -7,6 +7,7 @@ import dev.playertwo.core.knowledge.Ingredient;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.mc.CompanionEntity;
 import dev.playertwo.mc.Compat;
+import dev.playertwo.mc.KnowledgeLoader;
 import dev.playertwo.mc.RecipeEntry;
 import dev.playertwo.mc.category.perception.Recognition;
 import java.util.*;
@@ -62,6 +63,7 @@ public final class Crafter {
     private final Deque<Map.Entry<BlockPos, AdapterRegistry.Refuel>> burners = new ArrayDeque<>();
     private boolean refuelling;
     private int fed;
+    private boolean scaffoldCleared;
 
     public Crafter(CompanionEntity me, CraftingHost host) {
         this.me = me;
@@ -321,7 +323,11 @@ public final class Crafter {
                         BuiltInRegistries.BLOCK.getKey(level().getBlockState(host.station()).getBlock()).toString())))
             releaseStation(); // still holding a different one
         if (host.station() == null) {
-            if (host.hasScaffold() && tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
+            if (host.hasScaffold() && tearDownScaffold() == Status.RUNNING) { scaffoldCleared = true; return Status.RUNNING; }
+            if (scaffoldCleared) {
+                if (host.approachDrops()) return Status.RUNNING;
+                scaffoldCleared = false;
+            }
             host.setStation(findStation(stationBlock));
             // The same station under another block id (an improved blast furnace standing
             // where a blast furnace is wanted) counts, and is worked the same way.
@@ -362,7 +368,7 @@ public final class Crafter {
             me.getLookControl().setLookAt(at.x, at.y, at.z);
             me.swing(InteractionHand.MAIN_HAND);
             if (handCraft(r, runs)) return Status.SUCCESS;
-            if (recoverNearbyInputs(r)) return Status.RUNNING;
+            if (approachMissingInputDrop(r)) return Status.RUNNING;
             fail("I'm missing ingredients for " + r.output()); return Status.FAILED; // the station is packed up shortly after the last use
         }
         BlockEntity be = level().getBlockEntity(host.station());
@@ -374,7 +380,10 @@ public final class Crafter {
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         if (stationPhase == 0) {
             Map<String, Integer> use = chooseInputs(r, runs);
-            if (use == null) { releaseStation(); fail("I'm missing ingredients"); return Status.FAILED; }
+            if (use == null) {
+                if (approachMissingInputDrop(r)) return Status.RUNNING;
+                releaseStation(); fail("I'm missing ingredients"); return Status.FAILED;
+            }
             for (var e : use.entrySet()) {
                 removeItems(e.getKey(), e.getValue());
                 ItemStack cur = furnace.getItem(0);
@@ -729,12 +738,18 @@ public final class Crafter {
                 Object state = getState.invoke(helper);
                 if (state != null) holders.add(state);
             }
-        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+        } catch (RuntimeException e) {
+            logUnexpectedOnce("stationInventory.getHelper", e);
+        }
         for (String getter : List.of("getState", "getLogic")) {
             try {
                 Object held = be.getClass().getMethod(getter).invoke(be);
                 if (held != null) holders.add(held);
-            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+            } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+            } catch (RuntimeException e) {
+                logUnexpectedOnce("stationInventory." + getter, e);
+            }
         }
         for (Object holder : holders)
             for (Class<?> c = holder.getClass(); c != null; c = c.getSuperclass()) {
@@ -744,7 +759,10 @@ public final class Crafter {
                         m.setAccessible(true);
                         Object inv = m.invoke(holder);
                         if (inv != null && hasSlots(inv)) return inv;
-                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                    } catch (RuntimeException e) {
+                        logUnexpectedOnce("stationInventory." + method, e);
+                    }
                 }
                 for (String field : List.of("inventory", "itemHandler", "items")) {
                     try {
@@ -752,7 +770,10 @@ public final class Crafter {
                         f.setAccessible(true);
                         Object inv = f.get(holder);
                         if (inv != null && hasSlots(inv)) return inv;
-                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                    } catch (RuntimeException e) {
+                        logUnexpectedOnce("stationInventory.field." + field, e);
+                    }
                 }
             }
         return null;
@@ -787,7 +808,10 @@ public final class Crafter {
                             .invoke(inv, slot, give.copy(), false);
                     int in = give.getCount() - left.getCount();
                     if (in > 0) return in;
-                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("insertManual", e);
+                }
             }
         }
         dbg("manual insert of " + idOf(give) + " refused: " + seen);
@@ -806,7 +830,10 @@ public final class Crafter {
                             .getMethod("extractItem", int.class, int.class, boolean.class)
                             .invoke(inv, slot, max, false);
                     if (!out.isEmpty()) return out;
-                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("extractManual", e);
+                }
             }
         }
         return ItemStack.EMPTY;
@@ -1759,35 +1786,33 @@ public final class Crafter {
         return Status.RUNNING;
     }
 
+    /** Whether {@code s} is an expendable fuel item (never a station, tool, equipment, container, or output). */
+    private boolean isExpendableFuel(ItemStack s, String id, String avoid) {
+        if (s.isEmpty() || id.equals(avoid) || !host.prefAllowed(id)) return false;
+        if (s.isDamageableItem() || KnowledgeLoader.TOOLS.kindOf(id) != null) return false;
+        var adapters = host.adapters();
+        if (adapters.stations().contains(id) || adapters.standingStations().contains(id)) return false;
+        if (s.getItem() instanceof net.minecraft.world.item.BlockItem bi
+                && bi.getBlock() instanceof net.minecraft.world.level.block.EntityBlock) return false;
+        return true;
+    }
+
     public boolean loadFuel(AbstractFurnaceBlockEntity furnace, int runs, String avoid) {
-        // Never burn what the batch is making while anything else will burn: charcoal
-        // smelted from logs and then fed back as the longest-burning fuel never stockpiles.
-        // Also prefer ordinary fuel over crafting tables and damageable tools (run 51956152277:
-        // loadFuel burned the carried crafting_table and wooden_pickaxe for iron_ingot because
-        // crafting_table has 300t burn time, forcing a mid-order replan for a new crafting_table).
-        int best = -1; int bestTime = 0;
+        Map<String, Integer> reserved = host.reservedItemsForFuel();
+        int best = -1; int bestTime = 0; int bestExpendable = 0;
         for (int i = 0; i < host.invSize(); i++) {
             ItemStack s = host.invGet(i);
-            if (s.isEmpty() || idOf(s).equals(avoid) || !host.prefAllowed(idOf(s))) continue;
-            if (s.is(net.minecraft.world.item.Items.CRAFTING_TABLE) || s.isDamageableItem()) continue;
+            String id = idOf(s);
+            if (!isExpendableFuel(s, id, avoid)) continue;
+            int expendable = count(id) - reserved.getOrDefault(id, 0);
+            if (expendable <= 0) continue;
             int t = AbstractFurnaceBlockEntity.getFuel().getOrDefault(s.getItem(), 0);
-            if (t > bestTime) { bestTime = t; best = i; }
+            if (t > bestTime) { bestTime = t; best = i; bestExpendable = expendable; }
         }
-        if (best < 0) {
-            for (int i = 0; i < host.invSize(); i++) {
-                ItemStack s = host.invGet(i);
-                if (s.isEmpty() || idOf(s).equals(avoid) || !host.prefAllowed(idOf(s))) continue;
-                int t = AbstractFurnaceBlockEntity.getFuel().getOrDefault(s.getItem(), 0);
-                if (t > bestTime) { bestTime = t; best = i; }
-            }
-        }
-        if (best < 0) {
-            best = host.invFind(s -> host.prefAllowed(idOf(s)) && AbstractFurnaceBlockEntity.getFuel().containsKey(s.getItem())); // the output itself, if that's all there is
-            if (best < 0) return false;
-            bestTime = AbstractFurnaceBlockEntity.getFuel().get(host.invGet(best).getItem());
-        }
+        if (best < 0) return false;
         ItemStack fuel = host.invGet(best);
-        int n = Math.min(fuel.getCount(), Math.max(1, (int) Math.ceil(runs * 200.0 / bestTime)));
+        int n = Math.min(Math.min(fuel.getCount(), bestExpendable), Math.max(1, (int) Math.ceil(runs * 200.0 / bestTime)));
+        if (n <= 0) return false;
         dbg("furnace fuel: " + idOf(fuel) + " x" + n + " (burn=" + bestTime + "t) for " + avoid);
         furnace.setItem(1, Compat.copyWithCount(fuel, n));
         fuel.shrink(n);
@@ -1815,20 +1840,19 @@ public final class Crafter {
     private void logCharge(RecipeSupport sup, AdapterRegistry.Setup setup) { host.logCharge(sup, setup); }
     private int count(String item) { return host.count(item); }
     private Map<String, Integer> inventory() { return host.inventory(); }
-    /** Scaffold torn down from recipe cobblestone drops the block; pick it back up
-     *  instead of failing the craft as missing ingredients (furnace in a pond). */
-    private boolean recoverNearbyInputs(Recipe r) {
-        var box = me.getBoundingBox().inflate(12.0);
-        boolean found = false;
-        for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, box, e -> e.isAlive())) {
-            String id = BuiltInRegistries.ITEM.getKey(ie.getItem().getItem()).toString();
-            boolean input = r.inputs().stream().anyMatch(ing -> ing.alternatives().contains(id));
-            if (!input) continue;
-            keepOrDrop(ie.getItem());
-            ie.discard();
-            found = true;
+    private void logUnexpectedOnce(String site, RuntimeException e) {
+        if (host.warnOnce("crafter.reflect." + site))
+            host.logDebug("unexpected reflection error at {}: {}", site, e.toString());
+    }
+
+    /** Walk to and physically pick up dropped recipe ingredients instead of vacuuming them. */
+    private boolean approachMissingInputDrop(Recipe r) {
+        for (Ingredient ing : r.inputs()) {
+            for (String id : ing.alternatives()) {
+                if (host.approachDrop(id, 12.0)) return true;
+            }
         }
-        return found;
+        return false;
     }
 
     private void keepOrDrop(ItemStack stack) { host.keepOrDrop(stack); }

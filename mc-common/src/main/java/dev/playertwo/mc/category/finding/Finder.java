@@ -389,26 +389,59 @@ public final class Finder {
         return true;
     }
 
+    /** Highest motion-blocking ground column within {@code radius} (loaded chunks only), returning the air cell atop it. */
+    private BlockPos highestGroundColumn(int radius) {
+        int best = Integer.MIN_VALUE;
+        BlockPos at = null;
+        BlockPos me0 = me.blockPosition();
+        for (int dx = -radius; dx <= radius; dx += 2) for (int dz = -radius; dz <= radius; dz += 2) {
+            int x = me0.getX() + dx, z = me0.getZ() + dz;
+            if (!level().hasChunk(x >> 4, z >> 4)) continue;
+            int h = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            if (h > best) { best = h; at = new BlockPos(x, h, z); }
+        }
+        return at;
+    }
+
     public boolean prospect(Block block, String blockId, boolean prospectable) {
         if (!prospectable) return false;
         if (host.inventory().keySet().stream().noneMatch(id -> id.endsWith("_pickaxe"))) {
             host.prospectActive(false);
             return false;
         }
-        if (sight.surfaceAround() - 8 < level().getMinBuildHeight() + 14) {
-            host.prospectActive(false);
-            return false;
+        int floor = level().getMinBuildHeight() + 14;
+        int surface = sight.surfaceAround();
+        int bandTop = surface;
+        if (surface - 8 < floor) {
+            // Flat arena near bedrock with a raised stone massif nearby: walk onto the
+            // raised ground and branch-mine its interior through this single state machine.
+            BlockPos high = highestGroundColumn(24);
+            if (high == null || high.getY() - 1 - 8 < floor) {
+                host.prospectActive(false);
+                return false;
+            }
+            bandTop = high.getY();
+            BlockPos p0 = me.blockPosition();
+            if (level().canSeeSky(p0) && bandTop - 1 - p0.getY() > 3 && high.distSqr(p0) > 4
+                    && !host.skipBlocked(high.above(2))) {
+                host.prospectActive(true);
+                host.lastProspectTick(me.tickCount);
+                reporter.dbg("prospecting " + blockId + ": walking to raised ground at " + high.toShortString());
+                host.noteProgress();
+                host.travelNav(high);
+                return true;
+            }
         }
         BlockPos cursor = host.prospectCursor();
         boolean movedAway = cursor != null && cursor.distSqr(me.blockPosition()) > 24 * 24;
         if (!prospecting(blockId) || movedAway) {
             if (!blockId.equals(host.prospectId()) || movedAway) {
-                int surface = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX(), me.getBlockZ());
-                var worldgen = worldgenOreLevel(block, blockId);
+                int localSurface = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX(), me.getBlockZ());
+                var worldgen = worldgenOreLevel(block, blockId, bandTop);
                 var lvl = worldgen.isPresent() ? worldgen : KnowledgeLoader.ADAPTERS.oreLevel(blockId);
-                int y = lvl.isPresent() ? lvl.getAsInt() : Math.min(surface, me.getBlockY() + 1) - 7;
-                y = Math.max(y, level().getMinBuildHeight() + 14);
-                y = Math.min(y, sight.surfaceAround() - 8);
+                int y = lvl.isPresent() ? lvl.getAsInt() : Math.min(localSurface, me.getBlockY() + 1) - 7;
+                y = Math.max(y, floor);
+                y = Math.min(y, bandTop - 8);
                 host.prospectY(y);
                 host.prospectCyc(0);
                 host.prospectK(0);
@@ -454,13 +487,16 @@ public final class Finder {
                 return true;
             }
         } else if (me.onGround()) prospectDryTicks = 0;
-        if (p.getY() > host.prospectY() + 1) { prospectStairTicks++; return host.stairDown(p); }
-        if (p.getY() < host.prospectY() - 1) { prospectStairTicks++; return host.stairUp(p); }
-        prospectBranchTicks++;
-        return host.branch(p);
+        boolean moved = false;
+        if (p.getY() > host.prospectY() + 1) { prospectStairTicks++; moved = host.stairDown(p); }
+        else if (p.getY() < host.prospectY() - 1) { prospectStairTicks++; moved = host.stairUp(p); }
+        else { prospectBranchTicks++; moved = host.branch(p); }
+        if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000)
+            relocateProspect(host.prospectBlocked() >= 8 ? "branch blocked" : "branch exhausted");
+        return moved;
     }
 
-    private OptionalInt worldgenOreLevel(Block block, String blockId) {
+    private OptionalInt worldgenOreLevel(Block block, String blockId, int bandTop) {
         try {
             var biome = level().getBiome(me.blockPosition());
             String biomeId = biome.unwrapKey().map(k -> k.location().toString()).orElse("?");
@@ -472,7 +508,7 @@ public final class Finder {
             }
             if (density.isEmpty()) return OptionalInt.empty();
             int floor = level().getMinBuildHeight() + 14;
-            int ceiling = Math.max(floor, sight.surfaceAround() - 6);
+            int ceiling = Math.max(floor, Math.max(sight.surfaceAround(), bandTop) - 6);
             return OreDepth.bestLevelNear(density, floor, ceiling, me.getBlockY());
         } catch (RuntimeException e) {
             reporter.dbg("worldgen ore level for " + blockId + " unavailable: " + e);

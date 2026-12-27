@@ -75,10 +75,13 @@ public interface FarmingHost {
     int noProgress();
     void noProgress(int n);
     Map<BlockPos, Integer> skipUntil();
+    boolean isSkipped(BlockPos p);
+    void unskip(BlockPos p);
     Deque<BlockPos> scaffold();
     Set<Block> wanted();
     void pendingAbort(boolean pending);
     int jobBaseline();
+    String jobKey();
 
     // Helpers owned by other owners / shared platform.
     Set<BlockPos> grownTree(BlockPos from);

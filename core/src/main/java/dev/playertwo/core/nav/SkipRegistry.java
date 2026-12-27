@@ -31,6 +31,9 @@ public final class SkipRegistry {
         return true;
     }
 
+    /** Remove any recorded skip at {@code x,y,z} (e.g. explicit scaffold-teardown retry). */
+    public void clear(int x, int y, int z) { skips.remove(key(x, y, z)); }
+
     public Skip get(int x, int y, int z) { return skips.get(key(x, y, z)); }
     public int size() { return skips.size(); }
 }

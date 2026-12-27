@@ -77,7 +77,7 @@ public final class Inventory {
     private int restockDry;
     private int restockHad;
 
-    private final Map<Integer, Integer> skipDropUntil = new HashMap<>();
+    private final Map<Integer, String> skippedDrops = new HashMap<>();
     private int dropTargetId = -1;
     private int dropProgressTick;
     private double dropBestDist;
@@ -85,7 +85,7 @@ public final class Inventory {
     private int dropWaitId = -1;
     private int dropWaitSince;
     private int dropIgnoreId = -1;
-    private int dropIgnoreUntil;
+    private String dropIgnoreFingerprint;
     private BlockPos lastDropAt;
 
     private Map<String, Integer> kept = Map.of();
@@ -488,9 +488,10 @@ public final class Inventory {
 
     public void planksFromLogs() {
         int want = host.restockWant();
+        Map<String, Integer> reserved = reservedItems();
         for (var held : inventory().entrySet()) {
             String log = held.getKey();
-            int spare = held.getValue() - kept.getOrDefault(log, 0);
+            int spare = held.getValue() - reserved.getOrDefault(log, 0);
             if (spare <= 0 || scaffoldCount() >= want || !host.allowed(log)
                     || !new ItemStack(host.itemOf(log)).is(ItemTags.LOGS)) continue;
             for (String planks : SCAFFOLD_BLOCKS) {
@@ -519,11 +520,18 @@ public final class Inventory {
 
     // ---- drop recovery & tool equipping ---------------------------------------------------
 
+    private String dropFingerprint(ItemEntity ie) {
+        BlockPos pos = ie.blockPosition();
+        return pos.toShortString() + "|" + host.cellFingerprint(pos) + "|free=" + freeSlots();
+    }
+
     public boolean approachDrops() {
         if (!me.onGround() && !me.isInWater() && !host.approachActive()) return false;
-        skipDropUntil.values().removeIf(t -> t < me.tickCount);
+        skippedDrops.entrySet().removeIf(e -> !(level().getEntity(e.getKey()) instanceof ItemEntity ie)
+                || !ie.isAlive() || !e.getValue().equals(dropFingerprint(ie)));
         List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
-                e -> e.isAlive() && host.allowed(idOf(e.getItem())) && !skipDropUntil.containsKey(e.getId()));
+                e -> e.isAlive() && host.allowed(idOf(e.getItem()))
+                        && !dropFingerprint(e).equals(skippedDrops.get(e.getId())));
         if (drops.isEmpty()) { dropTargetId = -1; return false; }
         drops.sort(Comparator.comparingDouble(me::distanceToSqr));
         for (ItemEntity ie : drops) {
@@ -531,7 +539,7 @@ public final class Inventory {
             if (ie.getId() != dropTargetId) { dropTargetId = ie.getId(); dropBestDist = d; dropProgressTick = me.tickCount; }
             else if (d < dropBestDist - 0.25) { dropBestDist = d; dropProgressTick = me.tickCount; }
             else if (me.tickCount - dropProgressTick > 200) {
-                skipDropUntil.put(ie.getId(), me.tickCount + 600);
+                skippedDrops.put(ie.getId(), dropFingerprint(ie));
                 dropTargetId = -1;
                 continue;
             }
@@ -542,7 +550,8 @@ public final class Inventory {
         return false;
     }
 
-    public ItemStack equipBestTool(BlockState state) {
+    /** Best carried tool for {@code state} without mutating the main-hand slot. */
+    public ItemStack bestToolFor(BlockState state) {
         List<DigToolChoice.Candidate> candidates = new ArrayList<>();
         List<ItemStack> stacks = new ArrayList<>();
         candidates.add(new DigToolChoice.Candidate("", host.digYield(state, ItemStack.EMPTY), 1.0, -1, 1.0));
@@ -570,6 +579,18 @@ public final class Inventory {
             int packed = host.findInInventory(stack -> stack.isCorrectToolForDrops(state));
             if (packed >= 0) tool = host.inventoryItem(packed);
         }
+        return tool;
+    }
+
+    public String capabilityFingerprint() {
+        java.util.TreeMap<String, Integer> maxTier = new java.util.TreeMap<>();
+        for (DefaultStocking.Copy c : toolCopies()) maxTier.merge(c.kind(), c.tier(), Integer::max);
+        return "scaf=" + (scaffoldItem() != null) + "|tools=" + maxTier
+                + "|water=" + me.isInWater() + "|fire=" + me.fireImmune();
+    }
+
+    public ItemStack equipBestTool(BlockState state) {
+        ItemStack tool = bestToolFor(state);
         me.setItemSlot(EquipmentSlot.MAINHAND, tool);
         return tool;
     }
@@ -588,7 +609,7 @@ public final class Inventory {
         ItemEntity best = null; double bd = Double.MAX_VALUE;
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(radius, radius / 2, radius),
                 e -> e.isAlive() && idOf(e.getItem()).equals(item) && host.allowed(item)
-                        && !(e.getId() == dropIgnoreId && me.tickCount < dropIgnoreUntil))) {
+                        && !(e.getId() == dropIgnoreId && dropFingerprint(e).equals(dropIgnoreFingerprint)))) {
             BlockPos at = ie.blockPosition();
             if (level().getFluidState(at).is(FluidTags.LAVA)
                     || level().getFluidState(at.below()).is(FluidTags.LAVA)) continue;
@@ -608,7 +629,7 @@ public final class Inventory {
                 reporter.dbg("lost track of " + item + " drop at " + lastDropAt.toShortString()
                         + ": close but not picked up, resuming the hunt");
                 dropIgnoreId = drop.getId();
-                dropIgnoreUntil = me.tickCount + 600;
+                dropIgnoreFingerprint = dropFingerprint(drop);
                 dropWaitId = -1;
                 return false;
             }
@@ -644,9 +665,7 @@ public final class Inventory {
             most = spare;
             best = e.getKey();
         }
-        if (best != null) return best;
-        for (String id : SCAFFOLD_BLOCKS) if (inv.getOrDefault(id, 0) > 0) return id;
-        return null;
+        return best;
     }
 
     private static long toolScore(ItemStack s) {
@@ -656,7 +675,18 @@ public final class Inventory {
         return base + Math.max(0, s.getMaxDamage() - s.getDamageValue());
     }
 
-    private Map<String, Integer> reservedItems() {
+    public Map<String, Integer> reservedItems() {
+        return reservedItems(false);
+    }
+
+    /** Items reserved by kept, goal, order, and remaining plan steps. When {@code skipHeadCraftInputs}
+     *  is true, the active head Craft step's already-loaded inputs are omitted so furnace fuel
+     *  selection checks only future steps and standing reservations. */
+    public Map<String, Integer> reservedItemsForFuel() {
+        return reservedItems(true);
+    }
+
+    private Map<String, Integer> reservedItems(boolean skipHeadCraftInputs) {
         Map<String, Integer> reserved = new HashMap<>(kept);
         Companion brain = me.brain();
         Goal g = brain.goal();
@@ -668,13 +698,16 @@ public final class Inventory {
             });
             if (b.finish() != null) reserved.merge(b.finish().tool(), 1, Integer::max);
         }
+        boolean head = true;
         for (Step s : brain.plan()) {
             if (s instanceof Step.Craft c) {
                 if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);
                 for (String req : c.support().requires()) reserved.merge(req, 1, Integer::max);
-                for (Ingredient ing : c.recipe().inputs()) {
-                    int need = ing.count() * c.runs();
-                    for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
+                if (!skipHeadCraftInputs || !head) {
+                    for (Ingredient ing : c.recipe().inputs()) {
+                        int need = ing.count() * c.runs();
+                        for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
+                    }
                 }
             } else if (s instanceof Step.Build b) {
                 Blueprints.materials(b.build()).forEach((item, n) -> reserved.merge(item, n, Integer::max));
@@ -682,6 +715,7 @@ public final class Inventory {
             } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
                 reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
             }
+            head = false;
         }
         brain.order().ifPresent(o -> {
             if (!o.deny()) {

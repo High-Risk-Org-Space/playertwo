@@ -25,15 +25,10 @@ final class Estimates {
         Deque<String> changed = new ArrayDeque<>();
         for (String item : knowledge.sourced()) {
             Collection<Source> sources = knowledge.sourcesFor(item);
-            boolean anyFinite = false;
-            for (Source s : sources) if (Double.isFinite(availability.factor(s))) { anyFinite = true; break; }
             double best = Double.POSITIVE_INFINITY;
             for (Source s : sources) {
-                double f = availability.factor(s);
-                if (Double.isInfinite(f)) {
-                    if (s.kind() == Source.Kind.MOB && !anyFinite) f = 2.0;
-                    else continue;
-                }
+                double f = Availability.effectiveFactor(s, sources, availability);
+                if (Double.isInfinite(f)) continue;
                 best = Math.min(best, (s.cost() / Math.max(s.yield(), 0.01)) * f);
             }
             if (best < Double.POSITIVE_INFINITY) { cost.put(item, best); changed.add(item); }
