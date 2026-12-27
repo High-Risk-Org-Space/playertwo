@@ -254,9 +254,9 @@ public final class Ranching {
                 }
                 lureLagProgressTick = host.me().tickCount;
                 lureBlockedTick = -1;
-            } else if (herdDist < lureBestDist - 0.5) {
+            } else if (herdDist < lureBestDist - 0.25) {
                 lureBestDist = Math.min(lureBestDist, herdDist);
-                if (herdDist < lureOverallBestDist - 0.5) {
+                if (herdDist < lureOverallBestDist - 0.25) {
                     lureOverallBestDist = herdDist;
                     lureFetchesWithoutProgress = 0;
                 }
@@ -287,8 +287,9 @@ public final class Ranching {
                 } else {
                     lureBlockedTick = -1;
                     // Only real distance progress (approaching herd or reducing herdDist) resets
-                    // lureProgressTick; jitter/swimming alone must not suppress stall detection.
-                    if (lureProgressTick >= 0 && host.me().tickCount - lureProgressTick > 300) {
+                    // lureProgressTick; jitter/swimming alone must not suppress stall detection,
+                    // while 600t allows path replans and swimming across river banks.
+                    if (lureProgressTick >= 0 && host.me().tickCount - lureProgressTick > 600) {
                         lureStalled = true;
                         lureStalledDist = herdDist;
                         host.event("ranch", "lure", src.id(), basePoi, "stalled: herd made no progress toward base herd=" + herd.size() + " dist=" + (int) herdDist);
