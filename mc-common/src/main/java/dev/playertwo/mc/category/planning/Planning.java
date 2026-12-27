@@ -41,6 +41,7 @@ public final class Planning {
     private final PlanningHost host;
     private int wdProspectAdvances = -1;
     private int wdProspectProgressTick = -1;
+    private int wdEscapeAtTick = -1;
     private int jobProspectAdvances = -1;
     private final java.util.Set<String> failedAreaKeys = new java.util.HashSet<>();
 
@@ -85,19 +86,20 @@ public final class Planning {
     public boolean stuckAbort() {
         markWork();
         if (!host.pendingAbort()) return false;
-        host.pendingAbort(false); endJob(); host.releaseStation();
+        host.pendingAbort(false); wdEscapeAtTick = -1; endJob(); host.releaseStation();
         return true;
     }
 
     public void watchdog() {
         int t = host.me().tickCount;
-        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); host.pendingAbort(false); return; } // not working on anything
+        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); host.pendingAbort(false); wdEscapeAtTick = -1; return; } // not working on anything
         int inv = 0;
         inv = host.carriedCount();
         boolean moved = host.wdAnchor() == null || host.me().blockPosition().distSqr(host.wdAnchor()) > 4;
         boolean gained = inv != host.wdInv(), dug = host.mining() != host.wdMining() && host.mining() > 0;
         if (moved) { host.wdAnchor(host.me().blockPosition()); }
         if (moved || gained || dug || host.station() != null) host.wdProgressTick(t);
+        if (moved || gained || dug) wdEscapeAtTick = -1;
         // Only gaining the wanted item buys more search time. Any inventory change or
         // unrelated digging (pillaring/scaffold churn while searching for an unseen
         // block) resetting the clock let one cobbled_deepslate search run a whole
@@ -124,7 +126,7 @@ public final class Planning {
         }
         if (host.prospectActive() && !host.escaping() && host.approachTarget() == null
                 && (prospectProgress || t - wdProspectProgressTick < 200)) {
-            host.wdProgressTick(t); host.stuckLevel(0); host.pendingAbort(false); return;
+            host.wdProgressTick(t); host.stuckLevel(0); host.pendingAbort(false); wdEscapeAtTick = -1; return;
         }
         if (t - host.wdProgressTick() < STUCK_TICKS) return;
         host.wdProgressTick(t); host.stuckLevel(host.stuckLevel() + 1);
@@ -142,10 +144,16 @@ public final class Planning {
         // path failing) is only ~3 below the heightmap, so below(6) never fired and
         // every gather failed "can't get to" in place (foundation run 50664070271).
         boolean enclosed = host.enclosedHere();
-        if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.below(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
+        if (wdEscapeAtTick < 0 && host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.below(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) {
+            wdEscapeAtTick = t;
+            host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up");
+        }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
-        if (host.stuckLevel() >= 2 && !host.escaping() && !host.prospectActive()) host.pendingAbort(true); // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)
+        if (host.stuckLevel() >= 2 && !host.escaping() && !host.prospectActive()) {
+            wdEscapeAtTick = -1;
+            host.pendingAbort(true); // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)
+        }
         else if (host.me().onGround()) host.me().getJumpControl().jump();
     }
 

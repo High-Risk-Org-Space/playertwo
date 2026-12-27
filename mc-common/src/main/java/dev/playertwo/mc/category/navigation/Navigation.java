@@ -295,14 +295,14 @@ public final class Navigation {
         // Walking but not closing (path ended under a cliff, circling a ravine):
         // the component escalates itself to a dig/bridge/pillar route. Callers
         // used to each watch their own stall timer and escalate by hand.
-        if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater())) {
+        if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater() || me.onClimbable())) {
             me.getNavigation().stop();
             gotoReachProgressAt = me.tickCount;
             host.startApproach(work, true);
             return false;
         }
         if (!me.getNavigation().isDone()) return false; // walking route already owns movement
-        if (!me.onGround() && !me.isInWater()) return false; // plan from where we land
+        if (!me.onGround() && !me.isInWater() && !me.onClimbable()) return false; // plan from where we land
         var path = me.isInWater() ? null : pathTo(work);
         // If standing on the reach node itself but slightly off-center (> REACH_SQ), step to block center
         // instead of issuing a 0-step vanilla nav path that completes without moving.
@@ -1157,7 +1157,9 @@ public final class Navigation {
         BlockPos np0 = new BlockPos(node[0], node[1], node[2]);
         boolean swimNode = level().getFluidState(np0).is(net.minecraft.tags.FluidTags.WATER)
                 || level().getFluidState(np0.above()).is(net.minecraft.tags.FluidTags.WATER);
-        if (!me.onGround() && !(swimNode && me.isInWater())) return false;
+        boolean climbNode = level().getBlockState(np0).is(BlockTags.CLIMBABLE)
+                || level().getBlockState(np0.below()).is(BlockTags.CLIMBABLE);
+        if (!me.onGround() && !(swimNode && me.isInWater()) && !(climbNode && me.onClimbable())) return false;
         // Sand/gravel in feet or head is not arrival: the column is still falling
         // through the node and counting it steps the body into the pile.
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
