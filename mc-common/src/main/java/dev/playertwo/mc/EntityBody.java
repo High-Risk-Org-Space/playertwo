@@ -2109,6 +2109,8 @@ final class EntityBody implements Body {
         public boolean restocking() { return restocking; }
         public void restocking(boolean value) { restocking = value; }
         public boolean approachActive() { return approachNodes != null; }
+        public BlockPos approachTarget() { return approachTarget; }
+        public void clearApproach(String reason) { EntityBody.this.clearApproach(reason); }
         public int restockWant() { return restockWant; }
         public BlockPos restockAt() { return restockAt; }
         public void restockAt(BlockPos pos) { restockAt = pos; }
@@ -2951,6 +2953,7 @@ final class EntityBody implements Body {
         public void endJob() { EntityBody.this.endJob(); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
         public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public void clearApproach(String reason) { EntityBody.this.clearApproach(reason); }
         public void clearSearchLeg() { searchLegTarget = null; }
         public void noteProgress() { EntityBody.this.noteProgress(); }
         public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }

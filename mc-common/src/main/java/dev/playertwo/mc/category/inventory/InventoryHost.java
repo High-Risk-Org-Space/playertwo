@@ -41,6 +41,8 @@ public interface InventoryHost {
     void markWork();
     void patient();
     boolean approachActive();
+    BlockPos approachTarget();
+    void clearApproach(String reason);
     boolean navSkippedNear(BlockPos p);
     void travelNav(BlockPos to);
     void gotoWithinReach(BlockPos to);

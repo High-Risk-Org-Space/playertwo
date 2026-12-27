@@ -81,6 +81,7 @@ public final class Inventory {
     private int dropTargetId = -1;
     private int dropProgressTick;
     private double dropBestDist;
+    private BlockPos dropNavTarget;
 
     private int dropWaitId = -1;
     private int dropWaitSince;
@@ -537,6 +538,13 @@ public final class Inventory {
         return pos.toShortString() + "|" + host.cellFingerprint(pos) + "|free=" + freeSlots();
     }
 
+    private void clearDropApproach(String reason) {
+        if (dropNavTarget != null && dropNavTarget.equals(host.approachTarget())) {
+            host.clearApproach(reason);
+        }
+        dropNavTarget = null;
+    }
+
     public boolean approachDrops() {
         if (!me.onGround() && !me.isInWater() && !host.approachActive()) return false;
         skippedDrops.entrySet().removeIf(e -> !(level().getEntity(e.getKey()) instanceof ItemEntity ie)
@@ -544,7 +552,7 @@ public final class Inventory {
         List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
                 e -> e.isAlive() && host.allowed(idOf(e.getItem()))
                         && !dropFingerprint(e).equals(skippedDrops.get(e.getId())));
-        if (drops.isEmpty()) { dropTargetId = -1; return false; }
+        if (drops.isEmpty()) { dropTargetId = -1; clearDropApproach("drop collected or gone"); return false; }
         drops.sort(Comparator.comparingDouble(me::distanceToSqr));
         for (ItemEntity ie : drops) {
             double d = me.distanceToSqr(ie);
@@ -555,10 +563,16 @@ public final class Inventory {
                 dropTargetId = -1;
                 continue;
             }
-            if (d > 2.25) host.travelNav(ie.blockPosition());
-            else me.getMoveControl().setWantedPosition(ie.getX(), ie.getY(), ie.getZ(), 1.0);
+            if (d > 2.25) {
+                dropNavTarget = ie.blockPosition().immutable();
+                host.travelNav(dropNavTarget);
+            } else {
+                clearDropApproach("within drop pickup reach");
+                me.getMoveControl().setWantedPosition(ie.getX(), ie.getY(), ie.getZ(), 1.0);
+            }
             return true;
         }
+        clearDropApproach("all nearby drops skipped");
         return false;
     }
 

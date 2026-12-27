@@ -113,9 +113,7 @@ public final class Breaking {
         if (host.count("minecraft:water_bucket") > 0 && lava != null) {
             host.prospectActive(false);
             host.clearSearchLeg();
-            castDryTicks = 0;
-            castDryTarget = null;
-            castDryScanTick = 0;
+            clearCastDryApproach("lava source in sight");
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(lava)) > REACH_SQ) {
                 host.travelNav(lava.above(2));
                 return Status.RUNNING;
@@ -132,9 +130,7 @@ public final class Breaking {
         }
         if (host.count("minecraft:water_bucket") == 0) {
             host.prospectActive(false);
-            castDryTicks = 0;
-            castDryTarget = null;
-            castDryScanTick = 0;
+            clearCastDryApproach("refilling water bucket");
             if (host.count("minecraft:bucket") == 0) {
                 host.endJob(); host.fail("I need a bucket to cast " + src.id() + " from lava and water");
                 return Status.FAILED;
@@ -182,14 +178,11 @@ public final class Breaking {
             // In open water with no dry land found yet: swim/search on surface instead of stairDown into the ocean.
             BlockPos here = me.blockPosition();
             if (!host.solid(here.below()) || !host.level().getFluidState(here.below()).isEmpty()) {
-                castDryTarget = null;
-                castDryTicks = 0;
+                clearCastDryApproach("casting relocation on surface");
                 return host.searchStep(src, false);
             }
         } else if (me.onGround()) {
-            castDryTicks = 0;
-            castDryTarget = null;
-            castDryScanTick = 0;
+            clearCastDryApproach("standing on dry ground");
         }
         int lavaY = host.level().getMinBuildHeight() + 10;
         BlockPos p = me.blockPosition();
@@ -220,6 +213,15 @@ public final class Breaking {
             }
         }
         return best;
+    }
+
+    private void clearCastDryApproach(String reason) {
+        if (castDryTarget != null && castDryTarget.equals(host.approachTarget())) {
+            host.clearApproach(reason);
+        }
+        castDryTicks = 0;
+        castDryTarget = null;
+        castDryScanTick = 0;
     }
 
     private boolean isValidCastDryTarget(BlockPos pos) {

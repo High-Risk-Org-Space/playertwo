@@ -110,6 +110,7 @@ public interface BreakingHost {
     void giveItem(String id, int n);
     void endJob();
     void travelNav(BlockPos to);
+    void clearApproach(String reason);
     void clearSearchLeg();
     void noteProgress();
     BlockPos nearestDrySpot();
