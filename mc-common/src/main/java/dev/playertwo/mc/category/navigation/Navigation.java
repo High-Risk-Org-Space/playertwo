@@ -1253,9 +1253,13 @@ public final class Navigation {
 
     public void placementNeeded(BlockPos work) {
         if (!host.approachRestockTried() && me.tickCount >= host.restockBlockedUntil()) {
+            int want = Math.min(64, Math.max(RESTOCK, host.approachPlacements() + 4));
+            // Clear the committed approach so restock()'s gotoWithinReach(block) walks to the
+            // scaffold block instead of re-entering followApproach() on the stalled work path.
+            host.clearApproach("restocking scaffold blocks");
             host.approachRestockTried(true);
             host.restocking(true);
-            host.restockWant(Math.min(64, Math.max(RESTOCK, host.approachPlacements() + 4)));
+            host.restockWant(want);
             host.dbg("approach needs blocks to place: collecting " + host.restockWant());
             return;
         }

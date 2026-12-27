@@ -43,8 +43,8 @@ public final class Planning {
     private int wdProspectProgressTick = -1;
     private int jobProspectAdvances = -1;
     private boolean wdEscapeTried;
+    private boolean wdWasEscaping;
     private BlockPos wdStuckOrigin;
-    private final java.util.Set<String> failedAreaKeys = new java.util.HashSet<>();
 
     public Planning(PlanningHost host) {
         this.host = host;
@@ -93,7 +93,12 @@ public final class Planning {
 
     public void watchdog() {
         int t = host.me().tickCount;
-        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); wdEscapeTried = false; wdStuckOrigin = null; host.pendingAbort(false); return; } // not working on anything
+        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); wdEscapeTried = false; wdWasEscaping = false; wdStuckOrigin = null; host.pendingAbort(false); return; } // not working on anything
+        boolean escaping = host.escaping();
+        if (wdWasEscaping && !escaping && host.surfaceHere()) {
+            host.stuckLevel(0); wdEscapeTried = false; wdStuckOrigin = null; host.wdProgressTick(t); host.pendingAbort(false);
+        }
+        wdWasEscaping = escaping;
         int inv = 0;
         inv = host.carriedCount();
         boolean moved = host.wdAnchor() == null || host.me().blockPosition().distSqr(host.wdAnchor()) > 4;
@@ -163,6 +168,7 @@ public final class Planning {
         BlockPos p = host.me().blockPosition();
         return host.level().dimension().location() + "|chunk " + (p.getX() >> 4) + "," + (p.getZ() >> 4)
                 + "|" + (host.surfaceHere() ? "surface" : "underground")
+                + "|" + (host.level().isDay() ? "day" : "night")
                 + "|" + new java.util.TreeMap<>(host.inventory())
                 + "|" + new java.util.TreeMap<>(host.stored())
                 + "|seen" + host.seen().snapshot();
@@ -196,21 +202,7 @@ public final class Planning {
                 && (source.kind() != Source.Kind.CHEST || host.stuckLevel() >= 2)
                 && host.ascend()) { host.pendingAbort(false); markWork(); return Status.RUNNING; }
         if (source.kind() == Source.Kind.BLOCK && host.replantAt() != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) host.pendingAbort(false); // waiting on our tree is progress
-        BlockPos here = host.me().blockPosition();
-        // Only cache failed chunk+cell keys for stationary sources; roving mobs move or despawn
-        // while the companion stays in the same chunk, so chunk-banning them soft-locks retries.
-        boolean cacheAreaFailure = source.kind() != Source.Kind.MOB && source.kind() != Source.Kind.RANCH;
-        String areaKey = source.kind() + "|" + source.id() + "|" + (here.getX() >> 4) + "," + (here.getZ() >> 4) + "|" + host.cellFingerprint(here);
-        if (cacheAreaFailure && failedAreaKeys.contains(areaKey)) {
-            endJob();
-            host.fail("already failed to reach " + source.id() + " in chunk " + (here.getX() >> 4) + "," + (here.getZ() >> 4));
-            return Status.FAILED;
-        }
         if (stuckAbort()) {
-            if (cacheAreaFailure) {
-                if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
-                failedAreaKeys.add(areaKey);
-            }
             host.fail((host.belowWide(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
             return Status.FAILED;
         }
@@ -370,6 +362,16 @@ public final class Planning {
             host.event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + host.searchPlan().describe());
         }
         if (host.searchPlan().exhausted()) {
+            if (src.kind() == Source.Kind.MOB && host.jobItem() != null
+                    && host.count(host.jobItem()) > host.jobBaseline()) {
+                host.event("gather", "search", "reanchor", host.me().blockPosition(),
+                        src.id() + " gained items during patrol; re-anchoring search");
+                host.jobAnchor(host.me().blockPosition());
+                host.jobBaseline(host.count(host.jobItem()));
+                host.searchPlan(null);
+                host.searchLegTarget(null);
+                return Status.RUNNING;
+            }
             String why = "searched every ring/bearing around " + host.searchPlan().describe()
                     + " without finding " + src.id();
             host.event("gather", "search", "exhausted", host.me().blockPosition(), why);
