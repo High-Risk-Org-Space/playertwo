@@ -140,6 +140,15 @@ public final class Navigation {
                     host.clearApproach("no route to exact target");
                     if (host.searchLegTarget() != null && to.equals(host.searchLegTarget())
                             && me.blockPosition().distSqr(to) > 9) {
+                        if (host.scaffoldItem() == null && !host.restocking() && me.tickCount >= host.restockBlockedUntil()
+                                && dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null),
+                                        new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
+                                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, true, 5_000) != null) {
+                            host.navPlanTarget(null);
+                            host.navPlanFailedUntil(0);
+                            placementNeeded(to);
+                            return;
+                        }
                         host.navPlanTarget(null);
                         host.navPlanFailedUntil(0);
                         host.skipApproach(to, "no route to search leg");
@@ -1137,7 +1146,7 @@ public final class Navigation {
             // node's centre first, then charge the step like a player.
             double nodeFlat = Math.hypot(me.getX() - c.x, me.getZ() - c.z);
             double prevFlat = Math.hypot(me.getX() - (prev[0] + 0.5), me.getZ() - (prev[2] + 0.5));
-            if (stepUp && !me.isInWater() && nodeFlat < 1.1 && prevFlat > 0.4) host.approachBackingUp(true);
+            if (stepUp && me.onGround() && !me.isInWater() && nodeFlat < 1.1 && prevFlat > 0.4) host.approachBackingUp(true);
             if (host.approachBackingUp()) {
                 if (prevFlat < 0.35 || !stepUp) host.approachBackingUp(false);
                 else {

@@ -61,6 +61,7 @@ public interface BreakingHost {
     int noProgress(int value);
     boolean prospectActive();
     boolean prospectActive(boolean value);
+    void prospectId(String value);
     int lastProspectTick();
     int lastProspectTick(int value);
     boolean restocking();
@@ -125,6 +126,9 @@ public interface BreakingHost {
     void aimAtTrunk();
     boolean gotoWithinReach(BlockPos work);
     void giveUp(String reason);
+    void noteProgress();
+    BlockPos nearestDrySpot();
+    BlockPos placeableStandCell();
     BlockPos unobstructedStandSpot(BlockPos t);
     boolean isSkipped(BlockPos p);
     void skipBlock(BlockPos p, String reason);

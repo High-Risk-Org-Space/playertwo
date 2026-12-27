@@ -41,7 +41,7 @@ public final class Breaking {
 
     // Flatten state: only Breaking reads or writes it.
     private BlockPos flattenAt, flattenTarget;
-    private int flattenSkipped;
+    private int flattenSkipped, castDryTicks;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
     private final Map<String, Double> digYieldCache = new HashMap<>();
 
@@ -135,9 +135,21 @@ public final class Breaking {
             }
             return host.searchStep(src, false);
         }
-        // Water carried, no lava in sight: dig to the lava level and branch.
+        // Water carried, no lava in sight: walk to dry ground if swimming, then dig to the lava level and branch.
+        host.prospectId(src.id());
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
+        if (me.isInWater()) {
+            BlockPos dry = host.nearestDrySpot();
+            if (dry == null) dry = host.placeableStandCell();
+            if (dry != null && ++castDryTicks <= 2400) {
+                host.noteProgress();
+                host.travelNav(dry);
+                return Status.RUNNING;
+            }
+        } else if (me.onGround()) {
+            castDryTicks = 0;
+        }
         int lavaY = host.level().getMinBuildHeight() + 10;
         BlockPos p = me.blockPosition();
         if (p.getY() > lavaY + 1) return host.stairDown(p) ? Status.RUNNING : Status.RUNNING;

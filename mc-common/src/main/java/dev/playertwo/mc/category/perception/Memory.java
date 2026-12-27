@@ -45,6 +45,7 @@ public final class Memory {
      *  base return has somewhere to go even without a shelter build. */
     public void noteStorage(BlockPos at) {
         BlockPos known = poiAt(Pois.Kind.STORAGE);
+        if (known != null && (!level().hasChunkAt(known) || level().getBlockEntity(known) != null)) return;
         if (known == null || !known.equals(at))
             registerPoi(Pois.Kind.STORAGE, "storage chest", at, 8, "observed");
     }

@@ -2909,6 +2909,7 @@ final class EntityBody implements Body {
         public int noProgress(int value) { noProgress = value; return noProgress; }
         public boolean prospectActive() { return prospectActive; }
         public boolean prospectActive(boolean value) { prospectActive = value; return prospectActive; }
+        public void prospectId(String value) { prospectId = value; }
         public int lastProspectTick() { return lastProspectTick; }
         public int lastProspectTick(int value) { lastProspectTick = value; return lastProspectTick; }
         public boolean restocking() { return restocking; }
@@ -2973,6 +2974,9 @@ final class EntityBody implements Body {
         public void aimAtTrunk() { EntityBody.this.aimAtTrunk(); }
         public boolean gotoWithinReach(BlockPos work) { return EntityBody.this.gotoWithinReach(work); }
         public void giveUp(String reason) { EntityBody.this.giveUp(reason); }
+        public void noteProgress() { EntityBody.this.noteProgress(); }
+        public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
+        public BlockPos placeableStandCell() { return EntityBody.this.placeableStandCell(); }
         public BlockPos unobstructedStandSpot(BlockPos t) { return navigation.unobstructedStandSpot(t); }
         public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
         public void skipBlock(BlockPos p, String reason) { skipRegistry.record(p.getX(), p.getY(), p.getZ(), me.tickCount, reason, cellFingerprint(p)); }
