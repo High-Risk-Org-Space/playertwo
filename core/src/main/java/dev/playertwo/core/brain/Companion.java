@@ -56,7 +56,10 @@ public final class Companion {
     private int planRetries;
     /** Exclusions clear only on recorded state change, never on rest alone. */
     private final dev.playertwo.core.plan.ExclusionGate exclusionGate = new dev.playertwo.core.plan.ExclusionGate();
-    private int undergroundRetries;
+    /** Waiting on an explicit body.escaping() true -> false transition before retrying or replanning. */
+    private boolean waitingForEscape;
+    /** Remaining block count when the active Step.Build started or last made progress. */
+    private int stepBuildRemaining = -1;
     /** Machine setups already built for the current explicit order chain, so a station that still
      *  does not register as standing is not rebuilt forever. Cleared by the next explicit order. */
     private final Set<String> autoBuilt = new HashSet<>();
@@ -221,7 +224,7 @@ public final class Companion {
                         + "; categories=" + Composition.of(g).stream()
                                 .map(stage -> stage.category().label() + ": " + stage.what())
                                 .collect(java.util.stream.Collectors.joining(" -> ")));
-        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); undergroundRetries = 0; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
         prereqIndex = 0; prereqDone = false; locatorTried = false; locatorLogged = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
@@ -1184,8 +1187,10 @@ public final class Companion {
         }
         Step s = steps.peek();
         if (s == null) { // re-plan against real inventory: plan exhausted, goal unmet (yield shortfall)
-            pendingReplan = "trigger=plan-exhausted classification=chance-or-self have="
-                    + body.inventory().getOrDefault(item, 0) + " need=" + count + " remaining-before=[]";
+            pendingReplan = "trigger=plan-exhausted classification=chance:yield-shortfall have="
+                    + body.inventory().getOrDefault(item, 0) + " need=" + count
+                    + (lastStep != null ? " lastStep=" + describe(lastStep) : "")
+                    + " remaining-before=[]";
             body.decision("replan", item, "plan steps exhausted, have="
                     + body.inventory().getOrDefault(item, 0) + " need=" + count + "; " + pendingReplan);
             planned = false; return PlanResult.RUNNING;
@@ -1195,6 +1200,7 @@ public final class Companion {
             // Steps are composition nodes; the trace names the primitives
             // actually executed (docs/architecture-spec.md).
             stepStartHave = s instanceof Step.Gather g ? body.inventory().getOrDefault(g.item(), 0) : -1;
+            stepBuildRemaining = s instanceof Step.Build b ? totalRemaining(body.remainingBuild(b.build())) : -1;
             body.decision("step-start", item, s + " primitives=" + s.primitives() + " remainingBefore=" + steps
                     + (stepStartHave >= 0 ? " haveBefore=" + stepStartHave : ""));
         }
@@ -1205,8 +1211,12 @@ public final class Companion {
         else if (s instanceof Step.Build b) {
             // The structure goes up where the companion stands now that its materials are in
             // hand; the body anchors it there once, then places a cell a tick like a build order.
-            if (buildStep != s) { buildStep = s; body.beginBuild(b.build()); }
+            if (buildStep != s) { buildStep = s; body.beginBuild(b.build()); stepBuildRemaining = totalRemaining(body.remainingBuild(b.build())); }
             st = body.build(b.build());
+            if (st == Status.RUNNING) {
+                int remainingNow = totalRemaining(body.remainingBuild(b.build()));
+                if (stepBuildRemaining < 0 || remainingNow < stepBuildRemaining) stepBuildRemaining = remainingNow;
+            }
         } else st = body.craft(((Step.Craft) s).recipe(), ((Step.Craft) s).runs(), ((Step.Craft) s).support());
         if (st != Status.RUNNING) {
             body.debug("step " + st + ": " + s);
@@ -1221,7 +1231,7 @@ public final class Companion {
             }
         }
         if (st == Status.SUCCESS) {
-            steps.poll(); failures = 0; lastStepProblem = ""; lastStepProblemItem = "";
+            steps.poll(); failures = 0; waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
             // Felling a whole tree or ore vein can yield more than the step
             // asked for: only then is the remaining plan wrong. Exact yield
             // must not discard B/C and replan (plan stability, audit 1:
@@ -1278,38 +1288,50 @@ public final class Companion {
                 return PlanResult.RUNNING;
             }
             if (!body.problem().isEmpty()) { lastStepProblem = body.problem(); lastStepProblemItem = item; }
-            // Wedged underground escaping is not the source's fault: excluding every source
-            // in turn made iron_pickaxe terminal in 9 s (iron run 50617951856), and
-            // re-planning from scratch every tick at unlimited tick rate blew the server
-            // watchdog (diamond run 50618870219, 60 s tick in executePlan). Keep the plan
-            // and step; retry as-is while the escape cooldown lets work proceed.
-            if (body.problem().contains("can't get out from underground") && ++undergroundRetries <= 20)
+            Body.FailureCause causeKind = body.failureCause();
+            // Wait only on an explicit escaping true -> false transition; never spin blind
+            // retry counters when escape is inactive on unchanged state.
+            if (causeKind == Body.FailureCause.UNDERGROUND_TRAPPED && body.escaping()) {
+                if (!waitingForEscape) {
+                    waitingForEscape = true;
+                    body.debug("waiting for underground escape transition before retrying " + s);
+                }
                 return PlanResult.RUNNING;
-            undergroundRetries = 0;
-            // A build step that failed part-way (wedged in a structure's gap, say) retries
-            // finishing the same structure before any replan: replanning against the
-            // half-built station standing nearby would skip the unfinished cells and
-            // plan the craft against a structure that cannot run it (arena run
-            // 50910470689: alfheim portal missing its west pool, craft waiting on it).
-            if (s instanceof Step.Build && ++failures < 3) {
-                body.debug("build step failed, retrying the same structure: " + body.problem());
+            }
+            if (waitingForEscape && !body.escaping()) {
+                waitingForEscape = false;
+                body.debug("underground escape ended; retrying step " + s);
                 return PlanResult.RUNNING;
+            }
+            waitingForEscape = false;
+            // Retry a Step.Build only when structured build-progress delta shows blocks were
+            // actually placed since the last failure; a zero-delta stall replans immediately.
+            int buildPlacedDelta = 0;
+            if (s instanceof Step.Build b) {
+                int remainingNow = totalRemaining(body.remainingBuild(b.build()));
+                buildPlacedDelta = stepBuildRemaining >= 0 ? Math.max(0, stepBuildRemaining - remainingNow) : 0;
+                if (buildPlacedDelta > 0) {
+                    stepBuildRemaining = remainingNow;
+                    body.debug("build step failed after placing " + buildPlacedDelta + " block(s) (remaining="
+                            + remainingNow + "); continuing: " + body.problem());
+                    return PlanResult.RUNNING;
+                }
             }
             // A failed step never triggers base return: that is a state check
             // (tools running out + pack full), independent of the current goal.
-            // Record why the remaining plan is being discarded, with a classification
-            // candidate, so the next plan-chosen can be audited: chance outcome
-            // (empty branch, drop, tool wear) and outside influence legitimately
-            // replan; a craft/build execution failure is self-induced until the
-            // quoted problem shows otherwise.
+            // Record why the remaining plan is being discarded, with a structured
+            // classification so the next plan-chosen can be audited.
             String stepKind = s instanceof Step.Craft ? "craft" : s instanceof Step.Build ? "build" : "gather";
             String cause = body.problem().isEmpty() ? "no-problem-recorded" : body.problem();
-            String classification = body.problem().contains("right tool") ? "chance:missing-tool"
+            String causeTag = causeKind.name().toLowerCase(java.util.Locale.ROOT);
+            String classification = causeKind == Body.FailureCause.MISSING_TOOL ? "chance:missing-tool"
+                    : causeKind == Body.FailureCause.UNDERGROUND_TRAPPED ? "outside:underground"
                     : s instanceof Step.Gather g && g.source().prospectable() ? "chance:prospect"
-                    : s instanceof Step.Gather ? "outside:gather"
-                    : stepKind + "-failed:" + cause;
+                    : s instanceof Step.Gather ? "outside:gather:" + causeTag
+                    : "self:" + stepKind + "-failed:" + causeTag + ":" + cause;
             pendingReplan = "trigger=step-failed classification=" + classification + " step=" + s
                     + " problem=" + cause
+                    + (s instanceof Step.Build ? " placedDelta=" + buildPlacedDelta : "")
                     + " have=" + body.inventory().getOrDefault(item, 0) + " need=" + count
                     + " remaining-before=" + steps;
             body.decision("replan", item, pendingReplan);
@@ -1323,8 +1345,9 @@ public final class Companion {
                     frames.append(cls.substring(cls.lastIndexOf('.') + 1))
                             .append('.').append(trace[i].getMethodName()).append(':').append(trace[i].getLineNumber());
                 }
-                body.debug("unexpected " + stepKind + " failure: item=" + item + " step=" + s
+                body.debug("unexpected " + stepKind + " failure: cause=" + causeTag + " item=" + item + " step=" + s
                         + " problem=" + cause + " have=" + body.inventory().getOrDefault(item, 0) + "/" + count
+                        + (s instanceof Step.Build ? " placedDelta=" + buildPlacedDelta : "")
                         + " failures=" + failures + " remaining=" + steps + " trace=[" + frames + "]");
             }
             planned = false;
@@ -1332,20 +1355,21 @@ public final class Companion {
             // next plan takes another route; only repeated failures with no new route give up.
             // A missing/broken tool is not the source's fault: re-planning crafts a replacement
             // and tries the same source again, so it is not excluded.
-            boolean toolFailure = body.problem().contains("right tool");
+            boolean toolFailure = causeKind == Body.FailureCause.MISSING_TOOL;
             // Generated ore: an empty branch or a wedged shaft relocates the dig, it does
             // not rule the ore out. Re-plan (resupplying tools/food as needed) and dig again
             // rather than refusing diamond etc. because none was visible at the surface.
             if (!toolFailure && s instanceof Step.Gather g && g.source().prospectable()
-                    && !body.problem().contains("left the work area")
-                    && !body.problem().contains("does not generate here")) {
+                    && causeKind != Body.FailureCause.OUTSIDE_WORK_AREA
+                    && causeKind != Body.FailureCause.DOES_NOT_GENERATE_HERE) {
                 body.debug("ore gather failed (" + body.problem() + "); relocating prospecting for " + g.source().id());
                 failures = 0;
                 return PlanResult.RUNNING;
             }
-            boolean newRoute = !toolFailure && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().kind() + "|" + g.source().id());
+            boolean newRoute = !toolFailure && causeKind != Body.FailureCause.UNDERGROUND_TRAPPED
+                    && s instanceof Step.Gather g && failedSources.add(g.item() + "|" + g.source().kind() + "|" + g.source().id());
             if (newRoute) exclusionGeneration++;
-            if (!toolFailure && s instanceof Step.Gather g) {
+            if (!toolFailure && causeKind != Body.FailureCause.UNDERGROUND_TRAPPED && s instanceof Step.Gather g) {
                 // No oak here means no oak in any form: without this, charcoal for torches
                 // re-planned through oak_wood, stripped_oak_log and stripped_oak_wood, each a
                 // long wander, before trying the birch standing all around (foundation run
@@ -1422,6 +1446,12 @@ public final class Companion {
 
     // ---- building -------------------------------------------------------------
 
+    private static int totalRemaining(Map<String, Integer> remaining) {
+        int sum = 0;
+        for (int n : remaining.values()) sum += Math.max(0, n);
+        return sum;
+    }
+
     /** The build order being worked on (by identity: resuming the same order keeps its anchor and material). */
     private Goal.Build buildSeen;
     /** The same order with placeholder items resolved to real ones; null while choosing. */
@@ -1432,8 +1462,10 @@ public final class Companion {
     private final Set<String> buildTried = new HashSet<>();
     /** Placement failures for this build order; a wedged attempt is retried, not terminal. */
     private int buildFailures;
-    /** The shelter chest could not be got here (no wood at all): build the hut without it rather than not at all. */
-    private boolean buildSkipChest;
+    /** Remaining block count when the active Goal.Build last placed a block. */
+    private int buildRemaining = -1;
+    /** Optional placement items skipped for this build because they were ungettable here. */
+    private final Set<String> buildSkippedOptional = new HashSet<>();
     /** The shelter bed could not be got here (no wool): build without it; respawn stays world spawn. */
     private boolean buildSkipBed;
     /** Exact build materials whose obtain failed once while other materials were still
@@ -1446,7 +1478,8 @@ public final class Companion {
     private void tickBuild(Goal.Build b) {
         if (buildSeen != b) {
             buildSeen = b; buildResolved = null; buildChoice.clear(); buildTried.clear();
-            planned = false; failures = 0; buildFailures = 0; buildSkipChest = false; buildSkipBed = false; buildDeferred.clear();
+            planned = false; failures = 0; buildFailures = 0; buildRemaining = -1;
+            buildSkippedOptional.clear(); buildSkipBed = false; buildDeferred.clear();
             body.beginBuild(b);
         }
         if (buildResolved == null && !resolveBuild(b)) return; // resolveBuild finishes the goal if no material is gettable
@@ -1461,9 +1494,17 @@ public final class Companion {
             return;
         }
         Map<String, Integer> inv = body.inventory();
+        // Required shell placements gather before optional interior placements so
+        // optional furnishings never starve structural blocks.
+        Set<String> requiredItems = new HashSet<>();
+        for (Goal.Placement pl : buildResolved.placements()) if (!pl.optional()) requiredItems.add(pl.item());
+        dev.playertwo.core.blueprint.Blueprints.extras(buildResolved).keySet().forEach(requiredItems::add);
+        boolean requiredMissing = remaining.entrySet().stream()
+                .anyMatch(o -> requiredItems.contains(o.getKey()) && inv.getOrDefault(o.getKey(), 0) < o.getValue());
         for (var e : new TreeMap<>(remaining).entrySet()) {
             int have = inv.getOrDefault(e.getKey(), 0);
             if (have >= e.getValue()) continue;
+            if (requiredMissing && !requiredItems.contains(e.getKey())) continue;
             boolean othersMissing = remaining.entrySet().stream().anyMatch(o ->
                     !o.getKey().equals(e.getKey()) && inv.getOrDefault(o.getKey(), 0) < o.getValue());
             if (buildDeferred.contains(e.getKey()) && othersMissing) continue;
@@ -1480,11 +1521,14 @@ public final class Companion {
                     planned = false;
                     String group = buildChoice.entrySet().stream()
                             .filter(c -> c.getValue().equals(e.getKey())).map(Map.Entry::getKey).findFirst().orElse(null);
+                    boolean optionalOnly = !requiredItems.contains(e.getKey())
+                            && buildResolved.placements().stream()
+                                    .anyMatch(pl -> pl.optional() && pl.item().equals(e.getKey()));
                     if (dev.playertwo.core.blueprint.Blueprints.BED.equals(group) && !buildSkipBed) {
                         // No wool gettable here: every bed colour fails the same way, so don't
                         // try all sixteen. The hut still stands; respawn stays world spawn.
                         buildSkipBed = true;
-                        body.debug("build shelter: no bed gettable here (" + planProblem + "), building without one");
+                        body.debug("build " + b.name() + ": no bed gettable here (" + planProblem + "), building without one");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
                                 .filter(pl -> !pl.item().endsWith("_bed")).toList(), b.finish(), b.formed());
                     } else if (group == null && !buildDeferred.contains(e.getKey()) && othersMissing) {
@@ -1493,11 +1537,10 @@ public final class Companion {
                         buildDeferred.add(e.getKey());
                         body.debug("build material " + e.getKey() + " deferred until other materials gathered (" + planProblem + ")");
                         continue;
-                    } else if (group == null && b.name().equals("shelter") && e.getKey().equals("minecraft:chest") && !buildSkipChest) {
-                        buildSkipChest = true;
-                        body.debug("build shelter: no chest gettable here (" + planProblem + "), building without one");
+                    } else if (group == null && optionalOnly && buildSkippedOptional.add(e.getKey())) {
+                        body.debug("build " + b.name() + ": optional " + e.getKey() + " ungettable here (" + planProblem + "), skipping");
                         buildResolved = new Goal.Build(b.name(), buildResolved.placements().stream()
-                                .filter(pl -> !pl.item().equals("minecraft:chest")).toList(), b.finish(), b.formed());
+                                .filter(pl -> !(pl.optional() && pl.item().equals(e.getKey()))).toList(), b.finish(), b.formed());
                     } else if (group == null) { // an exact material (obsidian): no substitute to fall through to
                         recordProblem(planProblem);
                         ended("failed", lastProblem);
@@ -1538,10 +1581,14 @@ public final class Companion {
      * the body rotates to another cell on retry. Only repeated failures give up, like a plan step.
      */
     private void buildStep(Goal.Build b) {
+        if (buildRemaining < 0) buildRemaining = totalRemaining(body.remainingBuild(buildResolved));
         Status st = body.build(buildResolved);
-        if (st == Status.SUCCESS) { buildFailures = 0; clearProblem(); finish("Built the " + b.name() + "."); }
+        int remainingNow = totalRemaining(body.remainingBuild(buildResolved));
+        int placedDelta = Math.max(0, buildRemaining - remainingNow);
+        if (placedDelta > 0) { buildRemaining = remainingNow; buildFailures = 0; }
+        if (st == Status.SUCCESS) { buildFailures = 0; buildRemaining = -1; clearProblem(); finish("Built the " + b.name() + "."); }
         else if (st == Status.FAILED && ++buildFailures < 3) {
-            body.debug("build " + b.name() + " attempt failed (" + buildFailures + "), retrying: " + body.problem());
+            body.debug("build " + b.name() + " attempt failed (" + buildFailures + ", placedDelta=" + placedDelta + "), retrying: " + body.problem());
         } else if (st == Status.FAILED) {
             trouble("I couldn't build the " + b.name(), "something is in the way");
             ended("failed", lastProblem);
@@ -1590,11 +1637,11 @@ public final class Companion {
         }
         List<Goal.Placement> placed = new ArrayList<>();
         for (Goal.Placement p : b.placements()) {
-            if (buildSkipChest && p.item().equals("minecraft:chest")) continue; // a material re-resolve must not resurrect it
+            if (p.optional() && buildSkippedOptional.contains(p.item())) continue; // a material re-resolve must not resurrect it
             if (buildSkipBed && p.item().equals(dev.playertwo.core.blueprint.Blueprints.BED)) continue;
             if (dropChannel && (p.item().equals(dev.playertwo.core.blueprint.Blueprints.WATER)
                     || p.item().equals(dev.playertwo.core.blueprint.Blueprints.CHANNEL))) continue;
-            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.state()));
+            placed.add(new Goal.Placement(p.x(), p.y(), p.z(), buildChoice.getOrDefault(p.item(), p.item()), p.exact(), p.state(), p.optional()));
         }
         buildResolved = new Goal.Build(b.name(), placed, b.finish(), b.formed());
         return true;

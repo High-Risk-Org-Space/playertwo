@@ -28,6 +28,7 @@ public final class GoalCodec {
                 cell.addProperty("x", pl.x()); cell.addProperty("y", pl.y()); cell.addProperty("z", pl.z());
                 cell.addProperty("item", pl.item()); cell.addProperty("exact", pl.exact());
                 if (!pl.state().isEmpty()) cell.addProperty("state", pl.state());
+                if (pl.optional()) cell.addProperty("optional", true);
                 placed.add(cell);
             }
             o.add("placements", placed);
@@ -93,7 +94,8 @@ public final class GoalCodec {
                                 cell.get("item").getAsString(), cell.has("exact") && cell.get("exact").getAsBoolean(),
                                 cell.has("state") ? cell.get("state").getAsString()
                                         : (cell.has("facing") && !cell.get("facing").getAsString().isEmpty()
-                                                ? "facing=" + cell.get("facing").getAsString() : "")));
+                                                ? "facing=" + cell.get("facing").getAsString() : ""),
+                                cell.has("optional") && cell.get("optional").getAsBoolean()));
                     }
                     Goal.Finish finish = null;
                     if (o.has("finish")) {

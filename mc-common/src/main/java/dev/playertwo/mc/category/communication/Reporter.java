@@ -36,6 +36,7 @@ public final class Reporter {
     private int problemAt;
     private String lastDbg = "";
     private int lastDbgTick = -1000, suppressed;
+    private final java.util.Set<String> warnedUnexpected = new java.util.HashSet<>();
 
     public Reporter(CompanionEntity me) {
         this.me = me;
@@ -400,7 +401,11 @@ public final class Reporter {
                         for (var m : c2.getDeclaredMethods()) tm.append(m.getName()).append('/').append(m.getParameterCount()).append(' ');
                     }
                     dbg(label + " transmitter " + tr.getClass().getName() + " " + tm);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    if (warnedUnexpected.add("dumpBeFields.transmitter"))
+                        dbg("unexpected reflection error at dumpBeFields.transmitter: " + e);
+                }
             }
     }
 

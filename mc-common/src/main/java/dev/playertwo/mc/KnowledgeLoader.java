@@ -27,6 +27,11 @@ import org.slf4j.LoggerFactory;
  */
 public final class KnowledgeLoader {
     static final Logger LOG = LoggerFactory.getLogger("playertwo");
+    private static final Set<String> WARNED_UNEXPECTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static void logUnexpectedOnce(String site, RuntimeException e) {
+        if (WARNED_UNEXPECTED.add(site)) LOG.debug("unexpected reflection error at {}: {}", site, e.toString());
+    }
     public static final Knowledge KNOWLEDGE = new Knowledge();
     public static final AdapterRegistry ADAPTERS = new AdapterRegistry();
     static final Set<String> SEEN_TYPES = new TreeSet<>();
@@ -648,7 +653,10 @@ public final class KnowledgeLoader {
                 try {
                     field.setAccessible(true);
                     collectLocations(field.get(o), out, depth + 1, seen);
-                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("collectLocations", e);
+                }
             }
     }
 
@@ -710,7 +718,10 @@ public final class KnowledgeLoader {
                         scoped = coll.stream().map(e -> ((net.minecraft.resources.ResourceKey<?>) e).location().toString())
                                 .collect(java.util.stream.Collectors.toSet());
                     else fields.add(v);
-                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("collectSurface", e);
+                }
             }
         for (Object v : fields) collectSurface(v, scoped, all, byBiome, depth + 1, visited);
     }
@@ -933,7 +944,10 @@ public final class KnowledgeLoader {
                 try {
                     field.setAccessible(true);
                     collectHabitat(field.get(o), present, depth + 1, seen);
-                } catch (ReflectiveOperationException | RuntimeException ignored) { }
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("collectHabitat", e);
+                }
             }
     }
 

@@ -158,6 +158,9 @@ final class EntityBody implements Body {
     @Override
     public String problem() { return reporter.problem(); }
 
+    @Override
+    public boolean escaping() { return escaping; }
+
     /** A stand-in player at the companion's position, acting for its owner, so claims and protections apply as they would to them. */
     ServerPlayer fakePlayer() {
         var owner = me.ownerId();
@@ -2383,7 +2386,10 @@ final class EntityBody implements Body {
 
         @Override public int count(String item) { return EntityBody.this.count(item); }
         @Override public Map<String, Integer> inventory() { return EntityBody.this.inventory(); }
+        @Override public Map<String, Integer> reservedItemsForFuel() { return inv.reservedItemsForFuel(); }
         @Override public void keepOrDrop(ItemStack stack) { EntityBody.this.keepOrDrop(stack); }
+        @Override public boolean approachDrops() { return EntityBody.this.approachDrops(); }
+        @Override public boolean approachDrop(String item, double radius) { return EntityBody.this.approachDrop(item, radius); }
 
         @Override public boolean visible(BlockPos p) { return EntityBody.this.visible(p); }
         @Override public BlockPos nearbyBlock(String id, int r) { return EntityBody.this.nearbyBlock(id, r); }

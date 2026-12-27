@@ -260,8 +260,37 @@ public interface Body {
     default String stateFingerprint() {
         return new java.util.TreeMap<>(inventory()) + "|" + new java.util.TreeMap<>(stored());
     }
+    /** Structured failure category for a failed step, replacing ad-hoc string checks. */
+    enum FailureCause {
+        MISSING_TOOL,
+        UNDERGROUND_TRAPPED,
+        OUTSIDE_WORK_AREA,
+        DOES_NOT_GENERATE_HERE,
+        MISSING_INGREDIENTS,
+        NO_FUEL,
+        UNREACHABLE,
+        OTHER;
+
+        /** Derive a structured failure cause from a reported problem message. */
+        public static FailureCause fromProblem(String problem) {
+            if (problem == null || problem.isEmpty()) return OTHER;
+            if (problem.contains("right tool")) return MISSING_TOOL;
+            if (problem.contains("can't get out from underground")) return UNDERGROUND_TRAPPED;
+            if (problem.contains("left the work area")) return OUTSIDE_WORK_AREA;
+            if (problem.contains("does not generate here")) return DOES_NOT_GENERATE_HERE;
+            if (problem.contains("missing ingredients")) return MISSING_INGREDIENTS;
+            if (problem.contains("no fuel")) return NO_FUEL;
+            if (problem.contains("can't get to")) return UNREACHABLE;
+            return OTHER;
+        }
+    }
+
     /** Why the last step failed, in words for the owner, or empty if unknown. */
     default String problem() { return ""; }
+    /** Structured failure cause for the last step failure. */
+    default FailureCause failureCause() { return FailureCause.fromProblem(problem()); }
+    /** Whether the body is currently executing an underground escape ascent. */
+    default boolean escaping() { return false; }
     /** Housekeeping after a goal's item count is met (finish the tree, take scaffolding down); RUNNING until finished. */
     default Status tidyUp() { return Status.SUCCESS; }
     /** Something half done that shouldn't be left that way: a tree partly cut, a pillar still standing. */

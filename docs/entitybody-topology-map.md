@@ -66,6 +66,7 @@ Rules for the separation:
 | level | UNASSIGNED | 1 |
 | fail | Communication | 1 |
 | problem | Communication | 1 |
+| escaping | State management | 1 |
 | fakePlayer | UNASSIGNED | 6 |
 | mayChange | UNASSIGNED | 1 |
 | isSpoil | Perception: Recognition | 3 |
