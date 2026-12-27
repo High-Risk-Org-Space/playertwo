@@ -274,6 +274,8 @@ public final class State {
         // false), wander oscillated between three leaf cells, and every watchdog abort
         // replanned the same spider hunt for the 1560s cap with zero string.
         if (host.escapeCoolingDown() || host.surfaceHere() || !undergroundHere()) return false;
+        // Keep active search legs moving past surface overhangs/banks unless deep below ground or in a shaft.
+        if (host.walkingSearchLeg() && !host.belowWide(8) && !host.inOpenShaft()) return false;
         host.setEscaping(true);
         host.event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
         host.ascend();

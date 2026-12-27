@@ -42,6 +42,7 @@ public final class Planning {
     private int wdProspectAdvances = -1;
     private int wdProspectProgressTick = -1;
     private int jobProspectAdvances = -1;
+    private boolean wdEscapeTried;
     private final java.util.Set<String> failedAreaKeys = new java.util.HashSet<>();
 
     public Planning(PlanningHost host) {
@@ -91,7 +92,7 @@ public final class Planning {
 
     public void watchdog() {
         int t = host.me().tickCount;
-        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); host.pendingAbort(false); return; } // not working on anything
+        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); wdEscapeTried = false; host.pendingAbort(false); return; } // not working on anything
         int inv = 0;
         inv = host.carriedCount();
         boolean moved = host.wdAnchor() == null || host.me().blockPosition().distSqr(host.wdAnchor()) > 4;
@@ -103,7 +104,7 @@ public final class Planning {
         // block) resetting the clock let one cobbled_deepslate search run a whole
         // foundation milestone (segments 51206786809: job ticks 290/290 at cap).
         if (host.jobItem() != null && host.count(host.jobItem()) > host.jobHaveMark()) { host.jobHaveMark(host.count(host.jobItem())); host.jobTicks(0); }
-        if (gained) host.stuckLevel(0);
+        if (gained) { host.stuckLevel(0); wdEscapeTried = false; }
         host.wdInv(inv); host.wdMining(host.mining());
         // An approach route being followed is bounded work, not being stuck: its step timeout
         // replans, and after three replans the block is skipped for five minutes. Aborting the
@@ -124,7 +125,7 @@ public final class Planning {
         }
         if (host.prospectActive() && !host.escaping() && host.approachTarget() == null
                 && (prospectProgress || t - wdProspectProgressTick < 200)) {
-            host.wdProgressTick(t); host.stuckLevel(0); host.pendingAbort(false); return;
+            host.wdProgressTick(t); host.stuckLevel(0); wdEscapeTried = false; host.pendingAbort(false); return;
         }
         if (t - host.wdProgressTick() < STUCK_TICKS) return;
         host.wdProgressTick(t); host.stuckLevel(host.stuckLevel() + 1);
@@ -142,7 +143,10 @@ public final class Planning {
         // path failing) is only ~3 below the heightmap, so below(6) never fired and
         // every gather failed "can't get to" in place (foundation run 50664070271).
         boolean enclosed = host.enclosedHere();
-        if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.belowWide(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
+        if (host.stuckLevel() >= 2 && !wdEscapeTried && !host.level().dimensionType().hasCeiling() && (host.belowWide(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) {
+            wdEscapeTried = true;
+            host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up");
+        }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (host.stuckLevel() >= 2 && !host.escaping() && !host.prospectActive()) host.pendingAbort(true); // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -183,19 +187,24 @@ public final class Planning {
         // there directly, escape ascent must not preempt it (segments run
         // 51229987772 chest fetch failed x15 underground).
         if (host.escaping() && source.kind() != Source.Kind.MOB && source.kind() != Source.Kind.RANCH
-                && source.kind() != Source.Kind.CHEST
+                && (source.kind() != Source.Kind.CHEST || host.stuckLevel() >= 2)
                 && host.ascend()) { host.pendingAbort(false); markWork(); return Status.RUNNING; }
         if (source.kind() == Source.Kind.BLOCK && host.replantAt() != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) host.pendingAbort(false); // waiting on our tree is progress
         BlockPos here = host.me().blockPosition();
+        // Only cache failed chunk+cell keys for stationary sources; roving mobs move or despawn
+        // while the companion stays in the same chunk, so chunk-banning them soft-locks retries.
+        boolean cacheAreaFailure = source.kind() != Source.Kind.MOB && source.kind() != Source.Kind.RANCH;
         String areaKey = source.kind() + "|" + source.id() + "|" + (here.getX() >> 4) + "," + (here.getZ() >> 4) + "|" + host.cellFingerprint(here);
-        if (failedAreaKeys.contains(areaKey)) {
+        if (cacheAreaFailure && failedAreaKeys.contains(areaKey)) {
             endJob();
             host.fail("already failed to reach " + source.id() + " in chunk " + (here.getX() >> 4) + "," + (here.getZ() >> 4));
             return Status.FAILED;
         }
         if (stuckAbort()) {
-            if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
-            failedAreaKeys.add(areaKey);
+            if (cacheAreaFailure) {
+                if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
+                failedAreaKeys.add(areaKey);
+            }
             host.fail((host.belowWide(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
             return Status.FAILED;
         }
@@ -322,6 +331,7 @@ public final class Planning {
 
     public void endJob() { if (host.jobKey() != null) host.event("gather", "endJob", "end", host.target(), host.jobKey());
         jobProspectAdvances = -1;
+        wdEscapeTried = false;
         host.jobKey(null); host.target(null); host.detour(null); host.searchLegTarget(null); host.resetMining("endJob", "job ended"); host.cellProgress().clear(); host.restocking(false); host.restockAt(null); host.prospectActive(false); host.scanCooldown(0); host.tree().clear(); host.veinAnchor(null); host.tearingScaffold(false); clearApproach("job ended"); host.me().getNavigation().stop(); }
 
     /**
@@ -561,7 +571,7 @@ public final class Planning {
             return;
         }
         if (host.skipBlocked(work)) return; // skipped work is not re-approached unchanged, any caller
-        if (!host.me().onGround() && !host.me().isInWater()) return; // plan from where we land, not mid-fall
+        if (!host.me().onGround() && !host.me().isInWater() && !host.me().onClimbable()) return; // plan from where we land, not mid-fall
         if (!work.equals(host.approachTarget())) { host.approachReplans(0); host.approachRestockTried(false); }
         BlockPos here = host.me().blockPosition();
         // Reach 3.1, not 3.3: eye reach is 3.6, and a route ending at 3.3 left

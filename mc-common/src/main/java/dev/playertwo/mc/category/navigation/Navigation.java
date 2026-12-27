@@ -280,14 +280,14 @@ public final class Navigation {
         // Walking but not closing (path ended under a cliff, circling a ravine):
         // the component escalates itself to a dig/bridge/pillar route. Callers
         // used to each watch their own stall timer and escalate by hand.
-        if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater())) {
+        if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater() || me.onClimbable())) {
             me.getNavigation().stop();
             gotoReachProgressAt = me.tickCount;
             host.startApproach(work, true);
             return false;
         }
         if (!me.getNavigation().isDone()) return false; // walking route already owns movement
-        if (!me.onGround() && !me.isInWater()) return false; // plan from where we land
+        if (!me.onGround() && !me.isInWater() && !me.onClimbable()) return false; // plan from where we land
         var path = me.isInWater() ? null : pathTo(work);
         // If standing on the reach node itself but slightly off-center (> REACH_SQ), step to block center
         // instead of issuing a 0-step vanilla nav path that completes without moving.
@@ -1201,7 +1201,9 @@ public final class Navigation {
         BlockPos np0 = new BlockPos(node[0], node[1], node[2]);
         boolean swimNode = level().getFluidState(np0).is(net.minecraft.tags.FluidTags.WATER)
                 || level().getFluidState(np0.above()).is(net.minecraft.tags.FluidTags.WATER);
-        if (!me.onGround() && !(swimNode && me.isInWater())) return false;
+        boolean climbNode = level().getBlockState(np0).is(BlockTags.CLIMBABLE)
+                || level().getBlockState(np0.above()).is(BlockTags.CLIMBABLE);
+        if (!me.onGround() && !(swimNode && me.isInWater()) && !(climbNode && me.onClimbable())) return false;
         // Sand/gravel in feet or head is not arrival: the column is still falling
         // through the node and counting it steps the body into the pile.
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
@@ -1230,6 +1232,8 @@ public final class Navigation {
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
         boolean swimNode = level().getFluidState(np).is(net.minecraft.tags.FluidTags.WATER)
                 || level().getFluidState(np.above()).is(net.minecraft.tags.FluidTags.WATER);
+        boolean climbNode = level().getBlockState(np).is(BlockTags.CLIMBABLE)
+                || level().getBlockState(np.above()).is(BlockTags.CLIMBABLE);
         // Floor must exist too: radius alone counted a bridge node passed from
         // the previous node, skipping its scaffold floor placement; the body
         // then fell through the missing floor and wedged against the next
@@ -1242,8 +1246,8 @@ public final class Navigation {
             BlockPos cz = new BlockPos(feet.getX(), np.getY(), np.getZ());
             if (solid(cx) || solid(cx.above()) || solid(cz) || solid(cz.above())) return false;
         }
-        return (me.onGround() || (swimNode && me.isInWater())) && Math.abs(me.getY() - node[1]) < 0.6
-                && !solid(np) && !solid(np.above()) && (swimNode || solid(np.below()))
+        return (me.onGround() || (swimNode && me.isInWater()) || (climbNode && me.onClimbable())) && Math.abs(me.getY() - node[1]) < 0.6
+                && !solid(np) && !solid(np.above()) && (swimNode || climbNode || solid(np.below()))
                 && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.70;
     }
 
@@ -1702,7 +1706,8 @@ public final class Navigation {
         int blocked = 0;
         for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
             BlockPos s = p.relative(d);
-            if (solid(s) || solid(s.above())) blocked++;
+            // A 1-block curb with open headroom is a normal step, not a shaft wall.
+            if (solid(s.above()) || (solid(s) && solid(s.above(2)))) blocked++;
         }
         return blocked;
     }
