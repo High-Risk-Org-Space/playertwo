@@ -145,15 +145,26 @@ public final class Survivor {
             BlockPos next = way.get(0);
             me.getMoveControl().setWantedPosition(next.getX() + 0.5, next.getY() - 1, next.getZ() + 0.5, 1.0);
             if (next.getY() > head.getY()) me.getJumpControl().jump();
-            // The way round can lead down first, and floating would hold it up against the roof: dive.
-            else if (next.getY() < head.getY()) me.setDeltaMovement(me.getDeltaMovement().x, -0.15, me.getDeltaMovement().z);
+            // The way round can lead down or stay under a 2-block submerged roof: buoyancy pinning the top hitbox
+            // against next.above() prevents horizontal swimming, so dive until the hitbox clears the ceiling.
+            else if (next.getY() < head.getY() || me.getY() + me.getBbHeight() > next.getY() + 0.95) {
+                me.setDeltaMovement(me.getDeltaMovement().x, Math.min(me.getDeltaMovement().y, -0.15), me.getDeltaMovement().z);
+            }
+            if (me.getAirSupply() <= 40 && way.size() > 2) mineCeiling(level, head);
         } else {
-            BlockPos above = head.above();
-            if (!level.getBlockState(above).getCollisionShape(level, above).isEmpty() && level.getBlockState(above).getDestroySpeed(level, above) >= 0) body.mineCell(above);
+            mineCeiling(level, head);
             me.getJumpControl().jump();
         }
         if (me.getAirSupply() <= 0 && SettingsStore.SETTINGS.teleport) body.teleportToAir();
         return Status.RUNNING;
+    }
+
+    private void mineCeiling(net.minecraft.server.level.ServerLevel level, BlockPos head) {
+        BlockPos above = head.above();
+        if (!level.getBlockState(above).getCollisionShape(level, above).isEmpty()
+                && level.getBlockState(above).getDestroySpeed(level, above) >= 0) {
+            body.mineCell(above);
+        }
     }
 
     /** Cells to swim through to reach air, nearest air first; null if none is connected. */
