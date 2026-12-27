@@ -301,17 +301,30 @@ final class Explorer {
         if (eye != null && eye.isAlive()) {
             eyeLast = eye.position();
             me.getLookControl().setLookAt(eyeLast.x, eyeLast.y, eyeLast.z);
+            if (me.tickCount % 20 == 0 && !eye.chunkPosition().equals(me.chunkPosition())) {
+                AreaKeeper.keepDestination(body.level().getServer(), body.dimensionId(), eye.blockPosition());
+            }
             if (me.tickCount < phaseUntil) return Status.RUNNING;
         }
         double dx = eyeLast.x - throwAt.x, dz = eyeLast.z - throwAt.z;
         double flat = Math.hypot(dx, dz);
+        boolean timedOutAlive = eye != null && eye.isAlive();
+        if (timedOutAlive) {
+            body.dbg("explore: eye watch timed out alive after 160 ticks (eyeTicks=" + eye.tickCount
+                    + " eyeChunk=" + eye.chunkPosition() + " meChunk=" + me.chunkPosition() + ")");
+        }
         body.dbg("explore: eye flew " + String.format(java.util.Locale.ROOT, "%.1f", flat) + " blocks, ending "
                 + String.format(java.util.Locale.ROOT, "%.1f", eyeLast.y - throwAt.y) + " up");
-        if (flat < 3.5) {
+        if (flat < 3.5 && !timedOutAlive) {
             // Straight up and down (or down): the stronghold is underfoot, as it is for a player.
             body.say("The eye went " + (eyeLast.y < throwAt.y - 1 ? "down" : "straight up and down") + " here, around "
                     + me.getBlockX() + ", " + me.getBlockZ() + " - the stronghold should be below.");
             return Status.SUCCESS;
+        }
+        if (flat < 0.25) {
+            // Eye froze at the throw point with no usable direction: step slightly and throw again.
+            beginLeg(here().plus(24, 24), "throw");
+            return Status.RUNNING;
         }
         Bearing bearing = new Bearing(new Point(throwAt.x, throwAt.z), dx, dz);
         bearings.add(bearing);
@@ -340,7 +353,7 @@ final class Explorer {
         if ((close && dropped == null) || me.tickCount > phaseUntil || (dropped == null && me.tickCount > phaseUntil - 320)) {
             return decide();
         }
-        body.travel(target);
+        body.travelNav(target);
         return Status.RUNNING;
     }
 
@@ -433,23 +446,35 @@ final class Explorer {
         double away = at.dist(legTo);
         if (away <= 6) return legArrived();
         if (away < legBest - 4) { legBest = away; legProgressTick = me.tickCount; }
-        if (body.stuckAbort() || me.tickCount - legProgressTick > 400) {
-            // Blocked (cliff, lava, a wall of terrain): sidestep and try again, a few times, then report.
+        Point aim = detourTo != null && me.tickCount < detourUntil && at.dist(detourTo) > 4 ? detourTo : legTo;
+        if (detourTo != null && (me.tickCount >= detourUntil || at.dist(detourTo) <= 4)) {
+            detourTo = null;
+            aim = legTo;
+        }
+        BlockPos wp = waypoint(aim);
+        boolean skipped = body.navSkippedNear(wp);
+        if (skipped || body.stuckAbort() || me.tickCount - legProgressTick > 400) {
+            // Blocked (cliff, lava, a wall of terrain, or skipped endpoint): sidestep and try again, a few times, then report.
             if (++sidesteps > 4 || me.tickCount > legUntil) return legFailed();
             double dx = (legTo.x() - at.x()) / Math.max(1, away), dz = (legTo.z() - at.z()) / Math.max(1, away);
             double side = sidesteps % 2 == 0 ? 32 : -32;
+            if (skipped && detourTo == null && (afterLeg.equals("throw") || afterLeg.equals("walk") || afterLeg.equals("sweep"))) {
+                // Exploratory leg endpoint is inside a skipped obstacle (e.g. tree canopy); shift the waypoint laterally.
+                legTo = legTo.plus(-dz * 16 * (sidesteps % 2 == 0 ? 1 : -1), dx * 16 * (sidesteps % 2 == 0 ? 1 : -1));
+            }
             detourTo = at.plus(-dz * side + dx * 16, dx * side + dz * 16);
             detourUntil = me.tickCount + 400;
             legProgressTick = me.tickCount;
-            body.dbg("explore: blocked, sidestepping (" + sidesteps + ")");
+            aim = detourTo;
+            wp = waypoint(aim);
+            body.dbg("explore: " + (skipped ? "waypoint skipped" : "blocked") + ", sidestepping (" + sidesteps + ")");
         }
         if (me.tickCount > legUntil) return legFailed();
-        Point aim = detourTo != null && me.tickCount < detourUntil && at.dist(detourTo) > 4 ? detourTo : legTo;
-        if (detourTo != null && (me.tickCount >= detourUntil || at.dist(detourTo) <= 4)) detourTo = null;
         double dx = aim.x() - at.x(), dz = aim.z() - at.z();
         double len = Math.max(1, Math.hypot(dx, dz));
         if (me.tickCount % 20 == 0) AreaKeeper.keepAhead(me, dx / len, dz / len);
-        body.travel(waypoint(aim));
+        // Never teleport on exploration legs: unified A* navigation with sidestepping on blockages.
+        body.travelNav(wp);
         return Status.RUNNING;
     }
 
