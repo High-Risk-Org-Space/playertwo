@@ -33,6 +33,38 @@ class ExplorationTest {
     }
 
     @Test
+    void bestIntersectUsesEarlierBaselineWhenLatestStepWasOnRay() {
+        // Seed 777 geometry: stronghold ~1630 blocks NNW, offset leg gives baseline,
+        // subsequent throw along the ray is parallel to b1 but still crosses b0.
+        Point stronghold = new Point(-432, -1568);
+        Point p0 = new Point(3, 3);
+        Bearing b0 = Bearing.toward(p0, stronghold);
+        Point p1 = Exploration.offsetLeg(p0, b0, 128, 192);
+        Bearing b1 = Bearing.toward(p1, stronghold);
+        Point est1 = Exploration.bestIntersect(List.of(b0), b1).orElseThrow();
+        assertEquals(stronghold.x(), est1.x(), 1e-6);
+        assertEquals(stronghold.z(), est1.z(), 1e-6);
+
+        // Walk 768 blocks straight along b1 toward the estimate: b2 is collinear with b1.
+        Point p2 = Exploration.cappedLeg(p1, est1, 768, 0);
+        Bearing b2 = Bearing.toward(p2, stronghold);
+        assertTrue(Exploration.intersect(b1, b2).isEmpty());
+        Point est2 = Exploration.bestIntersect(List.of(b0, b1), b2).orElseThrow();
+        assertEquals(stronghold.x(), est2.x(), 1e-6);
+        assertEquals(stronghold.z(), est2.z(), 1e-6);
+        assertTrue(Exploration.agreesWithEstimate(p2, b2, est1));
+    }
+
+    @Test
+    void agreesWithEstimateRejectsDivergentOrOvershotBearings() {
+        Point estimate = new Point(0, -1600);
+        Point here = new Point(0, -800);
+        assertTrue(Exploration.agreesWithEstimate(here, Bearing.toward(here, new Point(40, -1600)), estimate));
+        assertFalse(Exploration.agreesWithEstimate(here, Bearing.toward(here, new Point(800, -1200)), estimate));
+        assertFalse(Exploration.agreesWithEstimate(here, Bearing.toward(here, new Point(0, 0)), estimate));
+    }
+
+    @Test
     void aCrossingBehindTheThrowIsRejected() {
         Bearing east = new Bearing(new Point(0, 0), 1, 0);
         Bearing northEastBehind = Bearing.toward(new Point(100, 100), new Point(0, 0));

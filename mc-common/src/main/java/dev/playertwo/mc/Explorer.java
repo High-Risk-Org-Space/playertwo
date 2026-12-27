@@ -44,9 +44,10 @@ import net.minecraft.world.phys.Vec3;
  */
 final class Explorer {
     private static final int DEFAULT_LEG = 512;
-    private static final int MAX_THROWS = 6;
-    private static final double FIRST_FORWARD = 160, FIRST_SIDE = 96;
-    private static final double MAX_LEG = 256, CLOSE_ENOUGH = 40;
+    private static final int MAX_THROWS = 12;
+    private static final double FIRST_FORWARD = 128, FIRST_SIDE = 192;
+    private static final double MAX_LEG = 256, CHECK_LEG = 768, DIRECT_WALK_DIST = 900;
+    private static final double CLOSE_ENOUGH = 40, AT_STRONGHOLD = 16;
     private static final Set<String> FORTRESS_BLOCKS = Set.of(
             "minecraft:nether_bricks", "minecraft:cracked_nether_bricks", "minecraft:chiseled_nether_bricks",
             "minecraft:nether_brick_fence", "minecraft:nether_brick_stairs", "minecraft:nether_brick_slab",
@@ -64,6 +65,8 @@ final class Explorer {
     private final List<Bearing> bearings = new ArrayList<>();
     private int throwsUsed;
     private boolean confirmed;
+    private Point estimate;
+    private Point walkTarget;
     private Point origin;
     private List<Point> sweep = List.of();
     private int sweepAt;
@@ -126,6 +129,8 @@ final class Explorer {
         bearings.clear();
         throwsUsed = 0;
         confirmed = false;
+        estimate = null;
+        walkTarget = null;
         sweepAt = 0;
         origin = here();
         detourTo = null;
@@ -318,15 +323,24 @@ final class Explorer {
 
     private Status retrieveEye() {
         // Walk to where it came down and pick it up if it survived (about one throw in five shatters it).
-        BlockPos drop = BlockPos.containing(eyeLast.x, eyeLast.y, eyeLast.z);
-        boolean itemThere = body.level().getEntitiesOfClass(ItemEntity.class,
-                new net.minecraft.world.phys.AABB(drop).inflate(16),
-                e -> EntityBody.idOf(e.getItem()).equals("minecraft:ender_eye")).stream().findAny().isPresent();
-        boolean close = me.blockPosition().distSqr(drop) <= 9;
-        if ((close && !itemThere) || me.tickCount > phaseUntil || !itemThere && me.tickCount > phaseUntil - 320) {
+        // eyeLast.y is ~9 blocks up in the air where the eye ended its flight; aim at the dropped ItemEntity
+        // once landed (or the surface/water level beneath eyeLast) so we never pillar into midair.
+        Point land = new Point(eyeLast.x, eyeLast.z);
+        BlockPos surfaceDrop = waypoint(land);
+        ItemEntity dropped = body.level().getEntitiesOfClass(ItemEntity.class,
+                new net.minecraft.world.phys.AABB(eyeLast.x, eyeLast.y, eyeLast.z, eyeLast.x, eyeLast.y, eyeLast.z)
+                        .inflate(16, 32, 16),
+                e -> EntityBody.idOf(e.getItem()).equals("minecraft:ender_eye"))
+                .stream().min(java.util.Comparator.comparingDouble(e -> e.distanceToSqr(me))).orElse(null);
+        BlockPos target = dropped != null && (dropped.onGround() || dropped.isInWater())
+                ? dropped.blockPosition()
+                : dropped != null ? waypoint(new Point(dropped.getX(), dropped.getZ())) : surfaceDrop;
+        double dx = me.getX() - (target.getX() + 0.5), dz = me.getZ() - (target.getZ() + 0.5);
+        boolean close = dx * dx + dz * dz <= 9;
+        if ((close && dropped == null) || me.tickCount > phaseUntil || (dropped == null && me.tickCount > phaseUntil - 320)) {
             return decide();
         }
-        body.travel(drop);
+        body.travel(target);
         return Status.RUNNING;
     }
 
@@ -334,38 +348,75 @@ final class Explorer {
     private Status decide() {
         if (bearings.size() == 1) {
             // Forward, but offset sideways: the baseline that makes triangulation possible.
+            walkTarget = null;
             beginLeg(Exploration.offsetLeg(here(), bearings.get(0), FIRST_FORWARD, FIRST_SIDE), "throw");
             return Status.RUNNING;
         }
         Bearing last = bearings.get(bearings.size() - 1);
-        var estimate = Exploration.intersect(bearings.get(bearings.size() - 2), last);
-        if (estimate.isEmpty()) {
-            // Near-parallel (or overshot): step sideways for a better angle and throw again.
+        Bearing prev = bearings.get(bearings.size() - 2);
+        if (Exploration.overshot(prev, last)) {
+            estimate = null;
+            confirmed = false;
+            walkTarget = null;
+            double back = Math.min(MAX_LEG, Math.max(32, here().dist(prev.from()) * 0.5));
+            double side = Math.min(96, back * 0.5);
+            body.dbg("explore: overshot stronghold, stepping back (" + (int) back + ", side " + (int) side + ")");
+            beginLeg(Exploration.offsetLeg(here(), last, back, side), "throw");
+            return Status.RUNNING;
+        }
+        var hit = Exploration.bestIntersect(bearings.subList(0, bearings.size() - 1), last);
+        if (hit.isPresent()) {
+            estimate = hit.get();
+        } else if (estimate != null && Exploration.agreesWithEstimate(here(), last, estimate)) {
+            body.dbg("explore: bearing confirms stronghold estimate " + (int) estimate.x() + ", " + (int) estimate.z());
+        } else {
+            // Near-parallel with no valid prior estimate (or diverged): step sideways for a fresh baseline.
+            estimate = null;
+            confirmed = false;
+            walkTarget = null;
             body.dbg("explore: bearings too parallel, sidestepping for a baseline");
             beginLeg(Exploration.offsetLeg(here(), last, 32, 128), "throw");
             return Status.RUNNING;
         }
-        Point at = estimate.get();
+        Point at = estimate;
         double away = here().dist(at);
         body.dbg("explore: triangulated stronghold estimate " + (int) at.x() + ", " + (int) at.z()
                 + " (" + (int) away + " blocks away)");
+        if (away <= 8 || (away <= AT_STRONGHOLD && confirmed)) {
+            body.say("Two eyes agree the stronghold is around " + (int) at.x() + ", " + (int) at.z() + " - dig down there.");
+            return Status.SUCCESS;
+        }
         if (away <= CLOSE_ENOUGH) {
-            if (confirmed) {
+            if (confirmed && here().dist(prev.from()) <= CLOSE_ENOUGH) {
                 body.say("Two eyes agree the stronghold is around " + (int) at.x() + ", " + (int) at.z() + " - dig down there.");
                 return Status.SUCCESS;
             }
             confirmed = true;
-            beginLeg(at, "throw"); // one confirmation throw from on top of the estimate
+            walkTarget = at;
+            beginLeg(at, "throw"); // walk directly onto the estimate for a confirmation throw
             return Status.RUNNING;
         }
         body.say("The eyes put the stronghold about " + (int) away + " blocks " + last.compass() + ".");
-        beginLeg(Exploration.cappedLeg(here(), at, MAX_LEG, 0), "throw");
+        // Walk toward the estimate in MAX_LEG hops without wasting eyes at every hop: only re-throw
+        // after CHECK_LEG blocks (when far) or upon arriving at the estimate itself.
+        walkTarget = away <= DIRECT_WALK_DIST ? at : Exploration.cappedLeg(here(), at, CHECK_LEG, 0);
+        beginWalkHop();
         return Status.RUNNING;
+    }
+
+    private void beginWalkHop() {
+        double rem = here().dist(walkTarget);
+        if (rem <= MAX_LEG) {
+            beginLeg(walkTarget, "throw");
+        } else {
+            beginLeg(Exploration.cappedLeg(here(), walkTarget, MAX_LEG, 0), "walk");
+        }
     }
 
     // ---- walking a leg -------------------------------------------------------------------------
 
     private void beginLeg(Point to, String after) {
+        body.stuckAbort(); // discard any stale abort from a previous phase before starting this leg
         legTo = to;
         afterLeg = after;
         phase = "leg";
@@ -409,6 +460,11 @@ final class Explorer {
             case "found" -> Status.SUCCESS;
             case "find" -> { phase = "find"; yield Status.RUNNING; }
             case "throw" -> { phase = "throw"; yield Status.RUNNING; }
+            case "walk" -> {
+                if (walkTarget == null || here().dist(walkTarget) <= 12) phase = "throw";
+                else beginWalkHop();
+                yield Status.RUNNING;
+            }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }
             default -> Status.SUCCESS;
@@ -419,7 +475,7 @@ final class Explorer {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
         if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
-        if (afterLeg.equals("throw") && body.count("minecraft:ender_eye") > 0) {
+        if ((afterLeg.equals("throw") || afterLeg.equals("walk")) && body.count("minecraft:ender_eye") > 0) {
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
         }

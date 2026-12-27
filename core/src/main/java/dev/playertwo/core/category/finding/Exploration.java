@@ -41,6 +41,8 @@ public final class Exploration {
 
     /** Below this sine of the angle between two bearings they are too near-parallel to triangulate from. */
     static final double MIN_SIN = 0.05;
+    /** Prefer the most recent prior bearing with at least this sine when several cross cleanly. */
+    static final double GOOD_SIN = 0.15;
 
     /**
      * Where two bearings cross, or empty if they are near-parallel (walk further sideways and throw again) or the
@@ -54,6 +56,44 @@ public final class Exploration {
         double s = (rx * a.dz - rz * a.dx) / cross;   // along b
         if (t <= 0 || s <= 0) return Optional.empty();
         return Optional.of(a.from.plus(a.dx * t, a.dz * t));
+    }
+
+    /**
+     * Triangulate {@code latest} against the best usable prior bearing in {@code prior}: walking straight along
+     * a known estimate makes {@code latest} near-parallel to the immediately preceding throw, while an earlier
+     * off-axis throw still provides a valid baseline. Prefers the most recent prior bearing with a strong
+     * crossing angle ({@code >= GOOD_SIN}), otherwise falls back to the largest usable crossing angle.
+     */
+    public static Optional<Point> bestIntersect(List<Bearing> prior, Bearing latest) {
+        Optional<Point> best = Optional.empty();
+        double bestCross = 0;
+        for (int i = prior.size() - 1; i >= 0; i--) {
+            Bearing a = prior.get(i);
+            double cross = Math.abs(a.dx * latest.dz - a.dz * latest.dx);
+            if (cross < MIN_SIN) continue;
+            Optional<Point> hit = intersect(a, latest);
+            if (hit.isEmpty()) continue;
+            if (cross >= GOOD_SIN) return hit;
+            if (cross > bestCross) {
+                bestCross = cross;
+                best = hit;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * True when {@code latest} points forward toward an already-triangulated {@code estimate} within reasonable
+     * angular tolerance, so walking along the ray does not discard a valid estimate just because consecutive
+     * bearings are collinear.
+     */
+    public static boolean agreesWithEstimate(Point from, Bearing latest, Point estimate) {
+        double vx = estimate.x - from.x, vz = estimate.z - from.z;
+        double dot = vx * latest.dx + vz * latest.dz;
+        if (dot <= 0) return false;
+        double dist = Math.hypot(vx, vz);
+        double perp = Math.abs(vx * latest.dz - vz * latest.dx);
+        return perp <= Math.max(48.0, 0.15 * dist);
     }
 
     /**
