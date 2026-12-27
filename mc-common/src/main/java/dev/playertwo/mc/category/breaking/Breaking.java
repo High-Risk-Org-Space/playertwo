@@ -196,10 +196,11 @@ public final class Breaking {
             host.scanCooldown(20);
             host.skipUntil().values().removeIf(t -> t < me.tickCount);
             Set<Block> any = new HashSet<>(host.wanted()); any.add(block);
-            if (host.prospectActive() && src.prospectable()) {
-                // Check exposed wall/floor ore before chasing stray rock drops: otherwise
-                // cobblestone dropped while branch-mining starves findBlock/floorOre right
-                // over an exposed vein (run 51936007561 shoreline 2079,-47,5 & flooded 5140,-47,4).
+            if (src.prospectable()) {
+                // Check exposed wall/floor ore before chasing stray rock drops even after
+                // the first ore block clears prospectActive: otherwise cobblestone dropped
+                // while branch-mining starves findBlock/floorOre right over an exposed vein
+                // (run 51936007561 & 51946183097 shoreline 2068,-48,4).
                 host.target(host.findBlock(any));
                 if (host.target() == null) host.target(floorOre(any));
             }

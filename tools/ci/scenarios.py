@@ -713,18 +713,12 @@ def enderman_farm(ox):
 def string_sword_first(ox):
     """Audit #5: get 1 string with materials but no weapon. Planner must ensure a
     sword (hostile prey requirement) before hunting the spider, not fists."""
-    cmds = ["time set night", f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}",
-            # Spider string is a 0-2 roll (~33% zero). If the kill drops none, the
-            # cobweb fallback runs where the spider search exhausts, about 100 west
-            # of the plot origin, and cobweb is seen-only. Put cobwebs there so a
-            # zero-string roll still yields string.
-            f"setblock {ox-100} -60 3 minecraft:cobweb", f"setblock {ox-99} -60 3 minecraft:cobweb",
-            f"setblock {ox-101} -60 3 minecraft:cobweb", f"setblock {ox-100} -60 2 minecraft:cobweb",
-            f"setblock {ox-100} -60 4 minecraft:cobweb"]
+    spawn = lambda n: f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}"
     gear = ["companion give minecraft:cobblestone 16", "companion give minecraft:stick 4",
             "companion give minecraft:oak_planks 16", "companion give minecraft:cooked_beef 4"]
-    return cmds, (ox + 3, -60, 5), gear, "get 1 string", \
-        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1 and any(k.endswith("_sword") for k in inv)
+    passed = farming("minecraft:spider", "minecraft:string", 1, 16, spawn,
+                     lambda inv: any(k.endswith("_sword") for k in inv))
+    return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 string", passed
 
 def pearl_armour_first(ox):
     """Audit #5: get 1 ender pearl with iron but no kit. Planner must ensure iron
@@ -789,6 +783,9 @@ def ghast_farm(ox):
             f"fill {ox-2} -60 18 {ox+30} -32 18 minecraft:glass",
             f"fill {ox-2} -60 -8 {ox-2} -32 18 minecraft:glass",
             f"fill {ox+30} -60 -8 {ox+30} -32 18 minecraft:glass",
+            # Glass roof encloses the ghast like a Nether cavern ceiling; without it
+            # the ghast climbs to y=6..113 above the 66.2-block max apex of a vanilla arrow.
+            f"fill {ox-2} -32 -8 {ox+30} -32 18 minecraft:glass",
             f"fill {ox+18} -60 3 {ox+24} -60 7 minecraft:lava"]
     gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 64",
             "companion give minecraft:iron_sword 1", "companion give minecraft:cooked_beef 8"]
