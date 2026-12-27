@@ -138,8 +138,8 @@ FINAL_PROOF_POLLS = 12  # probe proofs need one poll per probed cell
 CAP_GRACE_POLLS = 2  # extra proof polls after the game-tick cap is crossed
 STATUS_REPLY_WAIT = 1.5  # normal wait for the time + status replies
 LATE_REPLY_WAIT = 15.0  # extra bounded wait when the server thread lags behind the console
-def status(pos, dimension=None, plot_radius=None):
-    """The companion nearest this arena: strays from earlier scenarios may still be alive in chunks that weren't ticking."""
+def status(pos, dimension=None, plot_radius=None, name=None):
+    """The companion for this arena: match by exact companion name once known, else nearest within plot_radius."""
     mark = len(lines)  # before the time query, so a fast reply is never missed (stale g0 = bogus game-tick counts)
     send("time query gametime", 0)  # caps/stall judged in game ticks, wall is CI safety only
     send((f"execute in {dimension} run " if dimension else "") + "companion status", 0 if TARGET_RATE else 1.5)
@@ -167,15 +167,17 @@ def status(pos, dimension=None, plot_radius=None):
         gm = re.search(r"The time is (\d+)", l)
         if gm:
             GAMETIME[0] = int(gm[1]); TIME_FRESH[0] = True
-        m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}", l)
+        m = re.search(r"(Player (?:Two|\d+)) @ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}", l)
         if m:
-            inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
-            found.append(((int(m[1]) - pos[0]) ** 2 + (int(m[3]) - pos[2]) ** 2, int(m[2]), inv,
-                          (int(m[1]), int(m[2]), int(m[3])), m[4]))
-    if plot_radius is not None:
+            inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[6].split(", ") if p))
+            found.append(((int(m[2]) - pos[0]) ** 2 + (int(m[4]) - pos[2]) ** 2, int(m[3]), inv,
+                          (int(m[2]), int(m[3]), int(m[4])), m[5], m[1]))
+    if name is not None:
+        found = [f for f in found if f[5] == name]
+    elif plot_radius is not None:
         found = [f for f in found if f[0] <= plot_radius * plot_radius]
     if not found: return None, {}
-    _, y, inv, xyz, goal = min(found, key=lambda f: f[0])
+    _, y, inv, xyz, goal, _ = min(found, key=lambda f: f[0])
     LAST[0] = (xyz, goal)
     return y, inv
 
@@ -235,19 +237,16 @@ def failure_dump(name, limit, secs, pos, order, mark, plot_radius=None):
 
 # Each arena starts at x=ox. Flat ground: the top block is y=-61, so a companion on it stands at y=-60.
 def shaft(ox, blocks):
-    cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt", f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air"]
+    # Surface oak log on the rim (diagonal from the shaft, off all cardinal staircase lines)
+    # serves as the follow-up surface goal; "then stay" prevents post-goal idle chores from
+    # walking off the dirt platform before the live position poll.
+    cmds = [f"fill {ox} -60 0 {ox+10} -53 10 minecraft:dirt",
+            f"fill {ox+5} -59 5 {ox+5} -53 5 minecraft:air",
+            f"setblock {ox+8} -52 8 minecraft:oak_log"]
     gear = ["companion give minecraft:dirt 12"] if blocks else []
     def passed(y, inv, log):
-        if (y is not None and y >= -52) or "exact target reached" in log:
-            return True
-        for m in re.finditer(r"nav/path/complete @ -?\d+, (-?\d+), -?\d+", log):
-            if int(m.group(1)) >= -52:
-                return True
-        for m in re.finditer(r"snapshot pos=-?\d+, (-?\d+), -?\d+", log):
-            if int(m.group(1)) >= -52:
-                return True
-        return False
-    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log", passed
+        return y is not None and y >= -52 and inv.get("minecraft:oak_log", 0) >= 1
+    return cmds, (ox + 5, -59, 5), gear, "get 1 oak log then stay", passed
 
 def tree(ox):
     cmds = [f"fill {ox+4} -55 4 {ox+6} -53 6 minecraft:oak_leaves[persistent=true]", f"fill {ox+5} -60 5 {ox+5} -54 5 minecraft:oak_log"]
@@ -530,14 +529,16 @@ def stock_rule(ox):
 def brewing(ox):
     stand = f"{ox+6} -60 5"
     potion = 'minecraft:potion{Potion:"minecraft:water"}' if "1.20" in MOD else 'minecraft:potion[potion_contents={potion:"minecraft:water"}]'
+    awk_nbt = '{id:"minecraft:potion",tag:{Potion:"minecraft:awkward"}}' if "1.20" in MOD else '{id:"minecraft:potion",components:{"minecraft:potion_contents":{potion:"minecraft:awkward"}}}'
     gear = ["companion give minecraft:blaze_powder 1", "companion give minecraft:nether_wart 1",
             "companion tell order brew 8", "companion tell order only nether wart", "companion tell order priority 11"]
     cmds = [f"setblock {stand} minecraft:brewing_stand", f"item replace block {stand} container.0 with {potion}"]
     # a loaded bottle stands in for one it carries; the ingredient and fuel are its job
-    # At unlimited tick rate, 400-tick brewing can finish and unload before the first probe.
-    wart = probe(f"execute if data block {stand} Items[{{id:\"minecraft:nether_wart\"}}]", f"BREWING {ox}")
-    awkward = probe(f"execute if data block {stand} Items[{{components:{{\"minecraft:potion_contents\":{{potion:\"minecraft:awkward\"}}}}}}]", f"BREWING_AWK {ox}")
-    return cmds, (ox + 3, -60, 5), gear, None, lambda y, inv, log: inv.get("minecraft:potion", 0) >= 1 or wart(y, inv, log) or awkward(y, inv, log)
+    # Probe explicitly for the brewed awkward potion (in the stand or companion inventory),
+    # never an unbrewed water bottle or an unloaded ingredient before brewing completes.
+    in_stand = probe(f"execute if data block {stand} Items[{awk_nbt}]", f"BREWING_STAND {ox}")
+    in_inv = probe(f"execute positioned {ox+6} -60 5 if data entity @e[type=playertwo:companion,distance=..32,sort=nearest,limit=1] Inventory[{awk_nbt}]", f"BREWING_INV {ox}")
+    return cmds, (ox + 3, -60, 5), gear, None, lambda y, inv, log: in_stand(y, inv, log) or in_inv(y, inv, log)
 
 def death_and_revival(ox):
     # Player-like death during an active chained order: drops its things, respawns at
@@ -675,8 +676,10 @@ def placed_station(station, gear, want):
 # the (playerless, inactive) spawner for the remaining 190 s. Cap 16 makes that 1/65536; the
 # scenario time limits are unchanged and still bound the tail. When the cap is exhausted the
 # scenario fails at once instead of waiting out its limit with nothing left to kill.
-def farming(kind, item, want, cap, spawn, extra=lambda inv: True):
+def farming(kind, item, want, cap, spawn, extra=lambda inv: True, pos=None):
     state = {"spawned": 1, "probe": 0, "pending": None}
+    selector = (f"positioned {pos[0]} {pos[1]} {pos[2]} unless entity @e[type={kind},distance=..256]"
+                if pos is not None else f"unless entity @e[type={kind}]")
     def passed(y, inv, log):
         if inv.get(item, 0) >= want and extra(inv): return True
         if state["pending"] and state["pending"] in log:
@@ -692,7 +695,7 @@ def farming(kind, item, want, cap, spawn, extra=lambda inv: True):
         tag = f"FARM GONE {kind} {state['probe']}"
         state["pending"] = tag
         mark = len(lines)
-        send(f"execute unless entity @e[type={kind}] run say {tag}", 0.2)
+        send(f"execute {selector} run say {tag}", 0.2)
         if any(tag in ln for ln in lines[mark:]):
             state["pending"] = None
             if state["spawned"] < cap:
@@ -723,7 +726,7 @@ def string_sword_first(ox):
     gear = ["companion give minecraft:cobblestone 16", "companion give minecraft:stick 4",
             "companion give minecraft:oak_planks 16", "companion give minecraft:cooked_beef 4"]
     passed = farming("minecraft:spider", "minecraft:string", 1, 16, spawn,
-                     lambda inv: any(k.endswith("_sword") for k in inv))
+                     lambda inv: any(k.endswith("_sword") for k in inv), pos=(ox + 10, -60, 5))
     return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 string", passed
 
 def pearl_armour_first(ox):
@@ -1574,19 +1577,14 @@ def canopy_hunt(ox):
     """Bow milestone run 50924648863 geometry: companion enclosed in a dark-oak
     canopy at surface height hunting spiders; wander oscillated in the leaves and
     no escape fired because it was not below the surface."""
+    spawn = lambda n: f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}"
     cmds = [f"fill {ox+3} -59 3 {ox+7} -56 7 minecraft:dark_oak_leaves",
             f"fill {ox+4} -59 4 {ox+6} -58 6 minecraft:air",
-            # Vanilla spider drops 0-2 string (33% chance of 0); run 51936007561
-            # escaped the canopy and killed the lone spider for 0 string. Summon
-            # four so the real hunt still drops string reliably without rigging loot.
-            f"summon minecraft:spider {ox+10} -60 5",
-            f"summon minecraft:spider {ox+12} -60 4",
-            f"summon minecraft:spider {ox+12} -60 6",
-            f"summon minecraft:spider {ox+14} -60 5"]
+            spawn(1)]
     gear = ["companion give minecraft:diamond_sword 1", "companion give minecraft:stone_pickaxe 2",
             "companion give minecraft:cobblestone 64"]
-    return cmds, (ox + 5, -59, 5), gear, "get 1 string", \
-        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1
+    passed = farming("minecraft:spider", "minecraft:string", 1, 16, spawn, pos=(ox + 10, -60, 5))
+    return cmds, (ox + 5, -59, 5), gear, "get 1 string", passed
 
 def gravel_search(ox):
     """Bow run 50971743432: local gravel patch exhausted, none in sight, wander
@@ -1931,7 +1929,10 @@ SCENARIOS = [("craft a pickaxe from starting logs", 90, early_tool, True),
              ("craft chest station across gap", 300, station_across_gap),
              ("flooded pocket escape owns nav", 300, flooded_pocket_escape),
              ("prospect with no pickaxe crafts one", 300, prospect_no_pickaxe),
-             # Breaking a 131-durability stone pickaxe + crafting replacement needs ~300-350s game time.
+             # Measured game-tick floor: 131-durability stone pickaxe on stone (~17t/block
+             # = ~2227t pure mining) plus staircasing, drop checks, relocation and crafting
+             # a replacement pickaxe takes ~6000-7000t (~300-350s at 20 TPS); 450s (9000t)
+             # covers the single-pickaxe wear+replan cycle under the baseline tick cap.
              ("empty branch mine replans to tools not hand digging", 450, prospect_empty_branch),
              ("goto across scaffold bridge", 300, scaffold_bridge_goto),
              ("teardown transit scaffold no place-mine loop", 300, teardown_transit_scaffold),
@@ -2844,10 +2845,7 @@ def diamond_age(ox):
             f"summon minecraft:cow {ox+8} -60 13", f"summon minecraft:cow {ox+10} -60 13"])
     order = "get 1 diamond pickaxe then get 1 diamond sword then get 1 enchanting table"
     want = lambda inv: all(inv.get(f"minecraft:{i}", 0) >= 1 for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
-    # Match completion lines like iron_age: the 3 s inventory poll can miss the window
-    # before idle chores wander the companion out of status range (run 51938206275).
-    got = lambda log: all(f"Got 1 minecraft:{i}" in log for i in ("diamond_pickaxe","diamond_sword","enchanting_table"))
-    return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: got(log) or want(inv)
+    return cmds, (ox + 2, -60, 5), [], order, lambda y, inv, log: want(inv)
 
 def netherite_ingot(ox):
     # Ancient debris is given (no nether travel exists yet); gold, fuel, furnace and table are its own chain.
@@ -2911,7 +2909,9 @@ MOD_SCENARIOS["outcomes"] = [
     ("outcome: first base kit (chest, furnace, torches, stone sword)", 300, base_kit),
     ("outcome: ripe field to bread", 300, farm_to_bread),
     ("outcome: iron age kit (pickaxe, sword, shield, bucket)", 300, iron_age),
-    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 900, diamond_age),
+    # 300s (6000t) baseline; Wave 5 progress-aware cap (MAX_PROGRESS_TICK_FACTOR=3)
+    # permits up to 18000t (900s) while actively progressing and StallDetector aborts stalls.
+    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 300, diamond_age),
     ("outcome: netherite ingot from ancient debris", 300, netherite_ingot),
 ]
 
@@ -3052,7 +3052,7 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
     if setup_locked:
         SETUP_LOCK.release(); setup_locked = False
     note_ticks()
-    who = status_name_near(lines[mark:], pos, radius=PLOT_SPACING // 2) if parallel else None
+    who = status_name_near(lines[mark:], pos, radius=(PLOT_SPACING // 2) if parallel else None)
     # Repo-wide fail-fast (tools/ci/stall.py): identical plan replanned,
     # repeated action loop, or stillness with unchanged pos/goal/inv
     # aborts early with dump instead of burning the cap.
@@ -3068,7 +3068,7 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
     def scenario_log():
         nonlocal who
         seen = lines[mark:]
-        if parallel and who is None: who = status_name_near(seen, pos, radius=PLOT_SPACING // 2)
+        if who is None: who = status_name_near(seen, pos, radius=(PLOT_SPACING // 2) if parallel else None)
         if parallel: seen = isolate_log(seen, who)
         return "".join(seen)
     # Judge the setup status too: at unlimited TPS the goal can finish before the first
@@ -3085,7 +3085,7 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         fy = finv = flog = fok = None
         limit_polls = FINAL_PROOF_POLLS
         for _ in range(limit_polls):
-            fy, finv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None)
+            fy, finv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None, name=who)
             flog = scenario_log()
             fok = passed(fy, finv, flog)
             if fok:
@@ -3096,7 +3096,7 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         # Poll every 3 s wall at 20 TPS (~60 ticks); at unlimited TPS 3 s is thousands of ticks,
         # so poll ~4x a second to keep tick caps, fail-fast and pass detection tight.
         time.sleep(0.25 if TARGET_RATE else 3)
-        y, inv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None)
+        y, inv = status(pos, dimension, (PLOT_SPACING // 2) if parallel else None, name=who)
         if g0 is None and TIME_FRESH[0]: g0 = GAMETIME[0]  # first fresh gametime starts the budget
         note_ticks()
         log = scenario_log()
