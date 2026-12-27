@@ -182,7 +182,7 @@ public final class Breaking {
             }
             if (castDryTarget != null && ++castDryTicks <= 2400) {
                 host.clearSearchLeg();
-                if (host.approachNodes() != null) host.noteProgress();
+                if (castDryTarget.equals(host.approachTarget())) host.noteProgress();
                 host.travelNav(castDryTarget);
                 return Status.RUNNING;
             }
