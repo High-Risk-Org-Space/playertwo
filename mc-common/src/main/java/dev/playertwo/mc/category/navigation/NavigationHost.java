@@ -81,7 +81,7 @@ public interface NavigationHost {
     void say(String message);
     int scaffoldCount();
     String scaffoldItem();
-    net.minecraft.world.item.ItemStack bestToolFor(BlockState state);
+    net.minecraft.world.item.ItemStack bestToolFor(net.minecraft.world.level.block.state.BlockState state);
     double miningSpeed();
     String capabilityFingerprint();
     String scanPortal(boolean netherRoute);
