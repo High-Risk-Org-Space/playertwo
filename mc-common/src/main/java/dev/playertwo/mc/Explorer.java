@@ -108,6 +108,8 @@ final class Explorer {
     private double roamBest;
     private boolean sawStronghold;
     private long lastMarkedEndCell = Long.MIN_VALUE;
+    private Point pendingRelocate;
+    private int relocateAscendTick, relocateBestY;
 
     // the leg currently being walked
     private Point legTo;
@@ -177,6 +179,7 @@ final class Explorer {
         roamBest = Double.MAX_VALUE;
         sawStronghold = false;
         lastMarkedEndCell = Long.MIN_VALUE;
+        pendingRelocate = null;
         lastRoamFailPos = null;
         digY = me.getBlockY();
         lastDigY = me.getBlockY();
@@ -675,10 +678,12 @@ final class Explorer {
             cachedPortal = portal;
         }
         if (portal != null) {
+            phase = "end"; pendingRelocate = null;
             if (me.blockPosition().distSqr(portal) > 30 * 30) { body.travelNav(portal); return Status.RUNNING; }
             return body.navigate("minecraft:the_end", null);
         }
         if (nearestFrame != null) {
+            phase = "end"; pendingRelocate = null;
             double d = me.blockPosition().distSqr(nearestFrame);
             if (d < endBest - 4) { endBest = d; endProgressTick = me.tickCount; }
             if (d <= 25) {
@@ -707,6 +712,17 @@ final class Explorer {
                 return digStair();
             }
             body.travelNav(nearestFrame);
+            return Status.RUNNING;
+        }
+        if (phase.equals("end_ascend") && pendingRelocate != null) {
+            if (me.getBlockY() > relocateBestY + 1) {
+                relocateBestY = me.getBlockY();
+                relocateAscendTick = me.tickCount;
+            }
+            if (me.tickCount - relocateAscendTick <= 800 && body.escapeIfUnderground()) return Status.RUNNING;
+            Point dest = pendingRelocate;
+            pendingRelocate = null;
+            beginLeg(dest, "end");
             return Status.RUNNING;
         }
         // Inside or adjacent to visible stronghold rooms/corridors: explore connected passages before digging past them.
@@ -758,9 +774,22 @@ final class Explorer {
         roamEscapeUntil = 0;
         nextRoamScanTick = 0;
         lastMarkedEndCell = Long.MIN_VALUE;
-        body.dbg("end: " + reason + " at " + me.blockPosition().toShortString() + ", relocating shaft #" + shaftRelocates
-                + " -> " + (int) dest.x() + ", " + (int) dest.z());
-        beginLeg(dest, "end");
+        int bx = me.getBlockX(), bz = me.getBlockZ();
+        int surfY = body.level().hasChunk(bx >> 4, bz >> 4)
+                ? body.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz)
+                : 64;
+        if (me.getBlockY() < surfY - 4) {
+            pendingRelocate = dest;
+            phase = "end_ascend";
+            relocateAscendTick = me.tickCount;
+            relocateBestY = me.getBlockY();
+            body.dbg("end: " + reason + " at " + me.blockPosition().toShortString()
+                    + ", ascending before relocating shaft #" + shaftRelocates + " -> " + (int) dest.x() + ", " + (int) dest.z());
+        } else {
+            body.dbg("end: " + reason + " at " + me.blockPosition().toShortString() + ", relocating shaft #" + shaftRelocates
+                    + " -> " + (int) dest.x() + ", " + (int) dest.z());
+            beginLeg(dest, "end");
+        }
         return true;
     }
 
