@@ -720,33 +720,35 @@ public final class Navigation {
         // Advance to the farthest passed clear node in the pull window first;
         // passedClearNode requires solid floor, so no placement is skipped.
         var nodes = host.approachNodes();
-        for (int j = Math.min(nodes.size() - 2, host.approachIndex() + 12); j > host.approachIndex(); j--) {
-            // Never skip past a node that precedes a vertical drop/step transition (j+1 changes Y):
-            // the body must arrive squarely at the takeoff cell before dropping around a corner.
-            if (nodes.get(j)[1] == nodes.get(j - 1)[1] && nodes.get(j + 1)[1] == nodes.get(j)[1]
-                    && passedClearNode(nodes.get(j))) {
-                while (host.approachIndex() <= j) {
-                    int[] doneNode = nodes.get(host.approachIndex());
-                    host.incApproachIndex();
-                    host.event("nav", "path", "step", host.approachTarget(),
-                            "executed=" + doneNode[0] + "," + doneNode[1] + "," + doneNode[2]
-                                    + " index=" + host.approachIndex() + "/" + nodes.size()
-                                    + " remaining=" + dev.playertwo.mc.category.planning.Planning.remainingKey(nodes, host.approachIndex())
-                                    + " caught-up");
-                }
-                host.approachStepSince(me.tickCount);
-                host.approachBestDist(Double.MAX_VALUE);
-                host.approachBestTick(me.tickCount);
-                host.noteProgress();
-                break;
+        int catchUp = -1;
+        for (int j = host.approachIndex() + 1; j <= Math.min(nodes.size() - 2, host.approachIndex() + 12); j++) {
+            // Stop at any vertical drop/step transition or walled turn so string-pull catch-up
+            // never cuts across a corner wall or skips a drop takeoff cell.
+            if (nodes.get(j)[1] != nodes.get(j - 1)[1] || nodes.get(j + 1)[1] != nodes.get(j)[1]
+                    || isWalledTurn(j - 1) || isWalledTurn(j)) break;
+            if (passedClearNode(nodes.get(j))) catchUp = j;
+        }
+        if (catchUp > host.approachIndex()) {
+            while (host.approachIndex() <= catchUp) {
+                int[] doneNode = nodes.get(host.approachIndex());
+                host.incApproachIndex();
+                host.event("nav", "path", "step", host.approachTarget(),
+                        "executed=" + doneNode[0] + "," + doneNode[1] + "," + doneNode[2]
+                                + " index=" + host.approachIndex() + "/" + nodes.size()
+                                + " remaining=" + dev.playertwo.mc.category.planning.Planning.remainingKey(nodes, host.approachIndex())
+                                + " caught-up");
             }
+            host.approachStepSince(me.tickCount);
+            host.approachBestDist(Double.MAX_VALUE);
+            host.approachBestTick(me.tickCount);
+            host.noteProgress();
         }
         while (host.approachIndex() < host.approachNodes().size()
                 && (arrived(host.approachNodes().get(host.approachIndex()))
-                    // Level nodes only, and never skip past the takeoff cell of a vertical drop/step:
-                    // a pillar node must not count mid-jump before its block lands, and a drop takeoff
-                    // cell must be reached cleanly so corners around the drop are not clipped.
+                    // Level nodes only, and never skip past the takeoff cell of a vertical drop/step
+                    // or a walled turn: corner turns must center inside arrived() before advancing.
                     || (host.approachIndex() < host.approachNodes().size() - 1 // final node: arrived() only, radius counts adjacent cell
+                        && !isWalledTurn(host.approachIndex())
                         && host.approachNodes().get(host.approachIndex())[1] == host.approachNodes().get(Math.max(0, host.approachIndex() - 1))[1]
                         && host.approachNodes().get(host.approachIndex() + 1)[1] == host.approachNodes().get(host.approachIndex())[1]
                         && passedClearNode(host.approachNodes().get(host.approachIndex()))))) {
@@ -1110,6 +1112,18 @@ public final class Navigation {
         return true;
     }
 
+    private boolean isWalledTurn(int idx) {
+        var nodes = host.approachNodes();
+        if (nodes == null || idx <= 0 || idx + 1 >= nodes.size()) return false;
+        int[] pv = nodes.get(idx - 1), node = nodes.get(idx), nx = nodes.get(idx + 1);
+        int dx1 = node[0] - pv[0], dz1 = node[2] - pv[2];
+        int dx2 = nx[0] - node[0], dz2 = nx[2] - node[2];
+        if (dx1 * dz2 == dz1 * dx2) return false;
+        BlockPos c1 = new BlockPos(pv[0], node[1], nx[2]);
+        BlockPos c2 = new BlockPos(nx[0], node[1], pv[2]);
+        return solid(c1) || solid(c1.above()) || solid(c2) || solid(c2.above());
+    }
+
     public boolean arrived(int[] node) {
         // On the ground at the node: mid-jump the feet cell passes through the pillar node
         // before the block is placed, and counting that would abandon the pillar half-built.
@@ -1130,21 +1144,10 @@ public final class Navigation {
         // Walled turn (e.g. 5,-52,2 -> 6,-52,2 -> 6,-52,3 with stone at 5,-52,3):
         // entering the cell only to x=6.01 leaves the 0.30 half-width overlapping the
         // wall beside the next node. Require 0.18 centering on walled turns first.
-        int idx = host.approachIndex();
-        if (idx > 0 && host.approachNodes() != null && idx + 1 < host.approachNodes().size()) {
-            int[] pv = host.approachNodes().get(idx - 1);
-            int[] nx = host.approachNodes().get(idx + 1);
-            int dx1 = node[0] - pv[0], dz1 = node[2] - pv[2];
-            int dx2 = nx[0] - node[0], dz2 = nx[2] - node[2];
-            if (dx1 * dz2 != dz1 * dx2) {
-                BlockPos c1 = new BlockPos(pv[0], node[1], nx[2]);
-                BlockPos c2 = new BlockPos(nx[0], node[1], pv[2]);
-                if (solid(c1) || solid(c1.above()) || solid(c2) || solid(c2.above())) {
-                    return Math.abs(me.getY() - node[1]) < 0.6
-                            && Math.abs(me.getX() - (node[0] + 0.5)) <= 0.18
-                            && Math.abs(me.getZ() - (node[2] + 0.5)) <= 0.18;
-                }
-            }
+        if (isWalledTurn(host.approachIndex())) {
+            return Math.abs(me.getY() - node[1]) < 0.6
+                    && Math.abs(me.getX() - (node[0] + 0.5)) <= 0.18
+                    && Math.abs(me.getZ() - (node[2] + 0.5)) <= 0.18;
         }
         BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
         if (feet.getX() == node[0] && feet.getY() == node[1] && feet.getZ() == node[2]) return true;
