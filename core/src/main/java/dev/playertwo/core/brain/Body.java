@@ -220,6 +220,8 @@ public interface Body {
     default Map<String, Integer> stored() { return Map.of(); }
     /** Refresh remembered storage from nearby containers without walking. */
     default void glanceStorage() {}
+    /** Turn/relocate active prospecting onto a fresh heading or spot when a branch is blocked/empty. */
+    default void relocateProspect(String reason) {}
     /** Spares held by nearby companions of the same owner that can be borrowed safely. */
     default Map<String, Integer> peerSpares() { return Map.of(); }
     /** One step of borrowing spare items from a nearby companion of the same owner. */

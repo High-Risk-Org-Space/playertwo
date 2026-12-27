@@ -224,7 +224,7 @@ public final class Companion {
                         + "; categories=" + Composition.of(g).stream()
                                 .map(stage -> stage.category().label() + ": " + stage.what())
                                 .collect(java.util.stream.Collectors.joining(" -> ")));
-        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; prospectRelocates = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
         prereqIndex = 0; prereqDone = false; locatorTried = false; locatorLogged = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
@@ -1123,6 +1123,7 @@ public final class Companion {
     private String lastPlanKey = "", lastPlanFingerprint = "";
     private boolean lastPlanFailed;
     private int exclusionGeneration;
+    private int prospectRelocates;
 
     /**
      * One tick of getting {@code count} of {@code item} into the inventory, planning through the
@@ -1231,7 +1232,7 @@ public final class Companion {
             }
         }
         if (st == Status.SUCCESS) {
-            steps.poll(); failures = 0; waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
+            steps.poll(); failures = 0; if (s instanceof Step.Gather g && g.source().prospectable()) prospectRelocates = 0; waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
             // Felling a whole tree or ore vein can yield more than the step
             // asked for: only then is the remaining plan wrong. Exact yield
             // must not discard B/C and replan (plan stability, audit 1:
@@ -1361,8 +1362,13 @@ public final class Companion {
             // rather than refusing diamond etc. because none was visible at the surface.
             if (!toolFailure && s instanceof Step.Gather g && g.source().prospectable()
                     && causeKind != Body.FailureCause.OUTSIDE_WORK_AREA
-                    && causeKind != Body.FailureCause.DOES_NOT_GENERATE_HERE) {
-                body.debug("ore gather failed (" + body.problem() + "); relocating prospecting for " + g.source().id());
+                    && causeKind != Body.FailureCause.DOES_NOT_GENERATE_HERE
+                    && prospectRelocates < 4) {
+                prospectRelocates++;
+                body.debug("ore gather failed (" + body.problem() + "); relocating prospecting for " + g.source().id()
+                        + " (" + prospectRelocates + "/4)");
+                body.relocateProspect(body.problem());
+                lastPlanFailed = false;
                 failures = 0;
                 return PlanResult.RUNNING;
             }

@@ -1479,6 +1479,7 @@ public final class Navigation {
         if (level().getBlockState(f).isAir() && level().getBlockState(f.above()).isAir()
                 && level().canSeeSky(f)) {
             branchStepPos = null;
+            me.getNavigation().stop();
             host.dbg("tunnel exited to open air at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + ")");
             host.incProspectBlocked();
             if (spine) {
@@ -1521,7 +1522,7 @@ public final class Navigation {
         // Only swim out when the water is open to the sky; an underground aquifer is not an
         // exit, and stopping escape there looped wander/escape at y=-11 forever (nether
         // branch run 50701169575, event ring escape/ascend stop in water).
-        if (me.isInWater() && level().canSeeSky(me.blockPosition().above())) { host.escaping(false); escapeStair = false; host.pillarBase(null); host.detour(null); host.event("escape", "ascend", "stop", null, "in water under sky: swimming out instead"); host.dbg("in water under sky: swimming out instead of escaping up"); return false; }
+        if (me.isInWater() && level().canSeeSky(me.blockPosition().above())) { host.escaping(false); escapeStair = false; host.pillarBase(null); host.detour(null); if (host.approachTarget() != null) host.clearApproach("escape ended in water"); host.event("escape", "ascend", "stop", null, "in water under sky: swimming out instead"); host.dbg("in water under sky: swimming out instead of escaping up"); return false; }
         int surface = host.surfaceAround();
         // Open sky and not enclosed is the escape goal met, whatever local heightmap
         // median says (inside a massif it reads the roof, so ground level outside
@@ -1529,7 +1530,7 @@ public final class Navigation {
         // and is not enclosed overhead: walled in on every side well below the
         // surrounding ground is still underground (shaft arena run 51277802095,
         // ascend/mineStep looped x24, dirt never placed).
-        if (host.surfaceHere()) { host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); host.scaffold().clear(); escapeBestY = Integer.MIN_VALUE; host.event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
+        if (host.surfaceHere()) { host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); host.scaffold().clear(); escapeBestY = Integer.MIN_VALUE; if (host.approachTarget() != null) host.clearApproach("escape reached surface"); host.event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
         if (p.getY() >= surface && host.enclosedHere()) {
             // At surface height but roofed in (canopy/riverbank overhang, bow run
             // 50947131134): ascend declared surface, hunt re-entered escape, loop
@@ -1564,6 +1565,7 @@ public final class Navigation {
                     "no height for 2400 ticks after " + escapeRotations + " rotations miningAt=" + host.miningAt()
                             + " headroom=" + headroomBlocker());
             host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); escapeBestY = Integer.MIN_VALUE;
+            if (host.approachTarget() != null) host.clearApproach("escape gave up");
             escapeCooldownUntil = me.tickCount + 12000; escapeCooldownAt = p.immutable();
             return false;
         }

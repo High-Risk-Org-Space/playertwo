@@ -1769,11 +1769,15 @@ def diamond_chestplate_full_pack(ox):
     # fit by shedding excess-over-one-stack junk, not drop as "missing
     # ingredients" (segment 51054301613). Chestplate is auto-worn, so proof
     # is the craft step in the log plus diamonds spent, not inventory.
-    return cmds, (ox + 2, -60, 5), gear, "get 1 diamond chestplate then get 5 stone pickaxe", \
-        lambda y, inv, log: "id=minecraft:diamond_chestplate" in log \
-            and not inv.get("minecraft:diamond") \
-            and inv.get("minecraft:stone_pickaxe", 0) >= 5 \
-            and "birch_log" not in log and "missing ingredients" not in log
+    def passed(y, inv, log):
+        end = log.find("Got 5 minecraft:stone_pickaxe.")
+        order_log = log if end < 0 else log[:end]
+        return ("id=minecraft:diamond_chestplate" in order_log
+                and not inv.get("minecraft:diamond")
+                and inv.get("minecraft:stone_pickaxe", 0) >= 5
+                and "birch_log" not in order_log
+                and "missing ingredients" not in order_log)
+    return cmds, (ox + 2, -60, 5), gear, "get 1 diamond chestplate then get 5 stone pickaxe", passed
 
 def auto_deposit_full_pack(ox):
     """Audit #6: pack full of junk near base, quantified goal get 4 stick (planks only

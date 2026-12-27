@@ -487,10 +487,13 @@ public final class Finder {
                 return true;
             }
         } else if (me.onGround()) prospectDryTicks = 0;
-        if (p.getY() > host.prospectY() + 1) { prospectStairTicks++; return host.stairDown(p); }
-        if (p.getY() < host.prospectY() - 1) { prospectStairTicks++; return host.stairUp(p); }
-        prospectBranchTicks++;
-        return host.branch(p);
+        boolean moved = false;
+        if (p.getY() > host.prospectY() + 1) { prospectStairTicks++; moved = host.stairDown(p); }
+        else if (p.getY() < host.prospectY() - 1) { prospectStairTicks++; moved = host.stairUp(p); }
+        else { prospectBranchTicks++; moved = host.branch(p); }
+        if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000)
+            relocateProspect(host.prospectBlocked() >= 8 ? "branch blocked" : "branch exhausted");
+        return moved;
     }
 
     private OptionalInt worldgenOreLevel(Block block, String blockId, int bandTop) {

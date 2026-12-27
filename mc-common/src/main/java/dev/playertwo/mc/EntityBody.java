@@ -785,7 +785,7 @@ final class EntityBody implements Body {
     private BlockPos prospectCursor;
 
     private boolean prospecting(String id) { return finder.prospecting(id); }
-    private void relocateProspect(String reason) { finder.relocateProspect(reason); }
+    @Override public void relocateProspect(String reason) { finder.relocateProspect(reason); }
     private boolean prospectMoveStep() { return finder.prospectMoveStep(); }
     private boolean prospect(Block block, String blockId, boolean prospectable) { return finder.prospect(block, blockId, prospectable); }
 
