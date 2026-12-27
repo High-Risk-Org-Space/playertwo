@@ -83,6 +83,7 @@ public interface StateHost {
     int surfaceAround();
     boolean below(int depth);
     boolean enclosedHere();
+    boolean inOpenShaft();
     boolean escapeCoolingDown();
     boolean surfaceHere();
     boolean ascend();

@@ -99,14 +99,19 @@ public final class Sight {
     public boolean surfaceHere() {
         BlockPos p = me.blockPosition();
         if (me.isInWater() || enclosedHere() || !level().canSeeSky(p.above())) return false;
-        if (p.getY() >= surfaceAround() - 2) return true;
+        if (!me.onGround() && open(p.below())) return false;
+        int surface = surfaceAround();
+        if (p.getY() >= surface) return true;
+        boolean hasOpenSide = false;
         for (var d : Direction.Plane.HORIZONTAL) {
             BlockPos side = p.relative(d);
+            if (!open(side) || !open(side.above())) continue;
+            hasOpenSide = true;
             int sideGround = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     side.getX(), side.getZ());
-            if (open(side) && open(side.above()) && sideGround <= p.getY() + 2) return true;
+            if (sideGround <= p.getY() + 2) return true;
         }
-        return false;
+        return p.getY() >= surface - 2 && hasOpenSide;
     }
 
     public BlockPos nearestBlock(String id) {

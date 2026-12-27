@@ -81,6 +81,9 @@ public interface NavigationHost {
     void say(String message);
     int scaffoldCount();
     String scaffoldItem();
+    net.minecraft.world.item.ItemStack bestToolFor(net.minecraft.world.level.block.state.BlockState state);
+    double miningSpeed();
+    String capabilityFingerprint();
     String scanPortal(boolean netherRoute);
     String shortDim(String dim);
     void skipApproach(BlockPos work, String why);
@@ -138,7 +141,6 @@ public interface NavigationHost {
     boolean escaping();
     void escaping(boolean value);
     boolean prospectActive();
-    boolean prospectingJob();
     int lastProspectTick();
     String lastBlockedReason();
     float mining();
@@ -149,8 +151,6 @@ public interface NavigationHost {
     void navPlanTarget(BlockPos value);
     BlockPos navSkipTarget();
     void navSkipTarget(BlockPos value);
-    int navSkipUntil();
-    void navSkipUntil(int value);
     int noProgress();
     void noProgress(int value);
     Direction pdir();

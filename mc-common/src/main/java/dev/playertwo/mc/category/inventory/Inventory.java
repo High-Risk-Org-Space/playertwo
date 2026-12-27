@@ -77,7 +77,7 @@ public final class Inventory {
     private int restockDry;
     private int restockHad;
 
-    private final Map<Integer, Integer> skipDropUntil = new HashMap<>();
+    private final Map<Integer, String> skippedDrops = new HashMap<>();
     private int dropTargetId = -1;
     private int dropProgressTick;
     private double dropBestDist;
@@ -85,7 +85,7 @@ public final class Inventory {
     private int dropWaitId = -1;
     private int dropWaitSince;
     private int dropIgnoreId = -1;
-    private int dropIgnoreUntil;
+    private String dropIgnoreFingerprint;
     private BlockPos lastDropAt;
 
     private Map<String, Integer> kept = Map.of();
@@ -519,11 +519,18 @@ public final class Inventory {
 
     // ---- drop recovery & tool equipping ---------------------------------------------------
 
+    private String dropFingerprint(ItemEntity ie) {
+        BlockPos pos = ie.blockPosition();
+        return pos.toShortString() + "|" + host.cellFingerprint(pos) + "|free=" + freeSlots();
+    }
+
     public boolean approachDrops() {
         if (!me.onGround() && !me.isInWater() && !host.approachActive()) return false;
-        skipDropUntil.values().removeIf(t -> t < me.tickCount);
+        skippedDrops.entrySet().removeIf(e -> !(level().getEntity(e.getKey()) instanceof ItemEntity ie)
+                || !ie.isAlive() || !e.getValue().equals(dropFingerprint(ie)));
         List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
-                e -> e.isAlive() && host.allowed(idOf(e.getItem())) && !skipDropUntil.containsKey(e.getId()));
+                e -> e.isAlive() && host.allowed(idOf(e.getItem()))
+                        && !dropFingerprint(e).equals(skippedDrops.get(e.getId())));
         if (drops.isEmpty()) { dropTargetId = -1; return false; }
         drops.sort(Comparator.comparingDouble(me::distanceToSqr));
         for (ItemEntity ie : drops) {
@@ -531,7 +538,7 @@ public final class Inventory {
             if (ie.getId() != dropTargetId) { dropTargetId = ie.getId(); dropBestDist = d; dropProgressTick = me.tickCount; }
             else if (d < dropBestDist - 0.25) { dropBestDist = d; dropProgressTick = me.tickCount; }
             else if (me.tickCount - dropProgressTick > 200) {
-                skipDropUntil.put(ie.getId(), me.tickCount + 600);
+                skippedDrops.put(ie.getId(), dropFingerprint(ie));
                 dropTargetId = -1;
                 continue;
             }
@@ -542,7 +549,8 @@ public final class Inventory {
         return false;
     }
 
-    public ItemStack equipBestTool(BlockState state) {
+    /** Best carried tool for {@code state} without mutating the main-hand slot. */
+    public ItemStack bestToolFor(BlockState state) {
         List<DigToolChoice.Candidate> candidates = new ArrayList<>();
         List<ItemStack> stacks = new ArrayList<>();
         candidates.add(new DigToolChoice.Candidate("", host.digYield(state, ItemStack.EMPTY), 1.0, -1, 1.0));
@@ -570,6 +578,18 @@ public final class Inventory {
             int packed = host.findInInventory(stack -> stack.isCorrectToolForDrops(state));
             if (packed >= 0) tool = host.inventoryItem(packed);
         }
+        return tool;
+    }
+
+    public String capabilityFingerprint() {
+        java.util.TreeMap<String, Integer> maxTier = new java.util.TreeMap<>();
+        for (DefaultStocking.Copy c : toolCopies()) maxTier.merge(c.kind(), c.tier(), Integer::max);
+        return "scaf=" + (scaffoldItem() != null) + "|tools=" + maxTier
+                + "|water=" + me.isInWater() + "|fire=" + me.fireImmune();
+    }
+
+    public ItemStack equipBestTool(BlockState state) {
+        ItemStack tool = bestToolFor(state);
         me.setItemSlot(EquipmentSlot.MAINHAND, tool);
         return tool;
     }
@@ -588,7 +608,7 @@ public final class Inventory {
         ItemEntity best = null; double bd = Double.MAX_VALUE;
         for (ItemEntity ie : level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(radius, radius / 2, radius),
                 e -> e.isAlive() && idOf(e.getItem()).equals(item) && host.allowed(item)
-                        && !(e.getId() == dropIgnoreId && me.tickCount < dropIgnoreUntil))) {
+                        && !(e.getId() == dropIgnoreId && dropFingerprint(e).equals(dropIgnoreFingerprint)))) {
             BlockPos at = ie.blockPosition();
             if (level().getFluidState(at).is(FluidTags.LAVA)
                     || level().getFluidState(at.below()).is(FluidTags.LAVA)) continue;
@@ -608,7 +628,7 @@ public final class Inventory {
                 reporter.dbg("lost track of " + item + " drop at " + lastDropAt.toShortString()
                         + ": close but not picked up, resuming the hunt");
                 dropIgnoreId = drop.getId();
-                dropIgnoreUntil = me.tickCount + 600;
+                dropIgnoreFingerprint = dropFingerprint(drop);
                 dropWaitId = -1;
                 return false;
             }

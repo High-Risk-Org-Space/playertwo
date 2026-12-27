@@ -46,7 +46,8 @@ public interface RanchingHost {
     int decrementScanCooldown();
     void scanCooldown(int value);
     BlockPos searchLegTarget();
-    void skipUntil(BlockPos p, int until);
+    void skipBlock(BlockPos p, String reason);
+    boolean navSkippedNear(BlockPos p);
     void resetJobTicks();
     BlockPos jobAnchor();
     void clearEscaping();

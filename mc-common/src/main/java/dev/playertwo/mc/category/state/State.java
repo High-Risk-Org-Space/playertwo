@@ -264,7 +264,7 @@ public final class State {
      * resumes at the surface. A wedged escape's cooldown is honoured so a give-up is
      * not immediately re-entered.
      */
-    public boolean undergroundHere() { return host.below(8) || host.enclosedHere() && host.below(4); }
+    public boolean undergroundHere() { return host.below(8) || host.enclosedHere() && host.below(4) || host.inOpenShaft(); }
 
     public boolean startEscape(String why) {
         if (host.level().dimensionType().hasCeiling()) return false;
