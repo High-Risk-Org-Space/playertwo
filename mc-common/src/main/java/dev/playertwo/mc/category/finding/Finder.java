@@ -76,6 +76,8 @@ public final class Finder {
     private final TagKey<Block> forgeOres;
 
     private int prospectDryTicks;
+    private BlockPos prospectDryTarget;
+    private int prospectDryScanTick;
     private int prospectAdvanceMark;
     private int prospectAdvanceTick;
     private long prospectWaterTicks;
@@ -342,6 +344,7 @@ public final class Finder {
                 int ty = loaded
                         ? level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
                         : from.getY();
+                if (loaded && !level().getFluidState(new BlockPos(tx, ty - 1, tz)).isEmpty()) continue;
                 if (ty >= minTop) {
                     BlockPos cand = new BlockPos(tx, Math.min(ty, branchY), tz);
                     if (loaded && level().getBlockState(cand).isAir() && level().canSeeSky(cand)) continue;
@@ -478,15 +481,34 @@ public final class Finder {
         if (prospectMoveStep()) return true;
         if (me.isInWater()) {
             prospectWaterTicks++;
-            BlockPos dry = host.nearestDrySpot();
-            if (dry == null) dry = host.placeableStandCell();
-            if (dry != null && ++prospectDryTicks <= 2400) {
-                if (dry.distSqr(me.blockPosition()) > 100) { host.noteProgress(); host.travelNav(dry); return true; }
+            if (prospectDryTarget != null && !isValidDryTarget(prospectDryTarget)) {
+                prospectDryTarget = null;
+                prospectDryScanTick = 0;
+            }
+            if (prospectDryTarget == null && (prospectDryScanTick == 0 || me.tickCount - prospectDryScanTick >= 20)) {
+                prospectDryScanTick = me.tickCount;
+                prospectDryTarget = findDrySpot(prospectDryTicks > 200);
+            }
+            if (prospectDryTarget != null && ++prospectDryTicks <= 2400) {
                 host.noteProgress();
-                host.travelNav(dry);
+                host.travelNav(prospectDryTarget);
                 return true;
             }
-        } else if (me.onGround()) prospectDryTicks = 0;
+            if (!host.solid(p.below()) || !level().getFluidState(p.below()).isEmpty()) {
+                prospectDryTicks = 0;
+                prospectDryTarget = null;
+                prospectDryScanTick = 0;
+                relocateProspect("prospect in open water");
+                return prospectMoveStep();
+            }
+        } else if (me.onGround()) {
+            if (prospectDryTarget != null && prospectDryTarget.equals(host.approachTarget())) {
+                host.clearApproach("standing on dry ground");
+            }
+            prospectDryTicks = 0;
+            prospectDryTarget = null;
+            prospectDryScanTick = 0;
+        }
         boolean moved = false;
         if (p.getY() > host.prospectY() + 1) { prospectStairTicks++; moved = host.stairDown(p); }
         else if (p.getY() < host.prospectY() - 1) { prospectStairTicks++; moved = host.stairUp(p); }
@@ -494,6 +516,53 @@ public final class Finder {
         if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000)
             relocateProspect(host.prospectBlocked() >= 8 ? "branch blocked" : "branch exhausted");
         return moved;
+    }
+
+    public boolean isValidDryTarget(BlockPos pos) {
+        return !host.isSkipped(pos)
+                && level().getFluidState(pos).isEmpty()
+                && level().getFluidState(pos.above()).isEmpty();
+    }
+
+    private BlockPos findNearbyDrySpot() {
+        BlockPos dry = host.nearestDrySpot();
+        if (dry != null && isValidDryTarget(dry)) return dry;
+        BlockPos stand = host.placeableStandCell();
+        return (stand != null && isValidDryTarget(stand)) ? stand : null;
+    }
+
+    public BlockPos findDrySpot(boolean preferShore) {
+        if (!preferShore) {
+            BlockPos nearbySpot = findNearbyDrySpot();
+            if (nearbySpot != null) return nearbySpot;
+        }
+        BlockPos mePos = me.blockPosition();
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (int dx = -128; dx <= 128; dx += 4) {
+            for (int dz = -128; dz <= 128; dz += 4) {
+                int x = mePos.getX() + dx;
+                int z = mePos.getZ() + dz;
+                if (!level().hasChunk(x >> 4, z >> 4)) continue;
+                int y = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                BlockPos cand = new BlockPos(x, y, z);
+                if (host.solid(cand) || host.solid(cand.above())) continue;
+                if (!host.solid(cand.below()) || !level().getFluidState(cand.below()).isEmpty()) continue;
+                if (!isValidDryTarget(cand)) continue;
+                int dryNeighbors = 0;
+                for (Direction dir : Direction.Plane.HORIZONTAL) {
+                    BlockPos adjBelow = cand.below().relative(dir);
+                    if (host.solid(adjBelow) && level().getFluidState(adjBelow).isEmpty()) dryNeighbors++;
+                }
+                if (dryNeighbors < 2) continue;
+                double d = mePos.distSqr(cand);
+                if (d < bestDist) {
+                    bestDist = d;
+                    best = cand;
+                }
+            }
+        }
+        return best != null ? best : (preferShore ? findNearbyDrySpot() : null);
     }
 
     private OptionalInt worldgenOreLevel(Block block, String blockId, int bandTop) {

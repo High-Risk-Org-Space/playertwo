@@ -59,6 +59,9 @@ public interface FindingHost {
     void resetMining(String caller, String reason);
     void noteProgress();
     void travelNav(BlockPos to);
+    BlockPos approachTarget();
+    void clearApproach(String reason);
+    boolean solid(BlockPos p);
     BlockPos nearestDrySpot();
     BlockPos placeableStandCell();
     boolean stairDown(BlockPos p);

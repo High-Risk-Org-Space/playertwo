@@ -45,6 +45,8 @@ public final class Breaking {
     private int castDryTicks;
     private BlockPos castDryTarget;
     private int castDryScanTick;
+    private BlockPos castBackPos;
+    private int castBackTicks;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
     private final Map<String, Double> digYieldCache = new HashMap<>();
 
@@ -114,6 +116,8 @@ public final class Breaking {
             host.prospectActive(false);
             host.clearSearchLeg();
             clearCastDryApproach("lava source in sight");
+            castBackPos = null;
+            castBackTicks = 0;
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(lava)) > REACH_SQ) {
                 host.travelNav(lava.above(2));
                 return Status.RUNNING;
@@ -131,6 +135,8 @@ public final class Breaking {
         if (host.count("minecraft:water_bucket") == 0) {
             host.prospectActive(false);
             clearCastDryApproach("refilling water bucket");
+            castBackPos = null;
+            castBackTicks = 0;
             if (host.count("minecraft:bucket") == 0) {
                 host.endJob(); host.fail("I need a bucket to cast " + src.id() + " from lava and water");
                 return Status.FAILED;
@@ -162,13 +168,13 @@ public final class Breaking {
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
         if (me.isInWater()) {
-            if (castDryTarget != null && !isValidCastDryTarget(castDryTarget)) {
+            if (castDryTarget != null && !host.isValidDryTarget(castDryTarget)) {
                 castDryTarget = null;
                 castDryScanTick = 0;
             }
             if (castDryTarget == null && (castDryScanTick == 0 || me.tickCount - castDryScanTick >= 20)) {
                 castDryScanTick = me.tickCount;
-                castDryTarget = findCastDrySpot(castDryTicks > 200);
+                castDryTarget = host.findDrySpot(castDryTicks > 200);
             }
             if (castDryTarget != null && ++castDryTicks <= 2400) {
                 host.noteProgress();
@@ -186,8 +192,15 @@ public final class Breaking {
         }
         int lavaY = host.level().getMinBuildHeight() + 10;
         BlockPos p = me.blockPosition();
-        if (p.getY() > lavaY + 1) { host.stairDown(p); return Status.RUNNING; }
-        if (p.getY() < lavaY - 1) { host.stairUp(p); return Status.RUNNING; }
+        if (p.getY() > lavaY + 1) { castBackPos = null; castBackTicks = 0; host.stairDown(p); return Status.RUNNING; }
+        if (p.getY() < lavaY - 1) { castBackPos = null; castBackTicks = 0; host.stairUp(p); return Status.RUNNING; }
+        if ((host.prospectCyc() == 2 || host.prospectCyc() == 4) && host.prospectCursor() != null) {
+            if (!p.equals(castBackPos)) { castBackPos = p.immutable(); castBackTicks = 0; }
+            else if (++castBackTicks >= 60) { castBackPos = null; castBackTicks = 0; host.prospectCursor(null); }
+        } else {
+            castBackPos = null;
+            castBackTicks = 0;
+        }
         host.branch(p);
         return Status.RUNNING;
     }
@@ -222,54 +235,6 @@ public final class Breaking {
         castDryTicks = 0;
         castDryTarget = null;
         castDryScanTick = 0;
-    }
-
-    private boolean isValidCastDryTarget(BlockPos pos) {
-        return !host.isSkipped(pos)
-                && host.level().getFluidState(pos).isEmpty()
-                && host.level().getFluidState(pos.above()).isEmpty();
-    }
-
-    private BlockPos findNearbyDrySpot() {
-        BlockPos dry = host.nearestDrySpot();
-        if (dry != null && isValidCastDryTarget(dry)) return dry;
-        BlockPos stand = host.placeableStandCell();
-        return (stand != null && isValidCastDryTarget(stand)) ? stand : null;
-    }
-
-    private BlockPos findCastDrySpot(boolean preferShore) {
-        if (!preferShore) {
-            BlockPos nearby = findNearbyDrySpot();
-            if (nearby != null) return nearby;
-        }
-        BlockPos mePos = me.blockPosition();
-        BlockPos best = null;
-        double bestDist = Double.MAX_VALUE;
-        for (int dx = -128; dx <= 128; dx += 4) {
-            for (int dz = -128; dz <= 128; dz += 4) {
-                int x = mePos.getX() + dx;
-                int z = mePos.getZ() + dz;
-                if (!host.level().hasChunk(x >> 4, z >> 4)) continue;
-                int y = host.level().getHeight(
-                        net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-                BlockPos cand = new BlockPos(x, y, z);
-                if (host.solid(cand) || host.solid(cand.above())) continue;
-                if (!host.solid(cand.below()) || !host.level().getFluidState(cand.below()).isEmpty()) continue;
-                if (!isValidCastDryTarget(cand)) continue;
-                int dryNeighbors = 0;
-                for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                    BlockPos adjBelow = cand.below().relative(dir);
-                    if (host.solid(adjBelow) && host.level().getFluidState(adjBelow).isEmpty()) dryNeighbors++;
-                }
-                if (dryNeighbors < 2) continue;
-                double d = mePos.distSqr(cand);
-                if (d < bestDist) {
-                    bestDist = d;
-                    best = cand;
-                }
-            }
-        }
-        return best != null ? best : (preferShore ? findNearbyDrySpot() : null);
     }
 
     public Status mineStep(Source src) {

@@ -2031,6 +2031,9 @@ final class EntityBody implements Body {
         public void noteProgress() { EntityBody.this.noteProgress(); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
         public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public BlockPos approachTarget() { return approachTarget; }
+        public void clearApproach(String reason) { EntityBody.this.clearApproach(reason); }
+        public boolean solid(BlockPos p) { return EntityBody.this.solid(p); }
         public void clearSearchLeg() { searchLegTarget = null; }
         public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
         public BlockPos placeableStandCell() { return EntityBody.this.placeableStandCell(); }
@@ -2909,6 +2912,7 @@ final class EntityBody implements Body {
         public void prospectId(String id) { prospectId = id; }
         public BlockPos prospectCursor() { return prospectCursor; }
         public void prospectCursor(BlockPos pos) { prospectCursor = pos; }
+        public int prospectCyc() { return prospectCyc; }
         public int lastProspectTick() { return lastProspectTick; }
         public int lastProspectTick(int value) { lastProspectTick = value; return lastProspectTick; }
         public boolean restocking() { return restocking; }
@@ -2958,6 +2962,8 @@ final class EntityBody implements Body {
         public void noteProgress() { EntityBody.this.noteProgress(); }
         public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
         public BlockPos placeableStandCell() { return EntityBody.this.placeableStandCell(); }
+        public BlockPos findDrySpot(boolean preferShore) { return finder.findDrySpot(preferShore); }
+        public boolean isValidDryTarget(BlockPos pos) { return finder.isValidDryTarget(pos); }
         public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
         public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
         public boolean stairUp(BlockPos p) { return EntityBody.this.stairUp(p); }
