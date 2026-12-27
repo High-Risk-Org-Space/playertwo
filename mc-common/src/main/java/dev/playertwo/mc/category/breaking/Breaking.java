@@ -193,7 +193,7 @@ public final class Breaking {
                 host.target(host.findBlock(any));
                 if (host.target() == null) host.target(floorOre(any));
             }
-            if (host.target() == null && host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
+            if (host.target() == null && !host.prospectActive() && host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more; never starve active prospecting on stray cave/river drops
             if (host.target() == null) {
                 host.target(host.findBlock(any));
                 // Branch tunnels at y=-47 walk on the diamond/iron band at y=-48.

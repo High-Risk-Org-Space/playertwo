@@ -374,6 +374,7 @@ public final class Finder {
             reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, "open-sky");
             prospectMoveTarget = null;
             prospectAdvanceTick = me.tickCount;
+            host.lastProspectTick(me.tickCount);
             return false;
         }
         BlockPos p = me.blockPosition();
@@ -382,6 +383,7 @@ public final class Finder {
                     p.distSqr(prospectMoveTarget) <= 9 ? "arrived" : "expired");
             prospectMoveTarget = null;
             prospectAdvanceTick = me.tickCount;
+            host.lastProspectTick(me.tickCount);
             return false;
         }
         host.noteProgress();

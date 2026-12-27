@@ -2302,6 +2302,7 @@ final class EntityBody implements Body {
         public int surfaceAround() { return EntityBody.this.surfaceAround(); }
         public boolean below(int depth) { return EntityBody.this.below(depth); }
         public boolean belowWide(int depth) { return sight.belowWide(depth); }
+        public boolean belowColumn(int depth) { return sight.belowColumn(depth); }
         public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
         public boolean inOpenShaft() { return navigation.inOpenShaft(); }
         public boolean walkingSearchLeg() { return searchLegTarget != null; }

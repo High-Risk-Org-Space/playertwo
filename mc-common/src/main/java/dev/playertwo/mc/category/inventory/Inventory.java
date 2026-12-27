@@ -531,6 +531,8 @@ public final class Inventory {
                 || !ie.isAlive() || !e.getValue().equals(dropFingerprint(ie)));
         List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
                 e -> e.isAlive() && host.allowed(idOf(e.getItem()))
+                        && !spoilCapped(idOf(e.getItem())) && !tossedForRoom(e)
+                        && !(me.distanceToSqr(e) > 2.25 && host.isSkipped(e.blockPosition()))
                         && !dropFingerprint(e).equals(skippedDrops.get(e.getId())));
         if (drops.isEmpty()) { dropTargetId = -1; return false; }
         drops.sort(Comparator.comparingDouble(me::distanceToSqr));

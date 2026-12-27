@@ -123,6 +123,11 @@ public final class Sight {
         return me.getBlockY() <= wideSurfaceAround() - depth;
     }
 
+    public boolean belowColumn(int depth) {
+        BlockPos p = me.blockPosition();
+        return level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()) >= p.getY() + depth;
+    }
+
     public boolean surfaceHere() {
         BlockPos p = me.blockPosition();
         if (me.isInWater() || enclosedHere()) return false;

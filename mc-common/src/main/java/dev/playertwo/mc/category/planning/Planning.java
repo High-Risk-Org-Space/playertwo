@@ -160,7 +160,9 @@ public final class Planning {
         }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
-        if (host.stuckLevel() >= 2 && !host.escaping() && !host.prospectActive()) host.pendingAbort(true); // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)
+        if (host.stuckLevel() >= 2 && !host.escaping()
+                && (!host.prospectActive() || t - host.lastProspectTick() >= 200 || host.stuckLevel() >= 14))
+            host.pendingAbort(true); // active prospecting relocates itself; abort when stale/stopped (diamond run 52102105335) or after 1400t, while avoiding surface abort loops (run 50797557370)
         else if (host.me().onGround()) host.me().getJumpControl().jump();
     }
 
