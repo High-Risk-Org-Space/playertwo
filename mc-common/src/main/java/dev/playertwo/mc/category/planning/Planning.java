@@ -174,6 +174,7 @@ public final class Planning {
         // Wait before aborting an active cross-country search leg so searchStep can rotate past blocked bearings first.
         boolean walkingSearch = host.searchLegTarget() != null && host.target() == null && !host.escaping();
         if (host.stuckLevel() >= (walkingSearch ? 4 : 2) && (!host.escaping() || host.stuckLevel() >= 3 && !escapeStarted)
+                && (!walkingSearch || t - host.searchLegProgressAt() >= 350)
                 && (!host.prospectActive() || t - host.lastProspectTick() >= 200 || host.stuckLevel() >= 14))
             host.pendingAbort(true); // active prospecting relocates itself; abort when stale/stopped (diamond run 52102105335) or after 1400t, while avoiding surface abort loops (run 50797557370)
         else if (host.me().onGround()) host.me().getJumpControl().jump();
@@ -438,7 +439,7 @@ public final class Planning {
         if (dist < 3) outcome = "arrived";
         else if (host.navSkippedNear(host.searchLegTarget())) outcome = "nav-skipped";
         else if (host.me().tickCount > host.searchLegUntil()) outcome = "expired";
-        else if (host.stuckLevel() >= 1) outcome = "watchdog-stuck";
+        else if (host.stuckLevel() >= 2 && host.me().tickCount - host.searchLegProgressAt() >= 200) outcome = "watchdog-stuck";
         else if (dist < host.searchLegBestDist() - 4) { host.searchLegBestDist(dist); host.searchLegProgressAt(host.me().tickCount); }
         else if (host.me().tickCount - host.searchLegProgressAt() > 600) outcome = "no-progress";
         if (outcome != null) {

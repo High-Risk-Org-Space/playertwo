@@ -264,22 +264,24 @@ public final class State {
      * resumes at the surface. A wedged escape's cooldown is honoured so a give-up is
      * not immediately re-entered.
      */
-    public boolean undergroundHere() { return host.belowWide(8) || host.enclosedHere() && host.below(4) || host.inOpenShaft(); }
+    public boolean undergroundHere() {
+        return (host.belowWide(8) || host.enclosedHere() && host.below(4) || host.inOpenShaft())
+                && !(me.isInWater() && host.level().canSeeSky(me.blockPosition().above()));
+    }
 
     public boolean startEscape(String why) {
         if (host.level().dimensionType().hasCeiling()) return false;
-        if (host.escaping()) { host.ascend(); return true; }
+        if (host.escaping()) return host.ascend();
         // Enclosed at surface height counts too: bow milestone run 50924648863 hunted
         // spiders inside a dark-oak canopy at y=70 (surfaceAround=70, so below(4) was
         // false), wander oscillated between three leaf cells, and every watchdog abort
         // replanned the same spider hunt for the 1560s cap with zero string.
         if (host.escapeCoolingDown() || host.surfaceHere() || !undergroundHere()) return false;
-        // Keep active search legs moving past surface overhangs/cliff ledges unless truly trapped below wide terrain or deep in a shaft.
-        if (host.walkingSearchLeg() && !(host.belowWide(8) && !host.nearOpenSky()) && !(host.inOpenShaft() && host.below(5))) return false;
+        // Keep active search legs moving past surface overhangs/shallow valleys unless deep below local terrain or in an open shaft.
+        if (host.walkingSearchLeg() && !(host.belowWide(8) && host.below(4) && !host.nearOpenSky()) && !(host.inOpenShaft() && host.below(5))) return false;
         host.setEscaping(true);
         host.event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
-        host.ascend();
-        return true;
+        return host.ascend();
     }
 
     public int levelBlocker() { return host.enchantLevelBlocker(); }
