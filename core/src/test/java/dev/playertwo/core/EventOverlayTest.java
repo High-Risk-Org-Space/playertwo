@@ -223,6 +223,10 @@ class EventOverlayTest {
         Vitals vitals = Vitals.CALM;
         Instinct.Reflex reacted;
         long dayTime;
+        java.util.Set<String> worn = java.util.Set.of();
+        int freeSlots = Integer.MAX_VALUE;
+        boolean away;
+        int returnToBaseCalls;
         public Map<String, Integer> inventory() { return inv; }
         public Status gather(String item, int count, Source source) { return Status.RUNNING; }
         public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.FAILED; }
@@ -231,7 +235,45 @@ class EventOverlayTest {
         public Vitals vitals() { return vitals; }
         public long dayTime() { return dayTime; }
         public Status react(Instinct.Reflex r) { reacted = r; return Status.RUNNING; }
+        public java.util.Set<String> wornOut() { return worn; }
+        public int freeSlots() { return freeSlots; }
+        public boolean awayFromBase() { return away; }
+        public Status returnToBase(String reason) { returnToBaseCalls++; return Status.RUNNING; }
         public void say(String m) {}
+    }
+
+    private static void tickToBaseTripCheck(Companion c) {
+        for (int i = 0; i < 6; i++) c.tick();
+    }
+
+    @Test
+    void baseTripDoesNotInterruptExploreOrRespawnDragon() {
+        Fake exploreBody = new Fake();
+        exploreBody.worn = java.util.Set.of("minecraft:stone_shovel");
+        exploreBody.freeSlots = 0;
+        exploreBody.away = true;
+        Companion explore = companion(exploreBody);
+        explore.setGoal(new Goal.Explore("end", 0));
+        tickToBaseTripCheck(explore);
+        assertEquals(0, exploreBody.returnToBaseCalls);
+
+        Fake respawnBody = new Fake();
+        respawnBody.worn = java.util.Set.of("minecraft:stone_shovel");
+        respawnBody.freeSlots = 0;
+        respawnBody.away = true;
+        Companion respawn = companion(respawnBody);
+        respawn.setGoal(new Goal.RespawnDragon());
+        tickToBaseTripCheck(respawn);
+        assertEquals(0, respawnBody.returnToBaseCalls);
+
+        Fake miningBody = new Fake();
+        miningBody.worn = java.util.Set.of("minecraft:stone_shovel");
+        miningBody.freeSlots = 0;
+        miningBody.away = true;
+        Companion mining = companion(miningBody);
+        mining.setGoal(new Goal.Obtain("minecraft:iron_ore", 8));
+        tickToBaseTripCheck(mining);
+        assertTrue(miningBody.returnToBaseCalls > 0);
     }
 
     private static Companion companion(Fake f) {

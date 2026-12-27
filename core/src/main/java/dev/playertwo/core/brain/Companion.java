@@ -403,7 +403,8 @@ public final class Companion {
         if (!worn || !full) { baseTripArmed = true; return false; }
         if (!baseTripArmed || !body.awayFromBase()) return false;
         if (goal instanceof Goal.Follow || goal instanceof Goal.Stay
-                || goal instanceof Goal.DragonFight || goal instanceof Goal.Retrieve) return false;
+                || goal instanceof Goal.DragonFight || goal instanceof Goal.RespawnDragon
+                || goal instanceof Goal.Explore || goal instanceof Goal.Retrieve) return false;
         baseTripArmed = false;
         baseTripPhase = 1;
         body.decision("base-trip", String.valueOf(goal),
