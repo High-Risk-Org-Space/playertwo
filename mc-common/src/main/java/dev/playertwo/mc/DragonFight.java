@@ -911,9 +911,9 @@ public final class DragonFight {
         if (cageStage == 0) {
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
             BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 2, cageStand.getZ());
-            if (me.getY() <= cageStand.getY() + 1 && me.position().distanceToSqr(stand) > 36) {
-                // Knocked well away from the pillar: steer back to the verified solid stand ground
-                // rather than safePoint(stand), whose topSolidY lands on scaffold blocks atop a skipped cageTop.
+            if (me.getY() <= cageStand.getY() + 1 && !arrived(stand, 1.5)) {
+                // Walk all the way onto the verified solid stand ground before climbing so ApproachPath
+                // pillars straight up the 1x1 column instead of building fragile diagonal stairs from 6+ out.
                 if (climbBlocked(cageStand) || body.skipBlocked(cageTop)) {
                     advanceCageAngle(c, "stand approach " + cageStand.toShortString());
                     return Status.RUNNING;

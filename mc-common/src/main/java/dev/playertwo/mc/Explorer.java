@@ -723,30 +723,30 @@ final class Explorer {
 
     private Point findDryShaftSite() {
         ServerLevel level = body.level();
-        int[] radii = {28, 56, 84, 112};
-        for (int r : radii) {
-            for (int i = 0; i < 8; i++) {
-                double a = i * (Math.PI / 4.0);
-                double tx = endOrigin.x() + Math.cos(a) * r;
-                double tz = endOrigin.z() + Math.sin(a) * r;
+        Point best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (int dx = -160; dx <= 160; dx += 8) {
+            for (int dz = -160; dz <= 160; dz += 8) {
+                double tx = endOrigin.x() + dx, tz = endOrigin.z() + dz;
                 int bx = (int) Math.floor(tx), bz = (int) Math.floor(tz);
                 if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
                 int sy = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
-                if (sy < 50) continue;
+                if (sy < 58) continue;
                 BlockPos top = new BlockPos(bx, sy - 1, bz);
                 if (!level.getFluidState(top).isEmpty() || !level.getFluidState(top.above()).isEmpty()) continue;
                 Point cand = new Point(tx, tz);
                 if (here().dist(cand) < 12) continue;
                 if (triedShafts.stream().anyMatch(p -> p.dist(cand) < 16)) continue;
-                return cand;
+                double d = endOrigin.dist(cand);
+                if (d < bestDist) { bestDist = d; best = cand; }
             }
         }
-        return null;
+        return best;
     }
 
     private boolean relocateShaft(String reason) {
         if (shaftRelocates >= 6 || endOrigin == null) return false;
-        int[][] dirs = {{32, 0}, {-32, 0}, {0, 32}, {0, -32}, {96, 0}, {-96, 0}};
+        int[][] dirs = {{64, 0}, {-64, 0}, {0, 64}, {0, -64}, {144, 0}, {-144, 0}};
         int[] d = dirs[shaftRelocates++];
         Point dest = reason.contains("flood") ? findDryShaftSite() : null;
         if (dest == null) dest = endOrigin.plus(d[0], d[1]);

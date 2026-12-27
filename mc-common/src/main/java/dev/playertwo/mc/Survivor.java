@@ -750,7 +750,7 @@ public final class Survivor {
         if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return false;
         shotAt = me.tickCount;
         Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
-        Vec3 dir = aim(start, target, velocity, 3.0, flatOnly);
+        Vec3 dir = aim(start, target, velocity, 3.0, flatOnly, this);
         body.dbg("dragon: aim pitch=" + (int) Math.toDegrees(Math.asin(dir.y)) + " range=" + (int) start.distanceTo(target));
         AbstractArrow arrow = newArrow();
         if (asPlayer) arrow.setOwner(body.fakePlayer());
@@ -777,17 +777,24 @@ public final class Survivor {
 
     /** Arc simulation from a candidate eye position, so callers can test angles before travelling to them. */
     String shotArcBlockedFrom(Vec3 start, Vec3 target, boolean flatOnly) {
-        Vec3 dir = aim(start, target, Vec3.ZERO, 3.0, flatOnly);
+        Vec3 dir = aim(start, target, Vec3.ZERO, 3.0, flatOnly, this);
+        return arcBlocked(start, target, dir);
+    }
+
+    private String arcBlocked(Vec3 start, Vec3 target, Vec3 dir) {
         Vec3 v = dir.scale(3.0);
         Vec3 pos = start;
         for (int t = 0; t < 160; t++) {
             Vec3 next = pos.add(v);
-            if (next.distanceToSqr(target) < 2.25) return null;
             var hit = body.level().clip(new net.minecraft.world.level.ClipContext(pos, next,
                     net.minecraft.world.level.ClipContext.Block.COLLIDER,
                     net.minecraft.world.level.ClipContext.Fluid.NONE, me));
-            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK)
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    && hit.getLocation().distanceToSqr(start) < next.distanceToSqr(start)) {
+                if (hit.getLocation().distanceToSqr(target) < 0.9) return null;
                 return hit.getBlockPos().toShortString();
+            }
+            if (next.distanceToSqr(target) < 0.9) return null;
             pos = next;
             v = v.scale(0.99).add(0, -0.05, 0);
             if (v.y < 0 && pos.y < Math.min(start.y, target.y) - 24) break;
@@ -796,17 +803,16 @@ public final class Survivor {
     }
 
     /** Launch direction for an arrow of the given speed to pass through a moving point, drop and drag included. */
-    private static Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed, boolean flatOnly) {
+    private Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed, boolean flatOnly, Survivor tester) {
         Vec3 flat = new Vec3(target.x - start.x, 0, target.z - start.z);
         double range = Math.max(1.0, flat.length());
         Vec3 ahead = flat.normalize();
         double flight = range / (speed * 0.85);
-        double pitch = 0;
+        double[] refined = new double[2];
+        double[] refinedMiss = new double[2];
+        int n = 0;
         for (int round = 0; round < 3; round++) {
             Vec3 point = target.add(velocity.scale(flight));
-            // Two families of solution: a flat shot and a lob. Refining only around the coarse best
-            // traps the search in whichever family sampled better first; a tall crystal's flat shot
-            // buries itself in the pillar below the cap while the lob drops onto it.
             java.util.List<double[]> coarse = new java.util.ArrayList<>();
             for (double p = -90; p <= 90; p += 2) coarse.add(new double[]{p, missAt(start, point, ahead, speed, p)[0]});
             coarse.sort(java.util.Comparator.comparingDouble(a -> a[1]));
@@ -817,6 +823,7 @@ public final class Survivor {
                 if (centres.size() == 2) break;
             }
             double bestMiss = Double.MAX_VALUE, bestPitch = 0, bestFlight = flight;
+            n = 0;
             for (double centre0 : centres) {
                 double centre = centre0, localMiss = Double.MAX_VALUE, localPitch = centre0, localFlight = flight;
                 for (double step = 0.5, span = 4; step >= 0.05; step /= 4, span = step * 8) {
@@ -826,16 +833,33 @@ public final class Survivor {
                     }
                     centre = localPitch;
                 }
+                refined[n] = localPitch;
+                refinedMiss[n] = localMiss;
+                n++;
                 // Prefer the flatter shot unless the lob is clearly more accurate: a lob onto a caged
                 // crystal hits the cage roof, while the flat shot goes through the mined opening.
                 if (bestMiss == Double.MAX_VALUE || localMiss < bestMiss * (localPitch > bestPitch ? 0.49 : 1.0)) {
                     bestMiss = localMiss; bestPitch = localPitch; bestFlight = localFlight;
                 }
             }
-            pitch = bestPitch;
             flight = bestFlight;
+            if (round == 2 && n > 0) {
+                Vec3 bestDir = dirFrom(ahead, bestPitch);
+                if (!flatOnly && tester.arcBlocked(start, target, bestDir) != null) {
+                    for (int i = 0; i < n; i++) {
+                        if (refinedMiss[i] > 4.0) continue;
+                        Vec3 alt = dirFrom(ahead, refined[i]);
+                        if (tester.arcBlocked(start, target, alt) == null) return alt;
+                    }
+                }
+                return bestDir;
+            }
         }
-        double rad = Math.toRadians(pitch);
+        return dirFrom(ahead, n > 0 ? refined[0] : 0);
+    }
+
+    private static Vec3 dirFrom(Vec3 ahead, double pitchDeg) {
+        double rad = Math.toRadians(pitchDeg);
         return ahead.scale(Math.cos(rad)).add(0, Math.sin(rad), 0);
     }
 
