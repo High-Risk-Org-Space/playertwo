@@ -49,6 +49,7 @@ public final class Navigation {
     private BlockPos escapeCooldownAt;
     private boolean escapeStair; // pillaring gained no height: staircase out, and stay with it
     private int escapeRotations; // staircase directions tried at this height before giving up escaping
+    private BlockPos branchStepPos; // cell branch() just dug and asked to step into
 
     public Navigation(CompanionEntity me, NavigationHost host) {
         this.me = me;
@@ -1316,17 +1317,27 @@ public final class Navigation {
     }
 
     public boolean branch(BlockPos p) {
-        if (host.prospectCursor() == null) { host.prospectCursor(p); host.prospectCyc(0); host.prospectK(0); }
+        if (host.prospectCursor() == null) { host.prospectCursor(p); host.prospectCyc(0); host.prospectK(0); branchStepPos = null; }
+        // p is me.blockPosition() and f is p.relative(d), so me.blockPosition().equals(f) was
+        // always false; check arrival at the previously dug target cell instead.
+        if (branchStepPos != null && p.equals(branchStepPos)) {
+            branchStepPos = null;
+            host.incProspectK();
+            host.incProspectAdvances();
+            host.torchIfDark(p);
+        }
         boolean spine = host.prospectCyc() == 0, left = host.prospectCyc() == 1, right = host.prospectCyc() == 3, back = host.prospectCyc() == 2 || host.prospectCyc() == 4;
         net.minecraft.core.Direction d = spine ? host.pdir() : left ? host.pdir().getCounterClockWise() : host.pdir().getClockWise();
         int len = spine ? 3 : 12;
         if (back) {
+            branchStepPos = null;
             Vec3 c = Vec3.atBottomCenterOf(host.prospectCursor());
             if (me.position().distanceToSqr(c) < 2.5) { host.prospectCyc((host.prospectCyc() + 1) % 5); host.prospectK(0); return true; }
             if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
             return true;
         }
         if (host.prospectK() >= len) {
+            branchStepPos = null;
             if (spine) host.prospectCursor(p);
             host.prospectCyc((host.prospectCyc() + 1) % 5); host.prospectK(0); host.dbg("branch segment done; next " + host.prospectCyc());
             return true;
@@ -1334,6 +1345,7 @@ public final class Navigation {
         BlockPos f = p.relative(d);
         if (level().getBlockState(f).isAir() && level().getBlockState(f.above()).isAir()
                 && level().canSeeSky(f)) {
+            branchStepPos = null;
             host.dbg("tunnel exited to open air at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + ")");
             host.incProspectBlocked();
             if (spine) {
@@ -1351,10 +1363,11 @@ public final class Navigation {
         if (r == NavigationHost.Dig.DONE) {
             // Already-air cave cells are DONE instantly: must actually step in,
             // else segments complete in place (diamond run 51023795278).
+            branchStepPos = f;
             me.getMoveControl().setWantedPosition(f.getX() + 0.5, f.getY(), f.getZ() + 0.5, 1.2);
-            if (me.blockPosition().equals(f)) { host.incProspectK(); host.incProspectAdvances(); host.torchIfDark(p); }
         }
         else if (r == NavigationHost.Dig.BLOCKED) {
+            branchStepPos = null;
             host.dbg("tunnel blocked at " + f.toShortString() + " heading " + d + " (segment " + host.prospectCyc() + ")");
             host.incProspectBlocked();
             if (spine) host.pdir(host.pdir().getClockWise()); else host.prospectK(len); // a branch just ends; the spine turns

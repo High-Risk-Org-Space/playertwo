@@ -61,6 +61,10 @@ def parse_args(argv):
     return instances, companions, bench, rest
 
 
+MAX_WALL_SAFETY_S = 1800  # 30 min hard wall ceiling per scenario so runaway runs free GH runners
+MAX_PROGRESS_TICK_FACTOR = 3  # allow active progress to run up to 3x tick_cap before hard stop
+
+
 def tick_budget(limit, tick_limit=None):
     """Game-tick budget for a scenario: explicit tick_limit, else the legacy seconds limit x 20."""
     return int(tick_limit) if tick_limit is not None else int(limit) * 20
@@ -68,8 +72,8 @@ def tick_budget(limit, tick_limit=None):
 
 def wall_safety(limit, tick_limit=None):
     """Generous wall-clock ceiling (seconds) so a hung server can't spin forever, while unlimited
-    TPS is never cut short by wall time: the tick budget at 5 TPS plus 120 s."""
-    return tick_budget(limit, tick_limit) / 5.0 + 120
+    TPS is never cut short by wall time: the tick budget at 5 TPS plus 120 s, capped at 30 min."""
+    return min(tick_budget(limit, tick_limit) / 5.0 + 120, MAX_WALL_SAFETY_S)
 
 
 def plot_origin(slot, spacing=PLOT_SPACING):

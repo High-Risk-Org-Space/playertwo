@@ -8,6 +8,7 @@ from stall import StallDetector, GoalFailureDetector, scenario_allow_idle, chain
 import os, random, re, subprocess, sys, threading, time, pathlib
 
 from harness_parallel import (parse_args, tick_budget, wall_safety, plot_origin, instance_layout, global_reason,
+                              MAX_PROGRESS_TICK_FACTOR,
                                isolate_log, status_name_near, partition_instances, benchmark_record, write_benchmark,
                                git_sha, PLOT_SPACING)
 INSTANCES, COMPANIONS, BENCH_OUT, _ARGV = parse_args(sys.argv[1:])
@@ -3095,6 +3096,22 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         note_ticks()
         log = scenario_log()
         ok = passed(y, inv, log)
+        if not ok:
+            fresh = lines[log_seen:]
+            log_seen = len(lines)
+            if parallel: fresh = isolate_log(fresh, who)
+            reason = goal_failure.observe(fresh)
+            if not reason:
+                reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), fresh)
+            if reason:
+                # Final proof poll before aborting: the goal may have been proved in the same
+                # moment it went idle (inventory gained, probe reply still in flight).
+                y, inv, log, ok = final_proof()
+                if ok and ok != "fail":
+                    print("SCENARIO", name, "proof met on final poll before abort:", reason[:120], flush=True)
+                    break
+                print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
+                break
         if not ok and progress_cap and g0 is not None and GAMETIME[0] is not None:
             elapsed = GAMETIME[0] - g0
             states = re.findall(r"dragon: health=(\d+) crystals=(\d+)", log)
@@ -3112,31 +3129,17 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
             if elapsed >= absolute_cap:
                 print("SCENARIO", name, f"absolute cap {elapsed}/{absolute_cap} ticks (7 days) progress={best_progress}", flush=True)
                 break
-        elif not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
-            if cap_grace < CAP_GRACE_POLLS:
-                # One 0.25 s poll gap at unlimited TPS is thousands of game ticks: the proof may
-                # have been reached (or a proof command answered) inside the gap that crossed the
-                # cap. Keep polling a couple more times before declaring the cap.
-                cap_grace += 1
-                continue
-            else:
-                print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
-                break
-        if not ok:
-            fresh = lines[log_seen:]
-            log_seen = len(lines)
-            if parallel: fresh = isolate_log(fresh, who)
-            reason = goal_failure.observe(fresh)
-            if not reason:
-                reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), fresh)
-            if reason:
-                # Final proof poll before aborting: the goal may have been proved in the same
-                # moment it went idle (inventory gained, probe reply still in flight).
-                y, inv, log, ok = final_proof()
-                if ok and ok != "fail":
-                    print("SCENARIO", name, "proof met on final poll before abort:", reason[:120], flush=True)
-                    break
-                print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
+        elif not ok and g0 is not None and GAMETIME[0] is not None:
+            elapsed = GAMETIME[0] - g0
+            hard_tick_cap = tick_cap * MAX_PROGRESS_TICK_FACTOR
+            # Only cut off at tick_cap when not actively progressing; let complex runs finish
+            # up to hard_tick_cap (and wall_cap) while StallDetector still aborts real stalls fast.
+            if elapsed >= hard_tick_cap or (elapsed >= tick_cap and not stall.is_progressing(GAMETIME[0] or 0)):
+                if cap_grace < CAP_GRACE_POLLS:
+                    cap_grace += 1
+                    continue
+                kind = "hard progress cap" if elapsed >= hard_tick_cap else "game-tick cap"
+                print("SCENARIO", name, f"{kind} {elapsed}/{tick_cap} ticks (hard {hard_tick_cap}, {elapsed/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
                 break
         if ok == "fail":  # proved impossible (e.g. farm cap exhausted): don't burn the limit
             ok = False

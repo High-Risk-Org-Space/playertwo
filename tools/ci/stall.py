@@ -68,6 +68,10 @@ class StallDetector:
         self.polls = 0
         self.sig_seen = {}  # signature -> last tick seen (cycle detection)
 
+    def is_progressing(self, now):
+        """True while the detector has seen a state change or progress line recently."""
+        return self.since is not None and (now - self.since) < self.stall_ticks
+
     def _reset(self, now, signature):
         self.sig, self.since = signature, now
         self.lines, self.plans, self.decisions = Counter(), Counter(), Counter()
