@@ -139,6 +139,10 @@ public final class Breaking {
         host.prospectId(src.id());
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
+        return castDigStep();
+    }
+
+    private Status castDigStep() {
         if (me.isInWater()) {
             BlockPos dry = host.nearestDrySpot();
             if (dry == null) dry = host.placeableStandCell();
@@ -183,7 +187,10 @@ public final class Breaking {
         if (host.target() != null && !host.level().getBlockState(host.target()).is(block) && !host.wanted().contains(host.level().getBlockState(host.target()).getBlock()) && !host.target().equals(host.chopping())) { host.target(null); host.detour(null); resetMining("mineStep", "target no longer wanted block"); }
         if (host.target() == null) {
             if (host.scanCooldown(host.scanCooldown() - 1) > 0) {
-                if (host.prospectActive() && host.prospecting(src.id()) && host.prospect(block, src.id(), src.prospectable())) return Status.RUNNING;
+                if (host.prospectActive() && host.prospecting(src.id())) {
+                    if (src.search() == Source.Search.CAST) return castDigStep();
+                    if (host.prospect(block, src.id(), src.prospectable())) return Status.RUNNING;
+                }
                 // Active search leg is ticked every tick between scans:
                 // steering only on scan ticks took 2340t for 38 blocks
                 // (arena 51514579994 ring0 bearing225 at cap).
@@ -538,9 +545,10 @@ public final class Breaking {
         }
         if (clearFalling(dest)) return Dig.WORKING;
         Vec3 c = Vec3.atBottomCenterOf(dest);
-        if (me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
+        boolean inDestCol = me.blockPosition().getX() == dest.getX() && me.blockPosition().getZ() == dest.getZ();
+        if (inDestCol && me.position().distanceToSqr(c) < 0.6) return Dig.DONE;
         if (c.y > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump(); // a staircase step is a hop, not a walk
-        if (me.isInWater()) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0); // swim the step; ground navigation won't
+        if (me.isInWater() || (!inDestCol && me.position().distanceToSqr(c) < 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0); // swim or finish crossing into dest's XZ cell
         else if (me.getNavigation().isDone() && !me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 1.0);
         return Dig.WORKING;
     }

@@ -1563,7 +1563,7 @@ public final class Navigation {
             // Tunnel sideways out from under it, as the escape staircase
             // does; only a blocked side tunnel turns the heading.
             NavigationHost.Dig side = host.digCells(java.util.List.of(a, a.above()), a);
-            if (side == NavigationHost.Dig.DONE) { host.incProspectAdvances(); host.torchIfDark(p); }
+            if (side == NavigationHost.Dig.DONE) { host.incProspectAdvances(); host.torchIfDark(p); host.stairBlockedDirs().clear(); host.stairDumped(false); }
             else if (side == NavigationHost.Dig.BLOCKED) { host.dbg("stair up blocked at " + a.toShortString() + " heading " + host.pdir() + ": " + host.lastBlockedReason()); host.noteStairBlocked(p, host.pdir(), cells, a.above()); host.pdir(host.pdir().getClockWise()); host.incProspectBlocked(); }
         }
         else if (r == NavigationHost.Dig.BLOCKED) { host.dbg("stair up blocked at " + a.toShortString() + " heading " + host.pdir() + ": " + host.lastBlockedReason()); host.noteStairBlocked(p, host.pdir(), cells, a.above()); host.pdir(host.pdir().getClockWise()); host.incProspectBlocked(); }
