@@ -77,9 +77,27 @@ public final class DragonFight {
     private int cageAwayX, cageAwayZ; // platform extends this way from the stand column, away from the pillar
     private int cageSideX, cageSideZ; // and sideways, toward whichever side we approached from
     private int cageTries, cagePearlTries, cagePearlAt = -1000;
-    private int cageAngle, cageProgressTick, cageLastScaffold = -1;
-    private BlockPos cageProgressPos;
+    private int cageAngle;
     private final Set<BlockPos> scaffoldSkip = new HashSet<>();
+    private final MoveProgress cageMove = new MoveProgress();
+    private final MoveProgress shotMove = new MoveProgress();
+    private final MoveProgress gatherMove = new MoveProgress();
+
+    private static final class MoveProgress {
+        private BlockPos pos;
+        private int tick;
+        private int scaffold = -1;
+
+        void reset(BlockPos cur, int now, int scaf) { pos = cur; tick = now; scaffold = scaf; }
+
+        boolean stalled(BlockPos cur, int now, int scaf, int limitTicks) {
+            if (pos == null || cur.distSqr(pos) > 2 || cur.getY() > pos.getY() || scaf != scaffold) {
+                reset(cur, now, scaf);
+                return false;
+            }
+            return now - tick > limitTicks;
+        }
+    }
 
     // respawn work
     private int placedAt = -1, respawnWaitAt = -1, craftFailSince = -1;
@@ -102,8 +120,8 @@ public final class DragonFight {
         dragon = null; crystals = List.of(); portal = null;
         seenDragon = false; saidPortal = false; deadAt = -1; waitAt = -1;
         crystalId = -1; crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null; cageTries = 0;
-        cagePearlTries = 0; cageAngle = 0; cageProgressTick = me.tickCount; cageProgressPos = null; cageLastScaffold = -1;
-        scaffoldSkip.clear();
+        cagePearlTries = 0; cageAngle = 0; scaffoldSkip.clear();
+        cageMove.reset(null, me.tickCount, -1); shotMove.reset(null, me.tickCount, -1); gatherMove.reset(null, me.tickCount, -1);
         placedAt = -1; respawnWaitAt = -1;
         body.dbg("dragon: " + (m == Mode.FIGHT ? "fight" : "respawn") + " started at " + me.blockPosition().toShortString()
                 + " health=" + (int) me.getHealth() + " arrows=" + body.count("minecraft:arrow")
@@ -594,8 +612,9 @@ public final class DragonFight {
                 return sitting() || phase().contains("LANDING") ? perch() : circle();
             }
             crystalId = target.getId(); crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null;
-            cageTries = 0; cagePearlTries = 0; cageAngle = 0; cageProgressTick = me.tickCount;
-            cageProgressPos = me.blockPosition(); cageLastScaffold = body.scaffoldCount();
+            cageTries = 0; cagePearlTries = 0; cageAngle = 0;
+            cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+            shotMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
             crystalShotAt = me.tickCount;
             body.dbg("dragon: crystal at " + target.blockPosition().toShortString() + " caged=" + caged(target)
                     + " (" + crystals.size() + " left)");
@@ -648,9 +667,8 @@ public final class DragonFight {
                 cageStage = 0;
                 cageStand = null;
                 cageAngle++;
-                cageProgressTick = me.tickCount;
-                cageProgressPos = me.blockPosition();
-                cageLastScaffold = body.scaffoldCount();
+                cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+                shotMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
                 crystalAngle = 0;
                 crystalShots = 0;
                 crystalShotAt = me.tickCount;
@@ -665,7 +683,7 @@ public final class DragonFight {
             crystalShots = 0;
             cageAngle = 0;
             cageStand = null;
-            cageProgressPos = null;
+            cageMove.reset(null, me.tickCount, -1);
             return Status.RUNNING;
         }
         // No straight-line clearance check: the shot is lobbed, and the straight line to a crystal
@@ -673,9 +691,11 @@ public final class DragonFight {
         boolean inPlace = arrived(point, 3.5) && me.onGround();
         if (!inPlace || blast < 13) {
             BlockPos wp = BlockPos.containing(point);
-            if (body.navSkippedNear(wp) || body.stuckAbort()) {
+            if (body.skipBlocked(wp) || body.stuckAbort()
+                    || shotMove.stalled(me.blockPosition(), me.tickCount, body.scaffoldCount(), 240)) {
                 crystalShots = 0;
                 crystalAngle++;
+                shotMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
                 crystalShotAt = me.tickCount;
                 body.dbg("dragon: shot point " + wp.toShortString() + " unreachable, trying angle " + crystalAngle);
                 return Status.RUNNING;
@@ -683,6 +703,7 @@ public final class DragonFight {
             if (!avoidEndermen()) gotoPoint(point);
             return Status.RUNNING;
         }
+        shotMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
         me.getNavigation().stop();
         if (!body.survivor().hasBow()) return done(Status.FAILED, "I need a bow and arrows for the crystals");
         String arcBlocked = body.survivor().shotArcBlocked(aim, cageStage == 3);
@@ -796,9 +817,7 @@ public final class DragonFight {
             cageSideX = -cageAwayZ;
             cageSideZ = cageAwayX;
             if ((me.getX() - sx) * cageSideX + (me.getZ() - sz) * cageSideZ < 0) { cageSideX = -cageSideX; cageSideZ = -cageSideZ; }
-            cageProgressTick = me.tickCount;
-            cageProgressPos = me.blockPosition();
-            cageLastScaffold = body.scaffoldCount();
+            cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
             body.dbg("dragon: caged crystal stand at " + cageStand.toShortString() + " angle=" + cageAngle
                     + " crystal=" + c.blockPosition().toShortString());
             return true;
@@ -811,9 +830,7 @@ public final class DragonFight {
     private void advanceCageAngle(EndCrystal c, String reason) {
         cageAngle++;
         cageStand = null;
-        cageProgressTick = me.tickCount;
-        cageProgressPos = me.blockPosition();
-        cageLastScaffold = body.scaffoldCount();
+        cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
         if (cageAngle >= 16) {
             skipCagedCrystal(c, reason);
             return;
@@ -833,23 +850,16 @@ public final class DragonFight {
         cageStand = null;
         cageTries = 0;
         cagePearlTries = 0;
-        cageProgressPos = null;
+        cageMove.reset(null, me.tickCount, -1);
     }
 
     /**
      * Detect either a Navigation skip for {@code dest}, a watchdog abort, or a local climb stall
-     * (covering the case where {@code escaping} keeps {@code stuckAbort()} suppressed).
+     * (covering both {@code gotoPoint}'s {@code body.patient()} and when {@code escaping} suppresses {@code stuckAbort()}).
      */
     private boolean climbBlocked(BlockPos dest) {
-        BlockPos cur = me.blockPosition();
-        int scaf = body.scaffoldCount();
-        if (cageProgressPos == null || cur.distSqr(cageProgressPos) > 2 || cur.getY() > cageProgressPos.getY()
-                || scaf != cageLastScaffold) {
-            cageProgressPos = cur;
-            cageProgressTick = me.tickCount;
-            cageLastScaffold = scaf;
-        }
-        return body.skipBlocked(dest) || body.stuckAbort() || me.tickCount - cageProgressTick > 240;
+        return body.skipBlocked(dest) || body.stuckAbort()
+                || cageMove.stalled(me.blockPosition(), me.tickCount, body.scaffoldCount(), 240);
     }
 
     /**
@@ -865,9 +875,15 @@ public final class DragonFight {
         int need = (c.getBlockY() - cageStand.getY() + 2) * 2;
         if (cageStage == 0) {
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
+            BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ());
             if (me.getY() <= cageStand.getY() + 1 && me.position().distanceToSqr(stand) > 36) {
-                // Knocked well away from the pillar (or off the island edge): get back to it first.
-                if (!avoidEndermen()) gotoPoint(safePoint(stand));
+                // Knocked well away from the pillar: steer back to the verified solid stand ground
+                // rather than safePoint(stand), whose topSolidY lands on scaffold blocks atop a skipped cageTop.
+                if (climbBlocked(cageStand) || body.skipBlocked(cageTop)) {
+                    advanceCageAngle(c, "stand approach " + cageStand.toShortString());
+                    return Status.RUNNING;
+                }
+                if (!avoidEndermen()) gotoPoint(stand);
                 return Status.RUNNING;
             }
             // Pearl landed elevated but below stage-1 height (run 51292627677:
@@ -875,14 +891,13 @@ public final class DragonFight {
             // false -> goto back down to stand, re-pearl x3, scaffold burned
             // 64->14 climbing, fight failed gathering). Already up: short goto
             // to cage top, never back down to re-pearl.
-            BlockPos cageTopCell = new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ());
             if (me.getY() > cageStand.getY() + 4 && !me.isInWall()
-                    && Math.hypot(me.getX() - (cageTopCell.getX() + 0.5), me.getZ() - (cageTopCell.getZ() + 0.5)) <= 4.0) {
-                boolean atTop = Math.hypot(me.getX() - (cageTopCell.getX() + 0.5), me.getZ() - (cageTopCell.getZ() + 0.5)) <= 1.0
-                        && me.getY() >= cageTopCell.getY() - 0.5;
+                    && Math.hypot(me.getX() - (cageTop.getX() + 0.5), me.getZ() - (cageTop.getZ() + 0.5)) <= 4.0) {
+                boolean atTop = Math.hypot(me.getX() - (cageTop.getX() + 0.5), me.getZ() - (cageTop.getZ() + 0.5)) <= 1.0
+                        && me.getY() >= cageTop.getY() - 0.5;
                 if (atTop) { cageStage = 1; body.dbg("dragon: at cage height y=" + (int) me.getY()); }
-                else if (climbBlocked(cageTopCell)) advanceCageAngle(c, "elevated approach to " + cageTopCell.toShortString());
-                else body.travelNav(cageTopCell);
+                else if (climbBlocked(cageTop)) advanceCageAngle(c, "elevated approach to " + cageTop.toShortString());
+                else body.travelNav(cageTop);
                 return Status.RUNNING;
             }
             // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
@@ -897,7 +912,7 @@ public final class DragonFight {
                 }
                 if (me.tickCount - cagePearlAt < 100) return Status.RUNNING; // pearl in flight
                 if (!arrived(stand, 1.6)) {
-                    if (body.skipBlocked(cageStand) || body.stuckAbort()) {
+                    if (climbBlocked(cageStand) || body.skipBlocked(cageTop)) {
                         advanceCageAngle(c, "pearl stand approach " + cageStand.toShortString());
                         return Status.RUNNING;
                     }
@@ -916,9 +931,7 @@ public final class DragonFight {
             // (run 51287480267). Tracked scaffold elsewhere is not blocks in hand.
             if (body.scaffoldCount() < need) {
                 if (gatherScaffold(need)) {
-                    cageProgressTick = me.tickCount;
-                    cageProgressPos = me.blockPosition();
-                    cageLastScaffold = body.scaffoldCount();
+                    cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
                     return Status.RUNNING;
                 }
                 // Gather search finds nothing elevated beside the pillar; descend
@@ -941,7 +954,6 @@ public final class DragonFight {
             // Height alone is not arrival (run 51271080744: nav displaced east into the
             // obsidian pillar at y=74, height check entered bar-mining inWall and died);
             // keep submitting the goto until the body is at the cell, not in the pillar.
-            BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ());
             boolean atCageTop = Math.hypot(me.getX() - (cageTop.getX() + 0.5), me.getZ() - (cageTop.getZ() + 0.5)) <= 1.0
                     && me.getY() >= cageTop.getY() - 0.5 && !me.isInWall();
             if (!atCageTop) {
@@ -1011,10 +1023,16 @@ public final class DragonFight {
         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(best)) > 3.6 * 3.6) {
             Vec3 gatherTo = safePoint(Vec3.atBottomCenterOf(best));
             BlockPos wp = BlockPos.containing(gatherTo);
-            if (body.skipBlocked(wp) || body.stuckAbort()) { scaffoldSkip.add(best); return true; }
+            if (body.skipBlocked(wp) || body.stuckAbort()
+                    || gatherMove.stalled(me.blockPosition(), me.tickCount, body.scaffoldCount(), 160)) {
+                scaffoldSkip.add(best);
+                gatherMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+                return true;
+            }
             gotoPoint(gatherTo);
             return true;
         }
+        gatherMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
         me.getNavigation().stop();
         body.mineCell(best);
         return body.scaffoldCount() < need;
