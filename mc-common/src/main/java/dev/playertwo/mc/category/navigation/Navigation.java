@@ -48,6 +48,7 @@ public final class Navigation {
     private boolean escapeStair; // pillaring gained no height: staircase out, and stay with it
     private int escapeRotations; // staircase directions tried at this height before giving up escaping
     private BlockPos branchStepPos; // cell branch() just dug and asked to step into
+    private BlockPos lastStairPos; // last foot cell evaluated by stairDown/stairUp
 
     public Navigation(CompanionEntity me, NavigationHost host) {
         this.me = me;
@@ -1434,6 +1435,8 @@ public final class Navigation {
 
             @Override public boolean needsPlacement(int x, int y, int z) {
                 if (swimAt(x, y, z) || swimAt(x, y + 1, z)) return false; // buoyancy, not a placed block
+                BlockPos floor = new BlockPos(x, y - 1, z);
+                if (!level().getBlockState(floor).getCollisionShape(level(), floor).isEmpty()) return false;
                 double support = supportCost(x, y, z);
                 return support > 0 && !Double.isInfinite(support);
             }
@@ -1493,10 +1496,19 @@ public final class Navigation {
     }
 
 
+    private void resetStairBlockedIfMoved(BlockPos p) {
+        if (!p.equals(lastStairPos)) {
+            lastStairPos = p.immutable();
+            host.stairBlockedDirs().clear();
+            host.stairDumped(false);
+        }
+    }
+
     private void preferRockStairHeading(BlockPos p) {
         BlockPos ahead = p.relative(host.pdir()).below();
-        if (naturalFloor(ahead)) return;
+        if (!host.stairBlockedDirs().containsKey(host.pdir()) && naturalFloor(ahead)) return;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (host.stairBlockedDirs().containsKey(d)) continue;
             BlockPos floor = p.relative(d).below();
             if (naturalFloor(floor)) { host.pdir(d); return; }
         }
@@ -1504,6 +1516,7 @@ public final class Navigation {
         net.minecraft.core.Direction toward = null;
         int best = Integer.MIN_VALUE;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (host.stairBlockedDirs().containsKey(d)) continue;
             int h = Integer.MIN_VALUE;
             for (int step = 1; step <= 12; step++) {
                 int x = p.getX() + d.getStepX() * step, z = p.getZ() + d.getStepZ() * step;
@@ -1520,6 +1533,7 @@ public final class Navigation {
     }
 
     public boolean stairDown(BlockPos p) {
+        resetStairBlockedIfMoved(p);
         // A descending scaffold stair built off the edge of raised ground walks
         // away from the rock (shoreline iron: bridge north to z=-8, then the
         // climb back up the stair wedges). Prefer a heading whose landing floor
@@ -1534,6 +1548,7 @@ public final class Navigation {
     }
 
     public boolean stairUp(BlockPos p) {
+        resetStairBlockedIfMoved(p);
         BlockPos a = p.relative(host.pdir());
         // p.above(2) is the room our own head needs to hop onto the step: without clearing
         // it the hop bounces under the ceiling forever, wedged at one spot rotating

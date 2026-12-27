@@ -204,7 +204,7 @@ public final class ApproachPath {
                     // unmountable, body bobs beside it (arena 51260786688).
                     if (dy == 1 && !world.swimAt(node.x(), node.y(), node.z())
                             && !world.swimAt(node.x(), node.y() + 1, node.z())
-                            && world.supportCost(node.x(), node.y(), node.z()) > 0
+                            && !hasFloor(world, node)
                             && !placedFloor.contains(node) && !pillared.contains(node)) continue;
                     double step = stepCost(world, node, next, dy, allowPlacement, allowPortal);
                     if (Double.isInfinite(step)) continue;
@@ -222,7 +222,7 @@ public final class ApproachPath {
             // surface the body cannot mount from swimming (nav seed2 shoreline,
             // arena 51258345676 bobbing beside scaffold). Exit/staircase first.
             if (allowPlacement && inside(up, minX, maxX, minY, maxY, minZ, maxZ)
-                    && (world.supportCost(node.x(), node.y(), node.z()) == 0 || pillared.contains(node))) {
+                    && (hasFloor(world, node) || pillared.contains(node))) {
                 double headroom = world.clearCost(node.x(), node.y() + 2, node.z());
                 double feet = world.clearCost(up.x(), up.y(), up.z());
                 if (headroom == 0 && feet == 0)
@@ -336,15 +336,21 @@ public final class ApproachPath {
                 if (world.clearCost(next.x(), y, next.z()) > 0) return VoxelWorld.INF;
             // ...unless the landing is water, which breaks any fall.
             if (!world.swimAt(next.x(), next.y(), next.z())
-                    && world.supportCost(next.x(), next.y(), next.z()) != 0) return VoxelWorld.INF;
+                    && !hasFloor(world, next)) return VoxelWorld.INF;
         }
         double support = support(world, next, allowPlacement);
         if (Double.isInfinite(support)) return VoxelWorld.INF;
         // Bridging below the level we stand on: a step down onto a floor that has to be
         // placed drops the companion under the platform/target height (bridge-across-gap:
         // route stepped 195,-54 -> 196,-55 and mined the log from y=-55, failing y > -55).
-        if (dy < 0 && support > 0) cost += 3.0;
+        if (dy < 0 && world.needsPlacement(next.x(), next.y(), next.z())) cost += 3.0;
         return cost + support;
+    }
+
+    /** True when {@code node} already has a real solid floor (including falling sand/gravel). */
+    private static boolean hasFloor(VoxelWorld world, Node node) {
+        return !world.needsPlacement(node.x(), node.y(), node.z())
+                && !Double.isInfinite(world.supportCost(node.x(), node.y(), node.z()));
     }
 
     private static double support(VoxelWorld world, Node node, boolean allowPlacement) {

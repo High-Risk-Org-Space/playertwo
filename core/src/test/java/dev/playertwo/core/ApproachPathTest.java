@@ -413,4 +413,28 @@ class ApproachPathTest {
         assertEquals(0, plan.placements(), "swimming 6 cells must place zero scaffold blocks: " + plan.nodes());
         assertTrue(plan.nodes().stream().allMatch(n -> n[1] == 16), "stays in channel at y=16");
     }
+
+    @Test
+    void walksAndDropsAcrossFallingFloorWithoutScaffold() {
+        // Beach sand has a soft cost penalty (supportCost=12) yet is a real solid floor
+        // (needsPlacement=false): allowPlacement=false must still walk, step up, and drop onto it.
+        World w = new World().carve(0, 14, 0, 5, 19, 0);
+        w.open.remove(World.key(1, 16, 0)); // ridge step-up: (1,17,0)
+        w.open.remove(World.key(0, 15, 0));
+        w.open.remove(World.key(1, 15, 0));
+        w.open.remove(World.key(2, 13, 0)); // 2-block drop: (2,14,0)
+        w.open.remove(World.key(3, 13, 0));
+        VoxelWorld sandBeach = new VoxelWorld() {
+            @Override public double clearCost(int x, int y, int z) { return w.clearCost(x, y, z); }
+            @Override public double supportCost(int x, int y, int z) {
+                double base = w.supportCost(x, y, z);
+                return base == 0 ? 12.0 : base;
+            }
+            @Override public boolean needsPlacement(int x, int y, int z) { return w.needsPlacement(x, y, z); }
+        };
+        Plan plan = ApproachPath.planSegment(sandBeach, new int[]{0, 16, 0}, new int[]{3, 14, 0}, 0, false, 5_000);
+        assertNotNull(plan, "must plan across sand floor without scaffold");
+        assertTrue(plan.reachedGoal());
+        assertEquals(0, plan.placements());
+    }
 }

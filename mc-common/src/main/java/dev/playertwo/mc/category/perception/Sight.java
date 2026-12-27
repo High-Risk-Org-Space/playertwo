@@ -133,7 +133,7 @@ public final class Sight {
         BlockPos p = me.blockPosition();
         for (var d : Direction.Plane.HORIZONTAL) {
             BlockPos side = p.relative(d);
-            if (!open(side) || !open(side.above()) || !level().canSeeSky(side.above())) continue;
+            if (!open(side) || !open(side.above())) continue;
             if (level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, side.getX(), side.getZ()) > p.getY() + 2) continue;
             int openNeighbors = 0;
             for (var n : Direction.Plane.HORIZONTAL) {
