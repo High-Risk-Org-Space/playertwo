@@ -285,6 +285,14 @@ public final class Survivor {
         return Status.SUCCESS;
     }
 
+    private static boolean isBurnHazard(net.minecraft.server.level.ServerLevel level, BlockPos feet) {
+        var s = level.getBlockState(feet);
+        if (s.getBlock() instanceof BaseFireBlock) return true;
+        if (s.getBlock() instanceof net.minecraft.world.level.block.CampfireBlock
+                && s.getValue(net.minecraft.world.level.block.CampfireBlock.LIT)) return true;
+        return level.getBlockState(feet.below()).is(Blocks.MAGMA_BLOCK);
+    }
+
     private Status escapeFire() {
         var level = body.level();
         if (me.isInWater()) { me.clearFire(); return Status.SUCCESS; }
@@ -293,10 +301,25 @@ public final class Survivor {
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-8, -3, -8), c.offset(8, 3, 8))) {
             double d = p.distSqr(c);
             if (d < bw && level.getFluidState(p).is(FluidTags.WATER)) { bw = d; water = p.immutable(); }
-            else if (d > 4 && d < bc && level.getBlockState(p).isAir() && level.getBlockState(p.below()).isSolid() && !level.getBlockState(p.below()).is(Blocks.MAGMA_BLOCK)) { bc = d; clear = p.immutable(); }
+            else if (d >= 1 && d < bc
+                    && level.getBlockState(p).getCollisionShape(level, p).isEmpty()
+                    && level.getBlockState(p.above()).getCollisionShape(level, p.above()).isEmpty()
+                    && !level.getFluidState(p).is(FluidTags.LAVA)
+                    && !isBurnHazard(level, p)
+                    && !isBurnHazard(level, p.above())
+                    && level.getBlockState(p.below()).isSolid()) { bc = d; clear = p.immutable(); }
         }
-        BlockPos to = water != null ? water : me.isInLava() || level.getBlockState(c).getBlock() instanceof BaseFireBlock ? clear : null;
+        boolean inHazard = me.isInLava() || isBurnHazard(level, c);
+        BlockPos to = water != null ? water : inHazard ? clear : null;
         if (to == null) return Status.SUCCESS; // just burning, nothing to do about it
+        // If already in fire and a safe adjacent open cell exists, step straight out instead
+        // of invoking digging navigation (run 51946183097: ESCAPE_FIRE stood in fire hand-mining
+        // nether_bricks for 367 ticks toward a cell >2 blocks away and died of inFire).
+        if (!me.isInLava() && water == null && to.distSqr(c) <= 2) {
+            me.getNavigation().stop();
+            me.getMoveControl().setWantedPosition(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.2);
+            return Status.RUNNING;
+        }
         body.travelNav(to, true); // survival preempts committed path; goto water/clear cell: swim/dig routes included, no vanilla-only escape
         if (me.isInLava()) me.getJumpControl().jump();
         return Status.RUNNING;

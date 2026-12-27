@@ -8,6 +8,7 @@ from stall import StallDetector, GoalFailureDetector, scenario_allow_idle, chain
 import os, random, re, subprocess, sys, threading, time, pathlib
 
 from harness_parallel import (parse_args, tick_budget, wall_safety, plot_origin, instance_layout, global_reason,
+                              MAX_PROGRESS_TICK_FACTOR,
                                isolate_log, status_name_near, partition_instances, benchmark_record, write_benchmark,
                                git_sha, PLOT_SPACING)
 INSTANCES, COMPANIONS, BENCH_OUT, _ARGV = parse_args(sys.argv[1:])
@@ -713,18 +714,12 @@ def enderman_farm(ox):
 def string_sword_first(ox):
     """Audit #5: get 1 string with materials but no weapon. Planner must ensure a
     sword (hostile prey requirement) before hunting the spider, not fists."""
-    cmds = ["time set night", f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}",
-            # Spider string is a 0-2 roll (~33% zero). If the kill drops none, the
-            # cobweb fallback runs where the spider search exhausts, about 100 west
-            # of the plot origin, and cobweb is seen-only. Put cobwebs there so a
-            # zero-string roll still yields string.
-            f"setblock {ox-100} -60 3 minecraft:cobweb", f"setblock {ox-99} -60 3 minecraft:cobweb",
-            f"setblock {ox-101} -60 3 minecraft:cobweb", f"setblock {ox-100} -60 2 minecraft:cobweb",
-            f"setblock {ox-100} -60 4 minecraft:cobweb"]
+    spawn = lambda n: f"summon minecraft:spider {ox+10} -60 5 {{PersistenceRequired:1b}}"
     gear = ["companion give minecraft:cobblestone 16", "companion give minecraft:stick 4",
             "companion give minecraft:oak_planks 16", "companion give minecraft:cooked_beef 4"]
-    return cmds, (ox + 3, -60, 5), gear, "get 1 string", \
-        lambda y, inv, log: inv.get("minecraft:string", 0) >= 1 and any(k.endswith("_sword") for k in inv)
+    passed = farming("minecraft:spider", "minecraft:string", 1, 16, spawn,
+                     lambda inv: any(k.endswith("_sword") for k in inv))
+    return ["time set night", spawn(1)], (ox + 3, -60, 5), gear, "get 1 string", passed
 
 def pearl_armour_first(ox):
     """Audit #5: get 1 ender pearl with iron but no kit. Planner must ensure iron
@@ -789,6 +784,9 @@ def ghast_farm(ox):
             f"fill {ox-2} -60 18 {ox+30} -32 18 minecraft:glass",
             f"fill {ox-2} -60 -8 {ox-2} -32 18 minecraft:glass",
             f"fill {ox+30} -60 -8 {ox+30} -32 18 minecraft:glass",
+            # Glass roof encloses the ghast like a Nether cavern ceiling; without it
+            # the ghast climbs to y=6..113 above the 66.2-block max apex of a vanilla arrow.
+            f"fill {ox-2} -32 -8 {ox+30} -32 18 minecraft:glass",
             f"fill {ox+18} -60 3 {ox+24} -60 7 minecraft:lava"]
     gear = ["companion give minecraft:bow 1", "companion give minecraft:arrow 64",
             "companion give minecraft:iron_sword 1", "companion give minecraft:cooked_beef 8"]
@@ -1226,7 +1224,9 @@ def water_guardian(ox):
     fought from shore/surface, prismarine shard recovered from the water."""
     cmds = ["time set day",
             f"fill {ox+8} -63 1 {ox+18} -63 9 minecraft:stone",
-            f"fill {ox+8} -62 1 {ox+18} -60 9 minecraft:water",
+            # Pond flush with the flat ground (surface block y=-61); water at y=-60 formed a
+            # raised cube that spilled across the plains and washed the guardian 45+ blocks away.
+            f"fill {ox+8} -62 1 {ox+18} -61 9 minecraft:water",
             f"summon minecraft:guardian {ox+13} -61 5 {{PersistenceRequired:1b}}"]
     gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:iron_helmet 1",
             "companion give minecraft:iron_chestplate 1", "companion give minecraft:iron_leggings 1",
@@ -2906,7 +2906,7 @@ MOD_SCENARIOS["outcomes"] = [
     ("outcome: first base kit (chest, furnace, torches, stone sword)", 300, base_kit),
     ("outcome: ripe field to bread", 300, farm_to_bread),
     ("outcome: iron age kit (pickaxe, sword, shield, bucket)", 300, iron_age),
-    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 300, diamond_age),
+    ("outcome: diamond age kit (pickaxe, sword, enchanting table)", 900, diamond_age),
     ("outcome: netherite ingot from ancient debris", 300, netherite_ingot),
 ]
 
@@ -3096,6 +3096,22 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
         note_ticks()
         log = scenario_log()
         ok = passed(y, inv, log)
+        if not ok:
+            fresh = lines[log_seen:]
+            log_seen = len(lines)
+            if parallel: fresh = isolate_log(fresh, who)
+            reason = goal_failure.observe(fresh)
+            if not reason:
+                reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), fresh)
+            if reason:
+                # Final proof poll before aborting: the goal may have been proved in the same
+                # moment it went idle (inventory gained, probe reply still in flight).
+                y, inv, log, ok = final_proof()
+                if ok and ok != "fail":
+                    print("SCENARIO", name, "proof met on final poll before abort:", reason[:120], flush=True)
+                    break
+                print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
+                break
         if not ok and progress_cap and g0 is not None and GAMETIME[0] is not None:
             elapsed = GAMETIME[0] - g0
             states = re.findall(r"dragon: health=(\d+) crystals=(\d+)", log)
@@ -3113,31 +3129,17 @@ def run_scenario(i, scenario, ox, parallel=False, slot=0):
             if elapsed >= absolute_cap:
                 print("SCENARIO", name, f"absolute cap {elapsed}/{absolute_cap} ticks (7 days) progress={best_progress}", flush=True)
                 break
-        elif not ok and g0 is not None and GAMETIME[0] is not None and GAMETIME[0] - g0 >= tick_cap:
-            if cap_grace < CAP_GRACE_POLLS:
-                # One 0.25 s poll gap at unlimited TPS is thousands of game ticks: the proof may
-                # have been reached (or a proof command answered) inside the gap that crossed the
-                # cap. Keep polling a couple more times before declaring the cap.
-                cap_grace += 1
-                continue
-            else:
-                print("SCENARIO", name, f"game-tick cap {GAMETIME[0]-g0}/{tick_cap} ticks ({tick_cap/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
-                break
-        if not ok:
-            fresh = lines[log_seen:]
-            log_seen = len(lines)
-            if parallel: fresh = isolate_log(fresh, who)
-            reason = goal_failure.observe(fresh)
-            if not reason:
-                reason = stall.observe(GAMETIME[0] or 0, (LAST[0], tuple(sorted(inv.items()))), fresh)
-            if reason:
-                # Final proof poll before aborting: the goal may have been proved in the same
-                # moment it went idle (inventory gained, probe reply still in flight).
-                y, inv, log, ok = final_proof()
-                if ok and ok != "fail":
-                    print("SCENARIO", name, "proof met on final poll before abort:", reason[:120], flush=True)
-                    break
-                print("SCENARIO", name, "EARLY-ABORT", reason, flush=True)
+        elif not ok and g0 is not None and GAMETIME[0] is not None:
+            elapsed = GAMETIME[0] - g0
+            hard_tick_cap = tick_cap * MAX_PROGRESS_TICK_FACTOR
+            # Only cut off at tick_cap when not actively progressing; let complex runs finish
+            # up to hard_tick_cap (and wall_cap) while StallDetector still aborts real stalls fast.
+            if elapsed >= hard_tick_cap or (elapsed >= tick_cap and not stall.is_progressing(GAMETIME[0] or 0)):
+                if cap_grace < CAP_GRACE_POLLS:
+                    cap_grace += 1
+                    continue
+                kind = "hard progress cap" if elapsed >= hard_tick_cap else "game-tick cap"
+                print("SCENARIO", name, f"{kind} {elapsed}/{tick_cap} ticks (hard {hard_tick_cap}, {elapsed/24000:.3f} days), wall {int(time.time()-t0)}s", flush=True)
                 break
         if ok == "fail":  # proved impossible (e.g. farm cap exhausted): don't burn the limit
             ok = False

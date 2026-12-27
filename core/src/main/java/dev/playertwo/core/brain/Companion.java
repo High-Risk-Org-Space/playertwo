@@ -1272,7 +1272,7 @@ public final class Companion {
                     && !item.equals(c.recipe().output())
                     && body.inventory().keySet().stream().anyMatch(i -> i.endsWith("_pickaxe"))) {
                 body.debug("spare " + c.recipe().output() + " craft failed (" + body.problem() + "); proceeding with held pickaxe");
-                body.decision("step-dropped", item, "trigger=spare-craft-failed classification=self-induced-candidate step=" + s
+                body.decision("step-dropped", item, "trigger=spare-craft-failed classification=spare-craft-failed:" + (body.problem().isEmpty() ? "no-problem-recorded" : body.problem()) + " step=" + s
                         + " problem=" + body.problem() + " remaining-before=" + steps);
                 steps.poll();
                 return PlanResult.RUNNING;
@@ -1302,15 +1302,31 @@ public final class Companion {
             // (empty branch, drop, tool wear) and outside influence legitimately
             // replan; a craft/build execution failure is self-induced until the
             // quoted problem shows otherwise.
-            String classification = body.problem().contains("right tool") ? "chance"
-                    : s instanceof Step.Gather g && g.source().prospectable() ? "chance"
-                    : s instanceof Step.Gather ? "outside"
-                    : "self-induced-candidate";
+            String stepKind = s instanceof Step.Craft ? "craft" : s instanceof Step.Build ? "build" : "gather";
+            String cause = body.problem().isEmpty() ? "no-problem-recorded" : body.problem();
+            String classification = body.problem().contains("right tool") ? "chance:missing-tool"
+                    : s instanceof Step.Gather g && g.source().prospectable() ? "chance:prospect"
+                    : s instanceof Step.Gather ? "outside:gather"
+                    : stepKind + "-failed:" + cause;
             pendingReplan = "trigger=step-failed classification=" + classification + " step=" + s
-                    + " problem=" + body.problem()
+                    + " problem=" + cause
                     + " have=" + body.inventory().getOrDefault(item, 0) + " need=" + count
                     + " remaining-before=" + steps;
             body.decision("replan", item, pendingReplan);
+            if (!(s instanceof Step.Gather)) {
+                StackTraceElement[] trace = Thread.currentThread().getStackTrace();
+                StringBuilder frames = new StringBuilder();
+                int limit = Math.min(trace.length, 8);
+                for (int i = 1; i < limit; i++) {
+                    if (i > 1) frames.append(" <- ");
+                    String cls = trace[i].getClassName();
+                    frames.append(cls.substring(cls.lastIndexOf('.') + 1))
+                            .append('.').append(trace[i].getMethodName()).append(':').append(trace[i].getLineNumber());
+                }
+                body.debug("unexpected " + stepKind + " failure: item=" + item + " step=" + s
+                        + " problem=" + cause + " have=" + body.inventory().getOrDefault(item, 0) + "/" + count
+                        + " failures=" + failures + " remaining=" + steps + " trace=[" + frames + "]");
+            }
             planned = false;
             // A gather source that failed here (none in sight, unreachable) is ruled out and the
             // next plan takes another route; only repeated failures with no new route give up.

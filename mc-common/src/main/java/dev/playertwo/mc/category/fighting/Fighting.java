@@ -44,6 +44,8 @@ public final class Fighting {
     private float huntPreyHealth = Float.MAX_VALUE;
     private boolean huntRetreating;
     private BlockPos huntNavTarget;
+    private int lastHuntLogPreyId = -1;
+    private BlockPos lastHuntLogTarget;
 
     public Fighting(CompanionEntity me, Survivor survivor, DragonFight dragon) {
         this.me = me;
@@ -193,12 +195,18 @@ public final class Fighting {
             if (huntNavTarget == null || huntNavTarget.distSqr(preyCell) > 9
                     || me.blockPosition().distSqr(huntNavTarget) <= 1) huntNavTarget = preyCell;
             if (!me.blockPosition().equals(huntNavTarget)) {
-                host.event("hunt", "goto-prey", src.id(), huntNavTarget, "unified navigation to prey");
+                if (prey.getId() != lastHuntLogPreyId || !huntNavTarget.equals(lastHuntLogTarget)) {
+                    lastHuntLogPreyId = prey.getId();
+                    lastHuntLogTarget = huntNavTarget;
+                    host.event("hunt", "goto-prey", src.id(), huntNavTarget, "unified navigation to prey");
+                }
                 host.travelNav(huntNavTarget);
                 return Status.RUNNING;
             }
         }
         huntNavTarget = null;
+        lastHuntLogPreyId = -1;
+        lastHuntLogTarget = null;
         survivor.fight(prey);
         return Status.RUNNING;
     }
