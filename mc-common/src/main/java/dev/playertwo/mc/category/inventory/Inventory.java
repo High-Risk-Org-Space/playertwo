@@ -461,6 +461,9 @@ public final class Inventory {
                 for (int z = -8; z <= 8; z++) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                     if (x == 0 && z == 0 && y < 0) continue;
+                    // Never mine our own placed bridge/pillar or a 1-thick floor over a drop.
+                    if (host.isOwnScaffold(m)) continue;
+                    if (m.getY() < c.getY() && level().getBlockState(m.below()).getCollisionShape(level(), m.below()).isEmpty()) continue;
                     BlockState s = level().getBlockState(m);
                     if (!(s.is(BlockTags.DIRT) || pick && s.is(BlockTags.BASE_STONE_OVERWORLD))) continue;
                     if (host.isSkipped(m) || host.unsafe(m) || touchesFluid(m)

@@ -2097,6 +2097,7 @@ final class EntityBody implements Body {
         public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
         public boolean mineCell(BlockPos p) { return EntityBody.this.mineCell(p); }
         public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
+        public boolean isOwnScaffold(BlockPos p) { return dev.playertwo.mc.category.perception.Recognition.isScaffold(scaffold, transitScaffold, p); }
         public String cellFingerprint(BlockPos p) { return EntityBody.this.cellFingerprint(p); }
         public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
         public boolean nearWater(BlockPos p) { return EntityBody.this.nearWater(p); }

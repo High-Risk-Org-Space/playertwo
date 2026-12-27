@@ -48,6 +48,7 @@ public interface InventoryHost {
     boolean mineCell(BlockPos p);
 
     boolean isSkipped(BlockPos p);
+    boolean isOwnScaffold(BlockPos p);
     String cellFingerprint(BlockPos p);
     boolean unsafe(BlockPos p);
     boolean nearWater(BlockPos p);

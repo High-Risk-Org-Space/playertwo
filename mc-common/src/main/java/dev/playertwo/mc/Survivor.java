@@ -100,7 +100,11 @@ public final class Survivor {
         boolean dark = level.getBrightness(LightLayer.BLOCK, at) == 0 && level.getMaxLocalRawBrightness(at) < 8;
         int ownerFood = o != null && !o.isCreative() && !o.isSpectator() && me.distanceToSqr(o) < 100 ? o.getFoodData().getFoodLevel() : 20;
         // Own hunger drives eating; ownerFood only decides sharing (Instinct).
-        return felt = new Vitals(me.getHealth() / me.getMaxHealth(), me.isOnFire() && !me.fireImmune() || me.isInLava(),
+        boolean fireImmune = me.fireImmune()
+                || me.hasEffect(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE);
+        boolean burning = !fireImmune && (me.isOnFire() || me.isInLava()
+                || (!me.isShiftKeyDown() && isBurnHazard(level, at)));
+        return felt = new Vitals(me.getHealth() / me.getMaxHealth(), burning,
                 threat == null ? -1 : me.distanceTo(threat), hostile.size(),
                 consumableCarried() && me.tickCount - ateAt >= 40, weapon() >= 0,
                 ownerFood, fire != null, dark, body.count("minecraft:torch") > 0, drowning(),
@@ -127,7 +131,7 @@ public final class Survivor {
     private boolean drowning() {
         boolean under = me.isUnderWater();
         if (under && me.getAirSupply() < me.getMaxAirSupply() * 8 / 10) surfacing = true;
-        else if (!under && me.getAirSupply() >= me.getMaxAirSupply() * 9 / 10) surfacing = false;
+        else if ((!under || me.getAirSupply() >= me.getMaxAirSupply()) && me.getAirSupply() >= me.getMaxAirSupply() * 9 / 10) surfacing = false;
         return surfacing;
     }
 
@@ -140,14 +144,21 @@ public final class Survivor {
         me.getNavigation().stop();
         if (me.tickCount % 20 == 0) body.dbg("diag way to air: " + (way == null ? "none" : way.size() + " cells, next " + (way.isEmpty() ? "-" : way.get(0).toShortString())
                 + ", air at " + (way.isEmpty() ? "-" : way.get(way.size() - 1).toShortString())) + " from " + head.toShortString() + " yaw " + (int) me.getYRot());
-        if (way != null && !way.isEmpty() && (me.getAirSupply() > 60 || way.size() <= 3)) {
+        if (way != null && way.isEmpty()) {
+            // Head is already in an empty-fluid cell (e.g. 1-block pocket right at water surface):
+            // hold centered and bob up/mine roof rather than drifting back underwater.
+            me.getMoveControl().setWantedPosition(head.getX() + 0.5, head.getY(), head.getZ() + 0.5, 1.0);
+            me.getJumpControl().jump();
+            BlockPos above = head.above();
+            if (!level.getBlockState(above).getCollisionShape(level, above).isEmpty() && level.getBlockState(above).getDestroySpeed(level, above) >= 0) body.mineCell(above);
+        } else if (way != null && !way.isEmpty() && (me.getAirSupply() > 60 || way.size() <= 3)) {
             // Aim one cell ahead: cutting corners catches on the very ledge being swum around.
             BlockPos next = way.get(0);
             me.getMoveControl().setWantedPosition(next.getX() + 0.5, next.getY() - 1, next.getZ() + 0.5, 1.0);
             if (next.getY() > head.getY()) me.getJumpControl().jump();
             // The way round can lead down or level under a submerged roof, where buoyancy would pin us upward: dive.
             else if (next.getY() < head.getY()) me.setDeltaMovement(me.getDeltaMovement().x, -0.15, me.getDeltaMovement().z);
-            else if (me.getY() > next.getY() - 0.9 && me.getDeltaMovement().y > -0.05)
+            else if (me.getY() > next.getY() - 1.0 && me.getDeltaMovement().y > -0.05)
                 me.setDeltaMovement(me.getDeltaMovement().x, -0.08, me.getDeltaMovement().z);
         } else {
             BlockPos above = head.above();
@@ -297,13 +308,19 @@ public final class Survivor {
 
     private Status escapeFire() {
         var level = body.level();
-        if (me.isInWater()) { me.clearFire(); return Status.SUCCESS; }
+        boolean fireImmune = me.fireImmune()
+                || me.hasEffect(net.minecraft.world.effect.MobEffects.FIRE_RESISTANCE);
+        boolean inHazard = me.isInLava() || (!fireImmune && !me.isShiftKeyDown() && isBurnHazard(level, me.blockPosition()));
+        if (me.isInWater() && !inHazard) { me.clearFire(); return Status.SUCCESS; }
         BlockPos c = me.blockPosition(), water = null, clear = null;
         double bw = Double.MAX_VALUE, bc = Double.MAX_VALUE;
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-8, -3, -8), c.offset(8, 3, 8))) {
             double d = p.distSqr(c);
-            if (d < bw && level.getFluidState(p).is(FluidTags.WATER)) { bw = d; water = p.immutable(); }
-            else if (d >= 1 && d < bc
+            if (d >= 1 && d < bw && level.getFluidState(p).is(FluidTags.WATER)
+                    && !isBurnHazard(level, p) && !isBurnHazard(level, p.above())
+                    && level.getBlockState(p.above()).getCollisionShape(level, p.above()).isEmpty()) {
+                bw = d; water = p.immutable();
+            } else if (d >= 1 && d < bc
                     && level.getBlockState(p).getCollisionShape(level, p).isEmpty()
                     && level.getBlockState(p.above()).getCollisionShape(level, p.above()).isEmpty()
                     && !level.getFluidState(p).is(FluidTags.LAVA)
@@ -311,13 +328,12 @@ public final class Survivor {
                     && !isBurnHazard(level, p.above())
                     && level.getBlockState(p.below()).isSolid()) { bc = d; clear = p.immutable(); }
         }
-        boolean inHazard = me.isInLava() || isBurnHazard(level, c);
         BlockPos to = (inHazard && clear != null && (water == null || water.distSqr(c) > 4))
                 ? clear
                 : water != null ? water : inHazard ? clear : null;
         if (to == null) return Status.SUCCESS; // just burning, nothing to do about it
         body.travelNav(to, true); // survival preempts committed path; hazard-priced ApproachPath exits fire immediately without mining in place
-        if (me.isInLava()) me.getJumpControl().jump();
+        if (me.isInLava() || (inHazard && me.isInWater())) me.getJumpControl().jump();
         return Status.RUNNING;
     }
 
