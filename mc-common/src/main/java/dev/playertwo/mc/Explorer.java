@@ -95,14 +95,15 @@ final class Explorer {
     private int endStartedAt, endProgressTick, digTurns, shaftRelocates;
     private double endBest;
     private int digDir; // 0 east, 1 south, 2 west, 3 north
-    private int digY, lastDigY;
+    private int digY, lastDigY, lastDigMoveTick;
+    private BlockPos lastDigMovePos, lastRoamFailPos;
     private Point endOrigin;
     private List<BlockPos> cachedEmptyFrames = new ArrayList<>();
     private BlockPos cachedPortal;
     private final Set<Long> visitedEndCells = new HashSet<>();
     private final Set<Long> skippedEndCells = new HashSet<>();
     private BlockPos roamTarget;
-    private int roamUntil, roamProgressTick;
+    private int roamUntil, roamProgressTick, roamFailsAtSpot, roamEscapeUntil, nextRoamScanTick;
     private double roamBest;
     private boolean sawStronghold;
 
@@ -167,10 +168,16 @@ final class Explorer {
         roamTarget = null;
         roamUntil = 0;
         roamProgressTick = 0;
+        roamFailsAtSpot = 0;
+        roamEscapeUntil = 0;
+        nextRoamScanTick = 0;
         roamBest = Double.MAX_VALUE;
         sawStronghold = false;
+        lastRoamFailPos = null;
         digY = me.getBlockY();
         lastDigY = me.getBlockY();
+        lastDigMovePos = me.blockPosition();
+        lastDigMoveTick = me.tickCount;
         endOrigin = here();
         body.dbg("explore " + goal.kind() + (goal.distance() > 0 ? " " + goal.distance() : "") + " from " + me.blockPosition().toShortString());
         double[] heading = Exploration.heading(goal.kind());
@@ -524,7 +531,7 @@ final class Explorer {
             }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }
-            case "end" -> { phase = "end"; roamTarget = null; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); yield Status.RUNNING; }
+            case "end" -> { phase = "end"; roamTarget = null; roamEscapeUntil = 0; nextRoamScanTick = 0; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); lastDigMovePos = me.blockPosition(); lastDigMoveTick = me.tickCount; yield Status.RUNNING; }
             default -> Status.SUCCESS;
         };
     }
@@ -533,7 +540,7 @@ final class Explorer {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
         if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
-        if (afterLeg.equals("end")) { phase = "end"; roamTarget = null; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); return Status.RUNNING; }
+        if (afterLeg.equals("end")) { phase = "end"; roamTarget = null; roamEscapeUntil = 0; nextRoamScanTick = 0; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); lastDigMovePos = me.blockPosition(); lastDigMoveTick = me.tickCount; return Status.RUNNING; }
         if ((afterLeg.equals("throw") || afterLeg.equals("walk")) && body.count("minecraft:ender_eye") > 0) {
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
@@ -703,10 +710,25 @@ final class Explorer {
         if (roamStatus != null) return roamStatus;
         // No frames or connected stronghold frontiers in loaded chunks: dig down from here, scanning as we go.
         if (me.getBlockY() <= -45) {
+            if (relocateShaft("reached Y=" + me.getBlockY() + " with no portal room")) return Status.RUNNING;
             body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
             return Status.FAILED;
         }
         return digStair();
+    }
+
+    private boolean relocateShaft(String reason) {
+        if (shaftRelocates >= 4 || endOrigin == null) return false;
+        int[][] dirs = {{32, 0}, {-32, 0}, {0, 32}, {0, -32}};
+        int[] d = dirs[shaftRelocates++];
+        digTurns = 0;
+        roamTarget = null;
+        roamFailsAtSpot = 0;
+        roamEscapeUntil = 0;
+        nextRoamScanTick = 0;
+        body.dbg("end: " + reason + " at " + me.blockPosition().toShortString() + ", relocating shaft #" + shaftRelocates);
+        beginLeg(endOrigin.plus(d[0], d[1]), "end");
+        return true;
     }
 
     private BlockPos findLitPortalNear(BlockPos center) {
@@ -784,7 +806,7 @@ final class Explorer {
         int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         int[] dys = {0, -1, 1};
         int expanded = 0;
-        while (!q.isEmpty() && expanded < 2500) {
+        while (!q.isEmpty() && expanded < 6000) {
             BlockPos u = q.poll();
             expanded++;
             long ck = endCellKey(u);
@@ -795,7 +817,7 @@ final class Explorer {
             for (int[] dir : dirs) {
                 for (int dy : dys) {
                     BlockPos v = u.offset(dir[0], dy, dir[1]);
-                    if (Math.abs(v.getX() - originPos.getX()) > 56 || Math.abs(v.getZ() - originPos.getZ()) > 56
+                    if (Math.abs(v.getX() - originPos.getX()) > 80 || Math.abs(v.getZ() - originPos.getZ()) > 80
                             || v.getY() < -56 || v.getY() > 55) continue;
                     long vl = v.asLong();
                     if (seenPos.contains(vl)) continue;
@@ -816,10 +838,20 @@ final class Explorer {
         BlockPos pos = me.blockPosition();
         if (pos.getY() <= 55 && !sawStronghold && me.tickCount % 10 == 0 && hasVisibleStrongholdBlock(pos)) {
             sawStronghold = true;
+            nextRoamScanTick = 0;
             body.dbg("end: entered stronghold near " + pos.toShortString());
         }
         if (sawStronghold && pos.getY() <= 55 && hasNearbyStrongholdBlock(body.level(), pos, 4)) {
             visitedEndCells.add(endCellKey(pos));
+        }
+        if (roamEscapeUntil > 0) {
+            if (me.tickCount >= roamEscapeUntil || (lastRoamFailPos != null && pos.distSqr(lastRoamFailPos) > 4)) {
+                roamEscapeUntil = 0;
+                roamFailsAtSpot = 0;
+                nextRoamScanTick = 0;
+            } else {
+                return null; // digStair() steps out of the wedged cell
+            }
         }
         boolean arrived = false;
         if (roamTarget != null) {
@@ -827,12 +859,24 @@ final class Explorer {
             if (d <= 9) {
                 visitedEndCells.add(endCellKey(roamTarget));
                 roamTarget = null;
+                roamFailsAtSpot = 0;
                 arrived = true;
             } else if (body.navSkippedNear(roamTarget) || body.stuckAbort()
-                    || me.tickCount - roamProgressTick > 300 || me.tickCount > roamUntil) {
+                    || me.tickCount - roamProgressTick > 220 || me.tickCount > roamUntil) {
                 skippedEndCells.add(endCellKey(roamTarget));
                 body.dbg("end: stronghold corridor blocked at " + roamTarget.toShortString() + ", trying another");
                 roamTarget = null;
+                if (lastRoamFailPos != null && pos.distSqr(lastRoamFailPos) <= 4) {
+                    if (++roamFailsAtSpot >= 2) {
+                        // Multiple targets wedged on the very same standing spot: step down/out before picking another.
+                        roamEscapeUntil = me.tickCount + 80;
+                        body.dbg("end: wedged at " + pos.toShortString() + ", stepping out before next frontier");
+                        return null;
+                    }
+                } else {
+                    lastRoamFailPos = pos;
+                    roamFailsAtSpot = 1;
+                }
                 arrived = true;
             } else {
                 if (d < roamBest - 4) { roamBest = d; roamProgressTick = me.tickCount; }
@@ -841,9 +885,12 @@ final class Explorer {
             }
         }
         if (!sawStronghold || pos.getY() > 55) return null;
-        if (!arrived && me.tickCount % 20 != 0) return null;
+        if (!arrived && me.tickCount < nextRoamScanTick) return null;
         BlockPos next = findStrongholdFrontier();
-        if (next == null) return null;
+        if (next == null) {
+            nextRoamScanTick = me.tickCount + 20;
+            return null;
+        }
         roamTarget = next;
         roamBest = pos.distSqr(next);
         roamProgressTick = me.tickCount;
@@ -855,11 +902,20 @@ final class Explorer {
 
     /** One staircase step down in the current dig direction; turns aside from fluids and every 16 blocks down. */
     private Status digStair() {
+        BlockPos p = me.blockPosition();
+        if (lastDigMovePos == null || p.distSqr(lastDigMovePos) > 1) {
+            lastDigMovePos = p;
+            lastDigMoveTick = me.tickCount;
+        } else if (body.stuckAbort() || me.tickCount - lastDigMoveTick > 100) {
+            digDir = (digDir + 1) % 4;
+            digY = me.getBlockY();
+            lastDigMoveTick = me.tickCount;
+            body.dbg("end: staircase blocked at " + p.toShortString() + ", turning aside");
+        }
         if (me.getBlockY() < lastDigY) { lastDigY = me.getBlockY(); digTurns = 0; }
         if (digY - me.getBlockY() >= 16) { digY = me.getBlockY(); digDir = (digDir + 1) % 4; digTurns = 0; }
         int dx = digDir == 0 ? 1 : digDir == 2 ? -1 : 0;
         int dz = digDir == 1 ? 1 : digDir == 3 ? -1 : 0;
-        BlockPos p = me.blockPosition();
         BlockPos feet = p.offset(dx, -1, dz), head = feet.above(), above = head.above();
         for (BlockPos cell : java.util.List.of(feet, head, above, feet.below())) {
             if (!body.level().getFluidState(cell).isEmpty()) {
@@ -868,14 +924,7 @@ final class Explorer {
                     if (cell.equals(feet.below())) return Status.RUNNING;
                 }
                 if (++digTurns > 4) {
-                    if (shaftRelocates < 4 && endOrigin != null) {
-                        int[][] dirs = {{24, 0}, {-24, 0}, {0, 24}, {0, -24}};
-                        int[] d = dirs[shaftRelocates++];
-                        digTurns = 0;
-                        body.dbg("end: all directions flooded at " + p.toShortString() + ", relocating shaft #" + shaftRelocates);
-                        beginLeg(endOrigin.plus(d[0], d[1]), "end");
-                        return Status.RUNNING;
-                    }
+                    if (relocateShaft("all directions flooded")) return Status.RUNNING;
                     body.fail("lava or water blocks the way down to the stronghold");
                     return Status.FAILED;
                 }
