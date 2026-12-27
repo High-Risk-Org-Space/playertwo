@@ -339,7 +339,10 @@ public final class DragonFight {
         if (body.level().dimension() == Level.END && flat > 54) {
             to = centre.add(new Vec3(to.x - centre.x, 0, to.z - centre.z).normalize().scale(54)).add(0, to.y - centre.y, 0);
         }
-        int ground = topSolidY((int) Math.floor(to.x), (int) Math.floor(to.z), (int) Math.ceil(Math.max(to.y, me.getY())) + 4);
+        int searchFrom = portal != null
+                ? Math.max((int) Math.ceil(to.y), portal.getY() + 32)
+                : (int) Math.ceil(Math.max(to.y, me.getY())) + 4;
+        int ground = topSolidY((int) Math.floor(to.x), (int) Math.floor(to.z), searchFrom);
         if (ground == Integer.MIN_VALUE) {
             // Nothing under there: head for the portal instead of off the edge.
             Vec3 back = centre.add(new Vec3(to.x - centre.x, 0, to.z - centre.z).normalize().scale(10));
@@ -612,13 +615,14 @@ public final class DragonFight {
                     inward.x * Math.sin(a) + inward.z * Math.cos(a));
         }
         int ground = topSolidY((int) Math.floor(pillar.x + inward.x * 14), (int) Math.floor(pillar.z + inward.z * 14), c.getBlockY());
-        double height = c.getY() - (ground == Integer.MIN_VALUE ? me.getY() : ground);
+        double height = c.getY() - (ground == Integer.MIN_VALUE ? (portal != null ? portal.getY() : me.getY()) : ground);
         // Well back from the pillar: from closer in, the arrow is still rising steeply at the pillar
         // face and buries itself in the obsidian below the cap. But never so far in toward the portal
         // that the point lands on the exit-portal podium itself.
         double pillarRadius = Math.hypot(pillar.x - centre.x, pillar.z - centre.z);
         double dist = Math.max(20, Math.min(Math.max(20, pillarRadius - 10), height * 1.7 * scale));
-        return safePoint(new Vec3(pillar.x + inward.x * dist, me.getY(), pillar.z + inward.z * dist));
+        double surfaceY = ground == Integer.MIN_VALUE ? (portal != null ? portal.getY() : me.getY()) : ground;
+        return safePoint(new Vec3(pillar.x + inward.x * dist, surfaceY, pillar.z + inward.z * dist));
     }
 
     private Status shootCrystal(EndCrystal c, double scale) {
@@ -650,6 +654,14 @@ public final class DragonFight {
         // clips its pillar cap from every side even when the arc sails over it. Misses rotate the angle.
         boolean inPlace = arrived(point, 3.5) && me.onGround();
         if (!inPlace || blast < 13) {
+            BlockPos wp = BlockPos.containing(point);
+            if (body.navSkippedNear(wp) || body.stuckAbort()) {
+                crystalShots = 0;
+                crystalAngle++;
+                crystalShotAt = me.tickCount;
+                body.dbg("dragon: shot point " + wp.toShortString() + " unreachable, trying angle " + crystalAngle);
+                return Status.RUNNING;
+            }
             if (!avoidEndermen()) gotoPoint(point);
             return Status.RUNNING;
         }
