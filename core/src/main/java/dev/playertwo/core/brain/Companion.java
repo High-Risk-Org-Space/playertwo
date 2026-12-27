@@ -54,6 +54,8 @@ public final class Companion {
     private final Set<String> failedSources = new HashSet<>();
     /** Times the excluded-source list has been cleared and the plan retried for this goal. */
     private int planRetries;
+    private int lastRetryHave;
+    private String lastRetryChunk = "";
     /** Exclusions clear only on recorded state change, never on rest alone. */
     private final dev.playertwo.core.plan.ExclusionGate exclusionGate = new dev.playertwo.core.plan.ExclusionGate();
     /** Waiting on an explicit body.escaping() true -> false transition before retrying or replanning. */
@@ -224,7 +226,7 @@ public final class Companion {
                         + "; categories=" + Composition.of(g).stream()
                                 .map(stage -> stage.category().label() + ": " + stage.what())
                                 .collect(java.util.stream.Collectors.joining(" -> ")));
-        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; prospectRelocates = 0; failedSources.clear(); planRetries = 0; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; prospectRelocates = 0; failedSources.clear(); planRetries = 0; lastRetryHave = 0; lastRetryChunk = ""; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
         prereqIndex = 0; prereqDone = false; locatorTried = false; locatorLogged = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
@@ -1141,6 +1143,18 @@ public final class Companion {
             // that are sitting in a chest beside the companion.
             body.glanceStorage();
             Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
+            if (!p.feasible() && !failedSources.isEmpty()) {
+                int haveNow = body.inventory().getOrDefault(item, 0);
+                String fpNow = body.stateFingerprint();
+                int chunkIdx = fpNow == null ? -1 : fpNow.indexOf("|chunk ");
+                int chunkEnd = chunkIdx >= 0 ? fpNow.indexOf('|', chunkIdx + 7) : -1;
+                String chunkNow = chunkIdx >= 0 && chunkEnd > chunkIdx ? fpNow.substring(0, chunkEnd) : "";
+                if (haveNow > lastRetryHave || (!chunkNow.isEmpty() && !chunkNow.equals(lastRetryChunk))) {
+                    planRetries = 0;
+                    lastRetryHave = haveNow;
+                    lastRetryChunk = chunkNow;
+                }
+            }
             if (!p.feasible() && !failedSources.isEmpty() && planRetries < (idleDriven ? 2 : 3)
                     && exclusionGate.tryClear(body.stateFingerprint())) {
                 planRetries++;
@@ -1232,7 +1246,7 @@ public final class Companion {
             }
         }
         if (st == Status.SUCCESS) {
-            steps.poll(); failures = 0; if (s instanceof Step.Gather g && g.source().prospectable()) prospectRelocates = 0; waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
+            steps.poll(); failures = 0; planRetries = 0; lastRetryHave = body.inventory().getOrDefault(item, 0); if (s instanceof Step.Gather g && g.source().prospectable()) prospectRelocates = 0; waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
             // Felling a whole tree or ore vein can yield more than the step
             // asked for: only then is the remaining plan wrong. Exact yield
             // must not discard B/C and replan (plan stability, audit 1:

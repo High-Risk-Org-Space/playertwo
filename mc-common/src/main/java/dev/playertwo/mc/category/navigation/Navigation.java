@@ -126,7 +126,8 @@ public final class Navigation {
             host.clearApproach("survival preemption: target changed to " + to.toShortString());
             host.navPlanTarget(null);
         }
-        if (me.blockPosition().distSqr(to) > 0 && me.tickCount >= host.navPlanFailedUntil()) { // exact plan even final cells; greedy west step stalled 1 short
+        if (me.blockPosition().distSqr(to) > 0
+                && (me.tickCount >= host.navPlanFailedUntil() || !to.equals(host.navPlanTarget()))) { // exact plan even final cells; greedy west step stalled 1 short
             if (!to.equals(host.navPlanTarget()) || host.approachNodes() == null) {
                 // Segmented calculation: bounded expansions per segment, partial segment
                 // spliced with the next while moving (below), so a 500-block goto neither
@@ -135,11 +136,23 @@ public final class Navigation {
                 var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
                         new int[]{to.getX(), to.getY(), to.getZ()}, 8, host.scaffoldItem() != null, 25_000);
-                if (plan == null) { host.navPlanFailedUntil(me.tickCount + 600); host.clearApproach("no route to exact target"); }
+                if (plan == null) {
+                    host.clearApproach("no route to exact target");
+                    if (host.searchLegTarget() != null && to.equals(host.searchLegTarget())
+                            && me.blockPosition().distSqr(to) > 9) {
+                        host.navPlanTarget(null);
+                        host.navPlanFailedUntil(0);
+                        host.skipApproach(to, "no route to search leg");
+                        return;
+                    }
+                    host.navPlanTarget(to.immutable());
+                    host.navPlanFailedUntil(me.tickCount + 600);
+                }
                 else if (host.commitPath(to, to.above(2), plan.nodes(), plan.placements(), !plan.reachedGoal(),
                         "exact goto planned")) {
                     host.approachPreemptive(preempt);
                     host.navPlanTarget(to.immutable());
+                    host.navPlanFailedUntil(0);
                     host.event("nav", "travelNav", "astar-route", to, plan.nodes().size() + " nodes, " + plan.placements()
                             + " placements" + (host.approachPartial() ? ", segment (more to splice)" : ""));
                 }
@@ -336,7 +349,14 @@ public final class Navigation {
         if (next == null || next.nodes().size() < 2) {
             if (atEnd) {
                 host.clearApproach("partial segment ended: no continuation route");
-                host.navPlanTarget(null);
+                if (host.searchLegTarget() != null && target.equals(host.searchLegTarget())
+                        && me.blockPosition().distSqr(target) > 9) {
+                    host.navPlanTarget(null);
+                    host.navPlanFailedUntil(0);
+                    host.skipApproach(target, "partial segment ended: no continuation route");
+                    return false;
+                }
+                host.navPlanTarget(target.immutable());
                 host.navPlanFailedUntil(me.tickCount + 600);
                 return false;
             }
@@ -1213,8 +1233,11 @@ public final class Navigation {
         boolean swimNode = level().getFluidState(np0).is(net.minecraft.tags.FluidTags.WATER)
                 || level().getFluidState(np0.above()).is(net.minecraft.tags.FluidTags.WATER);
         boolean climbNode = level().getBlockState(np0).is(BlockTags.CLIMBABLE)
-                || level().getBlockState(np0.above()).is(BlockTags.CLIMBABLE);
-        if (!me.onGround() && !(swimNode && me.isInWater()) && !(climbNode && me.onClimbable())) return false;
+                || level().getBlockState(np0.above()).is(BlockTags.CLIMBABLE)
+                || level().getBlockState(np0.below()).is(BlockTags.CLIMBABLE);
+        boolean climbExit = level().getBlockState(np0.below()).is(BlockTags.CLIMBABLE)
+                && host.pillarBase() == null && me.getY() >= node[1] - 0.15 && me.getY() <= node[1] + 0.45;
+        if (!me.onGround() && !(swimNode && me.isInWater()) && !(climbNode && me.onClimbable()) && !climbExit) return false;
         // Sand/gravel in feet or head is not arrival: the column is still falling
         // through the node and counting it steps the body into the pile.
         BlockPos np = new BlockPos(node[0], node[1], node[2]);
@@ -1660,7 +1683,7 @@ public final class Navigation {
         // remains only as fallback when no plan exists at all (bedrock/lava/protected),
         // proven per-arena before deletion (audit rows 16-17).
         BlockPos surfaceCell = escapeSurfaceCell(p, surface);
-        if (surfaceCell != null && me.tickCount >= host.navPlanFailedUntil()) {
+        if (surfaceCell != null && (me.tickCount >= host.navPlanFailedUntil() || !surfaceCell.equals(host.navPlanTarget()))) {
             host.detour(null);
             host.navSkipTarget(null);
             travelNav(surfaceCell, true); // escape preempts any committed path
