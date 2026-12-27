@@ -2913,11 +2913,9 @@ final class EntityBody implements Body {
         public void prospectId(String id) { prospectId = id; }
         public BlockPos prospectCursor() { return prospectCursor; }
         public void prospectCursor(BlockPos pos) { prospectCursor = pos; }
-        public int prospectCyc() { return prospectCyc; }
-        public void prospectCyc(int value) { prospectCyc = value; }
-        public void prospectK(int value) { prospectK = value; }
         public int prospectBlocked() { return prospectBlocked; }
         public void prospectBlocked(int value) { prospectBlocked = value; }
+        public void incProspectAdvances() { prospectAdvances++; }
         public net.minecraft.core.Direction pdir() { return pdir; }
         public void pdir(net.minecraft.core.Direction dir) { pdir = dir; }
         public int lastProspectTick() { return lastProspectTick; }
@@ -3006,6 +3004,7 @@ final class EntityBody implements Body {
         public void absorbFresh(net.minecraft.world.phys.AABB box) { EntityBody.this.absorbFresh(box); }
         public void absorbXp(net.minecraft.world.phys.AABB box, String source) { EntityBody.this.absorbXp(box, source); }
         public void holdPosition() { EntityBody.this.holdPosition(); }
+        public void torchIfDark(BlockPos p) { EntityBody.this.torchIfDark(p); }
         public String scaffoldItem() { return EntityBody.this.scaffoldItem(); }
         public boolean placeScaffold(BlockPos pos, String id) { return EntityBody.this.placeScaffold(pos, id); }
         public boolean solid(BlockPos p) { return EntityBody.this.solid(p); }

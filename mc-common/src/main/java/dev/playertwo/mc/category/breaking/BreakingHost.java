@@ -65,11 +65,9 @@ public interface BreakingHost {
     void prospectId(String id);
     BlockPos prospectCursor();
     void prospectCursor(BlockPos pos);
-    int prospectCyc();
-    void prospectCyc(int value);
-    void prospectK(int value);
     int prospectBlocked();
     void prospectBlocked(int value);
+    void incProspectAdvances();
     net.minecraft.core.Direction pdir();
     void pdir(net.minecraft.core.Direction dir);
     int lastProspectTick();
@@ -158,6 +156,7 @@ public interface BreakingHost {
     void absorbFresh(net.minecraft.world.phys.AABB box);
     void absorbXp(net.minecraft.world.phys.AABB box, String source);
     void holdPosition();
+    void torchIfDark(BlockPos p);
     String scaffoldItem();
     boolean placeScaffold(BlockPos pos, String id);
     boolean solid(BlockPos p);

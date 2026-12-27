@@ -45,8 +45,11 @@ public final class Breaking {
     private int castDryTicks;
     private BlockPos castDryTarget;
     private int castDryScanTick;
-    private BlockPos castBackPos;
-    private int castBackTicks;
+    private BlockPos castTunnelStepPos;
+    private int castTunnelSteps;
+    private int castTunnelLegLimit = 160;
+    private BlockPos castTunnelStallPos;
+    private int castTunnelStallTicks;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
     private final Map<String, Double> digYieldCache = new HashMap<>();
 
@@ -116,8 +119,7 @@ public final class Breaking {
             host.prospectActive(false);
             host.clearSearchLeg();
             clearCastDryApproach("lava source in sight");
-            castBackPos = null;
-            castBackTicks = 0;
+            clearCastTunnel(true);
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(lava)) > REACH_SQ) {
                 host.travelNav(lava.above(2));
                 return Status.RUNNING;
@@ -137,8 +139,7 @@ public final class Breaking {
         if (host.count("minecraft:water_bucket") == 0) {
             host.prospectActive(false);
             clearCastDryApproach("refilling water bucket");
-            castBackPos = null;
-            castBackTicks = 0;
+            clearCastTunnel(false);
             if (host.count("minecraft:bucket") == 0) {
                 host.endJob(); host.fail("I need a bucket to cast " + src.id() + " from lava and water");
                 return Status.FAILED;
@@ -164,6 +165,7 @@ public final class Breaking {
         if (!src.id().equals(host.prospectId())) {
             host.prospectId(src.id());
             host.prospectCursor(null);
+            clearCastTunnel(true);
         } else if (host.prospectCursor() != null && host.prospectCursor().distSqr(me.blockPosition()) > 24 * 24) {
             host.prospectCursor(null);
         }
@@ -199,25 +201,75 @@ public final class Breaking {
             castDryScanTick = 0;
         }
         int lavaY = host.level().getMinBuildHeight() + 10;
-        if (p.getY() > lavaY + 1) { castBackPos = null; castBackTicks = 0; host.stairDown(p); return Status.RUNNING; }
-        if (p.getY() < lavaY - 1) { castBackPos = null; castBackTicks = 0; host.stairUp(p); return Status.RUNNING; }
-        if ((host.prospectCyc() == 2 || host.prospectCyc() == 4) && host.prospectCursor() != null) {
-            if (!p.equals(castBackPos)) { castBackPos = p.immutable(); castBackTicks = 0; }
-            else if (++castBackTicks >= 60) { castBackPos = null; castBackTicks = 0; host.prospectCursor(null); }
-        } else {
-            castBackPos = null;
-            castBackTicks = 0;
+        if (p.getY() > lavaY + 1) { clearCastTunnel(false); host.stairDown(p); return Status.RUNNING; }
+        if (p.getY() < lavaY - 1) { clearCastTunnel(false); host.stairUp(p); return Status.RUNNING; }
+        return lavaTunnelStep(p);
+    }
+
+    private void clearCastTunnel(boolean resetProgress) {
+        castTunnelStepPos = null;
+        castTunnelStallPos = null;
+        castTunnelStallTicks = 0;
+        if (resetProgress) {
+            castTunnelSteps = 0;
+            castTunnelLegLimit = 160;
         }
-        host.branch(p);
-        if (host.prospectBlocked() >= 8) {
-            host.prospectBlocked(0);
-            host.pdir(host.pdir().getClockWise());
-            host.prospectCursor(null);
-            host.prospectCyc(0);
-            host.prospectK(0);
-            castBackPos = null;
-            castBackTicks = 0;
-            resetMining("castStep", "branch blocked");
+    }
+
+    private Status lavaTunnelStep(BlockPos p) {
+        if (castTunnelStepPos != null && p.equals(castTunnelStepPos)) {
+            castTunnelStepPos = null;
+            castTunnelStallPos = null;
+            castTunnelStallTicks = 0;
+            host.incProspectAdvances();
+            host.torchIfDark(p);
+            if (++castTunnelSteps >= castTunnelLegLimit) {
+                castTunnelSteps = 0;
+                castTunnelLegLimit += 80;
+                host.pdir(host.pdir().getClockWise());
+            }
+        }
+        net.minecraft.core.Direction d = host.pdir();
+        BlockPos f = p.relative(d);
+        if (host.level().getBlockState(f).isAir() && host.level().getBlockState(f.above()).isAir()
+                && host.level().canSeeSky(f)) {
+            clearCastTunnel(false);
+            me.getNavigation().stop();
+            host.pdir(d.getClockWise());
+            host.prospectBlocked(host.prospectBlocked() + 1);
+            return Status.RUNNING;
+        }
+        Dig r = digCells(java.util.List.of(f, f.above()), f);
+        if (r == Dig.DONE) {
+            castTunnelStepPos = f.immutable();
+            me.getMoveControl().setWantedPosition(f.getX() + 0.5, f.getY(), f.getZ() + 0.5, 1.2);
+            if (!p.equals(castTunnelStallPos)) {
+                castTunnelStallPos = p.immutable();
+                castTunnelStallTicks = 0;
+            } else if (++castTunnelStallTicks >= 60) {
+                clearCastTunnel(false);
+                host.pdir(d.getClockWise());
+                host.prospectBlocked(host.prospectBlocked() + 1);
+            }
+            return Status.RUNNING;
+        }
+        if (r == Dig.BLOCKED) {
+            // Lava at f.below() or behind f stops digCells before exposing it: clear f.above()
+            // once as a safe eye-level window so sight.visible detects the lava pool.
+            BlockPos peek = f.above();
+            if (lavaUnsafe(f) && !lavaUnsafe(peek) && !lavaUnsafe(peek.above())
+                    && !host.level().getBlockState(peek).isAir()
+                    && host.level().getFluidState(peek).isEmpty()) {
+                if (mineCell(peek)) host.scanCooldown(0);
+                return Status.RUNNING;
+            }
+            clearCastTunnel(false);
+            host.pdir(d.getClockWise());
+            host.prospectBlocked(host.prospectBlocked() + 1);
+            if (host.prospectBlocked() >= 8) {
+                host.prospectBlocked(0);
+                resetMining("castStep", "tunnel blocked");
+            }
         }
         return Status.RUNNING;
     }
