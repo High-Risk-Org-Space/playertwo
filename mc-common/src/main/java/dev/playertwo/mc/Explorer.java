@@ -6,11 +6,14 @@ import dev.playertwo.core.category.finding.Exploration;
 import dev.playertwo.core.category.finding.Exploration.Bearing;
 import dev.playertwo.core.category.finding.Exploration.Point;
 import dev.playertwo.core.category.finding.Locator;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -18,6 +21,12 @@ import net.minecraft.world.entity.monster.Blaze;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.EndPortalFrameBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
@@ -88,8 +97,14 @@ final class Explorer {
     private int digDir; // 0 east, 1 south, 2 west, 3 north
     private int digY, lastDigY;
     private Point endOrigin;
-    private java.util.List<BlockPos> cachedEmptyFrames = java.util.List.of();
+    private List<BlockPos> cachedEmptyFrames = new ArrayList<>();
     private BlockPos cachedPortal;
+    private final Set<Long> visitedEndCells = new HashSet<>();
+    private final Set<Long> skippedEndCells = new HashSet<>();
+    private BlockPos roamTarget;
+    private int roamUntil, roamProgressTick;
+    private double roamBest;
+    private boolean sawStronghold;
 
     // the leg currently being walked
     private Point legTo;
@@ -145,8 +160,15 @@ final class Explorer {
         digDir = 0;
         digTurns = 0;
         shaftRelocates = 0;
-        cachedEmptyFrames = java.util.List.of();
+        cachedEmptyFrames = new ArrayList<>();
         cachedPortal = null;
+        visitedEndCells.clear();
+        skippedEndCells.clear();
+        roamTarget = null;
+        roamUntil = 0;
+        roamProgressTick = 0;
+        roamBest = Double.MAX_VALUE;
+        sawStronghold = false;
         digY = me.getBlockY();
         lastDigY = me.getBlockY();
         endOrigin = here();
@@ -496,7 +518,7 @@ final class Explorer {
             }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }
-            case "end" -> { phase = "end"; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); yield Status.RUNNING; }
+            case "end" -> { phase = "end"; roamTarget = null; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); yield Status.RUNNING; }
             default -> Status.SUCCESS;
         };
     }
@@ -505,7 +527,7 @@ final class Explorer {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
         if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
-        if (afterLeg.equals("end")) { phase = "end"; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); return Status.RUNNING; }
+        if (afterLeg.equals("end")) { phase = "end"; roamTarget = null; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); return Status.RUNNING; }
         if ((afterLeg.equals("throw") || afterLeg.equals("walk")) && body.count("minecraft:ender_eye") > 0) {
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
@@ -586,10 +608,16 @@ final class Explorer {
             body.fail("I couldn't reach the end portal room from here");
             return Status.FAILED;
         }
-        // Frames and portal blocks in already-loaded chunks, sampled like the fortress scan.
-        java.util.List<BlockPos> emptyFrames = new ArrayList<>();
+        // Frames and portal blocks in already-loaded chunks, sampled every 20 ticks.
+        // Step 1 in X/Y/Z ensures a 1-block-tall 5x5 frame ring is never missed by even/odd parity,
+        // and checking the block type first avoids raycasting stone/air cells.
+        List<BlockPos> emptyFrames = new ArrayList<>();
         BlockPos portal = null, nearestFrame = null;
         if (me.tickCount % 20 != 0) {
+            cachedEmptyFrames.removeIf(q -> {
+                BlockState st = body.level().getBlockState(q);
+                return !st.is(Blocks.END_PORTAL_FRAME) || st.getValue(EndPortalFrameBlock.HAS_EYE);
+            });
             emptyFrames = cachedEmptyFrames;
             portal = cachedPortal;
             nearestFrame = emptyFrames.stream()
@@ -597,15 +625,17 @@ final class Explorer {
         } else {
             BlockPos c = me.blockPosition();
             BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-            for (int x = -40; x <= 40; x += 2) for (int z = -40; z <= 40; z += 2) {
+            for (int x = -32; x <= 32; x++) for (int z = -32; z <= 32; z++) {
                 if (!body.level().hasChunk((c.getX() + x) >> 4, (c.getZ() + z) >> 4)) continue;
-                for (int y = -28; y <= 28; y += 2) {
+                for (int y = -20; y <= 20; y++) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-                    var state = body.level().getBlockState(m);
+                    BlockState state = body.level().getBlockState(m);
+                    boolean isPortal = state.is(Blocks.END_PORTAL);
+                    boolean isFrame = !isPortal && state.is(Blocks.END_PORTAL_FRAME);
+                    if (!isPortal && !isFrame) continue;
                     if (!body.visible(m)) continue; // one sensing rule: frames found when the room is exposed, not x-rayed
-                    if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL)) portal = m.immutable();
-                    else if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
-                            && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE))
+                    if (isPortal) portal = m.immutable();
+                    else if (!state.getValue(EndPortalFrameBlock.HAS_EYE))
                         emptyFrames.add(m.immutable());
                 }
             }
@@ -615,9 +645,8 @@ final class Explorer {
                 emptyFrames.clear();
                 for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) for (int y = -2; y <= 2; y++) {
                     BlockPos p = first.offset(x, y, z);
-                    var state = body.level().getBlockState(p);
-                    if (state.is(net.minecraft.world.level.block.Blocks.END_PORTAL_FRAME)
-                            && !state.getValue(net.minecraft.world.level.block.EndPortalFrameBlock.HAS_EYE))
+                    BlockState state = body.level().getBlockState(p);
+                    if (state.is(Blocks.END_PORTAL_FRAME) && !state.getValue(EndPortalFrameBlock.HAS_EYE))
                         emptyFrames.add(p);
                 }
                 nearestFrame = emptyFrames.stream()
@@ -625,7 +654,7 @@ final class Explorer {
                 body.dbg("end: " + emptyFrames.size() + " empty frames near " + first.toShortString()
                         + ", nearest " + (nearestFrame == null ? "none" : nearestFrame.toShortString()));
             }
-            cachedEmptyFrames = emptyFrames;
+            cachedEmptyFrames = new ArrayList<>(emptyFrames);
             cachedPortal = portal;
         }
         if (portal != null) {
@@ -635,7 +664,7 @@ final class Explorer {
         if (nearestFrame != null) {
             double d = me.blockPosition().distSqr(nearestFrame);
             if (d < endBest - 4) { endBest = d; endProgressTick = me.tickCount; }
-            if (d <= 30) {
+            if (d <= 25) {
                 if (body.count("minecraft:ender_eye") <= 0) {
                     body.fail("the end portal frames need eyes of ender and I have none left");
                     return Status.FAILED;
@@ -643,6 +672,12 @@ final class Explorer {
                 if (me.tickCount % 10 == 0) {
                     body.dbg("end: filling frame at " + nearestFrame.toShortString());
                     body.useOn(nearestFrame, "minecraft:ender_eye");
+                    endProgressTick = me.tickCount;
+                    cachedEmptyFrames.removeIf(q -> {
+                        BlockState st = body.level().getBlockState(q);
+                        return !st.is(Blocks.END_PORTAL_FRAME) || st.getValue(EndPortalFrameBlock.HAS_EYE);
+                    });
+                    if (cachedEmptyFrames.isEmpty()) cachedPortal = findLitPortalNear(nearestFrame);
                 }
                 return Status.RUNNING;
             }
@@ -657,12 +692,159 @@ final class Explorer {
             body.travelNav(nearestFrame);
             return Status.RUNNING;
         }
-        // No frames in loaded chunks: dig down from here, scanning as we go.
+        // Inside or adjacent to visible stronghold rooms/corridors: explore connected passages before digging past them.
+        Status roamStatus = roamStronghold();
+        if (roamStatus != null) return roamStatus;
+        // No frames or connected stronghold frontiers in loaded chunks: dig down from here, scanning as we go.
         if (me.getBlockY() <= -45) {
             body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
             return Status.FAILED;
         }
         return digStair();
+    }
+
+    private BlockPos findLitPortalNear(BlockPos center) {
+        for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) for (int y = -2; y <= 2; y++) {
+            BlockPos p = center.offset(x, y, z);
+            if (body.level().getBlockState(p).is(Blocks.END_PORTAL)) return p;
+        }
+        return null;
+    }
+
+    private static long endCellKey(BlockPos p) {
+        return BlockPos.asLong(p.getX() >> 2, p.getY() >> 1, p.getZ() >> 2);
+    }
+
+    private static boolean isStrongholdBlock(BlockState s) {
+        return s.is(Blocks.STONE_BRICKS)
+                || s.is(Blocks.MOSSY_STONE_BRICKS)
+                || s.is(Blocks.CRACKED_STONE_BRICKS)
+                || s.is(Blocks.CHISELED_STONE_BRICKS)
+                || s.is(Blocks.INFESTED_STONE_BRICKS)
+                || s.is(Blocks.INFESTED_MOSSY_STONE_BRICKS)
+                || s.is(Blocks.INFESTED_CRACKED_STONE_BRICKS)
+                || s.is(Blocks.INFESTED_CHISELED_STONE_BRICKS)
+                || s.is(Blocks.STONE_BRICK_STAIRS)
+                || s.is(Blocks.STONE_BRICK_SLAB)
+                || s.is(Blocks.SMOOTH_STONE_SLAB)
+                || s.is(Blocks.IRON_BARS);
+    }
+
+    private boolean hasVisibleStrongholdBlock(BlockPos around) {
+        ServerLevel level = body.level();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) {
+            if (!level.hasChunk((around.getX() + x) >> 4, (around.getZ() + z) >> 4)) continue;
+            for (int y = -4; y <= 4; y++) {
+                m.set(around.getX() + x, around.getY() + y, around.getZ() + z);
+                if (isStrongholdBlock(level.getBlockState(m)) && body.visible(m)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasNearbyStrongholdBlock(ServerLevel level, BlockPos around, int r) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) for (int y = -2; y <= 3; y++) {
+            m.set(around.getX() + x, around.getY() + y, around.getZ() + z);
+            if (isStrongholdBlock(level.getBlockState(m))) return true;
+        }
+        return false;
+    }
+
+    private static boolean corridorPassable(ServerLevel level, BlockPos p) {
+        if (!level.getFluidState(p).isEmpty()) return false;
+        BlockState s = level.getBlockState(p);
+        if (s.getBlock() instanceof DoorBlock || s.getBlock() instanceof SlabBlock || s.getBlock() instanceof StairBlock)
+            return true;
+        return s.getCollisionShape(level, p).isEmpty();
+    }
+
+    private static boolean strongholdWalkable(ServerLevel level, BlockPos p) {
+        if (!corridorPassable(level, p) || !corridorPassable(level, p.above())) return false;
+        if (!level.getFluidState(p.below()).isEmpty()) return false;
+        BlockState cur = level.getBlockState(p);
+        if (cur.getBlock() instanceof SlabBlock || cur.getBlock() instanceof StairBlock) return true;
+        return !level.getBlockState(p.below()).getCollisionShape(level, p.below()).isEmpty();
+    }
+
+    private BlockPos findStrongholdFrontier() {
+        ServerLevel level = body.level();
+        BlockPos originPos = me.blockPosition();
+        ArrayDeque<BlockPos> q = new ArrayDeque<>();
+        Set<Long> seenPos = new HashSet<>();
+        q.add(originPos);
+        seenPos.add(originPos.asLong());
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        int[] dys = {0, -1, 1};
+        int expanded = 0;
+        while (!q.isEmpty() && expanded < 2500) {
+            BlockPos u = q.poll();
+            expanded++;
+            long ck = endCellKey(u);
+            if (!visitedEndCells.contains(ck) && !skippedEndCells.contains(ck)
+                    && u.distSqr(originPos) >= 16 && hasNearbyStrongholdBlock(level, u, 3)) {
+                return u;
+            }
+            for (int[] dir : dirs) {
+                for (int dy : dys) {
+                    BlockPos v = u.offset(dir[0], dy, dir[1]);
+                    if (Math.abs(v.getX() - originPos.getX()) > 56 || Math.abs(v.getZ() - originPos.getZ()) > 56
+                            || v.getY() < -56 || v.getY() > 55) continue;
+                    long vl = v.asLong();
+                    if (seenPos.contains(vl)) continue;
+                    if (!level.hasChunk(v.getX() >> 4, v.getZ() >> 4)) continue;
+                    if (!strongholdWalkable(level, v)) continue;
+                    if (dy == 1 && !corridorPassable(level, u.above(2))) continue;
+                    if (dy == -1 && !corridorPassable(level, v.above(2))) continue;
+                    if (!hasNearbyStrongholdBlock(level, v, 5) && v.distSqr(originPos) > 100) continue;
+                    seenPos.add(vl);
+                    q.add(v);
+                }
+            }
+        }
+        return null;
+    }
+
+    private Status roamStronghold() {
+        BlockPos pos = me.blockPosition();
+        if (pos.getY() <= 55 && !sawStronghold && me.tickCount % 10 == 0 && hasVisibleStrongholdBlock(pos)) {
+            sawStronghold = true;
+            body.dbg("end: entered stronghold near " + pos.toShortString());
+        }
+        if (sawStronghold && pos.getY() <= 55 && hasNearbyStrongholdBlock(body.level(), pos, 4)) {
+            visitedEndCells.add(endCellKey(pos));
+        }
+        boolean arrived = false;
+        if (roamTarget != null) {
+            double d = pos.distSqr(roamTarget);
+            if (d <= 9) {
+                visitedEndCells.add(endCellKey(roamTarget));
+                roamTarget = null;
+                arrived = true;
+            } else if (body.navSkippedNear(roamTarget) || body.stuckAbort()
+                    || me.tickCount - roamProgressTick > 300 || me.tickCount > roamUntil) {
+                skippedEndCells.add(endCellKey(roamTarget));
+                body.dbg("end: stronghold corridor blocked at " + roamTarget.toShortString() + ", trying another");
+                roamTarget = null;
+                arrived = true;
+            } else {
+                if (d < roamBest - 4) { roamBest = d; roamProgressTick = me.tickCount; }
+                body.travelNav(roamTarget);
+                return Status.RUNNING;
+            }
+        }
+        if (!sawStronghold || pos.getY() > 55) return null;
+        if (!arrived && me.tickCount % 20 != 0) return null;
+        BlockPos next = findStrongholdFrontier();
+        if (next == null) return null;
+        roamTarget = next;
+        roamBest = pos.distSqr(next);
+        roamProgressTick = me.tickCount;
+        roamUntil = me.tickCount + 600;
+        body.dbg("end: exploring stronghold corridor toward " + next.toShortString());
+        body.travelNav(next);
+        return Status.RUNNING;
     }
 
     /** One staircase step down in the current dig direction; turns aside from fluids and every 16 blocks down. */
