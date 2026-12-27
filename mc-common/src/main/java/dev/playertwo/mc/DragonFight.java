@@ -649,13 +649,17 @@ public final class DragonFight {
         }
         int ground = topSolidY((int) Math.floor(pillar.x + inward.x * 14), (int) Math.floor(pillar.z + inward.z * 14), c.getBlockY());
         double height = c.getY() - (ground == Integer.MIN_VALUE ? (portal != null ? portal.getY() : me.getY()) : ground);
-        // Well back from the pillar: from closer in, the arrow climbs steeply at the pillar rim and
-        // buries itself in the obsidian below the cap (44 up at 32 out hits y=99 rim). Allow shots
-        // from across the island when tall, simply steering clear of the exit-portal podium itself.
+        // Uncaged tall crystals shoot best from 20..36 blocks in via an 80-deg high lob falling
+        // steeply onto the crystal top (above ~38 blocks a high lob cannot reach horizontally);
+        // caged shots (scale > 1.1) and fallback angles (>= 4) stretch across the island.
         double pillarRadius = Math.hypot(pillar.x - centre.x, pillar.z - centre.z);
-        double dist = Math.max(20, Math.min(82, height * 1.7 * scale));
+        double dist = scale <= 1.1 && crystalAngle < 4
+                ? Math.max(20, Math.min(Math.max(20, pillarRadius - 10), Math.min(36, height * 1.2)))
+                : Math.max(20, Math.min(82, height * 1.7 * scale));
         if (crystalAngle == 0 && Math.abs(dist - pillarRadius) < 10) {
-            dist = height * 1.7 * scale > pillarRadius + 6 ? pillarRadius + 12 : Math.max(20, pillarRadius - 10);
+            dist = scale <= 1.1 && crystalAngle < 4
+                    ? Math.max(20, pillarRadius - 10)
+                    : (height * 1.7 * scale > pillarRadius + 6 ? pillarRadius + 12 : Math.max(20, pillarRadius - 10));
         }
         double surfaceY = ground == Integer.MIN_VALUE ? (portal != null ? portal.getY() : me.getY()) : ground;
         Vec3 pt = new Vec3(pillar.x + inward.x * dist, surfaceY, pillar.z + inward.z * dist);
@@ -911,28 +915,27 @@ public final class DragonFight {
         if (cageStage == 0) {
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
             BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 2, cageStand.getZ());
-            if (me.getY() <= cageStand.getY() + 1 && !arrived(stand, 1.5)) {
-                // Walk all the way onto the verified solid stand ground before climbing so ApproachPath
-                // pillars straight up the 1x1 column instead of building fragile diagonal stairs from 6+ out.
-                if (climbBlocked(cageStand) || body.skipBlocked(cageTop)) {
-                    advanceCageAngle(c, "stand approach " + cageStand.toShortString());
-                    return Status.RUNNING;
-                }
-                if (!avoidEndermen()) gotoPoint(stand);
-                return Status.RUNNING;
-            }
+            double hDist = Math.hypot(me.getX() - stand.x, me.getZ() - stand.z);
             // Pearl landed elevated but below stage-1 height (run 51292627677:
             // landed 31,75,23, crystal y80, stage check y>76 false, arrived(stand)
             // false -> goto back down to stand, re-pearl x3, scaffold burned
             // 64->14 climbing, fight failed gathering). Already up: short goto
             // to cage top, never back down to re-pearl.
-            if (me.getY() > cageStand.getY() + 4 && !me.isInWall()
-                    && Math.hypot(me.getX() - (cageTop.getX() + 0.5), me.getZ() - (cageTop.getZ() + 0.5)) <= 4.0) {
-                boolean atTop = Math.hypot(me.getX() - (cageTop.getX() + 0.5), me.getZ() - (cageTop.getZ() + 0.5)) <= 1.0
-                        && me.getY() >= cageTop.getY() - 0.5;
+            if (me.getY() > cageStand.getY() + 4 && !me.isInWall() && hDist <= 4.0) {
+                boolean atTop = hDist <= 1.0 && me.getY() >= cageTop.getY() - 0.5;
                 if (atTop) { cageStage = 1; body.dbg("dragon: at cage height y=" + (int) me.getY()); }
                 else if (climbBlocked(cageTop)) advanceCageAngle(c, "elevated approach to " + cageTop.toShortString());
                 else body.travelNav(cageTop);
+                return Status.RUNNING;
+            }
+            if (hDist > 2.0 || me.getY() < cageStand.getY() - 1) {
+                // Walk all the way onto the verified solid stand ground before climbing regardless of
+                // terrain Y hills, so ApproachPath pillars straight up instead of bridging across the island.
+                if (climbBlocked(cageStand) || body.skipBlocked(cageTop)) {
+                    advanceCageAngle(c, "stand approach " + cageStand.toShortString());
+                    return Status.RUNNING;
+                }
+                if (!avoidEndermen()) gotoPoint(stand);
                 return Status.RUNNING;
             }
             // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
