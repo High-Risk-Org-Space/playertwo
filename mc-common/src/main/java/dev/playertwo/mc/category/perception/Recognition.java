@@ -150,10 +150,10 @@ public final class Recognition {
     }
 
     /** Aiming at any log of a tree means starting at its foot. */
-    public static BlockPos footOfTree(Set<BlockPos> tree, Map<BlockPos, Integer> skipUntil, BlockPos chopping, BlockPos here, Level level) {
+    public static BlockPos footOfTree(Set<BlockPos> tree, java.util.function.Predicate<BlockPos> skipped, BlockPos chopping, BlockPos here, Level level) {
         BlockPos best = null;
         for (BlockPos p : tree) {
-            if (skipUntil.containsKey(p) || !level.getBlockState(p).is(BlockTags.LOGS) && !p.equals(chopping)) continue;
+            if (skipped.test(p) || !level.getBlockState(p).is(BlockTags.LOGS) && !p.equals(chopping)) continue;
             if (best == null || p.getY() < best.getY() || p.getY() == best.getY() && p.distSqr(here) < best.distSqr(here)) best = p;
         }
         return best;

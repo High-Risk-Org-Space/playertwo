@@ -1472,7 +1472,13 @@ public final class KnowledgeLoader {
         for (String id : KNOWLEDGE.allSources().stream().map(Source::id).distinct().toList()) {
             Double fraction = fractions.get(id);
             if (fraction == null) continue; // unknown habitat: flat unseen default
-            SEEN.prior(id, dev.playertwo.core.plan.HabitatRarity.prior(fraction));
+            // Underground ores only appear on exposed stone/cliffs rather than flat grassland:
+            // scale their biome fraction by an exposure factor so unseen coal_ore does not
+            // outrank seen forest trees for charcoal/torches.
+            Block blk = BuiltInRegistries.BLOCK.get(Compat.id(id));
+            double effectiveFraction = blk != net.minecraft.world.level.block.Blocks.AIR && isOreBlock(blk.defaultBlockState())
+                    ? fraction * 0.25 : fraction;
+            SEEN.prior(id, dev.playertwo.core.plan.HabitatRarity.prior(effectiveFraction));
             priced++;
             if (fraction < 0.05 && rare.size() < 24) rare.add(id + "=" + String.format("%.3f", fraction));
         }

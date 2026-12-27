@@ -338,7 +338,7 @@ class ApproachPathTest {
     void wrongToolObstaclePrefersWalkAround() {
         // Obsidian wall between start and target: wrong-tool clearCost = INF forces walk-around.
         World w = new World().carve(0, 16, -2, 6, 17, 2);
-        World obsidianWall = new World() {
+        VoxelWorld obsidianWall = new VoxelWorld() {
             @Override public double clearCost(int x, int y, int z) {
                 if (x == 3 && z >= -1 && z <= 1 && (y == 16 || y == 17)) return INF;
                 return w.clearCost(x, y, z);
@@ -376,5 +376,24 @@ class ApproachPathTest {
         assertEquals(0, hazardDigWorld.clearCost(firstStep[0], firstStep[1], firstStep[2]),
                 "first step out of hazard must enter open safe cell rather than mining");
         assertArrayEquals(new int[]{0, 16, 1}, firstStep);
+    }
+
+    @Test
+    void swimsThroughChannelInsteadOfPillaringOverRoof() {
+        // 6-block water channel under a solid roof (y=17..18) with open air over the roof at y=19..20:
+        // swimming 6 cells through the channel (0 placements) must beat pillaring onto and dropping off the roof.
+        World w = new World().carve(-1, 16, 0, 0, 17, 0).carve(7, 16, 0, 8, 17, 0);
+        for (int x = 1; x <= 6; x++) {
+            w.water.add(World.key(x, 16, 0));
+            w.carve(x, 17, 0, x, 17, 0);
+        }
+        // Roof sits on solid y=18 (`open` has no entry at y=18 -> clearCost > 0), air above at y=19..20.
+        w.carve(-1, 19, 0, 8, 20, 0);
+        w.open.remove(World.key(0, 18, 0));
+        w.open.remove(World.key(7, 18, 0));
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 16, 0}, new int[]{8, 16, 0}, 6, true);
+        assertNotNull(plan);
+        assertEquals(0, plan.placements(), "swimming 6 cells must place zero scaffold blocks: " + plan.nodes());
+        assertTrue(plan.nodes().stream().allMatch(n -> n[1] == 16), "stays in channel at y=16");
     }
 }

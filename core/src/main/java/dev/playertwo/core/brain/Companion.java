@@ -1509,10 +1509,15 @@ public final class Companion {
                     !o.getKey().equals(e.getKey()) && inv.getOrDefault(o.getKey(), 0) < o.getValue());
             if (buildDeferred.contains(e.getKey()) && othersMissing) continue;
             // Gather what's missing through the planner, exactly like an Obtain for it.
-            // A build material that isn't here (oak logs for shelter planks, run
-            // 50687676642) must fail over to the next material kind in a few tries,
-            // not burn the whole shelter cap retrying one species.
-            failureLimit = 3;
+            // A required build material that isn't here (oak logs for shelter planks,
+            // run 50687676642) must fail over to the next material kind in a few tries,
+            // not burn the whole shelter cap retrying one species; an optional interior
+            // furnishing (chest) after the shell stands fails fast after one attempt so
+            // missing timber never sends the companion starving 200 blocks from base.
+            boolean optionalEntry = !requiredItems.contains(e.getKey())
+                    && buildResolved.placements().stream()
+                            .anyMatch(pl -> pl.optional() && pl.item().equals(e.getKey()));
+            failureLimit = optionalEntry ? 1 : 3;
             PlanResult materialResult = executePlan(e.getKey(), e.getValue());
             failureLimit = 20;
             switch (materialResult) {

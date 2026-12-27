@@ -215,7 +215,8 @@ public final class Planner {
             s.stored.merge(item, -fetch, Integer::sum);
             double fetchCost = availability.fetchCost(item);
             s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, fetchCost)));
-            s.cost += fetch * fetchCost;
+            // Distance walk is paid once per chest trip, plus minor per-item handling.
+            s.cost += fetchCost + (fetch - 1) * 0.1;
             s.have.merge(item, fetch, Integer::sum);
             // Whatever storage can't cover still has to be got some other way.
             stack.pop();
@@ -1019,7 +1020,7 @@ public final class Planner {
         int shortBy = Math.max(0, need - s.have.getOrDefault(item, 0));
         if (shortBy == 0) return 0.0;
         int stored = Math.min(shortBy, s.stored.getOrDefault(item, 0));
-        double cost = stored * availability.fetchCost(item);
+        double cost = stored > 0 ? availability.fetchCost(item) + (stored - 1) * 0.1 : 0.0;
         int rem = shortBy - stored;
         if (rem <= 0) return cost;
         if (madeFromHeld(item, s)) return cost + rem * 0.5;

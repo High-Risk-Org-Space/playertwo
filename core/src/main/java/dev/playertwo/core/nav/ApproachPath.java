@@ -276,7 +276,7 @@ public final class ApproachPath {
     }
     private static final double PLACE_COST = 4.0;
     /** Extra effort per swum cell: slower than walking, cheaper than bridging over or tunnelling around. */
-    private static final double SWIM_COST = 2.0;
+    private static final double SWIM_COST = 1.0;
 
     private static void relax(VoxelWorld world, Node from, Node next, double g, int[] target, double reach,
                               Map<Node, Double> best, Map<Node, Node> parent, Map<Node, Integer> placed,

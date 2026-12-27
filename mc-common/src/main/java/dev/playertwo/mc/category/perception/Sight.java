@@ -60,8 +60,8 @@ public final class Sight {
             if (!s.isAir() && visible(m) && (!KnowledgeLoader.grows(s.getBlock()) || KnowledgeLoader.ripe(s)))
                 counts.merge(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(), 1, Integer::sum);
         }
-        // One sensing rule: mobs count only with line of sight, same as blocks.
-        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(24))) {
+        // One sensing rule: mobs count only with line of sight, same as blocks, across pasture range.
+        for (LivingEntity e : level().getEntitiesOfClass(LivingEntity.class, me.getBoundingBox().inflate(Math.max(40, scanRadius * 2)))) {
             if (e != me && me.hasLineOfSight(e)) counts.merge(CompanionEntity.typeId(e), 1, Integer::sum);
         }
         seen.replace(counts);
@@ -101,7 +101,8 @@ public final class Sight {
         if (me.isInWater() || enclosedHere() || !level().canSeeSky(p.above())) return false;
         if (!me.onGround() && open(p.below())) return false;
         int surface = surfaceAround();
-        if (p.getY() >= surface) return true;
+        // Partial-height blocks (mud 0.875, soul sand, farmland) put blockPosition() one below surface while feet stay at surface.
+        if (me.getY() + 0.35 >= surface) return true;
         boolean hasOpenSide = false;
         for (var d : Direction.Plane.HORIZONTAL) {
             BlockPos side = p.relative(d);

@@ -304,6 +304,14 @@ public final class Navigation {
         if (!me.getNavigation().isDone()) return false; // walking route already owns movement
         if (!me.onGround() && !me.isInWater()) return false; // plan from where we land
         var path = me.isInWater() ? null : pathTo(work);
+        // If standing on the reach node itself but slightly off-center (> REACH_SQ), step to block center
+        // instead of issuing a 0-step vanilla nav path that completes without moving.
+        if (path != null && reachesBlock(path, work)
+                && path.getEndNode() != null && path.getEndNode().asBlockPos().equals(me.blockPosition())) {
+            BlockPos here = me.blockPosition();
+            me.getMoveControl().setWantedPosition(here.getX() + 0.5, here.getY(), here.getZ() + 0.5, 1.0);
+            return false;
+        }
         // Walk when the path reaches, or at least ends much closer than we stand
         // (the foot of the cliff): digging starts from there, not across the valley.
         boolean walk = path != null && (reachesBlock(path, work)
@@ -713,7 +721,10 @@ public final class Navigation {
         // passedClearNode requires solid floor, so no placement is skipped.
         var nodes = host.approachNodes();
         for (int j = Math.min(nodes.size() - 2, host.approachIndex() + 12); j > host.approachIndex(); j--) {
-            if (nodes.get(j)[1] == nodes.get(j - 1)[1] && passedClearNode(nodes.get(j))) {
+            // Never skip past a node that precedes a vertical drop/step transition (j+1 changes Y):
+            // the body must arrive squarely at the takeoff cell before dropping around a corner.
+            if (nodes.get(j)[1] == nodes.get(j - 1)[1] && nodes.get(j + 1)[1] == nodes.get(j)[1]
+                    && passedClearNode(nodes.get(j))) {
                 while (host.approachIndex() <= j) {
                     int[] doneNode = nodes.get(host.approachIndex());
                     host.incApproachIndex();
@@ -732,9 +743,12 @@ public final class Navigation {
         }
         while (host.approachIndex() < host.approachNodes().size()
                 && (arrived(host.approachNodes().get(host.approachIndex()))
-                    // Level nodes only: a pillar node must not count mid-jump before its block lands.
+                    // Level nodes only, and never skip past the takeoff cell of a vertical drop/step:
+                    // a pillar node must not count mid-jump before its block lands, and a drop takeoff
+                    // cell must be reached cleanly so corners around the drop are not clipped.
                     || (host.approachIndex() < host.approachNodes().size() - 1 // final node: arrived() only, radius counts adjacent cell
                         && host.approachNodes().get(host.approachIndex())[1] == host.approachNodes().get(Math.max(0, host.approachIndex() - 1))[1]
+                        && host.approachNodes().get(host.approachIndex() + 1)[1] == host.approachNodes().get(host.approachIndex())[1]
                         && passedClearNode(host.approachNodes().get(host.approachIndex()))))) {
             int[] doneNode = host.approachNodes().get(host.approachIndex());
             host.incApproachIndex();
@@ -1128,9 +1142,16 @@ public final class Navigation {
         // then fell through the missing floor and wedged against the next
         // node's floor (bridge-to-log run 51290834578, route 4,-55/5,-55/6,-55,
         // floors placed at 4 and 6 but never 5).
+        BlockPos feet = me.blockPosition();
+        if (feet.getX() != np.getX() && feet.getZ() != np.getZ()) {
+            // Never skip across a blocked orthogonal corner when approaching diagonally.
+            BlockPos cx = new BlockPos(np.getX(), np.getY(), feet.getZ());
+            BlockPos cz = new BlockPos(feet.getX(), np.getY(), np.getZ());
+            if (solid(cx) || solid(cx.above()) || solid(cz) || solid(cz.above())) return false;
+        }
         return (me.onGround() || (swimNode && me.isInWater())) && Math.abs(me.getY() - node[1]) < 0.6
                 && !solid(np) && !solid(np.above()) && (swimNode || solid(np.below()))
-                && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.95;
+                && Math.hypot(me.getX() - (node[0] + 0.5), me.getZ() - (node[2] + 0.5)) < 0.70;
     }
 
     public void placementNeeded(BlockPos work) {
@@ -1592,7 +1613,8 @@ public final class Navigation {
         if (me.isInWater()) return false;
         BlockPos p = me.blockPosition();
         int surface = host.surfaceAround();
-        if (surface <= p.getY()) return false;
+        // Partial-height blocks (mud 0.875, soul sand, farmland) put blockPosition() one below surface while feet stay at surface.
+        if (me.getY() + 0.35 >= surface) return false;
         if (shaftColumnOpenToSky(p, surface) && shaftWallSides(p) >= 3) return true;
         return surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface) && shaftBesideRim(p, surface) != null;
     }

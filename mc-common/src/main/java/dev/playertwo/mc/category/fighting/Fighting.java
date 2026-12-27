@@ -233,7 +233,8 @@ public final class Fighting {
                     lastHuntLogTarget = huntNavTarget;
                     host.event("hunt", "goto-prey", src.id(), huntNavTarget, "unified navigation to prey");
                 }
-                host.travelNav(huntNavTarget);
+                host.clearSearchLeg();
+                host.travelNav(huntNavTarget, true);
                 return Status.RUNNING;
             }
         }

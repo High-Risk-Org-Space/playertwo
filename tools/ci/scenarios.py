@@ -584,8 +584,9 @@ def snow(ox):
     return cmds, (ox + 2, -60, 5), ["companion give minecraft:iron_shovel 1"], "get 3 snowball", lambda y, inv, log: inv.get("minecraft:snowball", 0) >= 3
 
 def weeding(ox):
-    cmds = [f"setblock {ox+5+i%6} -60 {3+i//6} minecraft:tall_grass[half=lower]" for i in range(24)] + \
-           [f"setblock {ox+5+i%6} -59 {3+i//6} minecraft:tall_grass[half=upper]" for i in range(24)]
+    # 40 tall_grass blocks (8x5): 0.875^40 = 0.46% zero-seed failure rate instead of 24 (4.06%).
+    cmds = [f"setblock {ox+5+i%8} -60 {3+i//8} minecraft:tall_grass[half=lower]" for i in range(40)] + \
+           [f"setblock {ox+5+i%8} -59 {3+i//8} minecraft:tall_grass[half=upper]" for i in range(40)]
     return cmds, (ox + 2, -60, 5), [], "get 1 wheat seeds", lambda y, inv, log: inv.get("minecraft:wheat_seeds", 0) >= 1
 
 def amethyst(ox):

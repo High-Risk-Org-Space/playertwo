@@ -1032,7 +1032,7 @@ final class EntityBody implements Body {
     private boolean replantTree() { return farming.replantTree(); }
 
     private BlockPos footOfTree() {
-        return dev.playertwo.mc.category.perception.Recognition.footOfTree(tree, skipUntil, chopping, me.blockPosition(), level());
+        return dev.playertwo.mc.category.perception.Recognition.footOfTree(tree, this::isSkipped, chopping, me.blockPosition(), level());
     }
 
     private boolean treeModActs(ItemStack tool) { return farming.treeModActs(tool); }
@@ -2029,6 +2029,8 @@ final class EntityBody implements Body {
         public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
         public void noteProgress() { EntityBody.this.noteProgress(); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public void clearSearchLeg() { searchLegTarget = null; }
         public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
         public BlockPos placeableStandCell() { return EntityBody.this.placeableStandCell(); }
         public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
@@ -2088,6 +2090,8 @@ final class EntityBody implements Body {
         public void patient() { EntityBody.this.patient(); }
         public boolean navSkippedNear(BlockPos p) { return EntityBody.this.navSkippedNear(p); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public void clearSearchLeg() { searchLegTarget = null; }
         public void gotoWithinReach(BlockPos to) { EntityBody.this.gotoWithinReach(to); }
         public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
         public boolean mineCell(BlockPos p) { return EntityBody.this.mineCell(p); }
@@ -2150,6 +2154,8 @@ final class EntityBody implements Body {
         public void gotoEntity(net.minecraft.world.entity.Entity e) { EntityBody.this.gotoEntity(e); }
         public boolean gotoWithinReach(BlockPos work) { return EntityBody.this.gotoWithinReach(work); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public void clearSearchLeg() { searchLegTarget = null; }
         public ServerPlayer fakePlayer() { return EntityBody.this.fakePlayer(); }
         public void useOn(BlockPos at, String item) { EntityBody.this.useOn(at, item); }
         public BlockPos findBlock(java.util.Set<Block> blocks) { return EntityBody.this.findBlock(blocks); }
@@ -2202,8 +2208,8 @@ final class EntityBody implements Body {
         public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
         public void unskip(BlockPos p) {
             skipUntil.remove(p);
-            skipRegistry.blocked(p.getX(), p.getY(), p.getZ(), "");
-            skipRegistry.blocked(p.getX(), p.getY() + 2, p.getZ(), "");
+            skipRegistry.clear(p.getX(), p.getY(), p.getZ());
+            skipRegistry.clear(p.getX(), p.getY() + 2, p.getZ());
         }
         public Deque<BlockPos> scaffold() { return scaffold; }
         public Set<Block> wanted() { return wanted; }
@@ -2939,6 +2945,8 @@ final class EntityBody implements Body {
         public void giveItem(String id, int n) { EntityBody.this.giveItem(id, n); }
         public void endJob() { EntityBody.this.endJob(); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public void clearSearchLeg() { searchLegTarget = null; }
         public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
         public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
         public boolean stairUp(BlockPos p) { return EntityBody.this.stairUp(p); }
@@ -3041,6 +3049,8 @@ final class EntityBody implements Body {
         public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
         public void travel(BlockPos to) { EntityBody.this.travel(to); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public void clearSearchLeg() { searchLegTarget = null; }
         public ApproachPath.VoxelWorld voxelWorld(BlockPos work) { return EntityBody.this.voxelWorld(work); }
         public Set<Block> wantedBlocks(String item, dev.playertwo.core.knowledge.Source source) { return EntityBody.this.wantedBlocks(item, source); }
         public BlockPos waterEdgeNear(BlockPos near, int radius) { return EntityBody.this.waterEdgeNear(near, radius); }
@@ -3183,6 +3193,8 @@ final class EntityBody implements Body {
         public boolean navSkippedNear(BlockPos p) { return EntityBody.this.navSkippedNear(p); }
         public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
+        public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public void clearSearchLeg() { searchLegTarget = null; }
         public void gotoEntity(net.minecraft.world.entity.Entity e) { EntityBody.this.gotoEntity(e); }
         public ServerPlayer fakePlayer() { return EntityBody.this.fakePlayer(); }
         public void markWork() { EntityBody.this.markWork(); }

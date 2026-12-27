@@ -1251,4 +1251,19 @@ class PlannerTest {
         assertTrue(unarmed.steps().stream().anyMatch(st -> st instanceof Step.Craft c && c.recipe().output().equals("minecraft:iron_chestplate")),
                 "no weapon yet: armour is still prepared: " + unarmed.steps());
     }
+
+    @Test
+    void farChestFetchCostsOneTripPlusHandlingInsteadOfPerItemWalk() {
+        k.addSource("minecraft:oak_log", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 3.0));
+        k.addRecipe(new Recipe("planks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:oak_log")), "minecraft:oak_planks", 4));
+        k.addRecipe(new Recipe("stick", "minecraft:crafting", List.of(Ingredient.of(2, "minecraft:oak_planks")), "minecraft:stick", 4));
+        var seen = new SeenIndex();
+        seen.setFetchCosts(Map.of("minecraft:oak_planks", 4.1)); // 80 blocks east (0.1 + 80/20)
+        Plan p = new Planner(k, ad, new Preferences(), new ToolCatalog(), seen)
+                .plan("minecraft:stick", 4, Map.of(), Set.of(), Map.of("minecraft:oak_planks", 2));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().anyMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.CHEST),
+                "fetches carried planks from far chest instead of searching unseen trees: " + p.steps());
+        assertTrue(p.cost() < 8.0, "one trip (~4.2) + craft (1.0), not 2*4.1: " + p.cost());
+    }
 }
