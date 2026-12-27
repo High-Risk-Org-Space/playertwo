@@ -750,7 +750,7 @@ public final class Survivor {
         if (me.tickCount - shotAt < (weapon.getItem() instanceof CrossbowItem ? 35 : 25)) return false;
         shotAt = me.tickCount;
         Vec3 start = new Vec3(me.getX(), me.getEyeY() - 0.1, me.getZ());
-        Vec3 dir = aim(start, target, velocity, 3.0, flatOnly, this);
+        Vec3 dir = aim(start, target, velocity, 3.0, flatOnly, !flatOnly);
         body.dbg("dragon: aim pitch=" + (int) Math.toDegrees(Math.asin(dir.y)) + " range=" + (int) start.distanceTo(target));
         AbstractArrow arrow = newArrow();
         if (asPlayer) arrow.setOwner(body.fakePlayer());
@@ -777,7 +777,7 @@ public final class Survivor {
 
     /** Arc simulation from a candidate eye position, so callers can test angles before travelling to them. */
     String shotArcBlockedFrom(Vec3 start, Vec3 target, boolean flatOnly) {
-        Vec3 dir = aim(start, target, Vec3.ZERO, 3.0, flatOnly, this);
+        Vec3 dir = aim(start, target, Vec3.ZERO, 3.0, flatOnly, !flatOnly);
         return arcBlocked(start, target, dir);
     }
 
@@ -789,8 +789,7 @@ public final class Survivor {
             var hit = body.level().clip(new net.minecraft.world.level.ClipContext(pos, next,
                     net.minecraft.world.level.ClipContext.Block.COLLIDER,
                     net.minecraft.world.level.ClipContext.Fluid.NONE, me));
-            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
-                    && hit.getLocation().distanceToSqr(start) < next.distanceToSqr(start)) {
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
                 if (hit.getLocation().distanceToSqr(target) < 0.9) return null;
                 return hit.getBlockPos().toShortString();
             }
@@ -802,8 +801,12 @@ public final class Survivor {
         return null;
     }
 
+    private Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed, boolean flatOnly) {
+        return aim(start, target, velocity, speed, flatOnly, false);
+    }
+
     /** Launch direction for an arrow of the given speed to pass through a moving point, drop and drag included. */
-    private Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed, boolean flatOnly, Survivor tester) {
+    private Vec3 aim(Vec3 start, Vec3 target, Vec3 velocity, double speed, boolean flatOnly, boolean checkUnblocked) {
         Vec3 flat = new Vec3(target.x - start.x, 0, target.z - start.z);
         double range = Math.max(1.0, flat.length());
         Vec3 ahead = flat.normalize();
@@ -845,11 +848,11 @@ public final class Survivor {
             flight = bestFlight;
             if (round == 2 && n > 0) {
                 Vec3 bestDir = dirFrom(ahead, bestPitch);
-                if (!flatOnly && tester.arcBlocked(start, target, bestDir) != null) {
+                if (checkUnblocked && arcBlocked(start, target, bestDir) != null) {
                     for (int i = 0; i < n; i++) {
                         if (refinedMiss[i] > 4.0) continue;
                         Vec3 alt = dirFrom(ahead, refined[i]);
-                        if (tester.arcBlocked(start, target, alt) == null) return alt;
+                        if (arcBlocked(start, target, alt) == null) return alt;
                     }
                 }
                 return bestDir;
