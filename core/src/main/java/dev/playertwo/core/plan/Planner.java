@@ -1060,7 +1060,7 @@ public final class Planner {
                 int shortBy = Math.max(0, need - in.have.getOrDefault(a, 0));
                 if (best != null && in.stored.getOrDefault(a, 0) == 0 && !madeFromHeld(a, in)
                         && Math.min(estimates.of(a), rankEstimates.of(a)) * shortBy >= best.cost - in.cost) continue;
-                State t = obtain(a, in.have.getOrDefault(a, 0) + need, in, stack, depth);
+                State t = obtain(a, need, in, stack, depth);
                 if (t == null) continue;
                 t = t.copy();
                 t.have.merge(a, -need, Integer::sum);
