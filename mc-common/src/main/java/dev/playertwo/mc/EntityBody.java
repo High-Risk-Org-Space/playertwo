@@ -2913,6 +2913,12 @@ final class EntityBody implements Body {
         public BlockPos prospectCursor() { return prospectCursor; }
         public void prospectCursor(BlockPos pos) { prospectCursor = pos; }
         public int prospectCyc() { return prospectCyc; }
+        public void prospectCyc(int value) { prospectCyc = value; }
+        public void prospectK(int value) { prospectK = value; }
+        public int prospectBlocked() { return prospectBlocked; }
+        public void prospectBlocked(int value) { prospectBlocked = value; }
+        public net.minecraft.core.Direction pdir() { return pdir; }
+        public void pdir(net.minecraft.core.Direction dir) { pdir = dir; }
         public int lastProspectTick() { return lastProspectTick; }
         public int lastProspectTick(int value) { lastProspectTick = value; return lastProspectTick; }
         public boolean restocking() { return restocking; }

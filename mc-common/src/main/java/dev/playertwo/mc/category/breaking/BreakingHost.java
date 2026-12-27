@@ -66,6 +66,12 @@ public interface BreakingHost {
     BlockPos prospectCursor();
     void prospectCursor(BlockPos pos);
     int prospectCyc();
+    void prospectCyc(int value);
+    void prospectK(int value);
+    int prospectBlocked();
+    void prospectBlocked(int value);
+    net.minecraft.core.Direction pdir();
+    void pdir(net.minecraft.core.Direction dir);
     int lastProspectTick();
     int lastProspectTick(int value);
     boolean restocking();
