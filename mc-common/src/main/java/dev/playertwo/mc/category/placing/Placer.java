@@ -246,6 +246,11 @@ public final class Placer {
             }
             Vec3 c = Vec3.atCenterOf(top);
             double dist = me.getEyePosition().distanceToSqr(c);
+            if (dist > REACH_SQ && me.onGround() && top.getY() <= me.getY() - 2
+                    && !host.scaffold().contains(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ()))) {
+                reporter.dbg("scaffold: abandoning " + top.toShortString() + " below grounded body, teardown keeps elevation");
+                host.scaffold().pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
+            }
             if (dist > REACH_SQ) {
                 if (!top.equals(scaffoldTarget) || dist < scaffoldBestDist - 0.25) {
                     scaffoldTarget = top; scaffoldBestDist = dist; scaffoldProgressTick = me.tickCount;
@@ -257,26 +262,31 @@ public final class Placer {
             }
             scaffoldTarget = null;
             me.getNavigation().stop();
-            // Never dig the end of a bridge from on top of it: step back first (including diagonal/step-down pillar stairs).
+            // Never dig the end of a bridge from on top of it: step back first (preferring same-level/step-up landings before stepping down a diagonal/stepped pillar).
             if (top.equals(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ())) && host.open(top.below()) && host.open(top.below(2)) && host.open(top.below(3))) {
                 boolean stepped = false;
                 int[][] stepOffsets = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}};
-                for (int[] off : stepOffsets) {
-                    int dx = off[0], dz = off[1];
-                    BlockPos back = top.offset(dx, 0, dz);
-                    boolean diagClear = dx == 0 || dz == 0 || (host.open(top.offset(dx, 1, 0)) && host.open(top.offset(0, 1, dz)));
-                    if (!diagClear) continue;
-                    // Same-level landing, step up, or step down 1 block along the pillar stair.
-                    if (!host.open(back) && host.open(back.above()) && host.open(back.above(2))) {
-                        me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
-                    } else if (!host.open(back.below()) && host.open(back) && host.open(back.above())) {
-                        me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY(), back.getZ() + 0.5, 0.6);
-                    } else if (!host.open(back.above()) && host.open(back.above(2)) && host.open(back.above(3))) {
-                        if (me.onGround()) me.getJumpControl().jump();
-                        me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 2, back.getZ() + 0.5, 1.0);
-                    } else continue;
-                    stepped = true;
-                    break;
+                for (int pass = 0; pass < 2 && !stepped; pass++) {
+                    for (int[] off : stepOffsets) {
+                        int dx = off[0], dz = off[1];
+                        BlockPos back = top.offset(dx, 0, dz);
+                        boolean diagClear = dx == 0 || dz == 0 || (host.open(top.offset(dx, 1, 0)) && host.open(top.offset(0, 1, dz)));
+                        if (!diagClear) continue;
+                        if (pass == 0) {
+                            if (!host.open(back) && host.open(back.above()) && host.open(back.above(2))) {
+                                me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
+                                stepped = true; break;
+                            }
+                            if (!host.open(back.above()) && host.open(back.above(2)) && host.open(back.above(3))) {
+                                if (me.onGround()) me.getJumpControl().jump();
+                                me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 2, back.getZ() + 0.5, 1.0);
+                                stepped = true; break;
+                            }
+                        } else if (!host.open(back.below()) && host.open(back) && host.open(back.above())) {
+                            me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY(), back.getZ() + 0.5, 0.6);
+                            stepped = true; break;
+                        }
+                    }
                 }
                 if (stepped) return Status.RUNNING;
                 // No safe step-back: leave the block under our feet. Mining it
