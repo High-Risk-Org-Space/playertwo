@@ -1586,10 +1586,19 @@ public final class Navigation {
         // remains only as fallback when no plan exists at all (bedrock/lava/protected),
         // proven per-arena before deletion (audit rows 16-17).
         BlockPos surfaceCell = escapeSurfaceCell(p, surface);
-        if (surfaceCell != null && me.tickCount >= host.navPlanFailedUntil()) {
+        if (surfaceCell != null && !skipBlocked(surfaceCell) && me.tickCount >= host.navPlanFailedUntil()) {
             host.detour(null);
             travelNav(surfaceCell, true); // escape preempts any committed path
-            if (host.approachNodes() != null) { host.noteProgress(); return true; }
+            if (host.approachNodes() != null && host.approachPreemptive()
+                    && host.approachTarget() != null && !skipBlocked(host.approachTarget())
+                    && host.approachIndex() < host.approachNodes().size()) {
+                host.noteProgress();
+                return true;
+            }
+        }
+        if (host.approachNodes() != null && !host.approachPreemptive()) {
+            host.clearApproach("survival preemption: escape staircase");
+            host.navPlanTarget(null);
         }
         if (escapeStair) { escapeStairStep(p); return true; }
         host.detour(null);
@@ -1604,7 +1613,7 @@ public final class Navigation {
         // wedging on the tunnel step (run 51281699069).
         if (surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface)) {
             BlockPos beside = shaftBesideRim(p, surface);
-            if (beside != null) return beside;
+            if (beside != null && !skipBlocked(beside)) return beside;
         }
         if (surface > p.getY() && shaftColumnOpenToSky(p, surface)
                 && (surface > p.getY() + 2 || shaftWallSides(p) >= 3)) {
@@ -1616,9 +1625,10 @@ public final class Navigation {
                 // sideways at y=-59/-60 and never reaching the rim (shaft arenas, v2 sweep).
                 // Aim at a standable rim cell beside the shaft mouth instead: pillaring up
                 // the column with blocks, or a staircase carved up the wall without them.
-                if (solid(top.below()) || host.scaffoldItem() != null) return top;
+                if ((solid(top.below()) || host.scaffoldItem() != null) && !skipBlocked(top)) return top;
                 BlockPos rim = shaftRimCell(p, surface);
-                return rim != null ? rim : top;
+                if (rim != null && !skipBlocked(rim)) return rim;
+                if (!skipBlocked(top)) return top;
             }
         }
         // Ground level from a wide heightmap median: inside a structure/canopy the
@@ -1644,6 +1654,7 @@ public final class Navigation {
             // (run 51280101538). Tunnel out to a cell columns away instead.
             if (Math.abs(dx) + Math.abs(dz) < 3 && y <= p.getY() + 2) continue;
             if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
+            if (skipBlocked(cell)) continue;
             double d = cell.distSqr(p);
             if (d < bestD) { bestD = d; best = cell; }
         }
