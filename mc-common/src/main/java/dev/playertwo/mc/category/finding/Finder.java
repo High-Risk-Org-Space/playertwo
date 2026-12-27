@@ -344,7 +344,9 @@ public final class Finder {
                         : from.getY();
                 if (ty >= minTop) {
                     BlockPos cand = new BlockPos(tx, Math.min(ty, branchY), tz);
-                    if (loaded && level().getBlockState(cand).isAir() && level().canSeeSky(cand)) continue;
+                    if (loaded && ((level().getBlockState(cand).isAir() && level().canSeeSky(cand))
+                            || !level().getFluidState(cand).isEmpty()
+                            || !level().getFluidState(cand.above()).isEmpty())) continue;
                     host.pdir(d);
                     target = cand;
                     break;
@@ -482,6 +484,7 @@ public final class Finder {
             prospectWaterTicks++;
             BlockPos dry = host.nearestDrySpot();
             if (dry == null) dry = host.placeableStandCell();
+            if (dry != null && host.skipBlocked(dry)) dry = null;
             if (dry != null && ++prospectDryTicks <= 2400) {
                 if (dry.distSqr(me.blockPosition()) > 100) { host.noteProgress(); host.travelNav(dry); return true; }
                 host.noteProgress();

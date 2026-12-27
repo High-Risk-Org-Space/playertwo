@@ -450,7 +450,13 @@ public final class Breaking {
             // so it mined the bridge digCells had just placed, the landing lost its
             // floor again, and the bridge was re-placed and re-mined until the body
             // dropped into the cave (shoreline iron branch mine, sweep 51787646076).
-            if (cell.getY() < feet.getY() && host.scaffold().contains(cell)) continue;
+            if (cell.getY() < feet.getY() && host.scaffold().contains(cell)) {
+                if (cell.equals(dest) && host.solid(cell)) {
+                    host.blockedEvent(cell, "own scaffold occupies step destination");
+                    return Dig.BLOCKED;
+                }
+                continue;
+            }
             // A bridge landing placed as the floor of the next step can sit at
             // feet level (stair-up landing a = dest.below()). Mining it drops
             // the landing and the same cell is placed again (empty branch mine

@@ -365,7 +365,8 @@ public final class Planning {
         if ((src.search() == Source.Search.SURFACE || src.search() == Source.Search.WATERSIDE)
                 && !host.surfaceHere() && !host.escaping() && !host.me().isInWater() && host.startEscape("search")) return Status.RUNNING;
         // Step back down our own scaffold pillar before walking cross-country search legs so we don't strand atop a drop.
-        if (!host.scaffold().isEmpty() && host.scaffold().contains(host.me().blockPosition().below())
+        if (host.approachNodes() == null && !host.scaffold().isEmpty()
+                && host.scaffold().contains(host.me().blockPosition().below())
                 && host.tearDownScaffold() == Status.RUNNING) {
             markWork();
             return Status.RUNNING;

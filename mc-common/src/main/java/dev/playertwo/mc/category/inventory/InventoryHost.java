@@ -64,6 +64,7 @@ public interface InventoryHost {
     int restockWant();
     BlockPos restockAt();
     void restockAt(BlockPos pos);
+    int restockBlockedUntil();
     void restockBlockedUntil(int tick);
 
     void glanceLogistics();

@@ -2112,6 +2112,7 @@ final class EntityBody implements Body {
         public int restockWant() { return restockWant; }
         public BlockPos restockAt() { return restockAt; }
         public void restockAt(BlockPos pos) { restockAt = pos; }
+        public int restockBlockedUntil() { return restockBlockedUntil; }
         public void restockBlockedUntil(int tick) { restockBlockedUntil = tick; }
         public void glanceLogistics() { logistics.glance(); }
         public boolean hasContainersAround(BlockPos center) { return !Containers.around(level(), center, Logistics.RANGE, 8).isEmpty(); }

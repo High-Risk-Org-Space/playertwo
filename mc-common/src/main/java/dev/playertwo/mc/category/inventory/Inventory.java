@@ -463,7 +463,7 @@ public final class Inventory {
                     if (x == 0 && z == 0 && y < 0) continue;
                     BlockState s = level().getBlockState(m);
                     if (!(s.is(BlockTags.DIRT) || pick && s.is(BlockTags.BASE_STONE_OVERWORLD))) continue;
-                    if (host.isSkipped(m) || host.unsafe(m) || host.nearWater(m)
+                    if (host.isSkipped(m) || host.unsafe(m) || touchesFluid(m)
                             || !host.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) continue;
                     double d = x * x + y * y + z * z;
                     if (d < bestD && sight.visible(m) && host.givesScaffold(s, m)) {
@@ -484,6 +484,13 @@ public final class Inventory {
                     best = m.immutable();
                 }
         return best;
+    }
+
+    private boolean touchesFluid(BlockPos p) {
+        if (!level().getFluidState(p).isEmpty() || !level().getFluidState(p.above()).isEmpty()) return true;
+        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL)
+            if (!level().getFluidState(p.relative(d)).isEmpty()) return true;
+        return false;
     }
 
     public void planksFromLogs() {
@@ -587,8 +594,10 @@ public final class Inventory {
     public String capabilityFingerprint() {
         java.util.TreeMap<String, Integer> maxTier = new java.util.TreeMap<>();
         for (DefaultStocking.Copy c : toolCopies()) maxTier.merge(c.kind(), c.tier(), Integer::max);
-        return "scaf=" + (scaffoldItem() != null) + "|tools=" + maxTier
-                + "|water=" + me.isInWater() + "|fire=" + me.fireImmune();
+        String scaf = scaffoldItem();
+        return "scaf=" + (scaf != null) + "|tools=" + maxTier
+                + "|water=" + me.isInWater() + "|fire=" + me.fireImmune()
+                + (scaf == null && me.tickCount < host.restockBlockedUntil() ? "|cool=true" : "");
     }
 
     public ItemStack equipBestTool(BlockState state) {

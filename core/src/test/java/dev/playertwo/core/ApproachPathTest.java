@@ -148,6 +148,23 @@ class ApproachPathTest {
     }
 
     @Test
+    void diagonalDropRefusesBlockedTakeoffCorner() {
+        // Tree-branch drop: (0,19,0) to (1,16,1) is dy=-3 with open air at landing y=16..17,
+        // but leaf/wall blocks sit at takeoff corner (1,20,0) and (0,20,1). Must not cut diagonally.
+        World w = new World().carve(-1, 16, -1, 3, 21, 3);
+        w.open.remove(World.key(0, 18, 0)); // solid branch underfoot at start
+        w.open.remove(World.key(1, 15, 1)); // solid landing floor
+        w.open.remove(World.key(1, 20, 0)); // blocked corner at takeoff head
+        w.open.remove(World.key(0, 20, 1)); // blocked corner at takeoff head
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 19, 0}, new int[]{1, 16, 1}, 4, false);
+        assertNotNull(plan);
+        assertNeverStraightDownOrDigUp(plan, w);
+        assertFalse(plan.nodes().size() >= 2
+                        && plan.nodes().get(1)[0] == 1 && plan.nodes().get(1)[2] == 1,
+                "first step must not drop diagonally through blocked takeoff corners: " + plan.nodes());
+    }
+
+    @Test
     void prefersWalkingAroundToDiggingThrough() {
         // Open corridor around a stone block: the plan should not pay digging costs.
         World w = new World().carve(0, 16, -2, 10, 17, 2);

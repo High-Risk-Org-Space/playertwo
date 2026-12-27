@@ -267,12 +267,14 @@ public final class ApproachPath {
 
     private static final int[][] DIRS = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
 
-    /** Both orthogonal columns beside a diagonal step already open at the landing feet/head. */
+    /** Both orthogonal columns beside a diagonal step open along the vertical sweep. */
     private static boolean cornerOpen(VoxelWorld world, Node from, Node next) {
-        return world.clearCost(next.x(), next.y(), from.z()) == 0
-                && world.clearCost(next.x(), next.y() + 1, from.z()) == 0
-                && world.clearCost(from.x(), next.y(), next.z()) == 0
-                && world.clearCost(from.x(), next.y() + 1, next.z()) == 0;
+        int hi = Math.max(from.y(), next.y()) + 1;
+        for (int y = next.y(); y <= hi; y++) {
+            if (world.clearCost(next.x(), y, from.z()) != 0
+                    || world.clearCost(from.x(), y, next.z()) != 0) return false;
+        }
+        return true;
     }
     private static final double PLACE_COST = 4.0;
     /** Extra effort per swum cell: slower than walking, cheaper than bridging over or tunnelling around. */
