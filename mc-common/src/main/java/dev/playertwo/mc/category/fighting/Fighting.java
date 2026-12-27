@@ -87,6 +87,7 @@ public final class Fighting {
         if (huntPrey != null && !huntPrey.isAlive()) {
             stalledPrey.remove(huntPrey.getId());
             huntPrey = null; huntBestDistSq = Double.MAX_VALUE; huntKills++; host.jobTicks(0); huntWaitSince = me.tickCount;
+            host.clearSearchLeg();
             me.gain("guard", 3);
             host.dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + host.count(item) + " " + item);
         }

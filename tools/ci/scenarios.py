@@ -1236,13 +1236,15 @@ def water_guardian(ox):
             # Pond flush with the flat ground (surface block y=-61); water at y=-60 formed a
             # raised cube that spilled across the plains and washed the guardian 45+ blocks away.
             f"fill {ox+8} -62 1 {ox+18} -61 9 minecraft:water",
-            f"summon minecraft:guardian {ox+13} -61 5 {{PersistenceRequired:1b}}"]
+            f"summon minecraft:guardian {ox+11} -61 3 {{PersistenceRequired:1b}}",
+            f"summon minecraft:guardian {ox+13} -61 5 {{PersistenceRequired:1b}}",
+            f"summon minecraft:guardian {ox+15} -61 7 {{PersistenceRequired:1b}}"]
     gear = ["companion give minecraft:iron_sword 1", "companion give minecraft:iron_helmet 1",
             "companion give minecraft:iron_chestplate 1", "companion give minecraft:iron_leggings 1",
             "companion give minecraft:iron_boots 1", "companion give minecraft:bow 1",
             "companion give minecraft:arrow 64", "companion give minecraft:cooked_beef 8"]
     spawn = lambda n: f"summon minecraft:guardian {ox+13} -61 5 {{PersistenceRequired:1b}}"
-    passed = farming("minecraft:guardian", "minecraft:prismarine_shard", 1, 16, spawn)
+    passed = farming("minecraft:guardian", "minecraft:prismarine_shard", 1, 16, spawn, pos=(ox + 13, -60, 5))
     return cmds, (ox + 3, -60, 5), gear, "get 1 prismarine shard", passed
 
 def lure_river(ox):
