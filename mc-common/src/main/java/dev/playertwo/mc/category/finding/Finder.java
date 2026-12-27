@@ -480,8 +480,8 @@ public final class Finder {
         }
         BlockPos p = me.blockPosition();
         if (prospectMoveStep()) return true;
-        if (me.isInWater()) {
-            prospectWaterTicks++;
+        if (me.isInWater() || (prospectDryTarget != null && !isDryLanding(p, prospectDryTarget))) {
+            if (me.isInWater()) prospectWaterTicks++;
             if (prospectDryTarget != null && !isValidDryTarget(prospectDryTarget)) {
                 prospectDryTarget = null;
                 prospectDryScanTick = 0;
@@ -502,9 +502,15 @@ public final class Finder {
                 relocateProspect("prospect in open water");
                 return prospectMoveStep();
             }
-        } else if (me.onGround()) {
             if (prospectDryTarget != null && prospectDryTarget.equals(host.approachTarget())) {
-                host.clearApproach("standing on dry ground");
+                host.clearApproach("dry relocation ended");
+            }
+            prospectDryTicks = 0;
+            prospectDryTarget = null;
+            prospectDryScanTick = 0;
+        } else if (prospectDryTarget != null) {
+            if (prospectDryTarget.equals(host.approachTarget())) {
+                host.completeApproach();
             }
             prospectDryTicks = 0;
             prospectDryTarget = null;
@@ -523,6 +529,20 @@ public final class Finder {
         return !host.isSkipped(pos)
                 && level().getFluidState(pos).isEmpty()
                 && level().getFluidState(pos.above()).isEmpty();
+    }
+
+    /** True once {@code pos} stands on genuine dry ground rather than mid-jump in water or a 1-wide bridge node. */
+    public boolean isDryLanding(BlockPos pos, BlockPos target) {
+        if (!me.onGround() || me.isInWater()) return false;
+        if (!host.solid(pos.below()) || !level().getFluidState(pos.below()).isEmpty()) return false;
+        if (!isValidDryTarget(pos)) return false;
+        if (target != null && pos.distSqr(target) <= 4) return true;
+        int dryNeighbors = 0;
+        for (Direction dir : Direction.Plane.HORIZONTAL) {
+            BlockPos adjBelow = pos.below().relative(dir);
+            if (host.solid(adjBelow) && level().getFluidState(adjBelow).isEmpty()) dryNeighbors++;
+        }
+        return dryNeighbors >= 2;
     }
 
     private BlockPos findNearbyDrySpot() {

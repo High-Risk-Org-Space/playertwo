@@ -124,6 +124,7 @@ public interface BreakingHost {
     BlockPos placeableStandCell();
     BlockPos findDrySpot(boolean preferShore);
     boolean isValidDryTarget(BlockPos pos);
+    boolean isDryLanding(BlockPos pos, BlockPos target);
     Status searchStep(Source src, boolean dwellAtEndpoint);
     boolean stairDown(BlockPos p);
     boolean stairUp(BlockPos p);

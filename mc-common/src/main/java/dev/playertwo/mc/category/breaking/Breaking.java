@@ -169,7 +169,8 @@ public final class Breaking {
         }
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
-        if (me.isInWater()) {
+        BlockPos p = me.blockPosition();
+        if (me.isInWater() || (castDryTarget != null && !host.isDryLanding(p, castDryTarget))) {
             if (castDryTarget != null && !host.isValidDryTarget(castDryTarget)) {
                 castDryTarget = null;
                 castDryScanTick = 0;
@@ -184,16 +185,20 @@ public final class Breaking {
                 return Status.RUNNING;
             }
             // In open water with no dry land found yet: swim/search on surface instead of stairDown into the ocean.
-            BlockPos here = me.blockPosition();
-            if (!host.solid(here.below()) || !host.level().getFluidState(here.below()).isEmpty()) {
+            if (!host.solid(p.below()) || !host.level().getFluidState(p.below()).isEmpty()) {
                 clearCastDryApproach("casting relocation on surface");
                 return host.searchStep(src, false);
             }
-        } else if (me.onGround()) {
-            clearCastDryApproach("standing on dry ground");
+            clearCastDryApproach("dry relocation ended");
+        } else if (castDryTarget != null) {
+            if (castDryTarget.equals(host.approachTarget())) {
+                host.completeApproach();
+            }
+            castDryTicks = 0;
+            castDryTarget = null;
+            castDryScanTick = 0;
         }
         int lavaY = host.level().getMinBuildHeight() + 10;
-        BlockPos p = me.blockPosition();
         if (p.getY() > lavaY + 1) { castBackPos = null; castBackTicks = 0; host.stairDown(p); return Status.RUNNING; }
         if (p.getY() < lavaY - 1) { castBackPos = null; castBackTicks = 0; host.stairUp(p); return Status.RUNNING; }
         if ((host.prospectCyc() == 2 || host.prospectCyc() == 4) && host.prospectCursor() != null) {

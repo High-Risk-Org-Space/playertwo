@@ -2033,6 +2033,7 @@ final class EntityBody implements Body {
         public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
         public BlockPos approachTarget() { return approachTarget; }
         public void clearApproach(String reason) { EntityBody.this.clearApproach(reason); }
+        public void completeApproach() { EntityBody.this.completeApproach(); }
         public boolean solid(BlockPos p) { return EntityBody.this.solid(p); }
         public void clearSearchLeg() { searchLegTarget = null; }
         public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
@@ -2970,6 +2971,7 @@ final class EntityBody implements Body {
         public BlockPos placeableStandCell() { return EntityBody.this.placeableStandCell(); }
         public BlockPos findDrySpot(boolean preferShore) { return finder.findDrySpot(preferShore); }
         public boolean isValidDryTarget(BlockPos pos) { return finder.isValidDryTarget(pos); }
+        public boolean isDryLanding(BlockPos pos, BlockPos target) { return finder.isDryLanding(pos, target); }
         public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
         public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
         public boolean stairUp(BlockPos p) { return EntityBody.this.stairUp(p); }

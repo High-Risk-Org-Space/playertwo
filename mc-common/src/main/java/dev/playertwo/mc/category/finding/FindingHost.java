@@ -61,6 +61,7 @@ public interface FindingHost {
     void travelNav(BlockPos to);
     BlockPos approachTarget();
     void clearApproach(String reason);
+    void completeApproach();
     boolean solid(BlockPos p);
     BlockPos nearestDrySpot();
     BlockPos placeableStandCell();
