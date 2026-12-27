@@ -199,7 +199,6 @@ final class EntityBody implements Body {
     private BlockPos navPlanTarget;
     private int navPlanFailedUntil;
     private BlockPos navSkipTarget;
-    private int navSkipUntil;
     /** Exact goto to near p was skipped after repeated wedges: caller should fail/replan, not retry. */
     boolean navSkippedNear(BlockPos p) { return navigation.navSkippedNear(p); }
     /** Move to exact cell over terrain: voxel A* dig/stair/bridge/pillar route
@@ -1923,7 +1922,10 @@ final class EntityBody implements Body {
         public String digging(BlockPos p) { return EntityBody.this.digging(p); }
         public String blockName(BlockPos p) { return EntityBody.this.blockName(p); }
         public BlockPos navSkipTarget() { return navSkipTarget; }
-        public int navSkipUntil() { return navSkipUntil; }
+        public int navSkipUntil() {
+            var s = navSkipTarget == null ? null : skipRegistry.get(navSkipTarget.getX(), navSkipTarget.getY() + 2, navSkipTarget.getZ());
+            return s == null ? 0 : (int) s.tick();
+        }
         public int navPlanFailedUntil() { return navPlanFailedUntil; }
         public List<int[]> approachNodes() { return approachNodes; }
         public int scaffoldSize() { return scaffold.size(); }
@@ -2031,7 +2033,7 @@ final class EntityBody implements Body {
         public boolean branch(BlockPos p) { return EntityBody.this.branch(p); }
         public Set<Block> wanted() { return wanted; }
         public boolean skipBlocked(BlockPos p) { return EntityBody.this.skipBlocked(p); }
-        public boolean isSkipped(BlockPos p) { return skipUntil.containsKey(p); }
+        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
         public boolean withinArea(BlockPos p) { return within == null || within.test(p); }
         public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
         public BlockPos lastBulk() { return lastBulk; }
@@ -2086,7 +2088,8 @@ final class EntityBody implements Body {
         public void gotoWithinReach(BlockPos to) { EntityBody.this.gotoWithinReach(to); }
         public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
         public boolean mineCell(BlockPos p) { return EntityBody.this.mineCell(p); }
-        public boolean isSkipped(BlockPos p) { return skipUntil.containsKey(p); }
+        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
+        public String cellFingerprint(BlockPos p) { return EntityBody.this.cellFingerprint(p); }
         public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
         public boolean nearWater(BlockPos p) { return EntityBody.this.nearWater(p); }
         public boolean givesScaffold(BlockState state, BlockPos p) { return EntityBody.this.givesScaffold(state, p); }
@@ -2128,7 +2131,8 @@ final class EntityBody implements Body {
         public int decrementScanCooldown() { return --scanCooldown; }
         public void scanCooldown(int value) { scanCooldown = value; }
         public BlockPos searchLegTarget() { return searchLegTarget; }
-        public void skipUntil(BlockPos p, int until) { skipUntil.put(p, until); }
+        public void skipBlock(BlockPos p, String reason) { skipRegistry.record(p.getX(), p.getY(), p.getZ(), me.tickCount, reason, cellFingerprint(p)); }
+        public boolean navSkippedNear(BlockPos p) { return EntityBody.this.navSkippedNear(p); }
         public void resetJobTicks() { jobTicks = 0; }
         public BlockPos jobAnchor() { return jobAnchor; }
         public void clearEscaping() { escaping = false; }
@@ -2192,10 +2196,17 @@ final class EntityBody implements Body {
         public int noProgress() { return noProgress; }
         public void noProgress(int n) { noProgress = n; }
         public Map<BlockPos, Integer> skipUntil() { return skipUntil; }
+        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
+        public void unskip(BlockPos p) {
+            skipUntil.remove(p);
+            skipRegistry.blocked(p.getX(), p.getY(), p.getZ(), "");
+            skipRegistry.blocked(p.getX(), p.getY() + 2, p.getZ(), "");
+        }
         public Deque<BlockPos> scaffold() { return scaffold; }
         public Set<Block> wanted() { return wanted; }
         public void pendingAbort(boolean pending) { pendingAbort = pending; }
         public int jobBaseline() { return jobBaseline; }
+        public String jobKey() { return jobKey; }
         public Set<BlockPos> grownTree(BlockPos from) { return EntityBody.this.grownTree(from); }
         public BlockPos footOfTree() { return EntityBody.this.footOfTree(); }
         public void absorbFresh(net.minecraft.world.phys.AABB box) { EntityBody.this.absorbFresh(box); }
@@ -2281,6 +2292,7 @@ final class EntityBody implements Body {
         public int surfaceAround() { return EntityBody.this.surfaceAround(); }
         public boolean below(int depth) { return EntityBody.this.below(depth); }
         public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
+        public boolean inOpenShaft() { return navigation.inOpenShaft(); }
         public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
         public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
         public boolean ascend() { return EntityBody.this.ascend(); }
@@ -2681,6 +2693,9 @@ final class EntityBody implements Body {
         public void say(String message) { EntityBody.this.say(message); }
         public int scaffoldCount() { return EntityBody.this.scaffoldCount(); }
         public String scaffoldItem() { return EntityBody.this.scaffoldItem(); }
+        public ItemStack bestToolFor(BlockState state) { return inv.bestToolFor(state); }
+        public double miningSpeed() { return me.progress().workSpeed("mining"); }
+        public String capabilityFingerprint() { return inv.capabilityFingerprint(); }
         public String scanPortal(boolean netherRoute) { return EntityBody.this.scanPortal(netherRoute); }
         public String shortDim(String dim) { return EntityBody.shortDim(dim); }
         public void skipApproach(BlockPos work, String why) { EntityBody.this.skipApproach(work, why); }
@@ -2736,10 +2751,6 @@ final class EntityBody implements Body {
         public boolean escaping() { return escaping; }
         public void escaping(boolean value) { escaping = value; }
         public boolean prospectActive() { return prospectActive; }
-        public boolean prospectingJob() {
-            return prospectActive || (jobKey != null && jobKey.contains("|BLOCK|")
-                    && dev.playertwo.mc.KnowledgeLoader.PROSPECTABLE_IDS.contains(jobKey.substring(jobKey.lastIndexOf('|') + 1)));
-        }
         public int lastProspectTick() { return lastProspectTick; }
         public String lastBlockedReason() { return lastBlockedReason; }
         public float mining() { return mining; }
@@ -2750,8 +2761,6 @@ final class EntityBody implements Body {
         public void navPlanTarget(BlockPos value) { navPlanTarget = value; }
         public BlockPos navSkipTarget() { return navSkipTarget; }
         public void navSkipTarget(BlockPos value) { navSkipTarget = value; }
-        public int navSkipUntil() { return navSkipUntil; }
-        public void navSkipUntil(int value) { navSkipUntil = value; }
         public int noProgress() { return noProgress; }
         public void noProgress(int value) { noProgress = value; }
         public net.minecraft.core.Direction pdir() { return pdir; }
@@ -2942,6 +2951,9 @@ final class EntityBody implements Body {
         public void aimAtTrunk() { EntityBody.this.aimAtTrunk(); }
         public boolean gotoWithinReach(BlockPos work) { return EntityBody.this.gotoWithinReach(work); }
         public void giveUp(String reason) { EntityBody.this.giveUp(reason); }
+        public BlockPos unobstructedStandSpot(BlockPos t) { return navigation.unobstructedStandSpot(t); }
+        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
+        public void skipBlock(BlockPos p, String reason) { skipRegistry.record(p.getX(), p.getY(), p.getZ(), me.tickCount, reason, cellFingerprint(p)); }
         public BlockPos obstruction(BlockPos t) { return EntityBody.this.obstruction(t); }
         public ItemStack equipBestTool(BlockState state) { return EntityBody.this.equipBestTool(state); }
         public void crouch(ServerPlayer fake, boolean down) { EntityBody.this.crouch(fake, down); }
@@ -2993,6 +3005,7 @@ final class EntityBody implements Body {
         public void dbg(String line) { EntityBody.this.dbg(line); }
         public String debugSnapshot() { return EntityBody.this.debugSnapshot(); }
         public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
+        public boolean inOpenShaft() { return navigation.inOpenShaft(); }
         public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
         public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
         public void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason) { EntityBody.this.event(subsystem, caller, action, at, miningBefore, miningAfter, reason); }
@@ -3096,6 +3109,7 @@ final class EntityBody implements Body {
         public void searchLegBestDist(double value) { searchLegBestDist = value; }
         public boolean prospectActive() { return prospectActive; }
         public void prospectActive(boolean value) { prospectActive = value; }
+        public int prospectAdvances() { return prospectAdvances; }
         public int lastProspectTick() { return lastProspectTick; }
         public boolean escaping() { return escaping; }
         public void escaping(boolean value) { escaping = value; }
@@ -3116,8 +3130,6 @@ final class EntityBody implements Body {
         public void navPlanTarget(BlockPos value) { navPlanTarget = value; }
         public BlockPos navSkipTarget() { return navSkipTarget; }
         public void navSkipTarget(BlockPos value) { navSkipTarget = value; }
-        public int navSkipUntil() { return navSkipUntil; }
-        public void navSkipUntil(int value) { navSkipUntil = value; }
         public List<int[]> approachNodes() { return approachNodes; }
         public void approachNodes(List<int[]> value) { approachNodes = value; }
         public BlockPos approachTarget() { return approachTarget; }

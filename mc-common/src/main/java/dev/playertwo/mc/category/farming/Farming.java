@@ -28,6 +28,9 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class Farming {
     private final FarmingHost host;
+    private String growWatchKey;
+    private long growBestProgress;
+    private int growProgressTick;
 
     public Farming(FarmingHost host) {
         this.host = host;
@@ -117,7 +120,7 @@ public final class Farming {
         BlockPos next = host.footOfTree();
         if (next == null) {
             if (host.treeRetries() < 1 && !host.scaffold().isEmpty()) { host.tearDownScaffold(); return Status.RUNNING; } // keep RUNNING when teardown finishes so skipUntil retry runs next tick
-            if (host.treeRetriesPostInc() < 1) { host.tree().forEach(host.skipUntil()::remove); return Status.RUNNING; }
+            if (host.treeRetriesPostInc() < 1) { host.tree().forEach(host::unskip); return Status.RUNNING; }
             host.say("I couldn't reach the rest of that tree."); host.tree().clear();
             return Status.SUCCESS;
         }
@@ -222,7 +225,7 @@ public final class Farming {
     public BlockPos nextOfVein() {
         BlockPos best = null; double bd = Double.MAX_VALUE;
         for (BlockPos q : BlockPos.betweenClosed(host.veinAnchor().offset(-2, -2, -2), host.veinAnchor().offset(2, 2, 2))) {
-            if (!level().getBlockState(q).is(host.veinBlock()) || host.skipUntil().containsKey(q) || !host.exposed(q) || host.unsafe(q)) continue;
+            if (!level().getBlockState(q).is(host.veinBlock()) || host.isSkipped(q) || !host.exposed(q) || host.unsafe(q)) continue;
             double d = q.distSqr(host.me().blockPosition());
             if (d < bd) { bd = d; best = q.immutable(); }
         }
@@ -243,7 +246,7 @@ public final class Farming {
         // companion stays patient() while waiting instead of tripping the STUCK watchdog.
         int have = Math.max(0, host.count(item) - host.jobBaseline());
         BlockPos c = host.me().blockPosition();
-        BlockPos ripe = null; int growing = 0; int maxAge = -1; double bestD = Double.MAX_VALUE;
+        BlockPos ripe = null; int growing = 0; int maxAge = -1; int totalAge = 0; boolean anyPotentiallyLit = false; double bestD = Double.MAX_VALUE;
         BlockPos darkest = null; int darkestLight = 99;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -host.scanRadius(); x <= host.scanRadius(); x++) for (int y = -4; y <= 4; y++) for (int z = -host.scanRadius(); z <= host.scanRadius(); z++) {
@@ -254,7 +257,10 @@ public final class Farming {
                 double d = x * x + y * y + z * z;
                 if (d < bestD) { bestD = d; ripe = m.immutable(); }
             } else { growing++;
-                maxAge = Math.max(maxAge, host.ageValue(st));
+                int age = host.ageValue(st);
+                maxAge = Math.max(maxAge, age);
+                totalAge += Math.max(0, age);
+                if (level().getRawBrightness(m, 0) >= 9) anyPotentiallyLit = true;
                 int eff = level().getRawBrightness(m, level().getSkyDarken());
                 if (eff < darkestLight) { darkestLight = eff; darkest = m.immutable(); } }
         }
@@ -311,13 +317,24 @@ public final class Farming {
         // makes ripening a single-file lottery on dry farmland (wheat age 6/7 at
         // cap, have=1 of 5, run 51597776622); a player plants the plot.
         int plantTarget = want + Math.min(11, Math.max(0, host.count(src.tool()) - Math.max(0, want - have)));
-        if (have + growing >= plantTarget) { host.patient(); host.pendingAbort(false);
+        if (have + growing >= plantTarget) {
+            if (growing > 0 && !anyPotentiallyLit && host.count("minecraft:torch") == 0 && host.count("minecraft:bone_meal") == 0) {
+                host.endJob(); host.fail("planted " + src.id() + " needs light to grow"); return Status.FAILED;
+            }
+            long progress = (long) have * 1000L + totalAge;
+            String key = host.jobKey();
+            if (!java.util.Objects.equals(key, growWatchKey) || progress > growBestProgress) {
+                growWatchKey = key; growBestProgress = progress; growProgressTick = host.me().tickCount;
+            } else if (host.me().tickCount - growProgressTick > 3600) {
+                host.endJob(); host.fail("planted " + src.id() + " stalled without advancing growth"); return Status.FAILED;
+            }
+            host.patient();
             if (host.me().tickCount % 400 == 0) host.event("grow", "growStep", "wait", c,
                     src.id() + " growing=" + growing + " maxAge=" + maxAge + " light=" + (darkest == null ? -1 : darkestLight) + " skyDarken=" + level().getSkyDarken()
                     + " want=" + want + " have=" + have
                     + " below=" + level().getBlockState(c.below()).getBlock()
                     + " moisture=" + level().getBlockState(c.offset(1, -1, 0)).getOptionalValue(net.minecraft.world.level.block.FarmBlock.MOISTURE).orElse(-1));
-            return Status.RUNNING; } // planted enough: waiting for ripening is the work
+            return Status.RUNNING; } // planted enough and verified growing: waiting for ripening is the work
         int seedSlot = host.inventoryFind(st -> dev.playertwo.mc.category.perception.Recognition.idOf(st).equals(src.tool()));
         if (seedSlot < 0) { host.endJob(); host.fail("I need " + src.tool() + " to grow " + item); return Status.FAILED; }
         // Nearest plantable plot: first-in-scan-order sent it 7 blocks to a cell it
@@ -356,6 +373,7 @@ public final class Farming {
                     .setValue(net.minecraft.world.level.block.FarmBlock.MOISTURE, host.nearWater(plot) ? 7 : 0), 3);
         host.inventoryGet(seedSlot).shrink(1);
         level().setBlock(plot.above(), cropBlock.defaultBlockState(), 3);
+        growProgressTick = host.me().tickCount;
         host.registerPoi(dev.playertwo.core.work.Pois.Kind.FARM, "crops", plot, 16, src.tool());
         host.event("grow", "growStep", "plant", plot.above(), src.tool() + " want=" + want);
         return Status.RUNNING;

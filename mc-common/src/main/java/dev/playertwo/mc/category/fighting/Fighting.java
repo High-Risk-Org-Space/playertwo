@@ -41,7 +41,9 @@ public final class Fighting {
     private BlockPos huntAnchor;
     private BlockPos huntSpawner;
     private LivingEntity huntPrey;
-    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt, huntIgnoreId, huntIgnoreUntil;
+    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt;
+    private final java.util.Map<Integer, String> stalledPrey = new java.util.HashMap<>();
+    private double huntBestDistSq = Double.MAX_VALUE;
     private float huntPreyHealth = Float.MAX_VALUE;
     private boolean huntRetreating;
     private BlockPos huntNavTarget;
@@ -78,11 +80,13 @@ public final class Fighting {
         if (!key.equals(huntKey)) {
             huntKey = key; huntAnchor = me.blockPosition(); huntSpawner = null; huntPrey = null;
             huntKills = 0; huntRetreating = false; huntWaitSince = me.tickCount;
+            huntBestDistSq = Double.MAX_VALUE; stalledPrey.clear();
             host.dbg("farming " + src.id() + " for " + item + " x" + want + " from " + huntAnchor.toShortString());
         }
         // A kill is progress even when the drop roll misses: the farm keeps going.
         if (huntPrey != null && !huntPrey.isAlive()) {
-            huntPrey = null; huntKills++; host.jobTicks(0); huntWaitSince = me.tickCount;
+            stalledPrey.remove(huntPrey.getId());
+            huntPrey = null; huntBestDistSq = Double.MAX_VALUE; huntKills++; host.jobTicks(0); huntWaitSince = me.tickCount;
             me.gain("guard", 3);
             host.dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + host.count(item) + " " + item);
         }
@@ -119,20 +123,39 @@ public final class Fighting {
             }
         }
 
-        // A boss in its armoured phase (wither below half health) takes no arrow
-        // damage for a while, and a ghast overhead is missed for stretches. Giving
-        // up on live prey here sent the hunt searching, and the search leg outside
-        // the bedrock arena wedged against the wall ("I can't get to minecraft:wither").
-        boolean stubborn = huntPrey != null && (Survivor.traitsOf(huntPrey).boss() || Survivor.traitsOf(huntPrey).flying());
-        if (huntPrey != null && huntPrey.isAlive() && !stubborn && me.tickCount - huntProgressAt > 600) {
-            host.dbg("no progress on " + src.id() + " for 30 s; breaking off to re-acquire");
-            huntIgnoreId = huntPrey.getId(); huntIgnoreUntil = me.tickCount + 12000;
-            huntPrey = null; survivor.clearCanopy(); huntWaitSince = me.tickCount;
+        // Bounded combat progress for every mob including bosses and flyers: if neither
+        // damage nor distance closure happens within 600 ticks, exclude this target
+        // state and re-acquire inside the arena/range; if no alternative target exists
+        // for a boss/flyer/spawner fight, fail cleanly instead of wandering into walls.
+        LivingEntity stalledOut = null;
+        if (huntPrey != null && huntPrey.isAlive() && !huntRetreating && me.tickCount - huntProgressAt > 600) {
+            host.dbg("no combat progress on " + src.id() + " for 30 s; breaking off to re-acquire");
+            stalledPrey.put(huntPrey.getId(), preyStateKey(huntPrey));
+            stalledOut = huntPrey;
+            huntPrey = null; huntBestDistSq = Double.MAX_VALUE; survivor.clearCanopy(); huntWaitSince = me.tickCount;
         }
         LivingEntity prey = acquirePrey(src, traits);
-        // Chasing a teleporting enderman is progress. The no-progress give-up
-        // otherwise ends the hunt while the prey is still being followed.
-        if (prey != null) host.jobTicks(0);
+        if (prey == null && stalledOut != null) {
+            MobTactics.Traits stalledTraits = Survivor.traitsOf(stalledOut);
+            if (stalledTraits.boss() || stalledTraits.flying() || spawnerAnchor != null) {
+                host.fail("no combat progress on " + src.id() + " at " + stalledOut.blockPosition().toShortString());
+                huntKey = null; host.endJob();
+                return Status.FAILED;
+            }
+        }
+        if (prey != null) {
+            double d2 = me.distanceToSqr(prey);
+            if (prey.getHealth() < huntPreyHealth - 0.01f) {
+                huntPreyHealth = prey.getHealth();
+                huntBestDistSq = d2;
+                huntProgressAt = me.tickCount;
+                host.jobTicks(0);
+            } else if (huntBestDistSq == Double.MAX_VALUE || Math.sqrt(huntBestDistSq) - Math.sqrt(d2) >= 0.5) {
+                huntBestDistSq = d2;
+                huntProgressAt = me.tickCount;
+                host.jobTicks(0);
+            }
+        }
         if (prey == null) {
             survivor.eatIfHurt();
             // At a spawner (or a ghast/blaze anchor) the next one comes to us: wait there, healed,
@@ -189,13 +212,17 @@ public final class Fighting {
                 return Status.RUNNING;
             }
             if (host.navSkippedNear(preyCell)) {
-                // Goto to this prey was wedge-skipped: travelNav returns silently
-                // until expiry and the watchdog fails the step every 100t in place
-                // (dark arena run 51289170755 can't-get-to x10, nav idle). Ignore
-                // this prey and search for another instead of idling on the skip.
-                host.event("hunt", "goto-prey-skipped", src.id(), preyCell, "nav skip active; ignoring prey, searching");
-                huntIgnoreId = prey.getId(); huntIgnoreUntil = me.tickCount + 600;
-                huntPrey = null; huntWaitSince = me.tickCount;
+                // Goto to this prey was wedge-skipped: record its state key and look
+                // for another prey instead of idling on the skip.
+                host.event("hunt", "goto-prey-skipped", src.id(), preyCell, "nav skip active; ignoring prey at current state");
+                stalledPrey.put(prey.getId(), preyStateKey(prey));
+                huntPrey = null; huntBestDistSq = Double.MAX_VALUE; huntWaitSince = me.tickCount;
+                LivingEntity alt = acquirePrey(src, traits);
+                if (alt == null && (traits.boss() || spawnerAnchor != null)) {
+                    host.fail("cannot reach " + src.id() + " at " + preyCell.toShortString());
+                    huntKey = null; host.endJob();
+                    return Status.FAILED;
+                }
                 return Status.RUNNING;
             }
             if (huntNavTarget == null || huntNavTarget.distSqr(preyCell) > 9
@@ -217,13 +244,28 @@ public final class Fighting {
         return Status.RUNNING;
     }
 
+    private String preyStateKey(LivingEntity e) {
+        boolean hasBow = host.count("minecraft:arrow") > 0
+                && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
+                        || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) >= 0;
+        return (e.getBlockX() >> 2) + "," + (e.getBlockY() >> 2) + "," + (e.getBlockZ() >> 2)
+                + "|" + Math.round(e.getHealth() * 10)
+                + "|bow=" + hasBow
+                + "|chunk=" + (me.getBlockX() >> 4) + "," + (me.getBlockZ() >> 4);
+    }
+
     public LivingEntity acquirePrey(Source src, MobTactics.Traits traits) {
+        stalledPrey.entrySet().removeIf(en -> !(level().getEntity(en.getKey()) instanceof LivingEntity le) || !le.isAlive());
         double keep = traits.flying() ? 128 : 64; // a ghast that rose overhead is still the prey
         if (huntPrey != null && huntPrey.isAlive() && CompanionEntity.typeId(huntPrey).equals(src.id())
                 && me.distanceToSqr(huntPrey) < keep * keep) {
-            if (huntPrey.getHealth() < huntPreyHealth) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
+            if (huntPrey.getHealth() < huntPreyHealth - 0.01f) {
+                huntPreyHealth = huntPrey.getHealth();
+                huntBestDistSq = me.distanceToSqr(huntPrey);
+                huntProgressAt = me.tickCount;
+            }
             if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
-            huntPrey = null; // out of sight and not getting anywhere: re-acquire from the anchor
+            huntPrey = null; huntBestDistSq = Double.MAX_VALUE; // out of sight and not getting anywhere: re-acquire from the anchor
         }
         // Passive prey on a grass plain spawns well outside the 20-block body scan.
         // A 20-block acquire radius left the cow hunt ring-searching past cows ~78 blocks
@@ -234,7 +276,7 @@ public final class Fighting {
         List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class,
                 me.getBoundingBox().inflate(radius, traits.flying() ? 128 : radius, radius),
                 e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
-                        && !(e.getId() == huntIgnoreId && me.tickCount < huntIgnoreUntil)
+                        && !preyStateKey(e).equals(stalledPrey.get(e.getId()))
                         && (e instanceof net.minecraft.world.entity.FlyingMob
                                 || me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
         huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
@@ -243,7 +285,11 @@ public final class Fighting {
                 score += 6.0 * found.stream().filter(o -> o != e && o.distanceToSqr(e) < 64).count();
             return score;
         })).orElse(null);
-        if (huntPrey != null) { huntPreyHealth = huntPrey.getHealth(); huntProgressAt = me.tickCount; }
+        if (huntPrey != null) {
+            huntPreyHealth = huntPrey.getHealth();
+            huntBestDistSq = me.distanceToSqr(huntPrey);
+            huntProgressAt = me.tickCount;
+        }
         return huntPrey;
     }
 

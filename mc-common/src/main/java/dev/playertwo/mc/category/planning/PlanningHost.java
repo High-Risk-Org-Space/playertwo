@@ -69,6 +69,7 @@ public interface PlanningHost {
     void dbg(String line);
     String debugSnapshot();
     boolean enclosedHere();
+    boolean inOpenShaft();
     boolean escapeCoolingDown();
     void event(String subsystem, String caller, String action, BlockPos at, String reason);
     void event(String subsystem, String caller, String action, BlockPos at, float miningBefore, float miningAfter, String reason);
@@ -180,6 +181,7 @@ public interface PlanningHost {
 
     boolean prospectActive();
     void prospectActive(boolean value);
+    int prospectAdvances();
     int lastProspectTick();
     boolean escaping();
     void escaping(boolean value);
@@ -201,8 +203,6 @@ public interface PlanningHost {
     void navPlanTarget(BlockPos value);
     BlockPos navSkipTarget();
     void navSkipTarget(BlockPos value);
-    int navSkipUntil();
-    void navSkipUntil(int value);
 
     List<int[]> approachNodes();
     void approachNodes(List<int[]> value);
