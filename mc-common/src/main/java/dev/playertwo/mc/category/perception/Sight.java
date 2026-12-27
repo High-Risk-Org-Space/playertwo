@@ -128,6 +128,23 @@ public final class Sight {
         return level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()) >= p.getY() + depth;
     }
 
+    /** True when an immediately adjacent open cell sees the sky at/below our level and has at least 3 open sides (cliff ledge/overhang, not a shaft). */
+    public boolean nearOpenSky() {
+        BlockPos p = me.blockPosition();
+        for (var d : Direction.Plane.HORIZONTAL) {
+            BlockPos side = p.relative(d);
+            if (!open(side) || !open(side.above()) || !level().canSeeSky(side.above())) continue;
+            if (level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, side.getX(), side.getZ()) > p.getY() + 2) continue;
+            int openNeighbors = 0;
+            for (var n : Direction.Plane.HORIZONTAL) {
+                BlockPos adj = side.relative(n);
+                if (open(adj) && open(adj.above())) openNeighbors++;
+            }
+            if (openNeighbors >= 3) return true;
+        }
+        return false;
+    }
+
     public boolean surfaceHere() {
         BlockPos p = me.blockPosition();
         if (me.isInWater() || enclosedHere()) return false;

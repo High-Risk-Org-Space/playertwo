@@ -84,6 +84,7 @@ public interface StateHost {
     boolean below(int depth);
     boolean belowWide(int depth);
     boolean belowColumn(int depth);
+    boolean nearOpenSky();
     boolean enclosedHere();
     boolean inOpenShaft();
     boolean walkingSearchLeg();

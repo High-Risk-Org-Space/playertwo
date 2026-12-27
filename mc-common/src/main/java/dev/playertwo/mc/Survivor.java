@@ -126,7 +126,7 @@ public final class Survivor {
     /** From well before the air runs out until it has its breath back, so it doesn't dive straight down again. */
     private boolean drowning() {
         boolean under = me.isUnderWater();
-        if (under && me.getAirSupply() < me.getMaxAirSupply() * 6 / 10) surfacing = true;
+        if (under && me.getAirSupply() < me.getMaxAirSupply() * 8 / 10) surfacing = true;
         else if (!under && me.getAirSupply() >= me.getMaxAirSupply() * 9 / 10) surfacing = false;
         return surfacing;
     }
@@ -140,13 +140,15 @@ public final class Survivor {
         me.getNavigation().stop();
         if (me.tickCount % 20 == 0) body.dbg("diag way to air: " + (way == null ? "none" : way.size() + " cells, next " + (way.isEmpty() ? "-" : way.get(0).toShortString())
                 + ", air at " + (way.isEmpty() ? "-" : way.get(way.size() - 1).toShortString())) + " from " + head.toShortString() + " yaw " + (int) me.getYRot());
-        if (way != null && !way.isEmpty()) {
+        if (way != null && !way.isEmpty() && (me.getAirSupply() > 60 || way.size() <= 3)) {
             // Aim one cell ahead: cutting corners catches on the very ledge being swum around.
             BlockPos next = way.get(0);
             me.getMoveControl().setWantedPosition(next.getX() + 0.5, next.getY() - 1, next.getZ() + 0.5, 1.0);
             if (next.getY() > head.getY()) me.getJumpControl().jump();
-            // The way round can lead down first, and floating would hold it up against the roof: dive.
+            // The way round can lead down or level under a submerged roof, where buoyancy would pin us upward: dive.
             else if (next.getY() < head.getY()) me.setDeltaMovement(me.getDeltaMovement().x, -0.15, me.getDeltaMovement().z);
+            else if (me.getY() > next.getY() - 0.9 && me.getDeltaMovement().y > -0.05)
+                me.setDeltaMovement(me.getDeltaMovement().x, -0.08, me.getDeltaMovement().z);
         } else {
             BlockPos above = head.above();
             if (!level.getBlockState(above).getCollisionShape(level, above).isEmpty() && level.getBlockState(above).getDestroySpeed(level, above) >= 0) body.mineCell(above);
