@@ -3042,6 +3042,7 @@ final class EntityBody implements Body {
         public Status navigate(String targetDim, BlockPos cell) { return EntityBody.this.navigate(targetDim, cell); }
         public BlockPos poiAt(dev.playertwo.core.work.Pois.Kind kind) { return EntityBody.this.poiAt(kind); }
         public boolean prospectMoveStep() { return EntityBody.this.prospectMoveStep(); }
+        public boolean restock() { return EntityBody.this.restock(); }
         public Status ranchStep(dev.playertwo.core.knowledge.Source src, String item, int want) { return EntityBody.this.ranchStep(src, item, want); }
         public void releaseStation() { EntityBody.this.releaseStation(); }
         public void relocateProspect(String reason) { EntityBody.this.relocateProspect(reason); }

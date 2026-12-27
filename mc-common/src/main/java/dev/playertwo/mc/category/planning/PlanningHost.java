@@ -193,6 +193,7 @@ public interface PlanningHost {
     Deque<BlockPos> scaffold();
     boolean restocking();
     void restocking(boolean value);
+    boolean restock();
     BlockPos restockAt();
     void restockAt(BlockPos value);
     Set<BlockPos> tree();

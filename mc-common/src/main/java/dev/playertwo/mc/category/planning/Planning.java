@@ -43,6 +43,7 @@ public final class Planning {
     private int wdProspectProgressTick = -1;
     private int jobProspectAdvances = -1;
     private boolean wdEscapeTried;
+    private BlockPos wdStuckOrigin;
     private final java.util.Set<String> failedAreaKeys = new java.util.HashSet<>();
 
     public Planning(PlanningHost host) {
@@ -92,19 +93,23 @@ public final class Planning {
 
     public void watchdog() {
         int t = host.me().tickCount;
-        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); wdEscapeTried = false; host.pendingAbort(false); return; } // not working on anything
+        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); wdEscapeTried = false; wdStuckOrigin = null; host.pendingAbort(false); return; } // not working on anything
         int inv = 0;
         inv = host.carriedCount();
         boolean moved = host.wdAnchor() == null || host.me().blockPosition().distSqr(host.wdAnchor()) > 4;
         boolean gained = inv != host.wdInv(), dug = host.mining() != host.wdMining() && host.mining() > 0;
         if (moved) { host.wdAnchor(host.me().blockPosition()); }
         if (moved || gained || dug || host.station() != null) host.wdProgressTick(t);
+        if (host.stuckLevel() > 0 && !host.escaping() && wdStuckOrigin != null
+                && host.me().blockPosition().distSqr(wdStuckOrigin) >= 256) {
+            host.stuckLevel(0); wdEscapeTried = false; wdStuckOrigin = null; host.pendingAbort(false);
+        }
         // Only gaining the wanted item buys more search time. Any inventory change or
         // unrelated digging (pillaring/scaffold churn while searching for an unseen
         // block) resetting the clock let one cobbled_deepslate search run a whole
         // foundation milestone (segments 51206786809: job ticks 290/290 at cap).
         if (host.jobItem() != null && host.count(host.jobItem()) > host.jobHaveMark()) { host.jobHaveMark(host.count(host.jobItem())); host.jobTicks(0); }
-        if (gained) { host.stuckLevel(0); wdEscapeTried = false; }
+        if (gained) { host.stuckLevel(0); wdEscapeTried = false; wdStuckOrigin = null; }
         host.wdInv(inv); host.wdMining(host.mining());
         // An approach route being followed is bounded work, not being stuck: its step timeout
         // replans, and after three replans the block is skipped for five minutes. Aborting the
@@ -125,10 +130,11 @@ public final class Planning {
         }
         if (host.prospectActive() && !host.escaping() && host.approachTarget() == null
                 && (prospectProgress || t - wdProspectProgressTick < 200)) {
-            host.wdProgressTick(t); host.stuckLevel(0); wdEscapeTried = false; host.pendingAbort(false); return;
+            host.wdProgressTick(t); host.stuckLevel(0); wdEscapeTried = false; wdStuckOrigin = null; host.pendingAbort(false); return;
         }
         if (t - host.wdProgressTick() < STUCK_TICKS) return;
         host.wdProgressTick(t); host.stuckLevel(host.stuckLevel() + 1);
+        if (wdStuckOrigin == null) wdStuckOrigin = host.me().blockPosition();
         if (host.stuckLevel() <= 2 || host.stuckLevel() % 20 == 0) host.dbg("STUCK level " + host.stuckLevel() + ": " + host.debugSnapshot());
         host.event("watchdog", "watchdog", "stuck", host.target(), "level " + host.stuckLevel() + " escaping=" + host.escaping()
                 + " miningAt=" + host.miningAt() + " activity=" + host.activity());
@@ -208,6 +214,9 @@ public final class Planning {
             host.fail((host.belowWide(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
             return Status.FAILED;
         }
+        // Drive scaffold restocking here for every gather kind (hunt, ranch, chest, block)
+        // so placementNeeded() during travel cannot orphan restocking=true until watchdog aborts.
+        if (host.restocking() && host.restock()) { markWork(); return Status.RUNNING; }
         if (source.kind() == Source.Kind.CHEST) {
             String key = item + "|" + count + "|chest";
             if (!key.equals(host.jobKey())) { host.jobKey(key); host.jobItem(item); host.jobBaseline(host.count(item)); host.jobHaveMark(host.jobBaseline()); }
@@ -331,7 +340,7 @@ public final class Planning {
 
     public void endJob() { if (host.jobKey() != null) host.event("gather", "endJob", "end", host.target(), host.jobKey());
         jobProspectAdvances = -1;
-        wdEscapeTried = false;
+        wdEscapeTried = false; wdStuckOrigin = null;
         host.jobKey(null); host.target(null); host.detour(null); host.searchLegTarget(null); host.resetMining("endJob", "job ended"); host.cellProgress().clear(); host.restocking(false); host.restockAt(null); host.prospectActive(false); host.scanCooldown(0); host.tree().clear(); host.veinAnchor(null); host.tearingScaffold(false); clearApproach("job ended"); host.me().getNavigation().stop(); }
 
     /**
@@ -421,6 +430,7 @@ public final class Planning {
             host.skipRegistry().record(t.getX(), t.getY(), t.getZ(), host.me().tickCount, reason, host.cellFingerprint(t));
         }
         host.target(null); host.detour(null); host.resetMining("giveUp", reason); host.scanCooldown(Math.min(host.scanCooldown(), 5));
+        host.restocking(false); host.restockAt(null);
         clearApproach("give up: " + reason);
     }
 
