@@ -102,6 +102,7 @@ final class Explorer {
     private BlockPos cachedPortal;
     private final Set<Long> visitedEndCells = new HashSet<>();
     private final Set<Long> skippedEndCells = new HashSet<>();
+    private final List<Point> triedShafts = new ArrayList<>();
     private BlockPos roamTarget;
     private int roamUntil, roamProgressTick, roamFailsAtSpot, roamEscapeUntil, nextRoamScanTick;
     private double roamBest;
@@ -166,6 +167,7 @@ final class Explorer {
         cachedPortal = null;
         visitedEndCells.clear();
         skippedEndCells.clear();
+        triedShafts.clear();
         roamTarget = null;
         roamUntil = 0;
         roamProgressTick = 0;
@@ -719,18 +721,46 @@ final class Explorer {
         return digStair();
     }
 
+    private Point findDryShaftSite() {
+        ServerLevel level = body.level();
+        int[] radii = {28, 56, 84, 112};
+        for (int r : radii) {
+            for (int i = 0; i < 8; i++) {
+                double a = i * (Math.PI / 4.0);
+                double tx = endOrigin.x() + Math.cos(a) * r;
+                double tz = endOrigin.z() + Math.sin(a) * r;
+                int bx = (int) Math.floor(tx), bz = (int) Math.floor(tz);
+                if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
+                int sy = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+                if (sy < 50) continue;
+                BlockPos top = new BlockPos(bx, sy - 1, bz);
+                if (!level.getFluidState(top).isEmpty() || !level.getFluidState(top.above()).isEmpty()) continue;
+                Point cand = new Point(tx, tz);
+                if (here().dist(cand) < 12) continue;
+                if (triedShafts.stream().anyMatch(p -> p.dist(cand) < 16)) continue;
+                return cand;
+            }
+        }
+        return null;
+    }
+
     private boolean relocateShaft(String reason) {
-        if (shaftRelocates >= 4 || endOrigin == null) return false;
-        int[][] dirs = {{32, 0}, {-32, 0}, {0, 32}, {0, -32}};
+        if (shaftRelocates >= 6 || endOrigin == null) return false;
+        int[][] dirs = {{32, 0}, {-32, 0}, {0, 32}, {0, -32}, {96, 0}, {-96, 0}};
         int[] d = dirs[shaftRelocates++];
+        Point dest = reason.contains("flood") ? findDryShaftSite() : null;
+        if (dest == null) dest = endOrigin.plus(d[0], d[1]);
+        triedShafts.add(here());
+        triedShafts.add(dest);
         digTurns = 0;
         roamTarget = null;
         roamFailsAtSpot = 0;
         roamEscapeUntil = 0;
         nextRoamScanTick = 0;
         lastMarkedEndCell = Long.MIN_VALUE;
-        body.dbg("end: " + reason + " at " + me.blockPosition().toShortString() + ", relocating shaft #" + shaftRelocates);
-        beginLeg(endOrigin.plus(d[0], d[1]), "end");
+        body.dbg("end: " + reason + " at " + me.blockPosition().toShortString() + ", relocating shaft #" + shaftRelocates
+                + " -> " + (int) dest.x() + ", " + (int) dest.z());
+        beginLeg(dest, "end");
         return true;
     }
 

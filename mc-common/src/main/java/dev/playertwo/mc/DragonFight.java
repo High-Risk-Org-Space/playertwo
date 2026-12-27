@@ -649,13 +649,39 @@ public final class DragonFight {
         }
         int ground = topSolidY((int) Math.floor(pillar.x + inward.x * 14), (int) Math.floor(pillar.z + inward.z * 14), c.getBlockY());
         double height = c.getY() - (ground == Integer.MIN_VALUE ? (portal != null ? portal.getY() : me.getY()) : ground);
-        // Well back from the pillar: from closer in, the arrow is still rising steeply at the pillar
-        // face and buries itself in the obsidian below the cap. But never so far in toward the portal
-        // that the point lands on the exit-portal podium itself.
+        // Well back from the pillar: from closer in, the arrow climbs steeply at the pillar rim and
+        // buries itself in the obsidian below the cap (44 up at 32 out hits y=99 rim). Allow shots
+        // from across the island when tall, simply steering clear of the exit-portal podium itself.
         double pillarRadius = Math.hypot(pillar.x - centre.x, pillar.z - centre.z);
-        double dist = Math.max(20, Math.min(Math.max(20, pillarRadius - 10), height * 1.7 * scale));
+        double dist = Math.max(20, Math.min(82, height * 1.7 * scale));
+        if (crystalAngle == 0 && Math.abs(dist - pillarRadius) < 10) {
+            dist = height * 1.7 * scale > pillarRadius + 6 ? pillarRadius + 12 : Math.max(20, pillarRadius - 10);
+        }
         double surfaceY = ground == Integer.MIN_VALUE ? (portal != null ? portal.getY() : me.getY()) : ground;
-        return safePoint(new Vec3(pillar.x + inward.x * dist, surfaceY, pillar.z + inward.z * dist));
+        Vec3 pt = new Vec3(pillar.x + inward.x * dist, surfaceY, pillar.z + inward.z * dist);
+        if (Math.hypot(pt.x - centre.x, pt.z - centre.z) < 9) {
+            Vec3 push = new Vec3(pt.x - centre.x, 0, pt.z - centre.z);
+            push = push.lengthSqr() < 1e-4 ? inward : push.normalize();
+            pt = new Vec3(centre.x + push.x * 11, surfaceY, centre.z + push.z * 11);
+        }
+        // If the far projection goes into the void, pull in along the centre ray until solid ground exists.
+        Vec3 fromCentre = new Vec3(pt.x - centre.x, 0, pt.z - centre.z);
+        double rCentre = fromCentre.length();
+        if (rCentre > 54) {
+            pt = new Vec3(centre.x + fromCentre.x / rCentre * 54, surfaceY, centre.z + fromCentre.z / rCentre * 54);
+            rCentre = 54;
+        }
+        if (rCentre > 12) {
+            Vec3 ray = fromCentre.scale(1.0 / rCentre);
+            int maxFrom = portal != null ? portal.getY() + 32 : (int) Math.ceil(Math.max(surfaceY, me.getY())) + 16;
+            for (double r = rCentre; r >= 12; r -= 4) {
+                int gx = (int) Math.floor(centre.x + ray.x * r);
+                int gz = (int) Math.floor(centre.z + ray.z * r);
+                int gy = topSolidY(gx, gz, maxFrom, true);
+                if (gy != Integer.MIN_VALUE) return new Vec3(centre.x + ray.x * r, gy, centre.z + ray.z * r);
+            }
+        }
+        return safePoint(pt);
     }
 
     private Status shootCrystal(EndCrystal c, double scale) {
@@ -812,7 +838,7 @@ public final class DragonFight {
             }
             int ground = topSolidY(sx, sz, c.getBlockY() - 4, true);
             if (ground == Integer.MIN_VALUE) { cageAngle++; continue; }
-            BlockPos candTop = new BlockPos(sx, c.getBlockY() - 3, sz);
+            BlockPos candTop = new BlockPos(sx, c.getBlockY() - 2, sz);
             if (body.skipBlocked(candTop)) { cageAngle++; continue; }
             cageStand = new BlockPos(sx, ground, sz);
             cageAwayX = (int) Math.round(dir.x);
@@ -884,7 +910,7 @@ public final class DragonFight {
         int need = (c.getBlockY() - cageStand.getY() + 2) * 2;
         if (cageStage == 0) {
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
-            BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 3, cageStand.getZ());
+            BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 2, cageStand.getZ());
             if (me.getY() <= cageStand.getY() + 1 && me.position().distanceToSqr(stand) > 36) {
                 // Knocked well away from the pillar: steer back to the verified solid stand ground
                 // rather than safePoint(stand), whose topSolidY lands on scaffold blocks atop a skipped cageTop.
