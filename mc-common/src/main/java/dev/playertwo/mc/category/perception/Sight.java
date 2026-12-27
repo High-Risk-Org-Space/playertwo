@@ -125,7 +125,9 @@ public final class Sight {
 
     public boolean surfaceHere() {
         BlockPos p = me.blockPosition();
-        if (me.isInWater() || enclosedHere() || !level().canSeeSky(p.above())) return false;
+        if (me.isInWater() || enclosedHere()) return false;
+        int colTop = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ());
+        if (!level().canSeeSky(p.above()) && colTop > p.getY() + 2) return false;
         if (!me.onGround() && open(p.below())) return false;
         int surface = surfaceAround();
         // Partial-height blocks (mud 0.875, soul sand, farmland) put blockPosition() one below surface while feet stay at surface.
