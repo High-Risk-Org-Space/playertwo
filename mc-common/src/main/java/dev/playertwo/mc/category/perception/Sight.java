@@ -3,9 +3,12 @@ package dev.playertwo.mc.category.perception;
 import dev.playertwo.core.knowledge.SeenIndex;
 import dev.playertwo.mc.CompanionEntity;
 import dev.playertwo.mc.KnowledgeLoader;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -128,21 +131,40 @@ public final class Sight {
         return level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()) >= p.getY() + depth;
     }
 
-    /** True when an immediately adjacent open cell sees the sky at/below our level and has at least 3 open sides (cliff ledge/overhang, not a shaft). */
+    /** True when a walkable open column within 3 steps sees open sky (cliff ledge/overhang, not a shaft). */
     public boolean nearOpenSky() {
-        BlockPos p = me.blockPosition();
-        for (var d : Direction.Plane.HORIZONTAL) {
-            BlockPos side = p.relative(d);
-            if (!open(side) || !open(side.above())) continue;
-            if (level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, side.getX(), side.getZ()) > p.getY() + 2) continue;
-            int openNeighbors = 0;
-            for (var n : Direction.Plane.HORIZONTAL) {
-                BlockPos adj = side.relative(n);
-                if (open(adj) && open(adj.above())) openNeighbors++;
+        BlockPos start = me.blockPosition();
+        ArrayDeque<BlockPos> queue = new ArrayDeque<>();
+        Set<BlockPos> seenCells = new HashSet<>();
+        queue.add(start);
+        seenCells.add(start);
+        while (!queue.isEmpty() && seenCells.size() < 32) {
+            BlockPos cur = queue.poll();
+            for (var d : Direction.Plane.HORIZONTAL) {
+                for (int dy = -1; dy <= 1; dy++) {
+                    BlockPos next = cur.relative(d).above(dy);
+                    if (Math.abs(next.getX() - start.getX()) > 3 || Math.abs(next.getZ() - start.getZ()) > 3) continue;
+                    if (!open(next) || !open(next.above())) continue;
+                    if (dy == 1 && !open(cur.above(2))) continue;
+                    if (dy == -1 && !open(next.above(2))) continue;
+                    if (open(next.below()) && open(next.below(2))) continue;
+                    if (seenCells.add(next)) queue.add(next);
+                    if (isOpenSkyCell(next, start.getY())) return true;
+                }
             }
-            if (openNeighbors >= 3) return true;
         }
         return false;
+    }
+
+    private boolean isOpenSkyCell(BlockPos cell, int baseY) {
+        if (level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cell.getX(), cell.getZ())
+                > Math.max(baseY, cell.getY()) + 2) return false;
+        int openNeighbors = 0;
+        for (var n : Direction.Plane.HORIZONTAL) {
+            BlockPos adj = cell.relative(n);
+            if ((open(adj) && open(adj.above())) || (open(adj.above()) && open(adj.above(2)))) openNeighbors++;
+        }
+        return openNeighbors >= 3;
     }
 
     public boolean surfaceHere() {
