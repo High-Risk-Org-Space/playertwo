@@ -537,13 +537,15 @@ public final class Finder {
         if (!me.onGround() || me.isInWater()) return false;
         if (!host.solid(pos.below()) || !level().getFluidState(pos.below()).isEmpty()) return false;
         if (!isValidDryTarget(pos)) return false;
-        if (target != null && pos.distSqr(target) <= 4) return true;
+        if (target != null && pos.equals(target)) return true;
         int dryNeighbors = 0;
+        boolean feetWetEdge = false;
         for (Direction dir : Direction.Plane.HORIZONTAL) {
+            if (!level().getFluidState(pos.relative(dir)).isEmpty()) feetWetEdge = true;
             BlockPos adjBelow = pos.below().relative(dir);
             if (host.solid(adjBelow) && level().getFluidState(adjBelow).isEmpty()) dryNeighbors++;
         }
-        return dryNeighbors >= 2;
+        return !feetWetEdge && dryNeighbors >= 3;
     }
 
     private BlockPos findNearbyDrySpot() {
@@ -563,8 +565,9 @@ public final class Finder {
         double bestInlandDist = Double.MAX_VALUE;
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
-        for (int dx = -128; dx <= 128; dx += 4) {
-            for (int dz = -128; dz <= 128; dz += 4) {
+        for (int dx = -128; dx <= 128; dx += 2) {
+            for (int dz = -128; dz <= 128; dz += 2) {
+                if ((Math.abs(dx) > 48 || Math.abs(dz) > 48) && ((Math.abs(dx) | Math.abs(dz)) & 2) != 0) continue;
                 int x = mePos.getX() + dx;
                 int z = mePos.getZ() + dz;
                 if (!level().hasChunk(x >> 4, z >> 4)) continue;

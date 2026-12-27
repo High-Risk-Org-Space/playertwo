@@ -178,7 +178,9 @@ public final class Breaking {
             }
             if (castDryTarget == null && (castDryScanTick == 0 || me.tickCount - castDryScanTick >= 20)) {
                 castDryScanTick = me.tickCount;
-                castDryTarget = host.findDrySpot(castDryTicks > 100 || host.level().canSeeSky(p));
+                castDryTarget = host.findDrySpot(castDryTicks > 60
+                        || host.level().canSeeSky(p)
+                        || p.getY() >= host.level().getSeaLevel() - 6);
             }
             if (castDryTarget != null && ++castDryTicks <= 2400) {
                 host.clearSearchLeg();
