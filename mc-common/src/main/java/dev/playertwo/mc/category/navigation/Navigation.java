@@ -1127,6 +1127,25 @@ public final class Navigation {
         if (level().getBlockState(np).getBlock() instanceof net.minecraft.world.level.block.FallingBlock
                 || level().getBlockState(np.above()).getBlock() instanceof net.minecraft.world.level.block.FallingBlock)
             return false;
+        // Walled turn (e.g. 5,-52,2 -> 6,-52,2 -> 6,-52,3 with stone at 5,-52,3):
+        // entering the cell only to x=6.01 leaves the 0.30 half-width overlapping the
+        // wall beside the next node. Require 0.18 centering on walled turns first.
+        int idx = host.approachIndex();
+        if (idx > 0 && host.approachNodes() != null && idx + 1 < host.approachNodes().size()) {
+            int[] pv = host.approachNodes().get(idx - 1);
+            int[] nx = host.approachNodes().get(idx + 1);
+            int dx1 = node[0] - pv[0], dz1 = node[2] - pv[2];
+            int dx2 = nx[0] - node[0], dz2 = nx[2] - node[2];
+            if (dx1 * dz2 != dz1 * dx2) {
+                BlockPos c1 = new BlockPos(pv[0], node[1], nx[2]);
+                BlockPos c2 = new BlockPos(nx[0], node[1], pv[2]);
+                if (solid(c1) || solid(c1.above()) || solid(c2) || solid(c2.above())) {
+                    return Math.abs(me.getY() - node[1]) < 0.6
+                            && Math.abs(me.getX() - (node[0] + 0.5)) <= 0.18
+                            && Math.abs(me.getZ() - (node[2] + 0.5)) <= 0.18;
+                }
+            }
+        }
         BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
         if (feet.getX() == node[0] && feet.getY() == node[1] && feet.getZ() == node[2]) return true;
         return Math.abs(me.getY() - node[1]) < 0.6
