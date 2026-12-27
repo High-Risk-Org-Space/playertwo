@@ -1070,16 +1070,20 @@ public final class Navigation {
         // clear level stretches; the companion has no hunger to spend, so terrain
         // priced by the plan is what gates speed.
         int maxEnd = host.approachIndex();
-        while (maxEnd + 1 < host.approachNodes().size() && maxEnd - host.approachIndex() < 12) {
-            int[] a = host.approachNodes().get(maxEnd), b = host.approachNodes().get(maxEnd + 1);
-            // Level only: string-pulling at speed across step-up bridge nodes
-            // overshot the edge into lava beside the route (seed 63, died at
-            // 13.87,-56.45,3.18). Steps keep the careful single-cell step.
-            if (b[1] != a[1]) break;
-            BlockPos bp = new BlockPos(b[0], b[1], b[2]);
-            if (solid(bp) || solid(bp.above()) || !solid(bp.below())
-                    || !level().getFluidState(bp).isEmpty()) break;
-            maxEnd++;
+        if (!isWalledTurn(maxEnd)) {
+            while (maxEnd + 1 < host.approachNodes().size() && maxEnd - host.approachIndex() < 12) {
+                int[] a = host.approachNodes().get(maxEnd), b = host.approachNodes().get(maxEnd + 1);
+                // Level only: string-pulling at speed across step-up bridge nodes
+                // overshot the edge into lava beside the route (seed 63, died at
+                // 13.87,-56.45,3.18). Steps keep the careful single-cell step.
+                if (b[1] != a[1]) break;
+                BlockPos bp = new BlockPos(b[0], b[1], b[2]);
+                if (solid(bp) || solid(bp.above()) || !solid(bp.below())
+                        || !level().getFluidState(bp).isEmpty()) break;
+                maxEnd++;
+                // Walled turns require <=0.18 centering in arrived(); stop pulling at the turn node so we center instead of clipping its wall.
+                if (isWalledTurn(maxEnd)) break;
+            }
         }
         int runEnd = host.approachIndex();
         // The step into the next node must itself be level to pull through it.
@@ -1160,12 +1164,19 @@ public final class Navigation {
         double x0 = me.getX(), y0 = me.getY(), z0 = me.getZ();
         double x1 = node[0] + 0.5, y1 = node[1], z1 = node[2] + 0.5;
         double dist = Math.hypot(x1 - x0, z1 - z0);
+        double px = dist > 1e-4 ? -(z1 - z0) / dist * 0.22 : 0;
+        double pz = dist > 1e-4 ? (x1 - x0) / dist * 0.22 : 0;
         int steps = Math.max(1, (int) Math.ceil(dist / 0.25));
         for (int i = 1; i <= steps; i++) {
             double t = (double) i / steps;
             double x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
             BlockPos feet = BlockPos.containing(x, y + 0.1, z);
             if (solid(feet) || solid(feet.above())) return false;
+            if (dist * t >= 0.35 && (px != 0 || pz != 0)) {
+                BlockPos left = BlockPos.containing(x + px, y + 0.1, z + pz);
+                BlockPos right = BlockPos.containing(x - px, y + 0.1, z - pz);
+                if (solid(left) || solid(left.above()) || solid(right) || solid(right.above())) return false;
+            }
             // Floor within one step below the line: a drop or gap on the line means the
             // pull would steer over air the plan intended to bridge or step around.
             if (!solid(feet.below()) && !solid(feet.below(2))) return false;
@@ -1252,6 +1263,18 @@ public final class Navigation {
     }
 
     public void placementNeeded(BlockPos work) {
+        if (host.restocking()) {
+            // Already restocking because scaffold ran out: replan digging-only instead of loop-clearing.
+            host.dbg("restock approach needs blocks to place: replanning to " + work.toShortString() + " digging only");
+            BlockPos keep = host.approachTarget();
+            int replans = host.approachReplans();
+            host.clearApproach("restocking: replanning digging only");
+            host.approachTarget(keep);
+            host.approachReplans(replans);
+            host.approachRestockTried(true);
+            host.startApproach(work, false);
+            return;
+        }
         if (!host.approachRestockTried() && me.tickCount >= host.restockBlockedUntil()) {
             int want = Math.min(64, Math.max(RESTOCK, host.approachPlacements() + 4));
             // Clear the committed approach so restock()'s gotoWithinReach(block) walks to the
@@ -1263,7 +1286,6 @@ public final class Navigation {
             host.dbg("approach needs blocks to place: collecting " + host.restockWant());
             return;
         }
-        if (host.restocking()) return; // still fetching; mineStep drives restock() above the approach
         host.dbg("no blocks to place and none to collect: replanning to " + work.toShortString() + " digging only");
         BlockPos keep = host.approachTarget();
         int replans = host.approachReplans();

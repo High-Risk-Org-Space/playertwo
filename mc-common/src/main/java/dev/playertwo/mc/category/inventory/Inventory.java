@@ -404,7 +404,7 @@ public final class Inventory {
             return false;
         }
         BlockPos at = host.restockAt();
-        if (at != null && level().getBlockState(at).isAir()) { host.restockAt(null); at = null; }
+        if (at != null && (level().getBlockState(at).isAir() || host.isSkipped(at))) { host.restockAt(null); at = null; }
         if (at == null && restockDry >= 6) {
             restockDry = 0;
             host.restocking(false);

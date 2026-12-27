@@ -98,6 +98,8 @@ public final class Planning {
         if (wdWasEscaping && !escaping && host.surfaceHere()) {
             host.stuckLevel(0); wdEscapeTried = false; wdStuckOrigin = null; host.wdProgressTick(t); host.pendingAbort(false);
         }
+        // Active step (walkTo/ranch/etc.) cleared escaping before surfacing without progress: abort now instead of suppressing stuckAbort.
+        boolean escapeClearedMidStuck = wdWasEscaping && !escaping && !host.surfaceHere() && !host.me().isInWater() && host.stuckLevel() >= 2;
         wdWasEscaping = escaping;
         int inv = 0;
         inv = host.carriedCount();
@@ -116,6 +118,10 @@ public final class Planning {
         if (host.jobItem() != null && host.count(host.jobItem()) > host.jobHaveMark()) { host.jobHaveMark(host.count(host.jobItem())); host.jobTicks(0); }
         if (gained) { host.stuckLevel(0); wdEscapeTried = false; wdStuckOrigin = null; }
         host.wdInv(inv); host.wdMining(host.mining());
+        if (escapeClearedMidStuck && !moved && !gained && !dug && host.station() == null) {
+            host.pendingAbort(true);
+            return;
+        }
         // An approach route being followed is bounded work, not being stuck: its step timeout
         // replans, and after three replans the block is skipped for five minutes. Aborting the
         // job here instead is what turned unreachable ore into a watchdog loop (issue #64).
@@ -154,13 +160,18 @@ public final class Planning {
         // path failing) is only ~3 below the heightmap, so below(6) never fired and
         // every gather failed "can't get to" in place (foundation run 50664070271).
         boolean enclosed = host.enclosedHere();
+        boolean escapeStarted = false;
         if (host.stuckLevel() >= 2 && !wdEscapeTried && !host.level().dimensionType().hasCeiling() && (host.belowWide(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) {
             wdEscapeTried = true;
+            escapeStarted = true;
             host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up");
         }
+        wdWasEscaping = host.escaping();
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
-        if (host.stuckLevel() >= 2 && !host.escaping()
+        // When an active step ignores escaping (stuckLevel >= 3 without ascend resetting pendingAbort) or
+        // prospecting is stale/stopped, do not suppress pendingAbort forever.
+        if (host.stuckLevel() >= 2 && (!host.escaping() || host.stuckLevel() >= 3 && !escapeStarted)
                 && (!host.prospectActive() || t - host.lastProspectTick() >= 200 || host.stuckLevel() >= 14))
             host.pendingAbort(true); // active prospecting relocates itself; abort when stale/stopped (diamond run 52102105335) or after 1400t, while avoiding surface abort loops (run 50797557370)
         else if (host.me().onGround()) host.me().getJumpControl().jump();
@@ -350,6 +361,12 @@ public final class Planning {
     public Status searchStep(Source src, boolean dwellAtEndpoint) {
         if ((src.search() == Source.Search.SURFACE || src.search() == Source.Search.WATERSIDE)
                 && !host.surfaceHere() && !host.escaping() && !host.me().isInWater() && host.startEscape("search")) return Status.RUNNING;
+        // Step back down our own scaffold pillar before walking cross-country search legs so we don't strand atop a drop.
+        if (!host.scaffold().isEmpty() && host.scaffold().contains(host.me().blockPosition().below())
+                && host.tearDownScaffold() == Status.RUNNING) {
+            markWork();
+            return Status.RUNNING;
+        }
         if (host.searchPlan() == null) {
             BlockPos origin = host.jobAnchor() != null ? host.jobAnchor() : host.me().blockPosition();
             // Habitat targeting: bearings ordered by per-biome habitat
@@ -364,8 +381,7 @@ public final class Planning {
             host.event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + host.searchPlan().describe());
         }
         if (host.searchPlan().exhausted()) {
-            if (src.kind() == Source.Kind.MOB && host.jobItem() != null
-                    && host.count(host.jobItem()) > host.jobBaseline()) {
+            if (host.jobItem() != null && host.count(host.jobItem()) > host.jobBaseline()) {
                 host.event("gather", "search", "reanchor", host.me().blockPosition(),
                         src.id() + " gained items during patrol; re-anchoring search");
                 host.jobAnchor(host.me().blockPosition());
@@ -373,6 +389,17 @@ public final class Planning {
                 host.searchPlan(null);
                 host.searchLegTarget(null);
                 return Status.RUNNING;
+            }
+            if (src.kind() != Source.Kind.RANCH) {
+                BlockPos here = host.me().blockPosition();
+                BlockPos oldAnchor = host.jobAnchor();
+                if (oldAnchor != null && here.distSqr(oldAnchor) >= 32 * 32) {
+                    host.jobAnchor(here);
+                } else {
+                    int shift = Math.max(host.searchPlan().maxRadius(), 64);
+                    BlockPos base = oldAnchor != null ? oldAnchor : here;
+                    host.jobAnchor(base.offset(shift, 0, 0));
+                }
             }
             String why = "searched every ring/bearing around " + host.searchPlan().describe()
                     + " without finding " + src.id();
@@ -592,18 +619,19 @@ public final class Planning {
         // the body offset/fallen just out of reach, replanning to a 5-minute
         // skip (bridge-to-log run 51281699069). 2.8 forced one extra bridge
         // node the executor fell from (run 51283463657); 3.1 keeps margin both ways.
+        boolean place = allowPlacement && !host.restocking();
         var plan = ApproachPath.plan(host.voxelWorld(work), new int[]{here.getX(), here.getY(), here.getZ()},
-                new int[]{work.getX(), work.getY(), work.getZ()}, 3.1, 6, allowPlacement);
-        if (plan == null && allowPlacement) { startApproach(work, false); return; }
+                new int[]{work.getX(), work.getY(), work.getZ()}, 3.1, 6, place);
+        if (plan == null && place) { startApproach(work, false); return; }
         if (plan == null) {
             skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
             return;
         }
         if (!commitPath(work, work, plan.nodes(), plan.placements(), false,
-                allowPlacement ? "approach planned" : "approach planned digging only")) return;
+                place ? "approach planned" : "approach planned digging only")) return;
         host.me().getNavigation().stop();
         host.dbg("approach to " + work.toShortString() + ": " + plan.nodes().size() + " steps, "
-                + plan.placements() + " blocks to place" + (allowPlacement ? "" : " (digging only)"));
+                + plan.placements() + " blocks to place" + (place ? "" : " (digging only)"));
     }
 
     /** The arrangement in use for this recipe: the variant ensureSetup chose, else the pack's first. */

@@ -217,9 +217,12 @@ public final class Placer {
                 host.scaffold().pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
             if (!Recognition.isScaffoldBlock(level(), me.blockPosition(), BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { host.scaffold().pop(); teardownTargets.remove(top); continue; }
-            // Never mine the support directly under the body: teardown after exact
-            // arrival dropped the companion one cell short of the reached target.
-            if (top.equals(me.blockPosition().below())) { host.scaffold().pop(); host.transitScaffold().add(top); teardownTargets.remove(top); continue; }
+            // Never mine the support directly under the body when resting atop ground/shallow ledge:
+            // let high-pillar teardowns (>3 open below) reach step-back below so diagonal/stepped pillars can unwind.
+            if (top.equals(me.blockPosition().below())
+                    && !(host.open(top.below()) && host.open(top.below(2)) && host.open(top.below(3)))) {
+                host.scaffold().pop(); host.transitScaffold().add(top); teardownTargets.remove(top); continue;
+            }
             // Station platform beside a pillar (stair-down pillar craft): makeRoom
             // places cobble at the adjacent feet-1 cell, then stationCraft tears
             // scaffold down before placing the station, and makeRoom places it
@@ -254,15 +257,20 @@ public final class Placer {
             }
             scaffoldTarget = null;
             me.getNavigation().stop();
-            // Never dig the end of a bridge from on top of it: step back first.
+            // Never dig the end of a bridge from on top of it: step back first (including diagonal/step-down pillar stairs).
             if (top.equals(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ())) && host.open(top.below()) && host.open(top.below(2)) && host.open(top.below(3))) {
                 boolean stepped = false;
-                for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                    BlockPos back = top.relative(dir);
-                    // Same-level landing, or step up onto a solid block beside
-                    // the scaffold (the platform the bridge started from).
+                int[][] stepOffsets = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}};
+                for (int[] off : stepOffsets) {
+                    int dx = off[0], dz = off[1];
+                    BlockPos back = top.offset(dx, 0, dz);
+                    boolean diagClear = dx == 0 || dz == 0 || (host.open(top.offset(dx, 1, 0)) && host.open(top.offset(0, 1, dz)));
+                    if (!diagClear) continue;
+                    // Same-level landing, step up, or step down 1 block along the pillar stair.
                     if (!host.open(back) && host.open(back.above()) && host.open(back.above(2))) {
                         me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
+                    } else if (!host.open(back.below()) && host.open(back) && host.open(back.above())) {
+                        me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY(), back.getZ() + 0.5, 0.6);
                     } else if (!host.open(back.above()) && host.open(back.above(2)) && host.open(back.above(3))) {
                         if (me.onGround()) me.getJumpControl().jump();
                         me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 2, back.getZ() + 0.5, 1.0);
