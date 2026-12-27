@@ -161,7 +161,6 @@ public final class Breaking {
             return host.searchStep(src, false);
         }
         // Water carried, no lava in sight: get onto dry land before digging down to the lava level and branching.
-        host.clearSearchLeg();
         if (!src.id().equals(host.prospectId())) {
             host.prospectId(src.id());
             host.prospectCursor(null);
@@ -179,16 +178,21 @@ public final class Breaking {
             }
             if (castDryTarget == null && (castDryScanTick == 0 || me.tickCount - castDryScanTick >= 20)) {
                 castDryScanTick = me.tickCount;
-                castDryTarget = host.findDrySpot(castDryTicks > 200);
+                castDryTarget = host.findDrySpot(castDryTicks > 100 || host.level().canSeeSky(p));
             }
             if (castDryTarget != null && ++castDryTicks <= 2400) {
-                host.noteProgress();
+                host.clearSearchLeg();
+                if (host.approachNodes() != null) host.noteProgress();
                 host.travelNav(castDryTarget);
                 return Status.RUNNING;
             }
-            // In open water with no dry land found yet: swim/search on surface instead of stairDown into the ocean.
-            if (!host.solid(p.below()) || !host.level().getFluidState(p.below()).isEmpty()) {
+            if (castDryTarget != null && !castDryTarget.equals(p)) {
+                host.skipBlock(castDryTarget, "cast dry spot unreachable");
+            }
+            // In water with no reachable dry land yet: swim/search on surface instead of stairDown into water.
+            if (me.isInWater() || !host.solid(p.below()) || !host.level().getFluidState(p.below()).isEmpty()) {
                 clearCastDryApproach("casting relocation on surface");
+                castDryScanTick = me.tickCount;
                 return host.searchStep(src, false);
             }
             clearCastDryApproach("dry relocation ended");
@@ -199,7 +203,10 @@ public final class Breaking {
             castDryTicks = 0;
             castDryTarget = null;
             castDryScanTick = 0;
+        } else {
+            castDryTicks = 0;
         }
+        host.clearSearchLeg();
         int lavaY = host.level().getMinBuildHeight() + 10;
         if (p.getY() > lavaY + 1) { clearCastTunnel(false); host.stairDown(p); return Status.RUNNING; }
         if (p.getY() < lavaY - 1) { clearCastTunnel(false); host.stairUp(p); return Status.RUNNING; }

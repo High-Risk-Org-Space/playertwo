@@ -480,8 +480,8 @@ public final class Finder {
         }
         BlockPos p = me.blockPosition();
         if (prospectMoveStep()) return true;
-        if (me.isInWater() || (prospectDryTarget != null && !isDryLanding(p, prospectDryTarget))) {
-            if (me.isInWater()) prospectWaterTicks++;
+        if (me.isInWater()) {
+            prospectWaterTicks++;
             if (prospectDryTarget != null && !isValidDryTarget(prospectDryTarget)) {
                 prospectDryTarget = null;
                 prospectDryScanTick = 0;
@@ -527,6 +527,7 @@ public final class Finder {
 
     public boolean isValidDryTarget(BlockPos pos) {
         return !host.isSkipped(pos)
+                && !(me.isInWater() && pos.equals(me.blockPosition()))
                 && level().getFluidState(pos).isEmpty()
                 && level().getFluidState(pos.above()).isEmpty();
     }
@@ -558,6 +559,8 @@ public final class Finder {
             if (nearbySpot != null) return nearbySpot;
         }
         BlockPos mePos = me.blockPosition();
+        BlockPos bestInland = null;
+        double bestInlandDist = Double.MAX_VALUE;
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
         for (int dx = -128; dx <= 128; dx += 4) {
@@ -571,18 +574,25 @@ public final class Finder {
                 if (!host.solid(cand.below()) || !level().getFluidState(cand.below()).isEmpty()) continue;
                 if (!isValidDryTarget(cand)) continue;
                 int dryNeighbors = 0;
+                boolean feetWetEdge = false;
                 for (Direction dir : Direction.Plane.HORIZONTAL) {
+                    if (!level().getFluidState(cand.relative(dir)).isEmpty()) feetWetEdge = true;
                     BlockPos adjBelow = cand.below().relative(dir);
                     if (host.solid(adjBelow) && level().getFluidState(adjBelow).isEmpty()) dryNeighbors++;
                 }
                 if (dryNeighbors < 2) continue;
                 double d = mePos.distSqr(cand);
+                if (!feetWetEdge && dryNeighbors == 4 && d < bestInlandDist) {
+                    bestInlandDist = d;
+                    bestInland = cand;
+                }
                 if (d < bestDist) {
                     bestDist = d;
                     best = cand;
                 }
             }
         }
+        if (bestInland != null) return bestInland;
         return best != null ? best : (preferShore ? findNearbyDrySpot() : null);
     }
 
