@@ -214,7 +214,13 @@ final class Explorer {
                     beginLeg(new Point(found.getX(), found.getZ()), "found");
                 }
             } else if (task.kind().equals("stronghold") && throwsUsed > 0) {
-                BlockPos found = scan(STRONGHOLD_BLOCKS, 20, 4);
+                // Only stop early on an exposed end portal frame, or stronghold bricks underground near the
+                // triangulated estimate; surface ruined portals and ocean ruins far away must not stop the walk.
+                BlockPos found = scan(Set.of("minecraft:end_portal_frame"), 20, 1);
+                if (found == null && estimate != null && here().dist(estimate) <= 128) {
+                    BlockPos bricks = scan(STRONGHOLD_BLOCKS, 20, 4);
+                    if (bricks != null && bricks.getY() < 50) found = bricks;
+                }
                 if (found != null) {
                     body.say("Stronghold blocks here, around " + found.getX() + ", " + found.getZ() + " - this is it.");
                     me.getNavigation().stop();
