@@ -92,7 +92,7 @@ final class Explorer {
 
     // portal travel / end entry
     private boolean portalLegTried;
-    private int endStartedAt, endProgressTick, digTurns, shaftRelocates, oceanProbes;
+    private int endStartedAt, endProgressTick, digTurns, shaftRelocates, oceanProbes, endApproachFails;
     private boolean searchingDryLand, oceanFloorEntryTried;
     private BlockPos seafloorTarget;
     private int seafloorUntil;
@@ -169,6 +169,7 @@ final class Explorer {
         digTurns = 0;
         shaftRelocates = 0;
         oceanProbes = 0;
+        endApproachFails = 0;
         searchingDryLand = false;
         oceanFloorEntryTried = false;
         seafloorTarget = null;
@@ -205,6 +206,10 @@ final class Explorer {
         } else if (goal.kind().equals("nether") || goal.kind().equals("overworld")) {
             phase = "portal";
         } else if (goal.kind().equals("end")) {
+            if (!body.dimensionId().equals("minecraft:overworld")) {
+                phase = "end";
+                return;
+            }
             Point sh = rememberedStronghold();
             if (sh != null) {
                 endOrigin = sh;
@@ -221,7 +226,7 @@ final class Explorer {
                         relocateAscendTick = me.tickCount;
                         relocateBestY = me.getBlockY();
                     } else {
-                        beginLeg(sh, "end");
+                        beginEndApproachHop();
                     }
                     return;
                 }
@@ -581,6 +586,7 @@ final class Explorer {
             }
             case "sweep" -> nextSweepLeg();
             case "portal" -> { phase = "portal"; yield Status.RUNNING; }
+            case "end_approach" -> { beginEndApproachHop(); yield Status.RUNNING; }
             case "end" -> { phase = "end"; roamTarget = null; roamEscapeUntil = 0; nextRoamScanTick = 0; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); lastDigMovePos = me.blockPosition(); lastDigMoveTick = me.tickCount; yield Status.RUNNING; }
             default -> Status.SUCCESS;
         };
@@ -590,13 +596,38 @@ final class Explorer {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
         if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
-        if (afterLeg.equals("end")) { phase = "end"; roamTarget = null; roamEscapeUntil = 0; nextRoamScanTick = 0; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); lastDigMovePos = me.blockPosition(); lastDigMoveTick = me.tickCount; return Status.RUNNING; }
+        if (afterLeg.equals("end_approach")) {
+            if (endOrigin != null && here().dist(endOrigin) <= 48) {
+                phase = "end";
+                return Status.RUNNING;
+            }
+            if (endOrigin != null && ++endApproachFails <= 4) {
+                Point hop = Exploration.cappedLeg(here(), endOrigin, MAX_LEG, 0);
+                double dx = hop.x() - here().x(), dz = hop.z() - here().z();
+                double len = Math.max(1, Math.hypot(dx, dz));
+                double side = endApproachFails % 2 == 0 ? 48 : -48;
+                beginLeg(hop.plus(-dz / len * side, dx / len * side), "end_approach");
+                return Status.RUNNING;
+            }
+            body.fail("I couldn't walk back to the stronghold - the ground blocks it");
+            return Status.FAILED;
+        }
+        if (afterLeg.equals("end") && (endOrigin == null || here().dist(endOrigin) <= 256)) { phase = "end"; roamTarget = null; roamEscapeUntil = 0; nextRoamScanTick = 0; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); lastDigMovePos = me.blockPosition(); lastDigMoveTick = me.tickCount; return Status.RUNNING; }
         if ((afterLeg.equals("throw") || afterLeg.equals("walk")) && body.count("minecraft:ender_eye") > 0) {
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
         }
         body.fail("I couldn't walk that way - the ground blocks it (cliff, lava or water I can't cross)");
         return Status.FAILED;
+    }
+
+    private void beginEndApproachHop() {
+        double rem = endOrigin == null ? 0 : here().dist(endOrigin);
+        if (rem <= MAX_LEG) {
+            beginLeg(endOrigin, "end");
+        } else {
+            beginLeg(Exploration.cappedLeg(here(), endOrigin, MAX_LEG, 0), "end_approach");
+        }
     }
 
     private Status nextSweepLeg() {
@@ -670,14 +701,15 @@ final class Explorer {
     }
 
     private Point rememberedStronghold() {
+        if (!body.dimensionId().equals("minecraft:overworld")) return null;
         var spot = WorldData.get(body.level().getServer()).orders(me.dataOwner()).place("stronghold");
         if (spot.isEmpty() || !spot.get().dim().equals("minecraft:overworld")) return null;
         return new Point(spot.get().x(), spot.get().z());
     }
 
     private Status endStep() {
-        if (phase.equals("leg")) return walkLeg();
         if (body.dimensionId().equals("minecraft:the_end")) return Status.SUCCESS;
+        if (phase.equals("leg")) return walkLeg();
         if (!body.dimensionId().equals("minecraft:overworld")) {
             body.fail("the end portal is in the overworld, and I'm not");
             return Status.FAILED;
@@ -792,7 +824,8 @@ final class Explorer {
             if (me.tickCount - relocateAscendTick <= 800 && body.escapeIfUnderground()) return Status.RUNNING;
             Point dest = pendingRelocate;
             pendingRelocate = null;
-            beginLeg(dest, "end");
+            if (dest.equals(endOrigin) && here().dist(endOrigin) > MAX_LEG) beginEndApproachHop();
+            else beginLeg(dest, "end");
             return Status.RUNNING;
         }
         // Inside or adjacent to visible stronghold rooms/corridors: explore connected passages before digging past them.
