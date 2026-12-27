@@ -92,7 +92,10 @@ final class Explorer {
 
     // portal travel / end entry
     private boolean portalLegTried;
-    private int endStartedAt, endProgressTick, digTurns, shaftRelocates;
+    private int endStartedAt, endProgressTick, digTurns, shaftRelocates, oceanProbes;
+    private boolean searchingDryLand, oceanFloorEntryTried;
+    private BlockPos seafloorTarget;
+    private int seafloorUntil;
     private double endBest;
     private int digDir; // 0 east, 1 south, 2 west, 3 north
     private int digY, lastDigY, lastDigMoveTick;
@@ -165,6 +168,11 @@ final class Explorer {
         digDir = 0;
         digTurns = 0;
         shaftRelocates = 0;
+        oceanProbes = 0;
+        searchingDryLand = false;
+        oceanFloorEntryTried = false;
+        seafloorTarget = null;
+        seafloorUntil = 0;
         cachedEmptyFrames = new ArrayList<>();
         cachedPortal = null;
         visitedEndCells.clear();
@@ -197,6 +205,27 @@ final class Explorer {
         } else if (goal.kind().equals("nether") || goal.kind().equals("overworld")) {
             phase = "portal";
         } else if (goal.kind().equals("end")) {
+            Point sh = rememberedStronghold();
+            if (sh != null) {
+                endOrigin = sh;
+                if (here().dist(sh) > 48) {
+                    int bx = me.getBlockX(), bz = me.getBlockZ();
+                    int surfY = body.level().hasChunk(bx >> 4, bz >> 4)
+                            ? body.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz)
+                            : 64;
+                    body.dbg("explore end: returning to remembered stronghold around "
+                            + (int) sh.x() + ", " + (int) sh.z());
+                    if (me.getBlockY() < surfY - 4) {
+                        pendingRelocate = sh;
+                        phase = "end_ascend";
+                        relocateAscendTick = me.tickCount;
+                        relocateBestY = me.getBlockY();
+                    } else {
+                        beginLeg(sh, "end");
+                    }
+                    return;
+                }
+            }
             phase = "end";
         } else if (goal.kind().startsWith("biome:") || goal.kind().startsWith("structure:")
                 || goal.kind().startsWith("other:")) {
@@ -236,6 +265,7 @@ final class Explorer {
                     if (bricks != null && bricks.getY() < 50) found = bricks;
                 }
                 if (found != null) {
+                    rememberStronghold(found);
                     body.say("Stronghold blocks here, around " + found.getX() + ", " + found.getZ() + " - this is it.");
                     me.getNavigation().stop();
                     return Status.SUCCESS;
@@ -363,6 +393,7 @@ final class Explorer {
                 + String.format(java.util.Locale.ROOT, "%.1f", eyeLast.y - throwAt.y) + " up");
         if (flat < 3.5 && !timedOutAlive) {
             // Straight up and down (or down): the stronghold is underfoot, as it is for a player.
+            rememberStronghold(me.blockPosition());
             body.say("The eye went " + (eyeLast.y < throwAt.y - 1 ? "down" : "straight up and down") + " here, around "
                     + me.getBlockX() + ", " + me.getBlockZ() + " - the stronghold should be below.");
             return Status.SUCCESS;
@@ -442,11 +473,13 @@ final class Explorer {
         body.dbg("explore: triangulated stronghold estimate " + (int) at.x() + ", " + (int) at.z()
                 + " (" + (int) away + " blocks away)");
         if (away <= 8 || (away <= AT_STRONGHOLD && confirmed)) {
+            rememberStronghold(new BlockPos((int) Math.round(at.x()), me.getBlockY(), (int) Math.round(at.z())));
             body.say("Two eyes agree the stronghold is around " + (int) at.x() + ", " + (int) at.z() + " - dig down there.");
             return Status.SUCCESS;
         }
         if (away <= CLOSE_ENOUGH) {
             if (confirmed && here().dist(prev.from()) <= CLOSE_ENOUGH) {
+                rememberStronghold(new BlockPos((int) Math.round(at.x()), me.getBlockY(), (int) Math.round(at.z())));
                 body.say("Two eyes agree the stronghold is around " + (int) at.x() + ", " + (int) at.z() + " - dig down there.");
                 return Status.SUCCESS;
             }
@@ -488,6 +521,16 @@ final class Explorer {
     }
 
     private Status walkLeg() {
+        if (afterLeg.equals("end") && searchingDryLand && me.tickCount % 20 == 0) {
+            Point dry = findDryShaftSite();
+            if (dry != null) {
+                searchingDryLand = false;
+                triedShafts.add(dry);
+                body.dbg("explore: spotted dry shaft site while probing at " + (int) dry.x() + ", " + (int) dry.z());
+                beginLeg(dry, "end");
+                return Status.RUNNING;
+            }
+        }
         Point at = here();
         double away = at.dist(legTo);
         if (away <= 6) return legArrived();
@@ -617,6 +660,21 @@ final class Explorer {
         return null;
     }
 
+    /** Persist the overworld stronghold coordinates so death/respawn during end entry walks back here. */
+    private void rememberStronghold(BlockPos pos) {
+        if (!body.dimensionId().equals("minecraft:overworld")) return;
+        WorldData data = WorldData.get(body.level().getServer());
+        data.orders(me.dataOwner()).place("stronghold", WorldData.spot(body.level(), pos));
+        data.changed();
+        body.dbg("end: remembered stronghold around " + pos.getX() + ", " + pos.getZ());
+    }
+
+    private Point rememberedStronghold() {
+        var spot = WorldData.get(body.level().getServer()).orders(me.dataOwner()).place("stronghold");
+        if (spot.isEmpty() || !spot.get().dim().equals("minecraft:overworld")) return null;
+        return new Point(spot.get().x(), spot.get().z());
+    }
+
     private Status endStep() {
         if (phase.equals("leg")) return walkLeg();
         if (body.dimensionId().equals("minecraft:the_end")) return Status.SUCCESS;
@@ -676,6 +734,8 @@ final class Explorer {
             }
             cachedEmptyFrames = new ArrayList<>(emptyFrames);
             cachedPortal = portal;
+            if (portal != null) rememberStronghold(portal);
+            else if (nearestFrame != null) rememberStronghold(nearestFrame);
         }
         if (portal != null) {
             phase = "end"; pendingRelocate = null;
@@ -719,6 +779,16 @@ final class Explorer {
                 relocateBestY = me.getBlockY();
                 relocateAscendTick = me.tickCount;
             }
+            BlockPos cur = me.blockPosition();
+            if (cur.getY() < 55) {
+                for (BlockPos adj : List.of(cur.above(2), cur.offset(1, 1, 0), cur.offset(-1, 1, 0),
+                        cur.offset(0, 1, 1), cur.offset(0, 1, -1))) {
+                    if (!body.level().getFluidState(adj).isEmpty() && body.placeBlock(adj)) {
+                        body.dbg("end: plugged fluid while ascending at " + adj.toShortString());
+                        break;
+                    }
+                }
+            }
             if (me.tickCount - relocateAscendTick <= 800 && body.escapeIfUnderground()) return Status.RUNNING;
             Point dest = pendingRelocate;
             pendingRelocate = null;
@@ -728,6 +798,8 @@ final class Explorer {
         // Inside or adjacent to visible stronghold rooms/corridors: explore connected passages before digging past them.
         Status roamStatus = roamStronghold();
         if (roamStatus != null) return roamStatus;
+        Status waterEntry = handleSurfaceWater();
+        if (waterEntry != null) return waterEntry;
         // No frames or connected stronghold frontiers in loaded chunks: dig down from here, scanning as we go.
         if (me.getBlockY() <= -45) {
             if (relocateShaft("reached Y=" + me.getBlockY() + " with no portal room")) return Status.RUNNING;
@@ -737,12 +809,97 @@ final class Explorer {
         return digStair();
     }
 
+    /** Avoid burning shaft relocations trying to dig open ocean water: find dry land or burrow under shallow seafloor. */
+    private Status handleSurfaceWater() {
+        if (sawStronghold) return null;
+        if (seafloorTarget != null) return stepSeafloorEntry();
+        BlockPos p = me.blockPosition();
+        if (p.getY() < 52) return null;
+        if (body.level().getFluidState(p).isEmpty() && body.level().getFluidState(p.above()).isEmpty()) return null;
+        Point dry = findDryShaftSite();
+        if (dry != null && here().dist(dry) >= 6) {
+            triedShafts.add(dry);
+            searchingDryLand = false;
+            body.dbg("end: surface water at " + p.toShortString() + ", moving to dry site " + (int) dry.x() + ", " + (int) dry.z());
+            beginLeg(dry, "end");
+            return Status.RUNNING;
+        }
+        if (oceanProbes < 5) {
+            int[][] probes = {{160, 0}, {-160, 0}, {0, 160}, {0, -160}, {0, 0}};
+            Point probe = endOrigin.plus(probes[oceanProbes][0], probes[oceanProbes][1]);
+            oceanProbes++;
+            searchingDryLand = oceanProbes < 5;
+            body.dbg("end: surface ocean around " + p.toShortString() + ", probing #" + oceanProbes
+                    + " -> " + (int) probe.x() + ", " + (int) probe.z());
+            beginLeg(probe, "end");
+            return Status.RUNNING;
+        }
+        if (!oceanFloorEntryTried) {
+            oceanFloorEntryTried = true;
+            BlockPos site = findSeafloorSite();
+            if (site != null) {
+                seafloorTarget = site;
+                seafloorUntil = me.tickCount + 800;
+                body.dbg("end: no dry land near ocean stronghold, entering via seafloor at " + site.toShortString());
+                return stepSeafloorEntry();
+            }
+        }
+        return null;
+    }
+
+    private BlockPos findSeafloorSite() {
+        ServerLevel level = body.level();
+        BlockPos best = null;
+        int bestY = -1;
+        for (int dx = -48; dx <= 48; dx += 4) for (int dz = -48; dz <= 48; dz += 4) {
+            int bx = (int) Math.floor(endOrigin.x()) + dx, bz = (int) Math.floor(endOrigin.z()) + dz;
+            if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
+            int sy = level.getHeight(Heightmap.Types.OCEAN_FLOOR, bx, bz);
+            if (sy < 34 || sy >= 58 || sy <= bestY) continue;
+            BlockPos top = new BlockPos(bx, sy - 1, bz);
+            BlockState st = level.getBlockState(top);
+            if (!st.isSolid() || st.getBlock() instanceof net.minecraft.world.level.block.FallingBlock) continue;
+            bestY = sy;
+            best = new BlockPos(bx, sy, bz);
+        }
+        return best;
+    }
+
+    private Status stepSeafloorEntry() {
+        if (me.tickCount > seafloorUntil) { seafloorTarget = null; return null; }
+        ServerLevel level = body.level();
+        if (me.getBlockY() > seafloorTarget.getY() - 3
+                && me.blockPosition().distSqr(seafloorTarget) > 12) {
+            body.travelNav(seafloorTarget);
+            return Status.RUNNING;
+        }
+        BlockPos roof = seafloorTarget.below();
+        for (int dy = 1; dy <= 3; dy++) {
+            BlockPos c = seafloorTarget.below(dy);
+            BlockState st = level.getBlockState(c);
+            if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
+                if (!body.mayChange(c)) { seafloorTarget = null; return null; }
+                body.fakePlayer().gameMode.destroyBlock(c);
+                return Status.RUNNING;
+            }
+        }
+        if (me.getBlockY() > seafloorTarget.getY() - 3) {
+            body.travelNav(seafloorTarget.below(3));
+            return Status.RUNNING;
+        }
+        if (!level.getBlockState(roof).isSolid()) {
+            body.placeBlock(roof);
+        }
+        seafloorTarget = null;
+        return Status.RUNNING;
+    }
+
     private Point findDryShaftSite() {
         ServerLevel level = body.level();
         Point best = null;
         double bestDist = Double.MAX_VALUE;
-        for (int dx = -160; dx <= 160; dx += 8) {
-            for (int dz = -160; dz <= 160; dz += 8) {
+        for (int dx = -224; dx <= 224; dx += 8) {
+            for (int dz = -224; dz <= 224; dz += 8) {
                 double tx = endOrigin.x() + dx, tz = endOrigin.z() + dz;
                 int bx = (int) Math.floor(tx), bz = (int) Math.floor(tz);
                 if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
@@ -918,6 +1075,7 @@ final class Explorer {
         BlockPos pos = me.blockPosition();
         if (pos.getY() <= 55 && !sawStronghold && me.tickCount % 10 == 0 && hasVisibleStrongholdBlock(pos)) {
             sawStronghold = true;
+            rememberStronghold(pos);
             nextRoamScanTick = 0;
             body.dbg("end: entered stronghold near " + pos.toShortString());
         }
