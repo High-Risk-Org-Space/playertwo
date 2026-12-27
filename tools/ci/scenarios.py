@@ -978,7 +978,7 @@ def enchant_bottles_from_storage(ox):
 
 def experience(ox):
     """Experience of its own from the three ordinary sources: mining ore, emptying a furnace, a kill."""
-    cmds = [f"fill {ox+7} -60 4 {ox+8} -60 5 minecraft:diamond_ore", f"summon minecraft:husk {ox+10} -60 9"]
+    cmds = [f"fill {ox+7} -60 4 {ox+8} -60 5 minecraft:diamond_ore", f"summon minecraft:husk {ox+10} -60 9 {{NoAI:1b,PersistenceRequired:1b}}"]
     gear = ["companion give minecraft:iron_pickaxe 1", "companion give minecraft:iron_sword 1",
             "companion give minecraft:furnace 1", "companion give minecraft:raw_iron 4", "companion give minecraft:coal 1"]
     order = "get 4 diamond then get 4 iron ingot then guard 8"
