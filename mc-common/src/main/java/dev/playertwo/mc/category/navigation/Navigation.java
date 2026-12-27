@@ -969,7 +969,8 @@ public final class Navigation {
                 // the body at the wall, and the step into the opened cell starts from
                 // motion instead of a standstill. Falling columns already returned
                 // above with holdPosition, so this never presses under a column.
-                me.getMoveControl().setWantedPosition(c.x, c.y, c.z, 0.6);
+                Vec3 aim = laneEntryTarget(prev, next, c);
+                me.getMoveControl().setWantedPosition(aim.x, aim.y, aim.z, 0.6);
                 return;
             }
         }
@@ -1085,8 +1086,30 @@ public final class Navigation {
                 // Survivor's swim-down applies downward velocity directly.
                 me.setDeltaMovement(me.getDeltaMovement().x, -0.15, me.getDeltaMovement().z);
             }
-            me.getMoveControl().setWantedPosition(c.x, c.y, c.z, swimExit || stepUp || swimDown ? 1.2 : nextClear ? 1.0 : 0.7);
+            Vec3 aim = laneEntryTarget(prev, next, c);
+            double spd = !aim.equals(c) ? 1.0 : (swimExit || stepUp || swimDown ? 1.2 : nextClear || swimStep ? 1.0 : 0.7);
+            me.getMoveControl().setWantedPosition(aim.x, aim.y, aim.z, spd);
         }
+    }
+
+    /**
+     * When entering {@code next} cardinally while still on the {@code prev} side and laterally
+     * overlapping a solid flank beside {@code next} (e.g. water current pushing into a tunnel corner),
+     * align laterally into {@code next}'s lane on {@code prev} before pushing forward into the wall.
+     */
+    private Vec3 laneEntryTarget(int[] prev, int[] next, Vec3 c) {
+        int mdx = next[0] - prev[0], mdz = next[2] - prev[2];
+        if (mdx == 0 && mdz != 0 && me.getBlockZ() != next[2] && Math.abs(me.getX() - c.x) > 0.18) {
+            int sx = me.getX() < c.x ? next[0] - 1 : next[0] + 1;
+            BlockPos flank = new BlockPos(sx, next[1], next[2]);
+            if (solid(flank) || solid(flank.above())) return new Vec3(c.x, prev[1], prev[2] + 0.5);
+        }
+        if (mdz == 0 && mdx != 0 && me.getBlockX() != next[0] && Math.abs(me.getZ() - c.z) > 0.18) {
+            int sz = me.getZ() < c.z ? next[2] - 1 : next[2] + 1;
+            BlockPos flank = new BlockPos(next[0], next[1], sz);
+            if (solid(flank) || solid(flank.above())) return new Vec3(prev[0] + 0.5, prev[1], c.z);
+        }
+        return c;
     }
 
     public boolean corridorClear(int[] node) {
