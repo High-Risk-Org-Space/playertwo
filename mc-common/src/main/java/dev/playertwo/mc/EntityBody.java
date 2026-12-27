@@ -2903,6 +2903,10 @@ final class EntityBody implements Body {
         public int noProgress(int value) { noProgress = value; return noProgress; }
         public boolean prospectActive() { return prospectActive; }
         public boolean prospectActive(boolean value) { prospectActive = value; return prospectActive; }
+        public String prospectId() { return prospectId; }
+        public void prospectId(String id) { prospectId = id; }
+        public BlockPos prospectCursor() { return prospectCursor; }
+        public void prospectCursor(BlockPos pos) { prospectCursor = pos; }
         public int lastProspectTick() { return lastProspectTick; }
         public int lastProspectTick(int value) { lastProspectTick = value; return lastProspectTick; }
         public boolean restocking() { return restocking; }
@@ -2948,6 +2952,9 @@ final class EntityBody implements Body {
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
         public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
         public void clearSearchLeg() { searchLegTarget = null; }
+        public void noteProgress() { EntityBody.this.noteProgress(); }
+        public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
+        public BlockPos placeableStandCell() { return EntityBody.this.placeableStandCell(); }
         public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
         public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
         public boolean stairUp(BlockPos p) { return EntityBody.this.stairUp(p); }

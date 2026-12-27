@@ -42,6 +42,7 @@ public final class Breaking {
     // Flatten state: only Breaking reads or writes it.
     private BlockPos flattenAt, flattenTarget;
     private int flattenSkipped;
+    private int castDryTicks;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
     private final Map<String, Double> digYieldCache = new HashMap<>();
 
@@ -100,9 +101,16 @@ public final class Breaking {
      * "couldn't find or reach" with no route (nether, run 51483212093).
      */
     public Status castStep(Source src) {
-        BlockPos lava = host.findBlock(net.minecraft.world.level.block.Blocks.LAVA);
+        return castStep(src, true);
+    }
+
+    private Status castStep(Source src, boolean scan) {
+        BlockPos lava = (!scan && host.prospectActive()) ? null : host.findBlock(net.minecraft.world.level.block.Blocks.LAVA);
         if (lava != null && !host.level().getFluidState(lava).isSource()) lava = null;
         if (host.count("minecraft:water_bucket") > 0 && lava != null) {
+            host.prospectActive(false);
+            host.clearSearchLeg();
+            castDryTicks = 0;
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(lava)) > REACH_SQ) {
                 host.travelNav(lava.above(2));
                 return Status.RUNNING;
@@ -118,12 +126,15 @@ public final class Breaking {
             return Status.RUNNING;
         }
         if (host.count("minecraft:water_bucket") == 0) {
+            host.prospectActive(false);
+            castDryTicks = 0;
             if (host.count("minecraft:bucket") == 0) {
                 host.endJob(); host.fail("I need a bucket to cast " + src.id() + " from lava and water");
                 return Status.FAILED;
             }
             BlockPos water = host.findBlock(net.minecraft.world.level.block.Blocks.WATER);
             if (water != null && host.level().getFluidState(water).isSource()) {
+                host.clearSearchLeg();
                 if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(water)) > REACH_SQ) {
                     host.travelNav(water.above(1));
                     return Status.RUNNING;
@@ -131,17 +142,36 @@ public final class Breaking {
                 host.removeItems("minecraft:bucket", 1);
                 host.giveItem("minecraft:water_bucket", 1);
                 host.event("gather", "castStep", "fill", water, "filled water bucket for casting");
+                host.scanCooldown(0);
                 return Status.RUNNING;
             }
             return host.searchStep(src, false);
         }
-        // Water carried, no lava in sight: dig to the lava level and branch.
+        // Water carried, no lava in sight: get onto dry land before digging down to the lava level and branching.
+        host.clearSearchLeg();
+        if (!src.id().equals(host.prospectId())) {
+            host.prospectId(src.id());
+            host.prospectCursor(null);
+        } else if (host.prospectCursor() != null && host.prospectCursor().distSqr(me.blockPosition()) > 24 * 24) {
+            host.prospectCursor(null);
+        }
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
+        if (me.isInWater()) {
+            BlockPos dry = host.nearestDrySpot();
+            if (dry == null) dry = host.placeableStandCell();
+            if (dry != null && ++castDryTicks <= 2400) {
+                host.noteProgress();
+                host.travelNav(dry);
+                return Status.RUNNING;
+            }
+        } else if (me.onGround()) {
+            castDryTicks = 0;
+        }
         int lavaY = host.level().getMinBuildHeight() + 10;
         BlockPos p = me.blockPosition();
-        if (p.getY() > lavaY + 1) return host.stairDown(p) ? Status.RUNNING : Status.RUNNING;
-        if (p.getY() < lavaY - 1) return host.stairUp(p) ? Status.RUNNING : Status.RUNNING;
+        if (p.getY() > lavaY + 1) { host.stairDown(p); return Status.RUNNING; }
+        if (p.getY() < lavaY - 1) { host.stairUp(p); return Status.RUNNING; }
         host.branch(p);
         return Status.RUNNING;
     }
@@ -181,6 +211,7 @@ public final class Breaking {
                 // movement per 20 ticks, timing out pillar jumps and firing the 100-tick
                 // step-blocked detector on flat air (Wave 3 run 51865214227 s9/s11).
                 else if (host.approachTarget() != null && host.approachDrops()) return Status.RUNNING;
+                else if (src.search() == Source.Search.CAST) return castStep(src, false);
                 return Status.RUNNING; } // keep digging/searching between looks around
             host.scanCooldown(20);
             host.skipUntil().values().removeIf(t -> t < me.tickCount);

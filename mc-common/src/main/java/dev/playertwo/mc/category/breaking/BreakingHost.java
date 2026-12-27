@@ -61,6 +61,10 @@ public interface BreakingHost {
     int noProgress(int value);
     boolean prospectActive();
     boolean prospectActive(boolean value);
+    String prospectId();
+    void prospectId(String id);
+    BlockPos prospectCursor();
+    void prospectCursor(BlockPos pos);
     int lastProspectTick();
     int lastProspectTick(int value);
     boolean restocking();
@@ -106,6 +110,10 @@ public interface BreakingHost {
     void giveItem(String id, int n);
     void endJob();
     void travelNav(BlockPos to);
+    void clearSearchLeg();
+    void noteProgress();
+    BlockPos nearestDrySpot();
+    BlockPos placeableStandCell();
     Status searchStep(Source src, boolean dwellAtEndpoint);
     boolean stairDown(BlockPos p);
     boolean stairUp(BlockPos p);
