@@ -77,11 +77,14 @@ class Wave3CraftingPlanningTest {
     }
 
     @Test
-    void seenHerdStillRanchesAndUnseenCommonHerdKeepsProductionPrice() {
+    void seenHerdStillRanchesAndUnseenHerdReflectsHabitatPrior() {
         var seen = new SeenIndex();
         seen.prior("minecraft:cow", 1.2);
+        seen.prior("minecraft:mooshroom", 8.6);
         Source ranchCow = new Source(Source.Kind.RANCH, "minecraft:cow", 1, 18, "minecraft:wheat");
-        assertEquals(1.0, seen.factor(ranchCow), 1e-9);
+        Source ranchMooshroom = new Source(Source.Kind.RANCH, "minecraft:mooshroom", 1, 18, "minecraft:wheat");
+        assertEquals(1.2, seen.factor(ranchCow), 1e-9);
+        assertTrue(seen.factor(ranchCow) < seen.factor(ranchMooshroom));
         seen.replace(Map.of("minecraft:cow", 4));
         assertEquals(0.35, seen.factor(ranchCow), 1e-9);
     }

@@ -87,7 +87,10 @@ public interface CraftingHost {
     // Inventory
     int count(String item);
     Map<String, Integer> inventory();
+    Map<String, Integer> reservedItemsForFuel();
     void keepOrDrop(ItemStack stack);
+    boolean approachDrops();
+    boolean approachDrop(String item, double radius);
 
     // Perception
     boolean visible(BlockPos p);

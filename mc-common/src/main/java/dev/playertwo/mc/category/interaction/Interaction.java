@@ -58,6 +58,11 @@ public final class Interaction {
 
     private BlockPos chargeAltar;
     private String chargeOrbId;
+    private final java.util.Set<String> warnedUnexpected = new java.util.HashSet<>();
+
+    private void logUnexpectedOnce(String site, RuntimeException e) {
+        if (warnedUnexpected.add(site)) host.dbg("unexpected reflection error at " + site + ": " + e);
+    }
     private int chargePhase, chargeWait, chargeLpBefore, chargeLpSeen, chargeStill;
 
     public Interaction(InteractionHost host) {
@@ -371,7 +376,10 @@ public final class Interaction {
                                 for (var f2 : c2.getDeclaredFields())
                                     fields.append(f.getName()).append('.').append(f2.getName())
                                             .append(':').append(f2.getType().getSimpleName()).append(' ');
-                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                        } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                        } catch (RuntimeException e) {
+                            logUnexpectedOnce("enableIfFacing.augment", e);
+                        }
                     }
                 }
             host.dbg("if facing: no facing-mode map found at " + cell.toShortString() + " " + id
@@ -401,7 +409,10 @@ public final class Interaction {
                         }
                     } else if (v != null && f.getName().toLowerCase().contains("augment"))
                         set += enableFacingIn(v, depth + 1);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("enableFacingIn", e);
+                }
             }
         return set;
     }
@@ -459,7 +470,10 @@ public final class Interaction {
                                 var get = comp.getClass().getMethod("getStackInSlot", int.class);
                                 get.setAccessible(true);
                                 slot0 = get.invoke(comp, 0);
-                            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                            } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                            } catch (RuntimeException e) {
+                                logUnexpectedOnce("putIntoComponent.getSlot0", e);
+                            }
                             // Fill every empty slot with the same catalyst: each lens
                             // adds its weight (coal 10 + 6x8), and one lens lost to
                             // the modded ore table in split 51032858828.
@@ -478,13 +492,19 @@ public final class Interaction {
                                     Object after = get.invoke(comp, i);
                                     if (after instanceof ItemStack s && !s.isEmpty()) fitted++;
                                 }
-                            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                            } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                            } catch (RuntimeException e) {
+                                logUnexpectedOnce("putIntoComponent.fillSlots", e);
+                            }
                             be.setChanged();
                             host.setLastComponentFitted(fitted);
                             host.dbg("put into " + fieldName + " via " + m.getName() + " at " + cell.toShortString()
                                     + " slot0=" + slot0 + " fitted=" + fitted);
                             if (fitted > 0) return true;
-                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                        } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                        } catch (RuntimeException e) {
+                            logUnexpectedOnce("putIntoComponent.invoke", e);
+                        }
                     }
                 }
                 for (var f : c.getDeclaredFields()) {
@@ -495,7 +515,10 @@ public final class Interaction {
                             @SuppressWarnings("unchecked") var l = (List<Object>) list;
                             l.set(0, stack); be.setChanged(); return true;
                         }
-                    } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                    } catch (RuntimeException e) {
+                        logUnexpectedOnce("putIntoComponent.field", e);
+                    }
                 }
             }
             host.dbg(fieldName + " component " + comp.getClass().getName() + " methods=" + methods);
@@ -518,7 +541,8 @@ public final class Interaction {
             for (var f : c.getDeclaredFields())
                 if (f.getName().equals("transmitter")) {
                     try { f.setAccessible(true); transmitter = f.get(be); }
-                    catch (ReflectiveOperationException | RuntimeException ignored) {}
+                    catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {}
+                    catch (RuntimeException e) { logUnexpectedOnce("configurePipe.transmitter", e); }
                 }
         int set = 0;
         StringBuilder readBack = new StringBuilder();
@@ -543,27 +567,39 @@ public final class Interaction {
                                 if (String.valueOf(k).equals(want)) val = k;
                             if (val == null) continue;
                             m.invoke(transmitter, dir, val); set++;
-                        } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                        } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                        } catch (RuntimeException e) {
+                            logUnexpectedOnce("configurePipe.setConnectionTypeRaw", e);
+                        }
                     }
                 try {
                     var onMode = transmitter.getClass().getMethod("onModeChange", Direction.class);
                     onMode.setAccessible(true);
                     onMode.invoke(transmitter, dir);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("configurePipe.onModeChange", e);
+                }
             }
             for (String refresh : List.of("refreshConnections", "notifyTileChange")) {
                 try {
                     var m = transmitter.getClass().getMethod(refresh);
                     m.setAccessible(true);
                     m.invoke(transmitter);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("configurePipe." + refresh, e);
+                }
             }
             for (var dir : Direction.values()) {
                 try {
                     var get = transmitter.getClass().getMethod("getConnectionTypeRaw", Direction.class);
                     get.setAccessible(true);
                     readBack.append(dir.getName()).append('=').append(get.invoke(transmitter, dir)).append(' ');
-                } catch (ReflectiveOperationException | RuntimeException ignored) {}
+                } catch (ReflectiveOperationException | java.lang.reflect.InaccessibleObjectException ignored) {
+                } catch (RuntimeException e) {
+                    logUnexpectedOnce("configurePipe.getConnectionTypeRaw", e);
+                }
             }
         }
         be.setChanged();

@@ -98,10 +98,10 @@ class BuildTest {
         assertTrue(cells.contains("0,2,2") && cells.contains("0,2,0"), "roof over doorway and middle");
         assertFalse(cells.contains("0,0,0") || cells.contains("0,1,0"), "interior is hollow");
         assertTrue(cells.contains("0,-1,0") && cells.contains("-2,-1,-2"), "floor layer levels the site");
-        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.item().equals("minecraft:chest")
-                && pl.x() == -1 && pl.y() == 0 && pl.z() == -1), "a chest in the corner, crafted and placed");
-        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.item().equals(Blueprints.BED)
-                && pl.x() == 1 && pl.y() == 0 && pl.z() == -1), "a bed in the other corner, crafted, placed and slept in for respawn");
+        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.optional() && pl.item().equals("minecraft:chest")
+                && pl.x() == -1 && pl.y() == 0 && pl.z() == -1), "an optional chest in the corner, crafted and placed");
+        assertTrue(shelter.placements().stream().anyMatch(pl -> pl.exact() && pl.optional() && pl.item().equals(Blueprints.BED)
+                && pl.x() == 1 && pl.y() == 0 && pl.z() == -1), "an optional bed in the other corner, crafted, placed and slept in for respawn");
         assertTrue(shelter.finite());
     }
 
@@ -913,5 +913,21 @@ class BuildTest {
         assertTrue(ring.placements().stream().noneMatch(pl -> pl.x() == -2 && pl.z() == 0), "west doorway stays open");
         assertTrue(ring.placements().stream().filter(pl -> pl.item().equals("minecraft:bookshelf"))
                 .allMatch(pl -> Math.max(Math.abs(pl.x()), Math.abs(pl.z())) == 2 && pl.y() == 0));
+    }
+
+    @Test
+    void genericBlueprintWithOptionalPlacementSkipsUngettableInteriorAfterShell() {
+        var custom = new Goal.Build("custom hut", List.of(
+                new Goal.Placement(0, 0, 0, "minecraft:cobblestone", true),
+                new Goal.Placement(1, 0, 0, "minecraft:oak_fence", true, "", true)));
+        assertEquals(custom, GoalCodec.fromJson(GoalCodec.toJson(custom)).orElseThrow());
+        Fake f = new Fake();
+        f.ungatherable.add("minecraft:oak_fence");
+        Companion c = companion(f);
+        c.setGoal(custom);
+        run(c);
+        assertInstanceOf(Goal.Follow.class, c.goal());
+        assertEquals(Set.of("0,0,0"), f.placed, "shell built while optional interior skipped");
+        assertEquals(List.of("Built the custom hut."), f.said);
     }
 }

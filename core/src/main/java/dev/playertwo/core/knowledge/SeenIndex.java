@@ -71,6 +71,16 @@ public final class SeenIndex implements Availability {
     public boolean seen(Source s) { return count(s.id()) > 0; }
 
     @Override
+    public boolean inHabitat(Source s) { return !blocked.contains(s.id()); }
+
+    @Override
+    public double offHabitatFactor(Source s) {
+        if (s.kind() != Source.Kind.MOB || !blocked.contains(s.id())) return Double.POSITIVE_INFINITY;
+        Double prior = priors.get(s.id());
+        return prior != null ? prior : unseenMob;
+    }
+
+    @Override
     public double factor(Source s) {
         int n = count(s.id()); // for things that grow, only ripe ones are counted
         // Ripe and in sight is the cheapest source there is; the crop cost penalty exists for the unseen case.
@@ -113,20 +123,16 @@ public final class SeenIndex implements Availability {
         if (poi != null && n == 0) return poi;
         if (s.kind() == Source.Kind.RANCH) {
             if (n > 0) return 0.35;
-            // Unseen ranching is still a search for that species' habitat. Pricing every
-            // unseen herd at 1.0 made ranching rare mooshrooms for leather tie or beat
-            // hunting common cows, and the diamond-age enchanting table searched for
-            // mooshrooms while cows stood in the arena pen. Never cheaper than 1.0.
+            // Unseen ranching still has to discover that species' habitat: derive its
+            // unseen price continuously from the same habitat-rarity prior as other
+            // unseen sources (common cow ~1.7, rare mooshroom ~8.6), never a flat cutoff.
             Double herdPrior = priors.get(s.id());
-            // Common unseen herds (cow prior is about 1.7) stay at the production
-            // price 1.0, so cow ranching/luring still beats hunting. Only a
-            // genuinely rare, biome-locked herd (mooshroom prior about 8.6)
-            // takes the habitat-rarity penalty.
-            if (herdPrior != null && herdPrior >= 4.0) return Math.max(1.0, herdPrior);
-            return 1.0;
+            return herdPrior != null ? herdPrior : unseenMob;
         }
         Double prior = priors.get(s.id());
         double unseen = prior != null ? prior : (s.kind() == Source.Kind.BLOCK ? unseenBlock : unseenMob);
+        if (s.search() == Source.Search.PROSPECT && s.kind() == Source.Kind.BLOCK)
+            unseen = Math.min(unseenBlock, unseen * 2.0);
         // Abundance matters, not just presence: a shelter at spawn chose oak over the birch
         // forest around it because both species saturated at 1.0, then wandered 100+ blocks
         // failing to find 13 oak logs through every oak form before falling through to birch

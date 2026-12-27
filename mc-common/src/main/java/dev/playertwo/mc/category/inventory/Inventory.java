@@ -488,9 +488,10 @@ public final class Inventory {
 
     public void planksFromLogs() {
         int want = host.restockWant();
+        Map<String, Integer> reserved = reservedItems();
         for (var held : inventory().entrySet()) {
             String log = held.getKey();
-            int spare = held.getValue() - kept.getOrDefault(log, 0);
+            int spare = held.getValue() - reserved.getOrDefault(log, 0);
             if (spare <= 0 || scaffoldCount() >= want || !host.allowed(log)
                     || !new ItemStack(host.itemOf(log)).is(ItemTags.LOGS)) continue;
             for (String planks : SCAFFOLD_BLOCKS) {
@@ -644,9 +645,7 @@ public final class Inventory {
             most = spare;
             best = e.getKey();
         }
-        if (best != null) return best;
-        for (String id : SCAFFOLD_BLOCKS) if (inv.getOrDefault(id, 0) > 0) return id;
-        return null;
+        return best;
     }
 
     private static long toolScore(ItemStack s) {
@@ -656,7 +655,18 @@ public final class Inventory {
         return base + Math.max(0, s.getMaxDamage() - s.getDamageValue());
     }
 
-    private Map<String, Integer> reservedItems() {
+    public Map<String, Integer> reservedItems() {
+        return reservedItems(false);
+    }
+
+    /** Items reserved by kept, goal, order, and remaining plan steps. When {@code skipHeadCraftInputs}
+     *  is true, the active head Craft step's already-loaded inputs are omitted so furnace fuel
+     *  selection checks only future steps and standing reservations. */
+    public Map<String, Integer> reservedItemsForFuel() {
+        return reservedItems(true);
+    }
+
+    private Map<String, Integer> reservedItems(boolean skipHeadCraftInputs) {
         Map<String, Integer> reserved = new HashMap<>(kept);
         Companion brain = me.brain();
         Goal g = brain.goal();
@@ -668,13 +678,16 @@ public final class Inventory {
             });
             if (b.finish() != null) reserved.merge(b.finish().tool(), 1, Integer::max);
         }
+        boolean head = true;
         for (Step s : brain.plan()) {
             if (s instanceof Step.Craft c) {
                 if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);
                 for (String req : c.support().requires()) reserved.merge(req, 1, Integer::max);
-                for (Ingredient ing : c.recipe().inputs()) {
-                    int need = ing.count() * c.runs();
-                    for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
+                if (!skipHeadCraftInputs || !head) {
+                    for (Ingredient ing : c.recipe().inputs()) {
+                        int need = ing.count() * c.runs();
+                        for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
+                    }
                 }
             } else if (s instanceof Step.Build b) {
                 Blueprints.materials(b.build()).forEach((item, n) -> reserved.merge(item, n, Integer::max));
@@ -682,6 +695,7 @@ public final class Inventory {
             } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
                 reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
             }
+            head = false;
         }
         brain.order().ifPresent(o -> {
             if (!o.deny()) {

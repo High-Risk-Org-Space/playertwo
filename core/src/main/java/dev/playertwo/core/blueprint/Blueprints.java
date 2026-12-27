@@ -801,8 +801,8 @@ public final class Blueprints {
             }
         for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++)
             out.add(new Goal.Placement(x, 2, z, SHELTER_BLOCK));
-        out.add(new Goal.Placement(-1, 0, -1, "minecraft:chest", true));
-        out.add(new Goal.Placement(1, 0, -1, BED, true));
+        out.add(new Goal.Placement(-1, 0, -1, "minecraft:chest", true, "", true));
+        out.add(new Goal.Placement(1, 0, -1, BED, true, "", true));
         return new Goal.Build("shelter", out);
     }
 
