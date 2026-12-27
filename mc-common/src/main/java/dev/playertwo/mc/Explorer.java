@@ -106,6 +106,7 @@ final class Explorer {
     private int roamUntil, roamProgressTick, roamFailsAtSpot, roamEscapeUntil, nextRoamScanTick;
     private double roamBest;
     private boolean sawStronghold;
+    private long lastMarkedEndCell = Long.MIN_VALUE;
 
     // the leg currently being walked
     private Point legTo;
@@ -173,6 +174,7 @@ final class Explorer {
         nextRoamScanTick = 0;
         roamBest = Double.MAX_VALUE;
         sawStronghold = false;
+        lastMarkedEndCell = Long.MIN_VALUE;
         lastRoamFailPos = null;
         digY = me.getBlockY();
         lastDigY = me.getBlockY();
@@ -726,6 +728,7 @@ final class Explorer {
         roamFailsAtSpot = 0;
         roamEscapeUntil = 0;
         nextRoamScanTick = 0;
+        lastMarkedEndCell = Long.MIN_VALUE;
         body.dbg("end: " + reason + " at " + me.blockPosition().toShortString() + ", relocating shaft #" + shaftRelocates);
         beginLeg(endOrigin.plus(d[0], d[1]), "end");
         return true;
@@ -834,6 +837,24 @@ final class Explorer {
         return null;
     }
 
+    /** Mark visible open-room cells around {@code around} visited so corridors advance past already-seen rooms. */
+    private void markVisibleStrongholdCells(BlockPos around) {
+        if (!sawStronghold || around.getY() > 55) return;
+        long curKey = endCellKey(around);
+        if (curKey == lastMarkedEndCell) return;
+        lastMarkedEndCell = curKey;
+        ServerLevel level = body.level();
+        for (int dx = -8; dx <= 8; dx += 4) for (int dz = -8; dz <= 8; dz += 4) for (int dy = -2; dy <= 2; dy += 2) {
+            BlockPos q = around.offset(dx, dy, dz);
+            if (q.getY() < -56 || q.getY() > 55 || q.distSqr(around) > 64) continue;
+            long k = endCellKey(q);
+            if (visitedEndCells.contains(k)) continue;
+            if (hasNearbyStrongholdBlock(level, q, 3) && strongholdWalkable(level, q) && body.visible(q.above())) {
+                visitedEndCells.add(k);
+            }
+        }
+    }
+
     private Status roamStronghold() {
         BlockPos pos = me.blockPosition();
         if (pos.getY() <= 55 && !sawStronghold && me.tickCount % 10 == 0 && hasVisibleStrongholdBlock(pos)) {
@@ -843,6 +864,7 @@ final class Explorer {
         }
         if (sawStronghold && pos.getY() <= 55 && hasNearbyStrongholdBlock(body.level(), pos, 4)) {
             visitedEndCells.add(endCellKey(pos));
+            markVisibleStrongholdCells(pos);
         }
         if (roamEscapeUntil > 0) {
             if (me.tickCount >= roamEscapeUntil || (lastRoamFailPos != null && pos.distSqr(lastRoamFailPos) > 4)) {

@@ -72,6 +72,7 @@ public final class DragonFight {
     // crystal work
     private int crystalId = -1, crystalShots, crystalShotAt = -1000, crystalAngle;
     private final java.util.Map<Integer, Integer> crystalSkipUntil = new java.util.HashMap<>();
+    private final java.util.Map<Integer, Integer> crystalFails = new java.util.HashMap<>();
     private int cageStage; // 0 approach/pillar, 1 mine bars, 2 climb down, 3 shoot
     private BlockPos cageStand;
     private int cageAwayX, cageAwayZ; // platform extends this way from the stand column, away from the pillar
@@ -120,7 +121,7 @@ public final class DragonFight {
         dragon = null; crystals = List.of(); portal = null;
         seenDragon = false; saidPortal = false; deadAt = -1; waitAt = -1;
         crystalId = -1; crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null; cageTries = 0;
-        cagePearlTries = 0; cageAngle = 0; scaffoldSkip.clear();
+        cagePearlTries = 0; cageAngle = 0; scaffoldSkip.clear(); crystalSkipUntil.clear(); crystalFails.clear();
         cageMove.reset(null, me.tickCount, -1); shotMove.reset(null, me.tickCount, -1); gatherMove.reset(null, me.tickCount, -1);
         placedAt = -1; respawnWaitAt = -1;
         body.dbg("dragon: " + (m == Mode.FIGHT ? "fight" : "respawn") + " started at " + me.blockPosition().toShortString()
@@ -345,10 +346,13 @@ public final class DragonFight {
     // ---- movement ------------------------------------------------------------------------------
 
     /** Y to stand on in this column, searching down from {@code fromY}; MIN_VALUE over the void. */
-    private int topSolidY(int x, int z, int fromY) {
+    private int topSolidY(int x, int z, int fromY) { return topSolidY(x, z, fromY, false); }
+
+    private int topSolidY(int x, int z, int fromY, boolean ignoreScaffold) {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int y = fromY; y > fromY - 90 && y > body.level().getMinBuildHeight(); y--) {
             m.set(x, y, z);
+            if (ignoreScaffold && body.isScaffold(m)) continue;
             var s = body.level().getBlockState(m);
             if (!s.getCollisionShape(body.level(), m).isEmpty() && !s.is(Blocks.END_PORTAL)) return y + 1;
         }
@@ -675,15 +679,8 @@ public final class DragonFight {
                 body.dbg("dragon: cage still blocks the shot, going up again (" + cageTries + ", angle " + cageAngle + ")");
                 return Status.RUNNING;
             }
-            // One crystal that won't fall shouldn't block the rest: skip it for a minute and come back.
-            body.dbg("dragon: crystal at " + c.blockPosition().toShortString() + " won't fall, trying others first");
-            crystalSkipUntil.put(c.getId(), me.tickCount + 20 * 60);
-            crystalId = -1;
-            crystalAngle = 0;
-            crystalShots = 0;
-            cageAngle = 0;
-            cageStand = null;
-            cageMove.reset(null, me.tickCount, -1);
+            // One crystal that won't fall shouldn't block the rest: back off exponentially so others go first.
+            deferCrystal(c, "won't fall from shot angles");
             return Status.RUNNING;
         }
         // No straight-line clearance check: the shot is lobbed, and the straight line to a crystal
@@ -788,15 +785,17 @@ public final class DragonFight {
     }
 
     /**
-     * Pick an unskipped ground stand column around {@code c} by rotating {@code cageAngle} in 45-degree
-     * steps (inner ring {@code radius + 2.5} for angles 0..7, outer ring {@code radius + 3.5} for 8..15).
+     * Pick an unskipped ground stand column around {@code c} by rotating {@code cageAngle} in 22.5-degree
+     * steps at {@code radius + 2.5}, staying clear of the 5x5 iron cage box while remaining within mining reach
+     * and ignoring transient scaffold blocks when locating true island ground.
      */
     private boolean selectCageStand(EndCrystal c) {
         Vec3 centre = portalCentre();
         Vec3 inward = new Vec3(centre.x - c.getX(), 0, centre.z - c.getZ());
         inward = inward.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : inward.normalize();
+        BlockPos cPos = c.blockPosition();
         while (cageAngle < 16) {
-            double rad = Math.toRadians((cageAngle % 8) * 45.0);
+            double rad = Math.toRadians(cageAngle * 22.5);
             Vec3 dir = new Vec3(inward.x * Math.cos(rad) - inward.z * Math.sin(rad), 0,
                     inward.x * Math.sin(rad) + inward.z * Math.cos(rad));
             int radius = 1;
@@ -804,10 +803,14 @@ public final class DragonFight {
                 BlockPos p = BlockPos.containing(c.getX() + dir.x * r, c.getY() - 2, c.getZ() + dir.z * r);
                 if (body.level().getBlockState(p).is(Blocks.OBSIDIAN)) { radius = r; break; }
             }
-            double offset = cageAngle < 8 ? radius + 2.5 : radius + 3.5;
+            double offset = radius + 2.5;
             int sx = (int) Math.floor(c.getX() + dir.x * offset);
             int sz = (int) Math.floor(c.getZ() + dir.z * offset);
-            int ground = topSolidY(sx, sz, c.getBlockY() - 4);
+            if (Math.abs(sx - cPos.getX()) <= 2 && Math.abs(sz - cPos.getZ()) <= 2) {
+                sx = (int) Math.floor(c.getX() + dir.x * (offset + 0.8));
+                sz = (int) Math.floor(c.getZ() + dir.z * (offset + 0.8));
+            }
+            int ground = topSolidY(sx, sz, c.getBlockY() - 4, true);
             if (ground == Integer.MIN_VALUE) { cageAngle++; continue; }
             BlockPos candTop = new BlockPos(sx, c.getBlockY() - 3, sz);
             if (body.skipBlocked(candTop)) { cageAngle++; continue; }
@@ -840,9 +843,15 @@ public final class DragonFight {
     }
 
     private void skipCagedCrystal(EndCrystal c, String reason) {
-        body.dbg("dragon: caged crystal at " + c.blockPosition().toShortString() + " unreachable (" + reason
-                + "), trying others first");
-        crystalSkipUntil.put(c.getId(), me.tickCount + 20 * 60);
+        deferCrystal(c, "caged climb unreachable: " + reason);
+    }
+
+    private void deferCrystal(EndCrystal c, String reason) {
+        int fails = crystalFails.merge(c.getId(), 1, Integer::sum);
+        int delay = Math.min(20 * 360, 20 * 60 * fails);
+        body.dbg("dragon: crystal at " + c.blockPosition().toShortString() + " deferred " + (delay / 20) + "s ("
+                + reason + "), trying others first");
+        crystalSkipUntil.put(c.getId(), me.tickCount + delay);
         crystalId = -1;
         crystalAngle = 0;
         crystalShots = 0;
@@ -938,8 +947,10 @@ public final class DragonFight {
                 // to island ground and gather there instead of failing the fight
                 // (run 51298235335: count=18 need=42 at y68-80, FIGHT FAILED).
                 if (me.getY() > cageStand.getY() + 2) {
-                    BlockPos down = cageStand.above();
-                    if (body.skipBlocked(down) || body.stuckAbort()) advanceCageAngle(c, "descend " + down.toShortString());
+                    Vec3 island = safePoint(portalCentre().add(14, 0, 0));
+                    BlockPos islandPos = BlockPos.containing(island);
+                    BlockPos down = !body.skipBlocked(islandPos) ? islandPos : cageStand.above();
+                    if (climbBlocked(down)) advanceCageAngle(c, "descend " + down.toShortString());
                     else body.travelNav(down);
                     return Status.RUNNING;
                 }
