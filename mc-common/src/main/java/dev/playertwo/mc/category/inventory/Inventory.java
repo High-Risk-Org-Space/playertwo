@@ -351,14 +351,26 @@ public final class Inventory {
 
     public Set<String> wornOut() {
         Set<String> worn = new HashSet<>(), good = new HashSet<>();
+        Map<String, Integer> goodKindTier = new HashMap<>();
         List<ItemStack> all = new ArrayList<>(host.packed());
         int size = host.inventorySize();
         for (int i = 0; i < size; i++) all.add(host.inventoryItem(i));
         for (ItemStack s : all) {
-            if (!s.isEmpty() && s.isDamageableItem())
-                (s.getDamageValue() >= s.getMaxDamage() * 0.9 ? worn : good).add(idOf(s));
+            if (s.isEmpty() || !s.isDamageableItem()) continue;
+            String id = idOf(s);
+            if (s.getDamageValue() >= s.getMaxDamage() * 0.9) worn.add(id);
+            else {
+                good.add(id);
+                String kind = KnowledgeLoader.TOOLS.kindOf(id);
+                if (kind != null) goodKindTier.merge(kind, KnowledgeLoader.TOOLS.tierOf(id), Math::max);
+            }
         }
-        worn.removeAll(good);
+        worn.removeIf(id -> {
+            if (good.contains(id)) return true;
+            // A healthy equal-or-higher-tier tool of the same kind already covers a worn spare.
+            String kind = KnowledgeLoader.TOOLS.kindOf(id);
+            return kind != null && goodKindTier.getOrDefault(kind, -1) >= KnowledgeLoader.TOOLS.tierOf(id);
+        });
         return worn;
     }
 

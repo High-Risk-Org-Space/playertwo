@@ -377,6 +377,12 @@ public final class Companion {
     private String lastBaseTripCheck = "";
     private boolean baseTrip() {
         if (baseTripPhase == 1) {
+            if (body.escaping() || body.wornOut().isEmpty()) {
+                baseTripPhase = 0;
+                body.decision("base-trip", String.valueOf(goal),
+                        body.escaping() ? "paused: escaping underground" : "cancelled: worn tools cleared");
+                return false;
+            }
             Status rs = body.returnToBase("tools worn out, pack full");
             if (rs == Status.RUNNING) return true;
             baseTripPhase = rs == Status.SUCCESS ? 2 : 0;
@@ -401,7 +407,7 @@ public final class Companion {
                 + " away=" + body.awayFromBase() + " armed=" + baseTripArmed + " goal=" + goal : "";
         if (!check.equals(lastBaseTripCheck)) { lastBaseTripCheck = check; if (!check.isEmpty()) body.debug(check); }
         if (!worn || !full) { baseTripArmed = true; return false; }
-        if (!baseTripArmed || !body.awayFromBase()) return false;
+        if (!baseTripArmed || !body.awayFromBase() || body.escaping()) return false;
         if (goal instanceof Goal.Follow || goal instanceof Goal.Stay
                 || goal instanceof Goal.DragonFight || goal instanceof Goal.Retrieve) return false;
         baseTripArmed = false;

@@ -147,4 +147,49 @@ class MiscGapFixTest {
                 "structured underground classification recorded: " + decisions);
         assertTrue(gathers[0] <= 5, "should not spin 20 blind underground retries: " + gathers[0]);
     }
+
+    @Test
+    void baseTripYieldsWhenEscapingUndergroundOrWornToolClears() {
+        boolean[] escaping = {false};
+        var worn = new java.util.concurrent.atomic.AtomicReference<>(Set.of("minecraft:stone_pickaxe"));
+        int[] baseReturns = {0};
+        int[] gathers = {0};
+        Body body = new Body() {
+            public Map<String, Integer> inventory() { return Map.of("minecraft:stone_pickaxe", 1); }
+            public Set<String> wornOut() { return worn.get(); }
+            public int freeSlots() { return 0; }
+            public boolean awayFromBase() { return true; }
+            public boolean escaping() { return escaping[0]; }
+            public Status returnToBase(String reason) { baseReturns[0]++; return Status.RUNNING; }
+            public Status gather(String item, int n, Source s) { gathers[0]++; return Status.RUNNING; }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.FAILED; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var c = new Companion(body, new Planner(k, ad));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:cobblestone", 1));
+        for (int i = 0; i < 6; i++) c.tick();
+        assertTrue(baseReturns[0] > 0, "baseTrip should start when worn tool + full pack");
+        int beforeEscape = gathers[0];
+        escaping[0] = true;
+        c.tick();
+        assertTrue(gathers[0] > beforeEscape, "escaping underground must pause baseTrip so gather/ascend runs");
+
+        // Second scenario: worn tool breaks mid-trip (baseTripPhase == 1), leaving no worn tools.
+        var c2 = new Companion(body, new Planner(k, ad));
+        c2.settings(s);
+        c2.setGoal(new Goal.Obtain("minecraft:cobblestone", 1));
+        escaping[0] = false;
+        int startReturns = baseReturns[0];
+        for (int i = 0; i < 6; i++) c2.tick();
+        assertTrue(baseReturns[0] > startReturns, "second baseTrip should enter phase 1");
+        int returnsAtBreak = baseReturns[0];
+        int gathersAtBreak = gathers[0];
+        worn.set(Set.of());
+        c2.tick();
+        assertTrue(gathers[0] > gathersAtBreak, "clearing wornOut during phase 1 must cancel baseTrip");
+        assertEquals(returnsAtBreak, baseReturns[0]);
+    }
 }
