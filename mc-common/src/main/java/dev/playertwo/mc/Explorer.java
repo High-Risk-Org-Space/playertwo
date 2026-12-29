@@ -900,11 +900,11 @@ final class Explorer {
             beginLeg(dry, "end");
             return Status.RUNNING;
         }
-        if (oceanProbes < 5) {
-            int[][] probes = {{160, 0}, {-160, 0}, {0, 160}, {0, -160}, {0, 0}};
+        if (oceanProbes < 4) {
+            int[][] probes = {{48, 0}, {-48, 0}, {0, 48}, {0, -48}};
             Point probe = endOrigin.plus(probes[oceanProbes][0], probes[oceanProbes][1]);
             oceanProbes++;
-            searchingDryLand = oceanProbes < 5;
+            searchingDryLand = true;
             body.dbg("end: surface ocean around " + p.toShortString() + ", probing #" + oceanProbes
                     + " -> " + (int) probe.x() + ", " + (int) probe.z());
             beginLeg(probe, "end");
@@ -975,8 +975,8 @@ final class Explorer {
         Point originCenter = center != null ? center : endOrigin;
         Point best = null;
         double bestDist = Double.MAX_VALUE;
-        for (int dx = -224; dx <= 224; dx += 8) {
-            for (int dz = -224; dz <= 224; dz += 8) {
+        for (int dx = -80; dx <= 80; dx += 8) {
+            for (int dz = -80; dz <= 80; dz += 8) {
                 double tx = originCenter.x() + dx, tz = originCenter.z() + dz;
                 int bx = (int) Math.floor(tx), bz = (int) Math.floor(tz);
                 if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
@@ -1358,8 +1358,36 @@ final class Explorer {
             body.travelNav(step);
             return Status.RUNNING;
         }
+        // All 4 directions lacked a bridgeable floor (often out of carried scaffold in a cavern):
+        // mine one nearby safe wall/ceiling block so placeBlock can build the next upward step.
+        BlockPos harvest = findNearbyClimbBlock(p);
+        if (harvest != null) {
+            body.fakePlayer().gameMode.destroyBlock(harvest);
+            return Status.RUNNING;
+        }
         body.escapeIfUnderground();
         return Status.RUNNING;
+    }
+
+    private BlockPos findNearbyClimbBlock(BlockPos p) {
+        ServerLevel level = body.level();
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (BlockPos q : BlockPos.betweenClosed(p.offset(-3, 0, -3), p.offset(3, 2, 3))) {
+            if (q.equals(p) || q.equals(p.above())) continue;
+            var state = level.getBlockState(q);
+            if (state.isAir() || !state.getFluidState().isEmpty()) continue;
+            if (state.getDestroySpeed(level, q) < 0 || state.getCollisionShape(level, q).isEmpty()) continue;
+            if (state.is(Blocks.END_PORTAL_FRAME) || state.is(Blocks.BEDROCK) || !body.mayChange(q)) continue;
+            boolean fluidAdj = false;
+            for (Direction d : Direction.values()) {
+                if (!level.getFluidState(q.relative(d)).isEmpty()) { fluidAdj = true; break; }
+            }
+            if (fluidAdj) continue;
+            double d = q.distSqr(p);
+            if (d < bestDist) { bestDist = d; best = q.immutable(); }
+        }
+        return best;
     }
 
     /**
