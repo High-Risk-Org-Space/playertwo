@@ -204,7 +204,8 @@ public final class Planning {
         if (stuckAbort()) {
             if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
             failedAreaKeys.add(areaKey);
-            host.fail((host.below(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
+            boolean underground = !host.level().dimensionType().hasCeiling() && host.below(6) || host.inOpenShaft();
+            host.fail(underground ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
             return Status.FAILED;
         }
         if (source.kind() == Source.Kind.CHEST) {
@@ -374,10 +375,7 @@ public final class Planning {
         }
         if (host.searchLegTarget() == null) {
             int[] xz = host.searchPlan().legTarget();
-            int y = host.level().hasChunk(xz[0] >> 4, xz[1] >> 4)
-                    ? host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, xz[0], xz[1])
-                    : host.me().blockPosition().getY();
-            BlockPos leg = new BlockPos(xz[0], y, xz[1]);
+            BlockPos leg = searchLegPos(xz[0], xz[1]);
             if (src.search() == Source.Search.WATERSIDE || src.search() == Source.Search.CAST) {
                 BlockPos water = host.waterEdgeNear(leg, 32);
                 if (water != null) leg = water;
@@ -408,6 +406,57 @@ public final class Planning {
         }
         host.travelNav(host.searchLegTarget());
         return Status.RUNNING;
+    }
+
+    /**
+     * Pick a walkable elevation for a search leg: in open-sky dimensions use the
+     * surface heightmap; in ceilinged dimensions (the Nether), where the heightmap
+     * returns the bedrock roof at y=128, scan around the job/companion elevation for a
+     * standable dry floor instead of pillaring to bedrock or stepping over lava.
+     */
+    private BlockPos searchLegPos(int x, int z) {
+        var level = host.level();
+        int fallbackY = host.jobAnchor() != null && level.dimensionType().hasCeiling()
+                ? host.jobAnchor().getY() : host.me().blockPosition().getY();
+        if (!level.hasChunk(x >> 4, z >> 4)) return new BlockPos(x, fallbackY, z);
+        if (!level.dimensionType().hasCeiling()) {
+            return new BlockPos(x, level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+        }
+        int minY = level.getMinBuildHeight() + 2;
+        int maxY = level.getMaxBuildHeight() - 3;
+        int baseY = Math.max(minY, Math.min(maxY, fallbackY));
+        BlockPos found = dryFloorColumn(level, x, baseY, z, minY, maxY);
+        if (found != null) return found;
+        for (int r = 2; r <= 6; r += 2) {
+            for (int dx = -r; dx <= r; dx += r) for (int dz = -r; dz <= r; dz += r) {
+                if ((dx == 0 && dz == 0) || !level.hasChunk((x + dx) >> 4, (z + dz) >> 4)) continue;
+                found = dryFloorColumn(level, x + dx, baseY, z + dz, minY, maxY);
+                if (found != null) return found;
+            }
+        }
+        return new BlockPos(x, baseY, z);
+    }
+
+    private BlockPos dryFloorColumn(net.minecraft.server.level.ServerLevel level, int x, int baseY, int z, int minY, int maxY) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dy = 0; dy <= 24; dy++) {
+            for (int sign : (dy == 0 ? new int[]{0} : new int[]{1, -1})) {
+                int y = baseY + dy * sign;
+                if (y < minY || y > maxY) continue;
+                m.set(x, y, z);
+                var feet = level.getBlockState(m);
+                var head = level.getBlockState(m.above());
+                var below = level.getBlockState(m.below());
+                if (feet.getCollisionShape(level, m).isEmpty() && head.getCollisionShape(level, m.above()).isEmpty()
+                        && feet.getFluidState().isEmpty() && head.getFluidState().isEmpty()
+                        && !below.getCollisionShape(level, m.below()).isEmpty()
+                        && below.getFluidState().isEmpty()
+                        && level.getBlockState(m.above(2)).getDestroySpeed(level, m.above(2)) >= 0) {
+                    return m.immutable();
+                }
+            }
+        }
+        return null;
     }
 
     public void giveUp(String reason) {

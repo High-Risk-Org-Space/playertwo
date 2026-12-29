@@ -307,26 +307,58 @@ public final class Survivor {
     private Status escapeFire() {
         var level = body.level();
         if (me.isInWater()) { me.clearFire(); return Status.SUCCESS; }
+        boolean inLava = me.isInLava();
+        int hr = inLava ? 24 : 8, vr = inLava ? 6 : 3;
         BlockPos c = me.blockPosition(), water = null, clear = null;
         double bw = Double.MAX_VALUE, bc = Double.MAX_VALUE;
-        for (BlockPos p : BlockPos.betweenClosed(c.offset(-8, -3, -8), c.offset(8, 3, 8))) {
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-hr, -vr, -hr), c.offset(hr, vr, hr))) {
             double d = p.distSqr(c);
             if (d < bw && level.getFluidState(p).is(FluidTags.WATER)) { bw = d; water = p.immutable(); }
             else if (d >= 1 && d < bc
                     && level.getBlockState(p).getCollisionShape(level, p).isEmpty()
                     && level.getBlockState(p.above()).getCollisionShape(level, p.above()).isEmpty()
-                    && !level.getFluidState(p).is(FluidTags.LAVA)
+                    && level.getFluidState(p).isEmpty()
+                    && level.getFluidState(p.below()).isEmpty()
                     && !isBurnHazard(level, p)
                     && !isBurnHazard(level, p.above())
-                    && level.getBlockState(p.below()).isSolid()) { bc = d; clear = p.immutable(); }
+                    && !level.getBlockState(p.below()).getCollisionShape(level, p.below()).isEmpty()) { bc = d; clear = p.immutable(); }
         }
-        boolean inHazard = me.isInLava() || isBurnHazard(level, c);
+        boolean inHazard = inLava || isBurnHazard(level, c);
         BlockPos to = (inHazard && clear != null && (water == null || water.distSqr(c) > 4))
                 ? clear
                 : water != null ? water : inHazard ? clear : null;
+        if (inLava) {
+            me.getJumpControl().jump();
+            if (to != null) {
+                if (level.getFluidState(c).is(FluidTags.LAVA) || level.getFluidState(c.below()).is(FluidTags.LAVA)) {
+                    // Swimming out of lava: steer directly toward the dry shore and clear a 1-block bank overhang if colliding.
+                    me.getNavigation().stop();
+                    me.getMoveControl().setWantedPosition(to.getX() + 0.5, to.getY(), to.getZ() + 0.5, 1.4);
+                    if (me.horizontalCollision) {
+                        var dir = net.minecraft.core.Direction.getNearest(to.getX() - c.getX(), 0, to.getZ() - c.getZ());
+                        BlockPos bankHead = c.relative(dir).above();
+                        if (!level.getBlockState(bankHead).getCollisionShape(level, bankHead).isEmpty()
+                                && level.getBlockState(bankHead).getDestroySpeed(level, bankHead) >= 0) {
+                            body.mineCell(bankHead);
+                        }
+                    }
+                } else {
+                    body.travelNav(to, true);
+                }
+            } else {
+                // Wide lava pool beyond scan radius: keep swimming rather than idling in place.
+                Direction openDir = me.getDirection();
+                for (Direction d : Direction.Plane.HORIZONTAL) {
+                    if (!level.getFluidState(c.relative(d)).is(FluidTags.LAVA)) { openDir = d; break; }
+                }
+                BlockPos step = c.relative(openDir, 6);
+                me.getNavigation().stop();
+                me.getMoveControl().setWantedPosition(step.getX() + 0.5, c.getY() + 1.0, step.getZ() + 0.5, 1.4);
+            }
+            return Status.RUNNING;
+        }
         if (to == null) return Status.SUCCESS; // just burning, nothing to do about it
         body.travelNav(to, true); // survival preempts committed path; hazard-priced ApproachPath exits fire immediately without mining in place
-        if (me.isInLava()) me.getJumpControl().jump();
         return Status.RUNNING;
     }
 
@@ -524,9 +556,25 @@ public final class Survivor {
 
     private void moveToward(Vec3 to, double speed) {
         if (me.getNavigation().isDone() || me.tickCount % 10 == 0) {
-            if (!me.getNavigation().moveTo(to.x, to.y, to.z, speed))
+            if (!me.getNavigation().moveTo(to.x, to.y, to.z, speed) && safeGroundStep(to))
                 me.getMoveControl().setWantedPosition(to.x, to.y, to.z, speed);
         }
+    }
+
+    /** True if stepping toward {@code to} has solid non-lava ground within a safe 3-block drop. */
+    private boolean safeGroundStep(Vec3 to) {
+        var level = body.level();
+        BlockPos here = me.blockPosition();
+        double dx = to.x - me.getX(), dz = to.z - me.getZ();
+        double len = Math.hypot(dx, dz);
+        if (len < 0.1) return true;
+        BlockPos ahead = BlockPos.containing(me.getX() + dx / len, here.getY(), me.getZ() + dz / len);
+        for (int dy = 1; dy <= 3; dy++) {
+            BlockPos below = ahead.below(dy);
+            if (!level.getFluidState(below).isEmpty()) return false;
+            if (!level.getBlockState(below).getCollisionShape(level, below).isEmpty()) return true;
+        }
+        return false;
     }
 
     /** Break off, get clear of it, eat; the hunt loop only sends us back in once healed. */

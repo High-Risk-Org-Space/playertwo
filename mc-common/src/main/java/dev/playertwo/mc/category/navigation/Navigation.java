@@ -182,9 +182,13 @@ public final class Navigation {
         }
         int hdx = to.getX() - p.getX(), hdz = to.getZ() - p.getZ();
         boolean vertical = Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 3;
-        if (!vertical && !me.getNavigation().isDone()) return;
-        Vec3 c = Vec3.atBottomCenterOf(to);
-        if (!vertical && me.getNavigation().moveTo(c.x, c.y, c.z, 1.0)) return;
+        if (!vertical && !me.getNavigation().isDone()) {
+            if (!portalTravelling() && pathCrossesPortal(me.getNavigation().getPath())) me.getNavigation().stop();
+            else return;
+        }
+        var navPath = !vertical ? me.getNavigation().createPath(to, 0) : null;
+        if (navPath != null && (portalTravelling() || !pathCrossesPortal(navPath))
+                && me.getNavigation().moveTo(navPath, 1.0)) return;
         if (to.getY() - p.getY() > 1) {
             // Climb before pillar/restock: adjacent climbable column is the route.
             for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
@@ -254,9 +258,20 @@ public final class Navigation {
         if (dy < 0) { host.digCells(java.util.List.of(a, a.above()), a.below()); return; }
         NavigationHost.Dig r = host.digCells(java.util.List.of(a, a.above()), a);
         if (r == NavigationHost.Dig.BLOCKED) {
-            // Bridge/place step or step sideways around obstacle.
-            if (!solid(a) && host.scaffoldItem() != null && host.mayChange(a)) host.placeScaffold(a, host.scaffoldItem());
-            else me.getMoveControl().setWantedPosition(a.getX() + 0.5, a.getY(), a.getZ() + 0.5, 1.2);
+            // Never walk blindly onto a cell digCells just blocked (cliff drop, lava, own floor):
+            // bridge if safe ground is directly missing, or sidestep onto an open safe cell.
+            if (!solid(a) && solid(a.below()) && !host.unsafe(a) && host.scaffoldItem() != null && host.mayChange(a)) {
+                host.placeScaffold(a, host.scaffoldItem());
+            } else {
+                for (var side : new net.minecraft.core.Direction[]{dir.getClockWise(), dir.getCounterClockWise()}) {
+                    BlockPos s = p.relative(side);
+                    if (!solid(s) && !solid(s.above()) && solid(s.below())
+                            && !host.unsafe(s) && level().getFluidState(s.below()).isEmpty()) {
+                        me.getMoveControl().setWantedPosition(s.getX() + 0.5, s.getY(), s.getZ() + 0.5, 1.0);
+                        break;
+                    }
+                }
+            }
         }
         host.event("nav", "travelNav", dir.getName(), to, "dig/stair/bridge toward exact target from " + p.toShortString());
     }
@@ -312,9 +327,13 @@ public final class Navigation {
             host.startApproach(work, true);
             return false;
         }
-        if (!me.getNavigation().isDone()) return false; // walking route already owns movement
+        if (!me.getNavigation().isDone()) {
+            if (!portalTravelling() && pathCrossesPortal(me.getNavigation().getPath())) me.getNavigation().stop();
+            else return false; // walking route already owns movement
+        }
         if (!me.onGround() && !me.isInWater() && !me.onClimbable()) return false; // plan from where we land
         var path = me.isInWater() ? null : pathTo(work);
+        if (path != null && !portalTravelling() && pathCrossesPortal(path)) path = null;
         // If standing on the reach node itself but slightly off-center (> REACH_SQ), step to block center
         // instead of issuing a 0-step vanilla nav path that completes without moving.
         if (path != null && reachesBlock(path, work)
@@ -381,6 +400,21 @@ public final class Navigation {
     }
 
     public boolean portalTravelling() { return host.portalTargetDim() != null && !host.portalTargetDim().equals(dimensionId()); }
+
+    private boolean pathCrossesPortal(net.minecraft.world.level.pathfinder.Path path) {
+        if (path == null) return false;
+        for (int i = 0; i < path.getNodeCount(); i++) {
+            BlockPos np = path.getNode(i).asBlockPos();
+            if (isPortalCell(np) || isPortalCell(np.above())) return true;
+        }
+        return false;
+    }
+
+    private boolean isPortalCell(BlockPos p) {
+        BlockState s = level().getBlockState(p);
+        return s.is(net.minecraft.world.level.block.Blocks.NETHER_PORTAL)
+                || s.is(net.minecraft.world.level.block.Blocks.END_PORTAL);
+    }
 
     public void clearPortal() {
         host.portalTargetDim(null); host.portalEntry(null); host.portalApproach(null); host.portalIgnite(null); host.portalAttempts(0);
@@ -711,6 +745,7 @@ public final class Navigation {
     }
 
     public void followApproach(BlockPos work) {
+        if (host.restocking() && host.restock()) { host.noProgress(0); return; }
         if (host.approachNodes() == null) { host.startApproach(work, true); return; }
         // Execute the committed path, whatever cell the caller named: a
         // different work is a target change, not a silent path swap.

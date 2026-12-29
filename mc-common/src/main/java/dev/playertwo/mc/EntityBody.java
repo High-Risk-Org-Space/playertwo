@@ -2827,6 +2827,7 @@ final class EntityBody implements Body {
         public void restockWant(int value) { restockWant = value; }
         public boolean restocking() { return restocking; }
         public void restocking(boolean value) { restocking = value; }
+        public boolean restock() { return EntityBody.this.restock(); }
         public Deque<BlockPos> scaffold() { return scaffold; }
         public String scaffoldJob() { return scaffoldJob; }
         public void scaffoldJob(String value) { scaffoldJob = value; }

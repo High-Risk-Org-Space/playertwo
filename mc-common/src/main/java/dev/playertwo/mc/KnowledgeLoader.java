@@ -929,6 +929,12 @@ public final class KnowledgeLoader {
         if (o instanceof EntityType<?> type) {
             present.add(BuiltInRegistries.ENTITY_TYPE.getKey(type).toString()); return;
         }
+        // StructureSpawnOverride stores WeightedRandomList<SpawnerData> where SpawnerData
+        // lives in net.minecraft.world.level.biome (skipped below to keep Holder<Biome> from
+        // pulling whole biome spawn tables into a structure). Unwrap SpawnerData directly.
+        if (o instanceof net.minecraft.world.level.biome.MobSpawnSettings.SpawnerData sp) {
+            collectHabitat(sp.type, present, depth + 1, seen); return;
+        }
         if (o instanceof java.util.Collection<?> c) { for (var e : c) collectHabitat(e, present, depth + 1, seen); return; }
         if (o instanceof java.util.Map<?, ?> m) {
             for (var e : m.entrySet()) { collectHabitat(e.getKey(), present, depth + 1, seen); collectHabitat(e.getValue(), present, depth + 1, seen); }

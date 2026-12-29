@@ -196,6 +196,7 @@ public interface NavigationHost {
     void restockWant(int value);
     boolean restocking();
     void restocking(boolean value);
+    boolean restock();
     Deque<BlockPos> scaffold();
     String scaffoldJob();
     void scaffoldJob(String value);
