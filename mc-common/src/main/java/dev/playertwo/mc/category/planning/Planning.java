@@ -45,6 +45,7 @@ public final class Planning {
     private boolean wdEscapeTried;
     private int waterLegSkips;
     private int waterRelocates;
+    private BlockPos lastWaterRelocateFrom;
     private boolean wdWasEscaping;
     private BlockPos wdStuckOrigin;
 
@@ -256,7 +257,7 @@ public final class Planning {
                                 ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : host.poiAt(poiKind);
                 host.jobAnchor(poi != null ? poi : host.me().blockPosition());
-            } host.target(null); host.resetMining("gather", "job switch to " + key); host.scanCooldown(0); host.prospectActive(false); host.clearSurvey(); host.coverage().clear(); host.searchPlan(null); host.searchLegTarget(null); waterLegSkips = 0; waterRelocates = 0; host.event("gather", "gather", "job-switch", null, key); }
+            } host.target(null); host.resetMining("gather", "job switch to " + key); host.scanCooldown(0); host.prospectActive(false); host.clearSurvey(); host.coverage().clear(); host.searchPlan(null); host.searchLegTarget(null); waterLegSkips = 0; waterRelocates = 0; lastWaterRelocateFrom = null; host.event("gather", "gather", "job-switch", null, key); }
         if (host.count(item) - host.jobBaseline() >= count) {
             if (!host.tree().isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && host.finishTree() == Status.RUNNING) {
                 host.jobTicks(0); markWork(); return Status.RUNNING;
@@ -399,6 +400,8 @@ public final class Planning {
                 return Status.RUNNING;
             }
             relocateSearchAnchor(src);
+            waterRelocates = 0;
+            lastWaterRelocateFrom = null;
             String why = "searched every ring/bearing around " + host.searchPlan().describe()
                     + " without finding " + src.id();
             host.event("gather", "search", "exhausted", host.me().blockPosition(), why);
@@ -445,8 +448,10 @@ public final class Planning {
                     }
                     waterLegSkips = 0;
                     if (waterRelocates < 3) {
+                        BlockPos prevAnchor = host.jobAnchor();
                         waterRelocates++;
                         relocateSearchAnchor(src);
+                        lastWaterRelocateFrom = prevAnchor;
                         host.searchPlan(null);
                         host.searchLegTarget(null);
                         return Status.RUNNING;
@@ -511,6 +516,8 @@ public final class Planning {
                 int nx = base.getX() + (int) Math.round(Math.cos(a) * shift);
                 int nz = base.getZ() + (int) Math.round(Math.sin(a) * shift);
                 if (host.level().hasChunk(nx >> 4, nz >> 4) && isDrySurface(nx, nz)) {
+                    if (lastWaterRelocateFrom != null
+                            && lastWaterRelocateFrom.distSqr(new BlockPos(nx, base.getY(), nz)) < 32 * 32) continue;
                     int ny = host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nx, nz);
                     host.jobAnchor(new BlockPos(nx, ny, nz));
                     return;
