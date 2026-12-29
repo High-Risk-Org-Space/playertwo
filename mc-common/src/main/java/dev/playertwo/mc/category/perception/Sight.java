@@ -131,14 +131,16 @@ public final class Sight {
         return level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, p.getX(), p.getZ()) >= p.getY() + depth;
     }
 
-    /** True when a walkable open column within 3 steps sees open sky (cliff ledge/overhang, not a shaft). */
+    /** True when a walkable open column within 6 blocks sees open sky (cliff ledge/overhang, not a shaft). */
     public boolean nearOpenSky() {
         BlockPos start = me.blockPosition();
         ArrayDeque<BlockPos> queue = new ArrayDeque<>();
         Set<BlockPos> seenCells = new HashSet<>();
+        Set<Long> openSkyCols = new HashSet<>();
+        recordOpenSkyColumn(start, start.getY(), openSkyCols);
         queue.add(start);
         seenCells.add(start);
-        while (!queue.isEmpty() && seenCells.size() < 96) {
+        while (!queue.isEmpty() && seenCells.size() < 256) {
             BlockPos cur = queue.poll();
             for (var d : Direction.Plane.HORIZONTAL) {
                 for (int dy = -1; dy <= 1; dy++) {
@@ -150,10 +152,20 @@ public final class Sight {
                     if (open(next.below()) && open(next.below(2))) continue;
                     if (seenCells.add(next)) queue.add(next);
                     if (isOpenSkyCell(next, start.getY())) return true;
+                    recordOpenSkyColumn(next, start.getY(), openSkyCols);
+                    if (openSkyCols.size() >= 5) return true;
                 }
             }
         }
         return false;
+    }
+
+    private void recordOpenSkyColumn(BlockPos cell, int baseY, Set<Long> cols) {
+        if (!open(cell.above(2))) return;
+        int colTop = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cell.getX(), cell.getZ());
+        if (colTop <= Math.max(baseY, cell.getY()) + 2) {
+            cols.add(((long) cell.getX() << 32) | (cell.getZ() & 0xFFFFFFFFL));
+        }
     }
 
     private boolean isOpenSkyCell(BlockPos cell, int baseY) {

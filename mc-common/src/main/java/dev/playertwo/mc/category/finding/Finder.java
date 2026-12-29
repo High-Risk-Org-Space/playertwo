@@ -483,15 +483,26 @@ public final class Finder {
         if (me.isInWater()) {
             prospectWaterTicks++;
             BlockPos dry = host.nearestDrySpot();
-            if (dry == null) dry = host.placeableStandCell();
             if (dry != null && host.skipBlocked(dry)) dry = null;
             if (dry != null && ++prospectDryTicks <= 2400) {
-                if (dry.distSqr(me.blockPosition()) > 100) { host.noteProgress(); host.travelNav(dry); return true; }
                 host.noteProgress();
                 host.travelNav(dry);
                 return true;
             }
-        } else if (me.onGround()) prospectDryTicks = 0;
+            // No dry landing near this open water (or blocked reaching it): yield to
+            // surface search instead of scanning placeableStandCell() or stairDown underwater.
+            if (dry != null) {
+                host.prospectActive(false);
+                host.endJob();
+                host.fail("water blocked reaching dry ground to prospect " + blockId);
+                return false;
+            }
+            host.prospectActive(false);
+            return false;
+        } else if (me.onGround()) {
+            prospectDryTicks = 0;
+            prospectWaterTicks = 0;
+        }
         boolean moved = false;
         if (p.getY() > host.prospectY() + 1) { prospectStairTicks++; moved = host.stairDown(p); }
         else if (p.getY() < host.prospectY() - 1) { prospectStairTicks++; moved = host.stairUp(p); }

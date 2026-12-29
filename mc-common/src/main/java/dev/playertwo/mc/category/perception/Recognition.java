@@ -219,9 +219,16 @@ public final class Recognition {
     public static boolean isScaffoldBlock(Level level, BlockPos at, String id) {
         var item = BuiltInRegistries.ITEM.get(dev.playertwo.mc.Compat.id(id));
         if (!(item instanceof net.minecraft.world.item.BlockItem bi)) return false;
-        var state = bi.getBlock().defaultBlockState();
-        return !state.getCollisionShape(level, at).isEmpty()
-                && !(state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock);
+        var block = bi.getBlock();
+        var state = block.defaultBlockState();
+        return state.isCollisionShapeFullBlock(level, at)
+                && !(block instanceof net.minecraft.world.level.block.FallingBlock)
+                && !(block instanceof net.minecraft.world.level.block.TntBlock)
+                && !(block instanceof net.minecraft.world.level.block.MagmaBlock)
+                && !(block instanceof net.minecraft.world.level.block.SlimeBlock)
+                && !(block instanceof net.minecraft.world.level.block.HoneyBlock)
+                && !(block instanceof net.minecraft.world.level.block.InfestedBlock)
+                && !state.is(BlockTags.LEAVES);
     }
 
     public static String toolCategory(ItemStack s, String kind) {

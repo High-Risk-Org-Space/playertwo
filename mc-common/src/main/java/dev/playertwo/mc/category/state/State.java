@@ -277,6 +277,8 @@ public final class State {
         // false), wander oscillated between three leaf cells, and every watchdog abort
         // replanned the same spider hunt for the 1560s cap with zero string.
         if (host.escapeCoolingDown() || (!me.onGround() && !me.isInWater()) || host.surfaceHere() || !undergroundHere()) return false;
+        // Walkable open sky within reach (canopy/overhang edge) is not a cave to escape from unless walled in a shaft.
+        if (!host.inOpenShaft() && host.nearOpenSky()) return false;
         // Keep active search legs moving past surface overhangs/shallow valleys unless deep below local terrain or in an open shaft.
         if (host.walkingCommittedSearchLeg()) {
             if (!(host.belowWide(14) && host.below(8) && !host.nearOpenSky()) && !(host.inOpenShaft() && host.below(10))) return false;

@@ -217,8 +217,7 @@ public final class Survivor {
     }
 
     boolean harmfulEffect() {
-        return me.getActiveEffects().stream().anyMatch(e ->
-                Compat.effectCategory(e) == net.minecraft.world.effect.MobEffectCategory.HARMFUL);
+        return me.getActiveEffects().stream().anyMatch(Compat::isHarmfulEffect);
     }
 
     /** Best eat-animation food slot for sharing with the owner (derived, not id-tabled). */

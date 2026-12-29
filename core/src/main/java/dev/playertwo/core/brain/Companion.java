@@ -39,6 +39,7 @@ public final class Companion {
     private boolean idleDriven;
     private boolean hungerChore;
     private boolean needFoodInterrupt;
+    private final Map<FactEvent.Kind, String> lastLoggedEventDecision = new EnumMap<>(FactEvent.Kind.class);
     /** The idle want the current chore is stocking, so a mixed-species total reaching its stock ends the chore. */
     private Preferences.IdleWant idleWant;
     private Preferences.IdleWant pendingIdleWant;
@@ -268,8 +269,9 @@ public final class Companion {
         }
         if (needFoodInterrupt && !hungerChore
                 && !(goal instanceof Goal.Follow || goal instanceof Goal.Stay
-                        || goal instanceof Goal.DragonFight || goal instanceof Goal.Retrieve
-                        || goal instanceof Goal.Unload || goal instanceof Goal.Sleep)) {
+                        || goal instanceof Goal.Build || goal instanceof Goal.DragonFight
+                        || goal instanceof Goal.Retrieve || goal instanceof Goal.Unload
+                        || goal instanceof Goal.Sleep)) {
             var food = pickHungerChore();
             if (food.isPresent()) {
                 boolean wasIdle = idleDriven;
@@ -481,16 +483,23 @@ public final class Companion {
                         && !body.stateFingerprint().equals(lastStepFailureFingerprint), false,
                 idleGateOpen(), !followPaused);
         List<StateDecider.Decision> decisions = new ArrayList<>();
+        Set<FactEvent.Kind> drainedKinds = EnumSet.noneOf(FactEvent.Kind.class);
+        for (FactEvent fact : drained) drainedKinds.add(fact.kind());
+        lastLoggedEventDecision.keySet().retainAll(drainedKinds);
         boolean sleepQueued = false;
         needFoodInterrupt = false;
         for (FactEvent fact : drained) {
             StateDecider.Decision d = StateDecider.decide(fact, ctx);
             decisions.add(d);
             events.decided(fact, d);
-            if (d.handling() != StateDecider.Handling.IGNORE || fact.kind() == FactEvent.Kind.NIGHTFALL)
-                body.decision("event:" + fact.kind(), fact.subject(),
-                        d.handling() + " " + d.intent() + " -- " + d.reason()
-                                + (fact.repeats() > 1 ? " (x" + fact.repeats() + ")" : ""));
+            if (d.handling() != StateDecider.Handling.IGNORE || fact.kind() == FactEvent.Kind.NIGHTFALL) {
+                String msg = d.handling() + " " + d.intent() + " -- " + d.reason();
+                String logKey = fact.subject() + "|" + msg;
+                if (fact.kind() == FactEvent.Kind.STEP_FAILED || !logKey.equals(lastLoggedEventDecision.put(fact.kind(), logKey))) {
+                    body.decision("event:" + fact.kind(), fact.subject(),
+                            msg + (fact.repeats() > 1 ? " (x" + fact.repeats() + ")" : ""));
+                }
+            }
             if (d.intent() == StateDecider.Intent.SLEEP) sleepQueued = true;
             if (d.handling() == StateDecider.Handling.INTERRUPT && d.intent() == StateDecider.Intent.OBTAIN_FOOD)
                 needFoodInterrupt = true;

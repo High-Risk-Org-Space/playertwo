@@ -368,4 +368,32 @@ class EventOverlayTest {
         assertTrue(decisions.stream().noneMatch(d -> d.startsWith("idle-enter:")), decisions.toString());
         assertTrue(says.isEmpty(), "failed food interrupt must not emit stuck chat: " + says);
     }
+
+    @Test
+    void starvingDoesNotInterruptActiveBuildOrSpamIdenticalEventDecisions() {
+        var k = new Knowledge();
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 1.5, 9.0, "weapon:wood"));
+        var inv = new HashMap<>(Map.of("minecraft:diamond_sword", 1));
+        List<String> decisions = new ArrayList<>();
+        Body b = new Body() {
+            final Vitals v = new Vitals(0.6, false, -1, 0, false, true, 20, false, false, false, false, 0, false);
+            public Map<String, Integer> inventory() { return inv; }
+            public Vitals vitals() { return v; }
+            public int hungerNeed() { return 20; }
+            public Map<String, Integer> foodCandidates() { return Map.of("minecraft:beef", 3); }
+            public void decision(String category, String subject, String detail) { decisions.add(category + ":" + subject); }
+            public Status build(Goal.Build b) { return Status.RUNNING; }
+            public Map<String, Integer> remainingBuild(Goal.Build b) { return Map.of(); }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var c = new Companion(b, new Planner(k, new AdapterRegistry()));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(dev.playertwo.core.blueprint.Blueprints.shelter());
+        for (int i = 0; i < 5; i++) c.tick();
+        assertInstanceOf(Goal.Build.class, c.goal(), "starving must not hijack an active build");
+        long starvingLogs = decisions.stream().filter(d -> d.startsWith("event:STARVING:")).count();
+        assertEquals(1L, starvingLogs, "repeated unchanged STARVING decision should log once: " + decisions);
+    }
 }

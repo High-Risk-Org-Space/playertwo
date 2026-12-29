@@ -68,8 +68,8 @@ public final class Compat {
         double heal = 0;
         boolean harmful = false;
         for (var e : useEffects(s)) {
+            if (isHarmfulEffect(e)) harmful = true;
             var category = e.getEffect().getCategory();
-            if (category == net.minecraft.world.effect.MobEffectCategory.HARMFUL) harmful = true;
             if (category == net.minecraft.world.effect.MobEffectCategory.BENEFICIAL
                     && e.getEffect().isInstantenous()) heal += 4 << e.getAmplifier();
         }
@@ -90,6 +90,12 @@ public final class Compat {
 
     public static net.minecraft.world.effect.MobEffectCategory effectCategory(
             net.minecraft.world.effect.MobEffectInstance e) { return e.getEffect().getCategory(); }
+
+    /** Truly damaging/impairing harmful effect (excludes Hunger exhaustion so rotten flesh prevents starvation). */
+    public static boolean isHarmfulEffect(net.minecraft.world.effect.MobEffectInstance e) {
+        return e.getEffect().getCategory() == net.minecraft.world.effect.MobEffectCategory.HARMFUL
+                && e.getEffect() != net.minecraft.world.effect.MobEffects.HUNGER;
+    }
 
     /** The same stack as a potion of the named potion id (for /companion give). */
     public static ItemStack withPotion(ItemStack s, String potionId) {

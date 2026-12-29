@@ -146,7 +146,6 @@ public final class Breaking {
         if (me.isInWater()) {
             castGroundStreak = 0;
             BlockPos dry = host.nearestDrySpot();
-            if (dry == null) dry = host.placeableStandCell();
             if (dry != null && host.isSkipped(dry)) dry = null;
             if (++castDryTicks <= 1200) {
                 if (dry != null) {
