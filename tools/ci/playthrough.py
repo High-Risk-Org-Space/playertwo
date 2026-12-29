@@ -31,7 +31,7 @@ in one go; no segment gates another. CHECKPOINT_OUT saves the segment end state 
 comparison with the next segment's defined start. The default SEGMENT=all in a fresh
 world with nothing seeded is the unseeded start-to-finish run, kept as final proof only.
 """
-import json, os, re, shutil, subprocess, sys, threading, time, pathlib
+import json, os, re, select, shutil, subprocess, sys, threading, time, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from dump_format import clean_section, collapse, meaningful_debug
 from stall import StallDetector, GoalFailureDetector
@@ -95,6 +95,9 @@ pump_thread = threading.Thread(target=pump, daemon=True)
 pump_thread.start()
 
 def send(cmd, pause=0.5):
+    _, writable, _ = select.select([], [proc.stdin], [], 30)
+    if not writable:
+        raise TimeoutError(f"server stdin pipe blocked for 30s sending {cmd!r}")
     proc.stdin.write(cmd + "\n"); proc.stdin.flush(); time.sleep(pause)
 
 def wait_for(pattern, secs):
@@ -135,7 +138,7 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
         for d in DIMS:
             m0 = len(lines)
             try: send(f"execute in {d} run companion status", 0.8)
-            except (BrokenPipeError, OSError): break
+            except (TimeoutError, BrokenPipeError, OSError): break
             seg = [l.rstrip() for l in lines[m0:] if " goal=" in l or "No companions" in l]
             out += [f"status[{d}]:"] + (seg[-6:] or ["  (no reply)"])
         at = f"execute in {dim} positioned {pos[0]} {pos[1]} {pos[2]} run " if dim and pos else ""
@@ -144,7 +147,7 @@ def failure_dump(name, cap, secs, order, mark, dim, pos):
                             "last snapshots/movement timeline/decisions)", at + "companion debug dump")):
             m0 = len(lines)
             try: send(cmd, 1.0)
-            except (BrokenPipeError, OSError): break
+            except (TimeoutError, BrokenPipeError, OSError): break
             seg = [l.rstrip() for l in lines[m0:] if "The time is" not in l]
             out += [f"{label}:"] + (clean_section(seg) or ["  (no reply)"])
     keys = ("goal ", "plan for", "step ", "problem:", "instinct", "STUCK", "diag", "farming", "farmed",
@@ -395,7 +398,11 @@ try:
         stall = StallDetector(stall_ticks=6000); log_seen = len(lines); goal_failure = GoalFailureDetector()  # segments: longer legit waits, loop/plan fail-fast still applies
         while time.time() - run_start < TOTAL and proc.poll() is None and not ok and not failed:
             time.sleep(2)
-            g1, dim, goal, inv, pos = status()
+            try:
+                g1, dim, goal, inv, pos = status()
+            except (TimeoutError, BrokenPipeError, OSError) as exc:
+                failed = f"server command channel failed: {exc}"
+                break
             if dim is not None:
                 last_known = (dim, goal, inv, pos); missing_since = None
             else:
@@ -436,7 +443,8 @@ try:
         if not ok:
             failure_dump(name, cap, game or 0, order, mark, dim, pos)
             break
-    send("companion debug trace", 3)
+    try: send("companion debug trace", 3)
+    except (TimeoutError, BrokenPipeError, OSError): pass
     passed = len(results) == len(MILESTONES) and all(r[1] for r in results)
     if passed and CHECKPOINT_OUT:
         g1, dim, goal, inv, pos = status()
@@ -458,8 +466,11 @@ try:
         print(f"CHECKPOINT segment={SEGMENT} milestones={done} dim={dim} pos={pos} "
               f"size_bytes={size} wall_s={meta['wall_s']} game_ticks={meta['game_ticks']}", flush=True)
     else:
-        send("stop")
-        proc.wait(timeout=120)
+        try:
+            send("stop")
+            proc.wait(timeout=120)
+        except (TimeoutError, BrokenPipeError, OSError, subprocess.TimeoutExpired):
+            proc.kill()
 finally:
     if proc.poll() is None: proc.kill()
     table = [f"### playthrough segment {SEGMENT} {MOD} (seed {SEED}, tick rate unlimited, "

@@ -76,6 +76,7 @@ public final class Inventory {
 
     private int restockDry;
     private int restockHad;
+    private boolean inRestock;
 
     private final Map<Integer, String> skippedDrops = new HashMap<>();
     private int dropTargetId = -1;
@@ -407,22 +408,39 @@ public final class Inventory {
         return n;
     }
 
+    /** Collect scaffold blocks without recursively re-entering restock through navigation. */
     public boolean restock() {
+        if (inRestock) return false;
+        inRestock = true;
+        try {
+            return restockStep();
+        } finally {
+            inRestock = false;
+        }
+    }
+
+    private void stopRestock(int blockTicks) {
+        BlockPos at = host.restockAt();
+        if (at != null && at.equals(host.approachTarget())) host.clearApproach("restock finished");
+        clearDropApproach("restock finished");
+        host.restocking(false);
+        host.restockAt(null);
+        if (blockTicks > 0) host.restockBlockedUntil(me.tickCount + blockTicks);
+    }
+
+    private boolean restockStep() {
         int want = host.restockWant();
-        if (scaffoldCount() >= want) { host.restocking(false); host.restockAt(null); return false; }
+        if (scaffoldCount() >= want) { stopRestock(0); return false; }
         if (me.isInWater()) {
             planksFromLogs();
-            host.restocking(false);
-            host.restockAt(null);
-            host.restockBlockedUntil(me.tickCount + 600);
+            stopRestock(600);
             return false;
         }
         BlockPos at = host.restockAt();
         if (at != null && level().getBlockState(at).isAir()) { host.restockAt(null); at = null; }
         if (at == null && restockDry >= 6) {
             restockDry = 0;
-            host.restocking(false);
-            host.restockBlockedUntil(me.tickCount + 600);
+            stopRestock(600);
             reporter.say("I can't collect any blocks to build with.");
             reporter.fail("I can't collect blocks to climb with");
             return false;
@@ -435,15 +453,12 @@ public final class Inventory {
             if (at == null || level().getBlockState(at).is(BlockTags.LOGS)) {
                 planksFromLogs();
                 if (scaffoldCount() >= want || at == null && scaffoldCount() > 0) {
-                    host.restocking(false);
-                    host.restockAt(null);
-                    host.restockBlockedUntil(me.tickCount + 200);
+                    stopRestock(200);
                     return false;
                 }
             }
             if (at == null) {
-                host.restocking(false);
-                host.restockBlockedUntil(me.tickCount + 600);
+                stopRestock(600);
                 reporter.say("I need some blocks to climb up there.");
                 reporter.fail("I need blocks to climb with");
                 return false;

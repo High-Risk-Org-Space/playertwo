@@ -111,6 +111,7 @@ public final class Navigation {
 
     public void travelNav(BlockPos to, boolean preempt) {
         host.markWork();
+        if (!preempt && host.restocking() && host.restock()) { host.noProgress(0); return; }
         // A skipped work cell (to or to.above(2)) stays skipped until its
         // cell/capability fingerprint changes in SkipRegistry — no arbitrary clock.
         if (host.skipRegistry().blocked(to.getX(), to.getY() + 2, to.getZ(), cellFingerprint(to.above(2)))
@@ -186,7 +187,7 @@ public final class Navigation {
             if (!portalTravelling() && pathCrossesPortal(me.getNavigation().getPath())) me.getNavigation().stop();
             else return;
         }
-        var navPath = !vertical ? me.getNavigation().createPath(to, 0) : null;
+        var navPath = !vertical ? me.getNavigation().createPath(to, 1) : null;
         if (navPath != null && (portalTravelling() || !pathCrossesPortal(navPath))
                 && me.getNavigation().moveTo(navPath, 1.0)) return;
         if (to.getY() - p.getY() > 1) {
@@ -324,7 +325,7 @@ public final class Navigation {
         if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater() || me.onClimbable())) {
             me.getNavigation().stop();
             gotoReachProgressAt = me.tickCount;
-            host.startApproach(work, true);
+            host.startApproach(work, !host.restocking());
             return false;
         }
         if (!me.getNavigation().isDone()) {
@@ -347,7 +348,7 @@ public final class Navigation {
         boolean walk = path != null && (reachesBlock(path, work)
                 || path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(work) < me.blockPosition().distSqr(work) - 4);
         if (walk) me.getNavigation().moveTo(path, 1.0);
-        else host.startApproach(work, true); // dig/bridge/pillar/swim the rest, costed in one plan
+        else host.startApproach(work, !host.restocking()); // dig/bridge/pillar/swim the rest, costed in one plan
         return false;
     }
 
@@ -1302,14 +1303,26 @@ public final class Navigation {
     }
 
     public void placementNeeded(BlockPos work) {
+        if (host.restocking()) {
+            // Walking to a scaffold source must never bridge or trigger nested restock; replan digging only.
+            BlockPos keep = host.approachTarget();
+            int replans = host.approachReplans();
+            host.clearApproach("restocking: replanning digging only");
+            host.approachTarget(keep);
+            host.approachReplans(replans);
+            host.approachRestockTried(true);
+            host.startApproach(work, false);
+            return;
+        }
         if (!host.approachRestockTried() && me.tickCount >= host.restockBlockedUntil()) {
             host.approachRestockTried(true);
             host.restocking(true);
             host.restockWant(Math.min(64, Math.max(RESTOCK, host.approachPlacements() + 4)));
             host.dbg("approach needs blocks to place: collecting " + host.restockWant());
+            host.clearApproach("restocking scaffold blocks");
+            host.navPlanTarget(null);
             return;
         }
-        if (host.restocking()) return; // still fetching; mineStep drives restock() above the approach
         host.dbg("no blocks to place and none to collect: replanning to " + work.toShortString() + " digging only");
         BlockPos keep = host.approachTarget();
         int replans = host.approachReplans();
@@ -1869,8 +1882,15 @@ public final class Navigation {
         int baseY = Math.max(me.getBlockY(), host.groundUnder(t));
         int need = Math.max(1, Math.min(48, t.getY() - baseY - 3 + out));
         if (!host.escaping() && (host.scaffoldItem() == null || host.scaffold().isEmpty() && host.pillarBase() == null && host.scaffoldCount() < need)) { // down a hole there's nowhere to go fetching
+            if (host.restocking()) return false;
             if (me.tickCount < host.restockBlockedUntil()) { host.restockWant(Math.max(RESTOCK, need)); host.planksFromLogs(); } // no ground to dig, but logs may have come in since
-            if (me.tickCount >= host.restockBlockedUntil()) { host.restocking(true); host.restockWant(Math.min(64, Math.max(RESTOCK, (need * 3 + 1) / 2))); host.pillarBase(null); return true; }
+            if (me.tickCount >= host.restockBlockedUntil()) {
+                host.restocking(true);
+                host.restockWant(Math.min(64, Math.max(RESTOCK, (need * 3 + 1) / 2)));
+                host.pillarBase(null);
+                if (host.approachNodes() != null) { host.clearApproach("restocking climb blocks"); host.navPlanTarget(null); }
+                return true;
+            }
             if (host.scaffoldItem() == null) return false;
         }
         double h = Math.hypot(me.getX() - (t.getX() + 0.5), me.getZ() - (t.getZ() + 0.5));
