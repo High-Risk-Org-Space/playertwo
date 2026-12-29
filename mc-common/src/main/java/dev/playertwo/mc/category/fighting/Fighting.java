@@ -49,6 +49,10 @@ public final class Fighting {
     private BlockPos huntNavTarget;
     private int lastHuntLogPreyId = -1;
     private BlockPos lastHuntLogTarget;
+    private BlockPos fortressPatrolTarget;
+    private int fortressPatrolProgressAt;
+    private double fortressPatrolBestDist;
+    private final List<BlockPos> fortressVisited = new java.util.ArrayList<>();
 
     public Fighting(CompanionEntity me, Survivor survivor, DragonFight dragon) {
         this.me = me;
@@ -81,6 +85,7 @@ public final class Fighting {
             huntKey = key; huntAnchor = me.blockPosition(); huntSpawner = null; huntPrey = null;
             huntKills = 0; huntRetreating = false; huntWaitSince = me.tickCount;
             huntBestDistSq = Double.MAX_VALUE; stalledPrey.clear();
+            fortressPatrolTarget = null; fortressVisited.clear();
             host.dbg("farming " + src.id() + " for " + item + " x" + want + " from " + huntAnchor.toShortString());
         }
         // A kill is progress even when the drop roll misses: the farm keeps going.
@@ -174,6 +179,12 @@ public final class Fighting {
             // No prey in reach and underground: surface prey (cows and the like) is not
             // down here, so ascend with the order retained instead of wandering the cave.
             // Spawner/blaze/ghast waits above are not wander and keep waiting in place.
+            // Inside a Nether Fortress, patrol fortress walkways and visible spawners rather than
+            // wandering 100+ blocks into open lava voids via circular SearchPlan.
+            if (src.id().equals("minecraft:blaze") && patrolFortressForBlaze()) {
+                host.jobTicks(0);
+                return Status.RUNNING;
+            }
             if (host.startEscape("hunt")) { host.jobTicks(0); return Status.RUNNING; }
             return host.searchStep(src, true);
         }
@@ -296,6 +307,102 @@ public final class Fighting {
     }
 
     public void fight(LivingEntity enemy) { survivor.fight(enemy); }
+
+    /** Walk fortress nether-brick walkways and toward any visible spawner to locate Blazes cleanly. */
+    private boolean patrolFortressForBlaze() {
+        BlockPos visibleSpawner = visibleSpawnerInChunks(48);
+        if (visibleSpawner != null) {
+            if (!visibleSpawner.equals(fortressPatrolTarget)) {
+                fortressPatrolTarget = visibleSpawner;
+                fortressPatrolBestDist = me.blockPosition().distSqr(visibleSpawner);
+                fortressPatrolProgressAt = me.tickCount;
+                host.dbg("blaze hunt: heading to visible spawner at " + visibleSpawner.toShortString());
+            }
+            host.travelNav(visibleSpawner);
+            return true;
+        }
+        if (fortressPatrolTarget != null) {
+            double d2 = me.blockPosition().distSqr(fortressPatrolTarget);
+            if (d2 <= 9 || host.navSkippedNear(fortressPatrolTarget)
+                    || me.tickCount - fortressPatrolProgressAt > 240) {
+                if (fortressVisited.size() >= 24) fortressVisited.remove(0);
+                fortressVisited.add(fortressPatrolTarget);
+                fortressPatrolTarget = null;
+            } else {
+                if (d2 < fortressPatrolBestDist - 4) { fortressPatrolBestDist = d2; fortressPatrolProgressAt = me.tickCount; }
+                host.travelNav(fortressPatrolTarget);
+                return true;
+            }
+        }
+        BlockPos next = pickFortressWalkwayTarget();
+        if (next == null) return false;
+        fortressPatrolTarget = next;
+        fortressPatrolBestDist = me.blockPosition().distSqr(next);
+        fortressPatrolProgressAt = me.tickCount;
+        host.dbg("blaze hunt: patrolling fortress walkway " + next.toShortString());
+        host.travelNav(next);
+        return true;
+    }
+
+    private BlockPos visibleSpawnerInChunks(int radius) {
+        BlockPos c = me.blockPosition();
+        int rChunks = (radius >> 4) + 1;
+        int cx = c.getX() >> 4, cz = c.getZ() >> 4;
+        BlockPos best = null;
+        double bestD = Double.MAX_VALUE;
+        for (int dx = -rChunks; dx <= rChunks; dx++) for (int dz = -rChunks; dz <= rChunks; dz++) {
+            if (!level().hasChunk(cx + dx, cz + dz)) continue;
+            for (var be : level().getChunk(cx + dx, cz + dz).getBlockEntities().values()) {
+                if (!(be instanceof net.minecraft.world.level.block.entity.SpawnerBlockEntity)) continue;
+                BlockPos p = be.getBlockPos();
+                double d = p.distSqr(c);
+                if (d > (double) radius * radius || d >= bestD || host.navSkippedNear(p)) continue;
+                if (cellVisible(p)) { bestD = d; best = p.immutable(); }
+            }
+        }
+        return best;
+    }
+
+    private boolean cellVisible(BlockPos p) {
+        Vec3 eye = me.getEyePosition();
+        if (eye.distanceToSqr(Vec3.atCenterOf(p)) < 2.0) return true;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+            if (level().getBlockState(p.relative(d)).canOcclude()) continue;
+            Vec3 face = Vec3.atCenterOf(p).add(d.getStepX() * 0.45, d.getStepY() * 0.45, d.getStepZ() * 0.45);
+            var hit = level().clip(new net.minecraft.world.level.ClipContext(
+                    eye, face, net.minecraft.world.level.ClipContext.Block.VISUAL,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, me));
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS || hit.getBlockPos().equals(p)) return true;
+        }
+        return false;
+    }
+
+    private BlockPos pickFortressWalkwayTarget() {
+        BlockPos c = me.blockPosition();
+        BlockPos best = null;
+        double bestScore = -Double.MAX_VALUE;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -36; dx <= 36; dx += 3) for (int dz = -36; dz <= 36; dz += 3) {
+            if (!level().hasChunk((c.getX() + dx) >> 4, (c.getZ() + dz) >> 4)) continue;
+            for (int dy = -12; dy <= 20; dy += 2) {
+                m.set(c.getX() + dx, c.getY() + dy, c.getZ() + dz);
+                var floor = level().getBlockState(m);
+                if (!floor.is(net.minecraft.world.level.block.Blocks.NETHER_BRICKS)
+                        && !floor.is(net.minecraft.world.level.block.Blocks.CRACKED_NETHER_BRICKS)
+                        && !floor.is(net.minecraft.world.level.block.Blocks.CHISELED_NETHER_BRICKS)) continue;
+                BlockPos stand = m.above();
+                if (!level().getBlockState(stand).getCollisionShape(level(), stand).isEmpty()
+                        || !level().getBlockState(stand.above()).getCollisionShape(level(), stand.above()).isEmpty()) continue;
+                if (host.navSkippedNear(stand)) continue;
+                if (fortressVisited.stream().anyMatch(v -> v.distSqr(stand) < 10 * 10)) continue;
+                double d = Math.sqrt(stand.distSqr(c));
+                if (d < 8) continue;
+                double score = Math.min(d, 28) + (dy >= 0 ? 4.0 : 0.0);
+                if (score > bestScore) { bestScore = score; best = stand.immutable(); }
+            }
+        }
+        return best;
+    }
 
     public void meleeHit(LivingEntity enemy) {
         me.setSprinting(true); // a teleported enderman is re-acquired at a run, not a stroll

@@ -347,6 +347,7 @@ public final class Compat {
             if (chunk != null) chunks.add(chunk);
         }
         if (chunks.isEmpty()) return;
+        if (!peaceful) tickCompanionSpawners(level, centre, chunks, random);
         // Category counts: non-persistent mobs within 128, as vanilla SpawnState.
         var counts = new java.util.EnumMap<net.minecraft.world.entity.MobCategory, Integer>(
                 net.minecraft.world.entity.MobCategory.class);
@@ -396,7 +397,11 @@ public final class Compat {
                 double distSqr = pos.distSqr(centre);
                 spawnAttempts++;
                 if (distSqr < 24 * 24 || distSqr > 128 * 128) { spawnRejectDist++; continue; }
-                var mobs = level.getBiome(pos).value().getMobSettings().getMobs(category);
+                var mobs = net.minecraft.world.level.NaturalSpawner.isInNetherFortressBounds(
+                        pos, level, category, level.structureManager())
+                        ? net.minecraft.world.level.levelgen.structure.structures.NetherFortressStructure.FORTRESS_ENEMIES
+                        : level.getChunkSource().getGenerator().getMobsAt(
+                                level.getBiome(pos), level.structureManager(), category, pos);
                 if (mobs.isEmpty()) continue;
                 var pick = net.minecraft.util.random.WeightedRandom
                         .getRandomItem(random, mobs.unwrap()).orElse(null);
@@ -438,6 +443,56 @@ public final class Compat {
                         if (mob.getType() == net.minecraft.world.entity.EntityType.COW) cowNearby = true;
                         counts.merge(category, 1, Integer::sum);
                         spawnOk++; spawnOkByCategory.merge(category.name(), 1, Integer::sum);
+                    }
+                }
+            }
+        }
+    }
+
+    private static final java.util.Map<Long, Long> spawnerNextTick = new java.util.HashMap<>();
+
+    /** Tick vanilla mob spawners within 16 blocks of a headless companion (same activation radius and cap as vanilla BaseSpawner). */
+    private static void tickCompanionSpawners(ServerLevel level, net.minecraft.core.BlockPos centre,
+                                              List<net.minecraft.world.level.chunk.LevelChunk> chunks,
+                                              net.minecraft.util.RandomSource random) {
+        long now = level.getGameTime();
+        if (spawnerNextTick.size() > 512) spawnerNextTick.clear();
+        for (var chunk : chunks) {
+            for (var be : chunk.getBlockEntities().values()) {
+                if (!(be instanceof net.minecraft.world.level.block.entity.SpawnerBlockEntity sbe)) continue;
+                var pos = be.getBlockPos();
+                if (pos.distSqr(centre) > 16 * 16) continue;
+                Long next = spawnerNextTick.get(pos.asLong());
+                if (next == null) { spawnerNextTick.put(pos.asLong(), now + 20 + random.nextInt(160)); continue; }
+                if (now < next) continue;
+                spawnerNextTick.put(pos.asLong(), now + 200 + random.nextInt(300));
+                var tag = sbe.getSpawner().save(new net.minecraft.nbt.CompoundTag());
+                String mobId = tag.getCompound("SpawnData").getCompound("entity").getString("id");
+                if (mobId.isEmpty()) continue;
+                var typeOpt = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(id(mobId));
+                if (typeOpt.isEmpty()) continue;
+                var type = typeOpt.get();
+                int nearby = level.getEntitiesOfClass(net.minecraft.world.entity.Mob.class,
+                        new net.minecraft.world.phys.AABB(pos).inflate(8, 4, 8), m -> m.getType() == type).size();
+                if (nearby >= 6) continue;
+                int spawned = 0;
+                for (int attempt = 0; attempt < 8 && spawned < 4; attempt++) {
+                    double sx = pos.getX() + (random.nextDouble() - random.nextDouble()) * 4 + 0.5;
+                    double sy = pos.getY() + random.nextInt(3) - 1;
+                    double sz = pos.getZ() + (random.nextDouble() - random.nextDouble()) * 4 + 0.5;
+                    var ppos = net.minecraft.core.BlockPos.containing(sx, sy, sz);
+                    if (!level.hasChunkAt(ppos)) continue;
+                    if (!net.minecraft.world.entity.SpawnPlacements.checkSpawnRules(type, level,
+                            net.minecraft.world.entity.MobSpawnType.SPAWNER, ppos, random)) continue;
+                    var entity = type.create(level);
+                    if (!(entity instanceof net.minecraft.world.entity.Mob mob)) continue;
+                    mob.moveTo(sx, sy, sz, random.nextFloat() * 360f, 0f);
+                    if (!level.noCollision(mob)) continue;
+                    mob.finalizeSpawn(level, level.getCurrentDifficultyAt(ppos),
+                            net.minecraft.world.entity.MobSpawnType.SPAWNER, null, null);
+                    if (level.addFreshEntity(mob)) {
+                        spawned++; spawnOk++;
+                        spawnOkByCategory.merge(type.getCategory().name(), 1, Integer::sum);
                     }
                 }
             }

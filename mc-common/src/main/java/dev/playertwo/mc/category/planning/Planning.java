@@ -196,14 +196,16 @@ public final class Planning {
         if (source.kind() == Source.Kind.BLOCK && host.replantAt() != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) host.pendingAbort(false); // waiting on our tree is progress
         BlockPos here = host.me().blockPosition();
         String areaKey = source.kind() + "|" + source.id() + "|" + (here.getX() >> 4) + "," + (here.getZ() >> 4) + "|" + host.cellFingerprint(here);
-        if (failedAreaKeys.contains(areaKey)) {
+        if (source.kind() != Source.Kind.MOB && failedAreaKeys.contains(areaKey)) {
             endJob();
             host.fail("already failed to reach " + source.id() + " in chunk " + (here.getX() >> 4) + "," + (here.getZ() >> 4));
             return Status.FAILED;
         }
         if (stuckAbort()) {
-            if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
-            failedAreaKeys.add(areaKey);
+            if (source.kind() != Source.Kind.MOB) {
+                if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
+                failedAreaKeys.add(areaKey);
+            }
             boolean underground = !host.level().dimensionType().hasCeiling() && host.below(6) || host.inOpenShaft();
             host.fail(underground ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
             return Status.FAILED;
