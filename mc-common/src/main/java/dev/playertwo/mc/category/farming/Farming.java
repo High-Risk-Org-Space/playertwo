@@ -346,6 +346,7 @@ public final class Farming {
             // seed recovered, then the watchdog aborts the wait (wheat arena
             // run 51450191816: plant 2,-60,5 at own cell, seeds still 3).
             if (q.above().equals(c) || q.equals(c.below())) continue;
+            if (host.skipBlocked(q) || host.skipBlocked(q.above())) continue;
             var below = level().getBlockState(q);
             if (!level().getBlockState(q.above()).isAir()) continue;
             boolean ok = cropBlock.defaultBlockState().canSurvive(level(), q.above())
@@ -363,7 +364,13 @@ public final class Farming {
             double d = waterDist * 100.0 + q.distSqr(c);
             if (ok && d < plotD) { plotD = d; plot = q; }
         }
-        if (plot == null) { host.endJob(); host.fail("nowhere to plant " + src.tool() + " (farmland or waterside soil and a hoe)"); return Status.FAILED; }
+        if (plot == null) {
+            if (have + growing >= want && growing > 0) {
+                host.patient();
+                return Status.RUNNING;
+            }
+            host.endJob(); host.fail("nowhere to plant " + src.tool() + " (farmland or waterside soil and a hoe)"); return Status.FAILED;
+        }
         if (host.me().blockPosition().distSqr(plot) > 9) { host.gotoWithinReach(plot.above()); return Status.RUNNING; }
         if (cropBlock instanceof net.minecraft.world.level.block.CropBlock
                 && !level().getBlockState(plot).is(net.minecraft.world.level.block.Blocks.FARMLAND))

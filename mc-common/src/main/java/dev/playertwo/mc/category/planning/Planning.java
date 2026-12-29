@@ -442,13 +442,9 @@ public final class Planning {
                         host.searchPlan().advance("open-water");
                         return Status.RUNNING;
                     }
-                    // Every bearing in this ring hit open water: relocate anchor to dry ground
-                    // instead of swimming across open ocean looking for land/surface targets.
-                    relocateSearchAnchor(src);
-                    host.searchPlan(null);
-                    host.searchLegTarget(null);
+                    // Whole ring was open water: reset skip streak and let SearchPlan
+                    // expand to wider rings rather than resetting ring 0 forever.
                     waterLegSkips = 0;
-                    return Status.RUNNING;
                 }
                 waterLegSkips = 0;
                 leg = dry != null ? dry : leg.below();

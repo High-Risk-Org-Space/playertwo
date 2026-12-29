@@ -61,6 +61,8 @@ public final class Planner {
      */
     /** The tool catalog requirements and stocking assess against. */
     public ToolCatalog toolCatalog() { return tools; }
+    /** Live or test source availability passed into planning. */
+    public Availability availability() { return availability; }
 
     public List<String> tagItems(String tag) {
         if (tag.startsWith("#playertwo:tool/")) {

@@ -11,10 +11,15 @@ import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.event.EventQueue;
 import dev.playertwo.core.event.FactEvent;
 import dev.playertwo.core.event.StateDecider;
+import dev.playertwo.core.knowledge.Ingredient;
 import dev.playertwo.core.knowledge.Knowledge;
 import dev.playertwo.core.knowledge.Recipe;
+import dev.playertwo.core.knowledge.SeenIndex;
 import dev.playertwo.core.knowledge.Source;
+import dev.playertwo.core.knowledge.ToolCatalog;
+import dev.playertwo.core.plan.HabitatRarity;
 import dev.playertwo.core.plan.Planner;
+import dev.playertwo.core.plan.Preferences;
 import dev.playertwo.core.report.EventRing;
 import dev.playertwo.core.survival.Instinct;
 import dev.playertwo.core.survival.Vitals;
@@ -395,5 +400,67 @@ class EventOverlayTest {
         assertInstanceOf(Goal.Build.class, c.goal(), "starving must not hijack an active build");
         long starvingLogs = decisions.stream().filter(d -> d.startsWith("event:STARVING:")).count();
         assertEquals(1L, starvingLogs, "repeated unchanged STARVING decision should log once: " + decisions);
+    }
+
+    @Test
+    void starvingExcludesRareOrMultiSourceUnseenFoodLikeMushroomStewAndFollowSkipsBlindUnseenHunts() {
+        var k = new Knowledge();
+        k.addSource("minecraft:brown_mushroom", new Source(Source.Kind.BLOCK, "minecraft:brown_mushroom_block", 1.0, 1.0));
+        k.addSource("minecraft:red_mushroom", new Source(Source.Kind.BLOCK, "minecraft:red_mushroom_block", 1.0, 1.0));
+        k.addSource("minecraft:bowl", new Source(Source.Kind.BLOCK, "minecraft:oak_log", 4.0, 2.0));
+        k.addRecipe(new Recipe("mushroom_stew", "minecraft:crafting",
+                List.of(Ingredient.of(1, "minecraft:brown_mushroom"),
+                        Ingredient.of(1, "minecraft:red_mushroom"),
+                        Ingredient.of(1, "minecraft:bowl")),
+                "minecraft:mushroom_stew", 1));
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 1.5, 9.0));
+        k.addRecipe(new Recipe("bread", "minecraft:crafting",
+                List.of(Ingredient.of(3, "minecraft:wheat")), "minecraft:bread", 1));
+        var seen = new SeenIndex(10.0, 10.0);
+        seen.prior("minecraft:brown_mushroom_block", HabitatRarity.prior(0.03));
+        seen.prior("minecraft:red_mushroom_block", HabitatRarity.prior(0.03));
+        seen.prior("minecraft:oak_log", HabitatRarity.prior(0.3));
+        seen.prior("minecraft:cow", HabitatRarity.prior(0.5));
+
+        var inv = new HashMap<String, Integer>();
+        Body followOnly = new Body() {
+            final Vitals v = new Vitals(1.0, false, -1, 0, false, true, 20, false, false, false, false, 8, false);
+            public Map<String, Integer> inventory() { return inv; }
+            public Vitals vitals() { return v; }
+            public int hungerNeed() { return 12; }
+            public Map<String, Integer> foodCandidates() {
+                return Map.of("minecraft:mushroom_stew", 6, "minecraft:beef", 3, "minecraft:bread", 5);
+            }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var calmFollow = new Companion(followOnly, new Planner(k, new AdapterRegistry(), new Preferences(), new ToolCatalog(), seen));
+        calmFollow.tick();
+        assertInstanceOf(Goal.Follow.class, calmFollow.goal(), "peaceful Follow must not launch unseen wild hunts");
+
+        inv.put("minecraft:wheat", 9);
+        calmFollow.tick();
+        assertEquals(new Goal.Obtain("minecraft:bread", 3), calmFollow.goal(), "peaceful Follow still crafts carried food");
+
+        var starvingInv = new HashMap<String, Integer>();
+        Body starvingBody = new Body() {
+            final Vitals v = new Vitals(0.6, false, -1, 0, false, true, 20, false, false, false, false, 0, false);
+            public Map<String, Integer> inventory() { return starvingInv; }
+            public Vitals vitals() { return v; }
+            public int hungerNeed() { return 20; }
+            public Map<String, Integer> foodCandidates() {
+                return Map.of("minecraft:mushroom_stew", 6, "minecraft:beef", 3);
+            }
+            public Status gather(String item, int count, Source source) { return Status.RUNNING; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var starving = new Companion(starvingBody, new Planner(k, new AdapterRegistry(), new Preferences(), new ToolCatalog(), seen));
+        starving.setGoal(new Goal.Obtain("minecraft:cobblestone", 16));
+        starving.tick();
+        assertEquals(new Goal.Obtain("minecraft:beef", 7), starving.goal(),
+                "starving must reject rare/multi-source unseen mushroom stew and choose common single-source beef");
     }
 }

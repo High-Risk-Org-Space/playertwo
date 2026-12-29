@@ -56,8 +56,10 @@ public final class Companion {
     private final Set<String> failedSources = new HashSet<>();
     /** Times the excluded-source list has been cleared and the plan retried for this goal. */
     private int planRetries;
+    private int searchRetries;
     private int lastRetryHave;
     private String lastRetryChunk = "";
+    private String hungerEmptyKey = "";
     /** Exclusions clear only on recorded state change, never on rest alone. */
     private final dev.playertwo.core.plan.ExclusionGate exclusionGate = new dev.playertwo.core.plan.ExclusionGate();
     /** Waiting on an explicit body.escaping() true -> false transition before retrying or replanning. */
@@ -232,7 +234,7 @@ public final class Companion {
                         + "; categories=" + Composition.of(g).stream()
                                 .map(stage -> stage.category().label() + ": " + stage.what())
                                 .collect(java.util.stream.Collectors.joining(" -> ")));
-        goal = g; idleDriven = idle; hungerChore = hunger; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; prospectRelocates = 0; failedSources.clear(); planRetries = 0; lastRetryHave = 0; lastRetryChunk = ""; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; hungerChore = hunger; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; prospectRelocates = 0; failedSources.clear(); planRetries = 0; searchRetries = 0; lastRetryHave = 0; lastRetryChunk = ""; hungerEmptyKey = ""; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
         prereqIndex = 0; prereqDone = false; locatorTried = false; locatorLogged = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
@@ -272,7 +274,7 @@ public final class Companion {
                         || goal instanceof Goal.Build || goal instanceof Goal.DragonFight
                         || goal instanceof Goal.Retrieve || goal instanceof Goal.Unload
                         || goal instanceof Goal.Sleep)) {
-            var food = pickHungerChore();
+            var food = pickHungerChore(true);
             if (food.isPresent()) {
                 boolean wasIdle = idleDriven;
                 if (!wasIdle) queue.addFirst(goal);
@@ -292,9 +294,10 @@ public final class Companion {
             if (!followPaused) body.execute(new Primitive.Navigate("owner", "follow"));
             // Own hunger is survival, not an idle chore: hungry with nothing
             // consumable carried, the planner obtains quantified food without
-            // waiting for the owner to idle (it still yields to an explicit order).
+            // waiting for the owner to idle (while avoiding blind unseen
+            // expeditions unless starving).
             if (body.hungerNeed() > 0) {
-                var food = pickHungerChore();
+                var food = pickHungerChore(needFoodInterrupt);
                 if (food.isPresent()) { start(food.get(), true, true); return; }
             }
             // One idle gate for every idle entry (free tool, tidy, deposit, chore):
@@ -881,28 +884,61 @@ public final class Companion {
      * data (body.foodCandidates); the chosen item/count is the cheapest
      * feasible plan per nutrition point — no food id table, no vague order.
      */
-    private Optional<Goal> pickHungerChore() {
+    private Optional<Goal> pickHungerChore(boolean allowUnseen) {
         int need = body.hungerNeed();
         if (need <= 0) return Optional.empty();
         var inv = usable();
         var candidates = new java.util.ArrayList<>(body.foodCandidates().entrySet());
+        if (candidates.isEmpty()) return Optional.empty();
+        var stored = body.stored();
+        String emptyKey = need + "|" + allowUnseen + "|" + inv.hashCode() + "|" + stored.hashCode() + "|" + body.stateFingerprint();
+        boolean anyResting = candidates.stream().anyMatch(c -> resting(c.getKey()));
+        if (!anyResting && emptyKey.equals(hungerEmptyKey)) {
+            return Optional.empty();
+        }
         candidates.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
         Goal.Obtain best = null;
         double bestCostPerNutrition = Double.MAX_VALUE;
-        int tried = 0;
         for (var c : candidates) {
-            if (++tried > 24 || resting(c.getKey())) continue;
+            if (resting(c.getKey())) continue;
             int count = inv.getOrDefault(c.getKey(), 0)
                     + Math.max(1, (need + c.getValue() - 1) / c.getValue());
             var plan = planner.plan(c.getKey(), count, spendable(c.getKey()),
-                    body.nearbyStations(), body.stored(), body.peerSpares());
-            if (!plan.feasible()) continue;
+                    body.nearbyStations(), stored, body.peerSpares());
+            if (!plan.feasible() || !eligibleHungerPlan(plan, allowUnseen)) continue;
             double per = plan.cost() / Math.max(1, (count - inv.getOrDefault(c.getKey(), 0)) * c.getValue());
             if (per < bestCostPerNutrition) { bestCostPerNutrition = per; best = new Goal.Obtain(c.getKey(), count); }
         }
-        if (best != null) body.decision("hunger-obtain", String.valueOf(best),
-                "own hunger need=" + need + " nutrition; cheapest feasible food plan per nutrition");
+        if (best != null) {
+            hungerEmptyKey = "";
+            body.decision("hunger-obtain", String.valueOf(best),
+                    "own hunger need=" + need + " nutrition; cheapest feasible food plan per nutrition");
+        } else if (!anyResting) {
+            hungerEmptyKey = emptyKey;
+        }
         return Optional.ofNullable(best);
+    }
+
+    /**
+     * Hunger obtains only local/crafted/seen food when following peacefully, or at
+     * most a single common-habitat unseen source when starving — never multi-source
+     * rare-biome expeditions such as unseen mushroom stew across barren arenas.
+     */
+    private boolean eligibleHungerPlan(Plan plan, boolean allowUnseen) {
+        var avail = planner.availability();
+        Set<String> unseenItems = new HashSet<>();
+        for (var st : plan.steps()) {
+            if (!(st instanceof Step.Gather g)) continue;
+            var kind = g.source().kind();
+            if (kind == dev.playertwo.core.knowledge.Source.Kind.CHEST
+                    || kind == dev.playertwo.core.knowledge.Source.Kind.PEER) continue;
+            if (avail.seen(g.source())) continue;
+            if (!allowUnseen) return false;
+            if (avail.factor(g.source()) > 4.5) return false;
+            unseenItems.add(g.item());
+            if (unseenItems.size() > 1) return false;
+        }
+        return true;
     }
 
     /**
@@ -1007,7 +1043,7 @@ public final class Companion {
 
     /** First own hunger, then the player's stock rules, then default stocking, then idle wants. */
     private Optional<Goal> pickIdleChore() {
-        var hunger = pickHungerChore();
+        var hunger = pickHungerChore(false);
         if (hunger.isPresent()) { hungerChore = true; return hunger; }
         hungerChore = false;
         pendingIdleWant = null;
@@ -1192,11 +1228,15 @@ public final class Companion {
                 int chunkIdx = fpNow == null ? -1 : fpNow.indexOf("|chunk ");
                 int chunkEnd = chunkIdx >= 0 ? fpNow.indexOf('|', chunkIdx + 7) : -1;
                 String chunkNow = chunkIdx >= 0 && chunkEnd > chunkIdx ? fpNow.substring(0, chunkEnd) : "";
-                if (haveNow > lastRetryHave || (!chunkNow.isEmpty() && !chunkNow.equals(lastRetryChunk))
-                        || (!idleDriven && !hungerChore && lastStepProblem.startsWith("searched every ring/bearing"))) {
+                if (haveNow > lastRetryHave || (!chunkNow.isEmpty() && !chunkNow.equals(lastRetryChunk))) {
                     planRetries = 0;
+                    searchRetries = 0;
                     lastRetryHave = haveNow;
                     lastRetryChunk = chunkNow;
+                } else if (!idleDriven && !hungerChore && searchRetries < 8
+                        && lastStepProblem.startsWith("searched every ring/bearing")) {
+                    planRetries = 0;
+                    searchRetries++;
                 }
             }
             if (!p.feasible() && !failedSources.isEmpty() && planRetries < (idleDriven || hungerChore ? 2 : 3)
@@ -1290,7 +1330,7 @@ public final class Companion {
             }
         }
         if (st == Status.SUCCESS) {
-            steps.poll(); failures = 0; planRetries = 0; lastRetryHave = body.inventory().getOrDefault(item, 0); if (s instanceof Step.Gather g && g.source().prospectable()) prospectRelocates = 0; waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
+            steps.poll(); failures = 0; planRetries = 0; searchRetries = 0; lastRetryHave = body.inventory().getOrDefault(item, 0); if (s instanceof Step.Gather g && g.source().prospectable()) prospectRelocates = 0; waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
             // Felling a whole tree or ore vein can yield more than the step
             // asked for: only then is the remaining plan wrong. Exact yield
             // must not discard B/C and replan (plan stability, audit 1:
