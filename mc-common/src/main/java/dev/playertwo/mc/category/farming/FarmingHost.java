@@ -5,7 +5,6 @@ import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.work.Pois;
 import dev.playertwo.mc.CompanionEntity;
 import java.util.Deque;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
@@ -74,7 +73,6 @@ public interface FarmingHost {
     void bestDist(double dist);
     int noProgress();
     void noProgress(int n);
-    Map<BlockPos, Integer> skipUntil();
     boolean isSkipped(BlockPos p);
     void unskip(BlockPos p);
     Deque<BlockPos> scaffold();

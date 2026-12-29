@@ -94,8 +94,12 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/loom-cache
-          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties') }}
-          restore-keys: gradle-
+            ~/.gradle/wrapper
+            .gradle
+          key: gradle-all-${{ hashFiles('**/*.gradle', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-all-
+            gradle-
       - name: Run segment from defined items-only checkpoint
         env:
           SEGMENT: ${{ env.SEGMENT_NAME }}

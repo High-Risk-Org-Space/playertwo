@@ -119,7 +119,7 @@ public final class Reporter {
                 + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " idleTicks=" + host.idleTicks() + " scanCd=" + host.scanCooldown()
                 + " blockBelow=" + host.level().getBlockState(me.blockPosition().below()).getBlock().getDescriptionId()
                 + " search=" + (host.searchPlan() == null ? "none" : host.searchPlan().describe() + " leg=" + (host.searchLegTarget() == null ? "none" : host.searchLegTarget().toShortString()) + " covered=" + host.coverage().covered())
-                + " skipped=" + host.skipUntilSize() + " noProgress=" + host.noProgress() + " absorbed=" + host.absorbed() + " noAi=" + me.isNoAi() + " mainhand=" + me.getMainHandItem();
+                + " skipped=" + host.skipRegistrySize() + " noProgress=" + host.noProgress() + " absorbed=" + host.absorbed() + " noAi=" + me.isNoAi() + " mainhand=" + me.getMainHandItem();
     }
 
     public String activity() {
@@ -159,7 +159,7 @@ public final class Reporter {
                 + " nav=" + (me.getNavigation().isDone() ? "idle" : "moving") + " onGround=" + me.onGround() + " inWater=" + me.isInWater() + " mining=" + host.mining()
                 + " health=" + me.getHealth() + " fall=" + me.fallDistance + " motionY=" + String.format(Locale.ROOT, "%.2f", me.getDeltaMovement().y)
                 + " tools=" + host.toolDurability()
-                + " station=" + host.station() + " scaffold=" + host.scaffoldSize() + " skipped=" + host.skipUntilSize() + " hand=" + me.getMainHandItem()
+                + " station=" + host.station() + " scaffold=" + host.scaffoldSize() + " skipped=" + host.skipRegistrySize() + " hand=" + me.getMainHandItem()
                 + " navSkip=" + (host.navSkipTarget() == null ? "none" : host.navSkipTarget().toShortString() + " until" + host.navSkipUntil())
                 + " planFailedUntil=" + host.navPlanFailedUntil() + " approach=" + (host.approachNodes() == null ? "none" : host.approachNodes().size() + " nodes")
                 + " hunt=" + host.huntKey() + " prey=" + (host.huntPrey() == null ? "none" : host.huntPrey().blockPosition().toShortString() + "/" + (int) host.huntPrey().getHealth() + "hp")
@@ -222,7 +222,7 @@ public final class Reporter {
         out.add("activity: " + activity() + " problem=" + problem() + " stuckLevel=" + host.stuckLevel() + " escaping=" + host.escaping());
         out.add("job: key=" + host.jobKey() + " ticks=" + host.jobTicks() + "/" + host.jobTotalTicks() + " anchor=" + host.jobAnchor()
                 + " target=" + host.target() + " detour=" + host.detour() + " station=" + host.station() + " restocking=" + host.restocking()
-                + " scaffold=" + host.scaffold() + " skipUntil=" + host.skipUntil());
+                + " scaffold=" + host.scaffold() + " skipped=" + host.skipRegistrySize());
         out.add("prospect: id=" + host.prospectId() + " active=" + host.prospectActive() + " y=" + host.prospectY() + " heading=" + host.pdir()
                 + " cursor=" + host.prospectCursor() + " cyc=" + host.prospectCyc() + " k=" + host.prospectK()
                 + " advances=" + host.prospectAdvances() + " blocked=" + host.prospectBlocked() + " lastTick=" + host.lastProspectTick()
