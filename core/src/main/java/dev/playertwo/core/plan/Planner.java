@@ -48,6 +48,7 @@ public final class Planner {
     private Estimates estimates; // structural reachability (Availability.NONE), cached on Knowledge
     private Estimates rankEstimates; // availability-weighted estimates propagated through recipes
     private Estimates batchEstimates; // reused across a batch of plan() calls on one tick
+    private Availability batchAvailability;
     private Set<String> excluded = Set.of(); // "item|kind|sourceId" pairs ruled out for the plan being made
     private Set<String> standingNow = Set.of(); // stations already standing for the plan being made
     private Set<String> unlocked = Set.of();
@@ -65,13 +66,17 @@ public final class Planner {
     public ToolCatalog toolCatalog() { return tools; }
     /** Live or test source availability passed into planning. */
     public Availability availability() { return availability; }
-    /** Reuse availability-weighted estimates across consecutive plan() calls in one tick. */
-    public void beginBatch() {
+    private Availability avail() { return batchAvailability != null ? batchAvailability : availability; }
+    /** Restrict/reuse availability and estimates across consecutive plan() calls in one tick. */
+    public void beginBatch(Availability filter) {
+        batchAvailability = filter;
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
-        batchEstimates = availability == Availability.NONE ? estimates : new Estimates(knowledge, adapters, availability);
+        batchEstimates = filter == Availability.NONE ? estimates : new Estimates(knowledge, adapters, filter);
     }
+    /** Reuse availability-weighted estimates across consecutive plan() calls in one tick. */
+    public void beginBatch() { beginBatch(availability); }
     /** End a planning batch started by {@link #beginBatch()}. */
-    public void endBatch() { batchEstimates = null; }
+    public void endBatch() { batchEstimates = null; batchAvailability = null; }
 
     public List<String> tagItems(String tag) {
         if (tag.startsWith("#playertwo:tool/")) {
@@ -169,8 +174,9 @@ public final class Planner {
         stored.forEach((k, v) -> { if (v > 0) held.add(k); });
         peerSpares.forEach((k, v) -> { if (v > 0) held.add(k); });
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
+        Availability activeAvail = avail();
         rankEstimates = batchEstimates != null ? batchEstimates
-                : availability == Availability.NONE ? estimates : new Estimates(knowledge, adapters, availability);
+                : activeAvail == Availability.NONE ? estimates : new Estimates(knowledge, adapters, activeAvail);
         unlocked = estimates.unlockedBy(held);
         searched = 0; limit = SEARCH_THOROUGH; greedy = false; boundReason = null;
         planDeadline = System.nanoTime() + 400_000_000L;
@@ -231,7 +237,7 @@ public final class Planner {
         if (fetch > 0 && prefs.allowed(item) && !excluded.contains(item + "|CHEST|" + STORAGE)) { // storage unreachable from here (underground): gather instead of retrying the chest forever
             State s = in.copy();
             s.stored.merge(item, -fetch, Integer::sum);
-            double fetchCost = availability.fetchCost(item);
+            double fetchCost = avail().fetchCost(item);
             s.steps.add(new Step.Gather(item, fetch, new Source(Source.Kind.CHEST, STORAGE, 1, fetchCost)));
             // Distance walk is paid once per chest trip, plus minor per-item handling.
             s.cost += fetchCost + (fetch - 1) * 0.1;
@@ -248,7 +254,7 @@ public final class Planner {
             // node are compared (bounded, estimate-pruned): first-found used to win, so sticks
             // came from mining 32 leaves (or hunting a witch) while crafting them was cheaper.
             List<Source> sources = new ArrayList<>(knowledge.sourcesFor(item));
-            sources.sort(Comparator.comparingDouble(src -> Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * availability.factor(src)));
+            sources.sort(Comparator.comparingDouble(src -> Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * avail().factor(src)));
             int tried = 0;
             for (Source src : sources) {
                 if (!prefs.allowed(src.id())) continue; // protected blocks and mobs, any source kind
@@ -264,7 +270,7 @@ public final class Planner {
                         !excluded.contains(item + "|" + o.kind() + "|" + o.id()));
                 if (excluded.contains(item + "|" + src.kind() + "|" + src.id())
                         && (!src.prospectable() || anyUnexcluded)) continue;
-                double factor = Availability.effectiveFactor(src, sources, availability);
+                double factor = Availability.effectiveFactor(src, sources, avail());
                 if (Double.isInfinite(factor)) continue;
                 double est = Math.ceil(need / Math.max(src.yield(), 0.01)) * src.cost() * factor;
                 if (greedy && best != null && est >= best.cost - in.cost) break; // sorted: the rest look worse
@@ -312,7 +318,7 @@ public final class Planner {
                     // drops by hand. Without this the arrow plan sent the companion
                     // to hand-dig deepslate at y=2 for a whole milestone with no
                     // pickaxe at all (segment run 51159226906).
-                    boolean digging = !availability.seen(src) && (src.prospectable() || availability.factor(src) > 1.5);
+                    boolean digging = !avail().seen(src) && (src.prospectable() || avail().factor(src) > 1.5);
                     if (src.prospectable() && (src.tool() == null || !src.tool().startsWith("pickaxe"))) {
                         s = ensureTool("pickaxe:stone", s, stack, depth + 1, digging);
                         if (s == null) continue;
@@ -329,7 +335,7 @@ public final class Planner {
                 // obsidian is mined with a diamond pickaxe; requiring a bucket
                 // first sent the plan off to gather logs and never mine the
                 // obsidian in front of it (get 10 obsidian / portal frame).
-                boolean castUnseen = src.search() == Source.Search.CAST && !availability.seen(src);
+                boolean castUnseen = src.search() == Source.Search.CAST && !avail().seen(src);
                 if (!src.requires().isEmpty() && (src.search() != Source.Search.CAST || castUnseen)) {
                     s = ensureHeld(src.requires(), s, stack, depth + 1);
                     if (s == null) continue;
@@ -1040,7 +1046,7 @@ public final class Planner {
     }
 
     private double rankCost(String item, State s) {
-        if (s.stored.getOrDefault(item, 0) > 0) return availability.fetchCost(item);
+        if (s.stored.getOrDefault(item, 0) > 0) return avail().fetchCost(item);
         return rankEstimates.of(item);
     }
 
@@ -1051,7 +1057,7 @@ public final class Planner {
         int shortBy = Math.max(0, need - s.have.getOrDefault(item, 0));
         if (shortBy == 0) return 0.0;
         int stored = Math.min(shortBy, s.stored.getOrDefault(item, 0));
-        double cost = stored > 0 ? availability.fetchCost(item) + (stored - 1) * 0.1 : 0.0;
+        double cost = stored > 0 ? avail().fetchCost(item) + (stored - 1) * 0.1 : 0.0;
         int rem = shortBy - stored;
         if (rem <= 0) return cost;
         if (madeFromHeld(item, s)) return cost + rem * 0.5;

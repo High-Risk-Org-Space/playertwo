@@ -888,20 +888,35 @@ public final class Companion {
         int need = body.hungerNeed();
         if (need <= 0) return Optional.empty();
         var inv = usable();
-        var candidates = new java.util.ArrayList<>(body.foodCandidates().entrySet());
-        if (candidates.isEmpty()) return Optional.empty();
         var stored = body.stored();
-        String emptyKey = need + "|" + allowUnseen + "|" + inv.hashCode() + "|" + stored.hashCode() + "|" + body.stateFingerprint();
-        boolean anyResting = candidates.stream().anyMatch(c -> resting(c.getKey()));
-        if (!anyResting && emptyKey.equals(hungerEmptyKey)) {
-            return Optional.empty();
-        }
+        var peerSpares = body.peerSpares();
+        String fp = body.stateFingerprint();
+        StringBuilder restSig = new StringBuilder();
+        for (var e : givenUp.entrySet()) if (e.getValue() > clock) restSig.append(e.getKey()).append(',');
+        String emptyKey = need + "|" + allowUnseen + "|" + inv.hashCode() + "|" + stored.hashCode()
+                + "|" + peerSpares.hashCode() + "|" + restSig + "|" + fp;
+        if (emptyKey.equals(hungerEmptyKey)) return Optional.empty();
+        var candidates = new java.util.ArrayList<>(body.foodCandidates().entrySet());
+        if (candidates.isEmpty()) { hungerEmptyKey = emptyKey; return Optional.empty(); }
         candidates.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
         Goal.Obtain best = null;
         double bestCostPerNutrition = Double.MAX_VALUE;
-        long deadline = System.nanoTime() + 300_000_000L;
+        long deadline = System.nanoTime() + 250_000_000L;
         int plannedCount = 0;
-        planner.beginBatch();
+        var baseAvail = planner.availability();
+        dev.playertwo.core.knowledge.Availability hungerAvail = new dev.playertwo.core.knowledge.Availability() {
+            @Override public double factor(dev.playertwo.core.knowledge.Source s) {
+                if (baseAvail.seen(s)) return baseAvail.factor(s);
+                if (!allowUnseen) return Double.POSITIVE_INFINITY;
+                double f = baseAvail.factor(s);
+                return f > 4.5 ? Double.POSITIVE_INFINITY : f;
+            }
+            @Override public boolean seen(dev.playertwo.core.knowledge.Source s) { return baseAvail.seen(s); }
+            @Override public boolean inHabitat(dev.playertwo.core.knowledge.Source s) { return baseAvail.inHabitat(s); }
+            @Override public double offHabitatFactor(dev.playertwo.core.knowledge.Source s) { return Double.POSITIVE_INFINITY; }
+            @Override public double fetchCost(String item) { return baseAvail.fetchCost(item); }
+        };
+        planner.beginBatch(hungerAvail);
         try {
             for (var c : candidates) {
                 if (resting(c.getKey())) continue;
@@ -910,7 +925,7 @@ public final class Companion {
                 int count = inv.getOrDefault(c.getKey(), 0)
                         + Math.max(1, (need + c.getValue() - 1) / c.getValue());
                 var plan = planner.plan(c.getKey(), count, spendable(c.getKey()),
-                        body.nearbyStations(), stored, body.peerSpares());
+                        body.nearbyStations(), stored, peerSpares);
                 if (!plan.feasible() || !eligibleHungerPlan(plan, allowUnseen)) continue;
                 double per = plan.cost() / Math.max(1, (count - inv.getOrDefault(c.getKey(), 0)) * c.getValue());
                 if (per < bestCostPerNutrition) { bestCostPerNutrition = per; best = new Goal.Obtain(c.getKey(), count); }
@@ -922,7 +937,7 @@ public final class Companion {
             hungerEmptyKey = "";
             body.decision("hunger-obtain", String.valueOf(best),
                     "own hunger need=" + need + " nutrition; cheapest feasible food plan per nutrition");
-        } else if (!anyResting) {
+        } else {
             hungerEmptyKey = emptyKey;
         }
         return Optional.ofNullable(best);

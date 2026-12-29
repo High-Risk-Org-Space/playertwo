@@ -149,20 +149,26 @@ public final class Using {
     }
 
 
+    private Map<String, Integer> allFoods;
+
     /** Food candidates derived from item nutrition data + planner knowledge (sourced/crafted). */
     public Map<String, Integer> foodCandidates() {
-        Map<String, Integer> out = new TreeMap<>();
-        for (Item item : BuiltInRegistries.ITEM) {
-            ItemStack stack = new ItemStack(item);
-            var facts = Compat.useFacts(stack, me);
-            if (facts.nutrition() <= 0 || facts.harmful()) continue;
-            if (dev.playertwo.core.survival.UseHeldItem.derive(facts).kind()
-                    != dev.playertwo.core.survival.UseHeldItem.Kind.EAT) continue;
-            String id = facts.item();
-            if (!host.allowed(id)) continue;
-            if (!host.foodKnown(id)) continue;
-            out.put(id, facts.nutrition());
+        if (allFoods == null) {
+            Map<String, Integer> foods = new TreeMap<>();
+            for (Item item : BuiltInRegistries.ITEM) {
+                ItemStack stack = new ItemStack(item);
+                var facts = Compat.useFacts(stack, me);
+                if (facts.nutrition() <= 0 || facts.harmful()) continue;
+                if (dev.playertwo.core.survival.UseHeldItem.derive(facts).kind()
+                        != dev.playertwo.core.survival.UseHeldItem.Kind.EAT) continue;
+                foods.put(facts.item(), facts.nutrition());
+            }
+            allFoods = Map.copyOf(foods);
         }
+        Map<String, Integer> out = new TreeMap<>();
+        allFoods.forEach((id, nutrition) -> {
+            if (host.allowed(id) && host.foodKnown(id)) out.put(id, nutrition);
+        });
         return out;
     }
 
