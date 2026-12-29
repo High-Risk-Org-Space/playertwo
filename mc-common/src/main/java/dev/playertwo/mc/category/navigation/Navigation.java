@@ -594,7 +594,7 @@ public final class Navigation {
                 return Status.RUNNING;
             }
         }
-        if (host.portalApproach() != null && (host.skipBlocked(host.portalApproach()) || host.navSkippedNear(host.portalApproach()))) {
+        if (host.portalApproach() != null && skipBlocked(host.portalApproach())) {
             BlockPos alt = approachFor(host.portalEntry(), host.portalAxis(host.portalEntry()));
             if (alt != null && !alt.equals(host.portalApproach())) {
                 host.portalApproach(alt);
@@ -617,7 +617,7 @@ public final class Navigation {
             BlockPos p = entry.relative(side).offset(0, dy, 0);
             if (!open(p) || !open(p.above()) || host.isPortalBlock(p)) continue;
             if (level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty()) continue;
-            if (host.skipBlocked(p) || host.navSkippedNear(p)) continue;
+            if (skipBlocked(p)) continue;
             double d = p.distSqr(me.blockPosition()) + Math.abs(dy) * 4;
             if (d < bestD) { bestD = d; best = p.immutable(); }
         }
