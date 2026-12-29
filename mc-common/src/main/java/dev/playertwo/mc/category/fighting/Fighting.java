@@ -298,7 +298,8 @@ public final class Fighting {
                 e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
                         && !preyStateKey(e).equals(stalledPrey.get(e.getId()))
                         && (e instanceof net.minecraft.world.entity.FlyingMob
-                                || me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
+                                || (me.distanceToSqr(e) < 144 && Math.abs(e.getY() - me.getY()) <= 6)
+                                || me.hasLineOfSight(e)));
         huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
             double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
             if (traits.fireImmune() && traits.ranged() && me.getHealth() < me.getMaxHealth() * 0.75)

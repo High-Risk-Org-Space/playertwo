@@ -1655,7 +1655,7 @@ public final class Navigation {
         // and is not enclosed overhead: walled in on every side well below the
         // surrounding ground is still underground (shaft arena run 51277802095,
         // ascend/mineStep looped x24, dirt never placed).
-        if (host.surfaceHere()) { host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); host.scaffold().clear(); escapeBestY = Integer.MIN_VALUE; if (host.approachTarget() != null) host.clearApproach("escape reached surface"); host.event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
+        if (host.surfaceHere()) { host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); host.scaffold().clear(); escapeBestY = Integer.MIN_VALUE; if (host.approachTarget() != null) host.clearApproach("escape reached surface"); host.advanceSearchLeg("escaped"); host.event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
         if (p.getY() >= surface && host.enclosedHere()) {
             // At surface height but roofed in (canopy/riverbank overhang, bow run
             // 50947131134): ascend declared surface, hunt re-entered escape, loop

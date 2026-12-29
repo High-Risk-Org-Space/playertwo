@@ -43,6 +43,7 @@ public final class Planning {
     private int wdProspectProgressTick = -1;
     private int jobProspectAdvances = -1;
     private boolean wdEscapeTried;
+    private int waterLegSkips;
     private boolean wdWasEscaping;
     private BlockPos wdStuckOrigin;
 
@@ -383,6 +384,7 @@ public final class Planning {
                     (x, z) -> host.habitatScore(host.level(), src.id(), x, z),
                     dev.playertwo.core.plan.HabitatRarity.maxRadius(host.habitatFraction(host.level(), src.id()))));
             host.searchLegTarget(null);
+            waterLegSkips = 0;
             host.event("gather", "search", "start", origin, src.id() + " kind=" + src.search() + " " + host.searchPlan().describe());
         }
         if (host.searchPlan().exhausted()) {
@@ -398,10 +400,20 @@ public final class Planning {
             if (src.kind() != Source.Kind.RANCH) {
                 BlockPos here = host.me().blockPosition();
                 BlockPos oldAnchor = host.jobAnchor();
-                if (oldAnchor != null && here.distSqr(oldAnchor) >= 32 * 32) {
+                int shift = Math.max(host.searchPlan().maxRadius(), 64);
+                if (oldAnchor != null && here.distSqr(oldAnchor) >= (long) shift * shift) {
                     host.jobAnchor(here);
+                } else if (oldAnchor != null && here.distSqr(oldAnchor) >= 32 * 32) {
+                    // Push past the exhausted ring radius along our heading so adjacent anchors do not overlap 75%.
+                    double dx = here.getX() - oldAnchor.getX(), dz = here.getZ() - oldAnchor.getZ();
+                    double len = Math.hypot(dx, dz);
+                    int nx = oldAnchor.getX() + (int) Math.round(dx / len * shift);
+                    int nz = oldAnchor.getZ() + (int) Math.round(dz / len * shift);
+                    int ny = host.level().hasChunk(nx >> 4, nz >> 4)
+                            ? host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nx, nz)
+                            : here.getY();
+                    host.jobAnchor(new BlockPos(nx, ny, nz));
                 } else {
-                    int shift = Math.max(host.searchPlan().maxRadius(), 64);
                     BlockPos base = oldAnchor != null ? oldAnchor : here;
                     host.jobAnchor(base.offset(shift, 0, 0));
                 }
@@ -444,7 +456,16 @@ public final class Planning {
                     double d = dx * dx + dz * dz;
                     if (d < bestDry) { bestDry = d; dry = cand; }
                 }
+                if (dry == null && !host.me().isInWater() && !waterTarget(src)
+                        && waterLegSkips < dev.playertwo.core.plan.SearchPlan.BEARINGS) {
+                    waterLegSkips++;
+                    host.searchPlan().advance("open-water");
+                    return Status.RUNNING;
+                }
+                waterLegSkips = 0;
                 leg = dry != null ? dry : leg.below();
+            } else {
+                waterLegSkips = 0;
             }
             host.searchLegTarget(leg.immutable());
             double dist = Math.sqrt(host.me().blockPosition().distSqr(host.searchLegTarget()));
@@ -474,6 +495,17 @@ public final class Planning {
         }
         host.travelNav(host.searchLegTarget());
         return Status.RUNNING;
+    }
+
+    private static boolean waterTarget(Source src) {
+        if (src.kind() != Source.Kind.MOB) return false;
+        return net.minecraft.world.entity.EntityType.byString(src.id()).map(t -> {
+            var cat = t.getCategory();
+            return cat == net.minecraft.world.entity.MobCategory.WATER_CREATURE
+                    || cat == net.minecraft.world.entity.MobCategory.WATER_AMBIENT
+                    || cat == net.minecraft.world.entity.MobCategory.UNDERGROUND_WATER_CREATURE
+                    || cat == net.minecraft.world.entity.MobCategory.AXOLOTLS;
+        }).orElse(false);
     }
 
     public void giveUp(String reason) {

@@ -201,6 +201,7 @@ public interface NavigationHost {
     String scaffoldJob();
     void scaffoldJob(String value);
     BlockPos searchLegTarget();
+    void advanceSearchLeg(String reason);
     SkipRegistry skipRegistry();
     Map<Direction, String> stairBlockedDirs();
     boolean stairDumped();

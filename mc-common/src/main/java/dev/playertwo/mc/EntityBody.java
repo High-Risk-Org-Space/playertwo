@@ -2831,6 +2831,12 @@ final class EntityBody implements Body {
         public String scaffoldJob() { return scaffoldJob; }
         public void scaffoldJob(String value) { scaffoldJob = value; }
         public BlockPos searchLegTarget() { return searchLegTarget; }
+        public void advanceSearchLeg(String reason) {
+            if (searchLegTarget != null) {
+                if (searchPlan != null) searchPlan.advance(reason);
+                searchLegTarget = null;
+            }
+        }
         public dev.playertwo.core.nav.SkipRegistry skipRegistry() { return skipRegistry; }
         public Map<net.minecraft.core.Direction, String> stairBlockedDirs() { return stairBlockedDirs; }
         public boolean stairDumped() { return stairDumped; }
