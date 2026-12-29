@@ -397,27 +397,7 @@ public final class Planning {
                 host.searchLegTarget(null);
                 return Status.RUNNING;
             }
-            if (src.kind() != Source.Kind.RANCH) {
-                BlockPos here = host.me().blockPosition();
-                BlockPos oldAnchor = host.jobAnchor();
-                int shift = Math.max(host.searchPlan().maxRadius(), 64);
-                if (oldAnchor != null && here.distSqr(oldAnchor) >= (long) shift * shift) {
-                    host.jobAnchor(here);
-                } else if (oldAnchor != null && here.distSqr(oldAnchor) >= 32 * 32) {
-                    // Push past the exhausted ring radius along our heading so adjacent anchors do not overlap 75%.
-                    double dx = here.getX() - oldAnchor.getX(), dz = here.getZ() - oldAnchor.getZ();
-                    double len = Math.hypot(dx, dz);
-                    int nx = oldAnchor.getX() + (int) Math.round(dx / len * shift);
-                    int nz = oldAnchor.getZ() + (int) Math.round(dz / len * shift);
-                    int ny = host.level().hasChunk(nx >> 4, nz >> 4)
-                            ? host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nx, nz)
-                            : here.getY();
-                    host.jobAnchor(new BlockPos(nx, ny, nz));
-                } else {
-                    BlockPos base = oldAnchor != null ? oldAnchor : here;
-                    host.jobAnchor(base.offset(shift, 0, 0));
-                }
-            }
+            relocateSearchAnchor(src);
             String why = "searched every ring/bearing around " + host.searchPlan().describe()
                     + " without finding " + src.id();
             host.event("gather", "search", "exhausted", host.me().blockPosition(), why);
@@ -456,10 +436,18 @@ public final class Planning {
                     double d = dx * dx + dz * dz;
                     if (d < bestDry) { bestDry = d; dry = cand; }
                 }
-                if (dry == null && !host.me().isInWater() && !waterTarget(src)
-                        && waterLegSkips < dev.playertwo.core.plan.SearchPlan.BEARINGS) {
-                    waterLegSkips++;
-                    host.searchPlan().advance("open-water");
+                if (dry == null && !host.me().isInWater() && !waterTarget(src)) {
+                    if (waterLegSkips < dev.playertwo.core.plan.SearchPlan.BEARINGS) {
+                        waterLegSkips++;
+                        host.searchPlan().advance("open-water");
+                        return Status.RUNNING;
+                    }
+                    // Every bearing in this ring hit open water: relocate anchor to dry ground
+                    // instead of swimming across open ocean looking for land/surface targets.
+                    relocateSearchAnchor(src);
+                    host.searchPlan(null);
+                    host.searchLegTarget(null);
+                    waterLegSkips = 0;
                     return Status.RUNNING;
                 }
                 waterLegSkips = 0;
@@ -495,6 +483,52 @@ public final class Planning {
         }
         host.travelNav(host.searchLegTarget());
         return Status.RUNNING;
+    }
+
+    private void relocateSearchAnchor(Source src) {
+        if (src.kind() == Source.Kind.RANCH) return;
+        BlockPos here = host.me().blockPosition();
+        BlockPos oldAnchor = host.jobAnchor();
+        int shift = host.searchPlan() != null ? Math.max(host.searchPlan().maxRadius(), 64) : 104;
+        boolean landOnly = src.search() != Source.Search.WATERSIDE
+                && src.search() != Source.Search.CAST && !waterTarget(src);
+        if (oldAnchor != null && here.distSqr(oldAnchor) >= (long) shift * shift
+                && (!landOnly || isDrySurface(here.getX(), here.getZ()))) {
+            host.jobAnchor(here);
+            return;
+        }
+        BlockPos base = oldAnchor != null ? oldAnchor : here;
+        double theta = 0.0;
+        if (oldAnchor != null && here.distSqr(oldAnchor) >= 32 * 32) {
+            theta = Math.atan2(here.getZ() - oldAnchor.getZ(), here.getX() - oldAnchor.getX());
+        }
+        if (landOnly) {
+            double[] offsets = {0, 45, -45, 90, -90, 135, -135, 180};
+            for (double deg : offsets) {
+                double a = theta + Math.toRadians(deg);
+                int nx = base.getX() + (int) Math.round(Math.cos(a) * shift);
+                int nz = base.getZ() + (int) Math.round(Math.sin(a) * shift);
+                if (host.level().hasChunk(nx >> 4, nz >> 4) && isDrySurface(nx, nz)) {
+                    int ny = host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nx, nz);
+                    host.jobAnchor(new BlockPos(nx, ny, nz));
+                    return;
+                }
+            }
+        }
+        int nx = base.getX() + (int) Math.round(Math.cos(theta) * shift);
+        int nz = base.getZ() + (int) Math.round(Math.sin(theta) * shift);
+        int ny = host.level().hasChunk(nx >> 4, nz >> 4)
+                ? host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, nx, nz)
+                : here.getY();
+        host.jobAnchor(new BlockPos(nx, ny, nz));
+    }
+
+    private boolean isDrySurface(int x, int z) {
+        if (!host.level().hasChunk(x >> 4, z >> 4)) return false;
+        int y = host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+        BlockPos p = new BlockPos(x, y, z);
+        return host.level().getFluidState(p.below()).isEmpty()
+                && !host.level().getBlockState(p.below()).getCollisionShape(host.level(), p.below()).isEmpty();
     }
 
     private static boolean waterTarget(Source src) {
