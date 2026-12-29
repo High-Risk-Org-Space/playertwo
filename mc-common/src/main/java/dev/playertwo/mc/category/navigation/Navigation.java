@@ -86,6 +86,7 @@ public final class Navigation {
             for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
             host.event("nav", "travel", "teleport", spot, "no progress toward " + to.toShortString() + " for 300 ticks");
             me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
+            host.keepHere();
             host.scaffold().clear();
             travelProgress = me.tickCount;
             return;
@@ -141,13 +142,23 @@ public final class Navigation {
                 }
             }
             if (host.approachNodes() != null && to.equals(host.approachTarget())) {
-                // Precalculate the next segment once halfway through this one, from the
-                // segment's end node, and splice it on: movement never pauses for planning.
-                if (host.approachPartial() && host.approachIndex() >= host.approachNodes().size() / 2 && me.tickCount >= approachSpliceAt) {
-                    int[] end = host.approachNodes().get(host.approachNodes().size() - 1);
+                // Precalculate the next segment once halfway through this one (or immediately at the segment end),
+                // and splice it on: movement never pauses or wedges waiting at a segment boundary.
+                boolean atSegmentEnd = host.approachIndex() >= host.approachNodes().size();
+                if (host.approachPartial() && (atSegmentEnd
+                        || (host.approachIndex() >= host.approachNodes().size() / 2 && me.tickCount >= approachSpliceAt))) {
+                    int[] end = atSegmentEnd
+                            ? new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()}
+                            : host.approachNodes().get(host.approachNodes().size() - 1);
                     var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null), end,
                             new int[]{to.getX(), to.getY(), to.getZ()}, 8, host.scaffoldItem() != null, 25_000);
                     if (next == null || next.nodes().size() < 2) {
+                        if (atSegmentEnd) {
+                            host.navPlanFailedUntil(me.tickCount + 100);
+                            host.clearApproach("segment end: no continuation route found");
+                            host.navPlanTarget(null);
+                            return;
+                        }
                         approachSpliceAt = me.tickCount + 200; // terrain unknown yet; retry while walking
                     } else {
                         String remainingBefore = dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex());
@@ -633,6 +644,7 @@ public final class Navigation {
         waterFrom = null;
         host.dbg("stuck in water: teleporting to " + dry.toShortString());
         me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
+        host.keepHere();
         host.scaffold().clear();
         me.getNavigation().stop();
     }

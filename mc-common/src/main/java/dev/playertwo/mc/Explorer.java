@@ -398,7 +398,7 @@ final class Explorer {
         double dx = aim.x() - at.x(), dz = aim.z() - at.z();
         double len = Math.max(1, Math.hypot(dx, dz));
         if (me.tickCount % 20 == 0) AreaKeeper.keepAhead(me, dx / len, dz / len);
-        body.travel(waypoint(aim));
+        body.travelNav(waypoint(aim));
         return Status.RUNNING;
     }
 
