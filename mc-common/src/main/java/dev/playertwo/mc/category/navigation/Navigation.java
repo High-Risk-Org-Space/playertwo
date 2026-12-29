@@ -1798,7 +1798,7 @@ public final class Navigation {
 
     /** True when standing in (or carved into the wall of) an open shaft below surrounding ground. */
     public boolean inOpenShaft() {
-        if (me.isInWater()) return false;
+        if (me.isInWater() || host.surfaceHere()) return false;
         BlockPos p = me.blockPosition();
         int surface = host.surfaceAround();
         // Partial-height blocks (mud 0.875, soul sand, farmland) put blockPosition() one below surface while feet stay at surface.

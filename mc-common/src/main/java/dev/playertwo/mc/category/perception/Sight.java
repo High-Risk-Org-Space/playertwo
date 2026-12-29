@@ -179,6 +179,16 @@ public final class Sight {
         return openNeighbors >= 3;
     }
 
+    private int walledSides(BlockPos p) {
+        int blocked = 0;
+        for (var d : Direction.Plane.HORIZONTAL) {
+            BlockPos s = p.relative(d);
+            // A 1-block curb with open headroom is a normal step, not a shaft wall.
+            if (!open(s.above()) || (!open(s) && !open(s.above(2)))) blocked++;
+        }
+        return blocked;
+    }
+
     public boolean surfaceHere() {
         BlockPos p = me.blockPosition();
         if (me.isInWater() || enclosedHere()) return false;
@@ -188,11 +198,18 @@ public final class Sight {
         int surface = surfaceAround();
         // Partial-height blocks (mud 0.875, soul sand, farmland) put blockPosition() one below surface while feet stay at surface.
         if (me.getY() + 0.35 >= surface) return true;
+        // Walled in on 3+ sides well below surrounding ground (e.g. a 2x1 pit or dead-end trench):
+        // the one open cell is the other half of the pit, not the surface, unless it opens onto wide sky.
+        boolean deepWalled = p.getY() < surface - 2 && walledSides(p) >= 3;
         boolean hasOpenSide = false;
         for (var d : Direction.Plane.HORIZONTAL) {
             BlockPos side = p.relative(d);
             if (!open(side) || !open(side.above())) continue;
             hasOpenSide = true;
+            if (deepWalled) {
+                if (isOpenSkyCell(side, p.getY())) return true;
+                continue;
+            }
             int sideGround = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     side.getX(), side.getZ());
             if (sideGround <= p.getY() + 2) return true;

@@ -205,19 +205,33 @@ final class Logistics {
             chosen = null; full.clear(); return Status.SUCCESS;
         }
         BlockPos at = chosen != null && Containers.isStorage(body.level(), chosen) ? chosen : null;
+        boolean skippedAny = false;
+        if (at != null && (body.navSkippedNear(at) || body.skipBlocked(at))) {
+            at = null;
+            chosen = null;
+            skippedAny = true;
+        }
         if (at == null) {
             glance();
             for (var e : surplus.entrySet()) {
-                at = storage().depositTargets(EntityBody.idOf(me.inventory.getItem(e.getKey())), here(), RANGE).stream()
-                        .map(WorldData::pos).filter(p -> !full.contains(p)).findFirst().orElse(null);
+                for (Spot s : storage().depositTargets(EntityBody.idOf(me.inventory.getItem(e.getKey())), here(), RANGE)) {
+                    BlockPos p = WorldData.pos(s);
+                    if (full.contains(p)) continue;
+                    if (body.navSkippedNear(p) || body.skipBlocked(p)) { skippedAny = true; continue; }
+                    at = p;
+                    break;
+                }
                 if (at != null) break;
             }
         }
         if (at == null) {
             // A network built a moment ago (an ME interface) needs a few ticks to come up before
             // it reads as a container; give it five seconds before calling the unload impossible.
-            if (full.isEmpty() && ++unloadWait <= 100) return Status.RUNNING;
-            unloadWait = 0; chosen = null; body.fail(full.isEmpty() ? "I don't see a container" : "every container is full"); full.clear(); return Status.FAILED;
+            if (full.isEmpty() && !skippedAny && ++unloadWait <= 100) return Status.RUNNING;
+            unloadWait = 0; chosen = null;
+            body.fail(!full.isEmpty() ? "every container is full" : skippedAny ? "I can't get to the container" : "I don't see a container");
+            full.clear();
+            return Status.FAILED;
         }
         unloadWait = 0;
         if (!body.walkTo(at)) return Status.RUNNING;
