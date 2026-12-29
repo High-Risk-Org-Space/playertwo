@@ -489,14 +489,11 @@ public final class Finder {
                 host.travelNav(dry);
                 return true;
             }
-            // No dry landing near this open water (or blocked reaching it): yield to
-            // surface search instead of scanning placeableStandCell() or stairDown underwater.
-            if (dry != null) {
-                host.prospectActive(false);
-                host.endJob();
-                host.fail("water blocked reaching dry ground to prospect " + blockId);
-                return false;
-            }
+            // No dry landing near this open water (or blocked reaching it): stop
+            // prospecting in place so surface search swims to dry ground cleanly.
+            reporter.dbg("prospecting " + blockId + " paused in water"
+                    + (dry == null ? " (no dry spot nearby)" : " (dry spot blocked after " + prospectDryTicks + "t)"));
+            prospectDryTicks = 0;
             host.prospectActive(false);
             return false;
         } else if (me.onGround()) {
