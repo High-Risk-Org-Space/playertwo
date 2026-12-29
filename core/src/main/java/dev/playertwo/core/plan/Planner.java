@@ -47,6 +47,7 @@ public final class Planner {
 
     private Estimates estimates; // structural reachability (Availability.NONE), cached on Knowledge
     private Estimates rankEstimates; // availability-weighted estimates propagated through recipes
+    private Estimates batchEstimates; // reused across a batch of plan() calls on one tick
     private Set<String> excluded = Set.of(); // "item|kind|sourceId" pairs ruled out for the plan being made
     private Set<String> standingNow = Set.of(); // stations already standing for the plan being made
     private Set<String> unlocked = Set.of();
@@ -64,13 +65,13 @@ public final class Planner {
     public ToolCatalog toolCatalog() { return tools; }
     /** Live or test source availability passed into planning. */
     public Availability availability() { return availability; }
-    /** Minimum recipe input count (0 if directly gatherable, MAX_VALUE if neither). */
-    public int minRecipeInputs(String item) {
-        if (!knowledge.sourcesFor(item).isEmpty()) return 0;
-        int min = Integer.MAX_VALUE;
-        for (var r : knowledge.recipesFor(item)) min = Math.min(min, r.inputs().size());
-        return min;
+    /** Reuse availability-weighted estimates across consecutive plan() calls in one tick. */
+    public void beginBatch() {
+        estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
+        batchEstimates = availability == Availability.NONE ? estimates : new Estimates(knowledge, adapters, availability);
     }
+    /** End a planning batch started by {@link #beginBatch()}. */
+    public void endBatch() { batchEstimates = null; }
 
     public List<String> tagItems(String tag) {
         if (tag.startsWith("#playertwo:tool/")) {
@@ -168,7 +169,8 @@ public final class Planner {
         stored.forEach((k, v) -> { if (v > 0) held.add(k); });
         peerSpares.forEach((k, v) -> { if (v > 0) held.add(k); });
         estimates = knowledge.derived(() -> new Estimates(knowledge, adapters));
-        rankEstimates = availability == Availability.NONE ? estimates : new Estimates(knowledge, adapters, availability);
+        rankEstimates = batchEstimates != null ? batchEstimates
+                : availability == Availability.NONE ? estimates : new Estimates(knowledge, adapters, availability);
         unlocked = estimates.unlockedBy(held);
         searched = 0; limit = SEARCH_THOROUGH; greedy = false; boundReason = null;
         planDeadline = System.nanoTime() + 400_000_000L;

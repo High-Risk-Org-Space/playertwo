@@ -896,35 +896,33 @@ public final class Companion {
         if (!anyResting && emptyKey.equals(hungerEmptyKey)) {
             return Optional.empty();
         }
-        candidates.sort((a, b) -> {
-            boolean aLocal = inv.getOrDefault(a.getKey(), 0) > 0 || stored.getOrDefault(a.getKey(), 0) > 0;
-            boolean bLocal = inv.getOrDefault(b.getKey(), 0) > 0 || stored.getOrDefault(b.getKey(), 0) > 0;
-            if (aLocal != bLocal) return aLocal ? -1 : 1;
-            int ar = planner.minRecipeInputs(a.getKey()), br = planner.minRecipeInputs(b.getKey());
-            if (ar != br) return Integer.compare(ar, br);
-            return Integer.compare(b.getValue(), a.getValue());
-        });
+        candidates.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
         Goal.Obtain best = null;
         double bestCostPerNutrition = Double.MAX_VALUE;
-        long deadline = System.nanoTime() + 120_000_000L;
+        long deadline = System.nanoTime() + 300_000_000L;
         int plannedCount = 0;
-        for (var c : candidates) {
-            if (resting(c.getKey())) continue;
-            if (plannedCount > 0 && System.nanoTime() > deadline) break;
-            plannedCount++;
-            int count = inv.getOrDefault(c.getKey(), 0)
-                    + Math.max(1, (need + c.getValue() - 1) / c.getValue());
-            var plan = planner.plan(c.getKey(), count, spendable(c.getKey()),
-                    body.nearbyStations(), stored, body.peerSpares());
-            if (!plan.feasible() || !eligibleHungerPlan(plan, allowUnseen)) continue;
-            double per = plan.cost() / Math.max(1, (count - inv.getOrDefault(c.getKey(), 0)) * c.getValue());
-            if (per < bestCostPerNutrition) { bestCostPerNutrition = per; best = new Goal.Obtain(c.getKey(), count); }
+        planner.beginBatch();
+        try {
+            for (var c : candidates) {
+                if (resting(c.getKey())) continue;
+                if (plannedCount > 0 && System.nanoTime() > deadline) break;
+                plannedCount++;
+                int count = inv.getOrDefault(c.getKey(), 0)
+                        + Math.max(1, (need + c.getValue() - 1) / c.getValue());
+                var plan = planner.plan(c.getKey(), count, spendable(c.getKey()),
+                        body.nearbyStations(), stored, body.peerSpares());
+                if (!plan.feasible() || !eligibleHungerPlan(plan, allowUnseen)) continue;
+                double per = plan.cost() / Math.max(1, (count - inv.getOrDefault(c.getKey(), 0)) * c.getValue());
+                if (per < bestCostPerNutrition) { bestCostPerNutrition = per; best = new Goal.Obtain(c.getKey(), count); }
+            }
+        } finally {
+            planner.endBatch();
         }
         if (best != null) {
             hungerEmptyKey = "";
             body.decision("hunger-obtain", String.valueOf(best),
                     "own hunger need=" + need + " nutrition; cheapest feasible food plan per nutrition");
-        } else if (!anyResting && plannedCount >= candidates.size()) {
+        } else if (!anyResting) {
             hungerEmptyKey = emptyKey;
         }
         return Optional.ofNullable(best);
@@ -1244,7 +1242,7 @@ public final class Companion {
                     searchRetries = 0;
                     lastRetryHave = haveNow;
                     lastRetryChunk = chunkNow;
-                } else if (!idleDriven && !hungerChore && searchRetries < 8
+                } else if (!idleDriven && !hungerChore && searchRetries < 32
                         && lastStepProblem.startsWith("searched every ring/bearing")) {
                     planRetries = 0;
                     searchRetries++;

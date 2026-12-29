@@ -867,7 +867,7 @@ public final class Navigation {
                     || (n0[1] == pv0[1] - 1 && solid(new BlockPos(n0[0], pv0[1] + 1, n0[2])))
                     || host.fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]))
                     || (host.mining() > 0f && host.miningAt() != null);
-            int stallTicks = dist > 4.0 ? 20 : 100;
+            int stallTicks = 100;
             if (!digging && host.approachIndex() < host.approachNodes().size() && me.tickCount - host.approachBestTick() > stallTicks
                     && me.tickCount - host.approachStepSince() > stallTicks) {
                 if (host.incApproachReplans() > 6) { host.skipApproach(work, "approach step wedged repeatedly"); return; }
