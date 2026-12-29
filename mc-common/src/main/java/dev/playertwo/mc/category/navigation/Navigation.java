@@ -594,6 +594,13 @@ public final class Navigation {
                 return Status.RUNNING;
             }
         }
+        if (host.portalApproach() != null && (host.skipBlocked(host.portalApproach()) || host.navSkippedNear(host.portalApproach()))) {
+            BlockPos alt = approachFor(host.portalEntry(), host.portalAxis(host.portalEntry()));
+            if (alt != null && !alt.equals(host.portalApproach())) {
+                host.portalApproach(alt);
+                host.dbg("portal: switched approach to " + alt.toShortString());
+            }
+        }
         return enterPortal();
     }
 
@@ -610,6 +617,7 @@ public final class Navigation {
             BlockPos p = entry.relative(side).offset(0, dy, 0);
             if (!open(p) || !open(p.above()) || host.isPortalBlock(p)) continue;
             if (level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty()) continue;
+            if (host.skipBlocked(p) || host.navSkippedNear(p)) continue;
             double d = p.distSqr(me.blockPosition()) + Math.abs(dy) * 4;
             if (d < bestD) { bestD = d; best = p.immutable(); }
         }
@@ -949,8 +957,8 @@ public final class Navigation {
             // (shaft empty-handed run 51932747634: exact 5.71,5.56 clipped 6,-57,5 and
             // bonked every pillar jump, skipping 5,-50,5 and tunnelling out at y=-60).
             if (host.pillarBase() == null && me.onGround()
-                    && (Math.abs(me.getX() - (prev[0] + 0.5)) > 0.18
-                    || Math.abs(me.getZ() - (prev[2] + 0.5)) > 0.18
+                    && (Math.abs(me.getX() - (prev[0] + 0.5)) > 0.08
+                    || Math.abs(me.getZ() - (prev[2] + 0.5)) > 0.08
                     || Math.abs(me.getY() - prev[1]) > 0.6)) { // never centre mid-jump: cancels pillar place
                 host.pillarBase(null);
                 me.getNavigation().stop();
@@ -971,7 +979,11 @@ public final class Navigation {
             }
             BlockPos feet = BlockPos.containing(me.getX(), me.getY() + 0.5, me.getZ());
             if (host.pillarBase() == null) {
-                if (me.onGround()) { host.pillarBase(feet); host.pillarSince(me.tickCount); me.getJumpControl().jump(); host.dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + host.scaffoldItem()); }
+                if (me.onGround()) {
+                    me.setDeltaMovement(0, me.getDeltaMovement().y, 0);
+                    host.pillarBase(feet); host.pillarSince(me.tickCount); me.getJumpControl().jump();
+                    host.dbg("pillar jump base=" + feet.toShortString() + " y=" + me.getY() + " scaffold=" + host.scaffoldItem());
+                }
             } else if (me.getY() >= host.pillarBase().getY() + 1.0 && level().getBlockState(host.pillarBase()).canBeReplaced()) {
                 String id = host.scaffoldItem();
                 boolean placed = host.placeScaffold(host.pillarBase(), id);
