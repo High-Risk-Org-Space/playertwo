@@ -42,6 +42,8 @@ public final class Breaking {
     // Flatten state: only Breaking reads or writes it.
     private BlockPos flattenAt, flattenTarget;
     private int flattenSkipped, castDryTicks, castGroundStreak;
+    private BlockPos castDryTarget;
+    private int castDryScanTick = Integer.MIN_VALUE;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
     private final Map<String, Double> digYieldCache = new HashMap<>();
 
@@ -147,20 +149,35 @@ public final class Breaking {
             castGroundStreak = 0;
             BlockPos dry = host.nearestDrySpot();
             if (dry != null && host.isSkipped(dry)) dry = null;
+            if (dry == null) {
+                if (castDryTarget != null && host.isSkipped(castDryTarget)) castDryTarget = null;
+                if (castDryTarget == null && me.tickCount - castDryScanTick >= 20) {
+                    castDryScanTick = me.tickCount;
+                    BlockPos farDry = host.placeableStandCell();
+                    if (farDry != null && !host.isSkipped(farDry)) castDryTarget = farDry;
+                }
+                dry = castDryTarget;
+            } else {
+                castDryTarget = null;
+            }
             if (++castDryTicks <= 1200) {
                 if (dry != null) {
                     host.noteProgress();
                     host.travelNav(dry);
+                    return Status.RUNNING;
                 }
+                if (castDryTicks >= 40) return host.searchStep(src, false);
                 return Status.RUNNING;
             }
             host.rotatePdir();
             if (host.startEscape("gather")) return Status.RUNNING;
             castDryTicks = 0;
+            castDryTarget = null;
             host.endJob();
             host.fail("flooded cave blocked digging to lava for " + src.id());
             return Status.FAILED;
         } else if (me.onGround()) {
+            castDryTarget = null;
             if (++castGroundStreak == 1 && castDryTicks > 0) host.rotatePdir();
             if (castGroundStreak >= 40) castDryTicks = 0;
         }

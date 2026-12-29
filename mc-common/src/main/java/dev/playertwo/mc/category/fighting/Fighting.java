@@ -299,6 +299,9 @@ public final class Fighting {
                         && !preyStateKey(e).equals(stalledPrey.get(e.getId()))
                         && (e instanceof net.minecraft.world.entity.FlyingMob
                                 || (me.distanceToSqr(e) < 144 && Math.abs(e.getY() - me.getY()) <= 6)
+                                || (me.distanceToSqr(e) < 1024 && Math.abs(e.getY() - me.getY()) <= 8
+                                        && level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                                e.getBlockX(), e.getBlockZ()) <= e.getBlockY() + 2)
                                 || me.hasLineOfSight(e)));
         huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
             double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
