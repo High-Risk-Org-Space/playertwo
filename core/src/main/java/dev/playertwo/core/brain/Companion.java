@@ -1192,7 +1192,8 @@ public final class Companion {
                 int chunkIdx = fpNow == null ? -1 : fpNow.indexOf("|chunk ");
                 int chunkEnd = chunkIdx >= 0 ? fpNow.indexOf('|', chunkIdx + 7) : -1;
                 String chunkNow = chunkIdx >= 0 && chunkEnd > chunkIdx ? fpNow.substring(0, chunkEnd) : "";
-                if (haveNow > lastRetryHave || (!chunkNow.isEmpty() && !chunkNow.equals(lastRetryChunk))) {
+                if (haveNow > lastRetryHave || (!chunkNow.isEmpty() && !chunkNow.equals(lastRetryChunk))
+                        || (!idleDriven && !hungerChore && lastStepProblem.startsWith("searched every ring/bearing"))) {
                     planRetries = 0;
                     lastRetryHave = haveNow;
                     lastRetryChunk = chunkNow;

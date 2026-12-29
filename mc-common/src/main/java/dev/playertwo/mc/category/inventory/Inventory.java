@@ -411,8 +411,10 @@ public final class Inventory {
             restockDry = 0;
             host.restocking(false);
             host.restockBlockedUntil(me.tickCount + 600);
-            reporter.say("I can't collect any blocks to build with.");
-            reporter.fail("I can't collect blocks to climb with");
+            if (!host.walkingSearchLeg()) {
+                reporter.say("I can't collect any blocks to build with.");
+                reporter.fail("I can't collect blocks to climb with");
+            }
             return false;
         }
         if (at == null) {
@@ -432,8 +434,10 @@ public final class Inventory {
             if (at == null) {
                 host.restocking(false);
                 host.restockBlockedUntil(me.tickCount + 600);
-                reporter.say("I need some blocks to climb up there.");
-                reporter.fail("I need blocks to climb with");
+                if (!host.walkingSearchLeg()) {
+                    reporter.say("I need some blocks to climb up there.");
+                    reporter.fail("I need blocks to climb with");
+                }
                 return false;
             }
         }

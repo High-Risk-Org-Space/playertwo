@@ -62,6 +62,7 @@ public interface InventoryHost {
 
     boolean restocking();
     void restocking(boolean value);
+    boolean walkingSearchLeg();
     int restockWant();
     BlockPos restockAt();
     void restockAt(BlockPos pos);

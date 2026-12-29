@@ -2109,6 +2109,7 @@ final class EntityBody implements Body {
         public double digYield(BlockState state, ItemStack tool) { return EntityBody.this.digYield(state, tool); }
         public boolean restocking() { return restocking; }
         public void restocking(boolean value) { restocking = value; }
+        public boolean walkingSearchLeg() { return searchLegTarget != null; }
         public boolean approachActive() { return approachNodes != null; }
         public int restockWant() { return restockWant; }
         public BlockPos restockAt() { return restockAt; }
