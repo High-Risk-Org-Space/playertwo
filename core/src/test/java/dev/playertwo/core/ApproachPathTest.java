@@ -460,5 +460,13 @@ class ApproachPathTest {
         assertTrue(plan.nodes().stream().noneMatch(n -> n[0] <= -10 && n[1] <= 12),
                 "must not take 14-block submerged aquifer detour: " + plan.nodes());
         assertNeverStraightDownOrDigUp(plan, w);
+
+        // When already trapped in a flooded bedrock tunnel >8 blocks long, swim route still succeeds.
+        for (int x = -14; x <= 0; x++) for (int y = 7; y <= 16; y++) for (int z = -1; z <= 1; z++) {
+            if (!w.water.contains(World.key(x, y, z)) && !(x == 0 && y >= 16)) w.bedrock.add(World.key(x, y, z));
+        }
+        Plan trapped = ApproachPath.planExact(w, new int[]{0, 8, 0}, new int[]{0, 16, 0}, 8, false);
+        assertNotNull(trapped, "must still find swim route out of >8-block flooded tunnel");
+        assertTrue(trapped.reachedGoal());
     }
 }

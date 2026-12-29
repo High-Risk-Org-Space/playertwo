@@ -2962,6 +2962,7 @@ final class EntityBody implements Body {
         public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
         public boolean stairUp(BlockPos p) { return EntityBody.this.stairUp(p); }
         public boolean branch(BlockPos p) { return EntityBody.this.branch(p); }
+        public void rotatePdir() { pdir = pdir.getClockWise(); }
         public boolean restock() { return EntityBody.this.restock(); }
         public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
         public boolean approachDrops() { return EntityBody.this.approachDrops(); }

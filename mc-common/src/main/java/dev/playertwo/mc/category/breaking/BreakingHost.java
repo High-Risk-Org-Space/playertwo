@@ -111,6 +111,7 @@ public interface BreakingHost {
     boolean stairDown(BlockPos p);
     boolean stairUp(BlockPos p);
     boolean branch(BlockPos p);
+    void rotatePdir();
     boolean restock();
     Status tearDownScaffold();
     boolean approachDrops();

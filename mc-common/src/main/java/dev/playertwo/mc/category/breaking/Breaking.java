@@ -147,7 +147,7 @@ public final class Breaking {
             castGroundStreak = 0;
             BlockPos dry = host.nearestDrySpot();
             if (dry == null) dry = host.placeableStandCell();
-            if (dry != null && host.skipBlocked(dry)) dry = null;
+            if (dry != null && host.isSkipped(dry)) dry = null;
             if (++castDryTicks <= 1200) {
                 if (dry != null) {
                     host.noteProgress();
@@ -155,14 +155,14 @@ public final class Breaking {
                 }
                 return Status.RUNNING;
             }
-            host.pdir(host.pdir().getClockWise());
+            host.rotatePdir();
             if (host.startEscape("gather")) return Status.RUNNING;
             castDryTicks = 0;
             host.endJob();
             host.fail("flooded cave blocked digging to lava for " + src.id());
             return Status.FAILED;
         } else if (me.onGround()) {
-            if (++castGroundStreak == 1 && castDryTicks > 0) host.pdir(host.pdir().getClockWise());
+            if (++castGroundStreak == 1 && castDryTicks > 0) host.rotatePdir();
             if (castGroundStreak >= 40) castDryTicks = 0;
         }
         int lavaY = host.level().getMinBuildHeight() + 10;
@@ -199,7 +199,7 @@ public final class Breaking {
         if (host.target() == null) {
             if (host.scanCooldown(host.scanCooldown() - 1) > 0) {
                 if (host.prospectActive() && host.prospecting(src.id())) {
-                    if (src.search() == Source.Search.CAST) return castDigStep();
+                    if (src.search() == Source.Search.CAST) return castDigStep(src);
                     if (host.prospect(block, src.id(), src.prospectable())) return Status.RUNNING;
                 }
                 // Active search leg is ticked every tick between scans:

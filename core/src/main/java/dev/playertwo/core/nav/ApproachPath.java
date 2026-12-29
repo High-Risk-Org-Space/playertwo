@@ -89,12 +89,11 @@ public final class ApproachPath {
      *  whenever one exists, while remaining finite if no safer route exists. */
     public static final double HAZARD_COST = 100.0;
 
-    /** Extra effort per consecutive submerged step beyond a short dive, so dry rock
-     *  stairs beat long underwater aquifer detours that would trigger drowning. */
+    /** Extra effort per step with head submerged under water, so dry rock stairs
+     *  beat underwater aquifer detours that would trigger drowning without blocking exit from flooded caves. */
     private static final double SUBMERGED_PENALTY = 12.0;
-    private static final int MAX_SUBMERGED_HORIZONTAL = 8;
 
-    private record Node(int x, int y, int z, int submerged) {}
+    private record Node(int x, int y, int z) {}
 
     /**
      * Plan from {@code start} (feet) to any standable cell whose eye (feet + 1.62) is within
@@ -142,23 +141,23 @@ public final class ApproachPath {
         int minX = Math.min(start[0], target[0]) - margin, maxX = Math.max(start[0], target[0]) + margin;
         int minY = Math.min(start[1], target[1]) - margin, maxY = Math.max(start[1], target[1]) + margin;
         int minZ = Math.min(start[2], target[2]) - margin, maxZ = Math.max(start[2], target[2]) + margin;
-        Node from = new Node(start[0], start[1], start[2], 0);
+        Node from = new Node(start[0], start[1], start[2]);
         Map<Node, Double> best = new HashMap<>();
         Map<Node, Node> parent = new HashMap<>();
         Map<Node, Integer> placed = new HashMap<>();
         Set<Node> pillared = new HashSet<>();
         Set<Node> placedFloor = new HashSet<>();
-        // entries: [fScore, gScore, x, y, z, submerged]
+        // entries: [fScore, gScore, x, y, z]
         PriorityQueue<double[]> open = new PriorityQueue<>(Comparator.comparingDouble(a -> a[0]));
         best.put(from, 0.0);
         placed.put(from, 0);
-        open.add(new double[]{heuristic(from, target, reach), 0, from.x(), from.y(), from.z(), 0});
+        open.add(new double[]{heuristic(from, target, reach), 0, from.x(), from.y(), from.z()});
         int expansions = 0;
         Node bestPartial = null;
         double bestPartialH = Double.MAX_VALUE, bestPartialG = Double.MAX_VALUE;
         while (!open.isEmpty()) {
             double[] cur = open.poll();
-            Node node = new Node((int) cur[2], (int) cur[3], (int) cur[4], (int) cur[5]);
+            Node node = new Node((int) cur[2], (int) cur[3], (int) cur[4]);
             double g = cur[1];
             if (g > best.getOrDefault(node, VoxelWorld.INF) + 1e-9) continue;
             boolean goal = exact ? node.x() == target[0] && node.y() == target[1] && node.z() == target[2]
@@ -201,9 +200,7 @@ public final class ApproachPath {
             for (int[] d : DIRS) {
                 for (int dy = -3; dy <= 1; dy++) {
                     int nx = node.x() + d[0], ny = node.y() + dy, nz = node.z() + d[1];
-                    int nextSub = world.swimAt(nx, ny + 1, nz) ? Math.min(MAX_SUBMERGED_HORIZONTAL + 1, node.submerged() + 1) : 0;
-                    if (nextSub > MAX_SUBMERGED_HORIZONTAL) continue;
-                    Node next = new Node(nx, ny, nz, nextSub);
+                    Node next = new Node(nx, ny, nz);
                     if (!inside(next, minX, maxX, minY, maxY, minZ, maxZ)) continue;
                     if (d[0] != 0 && d[1] != 0 && !cornerOpen(world, node, next)) continue;
                     // Step-up only from standing ground (real/placed floor, pillar
@@ -216,7 +213,6 @@ public final class ApproachPath {
                             && !placedFloor.contains(node) && !pillared.contains(node)) continue;
                     double step = stepCost(world, node, next, dy, allowPlacement, allowPortal);
                     if (Double.isInfinite(step)) continue;
-                    if (nextSub > 4) step += SUBMERGED_PENALTY;
                     relax(world, node, next, g + step, target, reach, best, parent, placed, open, allowPlacement, false, pillared, placedFloor);
                 }
             }
@@ -225,7 +221,7 @@ public final class ApproachPath {
             // Only through already-open headroom: mining the roof directly overhead is digging
             // straight up (gravel/lava above it lands on the companion), so solid headroom
             // must route as a diagonal staircase step instead.
-            Node up = new Node(node.x(), node.y() + 1, node.z(), 0);
+            Node up = new Node(node.x(), node.y() + 1, node.z());
             // Pillar only from a real floor or an existing pillar chain: pillaring
             // from a swim/air node over water creates a scaffold top above the
             // surface the body cannot mount from swimming (nav seed2 shoreline,
@@ -244,10 +240,7 @@ public final class ApproachPath {
             if (world.swimAt(node.x(), node.y(), node.z()) || world.swimAt(node.x(), node.y() + 1, node.z())) {
                 for (int dy : new int[]{1, -1}) {
                     int vy = node.y() + dy;
-                    int nextSub = world.swimAt(node.x(), vy + 1, node.z())
-                            ? Math.min(MAX_SUBMERGED_HORIZONTAL + 1, node.submerged() + 1) : 0;
-                    if (dy < 0 && nextSub > MAX_SUBMERGED_HORIZONTAL) continue;
-                    Node vert = new Node(node.x(), vy, node.z(), nextSub);
+                    Node vert = new Node(node.x(), vy, node.z());
                     if (!inside(vert, minX, maxX, minY, maxY, minZ, maxZ)) continue;
                     double feet = world.clearCost(vert.x(), vert.y(), vert.z());
                     double head = world.clearCost(vert.x(), vert.y() + 1, vert.z());
@@ -261,7 +254,7 @@ public final class ApproachPath {
             // one costed plan, derived from climbable tags, never a caller fallback.
             if (world.climbAt(node.x(), node.y(), node.z()) || world.climbAt(node.x(), node.y() + 1, node.z())) {
                 for (int dy : new int[]{1, -1}) {
-                    Node vert = new Node(node.x(), node.y() + dy, node.z(), 0);
+                    Node vert = new Node(node.x(), node.y() + dy, node.z());
                     if (!inside(vert, minX, maxX, minY, maxY, minZ, maxZ)) continue;
                     if (!(world.climbAt(vert.x(), vert.y(), vert.z()) || world.climbAt(vert.x(), vert.y() + 1, vert.z())
                             || world.clearCost(vert.x(), vert.y(), vert.z()) == 0)) continue;
@@ -307,7 +300,7 @@ public final class ApproachPath {
                 && world.needsPlacement(next.x(), next.y(), next.z())) ? 1 : 0;
         placed.put(next, placed.getOrDefault(from, 0) + extra);
         if (extra > 0 && (pillar || from.x() != next.x() || from.z() != next.z())) placedFloor.add(next);
-        open.add(new double[]{g + heuristic(next, target, reach), g, next.x(), next.y(), next.z(), next.submerged()});
+        open.add(new double[]{g + heuristic(next, target, reach), g, next.x(), next.y(), next.z()});
     }
 
     /** Effort of one horizontal move, or INF when the move cannot be made. */
@@ -326,7 +319,7 @@ public final class ApproachPath {
         if (world.hazardAt(next.x(), next.y(), next.z())
                 || world.hazardAt(next.x(), next.y() + 1, next.z())) cost += HAZARD_COST;
         if (world.swimAt(next.x(), next.y(), next.z())) cost += SWIM_COST;
-        if (world.swimAt(next.x(), next.y() + 1, next.z())) cost += SWIM_COST;
+        if (world.swimAt(next.x(), next.y() + 1, next.z())) cost += SUBMERGED_PENALTY;
         if (dy == 1) {
             // Hopping up needs headroom over the cell we jump from, too.
             double headroom = world.clearCost(from.x(), from.y() + 2, from.z());
