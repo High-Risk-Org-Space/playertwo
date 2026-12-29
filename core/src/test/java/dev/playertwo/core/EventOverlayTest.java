@@ -299,6 +299,7 @@ class EventOverlayTest {
         k.addSource("minecraft:ender_pearl", new Source(Source.Kind.MOB, "minecraft:enderman", 0.6, 18.0, "weapon:iron"));
         var inv = new HashMap<>(Map.of("minecraft:diamond_sword", 1));
         int[] anchors = {0, 0}; // [goal, idle]
+        List<String> decisions = new ArrayList<>();
         Body b = new Body() {
             Vitals v = new Vitals(0.6, false, -1, 0, false, true, 20, false, false, false, false, 0, false);
             public Map<String, Integer> inventory() { return inv; }
@@ -307,6 +308,7 @@ class EventOverlayTest {
             public Map<String, Integer> foodCandidates() { return Map.of("minecraft:beef", 3); }
             public void anchorGoal() { anchors[0]++; }
             public void anchorIdle() { anchors[1]++; }
+            public void decision(String category, String subject, String detail) { decisions.add(category + ":" + subject); }
             public Status gather(String item, int count, Source source) {
                 if (item.equals("minecraft:beef")) {
                     inv.merge("minecraft:beef", count, Integer::sum);
@@ -325,9 +327,45 @@ class EventOverlayTest {
         c.setGoal(new Goal.Obtain("minecraft:ender_pearl", 24));
         c.tick();
         assertEquals(new Goal.Obtain("minecraft:beef", 7), c.goal(), "starving interrupts to obtain food");
+        assertTrue(decisions.stream().noneMatch(d -> d.startsWith("idle-enter:")),
+                "mid-order hunger interrupt must not log idle-enter: " + decisions);
+        assertTrue(decisions.contains("goal-start:Obtain[item=minecraft:beef, count=7]"), decisions.toString());
         assertEquals(0, anchors[1], "hunger interrupt must anchor locally, not at base");
         assertEquals(List.of(new Goal.Obtain("minecraft:ender_pearl", 24)), c.queued());
         for (int i = 0; i < 4; i++) c.tick();
         assertEquals(new Goal.Obtain("minecraft:ender_pearl", 24), c.goal(), "resumes original goal after food");
+    }
+
+    @Test
+    void failedFoodInterruptAbortsQuietlyAndResumesOrderedGoal() {
+        var k = new Knowledge();
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 1.5, 9.0, "weapon:wood"));
+        k.addSource("minecraft:ender_pearl", new Source(Source.Kind.MOB, "minecraft:enderman", 0.6, 18.0, "weapon:iron"));
+        var inv = new HashMap<>(Map.of("minecraft:diamond_sword", 1));
+        List<String> says = new ArrayList<>();
+        List<String> decisions = new ArrayList<>();
+        Body b = new Body() {
+            final Vitals v = new Vitals(0.6, false, -1, 0, false, true, 20, false, false, false, false, 0, false);
+            public Map<String, Integer> inventory() { return inv; }
+            public Vitals vitals() { return v; }
+            public int hungerNeed() { return 20; }
+            public Map<String, Integer> foodCandidates() { return Map.of("minecraft:beef", 3); }
+            public void decision(String category, String subject, String detail) { decisions.add(category + ":" + subject); }
+            public Status gather(String item, int count, Source source) {
+                return item.equals("minecraft:beef") ? Status.FAILED : Status.RUNNING;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.FAILED; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) { says.add(m); }
+        };
+        var c = new Companion(b, new Planner(k, new AdapterRegistry()));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:ender_pearl", 24));
+        for (int i = 0; i < 6; i++) c.tick();
+        assertEquals(new Goal.Obtain("minecraft:ender_pearl", 24), c.goal(),
+                "failed food interrupt must restore ordered goal");
+        assertTrue(decisions.stream().noneMatch(d -> d.startsWith("idle-enter:")), decisions.toString());
+        assertTrue(says.isEmpty(), "failed food interrupt must not emit stuck chat: " + says);
     }
 }

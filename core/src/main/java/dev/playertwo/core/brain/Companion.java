@@ -220,6 +220,10 @@ public final class Companion {
     }
 
     private void start(Goal g, boolean idle) {
+        start(g, idle, idle && hungerChore);
+    }
+
+    private void start(Goal g, boolean idle, boolean hunger) {
         if (g instanceof Goal.Unload && !(goal instanceof Goal.Unload)) resume = idleDriven ? new Goal.Follow() : goal;
         body.debug("goal " + g + (idle ? " (idle chore)" : ""));
         body.decision(idle ? "idle-enter" : "goal-start", String.valueOf(g),
@@ -227,7 +231,7 @@ public final class Companion {
                         + "; categories=" + Composition.of(g).stream()
                                 .map(stage -> stage.category().label() + ": " + stage.what())
                                 .collect(java.util.stream.Collectors.joining(" -> ")));
-        goal = g; idleDriven = idle; if (!idle) hungerChore = false; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; prospectRelocates = 0; failedSources.clear(); planRetries = 0; lastRetryHave = 0; lastRetryChunk = ""; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
+        goal = g; idleDriven = idle; hungerChore = hunger; quickCraft = false; steps = new ArrayDeque<>(); planned = false; lastPlanKey = ""; lastPlanFailed = false; failures = 0; prospectRelocates = 0; failedSources.clear(); planRetries = 0; lastRetryHave = 0; lastRetryChunk = ""; exclusionGate.reset(); waitingForEscape = false; stepBuildRemaining = -1; lastStepProblem = ""; lastStepProblemItem = "";
         prereqIndex = 0; prereqDone = false; locatorTried = false; locatorLogged = false; sleepPhase = 0; sleepBed = ""; levelBlockerTried = 0; gainingLevels = false; obtainingLevels = 0; enchantAttempts = 0; rerollPhase = 0;
         // A retargeted chore keeps its want; an explicit order has none, so tag stock never ends it early.
         if (!idle) idleWant = null;
@@ -268,9 +272,9 @@ public final class Companion {
                         || goal instanceof Goal.Unload || goal instanceof Goal.Sleep)) {
             var food = pickHungerChore();
             if (food.isPresent()) {
-                if (!idleDriven) queue.addFirst(goal);
-                hungerChore = true;
-                start(food.get(), true);
+                boolean wasIdle = idleDriven;
+                if (!wasIdle) queue.addFirst(goal);
+                start(food.get(), wasIdle, true);
                 return;
             }
         }
@@ -289,7 +293,7 @@ public final class Companion {
             // waiting for the owner to idle (it still yields to an explicit order).
             if (body.hungerNeed() > 0) {
                 var food = pickHungerChore();
-                if (food.isPresent()) { hungerChore = true; start(food.get(), true); return; }
+                if (food.isPresent()) { start(food.get(), true, true); return; }
             }
             // One idle gate for every idle entry (free tool, tidy, deposit, chore):
             // idle reuses task behaviours only when there is no active goal, order
@@ -1089,9 +1093,9 @@ public final class Companion {
         if (!idleDriven && clock < retryAt) return;
         switch (executePlan(o.item(), o.count())) {
             case DONE -> {
-                if (!idleDriven) kept.merge(o.item(), o.count(), Math::max);
+                if (!idleDriven && !hungerChore) kept.merge(o.item(), o.count(), Math::max);
                 if (!idleDriven || ticks - lastProblemAt >= 600) clearProblem();
-                finish("Got " + o.count() + " " + o.item() + ".");
+                finish(hungerChore ? "" : "Got " + o.count() + " " + o.item() + ".");
             }
             case FAILED -> {
                 // A mana craft that stopped short of its pool's price is a fuel problem,
@@ -1111,7 +1115,12 @@ public final class Companion {
                     return;
                 }
                 recordProblem(planProblem);
-                if (idleDriven) {
+                if (hungerChore && !idleDriven) {
+                    givenUp.put(o.item(), clock + 20 * 30);
+                    body.decision("hunger-obtain-aborted", o.item(), lastProblem);
+                    clearProblem();
+                    next();
+                } else if (idleDriven) {
                     givenUp.put(o.item(), clock + 20 * 30);
                     ended("failed", lastProblem);
                     finish(lastProblem + ".");
@@ -1167,7 +1176,7 @@ public final class Companion {
             // nearby containers hold before planning, or the planner gathers materials
             // that are sitting in a chest beside the companion.
             body.glanceStorage();
-            Plan p = planner.plan(item, count, idleDriven ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
+            Plan p = planner.plan(item, count, (idleDriven || hungerChore) ? spendable(item) : body.inventory(), body.nearbyStations(), body.stored(), body.peerSpares(), failedSources);
             if (!p.feasible() && !failedSources.isEmpty()) {
                 int haveNow = body.inventory().getOrDefault(item, 0);
                 String fpNow = body.stateFingerprint();
@@ -1180,7 +1189,7 @@ public final class Companion {
                     lastRetryChunk = chunkNow;
                 }
             }
-            if (!p.feasible() && !failedSources.isEmpty() && planRetries < (idleDriven ? 2 : 3)
+            if (!p.feasible() && !failedSources.isEmpty() && planRetries < (idleDriven || hungerChore ? 2 : 3)
                     && exclusionGate.tryClear(body.stateFingerprint())) {
                 planRetries++;
                 // Every route was ruled out by a local wedge (a flooded cave, a cliff), not by
