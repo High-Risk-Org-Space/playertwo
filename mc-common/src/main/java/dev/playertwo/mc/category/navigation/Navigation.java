@@ -277,9 +277,50 @@ public final class Navigation {
                         break;
                     }
                 }
+                if (!acted && host.scaffoldItem() == null && !solid(a.below()) && harvestLocalScaffold(p)) {
+                    acted = true;
+                }
             }
         }
         if (acted) host.event("nav", "travelNav", dir.getName(), to, "dig/stair/bridge toward exact target from " + p.toShortString());
+    }
+
+    /** Mine one nearby safe terrain block when stranded at a drop with no bridge blocks carried. */
+    private boolean harvestLocalScaffold(BlockPos p) {
+        host.planksFromLogs();
+        if (host.scaffoldItem() != null) {
+            host.navPlanFailedUntil(0);
+            return true;
+        }
+        BlockPos best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (int dy : new int[]{0, 1, -1}) {
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    if (dx == 0 && dz == 0 && dy <= 0) continue; // never dig own feet/floor
+                    BlockPos q = p.offset(dx, dy, dz);
+                    if (!host.mayChange(q) || host.unsafe(q) || !solid(q)) continue;
+                    double reach = me.getEyePosition().distanceToSqr(Vec3.atCenterOf(q));
+                    if (reach > REACH_SQ) continue;
+                    BlockState st = level().getBlockState(q);
+                    float hardness = st.getDestroySpeed(level(), q);
+                    if (hardness < 0 || hardness > 3.0f || host.fallingColumnAbove(q)) continue;
+                    if (!level().getBlockState(q.above()).getFluidState().isEmpty()) continue;
+                    if (st.requiresCorrectToolForDrops() && !host.bestToolFor(st).isCorrectToolForDrops(st)) continue;
+                    String id = BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString();
+                    if (!dev.playertwo.mc.category.perception.Recognition.isScaffoldBlock(level(), q, id)) continue;
+                    double score = reach + (dy < 0 ? 4.0 : 0.0);
+                    if (score < bestDist) { bestDist = score; best = q.immutable(); }
+                }
+            }
+        }
+        if (best == null) return false;
+        host.noteProgress();
+        if (host.mineCell(best)) {
+            host.navPlanFailedUntil(0);
+            host.event("nav", "travelNav", "harvest-scaffold", best, "mined local block for chasm bridge");
+        }
+        return true;
     }
 
     public boolean gotoWithinReach(BlockPos work) {
