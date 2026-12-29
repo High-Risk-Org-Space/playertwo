@@ -417,6 +417,18 @@ public final class Breaking {
         return true;
     }
 
+    private BlockPos findHorizontalLava(BlockPos cell) {
+        BlockPos flowing = null;
+        for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos adj = cell.relative(dir);
+            var fs = host.level().getFluidState(adj);
+            if (!fs.is(net.minecraft.tags.FluidTags.LAVA)) continue;
+            if (fs.isSource()) return adj;
+            if (flowing == null) flowing = adj;
+        }
+        return flowing;
+    }
+
     private Status lavaTunnelStep(BlockPos p) {
         if (castTunnelStepPos != null && p.equals(castTunnelStepPos)) {
             castTunnelStepPos = null;
@@ -472,6 +484,24 @@ public final class Breaking {
                     && !host.level().getBlockState(f).isAir()) {
                 if (mineCell(f)) host.scanCooldown(0);
                 return Status.RUNNING;
+            }
+            if (host.level().getBlockState(peek).isAir()) {
+                BlockPos adjLava = findHorizontalLava(f);
+                if (adjLava != null) {
+                    BlockPos hood = adjLava.above();
+                    BlockState hoodState = host.level().getBlockState(hood);
+                    BlockState hoodRoof = host.level().getBlockState(hood.above());
+                    if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(hood)) <= REACH_SQ
+                            && !hoodState.isAir()
+                            && hoodState.getDestroySpeed(host.level(), hood) >= 0
+                            && lavaOnlyBelow(hood)
+                            && !lavaUnsafe(hood.above())
+                            && hoodRoof.getFluidState().isEmpty()
+                            && !(hoodRoof.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) {
+                        if (mineCell(hood)) host.scanCooldown(0);
+                        return Status.RUNNING;
+                    }
+                }
             }
             clearCastTunnel(false);
             castTunnelSteps = 0;
