@@ -1855,7 +1855,7 @@ public final class Navigation {
 
     public BlockPos headroomBlocker() {
         var box = me.getBoundingBox();
-        for (BlockPos q : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.maxY, box.minZ), BlockPos.containing(box.maxX, box.maxY + 1.25, box.maxZ))) {
+        for (BlockPos q : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.maxY, box.minZ), BlockPos.containing(box.maxX, box.maxY + 1.05, box.maxZ))) {
             BlockState s = level().getBlockState(q);
             if (!s.getCollisionShape(level(), q).isEmpty() && s.getDestroySpeed(level(), q) >= 0 && !host.unsafe(q)) return q.immutable();
         }

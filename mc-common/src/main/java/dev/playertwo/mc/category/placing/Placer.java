@@ -1102,6 +1102,7 @@ public final class Placer {
         List<BlockPos> open = cells.stream()
                 .filter(cell -> !buildSkipUntil.containsKey(cell)
                         && host.skipUntil().getOrDefault(cell, 0) < me.tickCount
+                        && !host.skipBlocked(cell)
                         // A cell our own body occupies can't be placed from here; stepping aside
                         // for it while other cells wait oscillated on a shelter roof for the whole
                         // bound (segment run 50605431534). Only step aside when it's all that's left.
