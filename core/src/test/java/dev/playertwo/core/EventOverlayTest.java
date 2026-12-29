@@ -291,4 +291,43 @@ class EventOverlayTest {
         c.tick();
         assertFalse(c.followPaused());
     }
+
+    @Test
+    void companionStarvingInterruptsActiveGoalToObtainFoodAndResumes() {
+        var k = new Knowledge();
+        k.addSource("minecraft:beef", new Source(Source.Kind.MOB, "minecraft:cow", 1.5, 9.0, "weapon:wood"));
+        k.addSource("minecraft:ender_pearl", new Source(Source.Kind.MOB, "minecraft:enderman", 0.6, 18.0, "weapon:iron"));
+        var inv = new HashMap<>(Map.of("minecraft:diamond_sword", 1));
+        int[] anchors = {0, 0}; // [goal, idle]
+        Body b = new Body() {
+            Vitals v = new Vitals(0.6, false, -1, 0, false, true, 20, false, false, false, false, 0, false);
+            public Map<String, Integer> inventory() { return inv; }
+            public Vitals vitals() { return v; }
+            public int hungerNeed() { return v.hunger() <= 14 ? 20 - v.hunger() : 0; }
+            public Map<String, Integer> foodCandidates() { return Map.of("minecraft:beef", 3); }
+            public void anchorGoal() { anchors[0]++; }
+            public void anchorIdle() { anchors[1]++; }
+            public Status gather(String item, int count, Source source) {
+                if (item.equals("minecraft:beef")) {
+                    inv.merge("minecraft:beef", count, Integer::sum);
+                    v = new Vitals(0.9, false, -1, 0, true, true, 20, false, false, false, false, 20, false);
+                    return Status.SUCCESS;
+                }
+                return Status.RUNNING;
+            }
+            public Status craft(Recipe r, int runs, dev.playertwo.core.adapter.RecipeSupport s) { return Status.FAILED; }
+            public Status followOwner(double d) { return Status.RUNNING; }
+            public Status stay() { return Status.RUNNING; }
+            public void say(String m) {}
+        };
+        var c = new Companion(b, new Planner(k, new AdapterRegistry()));
+        var s = new Settings(); s.autonomy = Settings.Autonomy.COMMANDED_ONLY; c.settings(s);
+        c.setGoal(new Goal.Obtain("minecraft:ender_pearl", 24));
+        c.tick();
+        assertEquals(new Goal.Obtain("minecraft:beef", 7), c.goal(), "starving interrupts to obtain food");
+        assertEquals(0, anchors[1], "hunger interrupt must anchor locally, not at base");
+        assertEquals(List.of(new Goal.Obtain("minecraft:ender_pearl", 24)), c.queued());
+        for (int i = 0; i < 4; i++) c.tick();
+        assertEquals(new Goal.Obtain("minecraft:ender_pearl", 24), c.goal(), "resumes original goal after food");
+    }
 }

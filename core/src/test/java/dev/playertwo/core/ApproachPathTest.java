@@ -437,4 +437,28 @@ class ApproachPathTest {
         assertTrue(plan.reachedGoal());
         assertEquals(0, plan.placements());
     }
+
+    @Test
+    void avoidsLongSubmergedAquiferDiveWhenDryStaircaseExists() {
+        // Air pocket at (0, 10, 0) beside a 15-block submerged aquifer tunnel (-1..-14, y=8..9)
+        // leading up to surface (0, 16, 0). The route must not dive >8 cells horizontally
+        // underwater (which triggers drowning); it staircases through stone instead.
+        World w = new World().carve(0, 10, 0, 0, 11, 0).carve(-15, 16, -1, 10, 17, 1);
+        w.water.add(World.key(-1, 9, 0));
+        w.water.add(World.key(-1, 10, 0));
+        for (int x = -1; x >= -14; x--) {
+            w.water.add(World.key(x, 8, 0));
+            w.water.add(World.key(x, 9, 0));
+        }
+        for (int y = 9; y <= 15; y++) {
+            w.water.add(World.key(-14, y, 0));
+            w.water.add(World.key(-14, y + 1, 0));
+        }
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 10, 0}, new int[]{0, 16, 0}, 8, true);
+        assertNotNull(plan, "must staircase out instead of failing or diving");
+        assertTrue(plan.reachedGoal());
+        assertTrue(plan.nodes().stream().noneMatch(n -> n[0] <= -10 && n[1] <= 12),
+                "must not take 14-block submerged aquifer detour: " + plan.nodes());
+        assertNeverStraightDownOrDigUp(plan, w);
+    }
 }

@@ -1705,8 +1705,8 @@ public final class Navigation {
         // Escape movement is goto(surfaceCell) through unified navigation: the planner
         // costs pillar vs staircase vs tunnel vs swim in one plan. The hand staircase
         // remains only as fallback when no plan exists at all (bedrock/lava/protected),
-        // proven per-arena before deletion (audit rows 16-17).
-        BlockPos surfaceCell = escapeSurfaceCell(p, surface);
+        // or after unified navigation gained no height and rotated staircase headings.
+        BlockPos surfaceCell = escapeRotations == 0 ? escapeSurfaceCell(p, surface) : null;
         if (surfaceCell != null && (me.tickCount >= host.navPlanFailedUntil() || !surfaceCell.equals(host.navPlanTarget()))) {
             host.detour(null);
             host.navSkipTarget(null);

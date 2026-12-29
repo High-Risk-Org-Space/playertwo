@@ -406,6 +406,10 @@ public final class Survivor {
         else if (ranged >= 0) situation.bow(1); // a trident or a modded ranged weapon: shootable, ammo is its own business
         if (fireball != null) situation.projectile(me.distanceToSqr(fireball) <= 25);
         MobTactics.Move move = MobTactics.decide(situation.build());
+        if (!(enemy instanceof Enemy)
+                && (move == MobTactics.Move.RETREAT_HEAL || move == MobTactics.Move.BREAK_LINE_OF_SIGHT)) {
+            move = flat <= 2.6 ? MobTactics.Move.SWING : MobTactics.Move.MELEE;
+        }
         switch (move) {
             case STRAFE -> strafe(enemy, fireball);
             case DEFLECT -> deflect(enemy, fireball);

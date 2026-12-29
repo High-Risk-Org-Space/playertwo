@@ -128,7 +128,8 @@ public final class Inventory {
     }
 
     public ItemStack tossSpoilFor(ItemStack rest) {
-        if (rest.isEmpty() || isSpoil(idOf(rest))) return rest;
+        boolean restockingScaffold = host.restocking() && SCAFFOLD_BLOCKS.contains(idOf(rest));
+        if (rest.isEmpty() || (isSpoil(idOf(rest)) && !restockingScaffold)) return rest;
         int size = host.inventorySize();
         // Excess over one stack of a bulk item goes before spoil: cobblestone is
         // spoil, but it is also the ingredient of the stone tools being crafted,
@@ -150,6 +151,7 @@ public final class Inventory {
             tossForRoom(ws.split(ws.getCount()));
             rest = host.stow(rest);
         }
+        if (restockingScaffold) return rest;
         String scaffold = scaffoldItem();
         int keptScaffold = 0;
         for (int i = 0; i < size && !rest.isEmpty(); i++) {

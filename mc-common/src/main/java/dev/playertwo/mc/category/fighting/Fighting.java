@@ -205,7 +205,7 @@ public final class Fighting {
         // dodging, retreat/heal, and live target pursuit are never preempted by a
         // committed ground A* path to an old position.
         if (!traits.flying() && !traits.boss() && me.distanceToSqr(prey) > 6.0 && !canShoot
-                && me.getHealth() / me.getMaxHealth() >= 0.35) {
+                && (!(prey instanceof net.minecraft.world.entity.monster.Enemy) || me.getHealth() / me.getMaxHealth() >= 0.35)) {
             BlockPos preyCell = prey.blockPosition();
             if (host.navSkippedNear(preyCell) && me.distanceToSqr(prey) <= 256) {
                 // Close prey behind a fence/wall (pen cull): ignoring it loops

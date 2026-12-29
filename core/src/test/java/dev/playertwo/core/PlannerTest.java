@@ -1266,4 +1266,25 @@ class PlannerTest {
                 "fetches carried planks from far chest instead of searching unseen trees: " + p.steps());
         assertTrue(p.cost() < 8.0, "one trip (~4.2) + craft (1.0), not 2*4.1: " + p.cost());
     }
+
+    @Test
+    void diamondPickaxeSatisfiesIronProspectingWithoutIronOrLogChain() {
+        k.addRecipe(new Recipe("bplanks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:birch_log")), "minecraft:birch_planks", 4));
+        k.addRecipe(new Recipe("bsticks", "minecraft:crafting", List.of(Ingredient.of(2, "minecraft:oak_planks", "minecraft:birch_planks")), "minecraft:stick", 4));
+        k.addRecipe(new Recipe("spick", "playertwo:crafting_table", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addRecipe(new Recipe("ipick", "playertwo:crafting_table", List.of(Ingredient.of(3, "minecraft:iron_ingot"), Ingredient.of(2, "minecraft:stick")), "minecraft:iron_pickaxe", 1));
+        k.clearSources("minecraft:raw_iron");
+        k.addSource("minecraft:raw_iron", new Source(Source.Kind.BLOCK, "minecraft:iron_ore", 1, 4, "pickaxe:stone", true));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
+        Plan p = new Planner(k, ad).plan("minecraft:diamond", 2, Map.of(
+                "minecraft:diamond_pickaxe", 1, "minecraft:cobblestone", 64,
+                "minecraft:stick", 16, "minecraft:birch_log", 1, "minecraft:crafting_table", 1));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Gather g
+                && (g.item().equals("minecraft:raw_iron") || g.item().equals("minecraft:oak_log"))),
+                "holding diamond_pickaxe must not gather raw_iron or oak_log: " + p.steps());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:iron_pickaxe")),
+                "holding diamond_pickaxe must not craft iron_pickaxe: " + p.steps());
+    }
 }

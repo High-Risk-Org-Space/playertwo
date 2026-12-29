@@ -184,6 +184,7 @@ public final class Planning {
         BlockPos p = host.me().blockPosition();
         return host.level().dimension().location() + "|chunk " + (p.getX() >> 4) + "," + (p.getZ() >> 4)
                 + "|" + (host.surfaceHere() ? "surface" : "underground")
+                + (host.escapeCoolingDown() ? "|escCool" : "")
                 + "|" + (host.level().isDay() ? "day" : "night")
                 + "|" + new java.util.TreeMap<>(host.inventory())
                 + "|" + new java.util.TreeMap<>(host.stored())
@@ -427,6 +428,23 @@ public final class Planning {
             if (src.search() == Source.Search.WATERSIDE || src.search() == Source.Search.CAST) {
                 BlockPos water = host.waterEdgeNear(leg, 32);
                 if (water != null) leg = water;
+            } else if (!host.level().getFluidState(leg.below()).isEmpty()) {
+                // Land/mob search leg landed over water: MOTION_BLOCKING_NO_LEAVES returns the
+                // air cell above the water surface, which has no floor without scaffold blocks.
+                // Snap to nearby dry ground, or drop into the water cell itself so it is swimmable.
+                BlockPos dry = null;
+                double bestDry = Double.MAX_VALUE;
+                for (int dx = -12; dx <= 12; dx += 2) for (int dz = -12; dz <= 12; dz += 2) {
+                    int x = leg.getX() + dx, z = leg.getZ() + dz;
+                    if (!host.level().hasChunk(x >> 4, z >> 4)) continue;
+                    int y2 = host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                    BlockPos cand = new BlockPos(x, y2, z);
+                    if (!host.level().getFluidState(cand.below()).isEmpty()
+                            || host.level().getBlockState(cand.below()).getCollisionShape(host.level(), cand.below()).isEmpty()) continue;
+                    double d = dx * dx + dz * dz;
+                    if (d < bestDry) { bestDry = d; dry = cand; }
+                }
+                leg = dry != null ? dry : leg.below();
             }
             host.searchLegTarget(leg.immutable());
             double dist = Math.sqrt(host.me().blockPosition().distSqr(host.searchLegTarget()));

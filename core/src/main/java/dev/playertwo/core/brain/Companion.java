@@ -38,6 +38,7 @@ public final class Companion {
     private final Deque<Goal> queue = new ArrayDeque<>();
     private boolean idleDriven;
     private boolean hungerChore;
+    private boolean needFoodInterrupt;
     /** The idle want the current chore is stocking, so a mixed-species total reaching its stock ends the chore. */
     private Preferences.IdleWant idleWant;
     private Preferences.IdleWant pendingIdleWant;
@@ -234,7 +235,8 @@ public final class Companion {
         // Wander bound anchors to the ordered goal, not each gather job or idle chore:
         // re-anchoring per job let excluded-source and idle-chore chains walk 96 blocks
         // at a time into unloaded chunks (diamond segment run 50650680575).
-        if (idle) body.anchorIdle(); else body.anchorGoal();
+        // A hunger interrupt hunts/gathers food right where the companion stands.
+        if (idle && !hungerChore) body.anchorIdle(); else body.anchorGoal();
         idleJobTicks = 0; retryAt = 0; order = null; orderTicks = 0; orderNothing = 0;
         told = false; startedAt = ticks;
     }
@@ -259,6 +261,18 @@ public final class Companion {
         if (survive()) return;
         if (sleepQueued && goal instanceof Goal.Follow && queue.isEmpty()) {
             start(new Goal.Sleep(), false); return;
+        }
+        if (needFoodInterrupt && !hungerChore
+                && !(goal instanceof Goal.Follow || goal instanceof Goal.Stay
+                        || goal instanceof Goal.DragonFight || goal instanceof Goal.Retrieve
+                        || goal instanceof Goal.Unload || goal instanceof Goal.Sleep)) {
+            var food = pickHungerChore();
+            if (food.isPresent()) {
+                if (!idleDriven) queue.addFirst(goal);
+                hungerChore = true;
+                start(food.get(), true);
+                return;
+            }
         }
         if (baseTrip()) return;
         // Java 17 target (1.20.1): no pattern-matching switch.
@@ -464,6 +478,7 @@ public final class Companion {
                 idleGateOpen(), !followPaused);
         List<StateDecider.Decision> decisions = new ArrayList<>();
         boolean sleepQueued = false;
+        needFoodInterrupt = false;
         for (FactEvent fact : drained) {
             StateDecider.Decision d = StateDecider.decide(fact, ctx);
             decisions.add(d);
@@ -473,6 +488,8 @@ public final class Companion {
                         d.handling() + " " + d.intent() + " -- " + d.reason()
                                 + (fact.repeats() > 1 ? " (x" + fact.repeats() + ")" : ""));
             if (d.intent() == StateDecider.Intent.SLEEP) sleepQueued = true;
+            if (d.handling() == StateDecider.Handling.INTERRUPT && d.intent() == StateDecider.Intent.OBTAIN_FOOD)
+                needFoodInterrupt = true;
             if (d.intent() == StateDecider.Intent.PAUSE_FOLLOW) followPaused = true;
             if (d.intent() == StateDecider.Intent.RESUME_FOLLOW) followPaused = false;
         }
@@ -1057,6 +1074,14 @@ public final class Companion {
             if (ticks - lastProblemAt >= 600) clearProblem();
             finish("Got " + o.count() + " " + o.item() + ".");
             return;
+        }
+        if (hungerChore) {
+            var v = body.vitals();
+            if (v.hunger() >= 18 && v.health() >= 0.75 && !v.harmfulEffect()) {
+                if (body.tidyUp() == Status.RUNNING) return;
+                finish("");
+                return;
+            }
         }
         if (idleDriven && (!planned || ++retargetTick % 100 == 0)) { o = retargetIdle(o); }
         // An ordered goal resting between retry cycles stays the goal (and stays busy, so its
