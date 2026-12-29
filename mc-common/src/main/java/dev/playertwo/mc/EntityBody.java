@@ -2242,6 +2242,7 @@ final class EntityBody implements Body {
         public boolean nearWater(BlockPos p) { return EntityBody.this.nearWater(p); }
         public boolean approachDrops() { return EntityBody.this.approachDrops(); }
         public boolean gotoWithinReach(BlockPos work) { return EntityBody.this.gotoWithinReach(work); }
+        public boolean skipBlocked(BlockPos p) { return EntityBody.this.skipBlocked(p); }
         public boolean exposed(BlockPos p) { return EntityBody.this.exposed(p); }
         public boolean unsafe(BlockPos cell) { return EntityBody.this.unsafe(cell); }
         public boolean modLoaded(String id) { return Platform.modLoaded(id); }

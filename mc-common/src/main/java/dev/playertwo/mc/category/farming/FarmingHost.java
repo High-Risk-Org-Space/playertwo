@@ -106,6 +106,7 @@ public interface FarmingHost {
     boolean nearWater(BlockPos p);
     boolean approachDrops();
     boolean gotoWithinReach(BlockPos work);
+    boolean skipBlocked(BlockPos p);
     boolean exposed(BlockPos p);
     boolean unsafe(BlockPos cell);
     boolean modLoaded(String id);
