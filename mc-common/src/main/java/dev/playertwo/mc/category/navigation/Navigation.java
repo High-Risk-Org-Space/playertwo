@@ -855,18 +855,21 @@ public final class Navigation {
         // replan from here instead of burning the full 600t step timeout against a wall.
         {
             int[] n0 = host.approachNodes().get(Math.min(host.approachIndex(), host.approachNodes().size() - 1));
+            int[] pv0 = host.approachNodes().get(Math.max(0, host.approachIndex() - 1));
             double dist = Math.hypot(me.getX() - (n0[0] + 0.5), me.getZ() - (n0[2] + 0.5))
                     + Math.abs(me.getY() - n0[1]);
             if (dist < host.approachBestDist() - 0.5) { host.approachBestDist(dist); host.approachBestTick(me.tickCount); }
-            // Clearing a falling column over the next node is progress too: the body
-            // holds position beside the step while the column is exhausted, so
-            // distance does not improve. Without this the wedge detector replanned
-            // the exact goto into a reach-approach over the column and the body
-            // rode the fallen sand up suffocating (arena run 51223029050).
+            // Clearing a falling column, step-up headroom, or active underwater/hand
+            // mining is progress too: holding position while mining rock/andesite (150+ ticks
+            // without a pickaxe) must not abort and reset progress every 100 ticks.
             boolean digging = solid(new BlockPos(n0[0], n0[1], n0[2])) || solid(new BlockPos(n0[0], n0[1] + 1, n0[2]))
-                    || host.fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]));
-            if (!digging && host.approachIndex() < host.approachNodes().size() && me.tickCount - host.approachBestTick() > 100
-                    && me.tickCount - host.approachStepSince() > 100) {
+                    || (n0[1] == pv0[1] + 1 && solid(new BlockPos(pv0[0], pv0[1] + 2, pv0[2])))
+                    || (n0[1] == pv0[1] - 1 && solid(new BlockPos(n0[0], pv0[1] + 1, n0[2])))
+                    || host.fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]))
+                    || (host.mining() > 0f && host.miningAt() != null);
+            int stallTicks = dist > 4.0 ? 20 : 100;
+            if (!digging && host.approachIndex() < host.approachNodes().size() && me.tickCount - host.approachBestTick() > stallTicks
+                    && me.tickCount - host.approachStepSince() > stallTicks) {
                 if (host.incApproachReplans() > 6) { host.skipApproach(work, "approach step wedged repeatedly"); return; }
                 int[] pv = host.approachNodes().get(Math.max(0, host.approachIndex() - 1));
                 host.dbg("approach step no progress: replanning to " + work.toShortString()

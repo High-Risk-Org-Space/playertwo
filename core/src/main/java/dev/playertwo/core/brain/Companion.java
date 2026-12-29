@@ -896,11 +896,22 @@ public final class Companion {
         if (!anyResting && emptyKey.equals(hungerEmptyKey)) {
             return Optional.empty();
         }
-        candidates.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+        candidates.sort((a, b) -> {
+            boolean aLocal = inv.getOrDefault(a.getKey(), 0) > 0 || stored.getOrDefault(a.getKey(), 0) > 0;
+            boolean bLocal = inv.getOrDefault(b.getKey(), 0) > 0 || stored.getOrDefault(b.getKey(), 0) > 0;
+            if (aLocal != bLocal) return aLocal ? -1 : 1;
+            int ar = planner.minRecipeInputs(a.getKey()), br = planner.minRecipeInputs(b.getKey());
+            if (ar != br) return Integer.compare(ar, br);
+            return Integer.compare(b.getValue(), a.getValue());
+        });
         Goal.Obtain best = null;
         double bestCostPerNutrition = Double.MAX_VALUE;
+        long deadline = System.nanoTime() + 120_000_000L;
+        int plannedCount = 0;
         for (var c : candidates) {
             if (resting(c.getKey())) continue;
+            if (plannedCount > 0 && System.nanoTime() > deadline) break;
+            plannedCount++;
             int count = inv.getOrDefault(c.getKey(), 0)
                     + Math.max(1, (need + c.getValue() - 1) / c.getValue());
             var plan = planner.plan(c.getKey(), count, spendable(c.getKey()),
@@ -913,7 +924,7 @@ public final class Companion {
             hungerEmptyKey = "";
             body.decision("hunger-obtain", String.valueOf(best),
                     "own hunger need=" + need + " nutrition; cheapest feasible food plan per nutrition");
-        } else if (!anyResting) {
+        } else if (!anyResting && plannedCount >= candidates.size()) {
             hungerEmptyKey = emptyKey;
         }
         return Optional.ofNullable(best);

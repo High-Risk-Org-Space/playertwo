@@ -51,6 +51,7 @@ public final class Planner {
     private Set<String> standingNow = Set.of(); // stations already standing for the plan being made
     private Set<String> unlocked = Set.of();
     private int searched, limit;
+    private long planDeadline;
     private boolean greedy;
     private String boundReason;
 
@@ -63,6 +64,13 @@ public final class Planner {
     public ToolCatalog toolCatalog() { return tools; }
     /** Live or test source availability passed into planning. */
     public Availability availability() { return availability; }
+    /** Minimum recipe input count (0 if directly gatherable, MAX_VALUE if neither). */
+    public int minRecipeInputs(String item) {
+        if (!knowledge.sourcesFor(item).isEmpty()) return 0;
+        int min = Integer.MAX_VALUE;
+        for (var r : knowledge.recipesFor(item)) min = Math.min(min, r.inputs().size());
+        return min;
+    }
 
     public List<String> tagItems(String tag) {
         if (tag.startsWith("#playertwo:tool/")) {
@@ -163,13 +171,15 @@ public final class Planner {
         rankEstimates = availability == Availability.NONE ? estimates : new Estimates(knowledge, adapters, availability);
         unlocked = estimates.unlockedBy(held);
         searched = 0; limit = SEARCH_THOROUGH; greedy = false; boundReason = null;
+        planDeadline = System.nanoTime() + 400_000_000L;
         depthLimit = DEPTH_START; depthBoundHit = false;
         State r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
-        while (r == null && depthBoundHit && searched <= limit && depthLimit < DEPTH_MAX) {
+        while (r == null && depthBoundHit && searched <= limit && depthLimit < DEPTH_MAX
+                && System.nanoTime() <= planDeadline) {
             depthLimit *= 2; depthBoundHit = false; boundReason = null; searched = 0;
             r = obtain(item, count, s.copy(), new ArrayDeque<>(), 0);
         }
-        if (searched > limit) {
+        if (searched > limit && System.nanoTime() <= planDeadline) {
             searched = 0; limit = SEARCH_LIMIT; greedy = true;
             State quick = obtain(item, count, s, new ArrayDeque<>(), 0);
             if (quick != null) r = r == null ? quick : cheaper(r, quick);
@@ -192,6 +202,10 @@ public final class Planner {
             return null;
         }
         int need = count - have;
+        if ((searched & 63) == 0 && System.nanoTime() > planDeadline) {
+            boundReason = "planner time bound reached at " + item;
+            return null;
+        }
         if (++searched > limit) { boundReason = "planner search bound " + limit + " reached at " + item; return null; }
         if (!reachable(item) && in.stored.getOrDefault(item, 0) == 0 && in.peerSpares.getOrDefault(item, 0) == 0) return null;
 

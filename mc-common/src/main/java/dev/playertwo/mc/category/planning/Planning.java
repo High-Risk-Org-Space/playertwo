@@ -44,6 +44,7 @@ public final class Planning {
     private int jobProspectAdvances = -1;
     private boolean wdEscapeTried;
     private int waterLegSkips;
+    private int waterRelocates;
     private boolean wdWasEscaping;
     private BlockPos wdStuckOrigin;
 
@@ -255,7 +256,7 @@ public final class Planning {
                                 ? dev.playertwo.core.work.Pois.Kind.FARM : null;
                 BlockPos poi = poiKind == null ? null : host.poiAt(poiKind);
                 host.jobAnchor(poi != null ? poi : host.me().blockPosition());
-            } host.target(null); host.resetMining("gather", "job switch to " + key); host.scanCooldown(0); host.prospectActive(false); host.clearSurvey(); host.coverage().clear(); host.searchPlan(null); host.searchLegTarget(null); host.event("gather", "gather", "job-switch", null, key); }
+            } host.target(null); host.resetMining("gather", "job switch to " + key); host.scanCooldown(0); host.prospectActive(false); host.clearSurvey(); host.coverage().clear(); host.searchPlan(null); host.searchLegTarget(null); waterLegSkips = 0; waterRelocates = 0; host.event("gather", "gather", "job-switch", null, key); }
         if (host.count(item) - host.jobBaseline() >= count) {
             if (!host.tree().isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && host.finishTree() == Status.RUNNING) {
                 host.jobTicks(0); markWork(); return Status.RUNNING;
@@ -442,9 +443,14 @@ public final class Planning {
                         host.searchPlan().advance("open-water");
                         return Status.RUNNING;
                     }
-                    // Whole ring was open water: reset skip streak and let SearchPlan
-                    // expand to wider rings rather than resetting ring 0 forever.
                     waterLegSkips = 0;
+                    if (waterRelocates < 3) {
+                        waterRelocates++;
+                        relocateSearchAnchor(src);
+                        host.searchPlan(null);
+                        host.searchLegTarget(null);
+                        return Status.RUNNING;
+                    }
                 }
                 waterLegSkips = 0;
                 leg = dry != null ? dry : leg.below();
