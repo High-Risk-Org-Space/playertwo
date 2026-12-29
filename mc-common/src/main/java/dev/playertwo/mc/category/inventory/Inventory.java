@@ -360,7 +360,7 @@ public final class Inventory {
         for (ItemStack s : all) {
             if (s.isEmpty() || !s.isDamageableItem()) continue;
             String id = idOf(s);
-            int lowRemaining = Math.min(25, Math.max(8, (int) Math.ceil(s.getMaxDamage() * 0.1)));
+            int lowRemaining = Math.min(80, Math.max(8, (int) Math.ceil(s.getMaxDamage() * 0.1)));
             if (s.getMaxDamage() - s.getDamageValue() <= lowRemaining) worn.add(id);
             else {
                 good.add(id);

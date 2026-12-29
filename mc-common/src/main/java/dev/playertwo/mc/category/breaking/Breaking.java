@@ -45,11 +45,19 @@ public final class Breaking {
     private int castDryTicks;
     private BlockPos castDryTarget;
     private int castDryScanTick;
+    private BlockPos castPourPos;
+    private int castPourTick;
+    private BlockPos castLavaPos;
+    private double castLavaBestDist = Double.MAX_VALUE;
+    private int castLavaStallTicks;
+    private BlockPos castWaterPos;
+    private double castWaterBestDist = Double.MAX_VALUE;
+    private int castWaterStallTicks;
     private BlockPos castTunnelStepPos;
     private int castTunnelSteps;
     private int castTunnelTurns;
     private int castTunnelWedges;
-    private int castTunnelLegLimit = 128;
+    private int castTunnelLegLimit = 32;
     private BlockPos castTunnelStallPos;
     private int castTunnelStallTicks;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
@@ -131,10 +139,32 @@ public final class Breaking {
         return castStep(src, true);
     }
 
+    private void resetCastRemembered() {
+        castPourPos = null;
+        castPourTick = 0;
+        castLavaPos = null;
+        castLavaBestDist = Double.MAX_VALUE;
+        castLavaStallTicks = 0;
+        castWaterPos = null;
+        castWaterBestDist = Double.MAX_VALUE;
+        castWaterStallTicks = 0;
+    }
+
     private Status castStep(Source src, boolean scan) {
+        if (!src.id().equals(host.prospectId())) {
+            host.prospectId(src.id());
+            host.prospectCursor(null);
+            clearCastTunnel(true);
+            resetCastRemembered();
+        }
         BlockPos lava = (!scan && host.prospectActive()) ? null
                 : findFluidSource(net.minecraft.world.level.block.Blocks.LAVA,
                         host.findBlock(net.minecraft.world.level.block.Blocks.LAVA));
+        if (lava != null) {
+            castLavaPos = lava.immutable();
+            castLavaBestDist = Double.MAX_VALUE;
+            castLavaStallTicks = 0;
+        }
         if (host.count("minecraft:water_bucket") > 0 && lava != null) {
             host.prospectActive(false);
             clearSearchLegAndApproach("lava source in sight");
@@ -147,12 +177,15 @@ public final class Breaking {
             BlockPos pour = lava.above();
             if (host.mayChange(pour) && host.level().getBlockState(pour).canBeReplaced()) {
                 host.level().setBlock(pour, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
+                castPourPos = pour.immutable();
+                castPourTick = me.tickCount;
                 // removeItems already yields the empty bucket crafting remainder for water_bucket.
                 host.removeItems("minecraft:water_bucket", 1);
                 host.event("gather", "castStep", "pour", lava, "water on lava source, casting " + src.id());
                 host.scanCooldown(0);
             } else {
                 host.skipBlock(lava, "cannot pour water above lava");
+                if (lava.equals(castLavaPos)) castLavaPos = null;
             }
             return Status.RUNNING;
         }
@@ -164,9 +197,55 @@ public final class Breaking {
                 host.endJob(); host.fail("I need a bucket to cast " + src.id() + " from lava and water");
                 return Status.FAILED;
             }
+            if (castPourPos != null) {
+                boolean pourValid = host.level().hasChunkAt(castPourPos)
+                        && !host.isSkipped(castPourPos)
+                        && host.level().getFluidState(castPourPos).is(net.minecraft.tags.FluidTags.WATER)
+                        && host.level().getFluidState(castPourPos).isSource();
+                if (pourValid) {
+                    // Let scheduled fluid ticks finish converting lava below before reclaiming.
+                    if (me.tickCount - castPourTick < 10) {
+                        host.holdPosition();
+                        return Status.RUNNING;
+                    }
+                    double d = me.getEyePosition().distanceToSqr(Vec3.atCenterOf(castPourPos));
+                    if (d <= REACH_SQ) {
+                        if (host.mayChange(castPourPos)) {
+                            host.level().setBlock(castPourPos, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 3);
+                        }
+                        host.removeItems("minecraft:bucket", 1);
+                        host.giveItem("minecraft:water_bucket", 1);
+                        host.event("gather", "castStep", "reclaim", castPourPos, "reclaimed poured water bucket for casting");
+                        castPourPos = null;
+                        castWaterBestDist = Double.MAX_VALUE;
+                        castWaterStallTicks = 0;
+                        host.scanCooldown(0);
+                        return Status.RUNNING;
+                    }
+                    if (d < castWaterBestDist - 2.0) { castWaterBestDist = d; castWaterStallTicks = 0; }
+                    else if (++castWaterStallTicks > 200) {
+                        host.skipBlock(castPourPos, "cast pour water unreachable");
+                        castPourPos = null;
+                        castWaterBestDist = Double.MAX_VALUE;
+                        castWaterStallTicks = 0;
+                    } else {
+                        clearSearchLegAndApproach("reclaiming cast water");
+                        host.lastProspectTick(me.tickCount);
+                        host.travelNav(castPourPos.above(1));
+                        return Status.RUNNING;
+                    }
+                } else {
+                    castPourPos = null;
+                    castWaterBestDist = Double.MAX_VALUE;
+                    castWaterStallTicks = 0;
+                }
+            }
             BlockPos water = findFluidSource(net.minecraft.world.level.block.Blocks.WATER,
                     host.findBlock(net.minecraft.world.level.block.Blocks.WATER));
             if (water != null) {
+                castWaterPos = water.immutable();
+                castWaterBestDist = Double.MAX_VALUE;
+                castWaterStallTicks = 0;
                 clearSearchLegAndApproach("water source in sight");
                 if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(water)) > REACH_SQ) {
                     host.travelNav(water.above(1));
@@ -178,14 +257,78 @@ public final class Breaking {
                 host.scanCooldown(0);
                 return Status.RUNNING;
             }
+            if (castWaterPos != null) {
+                if (!host.level().hasChunkAt(castWaterPos) || host.isSkipped(castWaterPos)
+                        || !host.level().getFluidState(castWaterPos).is(net.minecraft.tags.FluidTags.WATER)
+                        || !host.level().getFluidState(castWaterPos).isSource()) {
+                    castWaterPos = null;
+                } else {
+                    double d = me.getEyePosition().distanceToSqr(Vec3.atCenterOf(castWaterPos));
+                    if (d <= REACH_SQ) {
+                        host.removeItems("minecraft:bucket", 1);
+                        host.giveItem("minecraft:water_bucket", 1);
+                        host.event("gather", "castStep", "fill", castWaterPos, "filled water bucket at remembered source");
+                        castWaterBestDist = Double.MAX_VALUE;
+                        castWaterStallTicks = 0;
+                        host.scanCooldown(0);
+                        return Status.RUNNING;
+                    }
+                    if (d < castWaterBestDist - 4.0) { castWaterBestDist = d; castWaterStallTicks = 0; host.noteProgress(); }
+                    else if (++castWaterStallTicks > 400) {
+                        host.skipBlock(castWaterPos, "remembered water unreachable");
+                        castWaterPos = null;
+                        castWaterBestDist = Double.MAX_VALUE;
+                        castWaterStallTicks = 0;
+                    } else {
+                        clearSearchLegAndApproach("returning to remembered water");
+                        host.lastProspectTick(me.tickCount);
+                        host.travelNav(castWaterPos.above(1));
+                        return Status.RUNNING;
+                    }
+                }
+            }
             return host.searchStep(src, false);
         }
+        // Water carried, no immediate lava in sight: return to a previously discovered lava pool
+        // before excavating a brand-new tunnel elsewhere (e.g. after leaving briefly to refill).
+        if (castLavaPos != null) {
+            if (!host.level().hasChunkAt(castLavaPos) || host.isSkipped(castLavaPos)) {
+                castLavaPos = null;
+                castLavaBestDist = Double.MAX_VALUE;
+                castLavaStallTicks = 0;
+            } else {
+                double d = me.blockPosition().distSqr(castLavaPos);
+                if (d <= 14.0 * 14.0) {
+                    BlockPos nearLava = findFluidSource(net.minecraft.world.level.block.Blocks.LAVA,
+                            host.findBlock(net.minecraft.world.level.block.Blocks.LAVA));
+                    if (nearLava != null) {
+                        castLavaPos = nearLava.immutable();
+                        host.scanCooldown(0);
+                        return Status.RUNNING;
+                    }
+                    // Pool was fully consumed or covered within scan range; resume local tunneling.
+                    castLavaPos = null;
+                    castLavaBestDist = Double.MAX_VALUE;
+                    castLavaStallTicks = 0;
+                } else {
+                    if (d < castLavaBestDist - 4.0) { castLavaBestDist = d; castLavaStallTicks = 0; host.noteProgress(); }
+                    else if (++castLavaStallTicks > 400) {
+                        host.skipBlock(castLavaPos, "remembered lava pool unreachable");
+                        castLavaPos = null;
+                        castLavaBestDist = Double.MAX_VALUE;
+                        castLavaStallTicks = 0;
+                    } else {
+                        host.prospectActive(false);
+                        clearSearchLegAndApproach("returning to cast lava pool");
+                        host.lastProspectTick(me.tickCount);
+                        host.travelNav(castLavaPos.above(2));
+                        return Status.RUNNING;
+                    }
+                }
+            }
+        }
         // Water carried, no lava in sight: get onto dry land before digging down to the lava level and branching.
-        if (!src.id().equals(host.prospectId())) {
-            host.prospectId(src.id());
-            host.prospectCursor(null);
-            clearCastTunnel(true);
-        } else if (host.prospectCursor() != null && host.prospectCursor().distSqr(me.blockPosition()) > 24 * 24) {
+        if (host.prospectCursor() != null && host.prospectCursor().distSqr(me.blockPosition()) > 24 * 24) {
             host.prospectCursor(null);
         }
         host.prospectActive(true);
@@ -241,8 +384,11 @@ public final class Breaking {
             castDryTicks = 0;
         }
         clearSearchLegAndApproach("casting descent");
-        int lavaY = host.level().getMinBuildHeight() + 10;
-        if (p.getY() > lavaY + 1) { clearCastTunnel(false); host.stairDown(p); return Status.RUNNING; }
+        int minY = host.level().getMinBuildHeight();
+        int lavaY = minY < 0 ? minY + 10 : minY + 11;
+        if (p.getY() > lavaY + 1 || (p.getY() == lavaY + 1 && host.prospectBlocked() < 4)) {
+            clearCastTunnel(false); host.stairDown(p); return Status.RUNNING;
+        }
         if (p.getY() < lavaY - 1) { clearCastTunnel(false); host.stairUp(p); return Status.RUNNING; }
         return lavaTunnelStep(p);
     }
@@ -255,8 +401,20 @@ public final class Breaking {
             castTunnelSteps = 0;
             castTunnelTurns = 0;
             castTunnelWedges = 0;
-            castTunnelLegLimit = 128;
+            castTunnelLegLimit = 32;
         }
+    }
+
+    private boolean lavaOnlyBelow(BlockPos cell) {
+        if (!host.level().getFluidState(cell).isEmpty()) return false;
+        if (!host.level().getFluidState(cell.below()).is(net.minecraft.tags.FluidTags.LAVA)) return false;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+            if (d != net.minecraft.core.Direction.DOWN
+                    && host.level().getFluidState(cell.relative(d)).is(net.minecraft.tags.FluidTags.LAVA)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Status lavaTunnelStep(BlockPos p) {
@@ -270,7 +428,7 @@ public final class Breaking {
             if (++castTunnelSteps >= castTunnelLegLimit) {
                 castTunnelSteps = 0;
                 castTunnelTurns++;
-                castTunnelLegLimit = Math.min(224, 128 + 48 * (castTunnelTurns / 2));
+                castTunnelLegLimit = Math.min(128, 32 + 24 * (castTunnelTurns / 2));
                 host.pdir(host.pdir().getClockWise());
             }
         }
@@ -302,12 +460,17 @@ public final class Breaking {
         }
         if (r == Dig.BLOCKED) {
             // Lava at f.below() or behind f stops digCells before exposing it: clear f.above()
-            // once as a safe eye-level window so sight.visible detects the lava pool.
+            // first, and if lava is safely only underneath f, uncover f too so sight exposes it.
             BlockPos peek = f.above();
             if (lavaUnsafe(f) && !lavaUnsafe(peek) && !lavaUnsafe(peek.above())
                     && !host.level().getBlockState(peek).isAir()
                     && host.level().getFluidState(peek).isEmpty()) {
                 if (mineCell(peek)) host.scanCooldown(0);
+                return Status.RUNNING;
+            }
+            if (host.level().getBlockState(peek).isAir() && lavaOnlyBelow(f)
+                    && !host.level().getBlockState(f).isAir()) {
+                if (mineCell(f)) host.scanCooldown(0);
                 return Status.RUNNING;
             }
             clearCastTunnel(false);
