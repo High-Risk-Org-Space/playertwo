@@ -65,6 +65,7 @@ public final class Placer {
     private int buildSidesteps;
     private double buildBestDist = Double.MAX_VALUE;
     private String sideConfigFor;
+    private int portalFluidPlugs;
 
     private BlockPos pairedCell;
     private final List<String> setupInstalls = new ArrayList<>();
@@ -316,7 +317,9 @@ public final class Placer {
                 && construction.get().at().dim().equals(host.dimensionId()))
             host.buildAnchor(WorldData.pos(construction.get().at()));
         buildUnderground = false;
+        portalFluidPlugs = 0;
         if (build.name().equals("shelter")) chooseShelterSite();
+        else if (build.name().equals("portal frame")) choosePortalSite();
         // A mana supply line is anchored on the standing station it supplies (its
         // placements are offsets from that block), not where the companion stands:
         // generation built beside the companion would fire into no pool at all.
@@ -538,8 +541,132 @@ public final class Placer {
         return out;
     }
 
+    /**
+     * Keep a dry, non-fluid standing spot on flat ground; when standing in water, in lava,
+     * bedrock-blocked, or underground under an open sky, relocate to the best dry open site.
+     */
+    public void choosePortalSite() {
+        BlockPos cur = host.buildAnchor();
+        if (portalFrameHasObsidian(cur)) return;
+        boolean underground = host.below(8) && !level().dimensionType().hasCeiling();
+        if (!underground && portalSiteScore(cur) >= 0 && !portalInteriorHasObstacles(cur)) return;
+        BlockPos here = me.blockPosition();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        if (!level().dimensionType().hasCeiling()) {
+            for (int dx = -16; dx <= 16; dx++) for (int dz = -16; dz <= 16; dz++) {
+                if (dx * dx + dz * dz > 16 * 16) continue;
+                int x = here.getX() + dx, z = here.getZ() + dz;
+                if (!level().hasChunkAt(new BlockPos(x, here.getY(), z))) continue;
+                int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                if (Math.abs(y - here.getY()) > 48) continue;
+                BlockPos cand = new BlockPos(x, y, z);
+                double score = portalSiteScore(cand);
+                if (score >= 0 && score < bestScore) { bestScore = score; best = cand; }
+            }
+            if (best != null) {
+                reporter.dbg("build portal frame: choosing dry surface site " + best.toShortString());
+                host.buildAnchor(best);
+                return;
+            }
+        }
+        for (int dy : new int[] {0, -1, -2, -3, 1, 2}) {
+            for (int dx = -12; dx <= 12; dx++) for (int dz = -12; dz <= 12; dz++) {
+                BlockPos cand = here.offset(dx, dy, dz);
+                if (!level().hasChunkAt(cand)) continue;
+                double score = portalSiteScore(cand);
+                if (score >= 0 && score < bestScore) { bestScore = score; best = cand; }
+            }
+        }
+        if (best != null) {
+            reporter.dbg("build portal frame: choosing dry site " + best.toShortString());
+            host.buildAnchor(best);
+        }
+    }
+
+    private boolean portalFrameHasObsidian(BlockPos anchor) {
+        if (anchor == null || !level().hasChunkAt(anchor)) return false;
+        for (int dy = -1; dy <= 3; dy++) for (int dx = -1; dx <= 2; dx++) {
+            if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 2) continue;
+            if (level().getBlockState(anchor.offset(dx, dy, 0)).is(net.minecraft.world.level.block.Blocks.OBSIDIAN)) return true;
+        }
+        return false;
+    }
+
+    private boolean portalHasFluid(BlockPos anchor) {
+        if (anchor == null || !level().hasChunkAt(anchor)) return false;
+        for (int dx = 0; dx <= 1; dx++) for (int dy = 0; dy <= 2; dy++) {
+            if (!level().getFluidState(anchor.offset(dx, dy, 0)).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private boolean portalInteriorHasObstacles(BlockPos anchor) {
+        if (anchor == null || !level().hasChunkAt(anchor)) return true;
+        for (int dx = 0; dx <= 1; dx++) for (int dy = 0; dy <= 2; dy++) {
+            BlockPos cell = anchor.offset(dx, dy, 0);
+            BlockState st = level().getBlockState(cell);
+            if (!st.getFluidState().isEmpty() || (!st.isAir() && !st.canBeReplaced())) return true;
+        }
+        return false;
+    }
+
+    private double portalSiteScore(BlockPos anchor) {
+        double score = Math.sqrt(anchor.distSqr(me.blockPosition())) * 1.5
+                + Math.abs(anchor.getY() - me.getBlockY()) * 0.25;
+        for (int dx = -1; dx <= 2; dx++) for (int dy = -1; dy <= 3; dy++) {
+            BlockPos cell = anchor.offset(dx, dy, 0);
+            if (!level().hasChunkAt(cell)) return -1;
+            BlockState st = level().getBlockState(cell);
+            if (!st.getFluidState().isEmpty()) return -1;
+            if (level().getBlockEntity(cell) != null) return -1;
+            if (dy == -1) {
+                if (st.isAir() || st.getCollisionShape(level(), cell).isEmpty()) score += (dx >= 0 && dx <= 1 ? 12 : 2);
+                continue;
+            }
+            if (st.isAir() || st.canBeReplaced()) continue;
+            String id = BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString();
+            if (!(dx >= 0 && dx <= 1 && dy >= 0 && dy <= 2) && id.equals("minecraft:obsidian")) continue;
+            if (st.getDestroySpeed(level(), cell) < 0 || !host.mayBreak(id)) return -1;
+            score += 2.0;
+        }
+        boolean approachOk = false;
+        double bestSideCost = Double.MAX_VALUE;
+        for (int dz : new int[] {-1, 1}) {
+            boolean sideOk = true;
+            double sideCost = 0;
+            for (int dx = 0; dx <= 1 && sideOk; dx++) {
+                BlockPos floor = anchor.offset(dx, -1, dz);
+                if (!level().hasChunkAt(floor)) { sideOk = false; break; }
+                BlockState fst = level().getBlockState(floor);
+                if (!fst.getFluidState().isEmpty() || fst.getCollisionShape(level(), floor).isEmpty()) { sideOk = false; break; }
+                for (int dy = 0; dy <= 1; dy++) {
+                    BlockPos p = anchor.offset(dx, dy, dz);
+                    BlockState st = level().getBlockState(p);
+                    if (!st.getFluidState().isEmpty()) { sideOk = false; break; }
+                    if (!st.isAir() && !st.canBeReplaced()) {
+                        String id = BuiltInRegistries.BLOCK.getKey(st.getBlock()).toString();
+                        if (st.getDestroySpeed(level(), p) < 0 || !host.mayBreak(id)) { sideOk = false; break; }
+                        sideCost += 2.0;
+                    }
+                }
+            }
+            if (sideOk) { approachOk = true; bestSideCost = Math.min(bestSideCost, sideCost); }
+        }
+        return approachOk ? score + bestSideCost : -1;
+    }
+
     public boolean clearPortalSite() {
-        return clearPrepCells(portalPrepCells(), false);
+        if (clearPrepCells(portalPrepCells(), false)) return true;
+        if (portalFluidPlugs >= 12 || host.scaffoldItem() == null) return false;
+        BlockPos anchor = host.buildAnchor();
+        for (int dy = 0; dy <= 2; dy++) for (int dx = 0; dx <= 1; dx++) {
+            BlockPos cell = anchor.offset(dx, dy, 0);
+            if (!level().hasChunkAt(cell) || level().getFluidState(cell).isEmpty()) continue;
+            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(cell)) > REACH_SQ) return false;
+            if (placeCell(cell, host.scaffoldItem(), null)) { portalFluidPlugs++; return true; }
+        }
+        return false;
     }
 
     /** True if {@code p} sits inside the active build's placement or prep-clear cells (so torches are not placed only to be cleared). */
@@ -859,7 +986,17 @@ public final class Placer {
         // 50604314677: most cells placed, then "I got stuck building the shelter").
         host.noteProgress();
         if (build.name().equals("shelter") && clearShelterSite()) return Status.RUNNING;
-        if (build.name().equals("portal frame") && clearPortalSite()) return Status.RUNNING;
+        if (build.name().equals("portal frame")) {
+            if (!portalFrameHasObsidian(host.buildAnchor()) && portalHasFluid(host.buildAnchor())) {
+                BlockPos prev = host.buildAnchor();
+                choosePortalSite();
+                if (!host.buildAnchor().equals(prev)) {
+                    memory.registerPoi(dev.playertwo.core.work.Pois.Kind.CONSTRUCTION, build.name(), host.buildAnchor(), 24, "");
+                    host.clearApproach("portal site flooded: re-siting");
+                }
+            }
+            if (clearPortalSite()) return Status.RUNNING;
+        }
         List<Goal.Placement> left = new ArrayList<>();
         if (!buildFormed(build)) for (Goal.Placement pl : build.placements()) {
             BlockPos cell = host.buildAnchor().offset(pl.x(), pl.y(), pl.z());
