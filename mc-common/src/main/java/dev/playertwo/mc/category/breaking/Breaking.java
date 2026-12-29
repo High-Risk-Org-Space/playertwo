@@ -183,6 +183,8 @@ public final class Breaking {
                 host.removeItems("minecraft:water_bucket", 1);
                 host.event("gather", "castStep", "pour", lava, "water on lava source, casting " + src.id());
                 host.scanCooldown(0);
+            } else if (canOpenLavaCap(pour)) {
+                if (mineCell(pour)) host.scanCooldown(0);
             } else {
                 host.skipBlock(lava, "cannot pour water above lava");
                 if (lava.equals(castLavaPos)) castLavaPos = null;
@@ -369,8 +371,15 @@ public final class Breaking {
                 castDryScanTick = me.tickCount;
                 return host.searchStep(src, false);
             }
-            // Underground cave water with no immediate dry ledge: continue stairDown/lavaTunnelStep
-            // directly instead of climbing back to y=63 via searchStep; digCells handles water steps.
+            // Flooded deep cave aquifer with no reachable dry ledge: escape/relocate instead of stairing into water.
+            if (!nearSurface && me.isInWater() && !host.solid(p.below())
+                    && !host.level().getFluidState(p.below()).isEmpty()
+                    && (!host.solid(p.below(2)) || host.prospectBlocked() >= 4)) {
+                clearCastDryApproach("cast in flooded cave");
+                castDryScanTick = me.tickCount;
+                return host.searchStep(src, false);
+            }
+            // Shallow cave water with solid floor below: continue stairDown/lavaTunnelStep directly.
             clearCastDryApproach("dry relocation ended");
             if (!nearSurface && me.isInWater()) castDryScanTick = me.tickCount + 200;
         } else if (castDryTarget != null) {
@@ -415,6 +424,16 @@ public final class Breaking {
             }
         }
         return true;
+    }
+
+    private boolean canOpenLavaCap(BlockPos cap) {
+        if (!host.level().hasChunkAt(cap) || !host.mayChange(cap)) return false;
+        BlockState capState = host.level().getBlockState(cap);
+        if (capState.isAir() || capState.getDestroySpeed(host.level(), cap) < 0) return false;
+        if (!lavaOnlyBelow(cap) || lavaUnsafe(cap.above())) return false;
+        BlockState roof = host.level().getBlockState(cap.above());
+        return roof.getFluidState().isEmpty()
+                && !(roof.getBlock() instanceof net.minecraft.world.level.block.FallingBlock);
     }
 
     private BlockPos findHorizontalLava(BlockPos cell) {
@@ -489,15 +508,8 @@ public final class Breaking {
                 BlockPos adjLava = findHorizontalLava(f);
                 if (adjLava != null) {
                     BlockPos hood = adjLava.above();
-                    BlockState hoodState = host.level().getBlockState(hood);
-                    BlockState hoodRoof = host.level().getBlockState(hood.above());
                     if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(hood)) <= REACH_SQ
-                            && !hoodState.isAir()
-                            && hoodState.getDestroySpeed(host.level(), hood) >= 0
-                            && lavaOnlyBelow(hood)
-                            && !lavaUnsafe(hood.above())
-                            && hoodRoof.getFluidState().isEmpty()
-                            && !(hoodRoof.getBlock() instanceof net.minecraft.world.level.block.FallingBlock)) {
+                            && canOpenLavaCap(hood)) {
                         if (mineCell(hood)) host.scanCooldown(0);
                         return Status.RUNNING;
                     }
@@ -525,11 +537,13 @@ public final class Breaking {
         if (near == null) return null;
         boolean needPourHeadroom = fluid == net.minecraft.world.level.block.Blocks.LAVA;
         if (host.level().getFluidState(near).isSource() && !host.isSkipped(near)
-                && (!needPourHeadroom || (host.mayChange(near.above()) && host.level().getBlockState(near.above()).canBeReplaced()))) {
+                && (!needPourHeadroom || (host.mayChange(near.above()) && host.level().getBlockState(near.above()).canBeReplaced()) || canOpenLavaCap(near.above()))) {
             return near;
         }
-        BlockPos best = null;
-        double bestDist = Double.MAX_VALUE;
+        BlockPos bestOpen = null;
+        double bestOpenDist = Double.MAX_VALUE;
+        BlockPos bestCap = null;
+        double bestCapDist = Double.MAX_VALUE;
         for (int dx = -12; dx <= 12; dx++) {
             for (int dz = -12; dz <= 12; dz++) {
                 for (int dy = -4; dy <= 4; dy++) {
@@ -538,18 +552,23 @@ public final class Breaking {
                     if (!host.level().getBlockState(cand).is(fluid)) continue;
                     if (!host.level().getFluidState(cand).isSource()) continue;
                     if (host.isSkipped(cand)) continue;
-                    if (needPourHeadroom && (!host.mayChange(cand.above()) || !host.level().getBlockState(cand.above()).canBeReplaced())) {
-                        continue;
-                    }
                     double d = me.blockPosition().distSqr(cand);
-                    if (d < bestDist) {
-                        bestDist = d;
-                        best = cand;
+                    boolean openAbove = !needPourHeadroom
+                            || (host.mayChange(cand.above()) && host.level().getBlockState(cand.above()).canBeReplaced());
+                    if (openAbove) {
+                        if (d < bestOpenDist) {
+                            bestOpenDist = d;
+                            bestOpen = cand;
+                        }
+                    } else if (Math.abs(dx) <= 6 && Math.abs(dz) <= 6 && Math.abs(dy) <= 2
+                            && canOpenLavaCap(cand.above()) && d < bestCapDist) {
+                        bestCapDist = d;
+                        bestCap = cand;
                     }
                 }
             }
         }
-        return best;
+        return bestOpen != null ? bestOpen : bestCap;
     }
 
     private void clearCastDryApproach(String reason) {
