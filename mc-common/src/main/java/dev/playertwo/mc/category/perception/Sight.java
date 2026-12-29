@@ -138,12 +138,12 @@ public final class Sight {
         Set<BlockPos> seenCells = new HashSet<>();
         queue.add(start);
         seenCells.add(start);
-        while (!queue.isEmpty() && seenCells.size() < 32) {
+        while (!queue.isEmpty() && seenCells.size() < 96) {
             BlockPos cur = queue.poll();
             for (var d : Direction.Plane.HORIZONTAL) {
                 for (int dy = -1; dy <= 1; dy++) {
                     BlockPos next = cur.relative(d).above(dy);
-                    if (Math.abs(next.getX() - start.getX()) > 3 || Math.abs(next.getZ() - start.getZ()) > 3) continue;
+                    if (Math.abs(next.getX() - start.getX()) > 6 || Math.abs(next.getZ() - start.getZ()) > 6) continue;
                     if (!open(next) || !open(next.above())) continue;
                     if (dy == 1 && !open(cur.above(2))) continue;
                     if (dy == -1 && !open(next.above(2))) continue;

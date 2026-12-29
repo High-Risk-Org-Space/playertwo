@@ -278,7 +278,11 @@ public final class State {
         // replanned the same spider hunt for the 1560s cap with zero string.
         if (host.escapeCoolingDown() || (!me.onGround() && !me.isInWater()) || host.surfaceHere() || !undergroundHere()) return false;
         // Keep active search legs moving past surface overhangs/shallow valleys unless deep below local terrain or in an open shaft.
-        if (host.walkingSearchLeg() && !(host.belowWide(8) && host.below(4) && !host.nearOpenSky()) && !(host.inOpenShaft() && host.below(5))) return false;
+        if (host.walkingCommittedSearchLeg()) {
+            if (!(host.belowWide(14) && host.below(8) && !host.nearOpenSky()) && !(host.inOpenShaft() && host.below(10))) return false;
+        } else if (host.walkingSearchLeg() && !(host.belowWide(8) && host.below(4) && !host.nearOpenSky()) && !(host.inOpenShaft() && host.below(5))) {
+            return false;
+        }
         host.setEscaping(true);
         host.event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
         return host.ascend();

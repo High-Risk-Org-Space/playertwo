@@ -238,6 +238,17 @@ public final class Fighting {
                 }
                 host.clearSearchLeg();
                 host.travelNav(huntNavTarget, true);
+                if (host.navPlanFailedFor(huntNavTarget) && me.distanceToSqr(prey) > 256 && me.getNavigation().isDone()) {
+                    host.event("hunt", "goto-prey-unreachable", src.id(), preyCell,
+                            "no route to distant prey; ignoring prey at current state");
+                    stalledPrey.put(prey.getId(), preyStateKey(prey));
+                    huntPrey = null;
+                    huntNavTarget = null;
+                    lastHuntLogPreyId = -1;
+                    lastHuntLogTarget = null;
+                    huntBestDistSq = Double.MAX_VALUE;
+                    huntWaitSince = me.tickCount;
+                }
                 return Status.RUNNING;
             }
         }

@@ -134,9 +134,11 @@ public final class Navigation {
                 // spliced with the next while moving (below), so a 500-block goto neither
                 // waits on one whole-route search nor degrades to greedy steering when the
                 // budget runs out. Short gotos finish inside one segment as before.
+                int span = Math.max(Math.abs(to.getX() - me.blockPosition().getX()), Math.abs(to.getZ() - me.blockPosition().getZ()));
+                int margin = span > 24 ? Math.min(20, 8 + span / 6) : 8;
                 var plan = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null),
                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
-                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, host.scaffoldItem() != null, 25_000);
+                        new int[]{to.getX(), to.getY(), to.getZ()}, margin, host.scaffoldItem() != null, 25_000);
                 if (plan == null) {
                     host.clearApproach("no route to exact target");
                     if (host.searchLegTarget() != null && to.equals(host.searchLegTarget())
@@ -144,7 +146,7 @@ public final class Navigation {
                         if (host.scaffoldItem() == null && !host.restocking() && me.tickCount >= host.restockBlockedUntil()
                                 && dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null),
                                         new int[]{me.blockPosition().getX(), me.blockPosition().getY(), me.blockPosition().getZ()},
-                                        new int[]{to.getX(), to.getY(), to.getZ()}, 8, true, 5_000) != null) {
+                                        new int[]{to.getX(), to.getY(), to.getZ()}, margin, true, 5_000) != null) {
                             host.navPlanTarget(null);
                             host.navPlanFailedUntil(0);
                             placementNeeded(to);
@@ -354,8 +356,10 @@ public final class Navigation {
             return true;
         }
         int[] end = host.approachNodes().get(host.approachNodes().size() - 1);
+        int span = Math.max(Math.abs(target.getX() - end[0]), Math.abs(target.getZ() - end[2]));
+        int margin = span > 24 ? Math.min(20, 8 + span / 6) : 8;
         var next = dev.playertwo.core.nav.ApproachPath.planSegment(voxelWorld(null), end,
-                new int[]{target.getX(), target.getY(), target.getZ()}, 8, host.scaffoldItem() != null, 25_000);
+                new int[]{target.getX(), target.getY(), target.getZ()}, margin, host.scaffoldItem() != null, 25_000);
         if (next == null || next.nodes().size() < 2) {
             if (atEnd) {
                 host.clearApproach("partial segment ended: no continuation route");

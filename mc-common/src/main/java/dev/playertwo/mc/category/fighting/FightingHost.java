@@ -28,6 +28,7 @@ public interface FightingHost {
     boolean startEscape(String why);
     Status searchStep(Source src, boolean dwellAtEndpoint);
     boolean navSkippedNear(BlockPos p);
+    boolean navPlanFailedFor(BlockPos p);
     void event(String subsystem, String caller, String action, BlockPos at, String reason);
     void travelNav(BlockPos to);
     void travelNav(BlockPos to, boolean preempt);

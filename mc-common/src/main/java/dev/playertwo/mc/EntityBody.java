@@ -2309,6 +2309,7 @@ final class EntityBody implements Body {
         public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
         public boolean inOpenShaft() { return navigation.inOpenShaft(); }
         public boolean walkingSearchLeg() { return searchLegTarget != null; }
+        public boolean walkingCommittedSearchLeg() { return searchLegTarget != null && approachNodes != null && commitment.active(); }
         public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
         public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
         public boolean ascend() { return EntityBody.this.ascend(); }
@@ -3207,6 +3208,7 @@ final class EntityBody implements Body {
         public boolean startEscape(String why) { return EntityBody.this.startEscape(why); }
         public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
         public boolean navSkippedNear(BlockPos p) { return EntityBody.this.navSkippedNear(p); }
+        public boolean navPlanFailedFor(BlockPos p) { return p != null && p.equals(navPlanTarget) && me.tickCount < navPlanFailedUntil; }
         public void event(String subsystem, String caller, String action, BlockPos at, String reason) { EntityBody.this.event(subsystem, caller, action, at, reason); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
         public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }

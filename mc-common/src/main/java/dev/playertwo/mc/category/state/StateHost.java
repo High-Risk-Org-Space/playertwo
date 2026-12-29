@@ -88,6 +88,7 @@ public interface StateHost {
     boolean enclosedHere();
     boolean inOpenShaft();
     boolean walkingSearchLeg();
+    boolean walkingCommittedSearchLeg();
     boolean escapeCoolingDown();
     boolean surfaceHere();
     boolean ascend();
