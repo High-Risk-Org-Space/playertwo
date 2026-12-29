@@ -542,6 +542,24 @@ public final class Placer {
         return clearPrepCells(portalPrepCells(), false);
     }
 
+    /** True if {@code p} sits inside the active build's placement or prep-clear cells (so torches are not placed only to be cleared). */
+    public boolean isBuildReservedCell(BlockPos p) {
+        BlockPos anchor = host.buildAnchor();
+        if (anchor == null || !(me.brain().goal() instanceof Goal.Build build)) return false;
+        for (Goal.Placement pl : build.placements()) {
+            if (anchor.offset(pl.x(), pl.y(), pl.z()).equals(p)) return true;
+        }
+        int dx = p.getX() - anchor.getX(), dy = p.getY() - anchor.getY(), dz = p.getZ() - anchor.getZ();
+        if (build.name().equals("portal frame")) {
+            return dx >= 0 && dx <= 1 && dy >= 0 && dy <= 2 && dz == 0;
+        }
+        if (build.name().equals("shelter")) {
+            return (Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && dy >= 0 && dy <= 1)
+                    || (dx == 0 && dz == 2 && dy >= 0 && dy <= 1);
+        }
+        return false;
+    }
+
     public boolean clearShelterSite() {
         return clearPrepCells(shelterPrepCells(), true);
     }
@@ -557,7 +575,8 @@ public final class Placer {
             me.getNavigation().stop();
             if (host.mineCell(cell)) {
                 host.absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
-                buildNoPlaceTicks = 0; buildPrepIdleTicks = 0; buildPrepTarget = null;
+                if (!st.canBeReplaced()) buildNoPlaceTicks = 0;
+                buildPrepIdleTicks = 0; buildPrepTarget = null;
             }
             return true;
         }

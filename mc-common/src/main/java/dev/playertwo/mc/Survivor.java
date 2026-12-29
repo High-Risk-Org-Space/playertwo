@@ -1029,8 +1029,23 @@ public final class Survivor {
 
     boolean placeTorch(BlockPos p) {
         // Place primitive owns support/state; caller states intent only.
-        if (body.count("minecraft:torch") == 0 || !body.level().getBlockState(p).isAir()) return false;
-        if (!body.placeCell(p, "minecraft:torch", null)) return false;
+        if (body.count("minecraft:torch") == 0) return false;
+        BlockPos target = p;
+        var level = body.level();
+        if (body.placer.isBuildReservedCell(target) || !level.getBlockState(target).isAir()) {
+            target = null;
+            double best = Double.MAX_VALUE;
+            for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) for (int dy = -1; dy <= 1; dy++) {
+                BlockPos cand = p.offset(dx, dy, dz);
+                if (body.placer.isBuildReservedCell(cand) || !level.getBlockState(cand).isAir()) continue;
+                if (level.getBlockState(cand.below()).getCollisionShape(level, cand.below()).isEmpty()
+                        || !level.getFluidState(cand.below()).isEmpty()) continue;
+                double d = cand.distSqr(p);
+                if (d < best) { best = d; target = cand.immutable(); }
+            }
+            if (target == null) return false;
+        }
+        if (!body.placeCell(target, "minecraft:torch", null)) return false;
         feltAt = -100;
         return true;
     }
