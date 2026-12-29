@@ -79,6 +79,8 @@ public final class DragonFight {
     private int cageSideX, cageSideZ; // and sideways, toward whichever side we approached from
     private int cageTries, cagePearlTries, cagePearlAt = -1000;
     private int cageAngle;
+    private boolean cageClimbing, cageGathering;
+    private int cageAngleStartAt, cageBestY, cageGainYAt;
     private final Set<BlockPos> scaffoldSkip = new HashSet<>();
     private final MoveProgress cageMove = new MoveProgress();
     private final MoveProgress shotMove = new MoveProgress();
@@ -122,7 +124,8 @@ public final class DragonFight {
         seenDragon = false; saidPortal = false; deadAt = -1; waitAt = -1;
         crystalId = -1; crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null; cageTries = 0;
         cagePearlTries = 0; cageAngle = 0; scaffoldSkip.clear(); crystalSkipUntil.clear(); crystalFails.clear();
-        cageMove.reset(null, me.tickCount, -1); shotMove.reset(null, me.tickCount, -1); gatherMove.reset(null, me.tickCount, -1);
+        resetCageClimbState();
+        shotMove.reset(null, me.tickCount, -1); gatherMove.reset(null, me.tickCount, -1);
         placedAt = -1; respawnWaitAt = -1;
         body.dbg("dragon: " + (m == Mode.FIGHT ? "fight" : "respawn") + " started at " + me.blockPosition().toShortString()
                 + " health=" + (int) me.getHealth() + " arrows=" + body.count("minecraft:arrow")
@@ -465,8 +468,9 @@ public final class DragonFight {
                     + " doing=" + activity + " scaffold=" + body.scaffoldSize() + " cageStage=" + cageStage);
 
         if (!crystals.isEmpty()) {
-            // A perch beside us is worth taking even with crystals up; otherwise crystals first, they heal it.
-            if (sitting() && portal != null && me.position().distanceToSqr(portalCentre()) < 36 * 36) return perch();
+            // A perch beside us is worth taking when on the island ground; never abandon an active cage climb.
+            boolean onCageClimb = cageStand != null && (cageStage > 0 || cageClimbing);
+            if (!onCageClimb && sitting() && portal != null && me.position().distanceToSqr(portalCentre()) < 36 * 36) return perch();
             return crystalWork();
         }
         if (body.scaffoldStanding() && tearDown()) return Status.RUNNING;
@@ -617,7 +621,7 @@ public final class DragonFight {
             }
             crystalId = target.getId(); crystalShots = 0; crystalAngle = 0; cageStage = 0; cageStand = null;
             cageTries = 0; cagePearlTries = 0; cageAngle = 0;
-            cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+            resetCageClimbState();
             shotMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
             crystalShotAt = me.tickCount;
             body.dbg("dragon: crystal at " + target.blockPosition().toShortString() + " caged=" + caged(target)
@@ -701,7 +705,7 @@ public final class DragonFight {
                 cageStage = 0;
                 cageStand = null;
                 cageAngle++;
-                cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+                resetCageClimbState();
                 shotMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
                 crystalAngle = 0;
                 crystalShots = 0;
@@ -850,7 +854,7 @@ public final class DragonFight {
             cageSideX = -cageAwayZ;
             cageSideZ = cageAwayX;
             if ((me.getX() - sx) * cageSideX + (me.getZ() - sz) * cageSideZ < 0) { cageSideX = -cageSideX; cageSideZ = -cageSideZ; }
-            cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+            resetCageClimbState();
             body.dbg("dragon: caged crystal stand at " + cageStand.toShortString() + " angle=" + cageAngle
                     + " crystal=" + c.blockPosition().toShortString());
             return true;
@@ -859,11 +863,20 @@ public final class DragonFight {
         return false;
     }
 
+    private void resetCageClimbState() {
+        cageClimbing = false;
+        cageGathering = false;
+        cageAngleStartAt = me.tickCount;
+        cageGainYAt = me.tickCount;
+        cageBestY = me.getBlockY();
+        cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+    }
+
     /** Rotate to another side of the pillar after a skipped/wedged climb, or skip the crystal for a minute. */
     private void advanceCageAngle(EndCrystal c, String reason) {
         cageAngle++;
         cageStand = null;
-        cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+        resetCageClimbState();
         if (cageAngle >= 16) {
             skipCagedCrystal(c, reason);
             return;
@@ -889,15 +902,18 @@ public final class DragonFight {
         cageStand = null;
         cageTries = 0;
         cagePearlTries = 0;
-        cageMove.reset(null, me.tickCount, -1);
+        resetCageClimbState();
     }
 
     /**
-     * Detect either a Navigation skip for {@code dest}, a watchdog abort, or a local climb stall
-     * (covering both {@code gotoPoint}'s {@code body.patient()} and when {@code escaping} suppresses {@code stuckAbort()}).
+     * Detect either a Navigation skip for {@code dest}, a watchdog abort, a local climb stall,
+     * or prolonged failure to gain vertical height toward the cage top (not defeated by walking or
+     * gather-bridge cycles around the pillar base).
      */
     private boolean climbBlocked(BlockPos dest) {
-        return body.skipBlocked(dest) || body.stuckAbort()
+        boolean noHeightGain = cageClimbing && me.tickCount - cageGainYAt > 20 * 25
+                || me.tickCount - cageAngleStartAt > 20 * 60;
+        return body.skipBlocked(dest) || body.stuckAbort() || noHeightGain
                 || cageMove.stalled(me.blockPosition(), me.tickCount, body.scaffoldCount(), 240);
     }
 
@@ -908,73 +924,39 @@ public final class DragonFight {
     private Status cagedCrystal(EndCrystal c) {
         activity = "pillaring up to a caged crystal";
         if (cageStand == null && !selectCageStand(c)) return Status.RUNNING;
-        // Goto climb places roughly one column, not the deleted 3x3 platform:
-        // need was height*9 (run 51280336909: need 162 vs 33 carried, gathered
-        // end stone into the island instead of climbing). Column + margin.
-        int need = (c.getBlockY() - cageStand.getY() + 2) * 2;
+        if (me.getBlockY() > cageBestY) {
+            cageBestY = me.getBlockY();
+            cageGainYAt = me.tickCount;
+        }
+        int height = Math.max(1, c.getBlockY() - 2 - cageStand.getY());
         if (cageStage == 0) {
             Vec3 stand = new Vec3(cageStand.getX() + 0.5, cageStand.getY(), cageStand.getZ() + 0.5);
             BlockPos cageTop = new BlockPos(cageStand.getX(), c.getBlockY() - 2, cageStand.getZ());
             double hDist = Math.hypot(me.getX() - stand.x, me.getZ() - stand.z);
-            // Pearl landed elevated but below stage-1 height (run 51292627677:
-            // landed 31,75,23, crystal y80, stage check y>76 false, arrived(stand)
-            // false -> goto back down to stand, re-pearl x3, scaffold burned
-            // 64->14 climbing, fight failed gathering). Already up: short goto
-            // to cage top, never back down to re-pearl.
-            if (me.getY() > cageStand.getY() + 4 && !me.isInWall() && hDist <= 4.0) {
-                boolean atTop = hDist <= 1.0 && me.getY() >= cageTop.getY() - 0.5;
-                if (atTop) { cageStage = 1; body.dbg("dragon: at cage height y=" + (int) me.getY()); }
+            // Knocked well clear of the pillar or back to ground with no progress: walk back onto the stand.
+            if (cageClimbing && (hDist > 10.0 || me.getY() < cageStand.getY() - 3)) {
+                cageClimbing = false;
+            }
+            // Pearl landed elevated (or already climbing up the pillar): continue straight to cageTop.
+            if (me.getY() > cageStand.getY() + 4 && !me.isInWall() && hDist <= 8.0) {
+                cageClimbing = true;
+                cageGathering = false;
+                boolean atTop = hDist <= 1.2 && me.getY() >= cageTop.getY() - 0.5;
+                if (atTop) { cageStage = 1; cageClimbing = false; body.dbg("dragon: at cage height y=" + (int) me.getY()); }
                 else if (climbBlocked(cageTop)) advanceCageAngle(c, "elevated approach to " + cageTop.toShortString());
                 else body.travelNav(cageTop);
                 return Status.RUNNING;
             }
-            if (hDist > 2.0 || me.getY() < cageStand.getY() - 1) {
-                // Walk all the way onto the verified solid stand ground before climbing regardless of
-                // terrain Y hills, so ApproachPath pillars straight up instead of bridging across the island.
-                if (climbBlocked(cageStand) || body.skipBlocked(cageTop)) {
-                    advanceCageAngle(c, "stand approach " + cageStand.toShortString());
-                    return Status.RUNNING;
-                }
-                if (!avoidEndermen()) gotoPoint(stand);
-                return Status.RUNNING;
+            boolean wantPearl = !cageClimbing && cagePearlTries < 3 && body.count("minecraft:ender_pearl") > 0;
+            // Gather with hysteresis: collect up to (height + 16) before climbing so placing a step block
+            // or two never aborts the climb back into gathering; stay in gathering until target is met.
+            int minNeed = cageClimbing ? Math.max(2, cageTop.getY() - me.getBlockY()) : height + 8;
+            int gatherGoal = Math.min(64, height + 16);
+            if (!wantPearl && body.scaffoldCount() < minNeed) {
+                cageGathering = true;
+                cageClimbing = false;
             }
-            // Pearl up to the cage first: a platform climb beside the pillar is a knockback coin flip.
-            // No contiguousTop gate: once nav scaffold stands at the stand cell that
-            // gate blocked pearl-first entirely (run 51282715876, zero pearl throws,
-            // nav step-up wedged beside the pillar at y69-71).
-            if (cagePearlTries < 3 && body.count("minecraft:ender_pearl") > 0) {
-                if (me.getY() > c.getY() - 4 && !me.isInWall()) {
-                    cageStage = 1;
-                    body.dbg("dragon: pearled up to the cage y=" + (int) me.getY());
-                    return Status.RUNNING;
-                }
-                if (me.tickCount - cagePearlAt < 100) return Status.RUNNING; // pearl in flight
-                if (!arrived(stand, 1.6)) {
-                    if (climbBlocked(cageStand) || body.skipBlocked(cageTop)) {
-                        advanceCageAngle(c, "pearl stand approach " + cageStand.toShortString());
-                        return Status.RUNNING;
-                    }
-                    if (!avoidEndermen()) gotoPoint(stand);
-                    return Status.RUNNING;
-                }
-                Vec3 centre = portalCentre();
-                Vec3 inward = new Vec3(centre.x - c.getX(), 0, centre.z - c.getZ()).normalize();
-                pearlThrow(new Vec3(c.getX() + inward.x * 1.0, c.getY() + 2.5, c.getZ() + inward.z * 1.0)); // arc over the cap onto the cage
-                cagePearlTries++;
-                cagePearlAt = me.tickCount;
-                return Status.RUNNING;
-            }
-            // Gather only for the climb fallback: pearl-first needs no blocks, and
-            // gathering first failed the fight when no end stone was visible nearby
-            // (run 51287480267). Tracked scaffold elsewhere is not blocks in hand.
-            if (body.scaffoldCount() < need) {
-                if (gatherScaffold(need)) {
-                    cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
-                    return Status.RUNNING;
-                }
-                // Gather search finds nothing elevated beside the pillar; descend
-                // to island ground and gather there instead of failing the fight
-                // (run 51298235335: count=18 need=42 at y68-80, FIGHT FAILED).
+            if (cageGathering) {
                 if (me.getY() > cageStand.getY() + 2) {
                     Vec3 island = safePoint(portalCentre().add(14, 0, 0));
                     BlockPos islandPos = BlockPos.containing(island);
@@ -983,17 +965,50 @@ public final class DragonFight {
                     else body.travelNav(down);
                     return Status.RUNNING;
                 }
-                if (body.scaffoldCount() < c.getBlockY() - cageStand.getY()) {
-                    body.dbg("dragon: scaffold fail count=" + body.scaffoldCount() + " need=" + need
-                            + " height=" + (c.getBlockY() - cageStand.getY()) + " at=" + me.blockPosition().toShortString());
+                if (body.scaffoldCount() < gatherGoal && gatherScaffold(gatherGoal)) {
+                    if (me.tickCount - cageAngleStartAt > 20 * 60) {
+                        advanceCageAngle(c, "gather timeout at " + cageStand.toShortString());
+                    }
+                    return Status.RUNNING;
+                }
+                cageGathering = false;
+                if (body.scaffoldCount() < height) {
+                    body.dbg("dragon: scaffold fail count=" + body.scaffoldCount() + " need=" + gatherGoal
+                            + " height=" + height + " at=" + me.blockPosition().toShortString());
                     return done(Status.FAILED, "I need more blocks to pillar up to the caged crystal");
                 }
             }
-            // Climb is a goto cell at cage height beside the pillar: unified navigation
-            // pillars/staircases there as costed moves, no hand-rolled platform executor.
-            // Height alone is not arrival (run 51271080744: nav displaced east into the
-            // obsidian pillar at y=74, height check entered bar-mining inWall and died);
-            // keep submitting the goto until the body is at the cell, not in the pillar.
+            if (!cageClimbing && (!arrived(stand, wantPearl ? 1.6 : 1.4) || me.getY() < cageStand.getY() - 1)) {
+                // Walk cleanly onto the stand ground before pearling or starting the pillar climb.
+                if (climbBlocked(cageStand) || body.skipBlocked(cageTop)) {
+                    advanceCageAngle(c, "stand approach " + cageStand.toShortString());
+                    return Status.RUNNING;
+                }
+                if (!avoidEndermen()) gotoPoint(stand);
+                return Status.RUNNING;
+            }
+            if (wantPearl) {
+                if (me.getY() > c.getY() - 4 && !me.isInWall()) {
+                    cageStage = 1;
+                    body.dbg("dragon: pearled up to the cage y=" + (int) me.getY());
+                    return Status.RUNNING;
+                }
+                if (me.tickCount - cagePearlAt < 100) return Status.RUNNING; // pearl in flight
+                Vec3 centre = portalCentre();
+                Vec3 inward = new Vec3(centre.x - c.getX(), 0, centre.z - c.getZ()).normalize();
+                pearlThrow(new Vec3(c.getX() + inward.x * 1.0, c.getY() + 2.5, c.getZ() + inward.z * 1.0)); // arc over the cap onto the cage
+                cagePearlTries++;
+                cagePearlAt = me.tickCount;
+                return Status.RUNNING;
+            }
+            // Climb is committed once started at the stand: keep submitting cageTop even if ApproachPath
+            // staircases a few blocks laterally while rising, instead of yanking back to cageStand.
+            if (!cageClimbing) {
+                cageClimbing = true;
+                cageGainYAt = me.tickCount;
+                cageBestY = me.getBlockY();
+                cageMove.reset(me.blockPosition(), me.tickCount, body.scaffoldCount());
+            }
             boolean atCageTop = Math.hypot(me.getX() - (cageTop.getX() + 0.5), me.getZ() - (cageTop.getZ() + 0.5)) <= 1.0
                     && me.getY() >= cageTop.getY() - 0.5 && !me.isInWall();
             if (!atCageTop) {
@@ -1002,6 +1017,7 @@ public final class DragonFight {
                 return Status.RUNNING;
             }
             cageStage = 1;
+            cageClimbing = false;
             body.dbg("dragon: at cage height y=" + (int) me.getY());
             return Status.RUNNING;
         }
@@ -1046,18 +1062,20 @@ public final class DragonFight {
         return shootCrystal(c, 2.2);
     }
 
-    /** Short of building blocks in the End: mine end stone, which is what the island is made of. */
+    /** Short of building blocks in the End: mine end stone away from the stand pad so climbing ground stays flat. */
     private boolean gatherScaffold(int need) {
         activity = "collecting blocks to climb with";
         BlockPos c = me.blockPosition(), best = null;
-        double bestD = Double.MAX_VALUE;
-        for (BlockPos p : BlockPos.betweenClosed(c.offset(-8, -2, -8), c.offset(8, 1, 8))) {
+        double bestScore = Double.MAX_VALUE;
+        for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -2, -10), c.offset(10, 2, 10))) {
             if (!body.level().getBlockState(p).is(Blocks.END_STONE) || body.isScaffold(p)) continue; // never mine own staircase
-            if (p.getX() == c.getX() && p.getZ() == c.getZ()) continue;
-            if (cageStand != null && p.getX() == cageStand.getX() && p.getZ() == cageStand.getZ()) continue;
+            if (Math.abs(p.getX() - c.getX()) <= 1 && Math.abs(p.getZ() - c.getZ()) <= 1 && p.getY() < c.getY()) continue; // never pit under feet
+            if (cageStand != null && Math.abs(p.getX() - cageStand.getX()) <= 3 && Math.abs(p.getZ() - cageStand.getZ()) <= 3 && p.getY() < cageStand.getY()) continue; // keep stand pad intact
+            if (body.level().getBlockState(p.below()).canBeReplaced()) continue; // never punch holes through to the void
             if (scaffoldSkip.contains(p) || body.skipBlocked(p)) continue;
-            double d = p.distSqr(c);
-            if (d < bestD && body.visible(p)) { bestD = d; best = p.immutable(); }
+            if (!body.visible(p)) continue;
+            double score = p.distSqr(c) - (p.getY() >= c.getY() ? 64.0 : 0.0);
+            if (score < bestScore) { bestScore = score; best = p.immutable(); }
         }
         if (best == null) return false;
         if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(best)) > 3.6 * 3.6) {
