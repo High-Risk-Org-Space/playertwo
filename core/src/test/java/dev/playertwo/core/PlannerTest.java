@@ -1287,4 +1287,21 @@ class PlannerTest {
                 && c.recipe().output().equals("minecraft:iron_pickaxe")),
                 "holding diamond_pickaxe must not craft iron_pickaxe: " + p.steps());
     }
+
+    @Test
+    void obsidianWithHeldDiamondPickaxeDoesNotPlanSpareDiamondPickaxe() {
+        k.addRecipe(new Recipe("bplanks", "minecraft:crafting", List.of(Ingredient.of(1, "minecraft:birch_log")), "minecraft:birch_planks", 4));
+        k.addRecipe(new Recipe("bsticks", "minecraft:crafting", List.of(Ingredient.of(2, "minecraft:birch_planks")), "minecraft:stick", 4));
+        k.addRecipe(new Recipe("spick", "playertwo:crafting_table", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addRecipe(new Recipe("dpick", "playertwo:crafting_table", List.of(Ingredient.of(3, "minecraft:diamond"), Ingredient.of(2, "minecraft:stick")), "minecraft:diamond_pickaxe", 1));
+        k.addSource("minecraft:diamond", new Source(Source.Kind.BLOCK, "minecraft:diamond_ore", 1, 4, "pickaxe:iron", true));
+        k.addSource("minecraft:obsidian", new Source(Source.Kind.BLOCK, "minecraft:obsidian", 1, 51, "pickaxe:diamond", false, null, Source.Search.CAST, List.of("minecraft:bucket")));
+        Plan obsidianPlan = new Planner(k, ad).plan("minecraft:obsidian", 4, Map.of(
+                "minecraft:diamond_pickaxe", 1, "minecraft:bucket", 1,
+                "minecraft:cobblestone", 64, "minecraft:stick", 16, "minecraft:birch_log", 1, "minecraft:crafting_table", 1));
+        assertTrue(obsidianPlan.feasible(), obsidianPlan.steps().toString());
+        assertTrue(obsidianPlan.steps().stream().noneMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:diamond_pickaxe")),
+                "diamond_pickaxe already held, must not craft a spare diamond_pickaxe: " + obsidianPlan.steps());
+    }
 }

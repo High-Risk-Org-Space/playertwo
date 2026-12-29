@@ -41,7 +41,7 @@ public final class Breaking {
 
     // Flatten state: only Breaking reads or writes it.
     private BlockPos flattenAt, flattenTarget;
-    private int flattenSkipped, castDryTicks;
+    private int flattenSkipped, castDryTicks, castGroundStreak;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
     private final Map<String, Double> digYieldCache = new HashMap<>();
 
@@ -139,20 +139,31 @@ public final class Breaking {
         host.prospectId(src.id());
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
-        return castDigStep();
+        return castDigStep(src);
     }
 
-    private Status castDigStep() {
+    private Status castDigStep(Source src) {
         if (me.isInWater()) {
+            castGroundStreak = 0;
             BlockPos dry = host.nearestDrySpot();
             if (dry == null) dry = host.placeableStandCell();
-            if (dry != null && ++castDryTicks <= 2400) {
-                host.noteProgress();
-                host.travelNav(dry);
+            if (dry != null && host.skipBlocked(dry)) dry = null;
+            if (++castDryTicks <= 1200) {
+                if (dry != null) {
+                    host.noteProgress();
+                    host.travelNav(dry);
+                }
                 return Status.RUNNING;
             }
-        } else if (me.onGround()) {
+            host.pdir(host.pdir().getClockWise());
+            if (host.startEscape("gather")) return Status.RUNNING;
             castDryTicks = 0;
+            host.endJob();
+            host.fail("flooded cave blocked digging to lava for " + src.id());
+            return Status.FAILED;
+        } else if (me.onGround()) {
+            if (++castGroundStreak == 1 && castDryTicks > 0) host.pdir(host.pdir().getClockWise());
+            if (castGroundStreak >= 40) castDryTicks = 0;
         }
         int lavaY = host.level().getMinBuildHeight() + 10;
         BlockPos p = me.blockPosition();

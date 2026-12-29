@@ -893,7 +893,7 @@ public final class Planner {
         // Iron-tier prospecting broke the only iron pickaxe at diamond depth and escape
         // dug stone by hand (gear run 50989042810, tools {}): carry a spare ore tool
         // unless a higher-tier tool (diamond/netherite) already covers it.
-        if (minTier >= 2) {
+        if (minTier == 2) {
             int heldOre = ok.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
             boolean hasHigherTier = ok.stream().anyMatch(t -> stocked.have.getOrDefault(t, 0) > 0 && tools.tierOf(t) > minTier);
             if (!hasHigherTier && heldOre < 2) {
@@ -910,6 +910,8 @@ public final class Planner {
             // log gather wandered x168 while the goal waited (segment 51054301613).
             // Replacements re-plan when tools actually break.
             if (held >= 2 && (heldOre >= 2 || hasHigherTier)) return withSpares;
+        } else if (minTier >= 3 && held >= 2) {
+            return withSpares;
         }
         final State current = withSpares;
         int heldCheap = cheap.stream().mapToInt(t -> current.have.getOrDefault(t, 0)).sum();
