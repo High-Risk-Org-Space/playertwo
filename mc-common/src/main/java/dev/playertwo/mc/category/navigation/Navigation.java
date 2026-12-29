@@ -423,6 +423,10 @@ public final class Navigation {
         if (!netherRoute && !endRoute)
             return portalFailed("there's no portal route from " + host.shortDim(dimensionId()) + " to " + host.shortDim(targetDim));
         if (!targetDim.equals(host.portalTargetDim())) {
+            if (host.escaping()) {
+                host.escaping(false);
+                if (host.approachTarget() != null) host.clearApproach("starting portal transit");
+            }
             clearPortal();
             host.portalTargetDim(targetDim);
             host.portalStartedAt(me.tickCount);

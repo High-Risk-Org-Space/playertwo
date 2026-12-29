@@ -243,6 +243,14 @@ public final class Finder {
             for (int dx = -1; dx <= 1; dx++)
                 for (int dz = -1; dz <= 1; dz++)
                     candidates.add(below.above().offset(dx, 0, dz));
+        var framePoi = WorldData.get(level().getServer()).pois(me.dataOwner()).named(Pois.Kind.CONSTRUCTION, "portal frame");
+        if (framePoi.isPresent() && framePoi.get().at().dim().equals(dimensionId())) {
+            BlockPos anchor = WorldData.pos(framePoi.get().at());
+            if (level().hasChunkAt(anchor)) {
+                candidates.add(anchor);
+                candidates.add(anchor.east());
+            }
+        }
         for (BlockPos inside : candidates) {
             if (tried >= 128) break;
             BlockState s = level().getBlockState(inside);

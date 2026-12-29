@@ -503,14 +503,56 @@ public final class Placer {
         return out;
     }
 
+    public List<BlockPos> portalPrepCells() {
+        List<BlockPos> out = new ArrayList<>();
+        BlockPos anchor = host.buildAnchor();
+        boolean hasApproach = false;
+        for (int dz : new int[] { -1, 1 }) {
+            for (int dx = 0; dx <= 1; dx++) {
+                BlockPos s = anchor.offset(dx, 0, dz);
+                if (level().hasChunkAt(s) && host.open(s) && host.open(s.above())
+                        && !level().getBlockState(s.below()).getCollisionShape(level(), s.below()).isEmpty()) {
+                    hasApproach = true;
+                    break;
+                }
+            }
+            if (hasApproach) break;
+        }
+        for (int dy = 0; dy <= 2; dy++) {
+            for (int dx = 0; dx <= 1; dx++) {
+                BlockPos cell = anchor.offset(dx, dy, 0);
+                if (!level().hasChunkAt(cell)) continue;
+                BlockState st = level().getBlockState(cell);
+                if (!st.isAir() && st.getFluidState().isEmpty() && host.removable(cell)) out.add(cell.immutable());
+            }
+        }
+        if (!hasApproach) {
+            for (int dy = 0; dy <= 1; dy++) {
+                BlockPos cell = anchor.offset(0, dy, -1);
+                if (!level().hasChunkAt(cell)) continue;
+                BlockState st = level().getBlockState(cell);
+                if (!st.isAir() && st.getFluidState().isEmpty() && host.removable(cell)) out.add(cell.immutable());
+            }
+        }
+        out.sort(Comparator.comparingDouble(p -> me.getEyePosition().distanceToSqr(Vec3.atCenterOf(p))));
+        return out;
+    }
+
+    public boolean clearPortalSite() {
+        return clearPrepCells(portalPrepCells(), false);
+    }
+
     public boolean clearShelterSite() {
-        List<BlockPos> prep = shelterPrepCells();
+        return clearPrepCells(shelterPrepCells(), true);
+    }
+
+    private boolean clearPrepCells(List<BlockPos> prep, boolean skipIntersecting) {
         if (prep.isEmpty()) { buildPrepTarget = null; return false; }
         if (++buildNoPlaceTicks > 4800) return false; // placement bounds take over and report the wedge
         for (BlockPos cell : prep) {
             Vec3 c = Vec3.atCenterOf(cell);
             if (me.getEyePosition().distanceToSqr(c) > REACH_SQ) continue;
-            if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue;
+            if (skipIntersecting && new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue;
             me.getLookControl().setLookAt(c.x, c.y, c.z);
             me.getNavigation().stop();
             if (host.mineCell(cell)) {
@@ -797,6 +839,7 @@ public final class Placer {
         // 50604314677: most cells placed, then "I got stuck building the shelter").
         host.noteProgress();
         if (build.name().equals("shelter") && clearShelterSite()) return Status.RUNNING;
+        if (build.name().equals("portal frame") && clearPortalSite()) return Status.RUNNING;
         List<Goal.Placement> left = new ArrayList<>();
         if (!buildFormed(build)) for (Goal.Placement pl : build.placements()) {
             BlockPos cell = host.buildAnchor().offset(pl.x(), pl.y(), pl.z());
