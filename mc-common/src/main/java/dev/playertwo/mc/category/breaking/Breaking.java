@@ -334,7 +334,7 @@ public final class Breaking {
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
         BlockPos p = me.blockPosition();
-        boolean nearSurface = host.level().canSeeSky(p) || p.getY() >= host.level().getSeaLevel() - 6;
+        boolean nearSurface = host.level().canSeeSky(p);
         if (me.isInWater() || (castDryTarget != null && !host.isDryLanding(p, castDryTarget)) || (nearSurface && wetCoast(p))) {
             if (!nearSurface && castDryTarget != null && castDryTarget.getY() >= host.level().getSeaLevel() - 6) {
                 clearCastDryApproach("already underground; ignoring surface dry target");
@@ -493,16 +493,24 @@ public final class Breaking {
 
     private BlockPos findFluidSource(net.minecraft.world.level.block.Block fluid, BlockPos near) {
         if (near == null) return null;
-        if (host.level().getFluidState(near).isSource() && !host.isSkipped(near)) return near;
+        boolean needPourHeadroom = fluid == net.minecraft.world.level.block.Blocks.LAVA;
+        if (host.level().getFluidState(near).isSource() && !host.isSkipped(near)
+                && (!needPourHeadroom || (host.mayChange(near.above()) && host.level().getBlockState(near.above()).canBeReplaced()))) {
+            return near;
+        }
         BlockPos best = null;
         double bestDist = Double.MAX_VALUE;
-        for (int dx = -6; dx <= 6; dx++) {
-            for (int dz = -6; dz <= 6; dz++) {
-                for (int dy = -3; dy <= 3; dy++) {
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                for (int dy = -4; dy <= 4; dy++) {
                     BlockPos cand = near.offset(dx, dy, dz);
+                    if (!host.level().hasChunkAt(cand)) continue;
                     if (!host.level().getBlockState(cand).is(fluid)) continue;
                     if (!host.level().getFluidState(cand).isSource()) continue;
                     if (host.isSkipped(cand)) continue;
+                    if (needPourHeadroom && (!host.mayChange(cand.above()) || !host.level().getBlockState(cand.above()).canBeReplaced())) {
+                        continue;
+                    }
                     double d = me.blockPosition().distSqr(cand);
                     if (d < bestDist) {
                         bestDist = d;
