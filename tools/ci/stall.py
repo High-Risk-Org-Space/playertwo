@@ -210,7 +210,7 @@ class GoalFailureDetector:
                 # that as "goal-start Follow[] from Obtain[...]; ordered/queued goal". That is not a
                 # new order: re-arming here made the idle chore right after success abort the
                 # scenario before the next proof poll (branched trees, shelter bed, guardian hunt).
-                if self.resolved and _RETURN_TO_IDLE_STATE.search(line):
+                if (self.resolved or not self.active) and _RETURN_TO_IDLE_STATE.search(line):
                     continue
                 self.active = True
                 self.resolved = False

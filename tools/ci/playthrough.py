@@ -111,17 +111,40 @@ DIMS = ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end")
 
 def status():
     """(gametime, dimension, goal, inventory, position) for the companion, whichever dimension it is in."""
+    tmark = len(lines)
     send("time query gametime", 0)
-    gametime, found = None, None
-    for dim in DIMS:
-        mark = len(lines); send(f"execute in {dim} run companion status", 0.4)
-        for l in lines[mark:]:
+    gametime = None
+    deadline = time.time() + 15.0
+    while time.time() < deadline and proc.poll() is None:
+        for l in lines[tmark:]:
             m = re.search(r"The time is (\d+)", l)
-            if m: gametime = int(m[1])
-            m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}(?: xp=(\d+))?", l)
             if m:
-                inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
-                found = (dim, m[4], inv, (int(m[1]), int(m[2]), int(m[3])))
+                gametime = int(m[1])
+                break
+        if gametime is not None:
+            break
+        time.sleep(0.05)
+    found = None
+    for dim in DIMS:
+        mark = len(lines)
+        send(f"execute in {dim} run companion status", 0)
+        deadline = time.time() + 15.0
+        replied = False
+        while time.time() < deadline and proc.poll() is None and not replied:
+            for l in lines[mark:]:
+                if "No companions in this level." in l or "You have no companions in this level." in l:
+                    replied = True
+                    break
+                m = re.search(r"@ (-?\d+), (-?\d+), (-?\d+) goal=(.*?) inv=\{([^}]*)\}(?: xp=(\d+))?", l)
+                if m:
+                    inv = dict((k, int(v)) for k, v in (p.split("=") for p in m[5].split(", ") if p))
+                    found = (dim, m[4], inv, (int(m[1]), int(m[2]), int(m[3])))
+                    replied = True
+                    break
+            if not replied:
+                time.sleep(0.05)
+        if found is not None:
+            break
     if found is None: return gametime, None, "", {}, None
     return gametime, *found
 
