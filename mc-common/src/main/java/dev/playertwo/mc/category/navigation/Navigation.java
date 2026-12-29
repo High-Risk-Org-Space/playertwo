@@ -994,6 +994,10 @@ public final class Navigation {
             // (7-log tree: exact x=3.80, floor at 4,-60,5, top two logs never reached).
             // Step back to the previous node's centre, then place.
             if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(floor))) {
+                if (floor.getX() == prev[0] && floor.getY() == prev[1] && floor.getZ() == prev[2]) {
+                    host.skipApproach(work, "scaffold floor overlaps previous node " + floor.toShortString());
+                    return;
+                }
                 host.event("approach", "followApproach", "step-back", floor, "body overlaps scaffold floor cell");
                 me.getNavigation().stop();
                 // Fallen below route level: stepping back is a step up, needs the

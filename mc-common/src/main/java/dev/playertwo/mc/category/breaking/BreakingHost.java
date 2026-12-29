@@ -130,6 +130,7 @@ public interface BreakingHost {
     boolean restock();
     Status tearDownScaffold();
     boolean approachDrops();
+    boolean approachingDrop();
     boolean waitingForTree(Block wantedLog);
     boolean prospect(Block block, String blockId, boolean prospectable);
     boolean prospecting(String id);

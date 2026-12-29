@@ -107,6 +107,24 @@ public final class Breaking {
      * No bucket and no lava/water route fails with that reason instead of
      * "couldn't find or reach" with no route (nether, run 51483212093).
      */
+    private void clearSearchLegAndApproach(String reason) {
+        if (host.searchLegTarget() != null && host.searchLegTarget().equals(host.approachTarget())) {
+            host.clearApproach(reason);
+        }
+        host.clearSearchLeg();
+    }
+
+    private boolean wetCoast(BlockPos p) {
+        if (!host.solid(p.below()) || !host.level().getFluidState(p.below()).isEmpty()) return true;
+        for (net.minecraft.core.Direction dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            if (!host.level().getFluidState(p.relative(dir)).isEmpty()
+                    || !host.level().getFluidState(p.below().relative(dir)).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public Status castStep(Source src) {
         return castStep(src, true);
     }
@@ -117,7 +135,7 @@ public final class Breaking {
                         host.findBlock(net.minecraft.world.level.block.Blocks.LAVA));
         if (host.count("minecraft:water_bucket") > 0 && lava != null) {
             host.prospectActive(false);
-            host.clearSearchLeg();
+            clearSearchLegAndApproach("lava source in sight");
             clearCastDryApproach("lava source in sight");
             clearCastTunnel(true);
             if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(lava)) > REACH_SQ) {
@@ -147,7 +165,7 @@ public final class Breaking {
             BlockPos water = findFluidSource(net.minecraft.world.level.block.Blocks.WATER,
                     host.findBlock(net.minecraft.world.level.block.Blocks.WATER));
             if (water != null) {
-                host.clearSearchLeg();
+                clearSearchLegAndApproach("water source in sight");
                 if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(water)) > REACH_SQ) {
                     host.travelNav(water.above(1));
                     return Status.RUNNING;
@@ -171,19 +189,28 @@ public final class Breaking {
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
         BlockPos p = me.blockPosition();
-        if (me.isInWater() || (castDryTarget != null && !host.isDryLanding(p, castDryTarget))) {
+        boolean nearSurface = host.level().canSeeSky(p) || p.getY() >= host.level().getSeaLevel() - 6;
+        if (me.isInWater() || (castDryTarget != null && !host.isDryLanding(p, castDryTarget)) || (nearSurface && wetCoast(p))) {
+            if (!nearSurface && castDryTarget != null && castDryTarget.getY() >= host.level().getSeaLevel() - 6) {
+                clearCastDryApproach("already underground; ignoring surface dry target");
+                castDryScanTick = 0;
+            }
             if (castDryTarget != null && !host.isValidDryTarget(castDryTarget)) {
                 castDryTarget = null;
                 castDryScanTick = 0;
             }
             if (castDryTarget == null && (castDryScanTick == 0 || me.tickCount - castDryScanTick >= 20)) {
                 castDryScanTick = me.tickCount;
-                castDryTarget = host.findDrySpot(castDryTicks > 60
-                        || host.level().canSeeSky(p)
-                        || p.getY() >= host.level().getSeaLevel() - 6);
+                castDryTarget = nearSurface
+                        ? host.findDrySpot(true)
+                        : host.findDrySpot(false);
+                if (!nearSurface && castDryTarget != null && castDryTarget.getY() >= host.level().getSeaLevel() - 6) {
+                    castDryTarget = null;
+                }
             }
-            if (castDryTarget != null && ++castDryTicks <= 2400) {
-                host.clearSearchLeg();
+            int maxDryTicks = nearSurface ? 2400 : 200;
+            if (castDryTarget != null && ++castDryTicks <= maxDryTicks) {
+                clearSearchLegAndApproach("cast dry relocation");
                 if (castDryTarget.equals(host.approachTarget())) host.noteProgress();
                 host.travelNav(castDryTarget);
                 return Status.RUNNING;
@@ -191,13 +218,16 @@ public final class Breaking {
             if (castDryTarget != null && !castDryTarget.equals(p)) {
                 host.skipBlock(castDryTarget, "cast dry spot unreachable");
             }
-            // In water with no reachable dry land yet: swim/search on surface instead of stairDown into water.
-            if (me.isInWater() || !host.solid(p.below()) || !host.level().getFluidState(p.below()).isEmpty()) {
+            // Near surface with no reachable inland spot yet: swim/search on surface instead of stairDown into water.
+            if (nearSurface && (me.isInWater() || !host.solid(p.below()) || !host.level().getFluidState(p.below()).isEmpty() || wetCoast(p))) {
                 clearCastDryApproach("casting relocation on surface");
                 castDryScanTick = me.tickCount;
                 return host.searchStep(src, false);
             }
+            // Underground cave water with no immediate dry ledge: continue stairDown/lavaTunnelStep
+            // directly instead of climbing back to y=63 via searchStep; digCells handles water steps.
             clearCastDryApproach("dry relocation ended");
+            if (!nearSurface && me.isInWater()) castDryScanTick = me.tickCount + 200;
         } else if (castDryTarget != null) {
             if (castDryTarget.equals(host.approachTarget())) {
                 host.completeApproach();
@@ -208,7 +238,7 @@ public final class Breaking {
         } else {
             castDryTicks = 0;
         }
-        host.clearSearchLeg();
+        clearSearchLegAndApproach("casting descent");
         int lavaY = host.level().getMinBuildHeight() + 10;
         if (p.getY() > lavaY + 1) { clearCastTunnel(false); host.stairDown(p); return Status.RUNNING; }
         if (p.getY() < lavaY - 1) { clearCastTunnel(false); host.stairUp(p); return Status.RUNNING; }
@@ -349,7 +379,7 @@ public final class Breaking {
                 // running followApproach only when scanCooldown hits 0 gave 1 tick of
                 // movement per 20 ticks, timing out pillar jumps and firing the 100-tick
                 // step-blocked detector on flat air (Wave 3 run 51865214227 s9/s11).
-                else if (host.approachTarget() != null && host.approachDrops()) return Status.RUNNING;
+                else if (host.approachTarget() != null && host.approachingDrop() && host.approachDrops()) return Status.RUNNING;
                 else if (src.search() == Source.Search.CAST) return castStep(src, false);
                 return Status.RUNNING; } // keep digging/searching between looks around
             host.scanCooldown(20);
@@ -363,7 +393,8 @@ public final class Breaking {
                 host.target(host.findBlock(any));
                 if (host.target() == null) host.target(floorOre(any));
             }
-            if (host.target() == null && host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
+            if (host.target() == null && !(src.search() == Source.Search.CAST && (me.isInWater() || castDryTarget != null))
+                    && host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
             if (host.target() == null) {
                 host.target(host.findBlock(any));
                 // Branch tunnels at y=-47 walk on the diamond/iron band at y=-48.

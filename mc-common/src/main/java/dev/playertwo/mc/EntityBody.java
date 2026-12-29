@@ -1359,6 +1359,8 @@ final class EntityBody implements Body {
 
     boolean approachDrops() { return inv.approachDrops(); }
 
+    boolean approachingDrop() { return inv.approachingDrop(); }
+
     private BlockPos wanderTo;
     private boolean enclosedHere() { return sight.enclosedHere(); }
     private final dev.playertwo.core.plan.SearchCoverage coverage = new dev.playertwo.core.plan.SearchCoverage();
@@ -2977,6 +2979,7 @@ final class EntityBody implements Body {
         public boolean restock() { return EntityBody.this.restock(); }
         public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
         public boolean approachDrops() { return EntityBody.this.approachDrops(); }
+        public boolean approachingDrop() { return EntityBody.this.approachingDrop(); }
         public boolean waitingForTree(Block wantedLog) { return EntityBody.this.waitingForTree(wantedLog); }
         public boolean prospect(Block block, String blockId, boolean prospectable) { return EntityBody.this.prospect(block, blockId, prospectable); }
         public boolean prospecting(String id) { return EntityBody.this.prospecting(id); }

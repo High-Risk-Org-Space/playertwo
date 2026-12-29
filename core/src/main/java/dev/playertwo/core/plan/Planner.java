@@ -911,7 +911,9 @@ public final class Planner {
             // log gather wandered x168 while the goal waited (segment 51054301613).
             // Replacements re-plan when tools actually break.
             if (held >= 2 && heldOre >= 2) return withSpares;
-        } else if (hasHighOreTool && held >= 2) {
+        } else if (hasHighOreTool) {
+            // Diamond/netherite already outlasts stone/iron spares and DigToolChoice
+            // picks stone over diamond on equal-yield host rock, slowing mining ~6x.
             return withSpares;
         }
         int heldTotal = held + ok.stream().filter(t -> !cheap.contains(t))

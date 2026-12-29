@@ -144,7 +144,7 @@ public final class Planning {
         // path failing) is only ~3 below the heightmap, so below(6) never fired and
         // every gather failed "can't get to" in place (foundation run 50664070271).
         boolean enclosed = host.enclosedHere();
-        if (wdEscapeAtTick < 0 && host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.below(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) {
+        if (wdEscapeAtTick < 0 && host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.below(6) || enclosed || host.inOpenShaft()) && !host.escaping() && (!host.prospectActive() || host.stuckLevel() >= 6) && !host.me().isInWater() && !host.escapeCoolingDown()) {
             wdEscapeAtTick = t;
             host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up");
         }

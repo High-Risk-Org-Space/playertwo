@@ -396,4 +396,17 @@ class ApproachPathTest {
         assertEquals(0, plan.placements(), "swimming 6 cells must place zero scaffold blocks: " + plan.nodes());
         assertTrue(plan.nodes().stream().allMatch(n -> n[1] == 16), "stays in channel at y=16");
     }
+
+    @Test
+    void swimsUpThroughFloodedCaveWithPlacementAllowedWithoutPlacingInWaterColumn() {
+        World w = new World();
+        for (int y = 10; y <= 15; y++) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++)
+            w.water.add(World.key(x, y, z));
+        w.carve(-1, 16, -1, 3, 17, 1);
+        w.open.remove(World.key(3, 15, 0));
+        Plan plan = ApproachPath.planExact(w, new int[]{0, 10, 0}, new int[]{3, 16, 0}, 6, true);
+        assertNotNull(plan, "flooded cave escape exits horizontally onto bank even when placement is allowed");
+        assertArrayEquals(new int[]{3, 16, 0}, plan.nodes().get(plan.nodes().size() - 1));
+        assertEquals(0, plan.placements());
+    }
 }

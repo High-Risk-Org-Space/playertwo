@@ -341,6 +341,7 @@ Rules for the separation:
 | growStep | Farming | 1 |
 | interactStep | Ranching | 1 |
 | approachDrops | Inventory | 1 |
+| approachingDrop | Inventory | 1 |
 | enclosedHere | Perception: Sight | 1 |
 | withinWanderBound | Finding | 1 |
 | wanderLocal | Finding | 1 |

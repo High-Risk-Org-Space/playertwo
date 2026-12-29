@@ -239,7 +239,9 @@ public final class ApproachPath {
                     double feet = world.clearCost(vert.x(), vert.y(), vert.z());
                     double head = world.clearCost(vert.x(), vert.y() + 1, vert.z());
                     if (feet > 0 || head > 0) continue; // open or water only, no digging while swimming
-                    double support = support(world, vert, allowPlacement);
+                    // Vertical swim moves cannot place scaffold into the water cell they just swam out of;
+                    // exiting water onto a dry/bridged bank uses horizontal dy=+1 moves instead.
+                    double support = support(world, vert, false);
                     if (Double.isInfinite(support)) continue;
                     relax(world, node, vert, g + 1 + SWIM_COST + support, target, reach, best, parent, placed, open, allowPlacement, false, pillared, placedFloor);
                 }

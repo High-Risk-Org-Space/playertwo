@@ -538,8 +538,12 @@ public final class Inventory {
         return pos.toShortString() + "|" + host.cellFingerprint(pos) + "|free=" + freeSlots();
     }
 
+    public boolean approachingDrop() {
+        return dropNavTarget != null && dropNavTarget.equals(host.approachTarget());
+    }
+
     private void clearDropApproach(String reason) {
-        if (dropNavTarget != null && dropNavTarget.equals(host.approachTarget())) {
+        if (approachingDrop()) {
             host.clearApproach(reason);
         }
         dropNavTarget = null;
@@ -551,6 +555,7 @@ public final class Inventory {
                 || !ie.isAlive() || !e.getValue().equals(dropFingerprint(ie)));
         List<ItemEntity> drops = level().getEntitiesOfClass(ItemEntity.class, me.getBoundingBox().inflate(8.0, 4.0, 8.0),
                 e -> e.isAlive() && host.allowed(idOf(e.getItem()))
+                        && !host.isSkipped(e.blockPosition())
                         && !dropFingerprint(e).equals(skippedDrops.get(e.getId())));
         if (drops.isEmpty()) { dropTargetId = -1; clearDropApproach("drop collected or gone"); return false; }
         drops.sort(Comparator.comparingDouble(me::distanceToSqr));
@@ -558,12 +563,12 @@ public final class Inventory {
             double d = me.distanceToSqr(ie);
             if (ie.getId() != dropTargetId) { dropTargetId = ie.getId(); dropBestDist = d; dropProgressTick = me.tickCount; }
             else if (d < dropBestDist - 0.25) { dropBestDist = d; dropProgressTick = me.tickCount; }
-            else if (me.tickCount - dropProgressTick > 200) {
+            else if (me.tickCount - dropProgressTick > 120) {
                 skippedDrops.put(ie.getId(), dropFingerprint(ie));
                 dropTargetId = -1;
                 continue;
             }
-            if (d > 2.25) {
+            if (d > 2.25 || Math.abs(ie.getY() - me.getY()) > 0.6 || !me.hasLineOfSight(ie)) {
                 dropNavTarget = ie.blockPosition().immutable();
                 host.travelNav(dropNavTarget);
             } else {

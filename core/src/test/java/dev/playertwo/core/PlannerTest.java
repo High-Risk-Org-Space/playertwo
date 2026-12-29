@@ -1283,4 +1283,16 @@ class PlannerTest {
                 "fetches carried planks from far chest instead of searching unseen trees: " + p.steps());
         assertTrue(p.cost() < 8.0, "one trip (~4.2) + craft (1.0), not 2*4.1: " + p.cost());
     }
+
+    @Test
+    void diamondPickaxeCarriedMeansNoStoneSparesBeforeObsidianCasting() {
+        k.addRecipe(new Recipe("spick", "minecraft:crafting", List.of(Ingredient.of(3, "minecraft:cobblestone"), Ingredient.of(2, "minecraft:stick")), "minecraft:stone_pickaxe", 1));
+        k.addSource("minecraft:obsidian", new Source(Source.Kind.BLOCK, "minecraft:obsidian", 1, 51, "pickaxe:diamond", false, null, Source.Search.CAST, List.of("minecraft:water_bucket", "minecraft:bucket")));
+        Plan p = new Planner(k, ad).plan("minecraft:obsidian", 6,
+                Map.of("minecraft:diamond_pickaxe", 1, "minecraft:water_bucket", 1,
+                        "minecraft:cobblestone", 64, "minecraft:stick", 8));
+        assertTrue(p.feasible(), p.steps().toString());
+        assertTrue(p.steps().stream().noneMatch(st -> st instanceof Step.Craft c
+                && c.recipe().output().equals("minecraft:stone_pickaxe")), p.steps().toString());
+    }
 }
