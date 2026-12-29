@@ -533,6 +533,7 @@ final class Explorer {
             }
         }
         if (afterLeg.equals("end") && me.getBlockY() < surfaceYHere() - 10
+                && !body.level().canSeeSky(me.blockPosition().above())
                 && !(me.isInWater() && body.level().canSeeSky(me.blockPosition().above()))) {
             body.dbg("explore: surface leg to " + (int) legTo.x() + ", " + (int) legTo.z()
                     + " still underground at y=" + me.getBlockY() + ", ascending first");
@@ -619,6 +620,7 @@ final class Explorer {
         }
         if (afterLeg.equals("end") && (endOrigin == null || here().dist(endOrigin) <= 256)) {
             if (me.getBlockY() < surfaceYHere() - 8
+                    && !body.level().canSeeSky(me.blockPosition().above())
                     && !(me.isInWater() && body.level().canSeeSky(me.blockPosition().above()))) {
                 body.dbg("explore: surface leg blocked underground at " + me.blockPosition().toShortString() + ", ascending first");
                 beginEndAscend(legTo);
@@ -993,10 +995,19 @@ final class Explorer {
     }
 
     private int surfaceYHere() {
+        ServerLevel level = body.level();
         int bx = me.getBlockX(), bz = me.getBlockZ();
-        return body.level().hasChunk(bx >> 4, bz >> 4)
-                ? body.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz)
-                : 64;
+        if (!level.hasChunk(bx >> 4, bz >> 4)) return 64;
+        int[] h = new int[8];
+        int i = 0;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if (dx != 0 || dz != 0) {
+            int cx = bx + dx, cz = bz + dz;
+            h[i++] = level.hasChunk(cx >> 4, cz >> 4)
+                    ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, cx, cz)
+                    : 64;
+        }
+        java.util.Arrays.sort(h);
+        return h[4];
     }
 
     private void beginEndAscend(Point dest) {
@@ -1201,23 +1212,27 @@ final class Explorer {
                 skippedEndCells.add(endCellKey(roamTarget));
                 body.dbg("end: stronghold corridor blocked at " + roamTarget.toShortString() + ", trying another");
                 roamTarget = null;
-                if (++roamConsecutiveFails >= 8 && relocateShaft("stronghold corridors unreachable")) {
-                    return Status.RUNNING;
-                }
-                if (lastRoamFailPos != null && pos.distSqr(lastRoamFailPos) <= 4) {
+                boolean sameSpot = lastRoamFailPos != null && pos.distSqr(lastRoamFailPos) <= 4;
+                if (sameSpot) {
                     if (++roamFailsAtSpot >= 2) {
                         skippedEndCells.add(endCellKey(pos));
-                        if (pos.getY() > -38) {
+                        roamFailsAtSpot = 0;
+                        if (pos.getY() > -43) {
                             // Multiple targets wedged on the very same standing spot: step out before picking another.
-                            roamEscapeUntil = me.tickCount + 40;
+                            roamEscapeUntil = me.tickCount + 30;
                             body.dbg("end: wedged at " + pos.toShortString() + ", stepping out before next frontier");
                             return null;
                         }
-                        roamFailsAtSpot = 0;
+                        if (++roamConsecutiveFails >= 8 && relocateShaft("stronghold corridors unreachable")) {
+                            return Status.RUNNING;
+                        }
                     }
                 } else {
                     lastRoamFailPos = pos;
                     roamFailsAtSpot = 1;
+                    if (++roamConsecutiveFails >= 8 && relocateShaft("stronghold corridors unreachable")) {
+                        return Status.RUNNING;
+                    }
                 }
                 arrived = true;
             } else {
@@ -1262,8 +1277,9 @@ final class Explorer {
         for (BlockPos cell : java.util.List.of(feet, head, above, feet.below())) {
             if (!body.level().getFluidState(cell).isEmpty()) {
                 if (body.placeBlock(cell)) {
+                    digTurns = 0;
                     body.dbg("end: plugged fluid in staircase at " + cell.toShortString());
-                    if (cell.equals(feet.below())) return Status.RUNNING;
+                    return Status.RUNNING;
                 }
                 if (++digTurns > 4) {
                     if (relocateShaft("all directions flooded")) return Status.RUNNING;
