@@ -359,7 +359,8 @@ public final class Inventory {
         for (ItemStack s : all) {
             if (s.isEmpty() || !s.isDamageableItem()) continue;
             String id = idOf(s);
-            if (s.getDamageValue() >= s.getMaxDamage() * 0.9) worn.add(id);
+            int lowRemaining = Math.min(25, Math.max(8, (int) Math.ceil(s.getMaxDamage() * 0.1)));
+            if (s.getMaxDamage() - s.getDamageValue() <= lowRemaining) worn.add(id);
             else {
                 good.add(id);
                 String kind = KnowledgeLoader.TOOLS.kindOf(id);

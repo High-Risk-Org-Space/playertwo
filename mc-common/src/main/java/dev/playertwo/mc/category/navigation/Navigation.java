@@ -859,7 +859,20 @@ public final class Navigation {
         if (next[0] == prev[0] && next[2] == prev[2] && Math.abs(next[1] - prev[1]) == 1
                 && (level().getBlockState(new BlockPos(prev[0], prev[1], prev[2])).is(BlockTags.CLIMBABLE)
                     || level().getBlockState(nextPos).is(BlockTags.CLIMBABLE))) {
-            // Climb move: steer vertically through climbable cells, no pillar/dig.
+            // Climb move: clear any overhanging ceiling/head blocker before steering vertically.
+            if (next[1] > prev[1]) {
+                BlockPos blocker = headroomBlocker();
+                if (blocker != null && !host.unsafe(blocker)) {
+                    if (host.mineCell(blocker)) host.noteProgress();
+                    return;
+                }
+                for (BlockPos cell : new BlockPos[] { nextPos.above(), nextPos }) {
+                    if (!cell.equals(work) && !isScaffold(cell) && !level().getBlockState(cell).is(BlockTags.CLIMBABLE) && solid(cell)) {
+                        if (host.mineCell(cell)) host.noteProgress();
+                        return;
+                    }
+                }
+            }
             me.getNavigation().stop();
             me.getMoveControl().setWantedPosition(next[0] + 0.5, next[1], next[2] + 0.5, 0.8);
             if (next[1] > prev[1]) me.getJumpControl().jump();
@@ -953,6 +966,13 @@ public final class Navigation {
         dig.add(nextPos.above());
         if (next[1] == prev[1] + 1) dig.add(new BlockPos(prev[0], prev[1] + 2, prev[2]));
         if (next[1] == prev[1] - 1) dig.add(new BlockPos(next[0], prev[1] + 1, next[2]));
+        if (me.onClimbable()) {
+            BlockPos blocker = headroomBlocker();
+            if (blocker != null && !blocker.equals(work) && !host.unsafe(blocker)) {
+                if (host.mineCell(blocker)) host.noteProgress();
+                return;
+            }
+        }
         // Support-before-dig, as in digCells: exhaust a falling column over the
         // next node from beside it before mining the cells supporting it or
         // stepping in. Clearing only after the dig loop let the column fall
@@ -1726,6 +1746,13 @@ public final class Navigation {
     }
 
     public void escapeStairStep(BlockPos p) {
+        if (me.onClimbable()) {
+            BlockPos blocker = headroomBlocker();
+            if (blocker != null && !host.unsafe(blocker)) {
+                if (host.mineCell(blocker)) host.noteProgress();
+                return;
+            }
+        }
         BlockPos a = p.relative(host.pdir());
         // The step is a itself: clear headroom over it (and over our own head to hop), never
         // mine a. Mining a left the landing floor air, so digCells blocked on "drop into cave

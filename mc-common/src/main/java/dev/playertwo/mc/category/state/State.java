@@ -96,7 +96,9 @@ public final class State {
         while (ground > host.level().getMinBuildHeight() && host.open(new BlockPos(feet.getX(), ground, feet.getZ()))) ground--;
         int drop = feet.getY() - ground;
         if (drop < 3) return; // a hop down, not a fall worth clutching
-        if (host.count("minecraft:water_bucket") > 0 && drop <= 8 && host.level().getBlockState(feet).canBeReplaced() && host.mayChange(feet)) {
+        if (host.count("minecraft:water_bucket") > 0 && drop <= 8
+                && (drop >= 7 || me.getHealth() <= drop + 4)
+                && host.level().getBlockState(feet).canBeReplaced() && host.mayChange(feet)) {
             host.level().setBlock(feet, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
             host.removeItems("minecraft:water_bucket", 1);
             host.keepOrDrop(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id("minecraft:bucket"))));
