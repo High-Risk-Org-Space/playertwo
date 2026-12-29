@@ -134,14 +134,16 @@ public final class Fighting {
         // state and re-acquire inside the arena/range; if no alternative target exists
         // for a boss/flyer/spawner fight, fail cleanly instead of wandering into walls.
         LivingEntity stalledOut = null;
-        if (huntPrey != null && huntPrey.isAlive() && !huntRetreating && me.tickCount - huntProgressAt > 600) {
-            host.dbg("no combat progress on " + src.id() + " for 30 s; breaking off to re-acquire");
+        int stallWindow = (traits.flying() && traits.fireImmune() && host.count("minecraft:arrow") == 0
+                && preyHigh(huntPrey)) ? 200 : 600;
+        if (huntPrey != null && huntPrey.isAlive() && !huntRetreating && me.tickCount - huntProgressAt > stallWindow) {
+            host.dbg("no combat progress on " + src.id() + " for " + (stallWindow / 20) + " s; breaking off to re-acquire");
             stalledPrey.put(huntPrey.getId(), preyStateKey(huntPrey));
             stalledOut = huntPrey;
             huntPrey = null; huntBestDistSq = Double.MAX_VALUE; survivor.clearCanopy(); huntWaitSince = me.tickCount;
         }
         LivingEntity prey = acquirePrey(src, traits);
-        if (prey == null && stalledOut != null) {
+        if (prey == null && stalledOut != null && !src.id().equals("minecraft:blaze")) {
             MobTactics.Traits stalledTraits = Survivor.traitsOf(stalledOut);
             if (stalledTraits.boss() || stalledTraits.flying() || spawnerAnchor != null) {
                 host.fail("no combat progress on " + src.id() + " at " + stalledOut.blockPosition().toShortString());
@@ -192,28 +194,25 @@ public final class Fighting {
         huntWaitSince = me.tickCount;
         // No way to reach it is a supply problem to report, not a chase to lose slowly.
         traits = Survivor.traitsOf(prey);
-        if (traits.flying() && prey.getY() - me.getY() > 6
+        if (traits.flying() && !traits.fireImmune() && prey.getY() - me.getY() > 6
                 && (me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
                         || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) < 0 || host.count("minecraft:arrow") == 0)) {
             host.fail(host.count("minecraft:arrow") == 0 ? "I need arrows to farm flying prey" : "I need a bow to farm flying prey");
             huntKey = null; host.endJob();
             return Status.FAILED;
         }
-        // Melee hunt movement is just goto-prey through unified navigation: the voxel
-        // planner costs walking, digging, staircasing, bridging and pillaring in one
-        // route, so a leaves wall is dug through and an open stair route around is
-        // walked, whichever is cheaper. The old dig-toward-prey heuristic ran before
-        // fight pathfinding ever tried (navigation is done until moveTo is called) and
-        // dug at an overhang for 5,651 ticks in segment run 51149410533 while the
-        // north stair route stood open. Ranged and retreat tactics stay in fight().
         boolean canShoot = !traits.projectileImmune() && !survivor.isBossArmoured(prey) && me.hasLineOfSight(prey)
                 && me.distanceToSqr(prey) <= (traits.boss() || traits.ranged() || traits.aquatic() ? 1024 : 400) && host.count("minecraft:arrow") > 0
                 && me.inventory.find(s -> s.getItem() instanceof net.minecraft.world.item.BowItem
                         || s.getItem() instanceof net.minecraft.world.item.CrossbowItem) >= 0;
+        boolean meleeFireFlyer = traits.flying() && traits.fireImmune()
+                && !canShoot && host.count("minecraft:snowball") == 0
+                && !preyHigh(prey);
         // Bosses stay in survivor.fight() even when closing to melee so skull
         // dodging, retreat/heal, and live target pursuit are never preempted by a
         // committed ground A* path to an old position.
-        if (!traits.flying() && !traits.boss() && me.distanceToSqr(prey) > 6.0 && !canShoot
+        if ((!traits.flying() || meleeFireFlyer) && !traits.boss() && me.distanceToSqr(prey) > 6.0
+                && (!canShoot || meleeFireFlyer)
                 && me.getHealth() / me.getMaxHealth() >= 0.35) {
             BlockPos preyCell = prey.blockPosition();
             if (host.navSkippedNear(preyCell) && me.distanceToSqr(prey) <= 256) {
@@ -267,9 +266,14 @@ public final class Fighting {
                 + "|chunk=" + (me.getBlockX() >> 4) + "," + (me.getBlockZ() >> 4);
     }
 
+    private boolean preyHigh(LivingEntity e) {
+        return e != null && e.getY() - me.getY() > 3.5;
+    }
+
     public LivingEntity acquirePrey(Source src, MobTactics.Traits traits) {
         stalledPrey.entrySet().removeIf(en -> !(level().getEntity(en.getKey()) instanceof LivingEntity le) || !le.isAlive());
-        double keep = traits.flying() ? 128 : 64; // a ghast that rose overhead is still the prey
+        boolean skyFlyer = traits.flying() && !traits.fireImmune();
+        double keep = skyFlyer ? 128 : 64; // a ghast that rose overhead is still the prey
         if (huntPrey != null && huntPrey.isAlive() && CompanionEntity.typeId(huntPrey).equals(src.id())
                 && me.distanceToSqr(huntPrey) < keep * keep) {
             if (huntPrey.getHealth() < huntPreyHealth - 0.01f) {
@@ -283,17 +287,20 @@ public final class Fighting {
         // Passive prey on a grass plain spawns well outside the 20-block body scan.
         // A 20-block acquire radius left the cow hunt ring-searching past cows ~78 blocks
         // away, then failing "I can't get to minecraft:cow" and replanning a ranch.
-        double radius = traits.flying() ? 64 : 96;
+        double radius = skyFlyer ? 64 : 96;
+        boolean noAmmo = host.count("minecraft:arrow") == 0 && host.count("minecraft:snowball") == 0;
         // Ghasts climb: a 64-block cube centred on the companion loses one that rose above the
         // arena, and the farm then stands at the anchor with target=none until it times out.
         List<LivingEntity> found = level().getEntitiesOfClass(LivingEntity.class,
-                me.getBoundingBox().inflate(radius, traits.flying() ? 128 : radius, radius),
+                me.getBoundingBox().inflate(radius, skyFlyer ? 128 : radius, radius),
                 e -> e != me && e.isAlive() && CompanionEntity.typeId(e).equals(src.id())
                         && !preyStateKey(e).equals(stalledPrey.get(e.getId()))
-                        && (e instanceof net.minecraft.world.entity.FlyingMob
+                        && (skyFlyer || e instanceof net.minecraft.world.entity.monster.Blaze
                                 || me.distanceToSqr(e) < 144 || me.hasLineOfSight(e)));
         huntPrey = found.stream().min(Comparator.comparingDouble(e -> {
             double score = me.distanceTo(e) - (1 - e.getHealth() / e.getMaxHealth()) * 10;
+            if (traits.flying() && noAmmo && preyHigh(e))
+                score += 24.0 + (e.getY() - me.getY()) * 2.0;
             if (traits.fireImmune() && traits.ranged() && me.getHealth() < me.getMaxHealth() * 0.75)
                 score += 6.0 * found.stream().filter(o -> o != e && o.distanceToSqr(e) < 64).count();
             return score;

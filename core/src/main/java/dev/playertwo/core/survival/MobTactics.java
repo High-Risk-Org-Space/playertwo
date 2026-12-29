@@ -148,6 +148,10 @@ public final class MobTactics {
         // A spawner crowd in the open is how blaze farms end: get out of sight, pick them off singly.
         if (s.attackers() >= 3 && s.lineOfSight()) return Move.BREAK_LINE_OF_SIGHT;
         if (s.snowballs() > 0 && s.distance() >= 4 && s.distance() <= 18 && s.lineOfSight()) return Move.SNOWBALL;
+        // Preserve a bow/arrow reserve for high flyers and ghasts when carrying a sword against a single low target.
+        if (s.meleeWeapon() && s.attackers() <= 1 && s.heightAbove() <= 3.5 && s.arrows() <= 24 && s.snowballs() == 0) {
+            return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;
+        }
         if (s.bow() && s.arrows() > 0 && s.lineOfSight()) {
             if (s.distance() < 5) return Move.KEEP_RANGE;   // too close: it sets us on fire in melee
             if (s.distance() > 24) return Move.KEEP_RANGE;  // too far to hit reliably
@@ -155,6 +159,10 @@ public final class MobTactics {
         }
         if (s.snowballs() > 0 && s.lineOfSight()) return Move.KEEP_RANGE;
         if (!s.lineOfSight() && (s.snowballs() > 0 || s.bow() && s.arrows() > 0)) return Move.KEEP_RANGE; // regain sight at range
+        // No ranged option left and hovering out of sword reach: don't pillar into mid-air under fire.
+        if (s.arrows() == 0 && s.snowballs() == 0 && s.heightAbove() > 4.0) {
+            return s.attackers() >= 2 ? Move.BREAK_LINE_OF_SIGHT : Move.HOLD;
+        }
         // No ranged option: only close in on a single blaze at good health.
         if (s.attackers() >= 2) return Move.BREAK_LINE_OF_SIGHT;
         return s.distance() <= 2.6 ? Move.SWING : Move.MELEE;

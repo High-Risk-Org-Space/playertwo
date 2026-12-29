@@ -236,10 +236,11 @@ public final class Navigation {
             }
         }
         if (Math.abs(hdx) + Math.abs(hdz) <= 2 && to.getY() - p.getY() > 1 && solid(p.above(2))) {
-            // Under the target column: step aside to an open column, then pillar.
+            // Under the target column: step aside to an open column still inside pillar range, then pillar.
             for (var d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST}) {
                 BlockPos side = p.relative(d);
-                if (!solid(side) && !solid(side.above()) && !solid(side.above(2))) {
+                if (Math.abs(to.getX() - side.getX()) + Math.abs(to.getZ() - side.getZ()) <= 2
+                        && !solid(side) && !solid(side.above()) && !solid(side.above(2))) {
                     me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 1.2);
                     host.event("nav", "travelNav", "step-aside", to, "step aside to open column " + side.toShortString());
                     return;

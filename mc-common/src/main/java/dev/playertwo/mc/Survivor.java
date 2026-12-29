@@ -64,7 +64,8 @@ public final class Survivor {
      *  gaze-aggro. No species id table; a modded mob with these traits gets these tactics. */
     public static MobTactics.Traits traitsOf(LivingEntity e) {
         boolean flying = e instanceof net.minecraft.world.entity.FlyingMob
-                || e instanceof net.minecraft.world.entity.animal.FlyingAnimal;
+                || e instanceof net.minecraft.world.entity.animal.FlyingAnimal
+                || e instanceof net.minecraft.world.entity.monster.Blaze;
         boolean ranged = e instanceof net.minecraft.world.entity.monster.RangedAttackMob;
         boolean projectileImmune = e instanceof net.minecraft.world.entity.monster.EnderMan;
         boolean deflectable = e instanceof net.minecraft.world.entity.monster.Ghast;
