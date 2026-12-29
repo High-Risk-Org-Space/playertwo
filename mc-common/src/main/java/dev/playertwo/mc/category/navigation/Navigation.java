@@ -38,6 +38,7 @@ public final class Navigation {
     private boolean portalVanillaFailed;
     private BlockPos portalPricedFor;
     private int portalScanFailSince = -1;
+    private int portalSteerStallTicks;
     private String navRouteKey;
     private BlockPos waterFrom;
     private int waterSince;
@@ -423,6 +424,7 @@ public final class Navigation {
     public void clearPortal() {
         host.portalTargetDim(null); host.portalEntry(null); host.portalApproach(null); host.portalIgnite(null); host.portalAttempts(0);
         portalVanillaFailed = false;
+        portalSteerStallTicks = 0;
     }
 
     public Status portalFailed(String why) {
@@ -617,12 +619,15 @@ public final class Navigation {
                         net.minecraft.core.Direction.EAST, net.minecraft.core.Direction.WEST);
         BlockPos best = null;
         double bestD = Double.MAX_VALUE;
-        for (var side : sides) for (int dy : new int[] {0, -1, 1, -2, 2}) {
+        for (var side : sides) for (int dy : new int[] {0, -1, 1, 2, -2}) {
             BlockPos p = entry.relative(side).offset(0, dy, 0);
             if (!open(p) || !open(p.above()) || host.isPortalBlock(p)) continue;
             if (level().getBlockState(p.below()).getCollisionShape(level(), p.below()).isEmpty()) continue;
             if (skipBlocked(p)) continue;
             double d = p.distSqr(me.blockPosition()) + Math.abs(dy) * 4;
+            if (dy < 0 && !open(p.above(2))) d += 32;
+            // Two blocks below the portal threshold exceeds a 1-block jump; prefer reachable sides first.
+            if (dy < -1) d += 100;
             if (d < bestD) { bestD = d; best = p.immutable(); }
         }
         return best;
@@ -648,10 +653,21 @@ public final class Navigation {
     public Status enterPortal() {
         Vec3 centre = Vec3.atBottomCenterOf(host.portalEntry());
         Vec3 from = Vec3.atBottomCenterOf(host.portalApproach());
+        if (host.isPortalBlock(me.blockPosition())) portalSteerStallTicks = 0;
         if (host.portalEntry().equals(host.portalApproach())) {
+            portalSteerStallTicks = 0;
             me.getNavigation().stop();
             me.getLookControl().setLookAt(centre.x, centre.y + 1, centre.z);
             me.getMoveControl().setWantedPosition(centre.x, centre.y, centre.z, 1.0);
+            return Status.RUNNING;
+        }
+        // A perched portal (>=2 blocks above standable ground, or blocked overhead/beside) cannot
+        // be entered by horizontal steering + single jump; route in via unified A* navigation
+        // which pillars/digs headroom directly into the portal cell.
+        boolean activePortalRoute = host.portalEntry().equals(host.approachTarget()) && host.approachNodes() != null;
+        if (!host.isPortalBlock(me.blockPosition())
+                && (me.getY() < centre.y - 1.05 || activePortalRoute || ++portalSteerStallTicks > 80)) {
+            travelNav(host.portalEntry());
             return Status.RUNNING;
         }
         Vec3 dir = new Vec3(centre.x - from.x, 0, centre.z - from.z).normalize();
