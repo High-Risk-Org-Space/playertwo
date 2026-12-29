@@ -34,6 +34,7 @@ public final class Navigation {
     private BlockPos travelTo;
     private int travelSeen, travelProgress;
     private double travelBest;
+    private BlockPos travelLastPos;
     private BlockPos baseReturnTarget;
     private boolean portalVanillaFailed;
     private BlockPos portalPricedFor;
@@ -267,11 +268,14 @@ public final class Navigation {
             if (!solid(a) && solid(a.below()) && !host.unsafe(a) && host.scaffoldItem() != null && host.mayChange(a)) {
                 host.placeScaffold(a, host.scaffoldItem());
                 acted = true;
+            } else if (host.scaffoldItem() == null && !solid(a.below()) && harvestLocalScaffold(p)) {
+                acted = true;
             } else {
                 for (var side : new net.minecraft.core.Direction[]{dir.getClockWise(), dir.getCounterClockWise()}) {
                     BlockPos s = p.relative(side);
-                    if (!solid(s) && !solid(s.above()) && solid(s.below())
+                    if (!s.equals(travelLastPos) && !solid(s) && !solid(s.above()) && solid(s.below())
                             && !host.unsafe(s) && level().getFluidState(s.below()).isEmpty()) {
+                        travelLastPos = p.immutable();
                         me.getMoveControl().setWantedPosition(s.getX() + 0.5, s.getY(), s.getZ() + 0.5, 1.0);
                         acted = true;
                         break;

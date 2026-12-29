@@ -147,8 +147,12 @@ final class Explorer {
             int distance = goal.distance() > 0 ? goal.distance() : DEFAULT_LEG;
             beginLeg(origin.plus(heading[0] * distance, heading[1] * distance), "done");
         } else if (goal.kind().equals("fortress")) {
-            sweep = Exploration.fortressSweep(origin, DEFAULT_LEG, 384, 6);
-            beginLeg(sweep.get(sweepAt++), "sweep");
+            if (!body.dimensionId().equals("minecraft:the_nether")) {
+                phase = "portal";
+            } else {
+                sweep = Exploration.fortressSweep(origin, DEFAULT_LEG, 384, 6);
+                beginLeg(sweep.get(sweepAt++), "sweep");
+            }
         } else if (goal.kind().equals("nether") || goal.kind().equals("overworld")) {
             phase = "portal";
         } else if (goal.kind().equals("end")) {
@@ -170,6 +174,17 @@ final class Explorer {
     private Status step() {
         if (task.kind().equals("nether") || task.kind().equals("overworld"))
             return portalStep(task.kind().equals("nether") ? "minecraft:the_nether" : "minecraft:overworld");
+        if (task.kind().equals("fortress") && !body.dimensionId().equals("minecraft:the_nether")) {
+            if (!phase.equals("portal") && !(phase.equals("leg") && afterLeg.equals("portal"))) {
+                phase = "portal"; detourTo = null; sidesteps = 0; portalLegTried = false;
+            }
+            Status portal = portalStep("minecraft:the_nether");
+            if (portal == Status.SUCCESS) {
+                start(task);
+                return Status.RUNNING;
+            }
+            return portal;
+        }
         if (task.kind().equals("end")) return endStep();
         // Structure blocks in already-loaded chunks end the search wherever in it we are.
         if (me.tickCount % 10 == 0 && Budget.heavy(body.level())) {
