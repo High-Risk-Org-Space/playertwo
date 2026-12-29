@@ -456,7 +456,7 @@ public final class Navigation {
             }
         }
         // Keep the destination ticking before we arrive, so arrival is not into a frozen chunk.
-        if (me.tickCount % 100 == 0)
+        if (me.tickCount % 20 == 0)
             host.keepDestination(targetDim, host.destinationGuess(host.portalEntry() == null ? me.blockPosition() : host.portalEntry()));
 
         // A cached frame that has lit (by us or anyone) is now an ordinary lit portal; a cached portal

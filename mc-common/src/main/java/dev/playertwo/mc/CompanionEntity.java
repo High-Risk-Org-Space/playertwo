@@ -116,6 +116,7 @@ public class CompanionEntity extends CompanionBase {
         RosterStore.transfer(oc, this);
         AreaKeeper.transfer(oc, getUUID());
         if (level() instanceof ServerLevel level) {
+            level.resetEmptyTime();
             var data = WorldData.get(level.getServer());
             if (data.busy.remove(oc.getUUID()) != null) {
                 data.busy.put(getUUID(), WorldData.spot(level, blockPosition()));
@@ -408,6 +409,8 @@ public class CompanionEntity extends CompanionBase {
         if (rosterDirty) {
             rosterDirty = false;
             RosterStore.track(this);
+            AreaKeeper.keep(this);
+            DebugLog.log(getName().getString(), "entered " + level().dimension().location() + " at " + blockPosition().toShortString());
             var data = WorldData.get(((ServerLevel) level()).getServer());
             if (data.busy.containsKey(getUUID())) { data.busy.put(getUUID(), WorldData.spot((ServerLevel) level(), blockPosition())); data.changed(); }
         }
