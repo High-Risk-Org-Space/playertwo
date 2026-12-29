@@ -482,16 +482,44 @@ public final class Inventory {
 
     private BlockPos findScaffoldBlock() {
         boolean pick = inventory().keySet().stream().anyMatch(id -> id.endsWith("_pickaxe"));
-        BlockPos c = me.blockPosition(), best = null;
+        BlockPos best = scanScaffoldRock(pick, 8, -2, 1);
+        if (best != null) return best;
+        best = scanScaffoldRock(pick, 16, -4, 4);
+        if (best != null) return best;
+        BlockPos c = me.blockPosition();
         double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = -8; x <= 8; x++)
-            for (int y = -2; y <= 1; y++)
+            for (int y = -1; y <= 2; y++)
                 for (int z = -8; z <= 8; z++) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+                    double d = x * x + y * y + z * z;
+                    if (d >= bestD || !level().getBlockState(m).is(BlockTags.LOGS) || host.isSkipped(m)) continue;
+                    if (host.isOwnScaffold(m)
+                            || !host.mayBreak(BuiltInRegistries.BLOCK.getKey(level().getBlockState(m).getBlock()).toString())
+                            || !sight.visible(m) || !host.hasGrownTree(m.immutable())) continue;
+                    bestD = d;
+                    best = m.immutable();
+                }
+        return best;
+    }
+
+    private BlockPos scanScaffoldRock(boolean pick, int hr, int minDy, int maxDy) {
+        BlockPos c = me.blockPosition(), best = null;
+        double bestD = Double.MAX_VALUE;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = -hr; x <= hr; x++)
+            for (int y = minDy; y <= maxDy; y++)
+                for (int z = -hr; z <= hr; z++) {
+                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                     if (x == 0 && z == 0 && y < 0) continue;
+                    if (!level().hasChunkAt(m) || host.isOwnScaffold(m)) continue;
+                    // Never mine a 1-block-thick bridge/floor over open air or fluid.
+                    if (y < 0 && (level().getBlockState(m.below()).getCollisionShape(level(), m.below()).isEmpty()
+                            || !level().getFluidState(m.below()).isEmpty())) continue;
                     BlockState s = level().getBlockState(m);
-                    if (!(s.is(BlockTags.DIRT) || pick && s.is(BlockTags.BASE_STONE_OVERWORLD))) continue;
+                    if (!(s.is(BlockTags.DIRT) || pick && (s.is(BlockTags.BASE_STONE_OVERWORLD)
+                            || s.is(BlockTags.BASE_STONE_NETHER)))) continue;
                     if (host.isSkipped(m) || host.unsafe(m) || host.nearWater(m)
                             || !host.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) continue;
                     double d = x * x + y * y + z * z;
@@ -499,18 +527,6 @@ public final class Inventory {
                         bestD = d;
                         best = m.immutable();
                     }
-                }
-        if (best != null) return best;
-        for (int x = -8; x <= 8; x++)
-            for (int y = -1; y <= 2; y++)
-                for (int z = -8; z <= 8; z++) {
-                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-                    double d = x * x + y * y + z * z;
-                    if (d >= bestD || !level().getBlockState(m).is(BlockTags.LOGS) || host.isSkipped(m)) continue;
-                    if (!host.mayBreak(BuiltInRegistries.BLOCK.getKey(level().getBlockState(m).getBlock()).toString())
-                            || !sight.visible(m) || !host.hasGrownTree(m.immutable())) continue;
-                    bestD = d;
-                    best = m.immutable();
                 }
         return best;
     }

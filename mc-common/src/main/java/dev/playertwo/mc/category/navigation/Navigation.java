@@ -258,23 +258,26 @@ public final class Navigation {
         if (dy > 0 && solid(a)) { host.digCells(java.util.List.of(p.above(2), a.above(), a.above(2)), a.above()); return; }
         if (dy < 0) { host.digCells(java.util.List.of(a, a.above()), a.below()); return; }
         NavigationHost.Dig r = host.digCells(java.util.List.of(a, a.above()), a);
+        boolean acted = r != NavigationHost.Dig.BLOCKED;
         if (r == NavigationHost.Dig.BLOCKED) {
             // Never walk blindly onto a cell digCells just blocked (cliff drop, lava, own floor):
             // bridge if safe ground is directly missing, or sidestep onto an open safe cell.
             if (!solid(a) && solid(a.below()) && !host.unsafe(a) && host.scaffoldItem() != null && host.mayChange(a)) {
                 host.placeScaffold(a, host.scaffoldItem());
+                acted = true;
             } else {
                 for (var side : new net.minecraft.core.Direction[]{dir.getClockWise(), dir.getCounterClockWise()}) {
                     BlockPos s = p.relative(side);
                     if (!solid(s) && !solid(s.above()) && solid(s.below())
                             && !host.unsafe(s) && level().getFluidState(s.below()).isEmpty()) {
                         me.getMoveControl().setWantedPosition(s.getX() + 0.5, s.getY(), s.getZ() + 0.5, 1.0);
+                        acted = true;
                         break;
                     }
                 }
             }
         }
-        host.event("nav", "travelNav", dir.getName(), to, "dig/stair/bridge toward exact target from " + p.toShortString());
+        if (acted) host.event("nav", "travelNav", dir.getName(), to, "dig/stair/bridge toward exact target from " + p.toShortString());
     }
 
     public boolean gotoWithinReach(BlockPos work) {

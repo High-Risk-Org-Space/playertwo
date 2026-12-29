@@ -2107,6 +2107,7 @@ final class EntityBody implements Body {
         public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
         public boolean nearWater(BlockPos p) { return EntityBody.this.nearWater(p); }
         public boolean givesScaffold(BlockState state, BlockPos p) { return EntityBody.this.givesScaffold(state, p); }
+        public boolean isOwnScaffold(BlockPos p) { return scaffold.contains(p) || transitScaffold.contains(p); }
         public boolean hasGrownTree(BlockPos p) { return !EntityBody.this.grownTree(p).isEmpty(); }
         public Item itemOf(String id) { return EntityBody.this.itemOf(id); }
         public void removeItems(String id, int n) { EntityBody.this.removeItems(id, n); }

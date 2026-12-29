@@ -54,6 +54,7 @@ public interface InventoryHost {
     boolean unsafe(BlockPos p);
     boolean nearWater(BlockPos p);
     boolean givesScaffold(BlockState state, BlockPos p);
+    boolean isOwnScaffold(BlockPos p);
     boolean hasGrownTree(BlockPos p);
 
     Item itemOf(String id);

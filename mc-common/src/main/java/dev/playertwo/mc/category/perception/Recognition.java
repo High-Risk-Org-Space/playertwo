@@ -217,11 +217,17 @@ public final class Recognition {
     }
 
     public static boolean isScaffoldBlock(Level level, BlockPos at, String id) {
+        if (id.equals("minecraft:crafting_table") || id.equals("minecraft:obsidian")
+                || id.equals("minecraft:tnt") || id.equals("minecraft:crying_obsidian")) return false;
         var item = BuiltInRegistries.ITEM.get(dev.playertwo.mc.Compat.id(id));
         if (!(item instanceof net.minecraft.world.item.BlockItem bi)) return false;
-        var state = bi.getBlock().defaultBlockState();
-        return !state.getCollisionShape(level, at).isEmpty()
-                && !(state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock);
+        var block = bi.getBlock();
+        if (block instanceof net.minecraft.world.level.block.FallingBlock
+                || block instanceof net.minecraft.world.level.block.CraftingTableBlock
+                || block instanceof net.minecraft.world.level.block.TntBlock) return false;
+        var state = block.defaultBlockState();
+        if (state.hasBlockEntity()) return false;
+        return net.minecraft.world.level.block.Block.isShapeFullBlock(state.getCollisionShape(level, at));
     }
 
     public static String toolCategory(ItemStack s, String kind) {
