@@ -54,7 +54,7 @@ public final class Placer {
     private java.util.Set<BlockPos> teardownTargets;
     private int scaffoldProgressTick;
 
-    private BlockPos buildTarget;
+    private BlockPos buildTarget, buildExitTarget;
     private final java.util.Set<BlockPos> badShelterAnchors = new java.util.HashSet<>();
     private boolean buildUnderground, buildDeposited;
     private BlockPos buildPrepTarget;
@@ -1011,7 +1011,7 @@ public final class Placer {
                 host.observeStorage(cell);
                 reporter.dbg("shelter chest placed at " + cell.toShortString());
             }
-            buildIdleTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildTarget = null; buildBestDist = Double.MAX_VALUE;
+            buildIdleTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildTarget = null; buildExitTarget = null; buildBestDist = Double.MAX_VALUE;
             buildSkipUntil.clear();
             if (cell.equals(host.approachTarget())) host.completeApproach();
             reporter.dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell));
@@ -1037,7 +1037,7 @@ public final class Placer {
             if (build.name().equals("shelter")) badShelterAnchors.add(host.buildAnchor().immutable()); // retry re-sites, not same unreachable spot (run 50700834505)
             reporter.fail("I can't reach where the " + build.name() + " goes"
                     + (buildTarget == null ? "" : " at " + buildTarget.toShortString()));
-            buildNoPlaceTicks = 0; buildIdleTicks = 0; buildTargetTicks = 0; // a brain retry gets a fresh bound
+            buildNoPlaceTicks = 0; buildIdleTicks = 0; buildTargetTicks = 0; buildExitTarget = null; // a brain retry gets a fresh bound
             return Status.FAILED;
         }
         if (host.restocking() && host.restock()) return Status.RUNNING; // approach asked for blocks to place
@@ -1051,7 +1051,10 @@ public final class Placer {
             BlockPos cell = host.buildAnchor().offset(pl.x(), pl.y(), pl.z());
             if (level().hasChunkAt(cell)) cells.add(cell);
         }
-        if (host.approachTarget() != null && !cells.contains(host.approachTarget())) host.clearApproach("build target no longer needed");
+        if (host.approachTarget() != null && !cells.contains(host.approachTarget())
+                && !host.approachTarget().equals(buildExitTarget)) {
+            host.clearApproach("build target no longer needed");
+        }
         buildSkipUntil.values().removeIf(t -> t < me.tickCount);
         List<BlockPos> open = cells.stream()
                 .filter(cell -> !buildSkipUntil.containsKey(cell)
@@ -1070,12 +1073,22 @@ public final class Placer {
                 .min(Comparator.comparingDouble(p -> me.getEyePosition().distanceToSqr(Vec3.atCenterOf(p))))
                 .orElse(cells.isEmpty() ? host.buildAnchor() : cells.get(0));
         if (new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) {
-            for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                BlockPos side = me.blockPosition().relative(dir);
-                if (host.open(side) && host.open(side.above()) && !level().getBlockState(side.below()).getCollisionShape(level(), side.below()).isEmpty()) {
-                    me.getNavigation().stop();
-                    me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 0.8);
-                    return Status.RUNNING;
+            BlockPos here = me.blockPosition();
+            if (!here.equals(cell) && !cells.contains(here) && host.open(here) && host.open(here.above())
+                    && !level().getBlockState(here.below()).getCollisionShape(level(), here.below()).isEmpty()) {
+                me.getNavigation().stop();
+                me.getMoveControl().setWantedPosition(here.getX() + 0.5, here.getY(), here.getZ() + 0.5, 0.8);
+                return Status.RUNNING;
+            }
+            for (boolean outsideAll : new boolean[] { true, false }) {
+                for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                    BlockPos side = here.relative(dir);
+                    if (side.equals(cell) || (outsideAll && cells.contains(side))) continue;
+                    if (host.open(side) && host.open(side.above()) && !level().getBlockState(side.below()).getCollisionShape(level(), side.below()).isEmpty()) {
+                        me.getNavigation().stop();
+                        me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY(), side.getZ() + 0.5, 0.8);
+                        return Status.RUNNING;
+                    }
                 }
             }
             // Boxed in by the structure itself (fell into a sunk ring's centre hole, the
@@ -1098,9 +1111,11 @@ public final class Placer {
                 .min(Comparator.comparingDouble(feet::distSqr)).orElse(host.buildAnchor());
             reporter.dbg("build " + build.name() + ": standing in remaining cell " + cell.toShortString()
                     + ", navigating out of the footprint to " + exit.toShortString());
+            buildExitTarget = exit.immutable();
             host.travelNav(exit);
             return Status.RUNNING;
         }
+        buildExitTarget = null;
         Vec3 c = Vec3.atCenterOf(cell);
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         double dist = me.getEyePosition().distanceToSqr(c);
