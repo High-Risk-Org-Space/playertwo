@@ -107,9 +107,9 @@ final class Explorer {
     private final Set<Long> skippedEndCells = new HashSet<>();
     private final List<Point> triedShafts = new ArrayList<>();
     private BlockPos roamTarget;
-    private int roamUntil, roamProgressTick, roamFailsAtSpot, roamEscapeUntil, nextRoamScanTick;
+    private int roamUntil, roamProgressTick, roamFailsAtSpot, roamEscapeUntil, nextRoamScanTick, roamConsecutiveFails;
     private double roamBest;
-    private boolean sawStronghold;
+    private boolean sawStronghold, ascendStair;
     private long lastMarkedEndCell = Long.MIN_VALUE;
     private Point pendingRelocate;
     private int relocateAscendTick, relocateBestY;
@@ -185,8 +185,10 @@ final class Explorer {
         roamFailsAtSpot = 0;
         roamEscapeUntil = 0;
         nextRoamScanTick = 0;
+        roamConsecutiveFails = 0;
         roamBest = Double.MAX_VALUE;
         sawStronghold = false;
+        ascendStair = false;
         lastMarkedEndCell = Long.MIN_VALUE;
         pendingRelocate = null;
         lastRoamFailPos = null;
@@ -214,17 +216,11 @@ final class Explorer {
             if (sh != null) {
                 endOrigin = sh;
                 if (here().dist(sh) > 48) {
-                    int bx = me.getBlockX(), bz = me.getBlockZ();
-                    int surfY = body.level().hasChunk(bx >> 4, bz >> 4)
-                            ? body.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz)
-                            : 64;
+                    int surfY = surfaceYHere();
                     body.dbg("explore end: returning to remembered stronghold around "
                             + (int) sh.x() + ", " + (int) sh.z());
                     if (me.getBlockY() < surfY - 4) {
-                        pendingRelocate = sh;
-                        phase = "end_ascend";
-                        relocateAscendTick = me.tickCount;
-                        relocateBestY = me.getBlockY();
+                        beginEndAscend(sh);
                     } else {
                         beginEndApproachHop();
                     }
@@ -527,7 +523,7 @@ final class Explorer {
 
     private Status walkLeg() {
         if (afterLeg.equals("end") && searchingDryLand && me.tickCount % 20 == 0) {
-            Point dry = findDryShaftSite();
+            Point dry = findDryShaftSite(endOrigin);
             if (dry != null) {
                 searchingDryLand = false;
                 triedShafts.add(dry);
@@ -536,9 +532,18 @@ final class Explorer {
                 return Status.RUNNING;
             }
         }
+        if (afterLeg.equals("end") && me.getBlockY() < surfaceYHere() - 10
+                && !(me.isInWater() && body.level().canSeeSky(me.blockPosition().above()))) {
+            body.dbg("explore: surface leg to " + (int) legTo.x() + ", " + (int) legTo.z()
+                    + " still underground at y=" + me.getBlockY() + ", ascending first");
+            beginEndAscend(legTo);
+            return Status.RUNNING;
+        }
         Point at = here();
         double away = at.dist(legTo);
-        if (away <= 6) return legArrived();
+        BlockPos legWp = waypoint(legTo);
+        boolean surfaceLeg = afterLeg.equals("end") || afterLeg.equals("end_approach");
+        if (away <= 6 && (!surfaceLeg || me.getBlockY() >= legWp.getY() - 8)) return legArrived();
         if (away < legBest - 4) { legBest = away; legProgressTick = me.tickCount; }
         Point aim = detourTo != null && me.tickCount < detourUntil && at.dist(detourTo) > 4 ? detourTo : legTo;
         if (detourTo != null && (me.tickCount >= detourUntil || at.dist(detourTo) <= 4)) {
@@ -612,7 +617,17 @@ final class Explorer {
             body.fail("I couldn't walk back to the stronghold - the ground blocks it");
             return Status.FAILED;
         }
-        if (afterLeg.equals("end") && (endOrigin == null || here().dist(endOrigin) <= 256)) { phase = "end"; roamTarget = null; roamEscapeUntil = 0; nextRoamScanTick = 0; digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); lastDigMovePos = me.blockPosition(); lastDigMoveTick = me.tickCount; return Status.RUNNING; }
+        if (afterLeg.equals("end") && (endOrigin == null || here().dist(endOrigin) <= 256)) {
+            if (me.getBlockY() < surfaceYHere() - 8
+                    && !(me.isInWater() && body.level().canSeeSky(me.blockPosition().above()))) {
+                body.dbg("explore: surface leg blocked underground at " + me.blockPosition().toShortString() + ", ascending first");
+                beginEndAscend(legTo);
+                return Status.RUNNING;
+            }
+            phase = "end"; roamTarget = null; roamEscapeUntil = 0; nextRoamScanTick = 0; roamConsecutiveFails = 0;
+            digTurns = 0; digY = me.getBlockY(); lastDigY = me.getBlockY(); lastDigMovePos = me.blockPosition(); lastDigMoveTick = me.tickCount;
+            return Status.RUNNING;
+        }
         if ((afterLeg.equals("throw") || afterLeg.equals("walk")) && body.count("minecraft:ender_eye") > 0) {
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
             return Status.RUNNING;
@@ -807,11 +822,12 @@ final class Explorer {
             return Status.RUNNING;
         }
         if (phase.equals("end_ascend") && pendingRelocate != null) {
+            BlockPos cur = me.blockPosition();
+            int surfY = surfaceYHere();
             if (me.getBlockY() > relocateBestY + 1) {
                 relocateBestY = me.getBlockY();
                 relocateAscendTick = me.tickCount;
             }
-            BlockPos cur = me.blockPosition();
             if (cur.getY() < 55) {
                 for (BlockPos adj : List.of(cur.above(2), cur.offset(1, 1, 0), cur.offset(-1, 1, 0),
                         cur.offset(0, 1, 1), cur.offset(0, 1, -1))) {
@@ -821,9 +837,29 @@ final class Explorer {
                     }
                 }
             }
-            if (me.tickCount - relocateAscendTick <= 800 && body.escapeIfUnderground()) return Status.RUNNING;
+            boolean inOpenSkyWater = me.isInWater() && body.level().canSeeSky(cur.above());
+            boolean atSurf = me.getBlockY() >= surfY - 4 || inOpenSkyWater;
+            if (!atSurf) {
+                if (!ascendStair) {
+                    if (me.tickCount - relocateAscendTick <= 400 && body.escapeIfUnderground()) return Status.RUNNING;
+                    ascendStair = true;
+                    digDir = dirToward(pendingRelocate);
+                    lastDigMovePos = cur;
+                    lastDigMoveTick = me.tickCount;
+                    body.dbg("end: escape stalled at y=" + cur.getY() + ", carving staircase up toward "
+                            + (int) pendingRelocate.x() + ", " + (int) pendingRelocate.z());
+                }
+                if (me.tickCount - relocateAscendTick <= 1200) return digStairUp();
+                body.fail("I couldn't climb back out to relocate the stronghold shaft");
+                return Status.FAILED;
+            }
+            if (body.escaping() && me.tickCount - relocateAscendTick <= 200) {
+                // Let Navigation.ascend() observe surfaceHere() / open-sky water and clear escaping=false.
+                if (body.escapeIfUnderground() && body.escaping()) return Status.RUNNING;
+            }
             Point dest = pendingRelocate;
             pendingRelocate = null;
+            ascendStair = false;
             if (dest.equals(endOrigin) && here().dist(endOrigin) > MAX_LEG) beginEndApproachHop();
             else beginLeg(dest, "end");
             return Status.RUNNING;
@@ -835,6 +871,11 @@ final class Explorer {
         if (waterEntry != null) return waterEntry;
         // No frames or connected stronghold frontiers in loaded chunks: dig down from here, scanning as we go.
         if (me.getBlockY() <= -45) {
+            if (roamEscapeUntil > 0) {
+                roamEscapeUntil = 0;
+                roamFailsAtSpot = 0;
+                return Status.RUNNING;
+            }
             if (relocateShaft("reached Y=" + me.getBlockY() + " with no portal room")) return Status.RUNNING;
             body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
             return Status.FAILED;
@@ -849,7 +890,7 @@ final class Explorer {
         BlockPos p = me.blockPosition();
         if (p.getY() < 52) return null;
         if (body.level().getFluidState(p).isEmpty() && body.level().getFluidState(p.above()).isEmpty()) return null;
-        Point dry = findDryShaftSite();
+        Point dry = findDryShaftSite(endOrigin);
         if (dry != null && here().dist(dry) >= 6) {
             triedShafts.add(dry);
             searchingDryLand = false;
@@ -927,13 +968,14 @@ final class Explorer {
         return Status.RUNNING;
     }
 
-    private Point findDryShaftSite() {
+    private Point findDryShaftSite(Point center) {
         ServerLevel level = body.level();
+        Point originCenter = center != null ? center : endOrigin;
         Point best = null;
         double bestDist = Double.MAX_VALUE;
         for (int dx = -224; dx <= 224; dx += 8) {
             for (int dz = -224; dz <= 224; dz += 8) {
-                double tx = endOrigin.x() + dx, tz = endOrigin.z() + dz;
+                double tx = originCenter.x() + dx, tz = originCenter.z() + dz;
                 int bx = (int) Math.floor(tx), bz = (int) Math.floor(tz);
                 if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
                 int sy = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
@@ -942,37 +984,56 @@ final class Explorer {
                 if (!level.getFluidState(top).isEmpty() || !level.getFluidState(top.above()).isEmpty()) continue;
                 Point cand = new Point(tx, tz);
                 if (here().dist(cand) < 12) continue;
-                if (triedShafts.stream().anyMatch(p -> p.dist(cand) < 16)) continue;
-                double d = endOrigin.dist(cand);
+                if (triedShafts.stream().anyMatch(p -> p.dist(cand) < 24)) continue;
+                double d = originCenter.dist(cand);
                 if (d < bestDist) { bestDist = d; best = cand; }
             }
         }
         return best;
     }
 
+    private int surfaceYHere() {
+        int bx = me.getBlockX(), bz = me.getBlockZ();
+        return body.level().hasChunk(bx >> 4, bz >> 4)
+                ? body.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz)
+                : 64;
+    }
+
+    private void beginEndAscend(Point dest) {
+        pendingRelocate = dest;
+        phase = "end_ascend";
+        relocateAscendTick = me.tickCount;
+        relocateBestY = me.getBlockY();
+        ascendStair = false;
+    }
+
+    private int dirToward(Point dest) {
+        if (dest == null) return digDir;
+        double dx = dest.x() - me.getX(), dz = dest.z() - me.getZ();
+        if (Math.abs(dx) >= Math.abs(dz)) return dx >= 0 ? 0 : 2;
+        return dz >= 0 ? 1 : 3;
+    }
+
     private boolean relocateShaft(String reason) {
         if (shaftRelocates >= 6 || endOrigin == null) return false;
+        if (triedShafts.isEmpty()) triedShafts.add(endOrigin);
         int[][] dirs = {{64, 0}, {-64, 0}, {0, 64}, {0, -64}, {144, 0}, {-144, 0}};
         int[] d = dirs[shaftRelocates++];
-        Point dest = reason.contains("flood") ? findDryShaftSite() : null;
-        if (dest == null) dest = endOrigin.plus(d[0], d[1]);
+        Point candidate = endOrigin.plus(d[0], d[1]);
+        Point dest = reason.contains("flood") ? findDryShaftSite(candidate) : null;
+        if (dest == null) dest = candidate;
         triedShafts.add(here());
         triedShafts.add(dest);
         digTurns = 0;
         roamTarget = null;
         roamFailsAtSpot = 0;
+        roamConsecutiveFails = 0;
         roamEscapeUntil = 0;
         nextRoamScanTick = 0;
         lastMarkedEndCell = Long.MIN_VALUE;
-        int bx = me.getBlockX(), bz = me.getBlockZ();
-        int surfY = body.level().hasChunk(bx >> 4, bz >> 4)
-                ? body.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz)
-                : 64;
+        int surfY = surfaceYHere();
         if (me.getBlockY() < surfY - 4) {
-            pendingRelocate = dest;
-            phase = "end_ascend";
-            relocateAscendTick = me.tickCount;
-            relocateBestY = me.getBlockY();
+            beginEndAscend(dest);
             body.dbg("end: " + reason + " at " + me.blockPosition().toShortString()
                     + ", ascending before relocating shaft #" + shaftRelocates + " -> " + (int) dest.x() + ", " + (int) dest.z());
         } else {
@@ -1063,6 +1124,7 @@ final class Explorer {
             expanded++;
             long ck = endCellKey(u);
             if (!visitedEndCells.contains(ck) && !skippedEndCells.contains(ck)
+                    && !body.navSkippedNear(u)
                     && u.distSqr(originPos) >= 16 && hasNearbyStrongholdBlock(level, u, 3)) {
                 return u;
             }
@@ -1132,18 +1194,26 @@ final class Explorer {
                 visitedEndCells.add(endCellKey(roamTarget));
                 roamTarget = null;
                 roamFailsAtSpot = 0;
+                roamConsecutiveFails = 0;
                 arrived = true;
             } else if (body.navSkippedNear(roamTarget) || body.stuckAbort()
                     || me.tickCount - roamProgressTick > 220 || me.tickCount > roamUntil) {
                 skippedEndCells.add(endCellKey(roamTarget));
                 body.dbg("end: stronghold corridor blocked at " + roamTarget.toShortString() + ", trying another");
                 roamTarget = null;
+                if (++roamConsecutiveFails >= 8 && relocateShaft("stronghold corridors unreachable")) {
+                    return Status.RUNNING;
+                }
                 if (lastRoamFailPos != null && pos.distSqr(lastRoamFailPos) <= 4) {
                     if (++roamFailsAtSpot >= 2) {
-                        // Multiple targets wedged on the very same standing spot: step down/out before picking another.
-                        roamEscapeUntil = me.tickCount + 80;
-                        body.dbg("end: wedged at " + pos.toShortString() + ", stepping out before next frontier");
-                        return null;
+                        skippedEndCells.add(endCellKey(pos));
+                        if (pos.getY() > -38) {
+                            // Multiple targets wedged on the very same standing spot: step out before picking another.
+                            roamEscapeUntil = me.tickCount + 40;
+                            body.dbg("end: wedged at " + pos.toShortString() + ", stepping out before next frontier");
+                            return null;
+                        }
+                        roamFailsAtSpot = 0;
                     }
                 } else {
                     lastRoamFailPos = pos;
@@ -1218,6 +1288,61 @@ final class Explorer {
             return Status.RUNNING;
         }
         body.travelNav(feet); // goto(frameCell) through unified navigation, not a vanilla hop
+        return Status.RUNNING;
+    }
+
+    /** Upward staircase step used when escapeIfUnderground() stalls or cools down while still below surface. */
+    private Status digStairUp() {
+        BlockPos p = me.blockPosition();
+        if (lastDigMovePos == null || p.distSqr(lastDigMovePos) > 1) {
+            lastDigMovePos = p;
+            lastDigMoveTick = me.tickCount;
+        } else if (me.tickCount - lastDigMoveTick > 100) {
+            digDir = (digDir + 1) % 4;
+            lastDigMoveTick = me.tickCount;
+            body.dbg("end: upward staircase blocked at " + p.toShortString() + ", turning aside");
+        }
+        for (int rot = 0; rot < 4; rot++) {
+            int dir = (digDir + rot) % 4;
+            int dx = dir == 0 ? 1 : dir == 2 ? -1 : 0;
+            int dz = dir == 1 ? 1 : dir == 3 ? -1 : 0;
+            BlockPos step = p.offset(dx, 1, dz);
+            BlockPos floor = p.offset(dx, 0, dz);
+            boolean badDir = false;
+            for (BlockPos cell : List.of(p.above(2), step, step.above(), step.above(2))) {
+                if (!body.level().getFluidState(cell).isEmpty()) {
+                    if (body.placeBlock(cell)) {
+                        body.dbg("end: plugged fluid in upward staircase at " + cell.toShortString());
+                        digDir = dir;
+                        return Status.RUNNING;
+                    }
+                    badDir = true;
+                    break;
+                }
+            }
+            if (badDir) continue;
+            if (body.level().getBlockState(floor).getCollisionShape(body.level(), floor).isEmpty()) {
+                if (body.placeBlock(floor)) {
+                    body.dbg("end: placed step in upward staircase at " + floor.toShortString());
+                    digDir = dir;
+                    return Status.RUNNING;
+                }
+                if (body.level().getBlockState(floor).getCollisionShape(body.level(), floor).isEmpty()) continue;
+            }
+            digDir = dir;
+            for (BlockPos cell : List.of(p.above(2), step.above(), step)) {
+                var state = body.level().getBlockState(cell);
+                if (state.isAir() || !state.getFluidState().isEmpty()
+                        || state.is(Blocks.END_PORTAL_FRAME) || state.is(Blocks.BEDROCK)) continue;
+                if (!body.mayChange(cell)) { badDir = true; break; }
+                body.fakePlayer().gameMode.destroyBlock(cell);
+                return Status.RUNNING;
+            }
+            if (badDir) continue;
+            body.travelNav(step);
+            return Status.RUNNING;
+        }
+        body.escapeIfUnderground();
         return Status.RUNNING;
     }
 
