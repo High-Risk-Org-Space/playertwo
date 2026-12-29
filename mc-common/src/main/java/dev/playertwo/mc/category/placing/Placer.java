@@ -573,9 +573,10 @@ public final class Placer {
             if (skipIntersecting && new net.minecraft.world.phys.AABB(cell).intersects(me.getBoundingBox())) continue;
             me.getLookControl().setLookAt(c.x, c.y, c.z);
             me.getNavigation().stop();
+            boolean replaceable = level().getBlockState(cell).canBeReplaced();
             if (host.mineCell(cell)) {
                 host.absorbFresh(new net.minecraft.world.phys.AABB(cell).inflate(3.0));
-                if (!st.canBeReplaced()) buildNoPlaceTicks = 0;
+                if (!replaceable) buildNoPlaceTicks = 0;
                 buildPrepIdleTicks = 0; buildPrepTarget = null;
             }
             return true;
