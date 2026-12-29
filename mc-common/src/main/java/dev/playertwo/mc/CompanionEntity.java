@@ -157,11 +157,16 @@ public class CompanionEntity extends CompanionBase {
 
     @Override
     protected void registerGoals() {
-        // Do not auto-float into a 2-high ceiling (y+2 solid), which pins the 1.8-tall hitbox against tunnel roofs.
+        // Do not auto-float into a 2-high ceiling or adjacent overhang, which pins the 1.8-tall hitbox against tunnel roofs.
         goalSelector.addGoal(0, new FloatGoal(this) {
             private boolean blockedCeiling() {
-                var roof = blockPosition().above(2);
-                return !level().getBlockState(roof).getCollisionShape(level(), roof).isEmpty();
+                var box = getBoundingBox();
+                for (var q : net.minecraft.core.BlockPos.betweenClosed(
+                        net.minecraft.core.BlockPos.containing(box.minX - 0.05, box.maxY, box.minZ - 0.05),
+                        net.minecraft.core.BlockPos.containing(box.maxX + 0.05, Math.max(box.maxY + 0.25, getY() + 2.05), box.maxZ + 0.05))) {
+                    if (!level().getBlockState(q).getCollisionShape(level(), q).isEmpty()) return true;
+                }
+                return false;
             }
             @Override public boolean canUse() { return super.canUse() && !blockedCeiling(); }
             @Override public boolean canContinueToUse() { return !blockedCeiling() && isInWater(); }

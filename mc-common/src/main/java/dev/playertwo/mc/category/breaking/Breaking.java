@@ -47,7 +47,9 @@ public final class Breaking {
     private int castDryScanTick;
     private BlockPos castTunnelStepPos;
     private int castTunnelSteps;
-    private int castTunnelLegLimit = 160;
+    private int castTunnelTurns;
+    private int castTunnelWedges;
+    private int castTunnelLegLimit = 128;
     private BlockPos castTunnelStallPos;
     private int castTunnelStallTicks;
     /** Sampled expected drop count per (block, tool, enchantments): loot derivation, cached. */
@@ -251,7 +253,9 @@ public final class Breaking {
         castTunnelStallTicks = 0;
         if (resetProgress) {
             castTunnelSteps = 0;
-            castTunnelLegLimit = 160;
+            castTunnelTurns = 0;
+            castTunnelWedges = 0;
+            castTunnelLegLimit = 128;
         }
     }
 
@@ -260,11 +264,13 @@ public final class Breaking {
             castTunnelStepPos = null;
             castTunnelStallPos = null;
             castTunnelStallTicks = 0;
+            castTunnelWedges = 0;
             host.incProspectAdvances();
             host.torchIfDark(p);
             if (++castTunnelSteps >= castTunnelLegLimit) {
                 castTunnelSteps = 0;
-                castTunnelLegLimit += 80;
+                castTunnelTurns++;
+                castTunnelLegLimit = Math.min(224, 128 + 48 * (castTunnelTurns / 2));
                 host.pdir(host.pdir().getClockWise());
             }
         }
@@ -273,6 +279,7 @@ public final class Breaking {
         if (host.level().getBlockState(f).isAir() && host.level().getBlockState(f.above()).isAir()
                 && host.level().canSeeSky(f)) {
             clearCastTunnel(false);
+            castTunnelSteps = 0;
             me.getNavigation().stop();
             host.pdir(d.getClockWise());
             host.prospectBlocked(host.prospectBlocked() + 1);
@@ -287,6 +294,7 @@ public final class Breaking {
                 castTunnelStallTicks = 0;
             } else if (++castTunnelStallTicks >= 60) {
                 clearCastTunnel(false);
+                castTunnelSteps = 0;
                 host.pdir(d.getClockWise());
                 host.prospectBlocked(host.prospectBlocked() + 1);
             }
@@ -303,11 +311,18 @@ public final class Breaking {
                 return Status.RUNNING;
             }
             clearCastTunnel(false);
+            castTunnelSteps = 0;
             host.pdir(d.getClockWise());
             host.prospectBlocked(host.prospectBlocked() + 1);
             if (host.prospectBlocked() >= 8) {
                 host.prospectBlocked(0);
                 resetMining("castStep", "tunnel blocked");
+                if (++castTunnelWedges >= 8) {
+                    host.endJob();
+                    host.fail("I couldn't find reachable lava at the casting level");
+                    return Status.FAILED;
+                }
+                host.pdir(d.getOpposite());
             }
         }
         return Status.RUNNING;

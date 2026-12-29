@@ -1039,11 +1039,20 @@ public final class Navigation {
         if (host.clearFalling(nextPos)) return; // never step under a gravel/sand column
         me.getNavigation().stop();
         if (next[1] > me.getY() + 0.5 && me.onGround()) me.getJumpControl().jump();
-        // Do not jump-float in shallow water under a 2-high ceiling (y+2 solid): floating to y+0.20
-        // pins the 1.8-tall hitbox against the ceiling block when moving through flooded tunnels.
-        if (me.isInWater() && (next[1] > me.getY() + 0.1
-                || (!solid(nextPos.above(2)) && !solid(me.blockPosition().above(2)) && next[1] >= me.getY() - 0.5)))
-            me.getJumpControl().jump();
+        // Do not jump-float against overhanging 2-high ceilings or tunnel lips (including
+        // diagonal corners above maxY), which pins the 1.8-tall hitbox in flooded caves.
+        boolean swimStepForMove = level().getFluidState(nextPos).is(net.minecraft.tags.FluidTags.WATER)
+                || level().getFluidState(nextPos.above()).is(net.minecraft.tags.FluidTags.WATER);
+        if (me.isInWater()) {
+            boolean wantUp = next[1] > me.getY() + 0.1;
+            boolean duckCeiling = swimStepForMove && next[1] <= me.getY() - 0.15 && headroomBlocker() != null;
+            if (duckCeiling) {
+                me.setDeltaMovement(me.getDeltaMovement().x, Math.min(me.getDeltaMovement().y, -0.08), me.getDeltaMovement().z);
+            } else if (wantUp || (!solid(nextPos.above(2)) && !solid(me.blockPosition().above(2))
+                    && headroomBlocker() == null && next[1] >= me.getY() - 0.3)) {
+                me.getJumpControl().jump();
+            }
+        }
         // Fluid execution: string-pull the route. Over clear nodes (no dig, no place,
         // solid floor -- read off the plan itself) steer for the farthest node whose
         // sampled corridor from the body is open, instead of stop-starting at every

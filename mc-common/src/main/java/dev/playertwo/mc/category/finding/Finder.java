@@ -490,15 +490,26 @@ public final class Finder {
         if (prospectMoveStep()) return true;
         if (me.isInWater()) {
             prospectWaterTicks++;
+            boolean nearSurface = level().canSeeSky(p) || p.getY() >= level().getSeaLevel() - 6;
+            if (!nearSurface && prospectDryTarget != null && prospectDryTarget.getY() >= level().getSeaLevel() - 6) {
+                prospectDryTarget = null;
+                prospectDryScanTick = 0;
+            }
             if (prospectDryTarget != null && !isValidDryTarget(prospectDryTarget)) {
                 prospectDryTarget = null;
                 prospectDryScanTick = 0;
             }
             if (prospectDryTarget == null && (prospectDryScanTick == 0 || me.tickCount - prospectDryScanTick >= 20)) {
                 prospectDryScanTick = me.tickCount;
-                prospectDryTarget = findDrySpot(prospectDryTicks > 200);
+                prospectDryTarget = nearSurface
+                        ? findDrySpot(prospectDryTicks > 200)
+                        : findDrySpot(false);
+                if (!nearSurface && prospectDryTarget != null && prospectDryTarget.getY() >= level().getSeaLevel() - 6) {
+                    prospectDryTarget = null;
+                }
             }
-            if (prospectDryTarget != null && ++prospectDryTicks <= 2400) {
+            int maxDryTicks = nearSurface ? 400 : 200;
+            if (prospectDryTarget != null && ++prospectDryTicks <= maxDryTicks) {
                 host.noteProgress();
                 host.travelNav(prospectDryTarget);
                 return true;
@@ -535,6 +546,7 @@ public final class Finder {
 
     public boolean isValidDryTarget(BlockPos pos) {
         return !host.isSkipped(pos)
+                && !host.skipBlocked(pos)
                 && !(me.isInWater() && pos.equals(me.blockPosition()))
                 && level().getFluidState(pos).isEmpty()
                 && level().getFluidState(pos.above()).isEmpty();
