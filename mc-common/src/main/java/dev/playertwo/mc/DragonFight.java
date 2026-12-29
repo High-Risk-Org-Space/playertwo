@@ -256,12 +256,14 @@ public final class DragonFight {
                 rescuePearlPos = null;
             }
         }
-        // Knocked off the island or a pillar, over nothing: pearl back, or clutch a block underneath.
+        // Knocked off the island or a pillar (over void or a lethal island drop): pearl back, or clutch underneath.
         if (!me.onGround() && !me.isInWater() && me.getDeltaMovement().y < -0.25) {
             int ground = topSolidY(me.getBlockX(), me.getBlockZ(), me.getBlockY());
             boolean overVoid = ground == Integer.MIN_VALUE || me.getY() - ground > 24;
+            boolean lethalDrop = ground != Integer.MIN_VALUE && me.getY() - ground > 14
+                    && (me.fallDistance > 8 || me.getDeltaMovement().y < -0.55);
             boolean belowIsland = portal != null && me.getY() < portal.getY() - 6 && ground == Integer.MIN_VALUE;
-            if (overVoid || belowIsland) {
+            if (overVoid || belowIsland || lethalDrop) {
                 activity = "getting back to the island";
                 if (me.tickCount - pearlAt > 30 && body.count("minecraft:ender_pearl") > 0) {
                     pearlAt = me.tickCount;
@@ -844,7 +846,10 @@ public final class DragonFight {
                 sx = (int) Math.floor(c.getX() + dir.x * (offset + 0.8));
                 sz = (int) Math.floor(c.getZ() + dir.z * (offset + 0.8));
             }
-            int ground = topSolidY(sx, sz, c.getBlockY() - 4, true);
+            int groundSearchFrom = portal != null
+                    ? Math.min(c.getBlockY() - 4, portal.getY() + 10)
+                    : Math.min(c.getBlockY() - 4, me.getBlockY() + 10);
+            int ground = topSolidY(sx, sz, groundSearchFrom, true);
             if (ground == Integer.MIN_VALUE) { cageAngle++; continue; }
             BlockPos candTop = new BlockPos(sx, c.getBlockY() - 2, sz);
             if (body.skipBlocked(candTop)) { cageAngle++; continue; }
@@ -958,9 +963,12 @@ public final class DragonFight {
             }
             if (cageGathering) {
                 if (me.getY() > cageStand.getY() + 2) {
-                    Vec3 island = safePoint(portalCentre().add(14, 0, 0));
-                    BlockPos islandPos = BlockPos.containing(island);
-                    BlockPos down = !body.skipBlocked(islandPos) ? islandPos : cageStand.above();
+                    if (body.scaffoldStanding() && tearDown()) return Status.RUNNING;
+                    int gx = me.getBlockX(), gz = me.getBlockZ();
+                    int gy = topSolidY(gx, gz, me.getBlockY(), true);
+                    BlockPos down = gy != Integer.MIN_VALUE
+                            ? new BlockPos(gx, gy, gz)
+                            : (!body.skipBlocked(cageStand.above()) ? cageStand.above() : BlockPos.containing(safePoint(portalCentre().add(14, 0, 0))));
                     if (climbBlocked(down)) advanceCageAngle(c, "descend " + down.toShortString());
                     else body.travelNav(down);
                     return Status.RUNNING;
