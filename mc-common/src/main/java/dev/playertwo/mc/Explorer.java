@@ -174,6 +174,10 @@ final class Explorer {
         // Structure blocks in already-loaded chunks end the search wherever in it we are.
         if (me.tickCount % 10 == 0 && Budget.heavy(body.level())) {
             if (task.kind().equals("fortress")) {
+                if (headingToFound && atFortress()) {
+                    me.getNavigation().stop();
+                    return Status.SUCCESS;
+                }
                 BlockPos found = scan(FORTRESS_BLOCKS, 28, 6);
                 if (found == null && !body.level().getEntitiesOfClass(Blaze.class, me.getBoundingBox().inflate(32)).isEmpty())
                     found = me.blockPosition();
@@ -418,6 +422,11 @@ final class Explorer {
     private Status legFailed() {
         me.getNavigation().stop();
         if (afterLeg.equals("sweep")) return nextSweepLeg(); // one unwalkable leg does not end the sweep
+        if (afterLeg.equals("found") && task != null && task.kind().equals("fortress")) {
+            if (atFortress() || scan(FORTRESS_BLOCKS, 12, 6) != null) return Status.SUCCESS;
+            headingToFound = false;
+            return nextSweepLeg();
+        }
         if (afterLeg.equals("portal")) { phase = "portal"; return Status.RUNNING; } // try the portal from here anyway
         if (afterLeg.equals("throw") && body.count("minecraft:ender_eye") > 0) {
             phase = "throw"; // throw from wherever we got to; a bearing from here still counts
@@ -609,6 +618,12 @@ final class Explorer {
         }
         body.travelNav(feet); // goto(frameCell) through unified navigation, not a vanilla hop
         return Status.RUNNING;
+    }
+
+    private boolean atFortress() {
+        String belowId = BuiltInRegistries.BLOCK.getKey(body.level().getBlockState(me.blockPosition().below()).getBlock()).toString();
+        if (FORTRESS_BLOCKS.contains(belowId)) return true;
+        return scan(FORTRESS_BLOCKS, 8, 6) != null;
     }
 
     /**
