@@ -2,6 +2,7 @@ package dev.playertwo.mc.category.ranching;
 
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Source;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.mc.Compat;
 import dev.playertwo.mc.CompanionEntity;
 import java.util.Comparator;
@@ -28,12 +29,10 @@ public final class Ranching {
     /** Surplus adult chosen for the cull; kept until it dies so the cull does not ping-pong. */
     private int cullTargetId = -1;
     private BlockPos lureBestBase;
-    private double lureBestDist = Double.MAX_VALUE;
     private double lureOverallBestDist = Double.MAX_VALUE;
-    private double lureApproachBest = Double.MAX_VALUE;
-    private double lureLagBest = Double.MAX_VALUE;
-    private int lureProgressTick = -1;
-    private int lureLagProgressTick = -1;
+    private final ProgressGate lureApproachGate = new ProgressGate("approach distance to herd");
+    private final ProgressGate lureHerdGate = new ProgressGate("herd distance to base");
+    private final ProgressGate lureLagGate = new ProgressGate("straggler lag closure");
     private int lureBlockedTick = -1;
     private int lureFetchesWithoutProgress;
     private boolean lureFetchingStraggler;
@@ -215,13 +214,12 @@ public final class Ranching {
         // made this true for a pair of NoAI cows, the lure walked off the pair and
         // the step failed "couldn't find or reach enough cow" (wave 2).
         if (basePoi != null && !basePoi.equals(lureBestBase) || herdHome || (lureStalled && herdDist < lureStalledDist - 2.0)) {
+            int tick = host.me().tickCount;
             lureBestBase = basePoi;
-            lureBestDist = Double.MAX_VALUE;
             lureOverallBestDist = Double.MAX_VALUE;
-            lureApproachBest = Double.MAX_VALUE;
-            lureLagBest = Double.MAX_VALUE;
-            lureProgressTick = host.me().tickCount;
-            lureLagProgressTick = host.me().tickCount;
+            lureApproachGate.reset(tick);
+            lureHerdGate.reset(tick);
+            lureLagGate.reset(tick);
             lureBlockedTick = -1;
             lureFetchesWithoutProgress = 0;
             lureFetchingStraggler = false;
@@ -231,16 +229,15 @@ public final class Ranching {
         }
         boolean herdCanFollow = herd.stream().filter(a -> !a.isNoAi()).count() >= 2;
         if (basePoi != null && lureFood >= 0 && !herdHome && herdCanFollow && !lureStalled) {
+            int tick = host.me().tickCount;
             double nearest = herd.stream().mapToDouble(host.me()::distanceTo).min().orElse(0);
             double lag = herd.stream().mapToDouble(host.me()::distanceTo).max().orElse(0);
-            if (lureFetchingStraggler && (lag <= 9.0 || host.me().tickCount - lureLagProgressTick > 260)) {
+            if (lureFetchingStraggler && (lag <= 9.0 || lureLagGate.stalledTicks(tick) > 260)) {
                 lureFetchingStraggler = false;
-                lureLagBest = Double.MAX_VALUE;
-                lureLagProgressTick = host.me().tickCount;
+                lureLagGate.reset(tick);
                 if (lag <= 9.0 && lureFetchesWithoutProgress < 2) {
                     lureFetchesWithoutProgress++;
-                    lureBestDist = herdDist;
-                    lureProgressTick = host.me().tickCount;
+                    lureHerdGate.resetScalar(tick, herdDist, "herd=" + herd.size() + " dist=" + (int) herdDist);
                 }
             }
             if (host.navSkippedNear(basePoi)) {
@@ -248,19 +245,14 @@ public final class Ranching {
                 lureStalledDist = herdDist;
                 host.event("ranch", "lure", src.id(), basePoi, "blocked: nav skipped to base herd=" + herd.size() + " dist=" + (int) herdDist);
             } else if (nearest > 12) {
-                if (nearest < lureApproachBest - 0.5) {
-                    lureApproachBest = nearest;
-                    lureProgressTick = host.me().tickCount;
-                }
-                lureLagProgressTick = host.me().tickCount;
+                lureApproachGate.observeMin(tick, nearest, 0.5, "nearest=" + (int) nearest);
+                lureLagGate.reset(tick);
                 lureBlockedTick = -1;
-            } else if (herdDist < lureBestDist - 0.25) {
-                lureBestDist = Math.min(lureBestDist, herdDist);
+            } else if (lureHerdGate.observeMin(tick, herdDist, 0.25, "herd=" + herd.size() + " dist=" + (int) herdDist)) {
                 if (herdDist < lureOverallBestDist - 0.25) {
                     lureOverallBestDist = herdDist;
                     lureFetchesWithoutProgress = 0;
                 }
-                lureProgressTick = host.me().tickCount;
                 lureBlockedTick = -1;
             } else if (!lureFetchingStraggler) {
                 // Check actual animal pathability to companion and whether any animal is moving.
@@ -277,8 +269,8 @@ public final class Ranching {
                     }
                 }
                 if (pathable < 2 && !anyMoving) {
-                    if (lureBlockedTick < 0) lureBlockedTick = host.me().tickCount;
-                    else if (host.me().tickCount - lureBlockedTick >= 40) {
+                    if (lureBlockedTick < 0) lureBlockedTick = tick;
+                    else if (tick - lureBlockedTick >= 40) {
                         lureStalled = true;
                         lureStalledDist = herdDist;
                         host.event("ranch", "lure", src.id(), basePoi,
@@ -287,19 +279,23 @@ public final class Ranching {
                 } else {
                     lureBlockedTick = -1;
                     // Only real distance progress (approaching herd or reducing herdDist) resets
-                    // lureProgressTick; jitter/swimming alone must not suppress stall detection,
+                    // the progress clock; jitter/swimming alone must not suppress stall detection,
                     // while 600t allows path replans and swimming across river banks.
-                    if (lureProgressTick >= 0 && host.me().tickCount - lureProgressTick > 600) {
+                    ProgressGate activeGate = lureApproachGate.stalledTicks(tick) <= lureHerdGate.stalledTicks(tick)
+                            ? lureApproachGate : lureHerdGate;
+                    var lureTrip = activeGate.trip(tick, 600);
+                    if (lureTrip != null) {
                         lureStalled = true;
                         lureStalledDist = herdDist;
-                        host.event("ranch", "lure", src.id(), basePoi, "stalled: herd made no progress toward base herd=" + herd.size() + " dist=" + (int) herdDist);
+                        host.event("ranch", "lure", src.id(), basePoi,
+                                "stalled: " + lureTrip.message() + " herd=" + herd.size() + " dist=" + (int) herdDist);
                     }
                 }
             }
             if (!lureStalled) {
                 host.me().setItemInHand(InteractionHand.MAIN_HAND, Compat.copyWithCount(host.inventoryItem(lureFood), 1));
                 for (var a : herd) if (host.me().distanceTo(a) > 3) a.getNavigation().moveTo(host.me(), 1.15);
-                if (!lureLogged || host.me().tickCount % 100 == 0) {
+                if (!lureLogged || tick % 100 == 0) {
                     lureLogged = true;
                     host.event("ranch", "lure", src.id(), basePoi, "herd=" + herd.size() + " dist=" + (int) herdDist + " lag=" + (int) lag);
                 }
@@ -308,11 +304,8 @@ public final class Ranching {
                     host.travelNav(lead.blockPosition()); // go to herd before leading it
                 } else if (lag > 12 || lureFetchingStraggler) {
                     if (!lureFetchingStraggler) {
-                        if (lag < lureLagBest - 0.5) {
-                            lureLagBest = lag;
-                            lureLagProgressTick = host.me().tickCount;
-                        }
-                        if (lureFetchesWithoutProgress < 2 && host.me().tickCount - lureLagProgressTick > 100) {
+                        lureLagGate.observeMin(tick, lag, 0.5, "lag=" + (int) lag);
+                        if (lureFetchesWithoutProgress < 2 && lureLagGate.trip(tick, 100) != null) {
                             lureFetchingStraggler = true;
                         }
                     }
@@ -324,8 +317,7 @@ public final class Ranching {
                         host.patient(); // wait briefly while stragglers close the gap
                     }
                 } else {
-                    lureLagBest = Double.MAX_VALUE;
-                    lureLagProgressTick = host.me().tickCount;
+                    lureLagGate.reset(tick);
                     // One leg toward home, capped so the herd is never asked to follow
                     // further than tempt range in a single path.
                     Vec3 from = host.me().position(), to = Vec3.atCenterOf(basePoi);

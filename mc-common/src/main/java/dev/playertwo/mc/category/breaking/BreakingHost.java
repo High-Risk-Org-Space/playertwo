@@ -101,7 +101,7 @@ public interface BreakingHost {
     int suffocationTick();
     long toolBreakTotal();
     long toolBreakTotal(long value);
-    int approachBestTick(int value);
+    dev.playertwo.core.nav.ProgressGate approachGate();
     boolean digBlockedOverhead(boolean value);
 
     // Helpers owned by other categories

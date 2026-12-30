@@ -6,6 +6,7 @@ import dev.playertwo.core.category.finding.Exploration;
 import dev.playertwo.core.category.finding.Exploration.Bearing;
 import dev.playertwo.core.category.finding.Exploration.Point;
 import dev.playertwo.core.category.finding.Locator;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.mc.category.finding.DryShoreLocator;
 import java.util.ArrayList;
 import java.util.List;
@@ -83,12 +84,12 @@ final class Explorer {
 
     // portal travel / end entry
     private boolean portalLegTried;
-    private int endStartedAt, endProgressTick, digTurns, oceanProbes, seafloorUntil;
+    private int endStartedAt, digTurns, oceanProbes, seafloorUntil;
     private boolean searchingDryLand, oceanFloorEntryTried;
     private BlockPos seafloorTarget;
     private Point endOrigin;
     private final List<Point> triedShafts = new ArrayList<>();
-    private double endBest;
+    private final ProgressGate endGate = new ProgressGate("distance to end portal frame");
     private int digDir; // 0 east, 1 south, 2 west, 3 north
     private int digY;
     private java.util.List<BlockPos> cachedEmptyFrames = java.util.List.of();
@@ -98,8 +99,7 @@ final class Explorer {
     private Point legTo;
     private Point detourTo;
     private int legUntil, detourUntil, sidesteps;
-    private double legBest;
-    private int legProgressTick;
+    private final ProgressGate legGate = new ProgressGate("distance to exploration leg");
 
     Explorer(CompanionEntity me, EntityBody body) { this.me = me; this.body = body; }
 
@@ -141,8 +141,7 @@ final class Explorer {
         findTarget = null; findPlan = null; locatorUsed = false; findRouteLogged = "";
         portalLegTried = false;
         endStartedAt = me.tickCount;
-        endProgressTick = me.tickCount;
-        endBest = Double.MAX_VALUE;
+        endGate.reset(me.tickCount);
         digDir = 0;
         digTurns = 0;
         oceanProbes = 0;
@@ -385,8 +384,8 @@ final class Explorer {
         phase = "leg";
         detourTo = null;
         sidesteps = 0;
-        legBest = here().dist(to);
-        legProgressTick = me.tickCount;
+        double legBest = here().dist(to);
+        legGate.resetScalar(me.tickCount, legBest, "target=" + (int) to.x() + "," + (int) to.z());
         legUntil = me.tickCount + (int) (legBest * 10) + 1200;
         body.dbg("explore: leg to " + (int) to.x() + ", " + (int) to.z() + " (" + (int) legBest + " blocks), then " + after);
     }
@@ -407,16 +406,19 @@ final class Explorer {
         Point at = here();
         double away = at.dist(legTo);
         if (away <= 6) return legArrived();
-        if (away < legBest - 4) { legBest = away; legProgressTick = me.tickCount; }
-        if (body.stuckAbort() || me.tickCount - legProgressTick > 400) {
+        legGate.observeMin(me.tickCount, away, 4.0,
+                "target=" + (int) legTo.x() + "," + (int) legTo.z() + " dist=" + (int) away);
+        var legTrip = legGate.trip(me.tickCount, 400);
+        if (body.stuckAbort() || legTrip != null) {
             // Blocked (cliff, lava, a wall of terrain): sidestep and try again, a few times, then report.
             if (++sidesteps > 4 || me.tickCount > legUntil) return legFailed();
             double dx = (legTo.x() - at.x()) / Math.max(1, away), dz = (legTo.z() - at.z()) / Math.max(1, away);
             double side = sidesteps % 2 == 0 ? 32 : -32;
             detourTo = at.plus(-dz * side + dx * 16, dx * side + dz * 16);
             detourUntil = me.tickCount + 400;
-            legProgressTick = me.tickCount;
-            body.dbg("explore: blocked, sidestepping (" + sidesteps + ")");
+            legGate.markProgress(me.tickCount, "sidestep " + sidesteps);
+            body.dbg("explore: blocked (" + (legTrip != null ? legTrip.message() : "watchdog abort")
+                    + "), sidestepping (" + sidesteps + ")");
         }
         if (me.tickCount > legUntil) return legFailed();
         Point aim = detourTo != null && me.tickCount < detourUntil && at.dist(detourTo) > 4 ? detourTo : legTo;
@@ -569,7 +571,7 @@ final class Explorer {
         }
         if (nearestFrame != null) {
             double d = me.blockPosition().distSqr(nearestFrame);
-            if (d < endBest - 4) { endBest = d; endProgressTick = me.tickCount; }
+            endGate.observeMin(me.tickCount, d, 4.0, "frame=" + nearestFrame.toShortString() + " distSq=" + (int) d);
             if (d <= 30) {
                 if (body.count("minecraft:ender_eye") <= 0) {
                     body.fail("the end portal frames need eyes of ender and I have none left");
@@ -581,12 +583,14 @@ final class Explorer {
                 }
                 return Status.RUNNING;
             }
-            if (me.tickCount - endProgressTick > 600 && nearestFrame.getY() < me.getBlockY() - 2) {
+            var endTrip = endGate.trip(me.tickCount, 600);
+            if (endTrip != null && nearestFrame.getY() < me.getBlockY() - 2) {
                 // The room is below and walking isn't getting there: dig a staircase toward it.
                 digDir = Math.abs(nearestFrame.getX() - me.getBlockX()) >= Math.abs(nearestFrame.getZ() - me.getBlockZ())
                         ? (nearestFrame.getX() >= me.getBlockX() ? 0 : 2)
                         : (nearestFrame.getZ() >= me.getBlockZ() ? 1 : 3);
-                endProgressTick = me.tickCount;
+                endGate.markProgress(me.tickCount, "digging staircase to frame");
+                body.dbg("end: " + endTrip.message() + "; digging staircase toward frame");
                 return digStair();
             }
             body.travel(nearestFrame);

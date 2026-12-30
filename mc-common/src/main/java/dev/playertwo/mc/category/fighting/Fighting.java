@@ -2,12 +2,14 @@ package dev.playertwo.mc.category.fighting;
 
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Source;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.core.survival.MobTactics;
 import dev.playertwo.mc.CompanionEntity;
 import dev.playertwo.mc.DragonFight;
 import dev.playertwo.mc.Survivor;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -41,9 +43,9 @@ public final class Fighting {
     private BlockPos huntAnchor;
     private BlockPos huntSpawner;
     private LivingEntity huntPrey;
-    private int huntKills, huntWaitSince, huntRetreatSince, huntProgressAt;
+    private int huntKills, huntWaitSince, huntRetreatSince;
     private final java.util.Map<Integer, String> stalledPrey = new java.util.HashMap<>();
-    private double huntBestDistSq = Double.MAX_VALUE;
+    private final ProgressGate huntGate = new ProgressGate("combat progress (damage or closure)");
     private float huntPreyHealth = Float.MAX_VALUE;
     private boolean huntRetreating;
     private BlockPos huntNavTarget;
@@ -80,13 +82,13 @@ public final class Fighting {
         if (!key.equals(huntKey)) {
             huntKey = key; huntAnchor = me.blockPosition(); huntSpawner = null; huntPrey = null;
             huntKills = 0; huntRetreating = false; huntWaitSince = me.tickCount;
-            huntBestDistSq = Double.MAX_VALUE; stalledPrey.clear();
+            huntGate.reset(me.tickCount); stalledPrey.clear();
             host.dbg("farming " + src.id() + " for " + item + " x" + want + " from " + huntAnchor.toShortString());
         }
         // A kill is progress even when the drop roll misses: the farm keeps going.
         if (huntPrey != null && !huntPrey.isAlive()) {
             stalledPrey.remove(huntPrey.getId());
-            huntPrey = null; huntBestDistSq = Double.MAX_VALUE; huntKills++; host.jobTicks(0); huntWaitSince = me.tickCount;
+            huntPrey = null; huntGate.reset(me.tickCount); huntKills++; host.jobTicks(0); huntWaitSince = me.tickCount;
             host.clearSearchLeg();
             me.gain("guard", 3);
             host.dbg("farmed kill " + huntKills + " (" + src.id() + "), have " + host.count(item) + " " + item);
@@ -129,31 +131,31 @@ public final class Fighting {
         // state and re-acquire inside the arena/range; if no alternative target exists
         // for a boss/flyer/spawner fight, fail cleanly instead of wandering into walls.
         LivingEntity stalledOut = null;
-        if (huntPrey != null && huntPrey.isAlive() && !huntRetreating && me.tickCount - huntProgressAt > 600) {
-            host.dbg("no combat progress on " + src.id() + " for 30 s; breaking off to re-acquire");
+        var huntTrip = (huntPrey != null && huntPrey.isAlive() && !huntRetreating) ? huntGate.trip(me.tickCount, 600) : null;
+        if (huntTrip != null) {
+            host.dbg("no combat progress on " + src.id() + " (" + huntTrip.message() + "); breaking off to re-acquire");
             stalledPrey.put(huntPrey.getId(), preyStateKey(huntPrey));
             stalledOut = huntPrey;
-            huntPrey = null; huntBestDistSq = Double.MAX_VALUE; survivor.clearCanopy(); huntWaitSince = me.tickCount;
+            huntPrey = null; huntGate.reset(me.tickCount); survivor.clearCanopy(); huntWaitSince = me.tickCount;
         }
         LivingEntity prey = acquirePrey(src, traits);
         if (prey == null && stalledOut != null) {
             MobTactics.Traits stalledTraits = Survivor.traitsOf(stalledOut);
             if (stalledTraits.boss() || stalledTraits.flying() || spawnerAnchor != null) {
-                host.fail("no combat progress on " + src.id() + " at " + stalledOut.blockPosition().toShortString());
+                host.fail("no combat progress on " + src.id() + " (" + huntTrip.message() + ") at " + stalledOut.blockPosition().toShortString());
                 huntKey = null; host.endJob();
                 return Status.FAILED;
             }
         }
         if (prey != null) {
-            double d2 = me.distanceToSqr(prey);
+            double d = me.distanceTo(prey);
             if (prey.getHealth() < huntPreyHealth - 0.01f) {
                 huntPreyHealth = prey.getHealth();
-                huntBestDistSq = d2;
-                huntProgressAt = me.tickCount;
+                huntGate.resetScalar(me.tickCount, d,
+                        "prey=" + src.id() + " hp=" + String.format(Locale.ROOT, "%.1f", huntPreyHealth));
                 host.jobTicks(0);
-            } else if (huntBestDistSq == Double.MAX_VALUE || Math.sqrt(huntBestDistSq) - Math.sqrt(d2) >= 0.5) {
-                huntBestDistSq = d2;
-                huntProgressAt = me.tickCount;
+            } else if (huntGate.observeMin(me.tickCount, d, 0.5,
+                    "prey=" + src.id() + " dist=" + String.format(Locale.ROOT, "%.1f", d))) {
                 host.jobTicks(0);
             }
         }
@@ -217,7 +219,7 @@ public final class Fighting {
                 // for another prey instead of idling on the skip.
                 host.event("hunt", "goto-prey-skipped", src.id(), preyCell, "nav skip active; ignoring prey at current state");
                 stalledPrey.put(prey.getId(), preyStateKey(prey));
-                huntPrey = null; huntBestDistSq = Double.MAX_VALUE; huntWaitSince = me.tickCount;
+                huntPrey = null; huntGate.reset(me.tickCount); huntWaitSince = me.tickCount;
                 LivingEntity alt = acquirePrey(src, traits);
                 if (alt == null && (traits.boss() || spawnerAnchor != null)) {
                     host.fail("cannot reach " + src.id() + " at " + preyCell.toShortString());
@@ -263,11 +265,11 @@ public final class Fighting {
                 && me.distanceToSqr(huntPrey) < keep * keep) {
             if (huntPrey.getHealth() < huntPreyHealth - 0.01f) {
                 huntPreyHealth = huntPrey.getHealth();
-                huntBestDistSq = me.distanceToSqr(huntPrey);
-                huntProgressAt = me.tickCount;
+                huntGate.resetScalar(me.tickCount, me.distanceTo(huntPrey),
+                        "prey=" + src.id() + " hp=" + String.format(Locale.ROOT, "%.1f", huntPreyHealth));
             }
-            if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || me.tickCount - huntProgressAt < 200) return huntPrey;
-            huntPrey = null; huntBestDistSq = Double.MAX_VALUE; // out of sight and not getting anywhere: re-acquire from the anchor
+            if (me.hasLineOfSight(huntPrey) || me.distanceToSqr(huntPrey) < 144 || huntGate.stalledTicks(me.tickCount) < 200) return huntPrey;
+            huntPrey = null; huntGate.reset(me.tickCount); // out of sight and not getting anywhere: re-acquire from the anchor
         }
         // Passive prey on a grass plain spawns well outside the 20-block body scan.
         // A 20-block acquire radius left the cow hunt ring-searching past cows ~78 blocks
@@ -289,8 +291,7 @@ public final class Fighting {
         })).orElse(null);
         if (huntPrey != null) {
             huntPreyHealth = huntPrey.getHealth();
-            huntBestDistSq = me.distanceToSqr(huntPrey);
-            huntProgressAt = me.tickCount;
+            huntGate.resetScalar(me.tickCount, me.distanceTo(huntPrey), "prey=" + src.id() + " acquired");
         }
         return huntPrey;
     }

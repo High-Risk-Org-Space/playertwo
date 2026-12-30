@@ -428,9 +428,7 @@ final class EntityBody implements Body {
     // ---- watchdog: notice it's going nowhere --------------------------------------------
 
     private static final int STUCK_TICKS = 100; // 5 s of work with no movement, loot or digging progress
-    private BlockPos wdAnchor;
-    private int wdProgressTick, wdWorkTick = -1000, wdInv = -1, stuckLevel;
-    private float wdMining;
+    private int wdWorkTick = -1000, stuckLevel;
     private boolean stuckFlag;
 
     /** Standing still on purpose (a line in the water, a brew, a watch): not a sign of being stuck. */
@@ -678,8 +676,8 @@ final class EntityBody implements Body {
     private boolean approachRestockTried;
     /** Current route is one segment of a longer goto; splice the next segment on while moving. */
     private boolean approachPartial;
-    private double approachBestDist = Double.MAX_VALUE;
-    private int approachBestTick;
+    private final dev.playertwo.core.nav.ProgressGate approachGate =
+            new dev.playertwo.core.nav.ProgressGate("distance to approach node");
 
     private boolean approachBackingUp;
 
@@ -1356,8 +1354,7 @@ final class EntityBody implements Body {
     private final dev.playertwo.core.plan.SearchCoverage coverage = new dev.playertwo.core.plan.SearchCoverage();
     private dev.playertwo.core.plan.SearchPlan searchPlan;
     private BlockPos searchLegTarget;
-    private int searchLegUntil, searchLegProgressAt, searchDwellUntil;
-    private double searchLegBestDist;
+    private int searchLegUntil, searchDwellUntil;
 
     private boolean withinWanderBound(BlockPos p) { return finder.withinWanderBound(p); }
     private boolean wanderLocal() { return finder.wanderLocal(); }
@@ -2724,10 +2721,7 @@ final class EntityBody implements Body {
 
         public boolean approachBackingUp() { return approachBackingUp; }
         public void approachBackingUp(boolean value) { approachBackingUp = value; }
-        public double approachBestDist() { return approachBestDist; }
-        public void approachBestDist(double value) { approachBestDist = value; }
-        public int approachBestTick() { return approachBestTick; }
-        public void approachBestTick(int value) { approachBestTick = value; }
+        public dev.playertwo.core.nav.ProgressGate approachGate() { return approachGate; }
         public int approachIndex() { return approachIndex; }
         public void approachIndex(int value) { approachIndex = value; }
         public List<int[]> approachNodes() { return approachNodes; }
@@ -2936,7 +2930,7 @@ final class EntityBody implements Body {
         public int suffocationTick() { return suffocationTick; }
         public long toolBreakTotal() { return toolBreakTotal; }
         public long toolBreakTotal(long value) { toolBreakTotal = value; return toolBreakTotal; }
-        public int approachBestTick(int value) { approachBestTick = value; return approachBestTick; }
+        public dev.playertwo.core.nav.ProgressGate approachGate() { return approachGate; }
         public boolean digBlockedOverhead(boolean value) { digBlockedOverhead = value; return digBlockedOverhead; }
         public BlockPos findBlock(Block block) { return EntityBody.this.findBlock(block); }
         public BlockPos findBlock(Set<Block> blocks) { return EntityBody.this.findBlock(blocks); }
@@ -3100,18 +3094,10 @@ final class EntityBody implements Body {
         public void veinAnchor(BlockPos value) { veinAnchor = value; }
         public int scanCooldown() { return scanCooldown; }
         public void scanCooldown(int value) { scanCooldown = value; }
-        public BlockPos wdAnchor() { return wdAnchor; }
-        public void wdAnchor(BlockPos value) { wdAnchor = value; }
-        public int wdProgressTick() { return wdProgressTick; }
-        public void wdProgressTick(int value) { wdProgressTick = value; }
         public int wdWorkTick() { return wdWorkTick; }
         public void wdWorkTick(int value) { wdWorkTick = value; }
-        public int wdInv() { return wdInv; }
-        public void wdInv(int value) { wdInv = value; }
         public int stuckLevel() { return stuckLevel; }
         public void stuckLevel(int value) { stuckLevel = value; }
-        public float wdMining() { return wdMining; }
-        public void wdMining(float value) { wdMining = value; }
         public boolean stuckFlag() { return stuckFlag; }
         public void stuckFlag(boolean value) { stuckFlag = value; }
         public boolean pendingAbort() { return pendingAbort; }
@@ -3125,12 +3111,8 @@ final class EntityBody implements Body {
         public void searchLegTarget(BlockPos value) { searchLegTarget = value; }
         public int searchLegUntil() { return searchLegUntil; }
         public void searchLegUntil(int value) { searchLegUntil = value; }
-        public int searchLegProgressAt() { return searchLegProgressAt; }
-        public void searchLegProgressAt(int value) { searchLegProgressAt = value; }
         public int searchDwellUntil() { return searchDwellUntil; }
         public void searchDwellUntil(int value) { searchDwellUntil = value; }
-        public double searchLegBestDist() { return searchLegBestDist; }
-        public void searchLegBestDist(double value) { searchLegBestDist = value; }
         public boolean prospectActive() { return prospectActive; }
         public void prospectActive(boolean value) { prospectActive = value; }
         public int prospectAdvances() { return prospectAdvances; }
@@ -3170,10 +3152,7 @@ final class EntityBody implements Body {
         public void approachRestockTried(boolean value) { approachRestockTried = value; }
         public boolean approachPartial() { return approachPartial; }
         public void approachPartial(boolean value) { approachPartial = value; }
-        public double approachBestDist() { return approachBestDist; }
-        public void approachBestDist(double value) { approachBestDist = value; }
-        public int approachBestTick() { return approachBestTick; }
-        public void approachBestTick(int value) { approachBestTick = value; }
+        public dev.playertwo.core.nav.ProgressGate approachGate() { return approachGate; }
         public boolean approachBackingUp() { return approachBackingUp; }
         public void approachBackingUp(boolean value) { approachBackingUp = value; }
         public dev.playertwo.core.nav.PathCommitment commitment() { return commitment; }

@@ -3,6 +3,7 @@ package dev.playertwo.mc.category.navigation;
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.nav.PathCommitment;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.core.nav.SkipRegistry;
 import dev.playertwo.core.work.Pois;
 import dev.playertwo.core.work.Spot;
@@ -111,10 +112,7 @@ public interface NavigationHost {
     // --- Shared body state ---
     boolean approachBackingUp();
     void approachBackingUp(boolean value);
-    double approachBestDist();
-    void approachBestDist(double value);
-    int approachBestTick();
-    void approachBestTick(int value);
+    ProgressGate approachGate();
     int approachIndex();
     void approachIndex(int value);
     List<int[]> approachNodes();
