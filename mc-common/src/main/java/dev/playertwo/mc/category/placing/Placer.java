@@ -1634,7 +1634,7 @@ public final class Placer {
             }
             if (roomTries > 8) {
                 host.noteProgress();
-                if (host.below(4) && host.ascend()) return true;
+                if (host.undergroundHere() && host.ascend()) return true;
                 BlockPos dry = host.nearestDrySpot();
                 if (dry != null && dry.distSqr(me.blockPosition()) > 2) host.travelNav(dry);
             }

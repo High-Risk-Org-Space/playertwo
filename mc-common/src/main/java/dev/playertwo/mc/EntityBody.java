@@ -2299,6 +2299,7 @@ final class EntityBody implements Body {
         public boolean below(int depth) { return EntityBody.this.below(depth); }
         public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
         public boolean inOpenShaft() { return navigation.inOpenShaft(); }
+        public boolean modelUndergroundHere() { return sight.undergroundHere(); }
         public boolean escapeCoolingDown() { return EntityBody.this.escapeCoolingDown(); }
         public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
         public boolean ascend() { return EntityBody.this.ascend(); }
@@ -2564,6 +2565,7 @@ final class EntityBody implements Body {
         @Override public void chargeSeenAt(int tick) { chargeSeenAt = tick; }
         @Override public void nearbyUntil(int tick) { if (tick == 0) finder.invalidateNearby(); }
         @Override public boolean below(int depth) { return EntityBody.this.below(depth); }
+        @Override public boolean undergroundHere() { return EntityBody.this.undergroundHere(); }
         @Override public List<int[]> approachNodes() { return approachNodes; }
         @Override public BlockPos approachTarget() { return approachTarget; }
         @Override public boolean restocking() { return restocking; }
@@ -2711,6 +2713,7 @@ final class EntityBody implements Body {
         public boolean stuckAbort() { return EntityBody.this.stuckAbort(); }
         public int surfaceAround() { return EntityBody.this.surfaceAround(); }
         public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
+        public dev.playertwo.mc.category.perception.SurfaceEscapeAdapter surfaceEscape() { return sight.surfaceEscape(); }
         public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
         public void torchIfDark(BlockPos p) { EntityBody.this.torchIfDark(p); }
         public boolean unsafe(BlockPos cell) { return EntityBody.this.unsafe(cell); }
@@ -2953,6 +2956,7 @@ final class EntityBody implements Body {
         public boolean prospect(Block block, String blockId, boolean prospectable) { return EntityBody.this.prospect(block, blockId, prospectable); }
         public boolean prospecting(String id) { return EntityBody.this.prospecting(id); }
         public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
+        public boolean undergroundHere() { return EntityBody.this.undergroundHere(); }
         public boolean startEscape(String why) { return EntityBody.this.startEscape(why); }
         public boolean below(int depth) { return EntityBody.this.below(depth); }
         public boolean enclosedHere() { return EntityBody.this.enclosedHere(); }
@@ -3041,6 +3045,7 @@ final class EntityBody implements Body {
         public boolean startEscape(String why) { return EntityBody.this.startEscape(why); }
         public Map<String, Integer> stored() { return EntityBody.this.stored(); }
         public boolean surfaceHere() { return EntityBody.this.surfaceHere(); }
+        public boolean undergroundHere() { return EntityBody.this.undergroundHere(); }
         public Status tearDownScaffold() { return EntityBody.this.tearDownScaffold(); }
         public void travel(BlockPos to) { EntityBody.this.travel(to); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }

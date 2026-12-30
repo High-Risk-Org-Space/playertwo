@@ -114,6 +114,7 @@ public interface BreakingHost {
     boolean prospect(Block block, String blockId, boolean prospectable);
     boolean prospecting(String id);
     boolean surfaceHere();
+    boolean undergroundHere();
     boolean startEscape(String why);
     boolean below(int depth);
     boolean enclosedHere();

@@ -232,7 +232,7 @@ public final class Breaking {
                 // exclude the source and rest the idle chore instead. The reason avoids
                 // "can't get out from underground", which the brain retries in place.
                 boolean surfaceResource = surfaceSearch;
-                if (surfaceResource && !host.level().dimensionType().hasCeiling() && (host.below(6) || host.enclosedHere()) && !host.escaping() && !me.isInWater() && host.escapeCoolingDown()) {
+                if (surfaceResource && (host.undergroundHere() || (!host.level().dimensionType().hasCeiling() && host.enclosedHere())) && !host.escaping() && !me.isInWater() && host.escapeCoolingDown()) {
                     String why = "my last way out wedged near here and there is no " + src.id() + " in reach down here";
                     host.event("gather", "mineStep", "blocked-cooldown", null, why + " at " + me.blockPosition().toShortString());
                     host.endJob(); host.fail(why); return Status.FAILED;

@@ -860,7 +860,8 @@ public final class Finder {
         }
         for (int tries = 0; tries < 6; tries++) {
             double a = exploreBearing + tries * Math.PI / 3;
-            boolean enclosed = sight.enclosedHere() || me.getBlockY() <= sight.surfaceAround() - 4;
+            boolean hasCeiling = level().dimensionType().hasCeiling();
+            boolean enclosed = sight.enclosedHere() || (!hasCeiling && me.getBlockY() <= sight.surfaceAround() - 4);
             int r = 16 + (searchLegs % (enclosed ? 3 : 6)) * 16;
             double cx = jobAnchor != null ? jobAnchor.getX() : me.getX();
             double cz = jobAnchor != null ? jobAnchor.getZ() : me.getZ();
