@@ -5,6 +5,7 @@ import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Recipe;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.nav.ApproachPath;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.mc.Compat;
 import dev.playertwo.mc.KnowledgeLoader;
 import dev.playertwo.mc.WorldData;
@@ -41,8 +42,12 @@ public final class Planning {
     private static final int STUCK_TICKS = 100; // 5 s of work with no movement, loot or digging progress
 
     private final PlanningHost host;
-    private int wdProspectAdvances = -1;
-    private int wdProspectProgressTick = -1;
+    private final ProgressGate wdGate = new ProgressGate("watchdog (pos/inv/mining/station)");
+    private final ProgressGate wdProspectGate = new ProgressGate("prospecting watchdog");
+    private final ProgressGate searchLegGate = new ProgressGate("distance to search leg");
+    private BlockPos wdAnchor;
+    private int wdInv = -1;
+    private float wdMining;
     private int jobProspectAdvances = -1;
     private boolean wdWasEscaping;
 
@@ -76,10 +81,10 @@ public final class Planning {
     }
 
     /** Standing still on purpose (a line in the water, a brew, a watch): not a sign of being stuck. */
-    public void patient() { host.wdProgressTick(host.me().tickCount); host.jobTicks(0); }
+    public void patient() { wdGate.markProgress(host.me().tickCount, "patient"); host.jobTicks(0); }
 
     /** Standing still in a fight (under a canopy, holding range): watchdog-calm, but the job clock still runs. */
-    public void stillPatient() { host.wdProgressTick(host.me().tickCount); }
+    public void stillPatient() { wdGate.markProgress(host.me().tickCount, "stillPatient"); }
 
     public void markWork() { host.wdWorkTick(host.me().tickCount); if (host.stuckFlag()) host.stuckFlag(false); }
 
@@ -93,55 +98,57 @@ public final class Planning {
 
     public void watchdog() {
         int t = host.me().tickCount;
-        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); wdWasEscaping = false; host.pendingAbort(false); return; } // not working on anything
+        if (t - host.wdWorkTick() > 5) { wdGate.reset(t); wdProspectGate.reset(); wdAnchor = host.me().blockPosition(); host.stuckLevel(0); wdWasEscaping = false; host.pendingAbort(false); return; } // not working on anything
+        if (!wdGate.active()) wdGate.reset(t);
         boolean escaping = host.escaping();
         if (wdWasEscaping && !escaping && host.surfaceHere()) {
             host.stuckLevel(0);
-            host.wdProgressTick(t);
+            wdGate.markProgress(t, "escaped to surface");
             host.pendingAbort(false);
         }
         wdWasEscaping = escaping;
-        int inv = 0;
-        inv = host.carriedCount();
-        boolean moved = host.wdAnchor() == null || host.me().blockPosition().distSqr(host.wdAnchor()) > 4;
-        boolean gained = inv != host.wdInv(), dug = host.mining() != host.wdMining() && host.mining() > 0;
-        if (moved) { host.wdAnchor(host.me().blockPosition()); }
-        if (moved || gained || dug || host.station() != null) host.wdProgressTick(t);
+        int inv = host.carriedCount();
+        boolean moved = wdAnchor == null || host.me().blockPosition().distSqr(wdAnchor) > 4;
+        boolean gained = inv != wdInv, dug = host.mining() != wdMining && host.mining() > 0;
+        if (moved) { wdAnchor = host.me().blockPosition(); }
+        if (moved || gained || dug || host.station() != null) {
+            wdGate.markProgress(t, moved ? "pos" : gained ? "inv" : dug ? "mining" : "station");
+        }
         // Only gaining the wanted item buys more search time. Any inventory change or
         // unrelated digging (pillaring/scaffold churn while searching for an unseen
         // block) resetting the clock let one cobbled_deepslate search run a whole
         // foundation milestone (segments 51206786809: job ticks 290/290 at cap).
         if (host.jobItem() != null && host.count(host.jobItem()) > host.jobHaveMark()) { host.jobHaveMark(host.count(host.jobItem())); host.jobTicks(0); }
         if (gained) host.stuckLevel(0);
-        host.wdInv(inv); host.wdMining(host.mining());
+        wdInv = inv; wdMining = host.mining();
         // An approach route being followed is bounded work, not being stuck: its step timeout
         // replans, and after three replans the block is skipped for five minutes. Aborting the
         // job here instead is what turned unreachable ore into a watchdog loop (issue #64).
-        if (host.approachNodes() != null && !host.restocking() && t - host.approachStepSince() < 700) { host.wdProgressTick(t); return; }
+        if (host.approachNodes() != null && !host.restocking() && t - host.approachStepSince() < 700) { wdGate.markProgress(t, "approach route"); return; }
         // Active prospecting is bounded by its own wedge/advance caps; only keep watchdog
         // suppressed when prospecting itself is actively advancing (not during approachDrops/nav).
         boolean prospectProgress = false;
         if (host.prospectActive()) {
             int adv = host.prospectAdvances();
-            if (adv != wdProspectAdvances || dug || moved) {
-                wdProspectAdvances = adv;
-                wdProspectProgressTick = t;
+            if (wdProspectGate.observeChange(t, adv, "advances=" + adv) || dug || moved) {
+                wdProspectGate.markProgress(t, dug ? "mining" : moved ? "pos" : "advances=" + adv);
                 prospectProgress = true;
             }
         } else {
-            wdProspectAdvances = -1;
+            wdProspectGate.reset();
         }
         if (host.prospectActive() && !host.escaping() && host.approachTarget() == null
-                && (prospectProgress || t - wdProspectProgressTick < 200)) {
-            host.wdProgressTick(t); host.stuckLevel(0); host.pendingAbort(false); return;
+                && (prospectProgress || wdProspectGate.stalledTicks(t) < 200)) {
+            wdGate.markProgress(t, "prospecting"); host.stuckLevel(0); host.pendingAbort(false); return;
         }
-        if (t - host.wdProgressTick() < STUCK_TICKS) return;
-        host.wdProgressTick(t); host.stuckLevel(host.stuckLevel() + 1);
-        if (host.stuckLevel() <= 2 || host.stuckLevel() % 20 == 0) host.dbg("STUCK level " + host.stuckLevel() + ": " + host.debugSnapshot());
-        host.event("watchdog", "watchdog", "stuck", host.target(), "level " + host.stuckLevel() + " escaping=" + host.escaping()
-                + " miningAt=" + host.miningAt() + " activity=" + host.activity());
+        var trip = wdGate.tripAndAcknowledgeAtOrAbove(t, STUCK_TICKS);
+        if (trip == null) return;
+        host.stuckLevel(host.stuckLevel() + 1);
+        if (host.stuckLevel() <= 2 || host.stuckLevel() % 20 == 0) host.dbg("STUCK level " + host.stuckLevel() + " (" + trip.message() + "): " + host.debugSnapshot());
+        host.event("watchdog", "watchdog", "stuck", host.target(), "level " + host.stuckLevel() + " " + trip.message()
+                + " escaping=" + host.escaping() + " miningAt=" + host.miningAt() + " activity=" + host.activity());
         host.me().getNavigation().stop();
-        giveUp("watchdog stuck level " + host.stuckLevel()); host.wanderTo(null); if (!host.escaping()) host.pillarBase(null); // mid-escape the pillar jump is the progress
+        giveUp("watchdog stuck level " + host.stuckLevel() + ": " + trip.message()); host.wanderTo(null); if (!host.escaping()) host.pillarBase(null); // mid-escape the pillar jump is the progress
         if (host.restockAt() != null) {
             BlockPos rAt = host.restockAt();
             host.skipRegistry().record(rAt.getX(), rAt.getY(), rAt.getZ(), t, "restock watchdog stuck", host.cellFingerprint(rAt));
@@ -322,6 +329,8 @@ public final class Planning {
 
     public void endJob() { if (host.jobKey() != null) host.event("gather", "endJob", "end", host.target(), host.jobKey());
         jobProspectAdvances = -1;
+        wdProspectGate.reset();
+        searchLegGate.reset();
         wdWasEscaping = false;
         host.jobKey(null); host.target(null); host.detour(null); host.searchLegTarget(null); host.resetMining("endJob", "job ended"); host.cellProgress().clear(); host.restocking(false); host.restockAt(null); host.prospectActive(false); host.scanCooldown(0); host.tree().clear(); host.veinAnchor(null); host.tearingScaffold(false); clearApproach("job ended"); host.me().getNavigation().stop(); }
 
@@ -389,21 +398,27 @@ public final class Planning {
             host.searchLegTarget(leg.immutable());
             double dist = Math.sqrt(host.me().blockPosition().distSqr(host.searchLegTarget()));
             host.searchLegUntil(host.me().tickCount + (int) (dist * 40) + 1200);
-            host.searchLegBestDist(dist); host.searchLegProgressAt(host.me().tickCount);
+            searchLegGate.resetScalar(host.me().tickCount, dist, "leg=" + host.searchLegTarget().toShortString());
             host.event("gather", "search", "leg", host.searchLegTarget(),
                     src.id() + " kind=" + src.search() + " " + host.searchPlan().describe()
                             + " covered=" + host.coverage().covered() + " col=" + resolved.reason());
         }
         double dist = Math.sqrt(host.me().blockPosition().distSqr(host.searchLegTarget()));
         String outcome = null;
+        ProgressGate.Trip legTrip = null;
         if (dist < 3) outcome = "arrived";
         else if (host.navSkippedNear(host.searchLegTarget())) outcome = "nav-skipped";
         else if (host.me().tickCount > host.searchLegUntil()) outcome = "expired";
-        else if (dist < host.searchLegBestDist() - 4) { host.searchLegBestDist(dist); host.searchLegProgressAt(host.me().tickCount); }
-        else if (host.me().tickCount - host.searchLegProgressAt() > 600) outcome = "no-progress";
+        else {
+            searchLegGate.observeMin(host.me().tickCount, dist, 4.0,
+                    "leg=" + host.searchLegTarget().toShortString() + " dist=" + (int) dist);
+            legTrip = searchLegGate.trip(host.me().tickCount, 600);
+            if (legTrip != null) outcome = "no-progress";
+        }
         if (outcome != null) {
             host.event("gather", "search", "leg-outcome", host.searchLegTarget(),
-                    src.id() + " " + outcome + " " + host.searchPlan().describe() + " covered=" + host.coverage().covered()
+                    src.id() + " " + outcome + (legTrip != null ? " (" + legTrip.message() + ")" : "")
+                            + " " + host.searchPlan().describe() + " covered=" + host.coverage().covered()
                             + " pos=" + host.me().blockPosition().toShortString());
             host.searchPlan().advance(outcome);
             host.searchLegTarget(null);
@@ -496,8 +511,7 @@ public final class Planning {
                 host.approachPlacements(placements);
                 host.approachPartial(partial);
                 host.approachStepSince(host.me().tickCount);
-                host.approachBestDist(Double.MAX_VALUE);
-                host.approachBestTick(host.me().tickCount);
+                host.approachGate().reset(host.me().tickCount);
                 host.approachPlaced().clear();
                 host.event("nav", "path", "commit", dest,
                         nodes.size() + " steps, " + placements + " placements, reason=" + reason
@@ -563,7 +577,7 @@ public final class Planning {
     }
 
     /** Real progress on an approach step: the watchdog should not call this stuck. */
-    public void noteProgress() { host.wdProgressTick(host.me().tickCount); host.wdAnchor(host.me().blockPosition()); }
+    public void noteProgress() { wdGate.markProgress(host.me().tickCount, "approach step"); wdAnchor = host.me().blockPosition(); }
 
     /**
      * Plan a dig/bridge/pillar route to {@code work} and start following it. With placement

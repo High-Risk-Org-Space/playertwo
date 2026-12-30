@@ -3,6 +3,7 @@ package dev.playertwo.mc.category.navigation;
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.nav.ApproachPath;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.mc.CompanionEntity;
 import dev.playertwo.mc.WorldData;
 import dev.playertwo.mc.category.finding.DryShoreLocator;
@@ -28,13 +29,9 @@ public final class Navigation {
     private final CompanionEntity me;
     private final NavigationHost host;
 
-    private BlockPos gotoReachTarget;
-    private double gotoReachBest = Double.MAX_VALUE;
-    private int gotoReachProgressAt;
+    private final ProgressGate gotoReachGate = new ProgressGate("distance to work cell");
     private BlockPos gotoEntityTarget;
-    private BlockPos travelTo;
-    private int travelSeen, travelProgress;
-    private double travelBest;
+    private final ProgressGate travelGate = new ProgressGate("distance to travel target");
     private BlockPos baseReturnTarget;
     private boolean portalVanillaFailed;
     private BlockPos portalPricedFor;
@@ -43,7 +40,7 @@ public final class Navigation {
     private BlockPos waterFrom;
     private int waterSince;
     private int approachSpliceAt;
-    private int escapeBestY = Integer.MIN_VALUE, escapeProgressTick;
+    private final ProgressGate escapeGate = new ProgressGate("escape climb height");
     private int escapeCooldownUntil;
     private BlockPos escapeCooldownAt;
     private boolean escapeStair; // pillaring gained no height: staircase out, and stay with it
@@ -78,18 +75,20 @@ public final class Navigation {
 
     public void travel(BlockPos to) {
         host.markWork();
-        if (travelTo == null || !travelTo.equals(to) || me.tickCount - travelSeen > 20) { travelTo = to; travelBest = Double.MAX_VALUE; travelProgress = me.tickCount; }
-        travelSeen = me.tickCount;
+        travelGate.resetIfKeyChanged(to.immutable(), me.tickCount);
+        travelGate.resetIfGap(me.tickCount, 20);
         double d = me.blockPosition().distSqr(to);
-        if (d < travelBest - 4) { travelBest = d; travelProgress = me.tickCount; }
-        if (host.teleportEnabled() && me.tickCount - travelProgress > 300 && level().hasChunkAt(to)) {
-            BlockPos spot = to;
-            for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
-            host.event("nav", "travel", "teleport", spot, "no progress toward " + to.toShortString() + " for 300 ticks");
-            me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
-            host.scaffoldReservation().clearScaffold();
-            travelProgress = me.tickCount;
-            return;
+        travelGate.observeMin(me.tickCount, d, 4.0, "target=" + to.toShortString() + " distSq=" + (int) d);
+        if (host.teleportEnabled() && level().hasChunkAt(to)) {
+            var trip = travelGate.tripAndAcknowledge(me.tickCount, 300);
+            if (trip != null) {
+                BlockPos spot = to;
+                for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
+                host.event("nav", "travel", "teleport", spot, trip.message());
+                me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
+                host.scaffoldReservation().clearScaffold();
+                return;
+            }
         }
         // Unified navigation at any range (segmented goto): no 16-block vanilla hops.
         // Teleport-if-allowed above stays explicit pet policy on nav no-progress.
@@ -290,18 +289,21 @@ public final class Navigation {
         // the same floor cell (segment 51425012327). No churn while
         // skipped; callers that can abandon (teardown) or fail do so.
         if (skipBlocked(work)) return false;
-        if (!work.equals(gotoReachTarget)) {
-            gotoReachTarget = work.immutable(); gotoReachBest = dist; gotoReachProgressAt = me.tickCount;
-        } else if (dist < gotoReachBest - 0.25) { gotoReachBest = dist; gotoReachProgressAt = me.tickCount; }
+        gotoReachGate.resetIfKeyChanged(work.immutable(), me.tickCount);
+        gotoReachGate.observeMin(me.tickCount, dist, 0.25,
+                "work=" + work.toShortString() + " distSq=" + String.format(Locale.ROOT, "%.1f", dist));
         if (host.approachNodes() != null && host.commitment().active()) { followApproach(work); return false; } // committed path continues
         // Walking but not closing (path ended under a cliff, circling a ravine):
         // the component escalates itself to a dig/bridge/pillar route. Callers
         // used to each watch their own stall timer and escalate by hand.
-        if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater())) {
-            me.getNavigation().stop();
-            gotoReachProgressAt = me.tickCount;
-            host.startApproach(work, !host.restocking());
-            return false;
+        if (me.onGround() || me.isInWater()) {
+            var trip = gotoReachGate.tripAndAcknowledge(me.tickCount, 200);
+            if (trip != null) {
+                me.getNavigation().stop();
+                host.event("nav", "gotoWithinReach", "escalate", work, trip.message());
+                host.startApproach(work, !host.restocking());
+                return false;
+            }
         }
         if (!me.getNavigation().isDone()) return false; // walking route already owns movement
         if (!me.onGround() && !me.isInWater()) return false; // plan from where we land
@@ -733,8 +735,7 @@ public final class Navigation {
                                 + " caught-up");
             }
             host.approachStepSince(me.tickCount);
-            host.approachBestDist(Double.MAX_VALUE);
-            host.approachBestTick(me.tickCount);
+            host.approachGate().reset(me.tickCount);
             host.noteProgress();
         }
         while (host.approachIndex() < host.approachNodes().size()
@@ -753,8 +754,7 @@ public final class Navigation {
                             + " index=" + host.approachIndex() + "/" + host.approachNodes().size()
                             + " remaining=" + dev.playertwo.mc.category.planning.Planning.remainingKey(host.approachNodes(), host.approachIndex()));
             host.approachStepSince(me.tickCount);
-            host.approachBestDist(Double.MAX_VALUE);
-            host.approachBestTick(me.tickCount);
+            host.approachGate().reset(me.tickCount);
             host.noteProgress();
         }
         if (host.approachIndex() >= host.approachNodes().size() && host.approachPartial()) return; // segment end: travelNav splices the next
@@ -781,7 +781,8 @@ public final class Navigation {
             int[] n0 = host.approachNodes().get(Math.min(host.approachIndex(), host.approachNodes().size() - 1));
             double dist = Math.hypot(me.getX() - (n0[0] + 0.5), me.getZ() - (n0[2] + 0.5))
                     + Math.abs(me.getY() - n0[1]);
-            if (dist < host.approachBestDist() - 0.5) { host.approachBestDist(dist); host.approachBestTick(me.tickCount); }
+            host.approachGate().observeMin(me.tickCount, dist, 0.5,
+                    "node=" + n0[0] + "," + n0[1] + "," + n0[2] + " dist=" + String.format(Locale.ROOT, "%.2f", dist));
             // Clearing a falling column over the next node is progress too: the body
             // holds position beside the step while the column is exhausted, so
             // distance does not improve. Without this the wedge detector replanned
@@ -789,11 +790,17 @@ public final class Navigation {
             // rode the fallen sand up suffocating (arena run 51223029050).
             boolean digging = solid(new BlockPos(n0[0], n0[1], n0[2])) || solid(new BlockPos(n0[0], n0[1] + 1, n0[2]))
                     || host.fallingColumnAbove(new BlockPos(n0[0], n0[1], n0[2]));
-            if (!digging && host.approachIndex() < host.approachNodes().size() && me.tickCount - host.approachBestTick() > 100
-                    && me.tickCount - host.approachStepSince() > 100) {
-                if (host.incApproachReplans() > 6) { host.skipApproach(work, "approach step wedged repeatedly"); return; }
+            var wedgeTrip = !digging && host.approachIndex() < host.approachNodes().size()
+                    && me.tickCount - host.approachStepSince() > 100
+                    ? host.approachGate().trip(me.tickCount, 100) : null;
+            if (wedgeTrip != null) {
+                if (host.incApproachReplans() > 6) {
+                    host.skipApproach(work, "approach step wedged repeatedly (" + wedgeTrip.message() + ")");
+                    return;
+                }
                 int[] pv = host.approachNodes().get(Math.max(0, host.approachIndex() - 1));
                 host.dbg("approach step no progress: replanning to " + work.toShortString()
+                        + " (" + wedgeTrip.message() + ")"
                         + " node=" + n0[0] + "," + n0[1] + "," + n0[2] + " index=" + host.approachIndex() + "/" + host.approachNodes().size()
                         + " prev=" + pv[0] + "," + pv[1] + "," + pv[2]
                         + " dist=" + dist + " pos=" + me.blockPosition().toShortString()
@@ -812,13 +819,12 @@ public final class Navigation {
                 BlockPos keep = host.approachTarget();
                 int replans = host.approachReplans();
                 boolean partial = host.approachPartial();
-                host.clearApproach("step blocked: no distance improvement for 100 ticks at node "
+                host.clearApproach("step blocked: " + wedgeTrip.message() + " at node "
                         + n0[0] + "," + n0[1] + "," + n0[2]);
                 host.approachTarget(keep);
                 host.approachReplans(replans);
                 host.approachPartial(partial);
-                host.approachBestDist(Double.MAX_VALUE);
-                host.approachBestTick(me.tickCount);
+                host.approachGate().reset(me.tickCount);
                 // Exact goto stays exact: replanning as a reach-approach to
                 // work=target.above(2) routed over the sand column the exact
                 // route was tunnelling through (arena run 51224304497).
@@ -1542,7 +1548,7 @@ public final class Navigation {
         // and is not enclosed overhead: walled in on every side well below the
         // surrounding ground is still underground (shaft arena run 51277802095,
         // ascend/mineStep looped x24, dirt never placed).
-        if (host.surfaceHere()) { host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); host.scaffoldReservation().clearScaffold(); escapeBestY = Integer.MIN_VALUE; if (host.approachTarget() != null) host.clearApproach("escape reached surface"); host.event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
+        if (host.surfaceHere()) { host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); host.scaffoldReservation().clearScaffold(); escapeGate.reset(); if (host.approachTarget() != null) host.clearApproach("escape reached surface"); host.event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
         if (p.getY() >= surface && host.enclosedHere()) {
             // At surface height but roofed in (canopy/riverbank overhang, bow run
             // 50947131134): ascend declared surface, hunt re-entered escape, loop
@@ -1551,47 +1557,55 @@ public final class Navigation {
             if (!level().getBlockState(roof).isAir() && host.mayChange(roof)) { host.noteProgress(); host.mineCell(roof); return true; }
             if (!host.surfaceEscape().isColumnSkyOpen(p) && host.wanderLocal()) return true;
         }
-        if (p.getY() > escapeBestY + 1) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; escapeRotations = 0; } // bobbing +1 is not progress
-        else if (me.tickCount - escapeProgressTick > 2400 && escapeRotations < 4) {
-            // One staircase direction wedged (blocked headroom, lava, a cave drop): turn and dig
-            // the next way up instead of giving up escaping and wandering underground, which
-            // re-entered the same wedge from a few blocks away for the whole milestone cap
-            // (iron run 50623611546: escape give-up -> log wander -> escape, mining frozen).
-            escapeRotations++;
-            host.pdir(host.pdir().getClockWise());
-            escapeStair = true; escapeProgressTick = me.tickCount; host.pillarBase(null); host.detour(null);
-            host.event("escape", "ascend", "rotate", null, "no height for 2400 ticks; staircase rotation "
-                    + escapeRotations + "/4 heading " + host.pdir() + " miningAt=" + host.miningAt());
-            host.dbg("escape gained no height for 2400 ticks at " + p.toShortString() + ": rotating staircase " + host.pdir()
-                    + " (" + escapeRotations + "/4)");
+        if (escapeGate.observeMax(me.tickCount, p.getY(), 2.0, "y=" + p.getY())) { escapeRotations = 0; } // bobbing +1 is not progress
+        else if (escapeRotations < 4) {
+            var rotateTrip = escapeGate.tripAndAcknowledge(me.tickCount, 2400);
+            if (rotateTrip != null) {
+                // One staircase direction wedged (blocked headroom, lava, a cave drop): turn and dig
+                // the next way up instead of giving up escaping and wandering underground, which
+                // re-entered the same wedge from a few blocks away for the whole milestone cap
+                // (iron run 50623611546: escape give-up -> log wander -> escape, mining frozen).
+                escapeRotations++;
+                host.pdir(host.pdir().getClockWise());
+                escapeStair = true; host.pillarBase(null); host.detour(null);
+                host.event("escape", "ascend", "rotate", null, rotateTrip.message() + "; staircase rotation "
+                        + escapeRotations + "/4 heading " + host.pdir() + " miningAt=" + host.miningAt());
+                host.dbg("escape " + rotateTrip.message() + " at " + p.toShortString() + ": rotating staircase " + host.pdir()
+                        + " (" + escapeRotations + "/4)");
+            } else if (!escapeStair) {
+                var stairTrip = escapeGate.tripAndAcknowledge(me.tickCount, 300);
+                if (stairTrip != null) {
+                    // Pillaring in place (full nightly 50572617995: bouncing at one height until the server
+                    // watchdog killed the tick): dig a staircase out instead. Stay with the staircase until
+                    // the surface: alternating back to pillaring every 200 ticks switched the mining target
+                    // between the pillar roof and the stair cells, resetting mining progress each switch, so
+                    // neither ever finished and no height was ever gained (playthrough run 50595376330,
+                    // iron sword, 480s at y=49). Rotating direction on every completed step spiralled the
+                    // staircase back into its own shaft, so only a blocked step turns.
+                    host.event("escape", "ascend", "staircase", null, stairTrip.message() + " heading " + host.pdir());
+                    host.dbg("escape " + stairTrip.message() + " at y=" + p.getY() + ": digging a staircase " + host.pdir());
+                    escapeStair = true; host.pillarBase(null); host.detour(null);
+                }
+            }
         }
-        else if (me.tickCount - escapeProgressTick > 2400) {
-            // Escaping pre-empts every goal; an escape that gains no height for two minutes
-            // must not freeze the order for its whole cap. Give up escaping and let the
-            // work proceed from here (prospecting digs its own way out anyway).
-            host.dbg("escape gained no height for 2400 ticks at " + p.toShortString() + ": giving up escaping, resuming work"
-                    + " pillarBase=" + host.pillarBase() + " miningAt=" + host.miningAt() + " mining=" + host.mining()
-                    + " headroom=" + headroomBlocker() + " falling=" + host.fallingAbove(p.above(2))
-                    + " scaffoldItem=" + host.scaffoldItem() + " station=" + host.station());
-            host.event("escape", "ascend", "give-up", null, host.mining(), host.mining(),
-                    "no height for 2400 ticks after " + escapeRotations + " rotations miningAt=" + host.miningAt()
-                            + " headroom=" + headroomBlocker());
-            host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); escapeBestY = Integer.MIN_VALUE;
-            if (host.approachTarget() != null) host.clearApproach("escape gave up");
-            escapeCooldownUntil = me.tickCount + 12000; escapeCooldownAt = p.immutable();
-            return false;
-        }
-        else if (!escapeStair && me.tickCount - escapeProgressTick > 300) {
-            // Pillaring in place (full nightly 50572617995: bouncing at one height until the server
-            // watchdog killed the tick): dig a staircase out instead. Stay with the staircase until
-            // the surface: alternating back to pillaring every 200 ticks switched the mining target
-            // between the pillar roof and the stair cells, resetting mining progress each switch, so
-            // neither ever finished and no height was ever gained (playthrough run 50595376330,
-            // iron sword, 480s at y=49). Rotating direction on every completed step spiralled the
-            // staircase back into its own shaft, so only a blocked step turns.
-            host.event("escape", "ascend", "staircase", null, "pillaring gained no height for 300 ticks heading " + host.pdir());
-            host.dbg("escape gained no height at y=" + p.getY() + ": digging a staircase " + host.pdir());
-            escapeStair = true; escapeProgressTick = me.tickCount; host.pillarBase(null); host.detour(null);
+        else {
+            var giveUpTrip = escapeGate.trip(me.tickCount, 2400);
+            if (giveUpTrip != null) {
+                // Escaping pre-empts every goal; an escape that gains no height for two minutes
+                // must not freeze the order for its whole cap. Give up escaping and let the
+                // work proceed from here (prospecting digs its own way out anyway).
+                host.dbg("escape " + giveUpTrip.message() + " at " + p.toShortString() + ": giving up escaping, resuming work"
+                        + " pillarBase=" + host.pillarBase() + " miningAt=" + host.miningAt() + " mining=" + host.mining()
+                        + " headroom=" + headroomBlocker() + " falling=" + host.fallingAbove(p.above(2))
+                        + " scaffoldItem=" + host.scaffoldItem() + " station=" + host.station());
+                host.event("escape", "ascend", "give-up", null, host.mining(), host.mining(),
+                        giveUpTrip.message() + " after " + escapeRotations + " rotations miningAt=" + host.miningAt()
+                                + " headroom=" + headroomBlocker());
+                host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); escapeGate.reset();
+                if (host.approachTarget() != null) host.clearApproach("escape gave up");
+                escapeCooldownUntil = me.tickCount + 12000; escapeCooldownAt = p.immutable();
+                return false;
+            }
         }
         // Escape movement is goto(surfaceCell) through unified navigation: the planner
         // costs pillar vs staircase vs tunnel vs swim in one plan. The hand staircase

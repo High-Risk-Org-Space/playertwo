@@ -4,6 +4,7 @@ import dev.playertwo.core.adapter.AdapterRegistry;
 import dev.playertwo.core.blueprint.Blueprints;
 import dev.playertwo.core.category.finding.Locator;
 import dev.playertwo.core.knowledge.Source;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.core.prospect.OreDepth;
 import dev.playertwo.core.work.Pois;
 import dev.playertwo.mc.CompanionEntity;
@@ -80,8 +81,7 @@ public final class Finder {
     private int prospectDryTicks;
     private BlockPos prospectDryTarget;
     private int prospectDryScanTick;
-    private int prospectAdvanceMark;
-    private int prospectAdvanceTick;
+    private final ProgressGate prospectGate = new ProgressGate("prospect advances");
     private long prospectWaterTicks;
     private long prospectStairTicks;
     private long prospectBranchTicks;
@@ -330,8 +330,7 @@ public final class Finder {
         host.prospectCursor(null);
         host.prospectCyc(0);
         host.prospectK(0);
-        prospectAdvanceMark = 0;
-        prospectAdvanceTick = me.tickCount;
+        prospectGate.reset(me.tickCount);
         prospectDryTicks = 0;
         prospectDryTarget = null;
         prospectDryScanTick = 0;
@@ -386,7 +385,7 @@ public final class Finder {
             if (openSky || wet) {
                 reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, openSky ? "open-sky" : "fluid");
                 prospectMoveTarget = null;
-                prospectAdvanceTick = me.tickCount;
+                prospectGate.reset(me.tickCount);
                 return false;
             }
         }
@@ -395,7 +394,7 @@ public final class Finder {
             reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget,
                     p.distSqr(prospectMoveTarget) <= 9 ? "arrived" : "expired");
             prospectMoveTarget = null;
-            prospectAdvanceTick = me.tickCount;
+            prospectGate.reset(me.tickCount);
             return false;
         }
         host.noteProgress();
@@ -453,8 +452,7 @@ public final class Finder {
                 host.prospectAdvances(0);
                 host.prospectBlocked(0);
                 host.prospectCursor(null);
-                prospectAdvanceMark = 0;
-                prospectAdvanceTick = me.tickCount;
+                prospectGate.reset(me.tickCount);
                 reporter.dbg("prospecting " + blockId + ": branch level y=" + y + " from y=" + me.getBlockY()
                         + (worldgen.isPresent() ? " (worldgen)" : lvl.isPresent() ? " (adapter)" : " (near surface)"));
             }
@@ -464,19 +462,19 @@ public final class Finder {
         }
         host.prospectActive(true);
         host.lastProspectTick(me.tickCount);
-        if (host.prospectAdvances() != prospectAdvanceMark) {
-            prospectAdvanceMark = host.prospectAdvances();
-            prospectAdvanceTick = me.tickCount;
-        } else if (me.tickCount - prospectAdvanceTick > 1200) {
+        prospectGate.observeChange(me.tickCount, host.prospectAdvances(),
+                "advances=" + host.prospectAdvances() + " dir=" + host.pdir());
+        var prospectTrip = prospectGate.tripAndAcknowledge(me.tickCount, 1200);
+        if (prospectTrip != null) {
             prospectWedgedTotal++;
-            reporter.dbg("prospecting wedged at " + me.blockPosition().toShortString() + " heading " + host.pdir() + ": turning");
+            reporter.dbg("prospecting wedged (" + prospectTrip.message() + ") at "
+                    + me.blockPosition().toShortString() + " heading " + host.pdir() + ": turning");
             host.pdir(host.pdir().getClockWise());
             host.prospectBlocked(host.prospectBlocked() + 1);
             host.prospectCursor(null);
             host.prospectCyc(0);
             host.prospectK(0);
             host.resetMining("prospect", "prospect restart");
-            prospectAdvanceTick = me.tickCount;
             if (host.prospectBlocked() >= 8) relocateProspect("wedged");
         }
         BlockPos p = me.blockPosition();

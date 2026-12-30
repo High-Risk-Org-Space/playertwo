@@ -2,10 +2,12 @@ package dev.playertwo.mc.category.breaking;
 
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.knowledge.Source;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.mc.Compat;
 import dev.playertwo.mc.CompanionEntity;
-import java.util.HashSet;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -39,6 +41,8 @@ public final class Breaking {
     private final CompanionEntity me;
     private final BreakingHost host;
     private final CastController cast;
+    private final ProgressGate mineReachGate = new ProgressGate("distance to mining target");
+    private final ProgressGate flattenReachGate = new ProgressGate("distance to flatten target");
 
     // Flatten state: only Breaking reads or writes it.
     private BlockPos flattenAt, flattenTarget;
@@ -117,9 +121,9 @@ public final class Breaking {
             host.endJob(); host.fail("I need a pickaxe to mine " + src.id()); return Status.FAILED;
         }
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
-        if (host.restocking() && host.restock()) { host.noProgress(0); return Status.RUNNING; }
+        if (host.restocking() && host.restock()) { mineReachGate.reset(me.tickCount); host.noProgress(0); return Status.RUNNING; }
         if (host.tearingScaffold()) {
-            if (!host.scaffoldReservation().isScaffoldEmpty() && !host.escaping() && host.tearDownScaffold() == Status.RUNNING) { host.noProgress(0); return Status.RUNNING; }
+            if (!host.scaffoldReservation().isScaffoldEmpty() && !host.escaping() && host.tearDownScaffold() == Status.RUNNING) { mineReachGate.reset(me.tickCount); host.noProgress(0); return Status.RUNNING; }
             host.tearingScaffold(false);
         }
         // Climb back down from a previous step's pillar before scanning or digging for something else.
@@ -172,7 +176,7 @@ public final class Breaking {
                         src.id() + " job=" + host.jobKey() + " anchor=" + (host.jobAnchor() == null ? "none" : host.jobAnchor().toShortString()));
             }
             if (host.target() == null && host.within() != null) { host.endJob(); return Status.FAILED; }
-            host.bestDist(Double.MAX_VALUE); host.noProgress(0);
+            mineReachGate.reset(me.tickCount); host.noProgress(0);
             if (host.target() == null) {
                 if (block.defaultBlockState().is(BlockTags.LOGS) && host.waitingForTree(block)) { host.jobTicks(0); return Status.RUNNING; }
                 // Never reclaim prospecting infrastructure mid-prospect: this teardown mined
@@ -223,14 +227,19 @@ public final class Breaking {
         me.getLookControl().setLookAt(center.x, center.y, center.z);
         double dist = me.getEyePosition().distanceToSqr(center);
         if (dist > REACH_SQ) {
-            if (dist < host.bestDist() - 0.25) { host.bestDist(dist); host.noProgress(0); } else host.noProgress(host.noProgress() + 1);
+            mineReachGate.resetIfKeyChanged(work.immutable(), me.tickCount);
+            mineReachGate.resetIfGap(me.tickCount, 25);
+            mineReachGate.observeMin(me.tickCount, dist, 0.25,
+                    "target=" + work.toShortString() + " distSq=" + String.format(Locale.ROOT, "%.1f", dist));
+            host.noProgress((int) mineReachGate.stalledTicks(me.tickCount));
             // Nothing is unreachable in Minecraft: the goal cell goes to the one
             // navigation component, which walks, digs a staircase or tunnel,
             // bridges, pillars or swims as the route prices it, and escalates
             // itself when walking stops closing. Callers do not steer, watch
             // stall timers, or hand-escalate vanilla movement to digging.
             host.gotoWithinReach(work);
-            if (host.noProgress() > 900) host.giveUp("not closing on target, noProgress=" + host.noProgress());
+            var reachTrip = mineReachGate.trip(me.tickCount, 900);
+            if (reachTrip != null) host.giveUp(reachTrip.message());
             return Status.RUNNING;
         }
         me.getNavigation().stop();
@@ -370,7 +379,7 @@ public final class Breaking {
             host.cleanEmpty();
         }
         host.event("mining", "mineCell", "broken", cell, host.mining(), 0, host.blockName(cell));
-        host.approachBestTick(me.tickCount); // a broken block is progress, even holding position clearing a column
+        host.approachGate().markProgress(me.tickCount, "block broken"); // a broken block is progress, even holding position clearing a column
         resetMining("mineCell", "block broken");
         host.cellProgress().remove(cell);
         return true;
@@ -549,7 +558,7 @@ public final class Breaking {
         return null;
     }
 
-    public void flattenAt(BlockPos mark) { flattenAt = mark; flattenTarget = null; flattenSkipped = 0; host.bestDist(Double.MAX_VALUE); }
+    public void flattenAt(BlockPos mark) { flattenAt = mark; flattenTarget = null; flattenSkipped = 0; flattenReachGate.reset(me.tickCount); }
 
     public Status flatten() {
         if (host.stuckAbort() && flattenTarget != null) { host.skipBlock(flattenTarget, "flatten stuck abort"); flattenTarget = null; flattenSkipped++; }
@@ -557,12 +566,12 @@ public final class Breaking {
             ServerPlayer owner = me.ownerPlayer();
             flattenAt((owner != null ? owner.blockPosition() : me.blockPosition()).below());
         }
-        if (host.restocking() && host.restock()) return Status.RUNNING;
+        if (host.restocking() && host.restock()) { flattenReachGate.reset(me.tickCount); host.noProgress(0); return Status.RUNNING; }
         if (host.detour() != null && host.level().getBlockState(host.detour()).isAir()) host.detour(null);
         if (flattenTarget != null && !host.removable(flattenTarget)) { flattenTarget = null; host.detour(null); resetMining("flatten", "target not removable"); }
         if (flattenTarget == null) {
             flattenTarget = nextToFlatten();
-            resetMining("flatten", "new flatten target"); host.bestDist(Double.MAX_VALUE); host.noProgress(0);
+            resetMining("flatten", "new flatten target"); flattenReachGate.reset(me.tickCount); host.noProgress(0);
             if (flattenTarget == null) {
                 if (!host.scaffoldReservation().isScaffoldEmpty()) return host.tearDownScaffold();
                 flattenAt = null;
@@ -574,8 +583,13 @@ public final class Breaking {
         me.getLookControl().setLookAt(c.x, c.y, c.z);
         double dist = me.getEyePosition().distanceToSqr(c);
         if (dist > REACH_SQ) {
-            if (dist < host.bestDist() - 0.25) { host.bestDist(dist); host.noProgress(0); }
-            else if (host.noProgress(host.noProgress() + 1) > 80) { host.skipBlock(flattenTarget, "flatten no progress"); flattenTarget = null; flattenSkipped++; return Status.RUNNING; }
+            flattenReachGate.resetIfKeyChanged(work.immutable(), me.tickCount);
+            flattenReachGate.resetIfGap(me.tickCount, 25);
+            flattenReachGate.observeMin(me.tickCount, dist, 0.25,
+                    "flatten=" + work.toShortString() + " distSq=" + String.format(Locale.ROOT, "%.1f", dist));
+            host.noProgress((int) flattenReachGate.stalledTicks(me.tickCount));
+            var trip = flattenReachGate.trip(me.tickCount, 80);
+            if (trip != null) { host.skipBlock(flattenTarget, trip.message()); flattenTarget = null; flattenSkipped++; return Status.RUNNING; }
             host.gotoWithinReach(work); // pillar/stair/walk costed in one plan; no climbToward special case
             return Status.RUNNING;
         }

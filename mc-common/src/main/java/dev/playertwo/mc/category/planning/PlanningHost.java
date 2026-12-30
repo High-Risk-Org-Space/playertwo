@@ -7,6 +7,7 @@ import dev.playertwo.core.knowledge.SeenIndex;
 import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.nav.ApproachPath;
 import dev.playertwo.core.nav.PathCommitment;
+import dev.playertwo.core.nav.ProgressGate;
 import dev.playertwo.core.nav.SkipRegistry;
 import dev.playertwo.core.plan.SearchCoverage;
 import dev.playertwo.core.plan.SearchPlan;
@@ -146,18 +147,10 @@ public interface PlanningHost {
     int scanCooldown();
     void scanCooldown(int value);
 
-    BlockPos wdAnchor();
-    void wdAnchor(BlockPos value);
-    int wdProgressTick();
-    void wdProgressTick(int value);
     int wdWorkTick();
     void wdWorkTick(int value);
-    int wdInv();
-    void wdInv(int value);
     int stuckLevel();
     void stuckLevel(int value);
-    float wdMining();
-    void wdMining(float value);
     boolean stuckFlag();
     void stuckFlag(boolean value);
     boolean pendingAbort();
@@ -172,12 +165,8 @@ public interface PlanningHost {
     void searchLegTarget(BlockPos value);
     int searchLegUntil();
     void searchLegUntil(int value);
-    int searchLegProgressAt();
-    void searchLegProgressAt(int value);
     int searchDwellUntil();
     void searchDwellUntil(int value);
-    double searchLegBestDist();
-    void searchLegBestDist(double value);
 
     boolean prospectActive();
     void prospectActive(boolean value);
@@ -220,10 +209,7 @@ public interface PlanningHost {
     void approachRestockTried(boolean value);
     boolean approachPartial();
     void approachPartial(boolean value);
-    double approachBestDist();
-    void approachBestDist(double value);
-    int approachBestTick();
-    void approachBestTick(int value);
+    ProgressGate approachGate();
     boolean approachBackingUp();
     void approachBackingUp(boolean value);
     PathCommitment commitment();

@@ -86,6 +86,7 @@ public final class ComponentMap {
             c("core/src/main/java/dev/playertwo/core/nav/ApproachPath.java", "ApproachPath", cat(Category.NAVIGATION), "voxel pathfinding to within reach"),
             c("core/src/main/java/dev/playertwo/core/nav/Navigate.java", "Navigate", cat(Category.NAVIGATION), "route decision as costed legs"),
             c("core/src/main/java/dev/playertwo/core/nav/PathCommitment.java", "PathCommitment", cat(Category.NAVIGATION), "one committed path at a time"),
+            c("core/src/main/java/dev/playertwo/core/nav/ProgressGate.java", "ProgressGate", cat(Category.NAVIGATION), "deterministic tick-clock progress/stall detector keyed by observable metrics"),
             c("core/src/main/java/dev/playertwo/core/nav/SkipRegistry.java", "SkipRegistry", cat(Category.NAVIGATION), "skipped-cell reasons and state change"),
             c("core/src/main/java/dev/playertwo/core/plan/Composition.java", "Composition", GOAL, "goal decomposition into primitives"),
             c("core/src/main/java/dev/playertwo/core/plan/Estimates.java", "Estimates", GOAL, "rough item prices for the planner"),
