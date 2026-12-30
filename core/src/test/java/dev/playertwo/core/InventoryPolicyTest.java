@@ -55,12 +55,16 @@ class InventoryPolicyTest {
                 List.of(Ingredient.of(3, "minecraft:iron_ingot"), Ingredient.of(2, "minecraft:stick")),
                 "minecraft:iron_pickaxe", 1);
 
+        var hand = new RecipeSupport(RecipeSupport.Mode.HAND, null, 1.0);
+        var furnace = new RecipeSupport(RecipeSupport.Mode.STATION, "minecraft:furnace", 1.0, List.of("minecraft:coal"));
+        var table = new RecipeSupport(RecipeSupport.Mode.STATION, "minecraft:crafting_table", 1.0);
+
         // Plan gathers 1 log (shortfall for 2 logs total) -> crafts 8 planks -> crafts 1 chest:
         // planks are produced in-plan (0 reserved), only the 1 held log shortfall is reserved.
         var plan = List.<Step>of(
                 new Step.Gather("minecraft:oak_log", 1, new Source(Source.Kind.BLOCK, "minecraft:oak_log", 1, 1)),
-                new Step.Craft(planks, 2, RecipeSupport.HAND),
-                new Step.Craft(chest, 1, RecipeSupport.HAND));
+                new Step.Craft(planks, 2, hand),
+                new Step.Craft(chest, 1, hand));
         var reserved = InventoryPolicy.reservedForPlan(
                 Map.of(), new Goal.Obtain("minecraft:chest", 1), plan, null, false);
         assertEquals(0, reserved.getOrDefault("minecraft:oak_planks", 0));
@@ -70,8 +74,8 @@ class InventoryPolicyTest {
         // Head smelting step produces 3 iron_ingot for downstream iron_pickaxe:
         // with skipHeadCraftInputs=true, neither iron_ingot nor already-loaded raw_iron is reserved.
         var smeltPlan = List.<Step>of(
-                new Step.Craft(smeltIron, 3, new RecipeSupport(true, "minecraft:furnace", false, List.of(), List.of())),
-                new Step.Craft(ironPick, 1, new RecipeSupport(true, "minecraft:crafting_table", false, List.of(), List.of())));
+                new Step.Craft(smeltIron, 3, furnace),
+                new Step.Craft(ironPick, 1, table));
         var fuelReserved = InventoryPolicy.reservedForPlan(
                 Map.of(), new Goal.Obtain("minecraft:iron_pickaxe", 1), smeltPlan, null, true);
         assertEquals(0, fuelReserved.getOrDefault("minecraft:iron_ingot", 0));
