@@ -256,7 +256,7 @@ public final class Navigation {
         if (dist <= REACH_SQ
                 && !me.blockPosition().equals(work) && !me.blockPosition().below().equals(work)) {
             me.getNavigation().stop();
-            gotoReachTarget = null;
+            gotoReachGate.reset();
             return true;
         }
         // In or on the work cell (standing on the crafting table, build
@@ -1529,7 +1529,7 @@ public final class Navigation {
     public boolean ascend() {
         if (level().dimensionType().hasCeiling()) {
             host.escaping(false); escapeStair = false; escapeRotations = 0;
-            host.pillarBase(null); host.detour(null); escapeBestY = Integer.MIN_VALUE;
+            host.pillarBase(null); host.detour(null); escapeGate.reset();
             if (host.approachTarget() != null) host.clearApproach("escape ended in ceilinged dimension");
             return false;
         }
