@@ -77,13 +77,19 @@ class CastStateMachineTest {
         assertEquals(lava, sm.lavaAnchor());
         assertEquals(water, sm.waterAnchor());
 
+        assertNotNull(sm.transition(Phase.MOVE_TO_LAVA, "moving to lava"));
         Transition invLava = sm.invalidateLavaAnchor("skipped in SkipRegistry");
         assertNotNull(invLava);
+        assertEquals(Phase.MOVE_TO_LAVA, invLava.from());
+        assertEquals(Phase.FIND_LAVA, invLava.to());
         assertNull(sm.lavaAnchor());
         assertEquals(Phase.FIND_LAVA, sm.phase());
 
+        assertNotNull(sm.transition(Phase.MOVE_TO_WATER, "moving to water"));
         Transition invWater = sm.invalidateWaterAnchor("water source drained");
         assertNotNull(invWater);
+        assertEquals(Phase.MOVE_TO_WATER, invWater.from());
+        assertEquals(Phase.FIND_WATER, invWater.to());
         assertNull(sm.waterAnchor());
         assertEquals(Phase.FIND_WATER, sm.phase());
     }
