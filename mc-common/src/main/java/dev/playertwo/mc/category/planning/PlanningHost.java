@@ -189,7 +189,7 @@ public interface PlanningHost {
     void pillarBase(BlockPos value);
     BlockPos detour();
     void detour(BlockPos value);
-    Deque<BlockPos> scaffold();
+    dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation();
     boolean restocking();
     void restocking(boolean value);
     BlockPos restockAt();

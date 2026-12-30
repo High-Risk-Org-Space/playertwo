@@ -78,7 +78,7 @@ public interface CommunicationHost {
     int jobTicks();
     int jobTotalTicks();
     BlockPos jobAnchor();
-    Object scaffold();
+    String scaffoldSummary();
     int prospectY();
     Direction pdir();
     BlockPos prospectCursor();

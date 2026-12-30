@@ -222,7 +222,7 @@ public final class Reporter {
         out.add("activity: " + activity() + " problem=" + problem() + " stuckLevel=" + host.stuckLevel() + " escaping=" + host.escaping());
         out.add("job: key=" + host.jobKey() + " ticks=" + host.jobTicks() + "/" + host.jobTotalTicks() + " anchor=" + host.jobAnchor()
                 + " target=" + host.target() + " detour=" + host.detour() + " station=" + host.station() + " restocking=" + host.restocking()
-                + " scaffold=" + host.scaffold() + " skipped=" + host.skipRegistrySize());
+                + " scaffold=" + host.scaffoldSummary() + " skipped=" + host.skipRegistrySize());
         out.add("prospect: id=" + host.prospectId() + " active=" + host.prospectActive() + " y=" + host.prospectY() + " heading=" + host.pdir()
                 + " cursor=" + host.prospectCursor() + " cyc=" + host.prospectCyc() + " k=" + host.prospectK()
                 + " advances=" + host.prospectAdvances() + " blocked=" + host.prospectBlocked() + " lastTick=" + host.lastProspectTick()

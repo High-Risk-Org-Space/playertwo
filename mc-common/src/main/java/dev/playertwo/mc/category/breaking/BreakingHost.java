@@ -64,7 +64,7 @@ public interface BreakingHost {
     boolean restocking();
     boolean tearingScaffold();
     boolean tearingScaffold(boolean value);
-    Deque<BlockPos> scaffold();
+    dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation();
     boolean escaping();
     String jobKey();
     String scaffoldJob();
