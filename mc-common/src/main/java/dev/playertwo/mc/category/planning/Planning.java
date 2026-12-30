@@ -8,6 +8,7 @@ import dev.playertwo.core.nav.ApproachPath;
 import dev.playertwo.mc.Compat;
 import dev.playertwo.mc.KnowledgeLoader;
 import dev.playertwo.mc.WorldData;
+import dev.playertwo.mc.category.finding.DryShoreLocator;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,6 +19,7 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.block.Block;
 
 /**
@@ -356,11 +358,15 @@ public final class Planning {
         }
         if (host.searchLegTarget() == null) {
             int[] xz = host.searchPlan().legTarget();
-            int y = host.level().hasChunk(xz[0] >> 4, xz[1] >> 4)
-                    ? host.level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, xz[0], xz[1])
-                    : host.me().blockPosition().getY();
-            BlockPos leg = new BlockPos(xz[0], y, xz[1]);
-            if (src.search() == Source.Search.WATERSIDE || src.search() == Source.Search.CAST) {
+            boolean hasCeiling = host.level().dimensionType().hasCeiling();
+            int fallbackY = host.jobAnchor() != null && hasCeiling
+                    ? host.jobAnchor().getY() : host.me().blockPosition().getY();
+            boolean waterside = src.search() == Source.Search.WATERSIDE || src.search() == Source.Search.CAST;
+            boolean wantDrySnap = !hasCeiling && !waterside && !waterTarget(src);
+            DryShoreLocator.Result resolved = DryShoreLocator.resolveColumn(
+                    host.level(), xz[0], xz[1], fallbackY, wantDrySnap ? 24 : 0, wantDrySnap, host::skipBlocked);
+            BlockPos leg = resolved.pos();
+            if (waterside && !hasCeiling) {
                 BlockPos water = host.waterEdgeNear(leg, 32);
                 if (water != null) leg = water;
             }
@@ -369,7 +375,8 @@ public final class Planning {
             host.searchLegUntil(host.me().tickCount + (int) (dist * 40) + 1200);
             host.searchLegBestDist(dist); host.searchLegProgressAt(host.me().tickCount);
             host.event("gather", "search", "leg", host.searchLegTarget(),
-                    src.id() + " kind=" + src.search() + " " + host.searchPlan().describe() + " covered=" + host.coverage().covered());
+                    src.id() + " kind=" + src.search() + " " + host.searchPlan().describe()
+                            + " covered=" + host.coverage().covered() + " col=" + resolved.reason());
         }
         double dist = Math.sqrt(host.me().blockPosition().distSqr(host.searchLegTarget()));
         String outcome = null;
@@ -390,6 +397,17 @@ public final class Planning {
         }
         host.travelNav(host.searchLegTarget());
         return Status.RUNNING;
+    }
+
+    private static boolean waterTarget(Source src) {
+        if (src.kind() != Source.Kind.MOB) return false;
+        var rl = Compat.id(src.id());
+        if (!BuiltInRegistries.ENTITY_TYPE.containsKey(rl)) return false;
+        var cat = BuiltInRegistries.ENTITY_TYPE.get(rl).getCategory();
+        return cat == MobCategory.WATER_CREATURE
+                || cat == MobCategory.WATER_AMBIENT
+                || cat == MobCategory.UNDERGROUND_WATER_CREATURE
+                || cat == MobCategory.AXOLOTLS;
     }
 
     public void giveUp(String reason) {

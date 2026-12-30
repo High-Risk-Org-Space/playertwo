@@ -5,6 +5,7 @@ import dev.playertwo.core.knowledge.Source;
 import dev.playertwo.core.nav.ApproachPath;
 import dev.playertwo.mc.CompanionEntity;
 import dev.playertwo.mc.WorldData;
+import dev.playertwo.mc.category.finding.DryShoreLocator;
 import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -636,15 +637,7 @@ public final class Navigation {
     public boolean solid(BlockPos p) { return !level().getBlockState(p).getCollisionShape(level(), p).isEmpty(); }
 
     public BlockPos nearestDrySpot() {
-        BlockPos c = me.blockPosition(), best = null; double bd = Double.MAX_VALUE;
-        for (BlockPos p : BlockPos.betweenClosed(c.offset(-10, -3, -10), c.offset(10, 8, 10))) {
-            double d = p.distSqr(c);
-            if (d >= bd) continue;
-            BlockState floor = level().getBlockState(p.below());
-            if (floor.getCollisionShape(level(), p.below()).isEmpty()) continue;
-            if (open(p) && open(p.above())) { bd = d; best = p.immutable(); }
-        }
-        return best;
+        return DryShoreLocator.findLocalDry(level(), me.blockPosition(), 10, -3, 8, 0, false, p -> false).pos();
     }
 
     public boolean open(BlockPos p) { return level().getBlockState(p).getCollisionShape(level(), p).isEmpty() && level().getFluidState(p).isEmpty(); }

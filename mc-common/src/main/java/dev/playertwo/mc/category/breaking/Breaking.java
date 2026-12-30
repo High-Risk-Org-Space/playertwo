@@ -79,6 +79,7 @@ public final class Breaking {
 
     /** Known water edge near a leg target (loaded chunks only), or null. */
     public BlockPos waterEdgeNear(BlockPos near, int radius) {
+        if (host.level().dimensionType().hasCeiling()) return null;
         BlockPos best = null; double bestD = Double.MAX_VALUE;
         for (int x = -radius; x <= radius; x += 4) for (int z = -radius; z <= radius; z += 4) {
             int wx = near.getX() + x, wz = near.getZ() + z;

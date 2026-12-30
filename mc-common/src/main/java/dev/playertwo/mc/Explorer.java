@@ -6,11 +6,13 @@ import dev.playertwo.core.category.finding.Exploration;
 import dev.playertwo.core.category.finding.Exploration.Bearing;
 import dev.playertwo.core.category.finding.Exploration.Point;
 import dev.playertwo.core.category.finding.Locator;
+import dev.playertwo.mc.category.finding.DryShoreLocator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -18,7 +20,8 @@ import net.minecraft.world.entity.monster.Blaze;
 import net.minecraft.world.entity.projectile.EyeOfEnder;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -80,7 +83,11 @@ final class Explorer {
 
     // portal travel / end entry
     private boolean portalLegTried;
-    private int endStartedAt, endProgressTick, digTurns;
+    private int endStartedAt, endProgressTick, digTurns, oceanProbes, seafloorUntil;
+    private boolean searchingDryLand, oceanFloorEntryTried;
+    private BlockPos seafloorTarget;
+    private Point endOrigin;
+    private final List<Point> triedShafts = new ArrayList<>();
     private double endBest;
     private int digDir; // 0 east, 1 south, 2 west, 3 north
     private int digY;
@@ -138,6 +145,13 @@ final class Explorer {
         endBest = Double.MAX_VALUE;
         digDir = 0;
         digTurns = 0;
+        oceanProbes = 0;
+        searchingDryLand = false;
+        oceanFloorEntryTried = false;
+        seafloorTarget = null;
+        seafloorUntil = 0;
+        endOrigin = goal.kind().equals("end") ? here() : null;
+        triedShafts.clear();
         cachedEmptyFrames = java.util.List.of();
         cachedPortal = null;
         digY = me.getBlockY();
@@ -378,6 +392,18 @@ final class Explorer {
     }
 
     private Status walkLeg() {
+        if (afterLeg.equals("end") && searchingDryLand && me.tickCount % 20 == 0) {
+            DryShoreLocator.Result dryRes = findDryShaftSite();
+            if (dryRes.found()) {
+                searchingDryLand = false;
+                Point dry = new Point(dryRes.pos().getX() + 0.5, dryRes.pos().getZ() + 0.5);
+                triedShafts.add(dry);
+                body.dbg("explore: spotted dry shaft site while probing at " + dryRes.pos().toShortString()
+                        + " (" + dryRes.reason() + ")");
+                beginLeg(dry, "end");
+                return Status.RUNNING;
+            }
+        }
         Point at = here();
         double away = at.dist(legTo);
         if (away <= 6) return legArrived();
@@ -436,13 +462,10 @@ final class Explorer {
         return Status.RUNNING;
     }
 
-    /** Where to aim the walk: surface height where there is a sky and the chunk is loaded, else our own level. */
+    /** Where to aim the walk: surface height where open-sky and loaded, else our own level (or ceilinged dry floor). */
     private BlockPos waypoint(Point aim) {
         int x = (int) Math.floor(aim.x()), z = (int) Math.floor(aim.z());
-        int y = me.getBlockY();
-        if (body.level().dimensionType().hasSkyLight() && body.level().hasChunk(x >> 4, z >> 4))
-            y = body.level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-        return new BlockPos(x, y, z);
+        return DryShoreLocator.resolveColumn(body.level(), x, z, me.getBlockY(), 0, false, null).pos();
     }
 
     // ---- portal travel and entering the end ----------------------------------------------------
@@ -574,7 +597,97 @@ final class Explorer {
             body.fail("I dug down to " + me.getBlockY() + " and found no end portal room - the stronghold estimate must be off");
             return Status.FAILED;
         }
+        Status waterEntry = handleSurfaceWater();
+        if (waterEntry != null) return waterEntry;
         return digStair();
+    }
+
+    /** Avoid burning shaft starts in open ocean water: locate dry shore or shallow seafloor via DryShoreLocator. */
+    private Status handleSurfaceWater() {
+        if (seafloorTarget != null) return stepSeafloorEntry();
+        BlockPos p = me.blockPosition();
+        if (body.level().dimensionType().hasCeiling() || p.getY() < 52) return null;
+        if (body.level().getFluidState(p).isEmpty() && body.level().getFluidState(p.above()).isEmpty()) return null;
+        DryShoreLocator.Result dryRes = findDryShaftSite();
+        if (dryRes.found()) {
+            Point dry = new Point(dryRes.pos().getX() + 0.5, dryRes.pos().getZ() + 0.5);
+            if (here().dist(dry) >= 6) {
+                triedShafts.add(dry);
+                searchingDryLand = false;
+                body.dbg("end: surface water at " + p.toShortString() + ", moving to dry shaft site "
+                        + dryRes.pos().toShortString() + " (" + dryRes.reason() + ")");
+                beginLeg(dry, "end");
+                return Status.RUNNING;
+            }
+        }
+        Point originPt = endOrigin != null ? endOrigin : here();
+        if (oceanProbes < 4) {
+            int[][] probes = {{48, 0}, {-48, 0}, {0, 48}, {0, -48}};
+            Point probe = originPt.plus(probes[oceanProbes][0], probes[oceanProbes][1]);
+            oceanProbes++;
+            searchingDryLand = true;
+            body.dbg("end: surface ocean around " + p.toShortString() + " (" + dryRes.reason()
+                    + "), probing #" + oceanProbes + " -> " + (int) probe.x() + ", " + (int) probe.z());
+            beginLeg(probe, "end");
+            return Status.RUNNING;
+        }
+        if (!oceanFloorEntryTried) {
+            oceanFloorEntryTried = true;
+            BlockPos originPos = new BlockPos((int) Math.floor(originPt.x()), p.getY(), (int) Math.floor(originPt.z()));
+            DryShoreLocator.Result floorRes = DryShoreLocator.findSeafloorSite(
+                    body.level(), originPos, 48, 34, 58, body::skipBlocked);
+            if (floorRes.found()) {
+                seafloorTarget = floorRes.pos();
+                seafloorUntil = me.tickCount + 800;
+                body.dbg("end: no dry land near ocean stronghold, entering via seafloor at "
+                        + seafloorTarget.toShortString() + " (" + floorRes.reason() + ")");
+                return stepSeafloorEntry();
+            }
+            body.dbg("end: no dry land or shallow seafloor entry found (" + floorRes.reason() + ")");
+        }
+        return null;
+    }
+
+    private DryShoreLocator.Result findDryShaftSite() {
+        Point originPt = endOrigin != null ? endOrigin : here();
+        BlockPos originPos = new BlockPos((int) Math.floor(originPt.x()), me.getBlockY(), (int) Math.floor(originPt.z()));
+        return DryShoreLocator.findDryShore(
+                body.level(), originPos, 80, 48, 58, body.level().getMaxBuildHeight() - 2,
+                2, true, 0, pos -> {
+                    if (body.skipBlocked(pos)) return true;
+                    Point cand = new Point(pos.getX() + 0.5, pos.getZ() + 0.5);
+                    if (here().dist(cand) < 12) return true;
+                    return triedShafts.stream().anyMatch(t -> t.dist(cand) < 24);
+                });
+    }
+
+    private Status stepSeafloorEntry() {
+        if (me.tickCount > seafloorUntil) { seafloorTarget = null; return null; }
+        ServerLevel level = body.level();
+        if (me.getBlockY() > seafloorTarget.getY() - 3 && me.blockPosition().distSqr(seafloorTarget) > 12) {
+            body.travelNav(seafloorTarget);
+            return Status.RUNNING;
+        }
+        BlockPos roof = seafloorTarget.below();
+        for (int dy = 1; dy <= 3; dy++) {
+            BlockPos c = seafloorTarget.below(dy);
+            BlockState st = level.getBlockState(c);
+            if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
+                if (!body.mayChange(c)) { seafloorTarget = null; return null; }
+                body.fakePlayer().gameMode.destroyBlock(c);
+                return Status.RUNNING;
+            }
+        }
+        if (me.getBlockY() > seafloorTarget.getY() - 3) {
+            body.travelNav(seafloorTarget.below(3));
+            return Status.RUNNING;
+        }
+        if (!level.getBlockState(roof).isSolid()) {
+            String scaffold = body.scaffoldItem();
+            if (scaffold != null && body.mayChange(roof)) body.placeScaffold(roof, scaffold);
+        }
+        seafloorTarget = null;
+        return Status.RUNNING;
     }
 
     /** One staircase step down in the current dig direction; turns aside from fluids and every 16 blocks down. */
