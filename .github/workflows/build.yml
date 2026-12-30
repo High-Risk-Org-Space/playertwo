@@ -94,7 +94,7 @@ jobs:
           exit $failed
       - if: success() # jars downloadable from every green gate, not only dev publishes
         uses: actions/upload-artifact@v4
-        with: { name: jars, retention-days: 7, path: out/*.jar, if-no-files-found: error }
+        with: { name: jars, retention-days: 3, path: out/*.jar, if-no-files-found: error }
 
   # ---- intention-based tests ----
   # Matched scenarios are sharded 4-10 per machine, at most 10 machines at
@@ -288,7 +288,7 @@ jobs:
     timeout-minutes: 15
     # never cancelled halfway; an older run that is still queued is replaced and, anyway, fails the tip check
     concurrency: { group: publish-dev, cancel-in-progress: false }
-    permissions: { contents: write }
+    permissions: { contents: write, actions: write }
     outputs:
       published: ${{ steps.release.outputs.published }}
     steps:
@@ -394,6 +394,19 @@ jobs:
                  | {tag: .tag_name, n: (.tag_name | split("+")[1] | tonumber)}]
             | sort_by(.n) | reverse | .[5:] | .[].tag' \
             | while read -r old; do gh release delete "$old" --yes --cleanup-tag -R "$GITHUB_REPOSITORY" || true; done
+      - name: Delete this run's artifacts (release published)
+        if: steps.release.outputs.published == 'true'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # Release now holds the jars; run artifacts are redundant. Never fail the release on cleanup.
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" -q '.artifacts[].id' 2>&1) || { echo "::warning::artifact cleanup: could not list artifacts: $ids"; exit 0; }
+          for id in $ids; do
+            if gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" >/dev/null 2>&1; then
+              echo "deleted artifact $id"
+            else
+              echo "::warning::artifact cleanup: failed to delete artifact $id"
+            fi
+          done
       - name: Remove a half-made draft
         if: failure() || cancelled()
         env: { GH_TOKEN: "${{ github.token }}" }
