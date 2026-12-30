@@ -2894,6 +2894,16 @@ final class EntityBody implements Body {
         public int noProgress(int value) { noProgress = value; return noProgress; }
         public boolean prospectActive() { return prospectActive; }
         public boolean prospectActive(boolean value) { prospectActive = value; return prospectActive; }
+        public String prospectId() { return prospectId; }
+        public void prospectId(String id) { prospectId = id; }
+        public void prospectY(int y) { prospectY = y; }
+        public int prospectCyc() { return prospectCyc; }
+        public int prospectAdvances() { return prospectAdvances; }
+        public int prospectBlocked() { return prospectBlocked; }
+        public net.minecraft.core.Direction pdir() { return pdir; }
+        public void pdir(net.minecraft.core.Direction dir) { pdir = dir; }
+        public BlockPos prospectCursor() { return prospectCursor; }
+        public void prospectCursor(BlockPos pos) { prospectCursor = pos; }
         public int lastProspectTick() { return lastProspectTick; }
         public int lastProspectTick(int value) { lastProspectTick = value; return lastProspectTick; }
         public boolean restocking() { return restocking; }
@@ -2937,7 +2947,12 @@ final class EntityBody implements Body {
         public void endJob() { EntityBody.this.endJob(); }
         public void travelNav(BlockPos to) { EntityBody.this.travelNav(to); }
         public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
+        public void clearApproach(String reason) { EntityBody.this.clearApproach(reason); }
         public void clearSearchLeg() { searchLegTarget = null; }
+        public int surfaceAround() { return EntityBody.this.surfaceAround(); }
+        public BlockPos placeableStandCell() { return EntityBody.this.placeableStandCell(); }
+        public void relocateProspect(String reason) { EntityBody.this.relocateProspect(reason); }
+        public boolean prospectMoveStep() { return EntityBody.this.prospectMoveStep(); }
         public Status searchStep(Source src, boolean dwellAtEndpoint) { return EntityBody.this.searchStep(src, dwellAtEndpoint); }
         public boolean stairDown(BlockPos p) { return EntityBody.this.stairDown(p); }
         public boolean stairUp(BlockPos p) { return EntityBody.this.stairUp(p); }

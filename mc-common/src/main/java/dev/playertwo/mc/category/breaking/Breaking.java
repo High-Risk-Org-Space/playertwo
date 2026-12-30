@@ -38,6 +38,7 @@ public final class Breaking {
 
     private final CompanionEntity me;
     private final BreakingHost host;
+    private final CastController cast;
 
     // Flatten state: only Breaking reads or writes it.
     private BlockPos flattenAt, flattenTarget;
@@ -48,6 +49,7 @@ public final class Breaking {
     public Breaking(CompanionEntity me, BreakingHost host) {
         this.me = me;
         this.host = host;
+        this.cast = new CastController(me, this, host);
     }
 
     private ServerLevel level() {
@@ -57,6 +59,9 @@ public final class Breaking {
     /** Zero the live mining progress, recording who did it and how much was lost. Per-cell
      *  progress is kept, so returning to the cell resumes instead of starting over. */
     public void resetMining(String caller, String reason) {
+        if ("endJob".equals(caller) || "gather".equals(caller)) {
+            cast.reset(reason);
+        }
         if (host.mining() > 0) {
             host.event("mining", caller, "reset", host.miningAt(), host.mining(), 0, reason);
             if (host.miningAt() != null) host.cellProgress().put(host.miningAt(), host.mining()); // resume this cell later
@@ -94,57 +99,12 @@ public final class Breaking {
     }
 
     /**
-     * Cast source (obsidian): seen block is mined by mineStep; unseen, make it.
-     * Fill a water bucket at seen water, find lava (seen, or branch-dig to the
-     * lava level), pour water onto a lava source, mine the cast obsidian.
-     * No bucket and no lava/water route fails with that reason instead of
-     * "couldn't find or reach" with no route (nether, run 51483212093).
+     * Cast source (obsidian): seen block is mined by mineStep; unseen, delegated to
+     * {@link CastController} (fill water -> find/tunnel to lava -> pour -> wait fluid
+     * tick -> mine water-quenched obsidian -> reclaim water).
      */
     public Status castStep(Source src) {
-        BlockPos lava = host.findBlock(net.minecraft.world.level.block.Blocks.LAVA);
-        if (lava != null && !host.level().getFluidState(lava).isSource()) lava = null;
-        if (host.count("minecraft:water_bucket") > 0 && lava != null) {
-            if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(lava)) > REACH_SQ) {
-                host.travelNav(lava.above(2));
-                return Status.RUNNING;
-            }
-            BlockPos pour = lava.above();
-            if (host.mayChange(pour) && host.level().getBlockState(pour).canBeReplaced()) {
-                host.level().setBlock(pour, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
-                // removeItems already stows the empty bucket crafting remainder for water_bucket.
-                host.removeItems("minecraft:water_bucket", 1);
-                host.event("gather", "castStep", "pour", lava, "water on lava source, casting " + src.id());
-                host.scanCooldown(0);
-            }
-            return Status.RUNNING;
-        }
-        if (host.count("minecraft:water_bucket") == 0) {
-            if (host.count("minecraft:bucket") == 0) {
-                host.endJob(); host.fail("I need a bucket to cast " + src.id() + " from lava and water");
-                return Status.FAILED;
-            }
-            BlockPos water = host.findBlock(net.minecraft.world.level.block.Blocks.WATER);
-            if (water != null && host.level().getFluidState(water).isSource()) {
-                if (me.getEyePosition().distanceToSqr(Vec3.atCenterOf(water)) > REACH_SQ) {
-                    host.travelNav(water.above(1));
-                    return Status.RUNNING;
-                }
-                host.removeItems("minecraft:bucket", 1);
-                host.giveItem("minecraft:water_bucket", 1);
-                host.event("gather", "castStep", "fill", water, "filled water bucket for casting");
-                return Status.RUNNING;
-            }
-            return host.searchStep(src, false);
-        }
-        // Water carried, no lava in sight: dig to the lava level and branch.
-        host.prospectActive(true);
-        host.lastProspectTick(me.tickCount);
-        int lavaY = host.level().getMinBuildHeight() + 10;
-        BlockPos p = me.blockPosition();
-        if (p.getY() > lavaY + 1) { host.stairDown(p); return Status.RUNNING; }
-        if (p.getY() < lavaY - 1) { host.stairUp(p); return Status.RUNNING; }
-        host.branch(p);
-        return Status.RUNNING;
+        return cast.step(src, true);
     }
 
     public Status mineStep(Source src) {
@@ -171,12 +131,17 @@ public final class Breaking {
         if (host.detour() != null && host.level().getBlockState(host.detour()).isAir()) { host.detour(null); resetMining("mineStep", "detour already air"); }
         if (host.target() != null && !host.level().getBlockState(host.target()).is(block) && !host.wanted().contains(host.level().getBlockState(host.target()).getBlock()) && !host.target().equals(host.chopping())) { host.target(null); host.detour(null); resetMining("mineStep", "target no longer wanted block"); }
         if (host.target() == null) {
+            if (cast.waitingForFluidTick(src, me.tickCount)) {
+                host.holdPosition();
+                return Status.RUNNING;
+            }
             if (host.scanCooldown(host.scanCooldown() - 1) > 0) {
                 if (host.prospectActive() && host.prospecting(src.id()) && host.prospect(block, src.id(), src.prospectable())) return Status.RUNNING;
                 // Active search leg is ticked every tick between scans:
                 // steering only on scan ticks took 2340t for 38 blocks
                 // (arena 51514579994 ring0 bearing225 at cap).
                 else if (host.searchLegTarget() != null) return host.searchStep(src, false);
+                else if (src.search() == Source.Search.CAST && (host.approachTarget() == null || cast.ownsApproach(host.approachTarget()))) return cast.step(src, false);
                 // Active drop/approach route must also be ticked every tick between scans:
                 // running followApproach only when scanCooldown hits 0 gave 1 tick of
                 // movement per 20 ticks, timing out pillar jumps and firing the 100-tick
@@ -193,7 +158,7 @@ public final class Breaking {
                 host.target(host.findBlock(any));
                 if (host.target() == null) host.target(floorOre(any));
             }
-            if (host.target() == null && host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
+            if (host.target() == null && !cast.suppressDropApproach(src, me.isInWater()) && host.approachDrops()) return Status.RUNNING; // collect what we just broke before digging more
             if (host.target() == null) {
                 host.target(host.findBlock(any));
                 // Branch tunnels at y=-47 walk on the diamond/iron band at y=-48.
@@ -201,8 +166,11 @@ public final class Breaking {
                 // (flooded diamond: standing on deepslate_diamond_ore, target=none).
                 if (host.target() == null && src.prospectable()) host.target(floorOre(any));
             }
-            if (host.target() != null) host.event("gather", "mineStep", "target-acquired", host.target(),
-                    src.id() + " job=" + host.jobKey() + " anchor=" + (host.jobAnchor() == null ? "none" : host.jobAnchor().toShortString()));
+            if (host.target() != null) {
+                if (src.search() == Source.Search.CAST) cast.onTargetAcquired();
+                host.event("gather", "mineStep", "target-acquired", host.target(),
+                        src.id() + " job=" + host.jobKey() + " anchor=" + (host.jobAnchor() == null ? "none" : host.jobAnchor().toShortString()));
+            }
             if (host.target() == null && host.within() != null) { host.endJob(); return Status.FAILED; }
             host.bestDist(Double.MAX_VALUE); host.noProgress(0);
             if (host.target() == null) {
