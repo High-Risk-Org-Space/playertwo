@@ -32,6 +32,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.valueproviders.IntProvider;
@@ -715,7 +716,10 @@ public final class Finder {
                     if (!blocks.contains(s.getBlock()) || host.isSkipped(m) || !host.withinArea(m)) continue;
                     if (KnowledgeLoader.grows(s.getBlock()) && !KnowledgeLoader.ripe(s)) continue;
                     boolean logs = s.is(BlockTags.LOGS), wet = !s.getFluidState().isEmpty(), bulk = isBulk(s);
-                    if (!wet && !logs && !s.hasBlockEntity() && host.unsafe(m)) continue;
+                    boolean safeCastObsidian = s.is(Blocks.OBSIDIAN)
+                            && level().getFluidState(m.above()).is(FluidTags.WATER)
+                            && (!m.equals(c.below()) || !level().getFluidState(m.below()).is(FluidTags.LAVA));
+                    if (!wet && !logs && !s.hasBlockEntity() && !safeCastObsidian && host.unsafe(m)) continue;
                     double d;
                     if (bulk) {
                         if (x == 0 && z == 0 && y < 0) continue;
