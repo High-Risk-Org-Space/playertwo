@@ -79,6 +79,7 @@ public final class ComponentMap {
             c("core/src/main/java/dev/playertwo/core/knowledge/SeenIndex.java", "SeenIndex", cat(Category.FINDING), "remembered seen blocks/entities for search"),
             c("core/src/main/java/dev/playertwo/core/knowledge/Source.java", "Source", GOAL, "a way to get an item; decomposes by kind"),
             c("core/src/main/java/dev/playertwo/core/knowledge/ToolCatalog.java", "ToolCatalog", cat(Category.BREAKING), "which items satisfy a tool requirement"),
+            c("core/src/main/java/dev/playertwo/core/knowledge/ToolCoveragePolicy.java", "ToolCoveragePolicy", cat(Category.INVENTORY), "unified tier/durability coverage rule for planner spares and worn-tool checks"),
             c("core/src/main/java/dev/playertwo/core/llm/BundledModel.java", "BundledModel", INFRA, "bundled chat model"),
             c("core/src/main/java/dev/playertwo/core/llm/HttpLlmClient.java", "HttpLlmClient", INFRA, "chat-to-goal language model client"),
             c("core/src/main/java/dev/playertwo/core/llm/LlmClient.java", "LlmClient", INFRA, "language model client interface"),

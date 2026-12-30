@@ -1,6 +1,13 @@
 package dev.playertwo.core.work;
 
+import dev.playertwo.core.blueprint.Blueprints;
+import dev.playertwo.core.brain.Goal;
+import dev.playertwo.core.knowledge.Ingredient;
+import dev.playertwo.core.knowledge.Source;
+import dev.playertwo.core.plan.Step;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -42,6 +49,67 @@ public final class InventoryPolicy {
         keep.merge("minecraft:torch", KEEP_TORCHES, Math::max);
         keep.merge("minecraft:arrow", KEEP_ARROWS, Math::max);
         return new InventoryPolicy(keep);
+    }
+
+    /**
+     * Compute items reserved by {@code kept}, {@code goal}, remaining {@code plan} steps,
+     * and standing {@code order}. Walks {@code plan} backwards so outputs produced by
+     * earlier {@link Step.Craft} or {@link Step.Gather} steps offset downstream inputs
+     * rather than double-reserving carried materials (e.g. fuel or intermediate planks).
+     */
+    public static Map<String, Integer> reservedForPlan(
+            Map<String, Integer> kept,
+            Goal goal,
+            List<Step> plan,
+            Order order,
+            boolean skipHeadCraftInputs) {
+        Map<String, Integer> reserved = new HashMap<>(kept);
+        if (goal instanceof Goal.Obtain o) reserved.merge(o.item(), o.count(), Integer::max);
+        else if (goal instanceof Goal.Deliver d) reserved.merge(d.item(), d.count(), Integer::max);
+        else if (goal instanceof Goal.Build b) {
+            Blueprints.materials(b).forEach((item, n) -> {
+                if (!Blueprints.GROUPS.containsKey(item)) reserved.merge(item, n, Integer::max);
+            });
+            if (b.finish() != null) reserved.merge(b.finish().tool(), 1, Integer::max);
+        }
+        Map<String, Integer> planReserved = new HashMap<>();
+        for (int i = plan.size() - 1; i >= 0; i--) {
+            Step s = plan.get(i);
+            if (s instanceof Step.Craft c) {
+                if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);
+                for (String req : c.support().requires()) reserved.merge(req, 1, Integer::max);
+                int made = c.runs() * c.recipe().outputCount();
+                planReserved.computeIfPresent(c.recipe().output(), (k, v) -> v <= made ? null : v - made);
+                for (Ingredient extra : c.recipe().extraOutputs()) {
+                    int extraMade = c.runs() * extra.count();
+                    for (String alt : extra.alternatives()) {
+                        planReserved.computeIfPresent(alt, (k, v) -> v <= extraMade ? null : v - extraMade);
+                    }
+                }
+                if (!skipHeadCraftInputs || i > 0) {
+                    for (Ingredient ing : c.recipe().inputs()) {
+                        int need = ing.count() * c.runs();
+                        for (String alt : ing.alternatives()) planReserved.merge(alt, need, Integer::sum);
+                    }
+                }
+            } else if (s instanceof Step.Build b) {
+                Blueprints.materials(b.build()).forEach((item, n) -> reserved.merge(item, n, Integer::max));
+                if (b.build().finish() != null) reserved.merge(b.build().finish().tool(), 1, Integer::max);
+            } else if (s instanceof Step.Gather sg) {
+                int gathered = sg.count();
+                planReserved.computeIfPresent(sg.item(), (k, v) -> v <= gathered ? null : v - gathered);
+                if (sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
+                    reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
+                }
+            }
+        }
+        planReserved.forEach((k, v) -> reserved.merge(k, v, Integer::sum));
+        if (order != null && !order.deny()) {
+            for (String f : order.filter()) {
+                if (!f.endsWith(":*")) reserved.merge(f, Math.max(1, order.count()), Integer::max);
+            }
+        }
+        return reserved;
     }
 
     /** Count of {@code item} to keep on the person (0 = all of it is excess). Food is role-kept separately. */
