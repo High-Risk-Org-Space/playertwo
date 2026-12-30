@@ -61,7 +61,7 @@ public final class Navigation {
 
     private String blockName(BlockPos p) { return dev.playertwo.mc.category.perception.Recognition.blockName(level(), p); }
 
-    private boolean isScaffold(BlockPos p) { return dev.playertwo.mc.category.perception.Recognition.isScaffold(host.scaffold(), host.transitScaffold(), p); }
+    private boolean isScaffold(BlockPos p) { return host.scaffoldReservation().isOwnScaffold(p); }
 
     private String cellState(BlockPos p) {
         var fluid = level().getFluidState(p);
@@ -87,7 +87,7 @@ public final class Navigation {
             for (int up = 0; up < 5 && !open(spot); up++) spot = spot.above();
             host.event("nav", "travel", "teleport", spot, "no progress toward " + to.toShortString() + " for 300 ticks");
             me.teleportTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5);
-            host.scaffold().clear();
+            host.scaffoldReservation().clearScaffold();
             travelProgress = me.tickCount;
             return;
         }
@@ -111,6 +111,7 @@ public final class Navigation {
 
     public void travelNav(BlockPos to, boolean preempt) {
         host.markWork();
+        if (!preempt && host.restocking() && host.restock()) { host.noProgress(0); return; }
         // A skipped work cell (to or to.above(2)) stays skipped until its
         // cell/capability fingerprint changes in SkipRegistry — no arbitrary clock.
         if (host.skipRegistry().blocked(to.getX(), to.getY() + 2, to.getZ(), cellFingerprint(to.above(2)))
@@ -299,7 +300,7 @@ public final class Navigation {
         if (me.tickCount - gotoReachProgressAt > 200 && (me.onGround() || me.isInWater())) {
             me.getNavigation().stop();
             gotoReachProgressAt = me.tickCount;
-            host.startApproach(work, true);
+            host.startApproach(work, !host.restocking());
             return false;
         }
         if (!me.getNavigation().isDone()) return false; // walking route already owns movement
@@ -318,7 +319,7 @@ public final class Navigation {
         boolean walk = path != null && (reachesBlock(path, work)
                 || path.getEndNode() != null && path.getEndNode().asBlockPos().distSqr(work) < me.blockPosition().distSqr(work) - 4);
         if (walk) me.getNavigation().moveTo(path, 1.0);
-        else host.startApproach(work, true); // dig/bridge/pillar/swim the rest, costed in one plan
+        else host.startApproach(work, !host.restocking()); // dig/bridge/pillar/swim the rest, costed in one plan
         return false;
     }
 
@@ -630,7 +631,7 @@ public final class Navigation {
         waterFrom = null;
         host.dbg("stuck in water: teleporting to " + dry.toShortString());
         me.teleportTo(dry.getX() + 0.5, dry.getY(), dry.getZ() + 0.5);
-        host.scaffold().clear();
+        host.scaffoldReservation().clearScaffold();
         me.getNavigation().stop();
     }
 
@@ -806,7 +807,7 @@ public final class Navigation {
                         + " floor=" + blockName(new BlockPos(n0[0], n0[1] - 1, n0[2]))
                         + String.format(" exact=%.2f,%.2f,%.2f motion=%.2f,%.2f,%.2f ground=%s scaffold=%s",
                                 me.getX(), me.getY(), me.getZ(), me.getDeltaMovement().x,
-                                me.getDeltaMovement().y, me.getDeltaMovement().z, me.onGround(), host.scaffold())
+                                me.getDeltaMovement().y, me.getDeltaMovement().z, me.onGround(), host.scaffoldReservation().summary())
                         + " route=" + host.approachNodes().stream().map(n -> n[0] + "," + n[1] + "," + n[2]).toList());
                 BlockPos keep = host.approachTarget();
                 int replans = host.approachReplans();
@@ -1197,14 +1198,26 @@ public final class Navigation {
     }
 
     public void placementNeeded(BlockPos work) {
+        if (host.restocking()) {
+            // Walking to a scaffold source must never bridge or trigger nested restock; replan digging only.
+            BlockPos keep = host.approachTarget();
+            int replans = host.approachReplans();
+            host.clearApproach("restocking: replanning digging only");
+            host.approachTarget(keep);
+            host.approachReplans(replans);
+            host.approachRestockTried(true);
+            host.startApproach(work, false);
+            return;
+        }
         if (!host.approachRestockTried() && me.tickCount >= host.restockBlockedUntil()) {
             host.approachRestockTried(true);
             host.restocking(true);
             host.restockWant(Math.min(64, Math.max(RESTOCK, host.approachPlacements() + 4)));
             host.dbg("approach needs blocks to place: collecting " + host.restockWant());
+            host.clearApproach("restocking scaffold blocks");
+            host.navPlanTarget(null);
             return;
         }
-        if (host.restocking()) return; // still fetching; mineStep drives restock() above the approach
         host.dbg("no blocks to place and none to collect: replanning to " + work.toShortString() + " digging only");
         BlockPos keep = host.approachTarget();
         int replans = host.approachReplans();
@@ -1225,7 +1238,7 @@ public final class Navigation {
     }
 
     public ApproachPath.VoxelWorld voxelWorld(BlockPos work) {
-        Set<BlockPos> own = new HashSet<>(host.scaffold()); own.addAll(host.transitScaffold());
+        Set<BlockPos> own = host.scaffoldReservation().ownScaffoldSet();
         Map<Long, Double> clearCache = new HashMap<>(), supportCache = new HashMap<>();
         BlockPos startPos = me.blockPosition();
         boolean standingInHazard = isBurnHazard(startPos);
@@ -1403,7 +1416,7 @@ public final class Navigation {
     }
 
     private boolean naturalFloor(BlockPos floor) {
-        return solid(floor) && !host.scaffold().contains(floor);
+        return solid(floor) && !isScaffold(floor);
     }
 
     public boolean stairDown(BlockPos p) {
@@ -1529,7 +1542,7 @@ public final class Navigation {
         // and is not enclosed overhead: walled in on every side well below the
         // surrounding ground is still underground (shaft arena run 51277802095,
         // ascend/mineStep looped x24, dirt never placed).
-        if (host.surfaceHere()) { host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); host.scaffold().clear(); escapeBestY = Integer.MIN_VALUE; if (host.approachTarget() != null) host.clearApproach("escape reached surface"); host.event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
+        if (host.surfaceHere()) { host.escaping(false); escapeStair = false; escapeRotations = 0; host.pillarBase(null); host.detour(null); host.scaffoldReservation().clearScaffold(); escapeBestY = Integer.MIN_VALUE; if (host.approachTarget() != null) host.clearApproach("escape reached surface"); host.event("escape", "ascend", "surface", null, "open sky at " + p.toShortString()); return false; }
         if (p.getY() >= surface && host.enclosedHere()) {
             // At surface height but roofed in (canopy/riverbank overhang, bow run
             // 50947131134): ascend declared surface, hunt re-entered escape, loop
@@ -1752,9 +1765,16 @@ public final class Navigation {
         int out = (int) Math.max(0, Math.hypot(t.getX() + 0.5 - me.getX(), t.getZ() + 0.5 - me.getZ()) - 4);
         int baseY = Math.max(me.getBlockY(), host.groundUnder(t));
         int need = Math.max(1, Math.min(48, t.getY() - baseY - 3 + out));
-        if (!host.escaping() && (host.scaffoldItem() == null || host.scaffold().isEmpty() && host.pillarBase() == null && host.scaffoldCount() < need)) { // down a hole there's nowhere to go fetching
+        if (!host.escaping() && (host.scaffoldItem() == null || host.scaffoldReservation().isScaffoldEmpty() && host.pillarBase() == null && host.scaffoldCount() < need)) { // down a hole there's nowhere to go fetching
+            if (host.restocking()) return false;
             if (me.tickCount < host.restockBlockedUntil()) { host.restockWant(Math.max(RESTOCK, need)); host.planksFromLogs(); } // no ground to dig, but logs may have come in since
-            if (me.tickCount >= host.restockBlockedUntil()) { host.restocking(true); host.restockWant(Math.min(64, Math.max(RESTOCK, (need * 3 + 1) / 2))); host.pillarBase(null); return true; }
+            if (me.tickCount >= host.restockBlockedUntil()) {
+                host.restocking(true);
+                host.restockWant(Math.min(64, Math.max(RESTOCK, (need * 3 + 1) / 2)));
+                host.pillarBase(null);
+                if (host.approachNodes() != null) { host.clearApproach("restocking climb blocks"); host.navPlanTarget(null); }
+                return true;
+            }
             if (host.scaffoldItem() == null) return false;
         }
         double h = Math.hypot(me.getX() - (t.getX() + 0.5), me.getZ() - (t.getZ() + 0.5));
@@ -1828,7 +1848,7 @@ public final class Navigation {
             // stuckAbort already ended the job (tree included); what remains is getting
             // down: tear the scaffold down over the next ticks instead of forgetting it
             // and stranding the companion on top of it.
-            if (!host.scaffold().isEmpty()) return Status.RUNNING;
+            if (!host.scaffoldReservation().isScaffoldEmpty()) return Status.RUNNING;
             return finishTidy();
         }
         if (host.veinModAt() != null) {
@@ -1841,7 +1861,7 @@ public final class Navigation {
             // Give up on the tree/vein, not on getting down: the scaffold teardown is the
             // descent from the canopy, and it bounds itself (unreachable blocks are popped).
             host.tree().clear(); host.veinAnchor(null);
-            if (!host.scaffold().isEmpty() && host.tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
+            if (!host.scaffoldReservation().isScaffoldEmpty() && host.tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
             return finishTidy();
         }
         if (!host.tree().isEmpty() && host.finishTree() == Status.RUNNING) return Status.RUNNING;
@@ -1855,9 +1875,9 @@ public final class Navigation {
             }
             host.veinAnchor(null);
         }
-        if (!host.scaffold().isEmpty() && host.tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
+        if (!host.scaffoldReservation().isScaffoldEmpty() && host.tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
         return finishTidy();
     }
 
-    public boolean unfinished() { return host.escaping() || !host.tree().isEmpty() || !host.scaffold().isEmpty(); }
+    public boolean unfinished() { return host.escaping() || !host.tree().isEmpty() || !host.scaffoldReservation().isScaffoldEmpty(); }
 }

@@ -393,22 +393,43 @@ public final class Inventory {
         return n;
     }
 
+    /** Collect scaffold blocks without recursively re-entering restock through navigation. */
     public boolean restock() {
+        var res = host.scaffoldReservation();
+        if (!res.tryEnterRestock()) return false;
+        try {
+            return restockStep();
+        } finally {
+            res.exitRestock();
+        }
+    }
+
+    private void stopRestock(int blockTicks) {
+        BlockPos at = host.restockAt();
+        if (at != null && at.equals(host.approachTarget())) host.clearApproach("restock finished");
+        dropTargetId = -1;
+        host.restocking(false);
+        host.restockAt(null);
+        if (blockTicks > 0) host.restockBlockedUntil(me.tickCount + blockTicks);
+    }
+
+    private boolean restockStep() {
         int want = host.restockWant();
-        if (scaffoldCount() >= want) { host.restocking(false); host.restockAt(null); return false; }
+        if (scaffoldCount() >= want) { stopRestock(0); return false; }
         if (me.isInWater()) {
             planksFromLogs();
-            host.restocking(false);
-            host.restockAt(null);
-            host.restockBlockedUntil(me.tickCount + 600);
+            stopRestock(600);
             return false;
         }
         BlockPos at = host.restockAt();
-        if (at != null && level().getBlockState(at).isAir()) { host.restockAt(null); at = null; }
+        if (at != null && (level().getBlockState(at).isAir() || host.isSkipped(at)
+                || host.scaffoldReservation().isProtectedFromScaffoldHarvest(at, me.blockPosition()))) {
+            host.restockAt(null);
+            at = null;
+        }
         if (at == null && restockDry >= 6) {
             restockDry = 0;
-            host.restocking(false);
-            host.restockBlockedUntil(me.tickCount + 600);
+            stopRestock(600);
             reporter.say("I can't collect any blocks to build with.");
             reporter.fail("I can't collect blocks to climb with");
             return false;
@@ -421,15 +442,12 @@ public final class Inventory {
             if (at == null || level().getBlockState(at).is(BlockTags.LOGS)) {
                 planksFromLogs();
                 if (scaffoldCount() >= want || at == null && scaffoldCount() > 0) {
-                    host.restocking(false);
-                    host.restockAt(null);
-                    host.restockBlockedUntil(me.tickCount + 200);
+                    stopRestock(200);
                     return false;
                 }
             }
             if (at == null) {
-                host.restocking(false);
-                host.restockBlockedUntil(me.tickCount + 600);
+                stopRestock(600);
                 reporter.say("I need some blocks to climb up there.");
                 reporter.fail("I need blocks to climb with");
                 return false;
@@ -453,17 +471,44 @@ public final class Inventory {
 
     private BlockPos findScaffoldBlock() {
         boolean pick = inventory().keySet().stream().anyMatch(id -> id.endsWith("_pickaxe"));
+        BlockPos best = scanScaffoldRock(pick, 8, -2, 1);
+        if (best != null) return best;
+        best = scanScaffoldRock(pick, 16, -4, 4);
+        if (best != null) return best;
+        BlockPos c = me.blockPosition();
+        double bestD = Double.MAX_VALUE;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        var res = host.scaffoldReservation();
+        for (int x = -8; x <= 8; x++)
+            for (int y = -1; y <= 2; y++)
+                for (int z = -8; z <= 8; z++) {
+                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
+                    double d = x * x + y * y + z * z;
+                    if (d >= bestD || !level().getBlockState(m).is(BlockTags.LOGS) || host.isSkipped(m)) continue;
+                    if (res.isProtectedFromScaffoldHarvest(m, c)
+                            || !host.mayBreak(BuiltInRegistries.BLOCK.getKey(level().getBlockState(m).getBlock()).toString())
+                            || !sight.visible(m) || !host.hasGrownTree(m.immutable())) continue;
+                    bestD = d;
+                    best = m.immutable();
+                }
+        return best;
+    }
+
+    private BlockPos scanScaffoldRock(boolean pick, int hr, int minDy, int maxDy) {
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int x = -8; x <= 8; x++)
-            for (int y = -2; y <= 1; y++)
-                for (int z = -8; z <= 8; z++) {
+        var res = host.scaffoldReservation();
+        for (int x = -hr; x <= hr; x++)
+            for (int y = minDy; y <= maxDy; y++)
+                for (int z = -hr; z <= hr; z++) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                     if (x == 0 && z == 0 && y < 0) continue;
+                    if (!level().hasChunkAt(m) || res.isProtectedFromScaffoldHarvest(m, c)) continue;
                     BlockState s = level().getBlockState(m);
-                    if (!(s.is(BlockTags.DIRT) || pick && s.is(BlockTags.BASE_STONE_OVERWORLD))) continue;
-                    if (host.isSkipped(m) || host.unsafe(m) || host.nearWater(m)
+                    if (!(s.is(BlockTags.DIRT) || pick && (s.is(BlockTags.BASE_STONE_OVERWORLD)
+                            || s.is(BlockTags.BASE_STONE_NETHER)))) continue;
+                    if (host.isSkipped(m) || host.unsafe(m) || touchesFluid(m)
                             || !host.mayBreak(BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString())) continue;
                     double d = x * x + y * y + z * z;
                     if (d < bestD && sight.visible(m) && host.givesScaffold(s, m)) {
@@ -471,19 +516,14 @@ public final class Inventory {
                         best = m.immutable();
                     }
                 }
-        if (best != null) return best;
-        for (int x = -8; x <= 8; x++)
-            for (int y = -1; y <= 2; y++)
-                for (int z = -8; z <= 8; z++) {
-                    m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
-                    double d = x * x + y * y + z * z;
-                    if (d >= bestD || !level().getBlockState(m).is(BlockTags.LOGS) || host.isSkipped(m)) continue;
-                    if (!host.mayBreak(BuiltInRegistries.BLOCK.getKey(level().getBlockState(m).getBlock()).toString())
-                            || !sight.visible(m) || !host.hasGrownTree(m.immutable())) continue;
-                    bestD = d;
-                    best = m.immutable();
-                }
         return best;
+    }
+
+    private boolean touchesFluid(BlockPos p) {
+        if (!level().getFluidState(p).isEmpty() || !level().getFluidState(p.above()).isEmpty()) return true;
+        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL)
+            if (!level().getFluidState(p.relative(d)).isEmpty()) return true;
+        return false;
     }
 
     public void planksFromLogs() {

@@ -44,15 +44,17 @@ public interface InventoryHost {
     boolean navSkippedNear(BlockPos p);
     void travelNav(BlockPos to);
     void gotoWithinReach(BlockPos to);
+    BlockPos approachTarget();
+    void clearApproach(String reason);
     void resetMining(String caller, String reason);
     boolean mineCell(BlockPos p);
 
     boolean isSkipped(BlockPos p);
     String cellFingerprint(BlockPos p);
     boolean unsafe(BlockPos p);
-    boolean nearWater(BlockPos p);
     boolean givesScaffold(BlockState state, BlockPos p);
     boolean hasGrownTree(BlockPos p);
+    dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation();
 
     Item itemOf(String id);
     void removeItems(String id, int n);

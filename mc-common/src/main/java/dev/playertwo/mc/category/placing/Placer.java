@@ -38,6 +38,7 @@ public final class Placer {
     private final Sight sight;
     private final Memory memory;
     private final PlacingHost host;
+    private final ScaffoldReservationAdapter scaffoldReservation;
     /** Cells whose approach wedged recently; another cell is tried first, this one again later. */
     private final Map<BlockPos, Integer> buildSkipUntil = new HashMap<>();
     /** Last remaining count seen while the site was loaded; gathering may take it out of loaded chunks. */
@@ -79,6 +80,11 @@ public final class Placer {
         this.sight = sight;
         this.memory = memory;
         this.host = host;
+        this.scaffoldReservation = new ScaffoldReservationAdapter(me);
+    }
+
+    public ScaffoldReservationAdapter scaffoldReservation() {
+        return scaffoldReservation;
     }
 
     private ServerLevel level() { return (ServerLevel) me.level(); }
@@ -126,7 +132,7 @@ public final class Placer {
                     && level().getBlockState(below).canBeReplaced()
                     && !me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(below))
                     && placeCell(below, support, null, false)) {
-                host.scaffold().push(below.immutable());
+                scaffoldReservation.pushScaffold(below);
                 host.scaffoldJob(host.jobKey());
                 reporter.event("place", "placeCell", "support", below, support + " under " + item);
                 state = Recognition.survivableState(level(), pos, wanted);
@@ -191,35 +197,43 @@ public final class Placer {
         if (me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(pos))) return false;
         if (!placeCell(pos, id, null, false)) return false;
         reporter.dbg("scaffold: placed " + id + " at " + pos.toShortString());
-        host.scaffold().push(pos.immutable());
+        scaffoldReservation.pushScaffold(pos);
         host.scaffoldJob(host.jobKey());
         return true;
     }
 
     public Status tearDownScaffold() {
         // Stale snapshot (scaffold cleared by escape/teleport since): start fresh.
-        if (teardownTargets != null && host.scaffold().stream().noneMatch(teardownTargets::contains)) teardownTargets = null;
-        if (teardownTargets == null) teardownTargets = new java.util.HashSet<>(host.scaffold());
-        while (!host.scaffold().isEmpty()) {
-            BlockPos top = host.scaffold().peek();
+        if (teardownTargets != null && scaffoldReservation.activeScaffoldPositions().stream().noneMatch(teardownTargets::contains)) teardownTargets = null;
+        if (teardownTargets == null) teardownTargets = new java.util.HashSet<>(scaffoldReservation.activeScaffoldPositions());
+        while (!scaffoldReservation.isScaffoldEmpty()) {
+            BlockPos top = scaffoldReservation.peekScaffold();
             if (!teardownTargets.contains(top)) {
                 // Placed by navigation during this teardown (approach floor
                 // to reach the stair top): transit infrastructure. Set it
                 // aside abandoned; mining it reverted the top and approach
                 // re-placed it, x7840 (segment 51425012327).
-                host.scaffold().pop(); host.transitScaffold().add(top); continue;
+                scaffoldReservation.moveTopToTransit(); continue;
             }
             if (host.skipBlocked(top)) {
                 // Approach to this scaffold wedged and was skipped: abandon
                 // it like other unreachable scaffold instead of re-approaching
                 // unchanged after every skip (x52, segment 51425012327).
                 reporter.dbg("scaffold: abandoning skip-blocked " + top.toShortString() + ", teardown moves on");
-                host.scaffold().pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
+                scaffoldReservation.popScaffold(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
-            if (!Recognition.isScaffoldBlock(level(), me.blockPosition(), BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) { host.scaffold().pop(); teardownTargets.remove(top); continue; }
-            // Never mine the support directly under the body: teardown after exact
-            // arrival dropped the companion one cell short of the reached target.
-            if (top.equals(me.blockPosition().below())) { host.scaffold().pop(); host.transitScaffold().add(top); teardownTargets.remove(top); continue; }
+            if (scaffoldReservation.isBuildPlacementCell(top)) {
+                reporter.dbg("scaffold: keeping active build cell " + top.toShortString());
+                scaffoldReservation.popScaffold(); teardownTargets.remove(top); scaffoldTarget = null; continue;
+            }
+            if (!Recognition.isScaffoldBlock(level(), me.blockPosition(), BuiltInRegistries.BLOCK.getKey(level().getBlockState(top).getBlock()).toString())) {
+                scaffoldReservation.popScaffold(); teardownTargets.remove(top); continue;
+            }
+            // Never mine the support directly under the body when resting atop ground/shallow ledge:
+            // let high-pillar teardowns (>3 open below) reach step-back below so diagonal/stepped pillars can unwind.
+            if (scaffoldReservation.shouldSkipUnderfootOnTeardown(top, host.open(top.below()), host.open(top.below(2)), host.open(top.below(3)))) {
+                scaffoldReservation.moveTopToTransit(); teardownTargets.remove(top); continue;
+            }
             // Station platform beside a pillar (stair-down pillar craft): makeRoom
             // places cobble at the adjacent feet-1 cell, then stationCraft tears
             // scaffold down before placing the station, and makeRoom places it
@@ -228,56 +242,69 @@ public final class Placer {
             if (top.getY() == feet.getY() - 1 && Math.abs(top.getX() - feet.getX()) + Math.abs(top.getZ() - feet.getZ()) == 1
                     && level().getBlockState(top.above()).isAir()) {
                 reporter.dbg("scaffold: keeping station platform " + top.toShortString());
-                host.scaffold().pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
+                scaffoldReservation.popScaffold(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
-            if (top.distSqr(me.blockPosition()) > 24 * 24) { host.scaffold().clear(); teardownTargets = null; scaffoldTarget = null; return Status.SUCCESS; }
+            if (top.distSqr(me.blockPosition()) > 24 * 24) { scaffoldReservation.clearScaffold(); teardownTargets = null; scaffoldTarget = null; return Status.SUCCESS; }
             // Already descended / fell off: scaffold far above a grounded body is
             // abandoned, never reclimbed to recover. Reclimb goto placements reset
             // the unreachable-pop timer below and looped place/mine at ground
             // level, blocking the goal for >6000 ticks (dragon run 51297137492:
             // stage3 teardown of cage-height scaffold from y64, mining air x1512).
-            if (me.onGround() && top.getY() > me.getY() + 4
-                    && !host.scaffold().contains(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ()))) {
+            if (scaffoldReservation.shouldAbandonTeardownAboveBody(top)) {
                 reporter.dbg("scaffold: abandoning " + top.toShortString() + " above grounded body, teardown does not block goal");
-                host.scaffold().pop(); teardownTargets.remove(top); scaffoldTarget = null; continue;
+                scaffoldReservation.popScaffold(); teardownTargets.remove(top); scaffoldTarget = null; continue;
             }
             Vec3 c = Vec3.atCenterOf(top);
             double dist = me.getEyePosition().distanceToSqr(c);
+            if (scaffoldReservation.shouldAbandonTeardownBelowElevation(top, dist, REACH_SQ)) {
+                reporter.dbg("scaffold: abandoning " + top.toShortString() + " below grounded body, teardown keeps elevation");
+                scaffoldReservation.popScaffold(); teardownTargets.remove(top); scaffoldTarget = null; continue;
+            }
             if (dist > REACH_SQ) {
                 if (!top.equals(scaffoldTarget) || dist < scaffoldBestDist - 0.25) {
                     scaffoldTarget = top; scaffoldBestDist = dist; scaffoldProgressTick = me.tickCount;
                 } else if (me.tickCount - scaffoldProgressTick > 60) {
-                    host.scaffold().pop(); teardownTargets.remove(top); scaffoldTarget = null; continue; // out of reach (e.g. fell off the pillar)
+                    scaffoldReservation.popScaffold(); teardownTargets.remove(top); scaffoldTarget = null; continue; // out of reach (e.g. fell off the pillar)
                 }
                 host.gotoWithinReach(top);
                 return Status.RUNNING;
             }
             scaffoldTarget = null;
             me.getNavigation().stop();
-            // Never dig the end of a bridge from on top of it: step back first.
+            // Never dig the end of a bridge from on top of it: step back first (preferring same-level/step-up landings before stepping down a diagonal/stepped pillar).
             if (top.equals(BlockPos.containing(me.getX(), me.getY() - 0.5, me.getZ())) && host.open(top.below()) && host.open(top.below(2)) && host.open(top.below(3))) {
                 boolean stepped = false;
-                for (var dir : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                    BlockPos back = top.relative(dir);
-                    // Same-level landing, or step up onto a solid block beside
-                    // the scaffold (the platform the bridge started from).
-                    if (!host.open(back) && host.open(back.above()) && host.open(back.above(2))) {
-                        me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
-                    } else if (!host.open(back.above()) && host.open(back.above(2)) && host.open(back.above(3))) {
-                        if (me.onGround()) me.getJumpControl().jump();
-                        me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 2, back.getZ() + 0.5, 1.0);
-                    } else continue;
-                    stepped = true;
-                    break;
+                int[][] stepOffsets = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}, {1, -1}, {1, 1}, {-1, 1}, {-1, -1}};
+                for (int pass = 0; pass < 2 && !stepped; pass++) {
+                    for (int[] off : stepOffsets) {
+                        int dx = off[0], dz = off[1];
+                        BlockPos back = top.offset(dx, 0, dz);
+                        boolean diagClear = dx == 0 || dz == 0 || (host.open(top.offset(dx, 1, 0)) && host.open(top.offset(0, 1, dz)));
+                        if (!diagClear) continue;
+                        if (pass == 0) {
+                            if (!host.open(back) && host.open(back.above()) && host.open(back.above(2))) {
+                                me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 1, back.getZ() + 0.5, 0.6);
+                                stepped = true; break;
+                            }
+                            if (!host.open(back.above()) && host.open(back.above(2)) && host.open(back.above(3))) {
+                                if (me.onGround()) me.getJumpControl().jump();
+                                me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY() + 2, back.getZ() + 0.5, 1.0);
+                                stepped = true; break;
+                            }
+                        } else if (!host.open(back.below()) && host.open(back) && host.open(back.above())) {
+                            me.getMoveControl().setWantedPosition(back.getX() + 0.5, back.getY(), back.getZ() + 0.5, 0.6);
+                            stepped = true; break;
+                        }
+                    }
                 }
                 if (stepped) return Status.RUNNING;
                 // No safe step-back: leave the block under our feet. Mining it
                 // drops the body off the bridge it just built (bridge-to-log
                 // run 51293384750, log in hand at t=192, fell to y=-56).
-                host.scaffold().pop(); teardownTargets.remove(top);
+                scaffoldReservation.popScaffold(); teardownTargets.remove(top);
                 continue;
             }
-            if (host.mineCell(top)) { host.scaffold().pop(); teardownTargets.remove(top); }
+            if (host.mineCell(top)) { scaffoldReservation.popScaffold(); teardownTargets.remove(top); }
             return Status.RUNNING;
         }
         scaffoldTarget = null;
@@ -404,6 +431,7 @@ public final class Placer {
         memory.registerPoi(build.name().equals("shelter") ? dev.playertwo.core.work.Pois.Kind.BASE
                 : dev.playertwo.core.work.Pois.Kind.CONSTRUCTION, build.name(), host.buildAnchor(), 24, "");
         host.buildAnchorKey(buildKey(build));
+        scaffoldReservation.setActiveBuild(build, host.buildAnchor());
         buildTarget = null; buildIdleTicks = 0; buildExitTicks = 0; buildNoPlaceTicks = 0; buildTargetTicks = 0; buildBestDist = Double.MAX_VALUE;
         buildPrepTarget = null; buildPrepIdleTicks = 0; buildPrepBestDist = Double.MAX_VALUE;
         buildDeposited = false; buildDepositTicks = 0;
@@ -789,6 +817,7 @@ public final class Placer {
     public Status build(Goal.Build build) {
         host.markWork();
         ensureBuildAnchor(build);
+        scaffoldReservation.setActiveBuild(build, host.buildAnchor());
         if (host.stuckAbort()) { reporter.fail("I got stuck building the " + build.name()); return Status.FAILED; }
         // Placement has its own bounds below (rotate cells at 60 idle ticks, give up after
         // 2400 ticks with nothing placed, exit in 200): the generic watchdog aborting at 200
@@ -886,6 +915,7 @@ public final class Placer {
             if (!host.fitAlloyerHeat(build)) return Status.FAILED;
             if (!host.fitIndustrialForegoing(build)) return Status.FAILED;
             host.buildAnchor(null); host.buildAnchorKey(null);
+            scaffoldReservation.clearActiveBuild();
             host.nearbyUntil(0); // what we just built is a station now: look again before planning
             return Status.SUCCESS;
         }
@@ -1553,7 +1583,7 @@ public final class Placer {
         if (me.isInWater() && host.scaffoldItem() != null) {
             for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                 BlockPos side = me.blockPosition().relative(d);
-                if (host.scaffold().contains(side) && host.solid(side) && host.open(side.above())) {
+                if (scaffoldReservation.containsActiveScaffold(side) && host.solid(side) && host.open(side.above())) {
                     me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY() + 1, side.getZ() + 0.5, 1.0);
                     if (me.horizontalCollision || me.getY() < side.getY() + 0.9) me.getJumpControl().jump();
                     host.noteProgress(); return true;
@@ -1594,7 +1624,7 @@ public final class Placer {
                     // down from dry feet, instead of placing/mining more dirt.
                     for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
                         BlockPos side = me.blockPosition().relative(d);
-                        if (host.scaffold().contains(side) && host.solid(side) && host.open(side.above())) {
+                        if (scaffoldReservation.containsActiveScaffold(side) && host.solid(side) && host.open(side.above())) {
                             me.getMoveControl().setWantedPosition(side.getX() + 0.5, side.getY() + 1, side.getZ() + 0.5, 1.0);
                             if (me.horizontalCollision || me.getY() < side.getY() + 0.9) me.getJumpControl().jump();
                             return true;

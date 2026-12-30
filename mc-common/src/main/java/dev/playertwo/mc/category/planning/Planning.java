@@ -232,7 +232,7 @@ public final class Planning {
             if (!host.tree().isEmpty() && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS) && host.finishTree() == Status.RUNNING) {
                 host.jobTicks(0); markWork(); return Status.RUNNING;
             }
-            if (!host.scaffold().isEmpty() && host.tearDownScaffold() == Status.RUNNING) {
+            if (!host.scaffoldReservation().isScaffoldEmpty() && host.tearDownScaffold() == Status.RUNNING) {
                 host.jobTicks(0); markWork(); return Status.RUNNING;
             }
             endJob(); return Status.SUCCESS;
@@ -338,6 +338,13 @@ public final class Planning {
     public Status searchStep(Source src, boolean dwellAtEndpoint) {
         if ((src.search() == Source.Search.SURFACE || src.search() == Source.Search.WATERSIDE)
                 && !host.surfaceHere() && !host.escaping() && !host.me().isInWater() && host.startEscape("search")) return Status.RUNNING;
+        // Step back down our own scaffold pillar before walking cross-country search legs so we don't strand atop a drop.
+        if (host.approachNodes() == null && !host.scaffoldReservation().isScaffoldEmpty()
+                && host.scaffoldReservation().containsActiveScaffold(host.me().blockPosition().below())
+                && host.tearDownScaffold() == Status.RUNNING) {
+            markWork();
+            return Status.RUNNING;
+        }
         if (host.searchPlan() == null) {
             BlockPos origin = host.jobAnchor() != null ? host.jobAnchor() : host.me().blockPosition();
             // Habitat targeting: bearings ordered by per-biome habitat
@@ -583,18 +590,19 @@ public final class Planning {
         // the body offset/fallen just out of reach, replanning to a 5-minute
         // skip (bridge-to-log run 51281699069). 2.8 forced one extra bridge
         // node the executor fell from (run 51283463657); 3.1 keeps margin both ways.
+        boolean place = allowPlacement && !host.restocking();
         var plan = ApproachPath.plan(host.voxelWorld(work), new int[]{here.getX(), here.getY(), here.getZ()},
-                new int[]{work.getX(), work.getY(), work.getZ()}, 3.1, 6, allowPlacement);
-        if (plan == null && allowPlacement) { startApproach(work, false); return; }
+                new int[]{work.getX(), work.getY(), work.getZ()}, 3.1, 6, place);
+        if (plan == null && place) { startApproach(work, false); return; }
         if (plan == null) {
             skipApproach(work, "no dig/bridge route (bedrock, lava or protected)");
             return;
         }
         if (!commitPath(work, work, plan.nodes(), plan.placements(), false,
-                allowPlacement ? "approach planned" : "approach planned digging only")) return;
+                place ? "approach planned" : "approach planned digging only")) return;
         host.me().getNavigation().stop();
         host.dbg("approach to " + work.toShortString() + ": " + plan.nodes().size() + " steps, "
-                + plan.placements() + " blocks to place" + (allowPlacement ? "" : " (digging only)"));
+                + plan.placements() + " blocks to place" + (place ? "" : " (digging only)"));
     }
 
     /** The arrangement in use for this recipe: the variant ensureSetup chose, else the pack's first. */

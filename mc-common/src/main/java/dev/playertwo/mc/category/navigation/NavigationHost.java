@@ -78,6 +78,7 @@ public interface NavigationHost {
     Direction.Axis portalAxis(BlockPos entry);
     boolean replantTree();
     void resetMining(String caller, String reason);
+    boolean restock();
     void say(String message);
     int scaffoldCount();
     String scaffoldItem();
@@ -197,7 +198,7 @@ public interface NavigationHost {
     void restockWant(int value);
     boolean restocking();
     void restocking(boolean value);
-    Deque<BlockPos> scaffold();
+    dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation();
     String scaffoldJob();
     void scaffoldJob(String value);
     SkipRegistry skipRegistry();
@@ -209,7 +210,6 @@ public interface NavigationHost {
     void target(BlockPos value);
     int tidyTicks();
     void tidyTicks(int value);
-    Set<BlockPos> transitScaffold();
     Set<BlockPos> tree();
     BlockPos treeFoot();
     BlockPos veinAnchor();

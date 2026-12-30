@@ -908,7 +908,6 @@ final class EntityBody implements Body {
 
     // ---- climbing: build a pillar under ourselves --------------------------------------
 
-    private final Deque<BlockPos> scaffold = new ArrayDeque<>();
     private BlockPos detour, pillarBase, lastLog;
     private int pillarSince, tidyTicks;
     private int pillarFails, veinModUntil;
@@ -942,24 +941,18 @@ final class EntityBody implements Body {
     /** A solid block in the space a jump needs. The whole body counts: standing off-centre, a neighbouring ledge stops the jump. */
     private BlockPos headroomBlocker() { return navigation.headroomBlocker(); }
 
-    /** Scaffold placed by navigation while a teardown was running: transit
-     *  infrastructure, abandoned in place, never a teardown target. Mining
-     *  it made teardown and approach place/mine the same floor cell x7840
-     *  (segment 51425012327: floor -40,68,-18 placed to reach stair top
-     *  -39,68,-20 became new stack top and was mined next tick). */
-    private final java.util.Set<BlockPos> transitScaffold = new java.util.HashSet<>();
     /** Scaffold that existed when the current teardown began; only these
      *  are reclaimed, so the target set strictly shrinks. Null = no
      *  teardown in progress. */
     private String scaffoldJob;
     private boolean tearingScaffold;
 
-    boolean scaffoldStanding() { return !scaffold.isEmpty(); }
+    boolean scaffoldStanding() { return !placer.scaffoldReservation().isScaffoldEmpty(); }
 
     /** Own placed scaffold: never a gather target (dragon run 51299150917 gather mined its own staircase). */
-    boolean isScaffold(BlockPos p) { return dev.playertwo.mc.category.perception.Recognition.isScaffold(scaffold, transitScaffold, p); }
+    boolean isScaffold(BlockPos p) { return placer.scaffoldReservation().isOwnScaffold(p); }
 
-    int scaffoldSize() { return scaffold.size(); }
+    int scaffoldSize() { return placer.scaffoldReservation().scaffoldSize(); }
 
 
     /**
@@ -1931,7 +1924,7 @@ final class EntityBody implements Body {
         }
         public int navPlanFailedUntil() { return navPlanFailedUntil; }
         public List<int[]> approachNodes() { return approachNodes; }
-        public int scaffoldSize() { return scaffold.size(); }
+        public int scaffoldSize() { return EntityBody.this.scaffoldSize(); }
         public String huntKey() { return fighting.huntKey(); }
         public LivingEntity huntPrey() { return fighting.huntPrey(); }
         public BlockPos lastDropAt() { return inv.lastDropAt(); }
@@ -1952,7 +1945,7 @@ final class EntityBody implements Body {
         public int jobTicks() { return jobTicks; }
         public int jobTotalTicks() { return jobTotalTicks; }
         public BlockPos jobAnchor() { return jobAnchor; }
-        public Object scaffold() { return scaffold; }
+        public String scaffoldSummary() { return placer.scaffoldReservation().summary(); }
         public int prospectY() { return prospectY; }
         public net.minecraft.core.Direction pdir() { return pdir; }
         public BlockPos prospectCursor() { return prospectCursor; }
@@ -2092,14 +2085,16 @@ final class EntityBody implements Body {
         public void travelNav(BlockPos to, boolean preempt) { EntityBody.this.travelNav(to, preempt); }
         public void clearSearchLeg() { searchLegTarget = null; }
         public void gotoWithinReach(BlockPos to) { EntityBody.this.gotoWithinReach(to); }
+        public BlockPos approachTarget() { return approachTarget; }
+        public void clearApproach(String reason) { EntityBody.this.clearApproach(reason); }
         public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
         public boolean mineCell(BlockPos p) { return EntityBody.this.mineCell(p); }
         public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p); }
         public String cellFingerprint(BlockPos p) { return EntityBody.this.cellFingerprint(p); }
         public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
-        public boolean nearWater(BlockPos p) { return EntityBody.this.nearWater(p); }
         public boolean givesScaffold(BlockState state, BlockPos p) { return EntityBody.this.givesScaffold(state, p); }
         public boolean hasGrownTree(BlockPos p) { return !EntityBody.this.grownTree(p).isEmpty(); }
+        public dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation() { return placer.scaffoldReservation(); }
         public Item itemOf(String id) { return EntityBody.this.itemOf(id); }
         public void removeItems(String id, int n) { EntityBody.this.removeItems(id, n); }
         public void giveItem(String id, int n) { EntityBody.this.giveItem(id, n); }
@@ -2208,7 +2203,7 @@ final class EntityBody implements Body {
             skipRegistry.clear(p.getX(), p.getY(), p.getZ());
             skipRegistry.clear(p.getX(), p.getY() + 2, p.getZ());
         }
-        public Deque<BlockPos> scaffold() { return scaffold; }
+        public dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation() { return placer.scaffoldReservation(); }
         public Set<Block> wanted() { return wanted; }
         public void pendingAbort(boolean pending) { pendingAbort = pending; }
         public int jobBaseline() { return jobBaseline; }
@@ -2262,7 +2257,7 @@ final class EntityBody implements Body {
         public boolean debugOn() { return DebugLog.on(); }
         public BlockPos nearestDrySpot() { return EntityBody.this.nearestDrySpot(); }
         public void diag(String why) { EntityBody.this.diag(why); }
-        public void clearScaffold() { scaffold.clear(); }
+        public void clearScaffold() { placer.scaffoldReservation().clearScaffold(); }
         public boolean mineCell(BlockPos cell) { return EntityBody.this.mineCell(cell); }
         public boolean open(BlockPos p) { return EntityBody.this.open(p); }
         public int count(String item) { return EntityBody.this.count(item); }
@@ -2343,7 +2338,7 @@ final class EntityBody implements Body {
         @Override public void setLastStationTick(int tick) { lastStationTick = tick; }
         @Override public boolean approachActive() { return approachNodes != null; }
         @Override public void clearEscaping() { escaping = false; }
-        @Override public boolean hasScaffold() { return !scaffold.isEmpty(); }
+        @Override public boolean hasScaffold() { return !placer.scaffoldReservation().isScaffoldEmpty(); }
         @Override public int lastComponentFitted() { return lastComponentFitted; }
         @Override public void removePlacedStation(BlockPos at) { placer.removePlacedStation(at); }
         @Override public List<BlockPos> setupPlaced() { return setupPlaced; }
@@ -2548,8 +2543,6 @@ final class EntityBody implements Body {
         @Override public void station(BlockPos pos) { station = pos; }
         @Override public net.minecraft.core.Direction pdir() { return pdir; }
         @Override public void pdir(net.minecraft.core.Direction dir) { pdir = dir; }
-        @Override public Deque<BlockPos> scaffold() { return scaffold; }
-        @Override public Set<BlockPos> transitScaffold() { return transitScaffold; }
         @Override public void scaffoldJob(String job) { scaffoldJob = job; }
         @Override public BlockPos buildAnchor() { return buildAnchor; }
         @Override public void buildAnchor(BlockPos pos) { buildAnchor = pos; }
@@ -2700,6 +2693,7 @@ final class EntityBody implements Body {
         public net.minecraft.core.Direction.Axis portalAxis(BlockPos entry) { return EntityBody.this.portalAxis(entry); }
         public boolean replantTree() { return EntityBody.this.replantTree(); }
         public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
+        public boolean restock() { return EntityBody.this.restock(); }
         public void say(String message) { EntityBody.this.say(message); }
         public int scaffoldCount() { return EntityBody.this.scaffoldCount(); }
         public String scaffoldItem() { return EntityBody.this.scaffoldItem(); }
@@ -2817,7 +2811,7 @@ final class EntityBody implements Body {
         public void restockWant(int value) { restockWant = value; }
         public boolean restocking() { return restocking; }
         public void restocking(boolean value) { restocking = value; }
-        public Deque<BlockPos> scaffold() { return scaffold; }
+        public dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation() { return placer.scaffoldReservation(); }
         public String scaffoldJob() { return scaffoldJob; }
         public void scaffoldJob(String value) { scaffoldJob = value; }
         public dev.playertwo.core.nav.SkipRegistry skipRegistry() { return skipRegistry; }
@@ -2829,7 +2823,6 @@ final class EntityBody implements Body {
         public void target(BlockPos value) { target = value; }
         public int tidyTicks() { return tidyTicks; }
         public void tidyTicks(int value) { tidyTicks = value; }
-        public Set<BlockPos> transitScaffold() { return transitScaffold; }
         public Set<BlockPos> tree() { return tree; }
         public BlockPos treeFoot() { return treeFoot; }
         public BlockPos veinAnchor() { return veinAnchor; }
@@ -2906,7 +2899,7 @@ final class EntityBody implements Body {
         public boolean restocking() { return restocking; }
         public boolean tearingScaffold() { return tearingScaffold; }
         public boolean tearingScaffold(boolean value) { tearingScaffold = value; return tearingScaffold; }
-        public Deque<BlockPos> scaffold() { return scaffold; }
+        public dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation() { return placer.scaffoldReservation(); }
         public boolean escaping() { return escaping; }
         public String jobKey() { return jobKey; }
         public String scaffoldJob() { return scaffoldJob; }
@@ -3039,6 +3032,7 @@ final class EntityBody implements Body {
         public void releaseStation() { EntityBody.this.releaseStation(); }
         public void relocateProspect(String reason) { EntityBody.this.relocateProspect(reason); }
         public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
+        public boolean restock() { return EntityBody.this.restock(); }
         public void say(String message) { EntityBody.this.say(message); }
         public BlockPos setupCell(BlockPos stationPos, dev.playertwo.core.adapter.AdapterRegistry.Cell cell) { return EntityBody.this.setupCell(stationPos, cell); }
         public boolean skipBlocked(BlockPos p) { return EntityBody.this.skipBlocked(p); }
@@ -3132,7 +3126,7 @@ final class EntityBody implements Body {
         public void pillarBase(BlockPos value) { pillarBase = value; }
         public BlockPos detour() { return detour; }
         public void detour(BlockPos value) { detour = value; }
-        public Deque<BlockPos> scaffold() { return scaffold; }
+        public dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation() { return placer.scaffoldReservation(); }
         public boolean restocking() { return restocking; }
         public void restocking(boolean value) { restocking = value; }
         public BlockPos restockAt() { return restockAt; }

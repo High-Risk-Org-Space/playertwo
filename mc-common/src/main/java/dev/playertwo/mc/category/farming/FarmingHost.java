@@ -75,7 +75,7 @@ public interface FarmingHost {
     void noProgress(int n);
     boolean isSkipped(BlockPos p);
     void unskip(BlockPos p);
-    Deque<BlockPos> scaffold();
+    dev.playertwo.mc.category.placing.ScaffoldReservationAdapter scaffoldReservation();
     Set<Block> wanted();
     void pendingAbort(boolean pending);
     int jobBaseline();

@@ -104,10 +104,6 @@ public final class Recognition {
         return false;
     }
 
-    public static boolean isScaffold(Collection<BlockPos> scaffold, Collection<BlockPos> transitScaffold, BlockPos p) {
-        return scaffold.contains(p) || transitScaffold.contains(p);
-    }
-
     public static BlockState survivableState(Level level, BlockPos pos, BlockState wanted) {
         if (wanted.canSurvive(level, pos)) return wanted;
         for (var prop : wanted.getProperties()) {
@@ -217,11 +213,7 @@ public final class Recognition {
     }
 
     public static boolean isScaffoldBlock(Level level, BlockPos at, String id) {
-        var item = BuiltInRegistries.ITEM.get(dev.playertwo.mc.Compat.id(id));
-        if (!(item instanceof net.minecraft.world.item.BlockItem bi)) return false;
-        var state = bi.getBlock().defaultBlockState();
-        return !state.getCollisionShape(level, at).isEmpty()
-                && !(state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock);
+        return dev.playertwo.mc.category.placing.ScaffoldReservationAdapter.isScaffoldBlock(level, at, id);
     }
 
     public static String toolCategory(ItemStack s, String kind) {

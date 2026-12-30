@@ -889,8 +889,10 @@ public final class DragonFight {
         activity = "collecting blocks to climb with";
         BlockPos c = me.blockPosition(), best = null;
         double bestD = Double.MAX_VALUE;
+        var reservation = body.placer.scaffoldReservation();
         for (BlockPos p : BlockPos.betweenClosed(c.offset(-8, -2, -8), c.offset(8, 1, 8))) {
-            if (!body.level().getBlockState(p).is(Blocks.END_STONE) || body.isScaffold(p)) continue; // never mine own staircase
+            if (!body.level().getBlockState(p).is(Blocks.END_STONE)
+                    || reservation.isProtectedFromScaffoldHarvest(p, c)) continue; // never mine own staircase or 1-thick floor
             if (p.getX() == c.getX() && p.getZ() == c.getZ()) continue;
             double d = p.distSqr(c);
             if (d < bestD && body.visible(p)) { bestD = d; best = p.immutable(); }

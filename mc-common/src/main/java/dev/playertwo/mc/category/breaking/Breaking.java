@@ -159,14 +159,14 @@ public final class Breaking {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(src.id()));
         if (host.restocking() && host.restock()) { host.noProgress(0); return Status.RUNNING; }
         if (host.tearingScaffold()) {
-            if (!host.scaffold().isEmpty() && !host.escaping() && host.tearDownScaffold() == Status.RUNNING) { host.noProgress(0); return Status.RUNNING; }
+            if (!host.scaffoldReservation().isScaffoldEmpty() && !host.escaping() && host.tearDownScaffold() == Status.RUNNING) { host.noProgress(0); return Status.RUNNING; }
             host.tearingScaffold(false);
         }
         // Climb back down from a previous step's pillar before scanning or digging for something else.
         // Prospecting bridge landings are infrastructure, not a pillar to reclaim: tearing
         // one down between plan steps made stair-up place->mine->place the same step block
         // forever at 21,6,3 (diamond run 50695057722, event ring bridge-landing/mining loop).
-        if (!host.scaffold().isEmpty() && !Objects.equals(host.jobKey(), host.scaffoldJob()) && host.tree().isEmpty() && !host.escaping()
+        if (!host.scaffoldReservation().isScaffoldEmpty() && !Objects.equals(host.jobKey(), host.scaffoldJob()) && host.tree().isEmpty() && !host.escaping()
                 && !host.prospectActive() && me.tickCount - host.lastProspectTick() >= 400 && host.tearDownScaffold() == Status.RUNNING) return Status.RUNNING;
         if (host.detour() != null && host.level().getBlockState(host.detour()).isAir()) { host.detour(null); resetMining("mineStep", "detour already air"); }
         if (host.target() != null && !host.level().getBlockState(host.target()).is(block) && !host.wanted().contains(host.level().getBlockState(host.target()).getBlock()) && !host.target().equals(host.chopping())) { host.target(null); host.detour(null); resetMining("mineStep", "target no longer wanted block"); }
@@ -210,7 +210,7 @@ public final class Breaking {
                 // Never reclaim prospecting infrastructure mid-prospect: this teardown mined
                 // the bridge landing digCells had just placed, so prospecting placed it
                 // again, forever, at -236,-25,-192 (diamond gear run 50737615481).
-                if (!host.scaffold().isEmpty() && !Objects.equals(host.jobKey(), host.scaffoldJob()) && !host.prospectActive() && me.tickCount - host.lastProspectTick() >= 400
+                if (!host.scaffoldReservation().isScaffoldEmpty() && !Objects.equals(host.jobKey(), host.scaffoldJob()) && !host.prospectActive() && me.tickCount - host.lastProspectTick() >= 400
                         && host.tearDownScaffold() == Status.RUNNING) { host.scanCooldown(0); return Status.RUNNING; } // same-job approach scaffold: tearing it down placed/mined same cell x81 (shelter run 50984218193)
                 // No x-ray surface search: hidden ore is never targeted or searched
                 // for by position. Prospecting digs to the ore's worldgen level and
@@ -438,12 +438,18 @@ public final class Breaking {
             // so it mined the bridge digCells had just placed, the landing lost its
             // floor again, and the bridge was re-placed and re-mined until the body
             // dropped into the cave (shoreline iron branch mine, sweep 51787646076).
-            if (cell.getY() < feet.getY() && host.scaffold().contains(cell)) continue;
+            if (cell.getY() < feet.getY() && host.scaffoldReservation().isOwnScaffold(cell)) {
+                if (cell.equals(dest) && host.solid(cell)) {
+                    host.blockedEvent(cell, "own scaffold occupies step destination");
+                    return Dig.BLOCKED;
+                }
+                continue;
+            }
             // A bridge landing placed as the floor of the next step can sit at
             // feet level (stair-up landing a = dest.below()). Mining it drops
             // the landing and the same cell is placed again (empty branch mine
             // place/mine loop at 9265,-57,2).
-            if (dest != null && cell.equals(dest.below()) && host.scaffold().contains(cell)) continue;
+            if (dest != null && cell.equals(dest.below()) && host.scaffoldReservation().isOwnScaffold(cell)) continue;
             if (lavaUnsafe(cell) || st.getDestroySpeed(host.level(), cell) < 0) {
                 // Lava beside the cell over our own head blocks the escape staircase in
                 // every direction (that headroom cell is in every direction's cell list),
@@ -590,7 +596,7 @@ public final class Breaking {
             flattenTarget = nextToFlatten();
             resetMining("flatten", "new flatten target"); host.bestDist(Double.MAX_VALUE); host.noProgress(0);
             if (flattenTarget == null) {
-                if (!host.scaffold().isEmpty()) return host.tearDownScaffold();
+                if (!host.scaffoldReservation().isScaffoldEmpty()) return host.tearDownScaffold();
                 flattenAt = null;
                 return flattenSkipped == 0 ? Status.SUCCESS : Status.FAILED;
             }
