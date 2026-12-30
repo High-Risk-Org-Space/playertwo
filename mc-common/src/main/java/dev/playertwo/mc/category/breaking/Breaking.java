@@ -110,8 +110,8 @@ public final class Breaking {
             BlockPos pour = lava.above();
             if (host.mayChange(pour) && host.level().getBlockState(pour).canBeReplaced()) {
                 host.level().setBlock(pour, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
+                // removeItems already stows the empty bucket crafting remainder for water_bucket.
                 host.removeItems("minecraft:water_bucket", 1);
-                host.giveItem("minecraft:bucket", 1);
                 host.event("gather", "castStep", "pour", lava, "water on lava source, casting " + src.id());
                 host.scanCooldown(0);
             }
@@ -140,8 +140,8 @@ public final class Breaking {
         host.lastProspectTick(me.tickCount);
         int lavaY = host.level().getMinBuildHeight() + 10;
         BlockPos p = me.blockPosition();
-        if (p.getY() > lavaY + 1) return host.stairDown(p) ? Status.RUNNING : Status.RUNNING;
-        if (p.getY() < lavaY - 1) return host.stairUp(p) ? Status.RUNNING : Status.RUNNING;
+        if (p.getY() > lavaY + 1) { host.stairDown(p); return Status.RUNNING; }
+        if (p.getY() < lavaY - 1) { host.stairUp(p); return Status.RUNNING; }
         host.branch(p);
         return Status.RUNNING;
     }
@@ -183,7 +183,6 @@ public final class Breaking {
                 else if (host.approachTarget() != null && host.approachDrops()) return Status.RUNNING;
                 return Status.RUNNING; } // keep digging/searching between looks around
             host.scanCooldown(20);
-            host.skipUntil().values().removeIf(t -> t < me.tickCount);
             Set<Block> any = new HashSet<>(host.wanted()); any.add(block);
             if (src.prospectable()) {
                 // Check exposed wall/floor ore before chasing stray rock drops even after
@@ -587,7 +586,6 @@ public final class Breaking {
         if (host.detour() != null && host.level().getBlockState(host.detour()).isAir()) host.detour(null);
         if (flattenTarget != null && !host.removable(flattenTarget)) { flattenTarget = null; host.detour(null); resetMining("flatten", "target not removable"); }
         if (flattenTarget == null) {
-            host.skipUntil().values().removeIf(t -> t < me.tickCount);
             flattenTarget = nextToFlatten();
             resetMining("flatten", "new flatten target"); host.bestDist(Double.MAX_VALUE); host.noProgress(0);
             if (flattenTarget == null) {

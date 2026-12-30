@@ -75,7 +75,6 @@ final class EntityBody implements Body {
     private final Map<BlockPos, Float> cellProgress = new HashMap<>();
     private final Map<String, Boolean> warned = new HashMap<>();
     private BlockPos station;
-    private final Map<BlockPos, Integer> skipUntil = new HashMap<>();
     /** Decision trace: why each cell was skipped + state fingerprint; re-pick needs a state change, not a clock. */
     private final dev.playertwo.core.nav.SkipRegistry skipRegistry = new dev.playertwo.core.nav.SkipRegistry();
     private String cellFingerprint(BlockPos p) { return navigation.cellFingerprint(p); }
@@ -1033,7 +1032,7 @@ final class EntityBody implements Body {
 
     private BlockPos footOfTree() {
         return dev.playertwo.mc.category.perception.Recognition.footOfTree(
-                tree, p -> skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount, chopping, me.blockPosition(), level());
+                tree, this::skipBlocked, chopping, me.blockPosition(), level());
     }
 
     private boolean treeModActs(ItemStack tool) { return farming.treeModActs(tool); }
@@ -1903,7 +1902,7 @@ final class EntityBody implements Body {
         public dev.playertwo.core.plan.SearchPlan searchPlan() { return searchPlan; }
         public BlockPos searchLegTarget() { return searchLegTarget; }
         public dev.playertwo.core.plan.SearchCoverage coverage() { return coverage; }
-        public int skipUntilSize() { return skipUntil.size(); }
+        public int skipRegistrySize() { return skipRegistry.size(); }
         public int noProgress() { return noProgress; }
         public int absorbed() { return absorbed; }
         public boolean dragonBusy() { return dragon.busy(); }
@@ -1954,7 +1953,6 @@ final class EntityBody implements Body {
         public int jobTotalTicks() { return jobTotalTicks; }
         public BlockPos jobAnchor() { return jobAnchor; }
         public Object scaffold() { return scaffold; }
-        public Object skipUntil() { return skipUntil; }
         public int prospectY() { return prospectY; }
         public net.minecraft.core.Direction pdir() { return pdir; }
         public BlockPos prospectCursor() { return prospectCursor; }
@@ -2039,7 +2037,7 @@ final class EntityBody implements Body {
         public boolean branch(BlockPos p) { return EntityBody.this.branch(p); }
         public Set<Block> wanted() { return wanted; }
         public boolean skipBlocked(BlockPos p) { return EntityBody.this.skipBlocked(p); }
-        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
+        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p); }
         public boolean withinArea(BlockPos p) { return within == null || within.test(p); }
         public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
         public BlockPos lastBulk() { return lastBulk; }
@@ -2096,7 +2094,7 @@ final class EntityBody implements Body {
         public void gotoWithinReach(BlockPos to) { EntityBody.this.gotoWithinReach(to); }
         public void resetMining(String caller, String reason) { EntityBody.this.resetMining(caller, reason); }
         public boolean mineCell(BlockPos p) { return EntityBody.this.mineCell(p); }
-        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
+        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p); }
         public String cellFingerprint(BlockPos p) { return EntityBody.this.cellFingerprint(p); }
         public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
         public boolean nearWater(BlockPos p) { return EntityBody.this.nearWater(p); }
@@ -2205,10 +2203,8 @@ final class EntityBody implements Body {
         public void bestDist(double dist) { bestDist = dist; }
         public int noProgress() { return noProgress; }
         public void noProgress(int n) { noProgress = n; }
-        public Map<BlockPos, Integer> skipUntil() { return skipUntil; }
-        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
+        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p); }
         public void unskip(BlockPos p) {
-            skipUntil.remove(p);
             skipRegistry.clear(p.getX(), p.getY(), p.getZ());
             skipRegistry.clear(p.getX(), p.getY() + 2, p.getZ());
         }
@@ -2352,7 +2348,7 @@ final class EntityBody implements Body {
         @Override public List<BlockPos> setupPlaced() { return setupPlaced; }
         @Override public boolean setupFailed() { return setupFailed; }
         @Override public boolean warnOnce(String key) { return warned.put(key, true) == null; }
-        @Override public int skipUntilSize() { return skipUntil.size(); }
+        @Override public int skipRegistrySize() { return skipRegistry.size(); }
 
         @Override public void gainXp(int points, String source) { me.gainXp(points, source); }
         @Override public int invSize() { return me.inventory.getContainerSize(); }
@@ -2567,7 +2563,6 @@ final class EntityBody implements Body {
         @Override public void chargeSeen(long value) { chargeSeen = value; }
         @Override public void chargeSeenAt(int tick) { chargeSeenAt = tick; }
         @Override public void nearbyUntil(int tick) { if (tick == 0) finder.invalidateNearby(); }
-        @Override public Map<BlockPos, Integer> skipUntil() { return skipUntil; }
         @Override public boolean below(int depth) { return EntityBody.this.below(depth); }
         @Override public List<int[]> approachNodes() { return approachNodes; }
         @Override public BlockPos approachTarget() { return approachTarget; }
@@ -2917,7 +2912,6 @@ final class EntityBody implements Body {
         public BlockPos chopping(BlockPos value) { chopping = value; return chopping; }
         public int scanCooldown() { return scanCooldown; }
         public int scanCooldown(int value) { scanCooldown = value; return scanCooldown; }
-        public Map<BlockPos, Integer> skipUntil() { return skipUntil; }
         public Set<Block> wanted() { return wanted; }
         public java.util.function.Predicate<BlockPos> within() { return within; }
         public BlockPos searchLegTarget() { return searchLegTarget; }
@@ -2967,7 +2961,7 @@ final class EntityBody implements Body {
         public boolean gotoWithinReach(BlockPos work) { return EntityBody.this.gotoWithinReach(work); }
         public void giveUp(String reason) { EntityBody.this.giveUp(reason); }
         public BlockPos unobstructedStandSpot(BlockPos t) { return navigation.unobstructedStandSpot(t); }
-        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p) || skipUntil.getOrDefault(p, 0) >= me.tickCount; }
+        public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p); }
         public void skipBlock(BlockPos p, String reason) { skipRegistry.record(p.getX(), p.getY(), p.getZ(), me.tickCount, reason, cellFingerprint(p)); }
         public BlockPos obstruction(BlockPos t) { return EntityBody.this.obstruction(t); }
         public ItemStack equipBestTool(BlockState state) { return EntityBody.this.equipBestTool(state); }
@@ -3083,7 +3077,6 @@ final class EntityBody implements Body {
         public Map<BlockPos, Float> cellProgress() { return cellProgress; }
         public Map<String, Boolean> warned() { return warned; }
         public BlockPos station() { return station; }
-        public Map<BlockPos, Integer> skipUntil() { return skipUntil; }
         public dev.playertwo.core.nav.SkipRegistry skipRegistry() { return skipRegistry; }
         public Set<Block> wanted() { return wanted; }
         public void wanted(Set<Block> value) { wanted = value; }

@@ -48,7 +48,6 @@ public interface PlacingHost {
     void chargeSeen(long value);
     void chargeSeenAt(int tick);
     void nearbyUntil(int tick);
-    Map<BlockPos, Integer> skipUntil();
     boolean below(int depth);
     List<int[]> approachNodes();
     BlockPos approachTarget();

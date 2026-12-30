@@ -17,10 +17,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * EntityBody because other owners share them (mining progress, gather target,
  * detour, scaffold, prospecting flags, navigation and inventory helpers).
  * Implemented by an inner adapter of EntityBody, so nothing in EntityBody has
- * to change visibility. Setters return the stored value so {@code --x    boolean removable(BlockPos p);
-} and
- * {@code ++x    boolean removable(BlockPos p);
-} used as expressions keep their original result.
+ * to change visibility. Setters return the stored value so {@code --x} and
+ * {@code ++x} used as expressions keep their original result.
  */
 public interface BreakingHost {
     ServerLevel level();
@@ -75,7 +73,6 @@ public interface BreakingHost {
     BlockPos chopping(BlockPos value);
     int scanCooldown();
     int scanCooldown(int value);
-    Map<BlockPos, Integer> skipUntil();
     Set<Block> wanted();
     java.util.function.Predicate<BlockPos> within();
     BlockPos searchLegTarget();

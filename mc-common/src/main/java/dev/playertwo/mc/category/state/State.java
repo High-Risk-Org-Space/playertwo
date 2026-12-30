@@ -6,7 +6,6 @@ import dev.playertwo.mc.Compat;
 import dev.playertwo.mc.Survivor;
 import java.util.Comparator;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -99,7 +98,6 @@ public final class State {
         if (host.count("minecraft:water_bucket") > 0 && drop <= 8 && host.level().getBlockState(feet).canBeReplaced() && host.mayChange(feet)) {
             host.level().setBlock(feet, net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(), 3);
             host.removeItems("minecraft:water_bucket", 1);
-            host.keepOrDrop(new ItemStack(BuiltInRegistries.ITEM.get(Compat.id("minecraft:bucket"))));
             host.dbg("fall clutch: water bucket at " + feet.toShortString() + " (drop " + drop + ", health " + me.getHealth() + ")");
             return;
         }

@@ -91,7 +91,8 @@ def pump():
     with open(OUT / f"playthrough-{MOD}.log", "w") as f:
         for line in proc.stdout:
             lines.append(line); f.write(line); f.flush()
-threading.Thread(target=pump, daemon=True).start()
+pump_thread = threading.Thread(target=pump, daemon=True)
+pump_thread.start()
 
 def send(cmd, pause=0.5):
     proc.stdin.write(cmd + "\n"); proc.stdin.flush(); time.sleep(pause)
@@ -303,7 +304,16 @@ def proved(proof, dim, inv, log):
 
 results = []
 try:
-    if not wait_for(r"Done \(", 1500): sys.exit("server never started")
+    if not wait_for(r"Done \(", 1500):
+        rc = proc.poll()
+        if rc is not None:
+            pump_thread.join(timeout=5)
+        tail = [l.rstrip() for l in lines[-40:] if l.strip()]
+        msg = (f"server exited early (code {rc}) before starting" if rc is not None
+               else "server never started (timed out waiting for Done)")
+        if tail:
+            print(f"{msg}; last {len(tail)} log lines:\n" + "\n".join(tail), flush=True)
+        sys.exit(msg)
     send("forceload add -112 -112 112 112", 1)
     ready = "execute" + "".join(f" if loaded {x} -60 {z}" for x in range(-112, 113, 32) for z in range(-112, 113, 32)) + " run say WORLD READY"
     for _ in range(300):

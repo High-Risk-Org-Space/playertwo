@@ -42,7 +42,6 @@ public final class Planning {
     private int wdProspectAdvances = -1;
     private int wdProspectProgressTick = -1;
     private int jobProspectAdvances = -1;
-    private final java.util.Set<String> failedAreaKeys = new java.util.HashSet<>();
 
     public Planning(PlanningHost host) {
         this.host = host;
@@ -186,16 +185,7 @@ public final class Planning {
                 && source.kind() != Source.Kind.CHEST
                 && host.ascend()) { host.pendingAbort(false); markWork(); return Status.RUNNING; }
         if (source.kind() == Source.Kind.BLOCK && host.replantAt() != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) host.pendingAbort(false); // waiting on our tree is progress
-        BlockPos here = host.me().blockPosition();
-        String areaKey = source.kind() + "|" + source.id() + "|" + (here.getX() >> 4) + "," + (here.getZ() >> 4) + "|" + host.cellFingerprint(here);
-        if (failedAreaKeys.contains(areaKey)) {
-            endJob();
-            host.fail("already failed to reach " + source.id() + " in chunk " + (here.getX() >> 4) + "," + (here.getZ() >> 4));
-            return Status.FAILED;
-        }
         if (stuckAbort()) {
-            if (failedAreaKeys.size() >= 64) failedAreaKeys.clear();
-            failedAreaKeys.add(areaKey);
             host.fail((host.below(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
             return Status.FAILED;
         }

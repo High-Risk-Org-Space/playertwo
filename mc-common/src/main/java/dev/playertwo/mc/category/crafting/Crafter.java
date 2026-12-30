@@ -1510,7 +1510,7 @@ public final class Crafter {
     public Status dropCraft(Recipe r, int runs, RecipeSupport sup) {
         Block block = BuiltInRegistries.BLOCK.get(Compat.id(sup.station()));
         BlockPos at = findStation(block);
-        if (at == null) { dbg("drop craft: no " + sup.station() + " found from " + me.blockPosition().toShortString() + " skipped=" + host.skipUntilSize()); fail("I can't see a " + sup.station()); return Status.FAILED; }
+        if (at == null) { dbg("drop craft: no " + sup.station() + " found from " + me.blockPosition().toShortString() + " skipped=" + host.skipRegistrySize()); fail("I can't see a " + sup.station()); return Status.FAILED; }
         // Wait on the pool from where the build left us if that is already near: walking to
         // the station first can wedge the companion in the alfheim generation gap (pool rim
         // underfoot, pylon at head height) with the wait never starting.

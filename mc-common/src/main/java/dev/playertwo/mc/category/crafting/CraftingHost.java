@@ -41,7 +41,7 @@ public interface CraftingHost {
     List<BlockPos> setupPlaced();
     boolean setupFailed();
     boolean warnOnce(String key);
-    int skipUntilSize();
+    int skipRegistrySize();
 
     // Package-private CompanionEntity / Backpack / mc helpers
     void gainXp(int points, String source);

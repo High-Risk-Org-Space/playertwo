@@ -135,7 +135,6 @@ public interface PlanningHost {
     Map<BlockPos, Float> cellProgress();
     Map<String, Boolean> warned();
     BlockPos station();
-    Map<BlockPos, Integer> skipUntil();
     SkipRegistry skipRegistry();
     Set<Block> wanted();
     void wanted(Set<Block> value);

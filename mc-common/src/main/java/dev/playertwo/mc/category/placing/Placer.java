@@ -1016,7 +1016,6 @@ public final class Placer {
             if (cell.equals(host.approachTarget())) host.completeApproach();
             reporter.dbg("built cell " + cell.toShortString() + " " + level().getBlockState(cell));
             host.nearbyUntil(0); // what we just built is a station the next plan must see, not a stale scan
-            if (pourWater) host.giveItem("minecraft:bucket", 1); // the emptied bucket comes back
             return Status.RUNNING;
         }
         // Nothing placeable from here: get within reach of an unfinished cell (or out of it).
@@ -1055,7 +1054,6 @@ public final class Placer {
         buildSkipUntil.values().removeIf(t -> t < me.tickCount);
         List<BlockPos> open = cells.stream()
                 .filter(cell -> !buildSkipUntil.containsKey(cell)
-                        && host.skipUntil().getOrDefault(cell, 0) < me.tickCount
                         // A cell our own body occupies can't be placed from here; stepping aside
                         // for it while other cells wait oscillated on a shelter roof for the whole
                         // bound (segment run 50605431534). Only step aside when it's all that's left.
@@ -1063,7 +1061,6 @@ public final class Placer {
                 .toList();
         if (open.isEmpty()) { // every cell wedged once (or under our feet): forget the skips and go round again
             buildSkipUntil.clear();
-            cells.forEach(host.skipUntil()::remove);
             open = cells;
         }
         BlockPos cell = open.stream()

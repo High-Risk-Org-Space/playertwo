@@ -33,7 +33,7 @@ public interface CommunicationHost {
     SearchPlan searchPlan();
     BlockPos searchLegTarget();
     SearchCoverage coverage();
-    int skipUntilSize();
+    int skipRegistrySize();
     int noProgress();
     int absorbed();
 
@@ -79,7 +79,6 @@ public interface CommunicationHost {
     int jobTotalTicks();
     BlockPos jobAnchor();
     Object scaffold();
-    Object skipUntil();
     int prospectY();
     Direction pdir();
     BlockPos prospectCursor();
