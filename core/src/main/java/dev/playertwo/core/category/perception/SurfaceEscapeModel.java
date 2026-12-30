@@ -129,27 +129,29 @@ public final class SurfaceEscapeModel {
         if (!isColumnSkyOpen(world, x, y, z)) return false;
         if (!body.onGround() && world.isOpen(x, y - 1, z)) return false;
         if (body.feetY() + 0.35 >= localSurface) return true;
-        boolean deepWalled = y < localSurface - 2 && walledSides(world, x, y, z) >= 3;
+        boolean walledIn = y <= localSurface - 2 && walledSides(world, x, y, z) >= 3;
         boolean hasOpenSide = false;
         for (int[] d : CARDINAL) {
             int sx = x + d[0];
             int sz = z + d[1];
             if (!world.isOpen(sx, y, sz) || !world.isOpen(sx, y + 1, sz)) {
-                if (!deepWalled && y >= localSurface - 1
+                if (!walledIn && y >= localSurface - 1
                         && world.isOpen(sx, y + 1, sz) && world.isOpen(sx, y + 2, sz)
                         && world.surfaceHeight(sx, sz) <= y + 2) {
                     return true;
                 }
                 continue;
             }
+            // A sheer drop (e.g. an empty shaft column) is not walkable surface ground.
+            if (world.isOpen(sx, y - 1, sz) && world.isOpen(sx, y - 2, sz)) continue;
             hasOpenSide = true;
-            if (deepWalled) {
+            if (walledIn) {
                 if (isOpenSkyCell(world, sx, y, sz, y)) return true;
                 continue;
             }
             if (world.surfaceHeight(sx, sz) <= y + 2) return true;
         }
-        return y >= localSurface - 2 && hasOpenSide;
+        return !walledIn && y >= localSurface - 1 && hasOpenSide;
     }
 
     /**

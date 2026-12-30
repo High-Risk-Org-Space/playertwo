@@ -152,12 +152,36 @@ class SurfaceEscapeModelTest {
         assertTrue(SurfaceEscapeModel.inOpenShaft(world, shaftBot));
         assertTrue(SurfaceEscapeModel.undergroundHere(world, shaftBot));
 
-        // Carve 1 block into shaft wall at (-1, 61, 0): still detected as inOpenShaft!
+        // Carve 1 block into a 1x1 shaft wall at (-1, 61, 0): still detected as inOpenShaft!
+        world.fillSolid(1, 61, 0, 1, 67, 0);
         world.clearBlock(-1, 61, 0, -1, 62, 0);
         BodyState wallNiche = new BodyState(-1, 61, 0, 61.0, true, false);
         assertFalse(SurfaceEscapeModel.surfaceHere(world, wallNiche));
         assertTrue(SurfaceEscapeModel.inOpenShaft(world, wallNiche));
         assertTrue(SurfaceEscapeModel.undergroundHere(world, wallNiche));
+    }
+
+    @Test
+    void staircaseNotchedInsideShaftWallIsNotSurfaceUntilRim() {
+        GridWorld world = new GridWorld(false, 60);
+        // 11x11 mound to y=67 (surface=68), 1x1 open shaft at (0,0) down to 61.
+        world.fillSolid(-5, 60, -5, 5, 67, 5);
+        world.clearBlock(0, 61, 0, 0, 67, 0);
+        // Staircase notched at (-1, 65..67, 0) and (-1, 65..66, -1) beside the drop.
+        world.clearBlock(-1, 65, 0, -1, 67, 0);
+        world.clearBlock(-1, 65, -1, -1, 66, -1);
+        BodyState midStair = new BodyState(-1, 65, 0, 65.0, true, false);
+        assertFalse(SurfaceEscapeModel.surfaceHere(world, midStair));
+
+        // 2 blocks below rim in shaft column with only the 1-wide stair open: still not surface.
+        world.fillSolid(0, 61, 0, 0, 65, 0);
+        world.clearBlock(-1, 66, 0, -1, 67, 0);
+        BodyState twoBelowRim = new BodyState(0, 66, 0, 66.0, true, false);
+        assertFalse(SurfaceEscapeModel.surfaceHere(world, twoBelowRim));
+
+        // Reaching the rim at y=68 is surface.
+        BodyState atRim = new BodyState(-1, 68, 0, 68.0, true, false);
+        assertTrue(SurfaceEscapeModel.surfaceHere(world, atRim));
     }
 
     @Test
