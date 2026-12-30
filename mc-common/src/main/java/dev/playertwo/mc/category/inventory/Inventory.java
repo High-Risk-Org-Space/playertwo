@@ -1,13 +1,10 @@
 package dev.playertwo.mc.category.inventory;
 
-import dev.playertwo.core.blueprint.Blueprints;
 import dev.playertwo.core.brain.Companion;
 import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.brain.Status;
 import dev.playertwo.core.category.inventory.DefaultStocking;
-import dev.playertwo.core.knowledge.Ingredient;
-import dev.playertwo.core.knowledge.Source;
-import dev.playertwo.core.plan.Step;
+import dev.playertwo.core.knowledge.ToolCoveragePolicy;
 import dev.playertwo.core.survival.DigToolChoice;
 import dev.playertwo.core.work.InventoryPolicy;
 import dev.playertwo.mc.CompanionEntity;
@@ -350,16 +347,24 @@ public final class Inventory {
     }
 
     public Set<String> wornOut() {
-        Set<String> worn = new HashSet<>(), good = new HashSet<>();
+        List<ToolCoveragePolicy.Entry> entries = new ArrayList<>();
         List<ItemStack> all = new ArrayList<>(host.packed());
         int size = host.inventorySize();
         for (int i = 0; i < size; i++) all.add(host.inventoryItem(i));
         for (ItemStack s : all) {
-            if (!s.isEmpty() && s.isDamageableItem())
-                (s.getDamageValue() >= s.getMaxDamage() * 0.9 ? worn : good).add(idOf(s));
+            if (!s.isEmpty() && s.isDamageableItem()) {
+                entries.add(new ToolCoveragePolicy.Entry(idOf(s), !isWornOut(s)));
+            }
         }
-        worn.removeAll(good);
-        return worn;
+        // Equipped healthy armor/offhand items also cover worn lower-tier copies in the pack.
+        for (EquipmentSlot slot : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST,
+                EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.OFFHAND)) {
+            ItemStack s = me.getItemBySlot(slot);
+            if (!s.isEmpty() && s.isDamageableItem() && !isWornOut(s)) {
+                entries.add(new ToolCoveragePolicy.Entry(idOf(s), true));
+            }
+        }
+        return ToolCoveragePolicy.uncoveredWorn(KnowledgeLoader.TOOLS, entries);
     }
 
     public List<DefaultStocking.Copy> toolCopies() {
@@ -727,42 +732,9 @@ public final class Inventory {
     }
 
     private Map<String, Integer> reservedItems(boolean skipHeadCraftInputs) {
-        Map<String, Integer> reserved = new HashMap<>(kept);
         Companion brain = me.brain();
-        Goal g = brain.goal();
-        if (g instanceof Goal.Obtain o) reserved.merge(o.item(), o.count(), Integer::max);
-        else if (g instanceof Goal.Deliver d) reserved.merge(d.item(), d.count(), Integer::max);
-        else if (g instanceof Goal.Build b) {
-            Blueprints.materials(b).forEach((item, n) -> {
-                if (!Blueprints.GROUPS.containsKey(item)) reserved.merge(item, n, Integer::max);
-            });
-            if (b.finish() != null) reserved.merge(b.finish().tool(), 1, Integer::max);
-        }
-        boolean head = true;
-        for (Step s : brain.plan()) {
-            if (s instanceof Step.Craft c) {
-                if (c.support().station() != null) reserved.merge(c.support().station(), 1, Integer::max);
-                for (String req : c.support().requires()) reserved.merge(req, 1, Integer::max);
-                if (!skipHeadCraftInputs || !head) {
-                    for (Ingredient ing : c.recipe().inputs()) {
-                        int need = ing.count() * c.runs();
-                        for (String alt : ing.alternatives()) reserved.merge(alt, need, Integer::sum);
-                    }
-                }
-            } else if (s instanceof Step.Build b) {
-                Blueprints.materials(b.build()).forEach((item, n) -> reserved.merge(item, n, Integer::max));
-                if (b.build().finish() != null) reserved.merge(b.build().finish().tool(), 1, Integer::max);
-            } else if (s instanceof Step.Gather sg && sg.source().kind() == Source.Kind.INTERACT && sg.source().tool() != null) {
-                reserved.merge(sg.source().tool(), sg.count(), Integer::sum);
-            }
-            head = false;
-        }
-        brain.order().ifPresent(o -> {
-            if (!o.deny()) {
-                for (String f : o.filter()) if (!f.endsWith(":*")) reserved.merge(f, Math.max(1, o.count()), Integer::max);
-            }
-        });
-        return reserved;
+        return InventoryPolicy.reservedForPlan(
+                kept, brain.goal(), brain.plan(), brain.order().orElse(null), skipHeadCraftInputs);
     }
 
     public InventoryPolicy policy() {

@@ -18,8 +18,8 @@ public final class ToolCatalog {
     public static final List<String> ARMOUR_SLOTS = List.of("helmet", "chestplate", "leggings", "boots");
     private static final List<String> ARMOUR_PREFIX = List.of("leather", "chainmail", "iron", "diamond", "netherite");
 
-    /** kind -> tier index -> items */
-    private final Map<String, List<Set<String>>> tools = new HashMap<>();
+    /** kind -> tier index -> items (insertion order keeps kindOf deterministic) */
+    private final Map<String, List<Set<String>>> tools = new LinkedHashMap<>();
 
     public ToolCatalog() {
         for (String kind : KINDS) {

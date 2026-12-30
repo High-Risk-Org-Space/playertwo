@@ -872,9 +872,7 @@ public final class Planner {
         // spruce->birch->jungle->bamboo with a stone pickaxe already held
         // (gravel arena run 51247550152). Replacements re-plan on breakage.
         int carriedSticks = ready.have.getOrDefault("minecraft:stick", 0);
-        int carriedWood = ready.have.entrySet().stream()
-                .filter(e -> e.getKey().endsWith("_planks") || e.getKey().endsWith("_log") || e.getKey().endsWith("_wood"))
-                .mapToInt(java.util.Map.Entry::getValue).sum();
+        int carriedWood = countCarriedWood(ready.have);
         final State readyState = ready;
         int sparesNeeded = Math.max(0, (minTier >= 2 ? 4 : 3)
                 - ok.stream().mapToInt(t -> readyState.have.getOrDefault(t, 0)).sum());
@@ -891,38 +889,53 @@ public final class Planner {
         int wantTotal = minTier >= 2 ? 4 : 3;
         State withSpares = stocked;
         // Iron-tier prospecting broke the only iron pickaxe at diamond depth and escape
-        // dug stone by hand (gear run 50989042810, tools {}): carry a spare ore tool.
+        // dug stone by hand (gear run 50989042810, tools {}): carry a spare ore tool
+        // unless ToolCoveragePolicy shows a higher-tier or high-durability tool already covers it.
         if (minTier >= 2) {
-            List<String> oreTools = tools.atTier("pickaxe", 2);
-            int heldOre = oreTools.stream().mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
-            if (heldOre < 2) for (String t : oreTools) {
-                if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
-                State s2 = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - heldOre), stocked, stack, depth);
-                if (s2 != null) { withSpares = s2; heldOre = 2; break; }
+            String kind = p[0];
+            if (!ToolCoveragePolicy.oreSpareSatisfied(tools, kind, minTier, stocked.have, 2)) {
+                int heldOre = ToolCoveragePolicy.countAtOrAboveTier(tools, kind, minTier, stocked.have);
+                for (String t : tools.atTier(kind, minTier)) {
+                    if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
+                    State s2 = obtain(t, stocked.have.getOrDefault(t, 0) + (2 - heldOre), stocked, stack, depth);
+                    if (s2 != null) { withSpares = s2; break; }
+                }
             }
             // Adequate pickaxes already carried: two cheap digging pickaxes plus two
-            // ore tools is a player's kit. Stocking more stone spares and 64 sticks
-            // ahead of the gather inserted a birch-log/stick chain before diamond
-            // mining with 2 iron + 2 stone pickaxes and 15 sticks in hand, and the
-            // log gather wandered x168 while the goal waited (segment 51054301613).
+            // ore tools (or higher-tier/high-durability coverage) is a player's kit.
             // Replacements re-plan when tools actually break.
-            if (held >= 2 && heldOre >= 2) return withSpares;
+            if (held >= 2 && ToolCoveragePolicy.oreSpareSatisfied(tools, kind, minTier, withSpares.have, 2)) {
+                return withSpares;
+            }
         }
-        int heldTotal = held + ok.stream().filter(t -> !cheap.contains(t))
-                .mapToInt(t -> stocked.have.getOrDefault(t, 0)).sum();
+        final State current = withSpares;
+        int heldCheap = cheap.stream().mapToInt(t -> current.have.getOrDefault(t, 0)).sum();
+        int heldTotal = heldCheap + ok.stream().filter(t -> !cheap.contains(t))
+                .mapToInt(t -> current.have.getOrDefault(t, 0)).sum();
         if (heldTotal < wantTotal) for (String t : cheap) {
             if (!prefs.allowed(t) || !reachable(t) || stack.contains(t)) continue;
             State s = obtain(t, withSpares.have.getOrDefault(t, 0) + (wantTotal - heldTotal), withSpares, stack, depth);
             if (s != null) { withSpares = s; break; }
         }
         // 16 sticks make eight replacement pickaxes; more only bloats the plan and
-        // inserts a log chain ahead of the goal when sticks are short.
-        if (withSpares.have.getOrDefault("minecraft:stick", 0) < 16 && carriedWood > 0
+        // inserts a log chain ahead of the goal when sticks are short. Re-check
+        // carried wood after crafting spares and reject any world-gather stick route.
+        if (withSpares.have.getOrDefault("minecraft:stick", 0) < 16 && countCarriedWood(withSpares.have) > 0
                 && prefs.allowed("minecraft:stick") && reachable("minecraft:stick") && !stack.contains("minecraft:stick")) {
+            int stepsBefore = withSpares.steps.size();
             State s = obtain("minecraft:stick", 16, withSpares, stack, depth);
-            if (s != null) return s;
+            if (s != null && s.steps.subList(stepsBefore, s.steps.size()).stream()
+                    .noneMatch(st -> st instanceof Step.Gather g && g.source().kind() == Source.Kind.BLOCK)) {
+                return s;
+            }
         }
         return withSpares;
+    }
+
+    private static int countCarriedWood(Map<String, Integer> have) {
+        return have.entrySet().stream()
+                .filter(e -> e.getKey().endsWith("_planks") || e.getKey().endsWith("_log") || e.getKey().endsWith("_wood"))
+                .mapToInt(java.util.Map.Entry::getValue).sum();
     }
 
 
