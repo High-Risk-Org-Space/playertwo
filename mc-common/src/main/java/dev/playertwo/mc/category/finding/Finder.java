@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -76,6 +77,8 @@ public final class Finder {
     private final TagKey<Block> forgeOres;
 
     private int prospectDryTicks;
+    private BlockPos prospectDryTarget;
+    private int prospectDryScanTick;
     private int prospectAdvanceMark;
     private int prospectAdvanceTick;
     private long prospectWaterTicks;
@@ -328,6 +331,9 @@ public final class Finder {
         host.prospectK(0);
         prospectAdvanceMark = 0;
         prospectAdvanceTick = me.tickCount;
+        prospectDryTicks = 0;
+        prospectDryTarget = null;
+        prospectDryScanTick = 0;
         host.resetMining("prospect", "relocate: " + reason);
         memory.registerPoi(Pois.Kind.MINE, String.valueOf(host.prospectId()), me.blockPosition(), 64, reason);
         BlockPos from = me.blockPosition();
@@ -340,11 +346,14 @@ public final class Finder {
                 int tx = from.getX() + d.getStepX() * dist, tz = from.getZ() + d.getStepZ() * dist;
                 boolean loaded = level().hasChunk(tx >> 4, tz >> 4);
                 int ty = loaded
-                        ? level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, tx, tz)
+                        ? DryShoreLocator.resolveColumn(level(), tx, tz, branchY, 0, false, host::skipBlocked).pos().getY()
                         : from.getY();
                 if (ty >= minTop) {
                     BlockPos cand = new BlockPos(tx, Math.min(ty, branchY), tz);
-                    if (loaded && level().getBlockState(cand).isAir() && level().canSeeSky(cand)) continue;
+                    if (loaded && ((level().getBlockState(cand).isAir() && level().canSeeSky(cand))
+                            || !level().getFluidState(cand).isEmpty()
+                            || !level().getFluidState(cand.above()).isEmpty()
+                            || !level().getFluidState(cand.below()).isEmpty())) continue;
                     host.pdir(d);
                     target = cand;
                     break;
@@ -369,12 +378,16 @@ public final class Finder {
 
     public boolean prospectMoveStep() {
         if (prospectMoveTarget == null) return false;
-        if (level().hasChunk(prospectMoveTarget.getX() >> 4, prospectMoveTarget.getZ() >> 4)
-                && level().getBlockState(prospectMoveTarget).isAir() && level().canSeeSky(prospectMoveTarget)) {
-            reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, "open-sky");
-            prospectMoveTarget = null;
-            prospectAdvanceTick = me.tickCount;
-            return false;
+        if (level().hasChunk(prospectMoveTarget.getX() >> 4, prospectMoveTarget.getZ() >> 4)) {
+            boolean openSky = level().getBlockState(prospectMoveTarget).isAir() && level().canSeeSky(prospectMoveTarget);
+            boolean wet = !level().getFluidState(prospectMoveTarget).isEmpty()
+                    || !level().getFluidState(prospectMoveTarget.above()).isEmpty();
+            if (openSky || wet) {
+                reporter.event("prospect", "prospect", "relocate-arrived", prospectMoveTarget, openSky ? "open-sky" : "fluid");
+                prospectMoveTarget = null;
+                prospectAdvanceTick = me.tickCount;
+                return false;
+            }
         }
         BlockPos p = me.blockPosition();
         if (p.distSqr(prospectMoveTarget) <= 9 || me.tickCount - prospectMoveTick > 2400) {
@@ -391,16 +404,7 @@ public final class Finder {
 
     /** Highest motion-blocking ground column within {@code radius} (loaded chunks only), returning the air cell atop it. */
     private BlockPos highestGroundColumn(int radius) {
-        int best = Integer.MIN_VALUE;
-        BlockPos at = null;
-        BlockPos me0 = me.blockPosition();
-        for (int dx = -radius; dx <= radius; dx += 2) for (int dz = -radius; dz <= radius; dz += 2) {
-            int x = me0.getX() + dx, z = me0.getZ() + dz;
-            if (!level().hasChunk(x >> 4, z >> 4)) continue;
-            int h = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            if (h > best) { best = h; at = new BlockPos(x, h, z); }
-        }
-        return at;
+        return DryShoreLocator.highestSurfaceColumn(level(), me.blockPosition(), radius);
     }
 
     public boolean prospect(Block block, String blockId, boolean prospectable) {
@@ -436,7 +440,7 @@ public final class Finder {
         boolean movedAway = cursor != null && cursor.distSqr(me.blockPosition()) > 24 * 24;
         if (!prospecting(blockId) || movedAway) {
             if (!blockId.equals(host.prospectId()) || movedAway) {
-                int localSurface = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, me.getBlockX(), me.getBlockZ());
+                int localSurface = DryShoreLocator.surfaceOrFloorY(level(), me.getBlockX(), me.getBlockZ(), me.getBlockY());
                 var worldgen = worldgenOreLevel(block, blockId, bandTop);
                 var lvl = worldgen.isPresent() ? worldgen : KnowledgeLoader.ADAPTERS.oreLevel(blockId);
                 int y = lvl.isPresent() ? lvl.getAsInt() : Math.min(localSurface, me.getBlockY() + 1) - 7;
@@ -478,15 +482,83 @@ public final class Finder {
         if (prospectMoveStep()) return true;
         if (me.isInWater()) {
             prospectWaterTicks++;
-            BlockPos dry = host.nearestDrySpot();
-            if (dry == null) dry = host.placeableStandCell();
-            if (dry != null && ++prospectDryTicks <= 2400) {
-                if (dry.distSqr(me.blockPosition()) > 100) { host.noteProgress(); host.travelNav(dry); return true; }
+            boolean nearSurface = !level().dimensionType().hasCeiling()
+                    && (level().canSeeSky(p) || p.getY() >= sight.surfaceAround() - 6);
+            if (!nearSurface && prospectDryTarget != null && prospectDryTarget.getY() >= sight.surfaceAround() - 6) {
+                prospectDryTarget = null;
+                prospectDryScanTick = 0;
+            }
+            if (prospectDryTarget != null && !isValidDryTarget(prospectDryTarget)) {
+                prospectDryTarget = null;
+                prospectDryScanTick = 0;
+            }
+            String emptyReason = null;
+            if (prospectDryTarget == null && (prospectDryScanTick == 0 || me.tickCount - prospectDryScanTick >= 20)) {
+                prospectDryScanTick = me.tickCount;
+                Predicate<BlockPos> blocked = pos -> !isValidDryTarget(pos);
+                DryShoreLocator.Result res = nearSurface
+                        ? DryShoreLocator.findDryShore(level(), p, 128, 48,
+                                level().getMinBuildHeight() + 1, level().getMaxBuildHeight() - 2,
+                                2, true, 0, blocked)
+                        : DryShoreLocator.findLocalDry(level(), p, 10, -3, 8, 0, false, blocked);
+                if (res.found() && (nearSurface || res.pos().getY() < sight.surfaceAround() - 6)) {
+                    prospectDryTarget = res.pos();
+                } else if (!res.found()) {
+                    emptyReason = res.reason();
+                } else {
+                    emptyReason = "underground water relocation excluded surface candidate " + res.pos().toShortString();
+                }
+                if (prospectDryTarget == null && nearSurface) {
+                    DryShoreLocator.Result local = DryShoreLocator.findLocalDry(level(), p, 10, -3, 8, 0, false, blocked);
+                    if (local.found()) {
+                        prospectDryTarget = local.pos();
+                    } else {
+                        BlockPos stand = host.placeableStandCell();
+                        if (stand != null && isValidDryTarget(stand)) prospectDryTarget = stand;
+                        else if (emptyReason == null) emptyReason = local.reason();
+                    }
+                }
+            }
+            int maxDryTicks = nearSurface ? 400 : 200;
+            if (prospectDryTarget != null && ++prospectDryTicks <= maxDryTicks) {
                 host.noteProgress();
-                host.travelNav(dry);
+                host.travelNav(prospectDryTarget);
                 return true;
             }
-        } else if (me.onGround()) prospectDryTicks = 0;
+            if (nearSurface) {
+                String reason = prospectDryTarget != null
+                        ? "dry shore relocation timed out after " + maxDryTicks + "t toward " + prospectDryTarget.toShortString()
+                        : (emptyReason != null ? emptyReason : "no dry shore available");
+                if (prospectDryScanTick == me.tickCount || prospectDryTicks > maxDryTicks) {
+                    reporter.dbg("prospecting " + blockId + " paused in surface water: " + reason);
+                    reporter.event("prospect", "prospect", "water-pause", p, reason);
+                }
+                prospectDryTicks = 0;
+                prospectDryTarget = null;
+                prospectDryScanTick = 0;
+                host.prospectActive(false);
+                return false;
+            }
+            prospectDryTicks = 0;
+            prospectDryTarget = null;
+            prospectDryScanTick = 0;
+        } else if (prospectDryTarget != null && (!me.onGround()
+                || !DryShoreLocator.isDryLanding(level(), p, prospectDryTarget, 2))) {
+            if (++prospectDryTicks <= 400) {
+                host.noteProgress();
+                host.travelNav(prospectDryTarget);
+                return true;
+            }
+            reporter.dbg("prospecting " + blockId + " dry-landing wait timed out at " + p.toShortString());
+            prospectDryTicks = 0;
+            prospectDryTarget = null;
+            prospectDryScanTick = 0;
+        } else if (me.onGround()) {
+            prospectDryTicks = 0;
+            prospectWaterTicks = 0;
+            prospectDryTarget = null;
+            prospectDryScanTick = 0;
+        }
         boolean moved = false;
         if (p.getY() > host.prospectY() + 1) { prospectStairTicks++; moved = host.stairDown(p); }
         else if (p.getY() < host.prospectY() - 1) { prospectStairTicks++; moved = host.stairUp(p); }
@@ -494,6 +566,14 @@ public final class Finder {
         if (host.prospectBlocked() >= 8 || host.prospectAdvances() >= 3000)
             relocateProspect(host.prospectBlocked() >= 8 ? "branch blocked" : "branch exhausted");
         return moved;
+    }
+
+    private boolean isValidDryTarget(BlockPos pos) {
+        return !host.isSkipped(pos)
+                && !host.skipBlocked(pos)
+                && !(me.isInWater() && pos.equals(me.blockPosition()))
+                && level().getFluidState(pos).isEmpty()
+                && level().getFluidState(pos.above()).isEmpty();
     }
 
     private OptionalInt worldgenOreLevel(Block block, String blockId, int bandTop) {
@@ -660,6 +740,7 @@ public final class Finder {
     public void wander() { wander(false); }
 
     private BlockPos forestHeading() {
+        if (level().dimensionType().hasCeiling()) return null;
         final int radius = 96, step = 6;
         BlockPos me0 = me.blockPosition();
         Map<Long, int[]> cells = new HashMap<>();
@@ -721,7 +802,7 @@ public final class Finder {
             double a = me.getRandom().nextDouble() * Math.PI * 2, r = 6 + me.getRandom().nextInt(7);
             int x = (int) Math.floor(me.getX() + Math.cos(a) * r), z = (int) Math.floor(me.getZ() + Math.sin(a) * r);
             if (!level().hasChunk(x >> 4, z >> 4)) continue;
-            BlockPos g = new BlockPos(x, level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+            BlockPos g = DryShoreLocator.resolveColumn(level(), x, z, me.getBlockY(), 0, false, host::skipBlocked).pos();
             if (!withinWanderBound(g)) continue;
             return wanderGoto(g, 400);
         }
@@ -747,10 +828,11 @@ public final class Finder {
         if (me.tickCount < wanderCooldown || !me.onGround() && !me.isInWater()) return true;
         BlockPos jobAnchor = host.jobAnchor();
         if (!withinWanderBound(me.blockPosition()) && jobAnchor != null) {
-            BlockPos back = new BlockPos(jobAnchor.getX(),
-                    level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, jobAnchor.getX(), jobAnchor.getZ()),
-                    jobAnchor.getZ());
-            if (level().hasChunk(back.getX() >> 4, back.getZ() >> 4)) return wanderGoto(back, 2400);
+            if (level().hasChunk(jobAnchor.getX() >> 4, jobAnchor.getZ() >> 4)) {
+                BlockPos back = DryShoreLocator.resolveColumn(level(), jobAnchor.getX(), jobAnchor.getZ(),
+                        jobAnchor.getY(), 0, false, host::skipBlocked).pos();
+                return wanderGoto(back, 2400);
+            }
             reporter.dbg("job anchor chunk unloaded " + jobAnchor.toShortString() + "; exploring locally instead");
             reporter.event("explore", "wander", "anchor-unloaded", jobAnchor, "outside wander bound, anchor chunk unloaded");
         }
@@ -759,8 +841,13 @@ public final class Finder {
             if (h == null) {
                 double a = exploreBearing;
                 int x = (int) Math.floor(me.getX() + Math.cos(a) * 48), z = (int) Math.floor(me.getZ() + Math.sin(a) * 48);
-                BlockPos g = new BlockPos(x, level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
-                if (!withinWanderBound(g) || !level().hasChunk(x >> 4, z >> 4)) {
+                if (!level().hasChunk(x >> 4, z >> 4)) {
+                    exploreBearing += Math.PI / 3;
+                    wanderCooldown = me.tickCount + 40;
+                    return false;
+                }
+                BlockPos g = DryShoreLocator.resolveColumn(level(), x, z, me.getBlockY(), 16, true, host::skipBlocked).pos();
+                if (!withinWanderBound(g)) {
                     exploreBearing += Math.PI / 3;
                     wanderCooldown = me.tickCount + 40;
                     return false;
@@ -779,9 +866,10 @@ public final class Finder {
             double cz = jobAnchor != null ? jobAnchor.getZ() : me.getZ();
             int x = (int) Math.floor(cx + Math.cos(a) * r), z = (int) Math.floor(cz + Math.sin(a) * r);
             if (!level().hasChunk(x >> 4, z >> 4)) continue;
-            int gy = enclosed ? (jobAnchor != null ? jobAnchor.getY() : me.blockPosition().getY())
-                    : level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            BlockPos g = new BlockPos(x, gy, z);
+            int fallbackY = jobAnchor != null ? jobAnchor.getY() : me.blockPosition().getY();
+            BlockPos g = enclosed
+                    ? new BlockPos(x, fallbackY, z)
+                    : DryShoreLocator.resolveColumn(level(), x, z, fallbackY, 16, true, host::skipBlocked).pos();
             if (!withinWanderBound(g)) continue;
             exploreBearing = a + Math.PI / 3;
             searchLegs++;
