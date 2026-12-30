@@ -91,6 +91,7 @@ public interface NavigationHost {
     boolean stuckAbort();
     int surfaceAround();
     boolean surfaceHere();
+    dev.playertwo.mc.category.perception.SurfaceEscapeAdapter surfaceEscape();
     Status tearDownScaffold();
     void torchIfDark(BlockPos p);
     boolean unsafe(BlockPos cell);

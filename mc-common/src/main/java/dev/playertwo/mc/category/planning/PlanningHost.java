@@ -96,6 +96,7 @@ public interface PlanningHost {
     boolean startEscape(String why);
     Map<String, Integer> stored();
     boolean surfaceHere();
+    boolean undergroundHere();
     Status tearDownScaffold();
     void travel(BlockPos to);
     void travelNav(BlockPos to);

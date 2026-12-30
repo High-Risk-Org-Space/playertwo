@@ -248,34 +248,31 @@ public final class State {
         // dimension is the portal-follow path's job, not an ascent.
         ServerPlayer owner = me.ownerPlayer();
         if (owner != null && owner.level() != me.level()) return false;
-        if (owner != null && me.distanceToSqr(owner) <= 16 * 16 && owner.getBlockY() <= host.surfaceAround() - 4)
+        if (owner != null && me.distanceToSqr(owner) <= 16 * 16
+                && !host.level().dimensionType().hasCeiling()
+                && owner.getBlockY() <= host.surfaceAround() - 4)
             return false;
         return startEscape("idle");
     }
 
     /**
-     * Below the surface (or roofed in well below it) with nothing to work on here: start
-     * ascending instead of wandering the cave. Enclosed alone is not enough -- a shelter
-     * roof two blocks up is enclosed at surface level, and escaping would pillar through
-     * it; the depth check (shelter floor reads 3 below its roof) keeps home safe.
-     * True while the ascent owns the tick; the active order is retained and replans /
-     * resumes at the surface. A wedged escape's cooldown is honoured so a give-up is
-     * not immediately re-entered.
+     * Below the surface (or roofed in well below it, or in an open shaft) with nothing
+     * to work on here: start ascending instead of wandering the cave. Delegates to the
+     * unified {@code SurfaceEscapeModel} contract so ceilinged dimensions, open-sky water,
+     * and cliff overhangs with walkable sky never false-trigger surface escape.
      */
-    public boolean undergroundHere() { return host.below(8) || host.enclosedHere() && host.below(4) || host.inOpenShaft(); }
+    public boolean undergroundHere() { return host.modelUndergroundHere(); }
 
     public boolean startEscape(String why) {
         if (host.level().dimensionType().hasCeiling()) return false;
-        if (host.escaping()) { host.ascend(); return true; }
-        // Enclosed at surface height counts too: bow milestone run 50924648863 hunted
-        // spiders inside a dark-oak canopy at y=70 (surfaceAround=70, so below(4) was
-        // false), wander oscillated between three leaf cells, and every watchdog abort
-        // replanned the same spider hunt for the 1560s cap with zero string.
-        if (host.escapeCoolingDown() || host.surfaceHere() || !(undergroundHere() || host.enclosedHere() && host.below(4))) return false;
+        if (host.escaping()) return host.ascend();
+        if (host.escapeCoolingDown() || (!me.onGround() && !me.isInWater())
+                || host.surfaceHere() || !undergroundHere()) {
+            return false;
+        }
         host.setEscaping(true);
         host.event("escape", why, "underground", me.blockPosition(), why + " underground, escaping to surface");
-        host.ascend();
-        return true;
+        return host.ascend();
     }
 
     public int levelBlocker() { return host.enchantLevelBlocker(); }

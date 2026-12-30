@@ -44,6 +44,7 @@ public final class Planning {
     private int wdProspectAdvances = -1;
     private int wdProspectProgressTick = -1;
     private int jobProspectAdvances = -1;
+    private boolean wdWasEscaping;
 
     public Planning(PlanningHost host) {
         this.host = host;
@@ -92,7 +93,14 @@ public final class Planning {
 
     public void watchdog() {
         int t = host.me().tickCount;
-        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); host.pendingAbort(false); return; } // not working on anything
+        if (t - host.wdWorkTick() > 5) { host.wdProgressTick(t); host.wdAnchor(host.me().blockPosition()); host.stuckLevel(0); wdWasEscaping = false; host.pendingAbort(false); return; } // not working on anything
+        boolean escaping = host.escaping();
+        if (wdWasEscaping && !escaping && host.surfaceHere()) {
+            host.stuckLevel(0);
+            host.wdProgressTick(t);
+            host.pendingAbort(false);
+        }
+        wdWasEscaping = escaping;
         int inv = 0;
         inv = host.carriedCount();
         boolean moved = host.wdAnchor() == null || host.me().blockPosition().distSqr(host.wdAnchor()) > 4;
@@ -143,7 +151,7 @@ public final class Planning {
         // path failing) is only ~3 below the heightmap, so below(6) never fired and
         // every gather failed "can't get to" in place (foundation run 50664070271).
         boolean enclosed = host.enclosedHere();
-        if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.below(6) || enclosed || host.inOpenShaft()) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
+        if (host.stuckLevel() >= 2 && !host.level().dimensionType().hasCeiling() && (host.undergroundHere() || enclosed) && !host.escaping() && !host.me().isInWater() && !host.escapeCoolingDown()) { host.escaping(true); host.event("escape", "watchdog", "start", null, "stuck below ground enclosed=" + enclosed); host.dbg("stuck below ground: heading up"); }
         // While escaping, the ascent itself is the recovery: aborting the gather step stops the only
         // call that drives ascend(), and the brain re-plans into the same shaft forever (nightly 50568493067).
         if (host.stuckLevel() >= 2 && !host.escaping() && !host.prospectActive()) host.pendingAbort(true); // prospecting relocates itself; abort looped at surface (run 50797557370) // second strike: let the brain re-plan (it reports "stuck" after three)
@@ -188,7 +196,7 @@ public final class Planning {
                 && host.ascend()) { host.pendingAbort(false); markWork(); return Status.RUNNING; }
         if (source.kind() == Source.Kind.BLOCK && host.replantAt() != null && BuiltInRegistries.BLOCK.get(Compat.id(source.id())).defaultBlockState().is(BlockTags.LOGS)) host.pendingAbort(false); // waiting on our tree is progress
         if (stuckAbort()) {
-            host.fail((host.below(6) || host.inOpenShaft()) ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
+            host.fail(host.undergroundHere() ? "I can't get out from underground to reach " + source.id() : "I can't get to " + source.id());
             return Status.FAILED;
         }
         if (source.kind() == Source.Kind.CHEST) {
@@ -314,6 +322,7 @@ public final class Planning {
 
     public void endJob() { if (host.jobKey() != null) host.event("gather", "endJob", "end", host.target(), host.jobKey());
         jobProspectAdvances = -1;
+        wdWasEscaping = false;
         host.jobKey(null); host.target(null); host.detour(null); host.searchLegTarget(null); host.resetMining("endJob", "job ended"); host.cellProgress().clear(); host.restocking(false); host.restockAt(null); host.prospectActive(false); host.scanCooldown(0); host.tree().clear(); host.veinAnchor(null); host.tearingScaffold(false); clearApproach("job ended"); host.me().getNavigation().stop(); }
 
     /**

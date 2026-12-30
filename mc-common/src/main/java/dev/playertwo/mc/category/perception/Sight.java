@@ -27,11 +27,17 @@ public final class Sight {
     private final CompanionEntity me;
     private final SeenIndex seen;
     private final int scanRadius;
+    private final SurfaceEscapeAdapter surfaceEscape;
 
     public Sight(CompanionEntity me, SeenIndex seen, int scanRadius) {
         this.me = me;
         this.seen = seen;
         this.scanRadius = scanRadius;
+        this.surfaceEscape = new SurfaceEscapeAdapter(me);
+    }
+
+    public SurfaceEscapeAdapter surfaceEscape() {
+        return surfaceEscape;
     }
 
     private ServerLevel level() {
@@ -97,22 +103,19 @@ public final class Sight {
     }
 
     public boolean surfaceHere() {
-        BlockPos p = me.blockPosition();
-        if (me.isInWater() || enclosedHere() || !level().canSeeSky(p.above())) return false;
-        if (!me.onGround() && open(p.below())) return false;
-        int surface = surfaceAround();
-        // Partial-height blocks (mud 0.875, soul sand, farmland) put blockPosition() one below surface while feet stay at surface.
-        if (me.getY() + 0.35 >= surface) return true;
-        boolean hasOpenSide = false;
-        for (var d : Direction.Plane.HORIZONTAL) {
-            BlockPos side = p.relative(d);
-            if (!open(side) || !open(side.above())) continue;
-            hasOpenSide = true;
-            int sideGround = level().getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    side.getX(), side.getZ());
-            if (sideGround <= p.getY() + 2) return true;
-        }
-        return p.getY() >= surface - 2 && hasOpenSide;
+        return surfaceEscape.surfaceHere();
+    }
+
+    public boolean inOpenShaft() {
+        return surfaceEscape.inOpenShaft();
+    }
+
+    public boolean nearOpenSky() {
+        return surfaceEscape.nearOpenSky();
+    }
+
+    public boolean undergroundHere() {
+        return surfaceEscape.undergroundHere();
     }
 
     public BlockPos nearestBlock(String id) {

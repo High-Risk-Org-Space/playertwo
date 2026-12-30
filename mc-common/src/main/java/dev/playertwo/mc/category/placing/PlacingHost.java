@@ -81,6 +81,7 @@ public interface PlacingHost {
     boolean solid(BlockPos pos);
     boolean open(BlockPos pos);
     boolean skipBlocked(BlockPos pos);
+    boolean undergroundHere();
     boolean ascend();
     boolean gotoWithinReach(BlockPos work);
     BlockPos nearestDrySpot();

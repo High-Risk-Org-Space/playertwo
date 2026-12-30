@@ -1508,6 +1508,12 @@ public final class Navigation {
     }
 
     public boolean ascend() {
+        if (level().dimensionType().hasCeiling()) {
+            host.escaping(false); escapeStair = false; escapeRotations = 0;
+            host.pillarBase(null); host.detour(null); escapeBestY = Integer.MIN_VALUE;
+            if (host.approachTarget() != null) host.clearApproach("escape ended in ceilinged dimension");
+            return false;
+        }
         BlockPos p = me.blockPosition();
         // In water the way out is swimming, not pillaring: a walled stream reads as "below
         // ground" (the banks are the neighbouring columns), and escaping up pre-empts every
@@ -1530,7 +1536,7 @@ public final class Navigation {
             // x200 at one spot. Dig the roof out overhead like a player would.
             BlockPos roof = p.above(2);
             if (!level().getBlockState(roof).isAir() && host.mayChange(roof)) { host.noteProgress(); host.mineCell(roof); return true; }
-            if (!level().canSeeSky(p.above()) && host.wanderLocal()) return true;
+            if (!host.surfaceEscape().isColumnSkyOpen(p) && host.wanderLocal()) return true;
         }
         if (p.getY() > escapeBestY + 1) { escapeBestY = p.getY(); escapeProgressTick = me.tickCount; escapeRotations = 0; } // bobbing +1 is not progress
         else if (me.tickCount - escapeProgressTick > 2400 && escapeRotations < 4) {
@@ -1577,12 +1583,22 @@ public final class Navigation {
         // Escape movement is goto(surfaceCell) through unified navigation: the planner
         // costs pillar vs staircase vs tunnel vs swim in one plan. The hand staircase
         // remains only as fallback when no plan exists at all (bedrock/lava/protected),
-        // proven per-arena before deletion (audit rows 16-17).
-        BlockPos surfaceCell = escapeSurfaceCell(p, surface);
-        if (surfaceCell != null && me.tickCount >= host.navPlanFailedUntil()) {
+        // or after unified navigation gained no height and rotated staircase headings.
+        BlockPos surfaceCell = escapeRotations == 0 ? escapeSurfaceCell(p, surface) : null;
+        if (surfaceCell != null && !skipBlocked(surfaceCell)
+                && (me.tickCount >= host.navPlanFailedUntil() || !surfaceCell.equals(host.navPlanTarget()))) {
             host.detour(null);
             travelNav(surfaceCell, true); // escape preempts any committed path
-            if (host.approachNodes() != null) { host.noteProgress(); return true; }
+            if (host.approachNodes() != null && host.approachPreemptive()
+                    && host.approachTarget() != null && !skipBlocked(host.approachTarget())
+                    && host.approachIndex() < host.approachNodes().size()) {
+                host.noteProgress();
+                return true;
+            }
+        }
+        if (host.approachNodes() != null && !host.approachPreemptive()) {
+            host.clearApproach("survival preemption: escape staircase");
+            host.navPlanTarget(null);
         }
         if (escapeStair) { escapeStairStep(p); return true; }
         host.detour(null);
@@ -1591,13 +1607,14 @@ public final class Navigation {
     }
 
     public BlockPos escapeSurfaceCell(BlockPos p, int surface) {
+        if (level().dimensionType().hasCeiling()) return null;
         // Open shaft: the way out is up our own column to surrounding ground
         // level; the planner prices pillaring vs staircase in one plan. The
         // wide-median cell sent it tunnelling sideways through the dirt block,
         // wedging on the tunnel step (run 51281699069).
         if (surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface)) {
             BlockPos beside = shaftBesideRim(p, surface);
-            if (beside != null) return beside;
+            if (beside != null && !skipBlocked(beside)) return beside;
         }
         if (surface > p.getY() && shaftColumnOpenToSky(p, surface)
                 && (surface > p.getY() + 2 || shaftWallSides(p) >= 3)) {
@@ -1609,25 +1626,22 @@ public final class Navigation {
                 // sideways at y=-59/-60 and never reaching the rim (shaft arenas, v2 sweep).
                 // Aim at a standable rim cell beside the shaft mouth instead: pillaring up
                 // the column with blocks, or a staircase carved up the wall without them.
-                if (solid(top.below()) || host.scaffoldItem() != null) return top;
+                if ((solid(top.below()) || host.scaffoldItem() != null) && !skipBlocked(top)) return top;
                 BlockPos rim = shaftRimCell(p, surface);
-                return rim != null ? rim : top;
+                if (rim != null && !skipBlocked(rim)) return rim;
+                if (!skipBlocked(top)) return top;
             }
         }
-        // Ground level from a wide heightmap median: inside a structure/canopy the
+        // Ground level from the wide heightmap median: inside a structure/canopy the
         // local median is the roof overhead, and goto(roof) mines through it for
-        // thousands of ticks (water-headroom arena: surfaceAround=-53 inside a 5x5
-        // massif, 4274t to surface). Wide median reads the terrain around it.
-        int[] hs = new int[81]; int hi = 0;
-        for (int dx = -16; dx <= 16; dx += 4) for (int dz = -16; dz <= 16; dz += 4)
-            hs[hi++] = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                    p.getX() + dx, p.getZ() + dz);
-        Arrays.sort(hs);
-        int ground = hs[hs.length / 2];
-        BlockPos best = null; double bestD = Double.MAX_VALUE;
+        // thousands of ticks. Wide median reads the surrounding terrain.
+        int ground = host.surfaceEscape().wideSurfaceAround();
+        BlockPos bestDry = null; double bestDryD = Double.MAX_VALUE;
+        BlockPos bestAny = null; double bestAnyD = Double.MAX_VALUE;
         for (int dx = -20; dx <= 20; dx++) for (int dz = -20; dz <= 20; dz++) {
             int x = p.getX() + dx, z = p.getZ() + dz;
-            int y = level().getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            if (!level().hasChunk(x >> 4, z >> 4)) continue;
+            int y = DryShoreLocator.surfaceOrFloorY(level(), x, z, ground);
             if (y < ground - 2 || y > ground + 1) continue;
             BlockPos cell = new BlockPos(x, y, z);
             // The destination is somewhere else: in a shaft through a dirt block
@@ -1636,31 +1650,25 @@ public final class Navigation {
             // staircase digs a side cell, ascend declares surface, loop
             // (run 51280101538). Tunnel out to a cell columns away instead.
             if (Math.abs(dx) + Math.abs(dz) < 3 && y <= p.getY() + 2) continue;
-            if (!open(cell) || !open(cell.above()) || !level().canSeeSky(cell.above())) continue;
+            if (!open(cell) || !open(cell.above()) || !open(cell.above(2))) continue;
+            if (!host.surfaceEscape().isColumnSkyOpen(cell) || skipBlocked(cell)) continue;
             double d = cell.distSqr(p);
-            if (d < bestD) { bestD = d; best = cell; }
+            if (DryShoreLocator.isDryStandable(level(), cell)) {
+                if (d < bestDryD) { bestDryD = d; bestDry = cell; }
+            } else if (d < bestAnyD) {
+                bestAnyD = d; bestAny = cell;
+            }
         }
-        return best;
+        return bestDry != null ? bestDry : bestAny;
     }
 
     private int shaftWallSides(BlockPos p) {
-        int blocked = 0;
-        for (var d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            BlockPos s = p.relative(d);
-            if (solid(s) || solid(s.above())) blocked++;
-        }
-        return blocked;
+        return host.surfaceEscape().walledSides(p);
     }
 
     /** True when standing in (or carved into the wall of) an open shaft below surrounding ground. */
     public boolean inOpenShaft() {
-        if (me.isInWater()) return false;
-        BlockPos p = me.blockPosition();
-        int surface = host.surfaceAround();
-        // Partial-height blocks (mud 0.875, soul sand, farmland) put blockPosition() one below surface while feet stay at surface.
-        if (me.getY() + 0.35 >= surface) return false;
-        if (shaftColumnOpenToSky(p, surface) && shaftWallSides(p) >= 3) return true;
-        return surface > p.getY() + 2 && !shaftColumnOpenToSky(p, surface) && shaftBesideRim(p, surface) != null;
+        return host.surfaceEscape().inOpenShaft();
     }
 
     /** Rim of an open shaft whose column is horizontally beside us, when we have dug into its wall. */
@@ -1671,18 +1679,17 @@ public final class Navigation {
             if (!shaftColumnOpenToSky(n, surface) || shaftWallSides(n) < 3) continue;
             BlockPos top = new BlockPos(n.getX(), surface, n.getZ());
             if (!open(top) || !open(top.above())) continue;
-            if (solid(top.below()) || host.scaffoldItem() != null) return top;
+            if ((solid(top.below()) || host.scaffoldItem() != null) && !skipBlocked(top)) return top;
             BlockPos rim = shaftRimCell(n, surface);
-            if (rim != null) return rim;
+            if (rim != null && !skipBlocked(rim)) return rim;
+            if (!skipBlocked(top)) return top;
         }
         return null;
     }
 
     /** Open shaft: every cell of our own column from the head up past surrounding ground level is open. */
     private boolean shaftColumnOpenToSky(BlockPos p, int surface) {
-        for (int y = p.getY() + 1; y <= surface + 1; y++)
-            if (!open(new BlockPos(p.getX(), y, p.getZ()))) return false;
-        return level().canSeeSky(new BlockPos(p.getX(), surface, p.getZ()));
+        return host.surfaceEscape().isShaftColumnOpenToSky(p, surface);
     }
 
     /** Nearest standable cell on the rim of an open shaft, at surrounding ground level. */
@@ -1693,7 +1700,7 @@ public final class Navigation {
             for (int y = surface - 1; y <= surface + 1; y++) {
                 BlockPos cell = new BlockPos(p.getX() + dx, y, p.getZ() + dz);
                 if (!open(cell) || !open(cell.above()) || !solid(cell.below())) continue;
-                if (!level().canSeeSky(cell.above())) continue;
+                if (!host.surfaceEscape().isColumnSkyOpen(cell) || skipBlocked(cell)) continue;
                 double d = cell.distSqr(p);
                 if (d < bestD) { bestD = d; best = cell; }
             }

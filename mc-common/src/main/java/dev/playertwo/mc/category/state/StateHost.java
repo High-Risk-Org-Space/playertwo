@@ -84,6 +84,7 @@ public interface StateHost {
     boolean below(int depth);
     boolean enclosedHere();
     boolean inOpenShaft();
+    boolean modelUndergroundHere();
     boolean escapeCoolingDown();
     boolean surfaceHere();
     boolean ascend();
