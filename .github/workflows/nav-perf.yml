@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
 jobs:
   nav-perf:
     runs-on: ubuntu-latest
@@ -31,3 +32,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: nav-perf-log, retention-days: 14, path: ci-out/nav-perf-*.log, if-no-files-found: ignore }
+      - if: "always()"
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: python3 tools/ci/autoclear_artifacts.py "nav-perf-log"
