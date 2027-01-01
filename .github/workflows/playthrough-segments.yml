@@ -84,6 +84,7 @@ jobs:
     timeout-minutes: 60
     env:
       SEGMENT_NAME: ${{ matrix.segment }}
+    permissions: { contents: read, actions: write }
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -119,6 +120,9 @@ jobs:
             ci-out/playthrough-*
             ci-out/failure-*
           if-no-files-found: ignore
+      - if: "!cancelled()"
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: python3 tools/ci/autoclear_artifacts.py "segment-logs-${{ env.SEGMENT_NAME }}-seed${{ matrix.seed }}"
       - if: success()
         uses: actions/upload-artifact@v4
         with:
@@ -126,6 +130,9 @@ jobs:
           retention-days: 7
           path: ci-out/checkpoint-${{ env.SEGMENT_NAME }}
           if-no-files-found: ignore
+      - if: "success()"
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: python3 tools/ci/autoclear_artifacts.py "checkpoint-${{ env.SEGMENT_NAME }}-seed${{ matrix.seed }}"
 
   report:
     needs: segment

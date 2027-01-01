@@ -6,6 +6,7 @@ on:
     paths: ["tools/ci/scenarios.py", "mc-common/src/main/java/dev/playertwo/mc/EntityBody.java", ".github/workflows/nav-terrain.yml"]
 permissions:
   contents: read
+  actions: write
 jobs:
   nav:
     runs-on: ubuntu-latest
@@ -33,3 +34,6 @@ jobs:
           retention-days: 7
           path: ci-out/
           if-no-files-found: ignore
+      - if: "!cancelled()"
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: python3 tools/ci/autoclear_artifacts.py "nav-seed-${{ matrix.shard }}"
