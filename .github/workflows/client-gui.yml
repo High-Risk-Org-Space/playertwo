@@ -14,7 +14,19 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: Detect GUI change
+        id: gui
+        # Screenshots are GUI proof (~30 MB PNGs): upload only when GUI code
+        # changed, the run failed, or a human dispatched it manually.
+        run: |
+          changed=false
+          if [ "${{ github.event_name }}" = push ] && [ -n "${{ github.event.before }}" ]; then
+            if git diff --name-only "${{ github.event.before }}" "${{ github.sha }}" | grep -qE 'mc/client/|\.github/workflows/client-gui\.yml|tools/ci/client_test\.sh'; then
+              changed=true
+            fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "25" }
       - uses: actions/cache@v4
@@ -26,9 +38,9 @@ jobs:
           restore-keys: gradle-
       - name: Run the client check
         run: bash tools/ci/client_test.sh
-      - if: "!cancelled()"
+      - if: "!cancelled() && (github.event_name == 'workflow_dispatch' || failure() || steps.gui.outputs.changed == 'true')"
         uses: actions/upload-artifact@v4
         with: { name: client-screenshots, retention-days: 14, path: ci-out/, if-no-files-found: ignore }
-      - if: "!cancelled()"
+      - if: "!cancelled() && (github.event_name == 'workflow_dispatch' || failure() || steps.gui.outputs.changed == 'true')"
         env: { GH_TOKEN: "${{ github.token }}" }
         run: python3 tools/ci/autoclear_artifacts.py "client-screenshots"
