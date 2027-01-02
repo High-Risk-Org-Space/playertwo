@@ -86,7 +86,7 @@ final class Explorer {
 
     // portal travel / end entry
     private boolean portalLegTried;
-    private int endStartedAt, digTurns, oceanProbes, seafloorUntil, seafloorDrainUntil;
+    private int endStartedAt, digTurns, digAirTicks, oceanProbes, seafloorUntil, seafloorDrainUntil;
     private boolean searchingDryLand, oceanFloorEntryTried, seafloorCapped;
     private BlockPos seafloorTarget;
     private Point endOrigin;
@@ -148,6 +148,7 @@ final class Explorer {
         endGate.reset(me.tickCount);
         digDir = 0;
         digTurns = 0;
+        digAirTicks = 0;
         oceanProbes = 0;
         searchingDryLand = false;
         oceanFloorEntryTried = false;
@@ -713,6 +714,7 @@ final class Explorer {
         seafloorCapped = false;
         seafloorDrainUntil = 0;
         seafloorUntil = 0;
+        digAirTicks = 0;
     }
 
     private void destroyAndAbsorb(BlockPos c, BlockState st) {
@@ -829,18 +831,29 @@ final class Explorer {
                 return Status.RUNNING;
             }
         }
-        if (me.getBlockY() > entry.getY() - 5) {
-            body.travelNav(entry.below(5));
+        if (me.getBlockY() > entry.getY() - 5 || !me.onGround()) {
+            if (me.getBlockX() == entry.getX() && me.getBlockZ() == entry.getZ()) {
+                me.getNavigation().stop();
+                body.patient();
+            } else {
+                body.travelNav(entry.below(5));
+            }
             return Status.RUNNING;
         }
         clearSeafloorEntry();
         digTurns = 0;
+        digAirTicks = 0;
         digY = me.getBlockY();
         return digStair();
     }
 
     /** One staircase step down in the current dig direction; turns aside from fluids and every 16 blocks down. */
     private Status digStair() {
+        if (!me.onGround()) {
+            if (++digAirTicks <= 40) return Status.RUNNING;
+        } else {
+            digAirTicks = 0;
+        }
         if (digY - me.getBlockY() >= 16) { digY = me.getBlockY(); digDir = (digDir + 1) % 4; digTurns = 0; }
         int dx = digDir == 0 ? 1 : digDir == 2 ? -1 : 0;
         int dz = digDir == 1 ? 1 : digDir == 3 ? -1 : 0;
