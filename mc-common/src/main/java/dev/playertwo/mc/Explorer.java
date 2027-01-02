@@ -86,8 +86,8 @@ final class Explorer {
 
     // portal travel / end entry
     private boolean portalLegTried;
-    private int endStartedAt, digTurns, oceanProbes, seafloorUntil;
-    private boolean searchingDryLand, oceanFloorEntryTried;
+    private int endStartedAt, digTurns, oceanProbes, seafloorUntil, seafloorDrainUntil;
+    private boolean searchingDryLand, oceanFloorEntryTried, seafloorCapped;
     private BlockPos seafloorTarget;
     private Point endOrigin;
     private final List<Point> triedShafts = new ArrayList<>();
@@ -151,7 +151,7 @@ final class Explorer {
         oceanProbes = 0;
         searchingDryLand = false;
         oceanFloorEntryTried = false;
-        seafloorTarget = null;
+        clearSeafloorEntry();
         seafloorUntil = 0;
         endOrigin = goal.kind().equals("end") ? here() : null;
         triedShafts.clear();
@@ -633,7 +633,9 @@ final class Explorer {
         if (seafloorTarget != null) return stepSeafloorEntry();
         BlockPos p = me.blockPosition();
         if (body.level().dimensionType().hasCeiling() || p.getY() < 52) return null;
-        if (body.level().getFluidState(p).isEmpty() && body.level().getFluidState(p.above()).isEmpty()) return null;
+        if (body.level().getFluidState(p).isEmpty()
+                && body.level().getFluidState(p.above()).isEmpty()
+                && body.level().getFluidState(p.below()).isEmpty()) return null;
         DryShoreLocator.Result dryRes = findDryShaftSite();
         if (dryRes.found()) {
             Point dry = new Point(dryRes.pos().getX() + 0.5, dryRes.pos().getZ() + 0.5);
@@ -665,6 +667,8 @@ final class Explorer {
             if (floorRes.found()) {
                 seafloorTarget = floorRes.pos();
                 seafloorUntil = me.tickCount + 800;
+                seafloorCapped = false;
+                seafloorDrainUntil = 0;
                 body.dbg("end: no dry land near ocean stronghold, entering via seafloor at "
                         + seafloorTarget.toShortString() + " (" + floorRes.reason() + ")");
                 return stepSeafloorEntry();
@@ -687,33 +691,77 @@ final class Explorer {
                 });
     }
 
+    private void clearSeafloorEntry() {
+        seafloorTarget = null;
+        seafloorCapped = false;
+        seafloorDrainUntil = 0;
+    }
+
     private Status stepSeafloorEntry() {
-        if (me.tickCount > seafloorUntil) { seafloorTarget = null; return null; }
+        if (me.tickCount > seafloorUntil) { clearSeafloorEntry(); return null; }
         ServerLevel level = body.level();
-        if (me.getBlockY() > seafloorTarget.getY() - 3 && me.blockPosition().distSqr(seafloorTarget) > 12) {
-            body.travelNav(seafloorTarget);
+        BlockPos entry = seafloorTarget;
+        if (!seafloorCapped) {
+            if (me.getBlockY() > entry.getY() - 3 && me.blockPosition().distSqr(entry) > 12) {
+                body.travelNav(entry);
+                return Status.RUNNING;
+            }
+            for (int dy = 1; dy <= 3; dy++) {
+                BlockPos c = entry.below(dy);
+                BlockState st = level.getBlockState(c);
+                if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
+                    if (!body.mayChange(c)) { clearSeafloorEntry(); return null; }
+                    body.fakePlayer().gameMode.destroyBlock(c);
+                    return Status.RUNNING;
+                }
+            }
+            BlockPos roof = entry.below();
+            if (me.getBlockY() > entry.getY() - 3
+                    || me.getBoundingBox().intersects(new net.minecraft.world.phys.AABB(roof))) {
+                body.travelNav(entry.below(3));
+                return Status.RUNNING;
+            }
+            if (!level.getBlockState(roof).isSolid() || !level.getFluidState(roof).isEmpty()) {
+                String scaffold = body.scaffoldItem();
+                if (scaffold == null || !body.mayChange(roof) || !body.placeScaffold(roof, scaffold)) {
+                    clearSeafloorEntry();
+                    return null;
+                }
+            }
+            if (level.getBlockState(roof).isSolid() && level.getFluidState(roof).isEmpty()) {
+                seafloorCapped = true;
+                seafloorDrainUntil = me.tickCount + 40;
+                body.dbg("end: capped seafloor shaft roof at " + roof.toShortString()
+                        + ", waiting for shaft to drain");
+            }
             return Status.RUNNING;
         }
-        BlockPos roof = seafloorTarget.below();
-        for (int dy = 1; dy <= 3; dy++) {
-            BlockPos c = seafloorTarget.below(dy);
+        if (!level.getFluidState(entry.below(2)).isEmpty() || !level.getFluidState(entry.below(3)).isEmpty()) {
+            if (me.tickCount > seafloorDrainUntil) {
+                body.dbg("end: seafloor shaft did not drain after capping roof");
+                clearSeafloorEntry();
+                return null;
+            }
+            body.patient();
+            return Status.RUNNING;
+        }
+        for (int dy = 4; dy <= 5; dy++) {
+            BlockPos c = entry.below(dy);
             BlockState st = level.getBlockState(c);
             if (!st.isAir() && st.getFluidState().isEmpty() && !st.is(Blocks.BEDROCK)) {
-                if (!body.mayChange(c)) { seafloorTarget = null; return null; }
+                if (!body.mayChange(c)) { clearSeafloorEntry(); return null; }
                 body.fakePlayer().gameMode.destroyBlock(c);
                 return Status.RUNNING;
             }
         }
-        if (me.getBlockY() > seafloorTarget.getY() - 3) {
-            body.travelNav(seafloorTarget.below(3));
+        if (me.getBlockY() > entry.getY() - 5) {
+            body.travelNav(entry.below(5));
             return Status.RUNNING;
         }
-        if (!level.getBlockState(roof).isSolid()) {
-            String scaffold = body.scaffoldItem();
-            if (scaffold != null && body.mayChange(roof)) body.placeScaffold(roof, scaffold);
-        }
-        seafloorTarget = null;
-        return Status.RUNNING;
+        clearSeafloorEntry();
+        digTurns = 0;
+        digY = me.getBlockY();
+        return digStair();
     }
 
     /** One staircase step down in the current dig direction; turns aside from fluids and every 16 blocks down. */
@@ -723,17 +771,15 @@ final class Explorer {
         int dz = digDir == 1 ? 1 : digDir == 3 ? -1 : 0;
         BlockPos p = me.blockPosition();
         BlockPos feet = p.offset(dx, -1, dz), head = feet.above(), above = head.above();
-        for (BlockPos cell : java.util.List.of(feet, head, above, feet.below())) {
-            if (!body.level().getFluidState(cell).isEmpty()) {
-                if (++digTurns > 4) {
-                    body.fail("lava or water blocks the way down to the stronghold");
-                    return Status.FAILED;
-                }
-                body.dbg("end: fluid in the staircase at " + cell.toShortString() + ", turning aside");
-                digDir = (digDir + 1) % 4;
-                digY = me.getBlockY();
-                return Status.RUNNING;
+        if (!DryShoreLocator.isSafeDryStairStep(body.level(), p, dx, dz)) {
+            if (++digTurns > 4) {
+                body.fail("lava or water blocks the way down to the stronghold");
+                return Status.FAILED;
             }
+            body.dbg("end: fluid in the staircase near " + feet.toShortString() + ", turning aside");
+            digDir = (digDir + 1) % 4;
+            digY = me.getBlockY();
+            return Status.RUNNING;
         }
         for (BlockPos cell : java.util.List.of(above, head, feet)) {
             var state = body.level().getBlockState(cell);

@@ -3,6 +3,7 @@ package dev.playertwo.mc.category.finding;
 import dev.playertwo.core.category.finding.DryShoreSearch;
 import dev.playertwo.core.category.finding.DryShoreSearch.CandidateSelector;
 import dev.playertwo.core.category.finding.DryShoreSearch.ShoreSupport;
+import java.util.List;
 import java.util.function.Predicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -242,6 +243,39 @@ public final class DryShoreLocator {
     }
 
     /**
+     * True when stepping down one stair cell from {@code p} in direction {@code (dx, dz)} keeps fluids
+     * (including water/lava behind horizontal neighbors or above contiguous falling blocks) out of the shaft.
+     */
+    public static boolean isSafeDryStairStep(ServerLevel level, BlockPos p, int dx, int dz) {
+        BlockPos feet = p.offset(dx, -1, dz);
+        if (!level.hasChunk(feet.getX() >> 4, feet.getZ() >> 4)) return false;
+        BlockPos head = feet.above();
+        BlockPos above = head.above();
+        if (!level.getFluidState(feet.below()).isEmpty()) return false;
+        for (BlockPos cell : List.of(feet, head, above)) {
+            if (!level.getFluidState(cell).isEmpty()) return false;
+            for (Direction d : HORIZONTAL) {
+                BlockPos nb = cell.relative(d);
+                if (!level.hasChunk(nb.getX() >> 4, nb.getZ() >> 4) || !level.getFluidState(nb).isEmpty()) {
+                    return false;
+                }
+            }
+        }
+        BlockPos cur = above.above();
+        for (int i = 0; i < 12 && level.getBlockState(cur).getBlock() instanceof FallingBlock; i++) {
+            for (Direction d : HORIZONTAL) {
+                BlockPos nb = cur.relative(d);
+                if (!level.hasChunk(nb.getX() >> 4, nb.getZ() >> 4) || !level.getFluidState(nb).isEmpty()) {
+                    return false;
+                }
+            }
+            cur = cur.above();
+        }
+        if (level.getBlockState(cur).getBlock() instanceof FallingBlock) return false;
+        return level.getFluidState(cur).isEmpty();
+    }
+
+    /**
      * Locate a shallow, solid, non-falling seafloor entry column in an open-sky ocean
      * when no dry shore is reachable.
      */
@@ -260,23 +294,16 @@ public final class DryShoreLocator {
         double bestDistSq = Double.MAX_VALUE;
         int loadedCols = 0;
         int skipped = 0;
-        for (int dx = -radius; dx <= radius; dx += 4) {
-            for (int dz = -radius; dz <= radius; dz += 4) {
+        for (int dx = -radius; dx <= radius; dx += 2) {
+            for (int dz = -radius; dz <= radius; dz += 2) {
                 int bx = origin.getX() + dx;
                 int bz = origin.getZ() + dz;
                 if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
                 loadedCols++;
                 int sy = level.getHeight(Heightmap.Types.OCEAN_FLOOR, bx, bz);
                 if (sy < minY || sy >= maxY || sy < bestY) continue;
-                BlockPos top = new BlockPos(bx, sy - 1, bz);
-                BlockState st = level.getBlockState(top);
-                if (st.getCollisionShape(level, top).isEmpty()
-                        || !level.getFluidState(top).isEmpty()
-                        || st.getBlock() instanceof FallingBlock
-                        || st.getDestroySpeed(level, top) < 0) {
-                    continue;
-                }
                 BlockPos entry = new BlockPos(bx, sy, bz);
+                if (!isValidSeafloorColumn(level, entry)) continue;
                 if (blocked != null && blocked.test(entry)) {
                     skipped++;
                     continue;
@@ -295,6 +322,45 @@ public final class DryShoreLocator {
                             + ") of " + origin.toShortString() + " (loadedCols=" + loadedCols + ", skipped=" + skipped + ")");
         }
         return new Result(best, Kind.SEAFLOOR, "shallow seafloor at y=" + best.getY());
+    }
+
+    private static boolean isValidSeafloorColumn(ServerLevel level, BlockPos entry) {
+        BlockPos top = entry.below(1);
+        if (level.getBlockState(top).getBlock() instanceof FallingBlock) return false;
+        for (int dy = 1; dy <= 5; dy++) {
+            BlockPos c = entry.below(dy);
+            if (!isSolidNonFluid(level, c) || level.getBlockState(c).getDestroySpeed(level, c) < 0) {
+                return false;
+            }
+        }
+        if (!isSolidNonFluid(level, entry.below(6))) return false;
+        boolean hasRoofSupport = false;
+        for (Direction d : HORIZONTAL) {
+            BlockPos nb = top.relative(d);
+            if (level.hasChunk(nb.getX() >> 4, nb.getZ() >> 4)
+                    && !level.getBlockState(nb).getCollisionShape(level, nb).isEmpty()) {
+                hasRoofSupport = true;
+                break;
+            }
+        }
+        if (!hasRoofSupport) return false;
+        for (int dy = 2; dy <= 5; dy++) {
+            BlockPos row = entry.below(dy);
+            for (Direction d : HORIZONTAL) {
+                if (!isSolidNonFluid(level, row.relative(d))) return false;
+            }
+        }
+        BlockPos shaftFloor = entry.below(5);
+        for (Direction d : HORIZONTAL) {
+            if (isSafeDryStairStep(level, shaftFloor, d.getStepX(), d.getStepZ())) return true;
+        }
+        return false;
+    }
+
+    private static boolean isSolidNonFluid(ServerLevel level, BlockPos pos) {
+        if (!level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) return false;
+        return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
+                && level.getFluidState(pos).isEmpty();
     }
 
     private static Result findCeilingedDryFloor(
