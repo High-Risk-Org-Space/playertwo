@@ -44,6 +44,21 @@ class SurvivalPrimitivesTest {
         assertTrue(EquipAdequacy.adequate(shielded, 8, 20));
     }
 
+    @Test void fullProtectionAtOrAboveCapIsAdequateWhileAlive() {
+        var diamondAndShield = List.of(
+                new EquipAdequacy.Piece("minecraft:diamond_chestplate", "chestplate", 0, 20, 8, 0, false, 1),
+                new EquipAdequacy.Piece("minecraft:shield", "offhand", 0, 0, 0, 0, true, 1));
+        assertEquals(25.0, EquipAdequacy.protection(diamondAndShield));
+        assertTrue(EquipAdequacy.adequate(diamondAndShield, 8, 20));
+        assertFalse(EquipAdequacy.adequate(diamondAndShield, 8, 0));
+
+        var enchantedNetherite = List.of(
+                new EquipAdequacy.Piece("minecraft:netherite_chestplate", "chestplate", 0, 20, 12, 8, false, 1),
+                new EquipAdequacy.Piece("minecraft:shield", "offhand", 0, 0, 0, 0, true, 1));
+        assertTrue(EquipAdequacy.protection(enchantedNetherite) > 25.0);
+        assertTrue(EquipAdequacy.adequate(enchantedNetherite, 20, 20));
+    }
+
     @Test void comeAndSleepAreFiniteGoals() {
         assertTrue(new Goal.Come().finite());
         assertTrue(new Goal.Sleep().finite());

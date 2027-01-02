@@ -39,4 +39,17 @@ class DecisionLogCoalescerTest {
         coalescer.tick(3, List.of(), line -> emitted.add(line[2]));
         assertEquals(List.of("FIGHT -- 1 attacking", "FLEE -- hopeless"), emitted);
     }
+
+    @Test
+    void duplicateLinesOnFirstTickCoalesceAndKeepCount() {
+        var coalescer = new DecisionLogCoalescer();
+        List<String> emitted = new ArrayList<>();
+        String[] dup = new String[]{"event:THREAT_SEEN", "threat", "FIGHT -- 1 attacking"};
+        coalescer.tick(5, List.of(dup, dup), line -> emitted.add(line[2]));
+        assertEquals(List.of("FIGHT -- 1 attacking"), emitted);
+        coalescer.tick(6, List.of(), line -> emitted.add(line[2]));
+        assertEquals(List.of(
+                "FIGHT -- 1 attacking",
+                "FIGHT -- 1 attacking (repeated x2, ticks 5..5)"), emitted);
+    }
 }
