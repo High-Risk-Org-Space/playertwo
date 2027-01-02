@@ -243,10 +243,20 @@ public final class Finder {
         boolean frameSeen = false;
         int tried = 0;
         Set<BlockPos> candidates = new LinkedHashSet<>();
-        for (BlockPos below : obsidian)
-            for (int dx = -1; dx <= 1; dx++)
-                for (int dz = -1; dz <= 1; dz++)
-                    candidates.add(below.above().offset(dx, 0, dz));
+        var frame = WorldData.get(level().getServer()).pois(me.dataOwner()).named(Pois.Kind.CONSTRUCTION, "portal frame");
+        if (frame.isPresent() && frame.get().at().dim().equals(dimensionId())) {
+            BlockPos anchor = WorldData.pos(frame.get().at());
+            if (anchor.distSqr(c) <= PORTAL_RADIUS * PORTAL_RADIUS
+                    && level().hasChunkAt(anchor) && level().hasChunkAt(anchor.east())) {
+                candidates.add(anchor);
+                candidates.add(anchor.east());
+            }
+        }
+        for (BlockPos obs : obsidian)
+            for (int dy : new int[] {1, 0, -1, -2, -3})
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dz = -1; dz <= 1; dz++)
+                        candidates.add(obs.offset(dx, dy, dz));
         for (BlockPos inside : candidates) {
             if (tried >= 128) break;
             BlockState s = level().getBlockState(inside);
