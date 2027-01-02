@@ -478,6 +478,7 @@ public final class Navigation {
         if (host.portalEntry() != null && host.portalIgnite() == null && !host.isPortalBlock(host.portalEntry())) { host.portalEntry(null); host.portalApproach(null); }
         if (host.portalEntry() != null && host.portalIgnite() == null && !host.portalEntry().equals(portalPricedFor)) {
             portalPricedFor = host.portalEntry();
+            host.keepDestination(targetDim, host.destinationGuess(host.portalEntry()));
             var legPlan = ApproachPath.planSegmentViaPortal(voxelWorld(null),
                     new int[]{me.getBlockX(), me.getBlockY(), me.getBlockZ()},
                     new int[]{host.portalEntry().getX(), host.portalEntry().getY(), host.portalEntry().getZ()},
@@ -504,6 +505,7 @@ public final class Navigation {
                 return portalFailed(problem);
             }
             portalScanFailSince = -1;
+            host.keepDestination(targetDim, host.destinationGuess(host.portalEntry()));
             host.dbg("portal: " + (host.portalIgnite() != null ? "unlit frame" : "lit portal") + " at " + host.portalEntry().toShortString()
                     + ", approach " + host.portalApproach().toShortString());
         }
