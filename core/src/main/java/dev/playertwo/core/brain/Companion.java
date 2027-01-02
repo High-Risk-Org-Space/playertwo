@@ -903,6 +903,9 @@ public final class Companion {
                     spendable.keySet().removeAll(body.wornOut());
                     var any = planner.planAny(members, have + 1, spendable,
                             body.nearbyStations(), stored, peerSpares);
+                    if (any.isPresent() && planner.hasUnseenOffHabitatStep(any.get().plan())) {
+                        return Double.POSITIVE_INFINITY;
+                    }
                     return any.map(a -> a.plan().cost()).orElse(Double.POSITIVE_INFINITY);
                 }));
         for (var need : needs) {
@@ -914,7 +917,8 @@ public final class Companion {
             spendable.keySet().removeAll(body.wornOut());
             var any = planner.planAny(members, have + need.copies(), spendable,
                     body.nearbyStations(), stored, peerSpares);
-            if (any.isEmpty() || freeOnly && !isFreeToolPlan(any.get().plan())) continue;
+            if (any.isEmpty() || planner.hasUnseenOffHabitatStep(any.get().plan())
+                    || freeOnly && !isFreeToolPlan(any.get().plan())) continue;
             body.decision("default-stocking", need.kind(),
                     need.reason() + "; obtaining " + need.copies() + " x " + any.get().item()
                             + " storage-first, goal unchanged");
@@ -960,7 +964,8 @@ public final class Companion {
             if (inv.getOrDefault(rule.getKey(), 0) >= rule.getValue() || resting(rule.getKey())) continue;
             var plan = planner.plan(rule.getKey(), rule.getValue(), spendable(rule.getKey()),
                     body.nearbyStations(), stored, peerSpares);
-            if (!plan.feasible() || freeOnly && !isFreeToolPlan(plan)) continue;
+            if (!plan.feasible() || planner.hasUnseenOffHabitatStep(plan)
+                    || freeOnly && !isFreeToolPlan(plan)) continue;
             if (isFreeToolPlan(plan)) {
                 body.decision("stock-rule", rule.getKey(),
                         "player stock rule " + inv.getOrDefault(rule.getKey(), 0) + " below " + rule.getValue()
@@ -1003,7 +1008,7 @@ public final class Companion {
             // The planner picks the member and the route, exactly as for an explicit order:
             // no species list, ordering, or by-pickaxe rule lives in idle any more.
             var any = planner.planAny(members, w.stock(), spendableAny(members), body.nearbyStations(), stored, peerSpares);
-            if (any.isEmpty()) continue;
+            if (any.isEmpty() || planner.hasUnseenOffHabitatStep(any.get().plan())) continue;
             String target = any.get().item();
             pendingIdleWant = w;
             return Optional.of(new Goal.Obtain(target, body.inventory().getOrDefault(target, 0) + (w.stock() - have)));
