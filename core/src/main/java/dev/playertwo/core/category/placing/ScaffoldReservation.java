@@ -162,6 +162,19 @@ public final class ScaffoldReservation {
     }
 
     /**
+     * True if {@code (x, y, z)} lies inside the 5x4x5 standing shelter footprint
+     * anchored at {@code (anchorX, anchorY, anchorZ)} (floor at {@code dy = -1}
+     * through roof at {@code dy = 2}).
+     */
+    public static boolean isShelterCell(
+            int anchorX, int anchorY, int anchorZ, int x, int y, int z) {
+        int dx = x - anchorX;
+        int dy = y - anchorY;
+        int dz = z - anchorZ;
+        return Math.abs(dx) <= 2 && Math.abs(dz) <= 2 && dy >= -1 && dy <= 2;
+    }
+
+    /**
      * Protects blocks directly underfoot and 1-thick bridge/floor cells below
      * feet level over open air or fluid from being mined as scaffold.
      */

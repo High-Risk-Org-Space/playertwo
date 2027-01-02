@@ -711,7 +711,7 @@ public final class Finder {
                 for (int z = -scanRadius; z <= scanRadius; z++) {
                     m.set(c.getX() + x, c.getY() + y, c.getZ() + z);
                     BlockState s = level().getBlockState(m);
-                    if (!blocks.contains(s.getBlock()) || host.isSkipped(m) || !host.withinArea(m)) continue;
+                    if (!blocks.contains(s.getBlock()) || host.isSkipped(m) || !host.withinArea(m) || host.isProtectedFromGather(m)) continue;
                     if (KnowledgeLoader.grows(s.getBlock()) && !KnowledgeLoader.ripe(s)) continue;
                     boolean logs = s.is(BlockTags.LOGS), wet = !s.getFluidState().isEmpty(), bulk = isBulk(s);
                     boolean safeCastObsidian = s.is(Blocks.OBSIDIAN)

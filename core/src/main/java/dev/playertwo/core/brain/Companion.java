@@ -1599,11 +1599,11 @@ public final class Companion {
     private void buildStep(Goal.Build b) {
         if (buildRemaining < 0) buildRemaining = totalRemaining(body.remainingBuild(buildResolved));
         Status st = body.build(buildResolved);
+        if (st == Status.SUCCESS) { buildFailures = 0; buildRemaining = -1; clearProblem(); finish("Built the " + b.name() + "."); return; }
         int remainingNow = totalRemaining(body.remainingBuild(buildResolved));
         int placedDelta = Math.max(0, buildRemaining - remainingNow);
         if (placedDelta > 0) { buildRemaining = remainingNow; buildFailures = 0; }
-        if (st == Status.SUCCESS) { buildFailures = 0; buildRemaining = -1; clearProblem(); finish("Built the " + b.name() + "."); }
-        else if (st == Status.FAILED && ++buildFailures < 3) {
+        if (st == Status.FAILED && ++buildFailures < 3) {
             body.debug("build " + b.name() + " attempt failed (" + buildFailures + ", placedDelta=" + placedDelta + "), retrying: " + body.problem());
         } else if (st == Status.FAILED) {
             trouble("I couldn't build the " + b.name(), "something is in the way");

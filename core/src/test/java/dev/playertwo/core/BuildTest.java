@@ -961,4 +961,32 @@ class BuildTest {
         assertEquals(Set.of("0,0,0"), f.placed, "shell built while optional interior skipped");
         assertEquals(List.of("Built the custom hut."), f.said);
     }
+
+    @Test
+    void buildStepDoesNotQueryRemainingBuildAfterSuccess() {
+        var custom = new Goal.Build("custom hut", List.of(
+                new Goal.Placement(0, 0, 0, "minecraft:cobblestone", true)));
+        boolean[] finished = {false};
+        int[] remainingAfterSuccess = {0};
+        Fake f = new Fake() {
+            @Override
+            public Map<String, Integer> remainingBuild(Goal.Build b) {
+                if (finished[0]) remainingAfterSuccess[0]++;
+                return super.remainingBuild(b);
+            }
+
+            @Override
+            public Status build(Goal.Build b) {
+                Status st = super.build(b);
+                if (st == Status.SUCCESS) finished[0] = true;
+                return st;
+            }
+        };
+        f.inv.put("minecraft:cobblestone", 1);
+        Companion c = companion(f);
+        c.setGoal(custom);
+        run(c);
+        assertEquals(List.of("Built the custom hut."), f.said);
+        assertEquals(0, remainingAfterSuccess[0], "remainingBuild must not re-anchor after build succeeds");
+    }
 }

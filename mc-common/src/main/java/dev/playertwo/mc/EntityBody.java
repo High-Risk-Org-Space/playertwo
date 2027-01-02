@@ -521,7 +521,7 @@ final class EntityBody implements Body {
     private void pickUpItems() { inv.pickUpItems(); }
 
     /** Count blocks around the companion so the planner knows what's really nearby. */
-    private void scanSeen() { sight.scanSeen(memory::refreshPoiFactors); }
+    private void scanSeen() { sight.scanSeen(memory::refreshPoiFactors, placer.scaffoldReservation()::isProtectedFromGather); }
 
     // ---- Body -------------------------------------------------------------------
 
@@ -2029,6 +2029,7 @@ final class EntityBody implements Body {
         public boolean skipBlocked(BlockPos p) { return EntityBody.this.skipBlocked(p); }
         public boolean isSkipped(BlockPos p) { return EntityBody.this.skipBlocked(p); }
         public boolean withinArea(BlockPos p) { return within == null || within.test(p); }
+        public boolean isProtectedFromGather(BlockPos p) { return placer.scaffoldReservation().isProtectedFromGather(p); }
         public boolean unsafe(BlockPos p) { return EntityBody.this.unsafe(p); }
         public BlockPos lastBulk() { return lastBulk; }
         public BlockPos lastLog() { return lastLog; }

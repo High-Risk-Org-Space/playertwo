@@ -29,7 +29,7 @@ final class Estimates {
             for (Source s : sources) {
                 double f = Availability.effectiveFactor(s, sources, availability);
                 if (Double.isInfinite(f)) continue;
-                best = Math.min(best, (s.cost() / Math.max(s.yield(), 0.01)) * f);
+                best = Math.min(best, Planner.gatherCost(s, 1, f, availability) / Math.max(s.yield(), 0.01));
             }
             if (best < Double.POSITIVE_INFINITY) { cost.put(item, best); changed.add(item); }
         }

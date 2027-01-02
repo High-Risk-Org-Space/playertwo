@@ -69,6 +69,7 @@ public interface FindingHost {
     boolean skipBlocked(BlockPos p);
     boolean isSkipped(BlockPos p);
     boolean withinArea(BlockPos p);
+    boolean isProtectedFromGather(BlockPos p);
     boolean unsafe(BlockPos p);
     BlockPos lastBulk();
     BlockPos lastLog();

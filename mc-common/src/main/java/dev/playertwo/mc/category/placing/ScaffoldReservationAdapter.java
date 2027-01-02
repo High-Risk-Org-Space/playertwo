@@ -4,7 +4,9 @@ import dev.playertwo.core.brain.Goal;
 import dev.playertwo.core.category.placing.ScaffoldReservation;
 import dev.playertwo.core.category.placing.ScaffoldReservation.Cell;
 import dev.playertwo.core.plan.Step;
+import dev.playertwo.core.work.Pois;
 import dev.playertwo.mc.CompanionEntity;
+import dev.playertwo.mc.WorldData;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -117,6 +119,32 @@ public final class ScaffoldReservationAdapter {
 
     public boolean isBuildPlacementCell(BlockPos p) {
         return isBuildActive() && model.isBuildPlacementCell(p.getX(), p.getY(), p.getZ());
+    }
+
+    /**
+     * True if {@code p} belongs to own scaffold, an active build reservation, or
+     * a standing {@link Pois.Kind#BASE} shelter footprint so perception and block
+     * finding never dismantle our own structure.
+     */
+    public boolean isProtectedFromGather(BlockPos p) {
+        if (model.isOwnScaffold(p.getX(), p.getY(), p.getZ()) || isBuildReservedCell(p)) {
+            return true;
+        }
+        return isStandingShelterCell(p);
+    }
+
+    private boolean isStandingShelterCell(BlockPos p) {
+        if (level().getServer() == null) return false;
+        String dim = level().dimension().location().toString();
+        for (var poi : WorldData.get(level().getServer()).pois(me.dataOwner()).ofKind(Pois.Kind.BASE)) {
+            if (!poi.at().dim().equals(dim)) continue;
+            BlockPos anchor = WorldData.pos(poi.at());
+            if (ScaffoldReservation.isShelterCell(
+                    anchor.getX(), anchor.getY(), anchor.getZ(), p.getX(), p.getY(), p.getZ())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public boolean isProtectedFromScaffoldHarvest(BlockPos p, BlockPos feet) {
